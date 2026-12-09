@@ -1,10 +1,12 @@
-// Not-on-list banner and Sign out against the real Worker behind the stub Access (#21; SPEC §8 Sign-in, §20): an unlisted address is told so
+// Not-on-list banner and Sign out against the real Worker behind the stub Access (SPEC §8 Sign-in; §20): an unlisted address is told so
 // and can leave; a listed person who signs out loses their unsent wording. Independent of backend.spec.ts: it imports its own small set.
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { ADMIN_EMAIL } from "./constants.mjs";
 
-const tokenFor = async (request: APIRequestContext, email: string) => (await (await request.get(`http://127.0.0.1:8791/token?email=${encodeURIComponent(email)}`)).text()).trim();
-const as = async (page: Page, email: string) => page.context().setExtraHTTPHeaders({ "cf-access-jwt-assertion": await tokenFor(page.request, email) });
+const tokenFor = async (request: APIRequestContext, email: string) =>
+  (await (await request.get(`http://127.0.0.1:8791/token?email=${encodeURIComponent(email)}`)).text()).trim();
+const as = async (page: Page, email: string) =>
+  page.context().setExtraHTTPHeaders({ "cf-access-jwt-assertion": await tokenFor(page.request, email) });
 
 const CONFIG = `v: 2
 id: signout
@@ -20,7 +22,10 @@ template: []
 `;
 
 test.beforeAll(async ({ request }) => {
-  const res = await request.post("/api/admin/import-set", { data: { config: CONFIG, files: { "bylaws.md": "# Bylaws\n\nOne.\n" } }, headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL), origin: "http://127.0.0.1:8788" } });
+  const res = await request.post("/api/admin/import-set", {
+    data: { config: CONFIG, files: { "bylaws.md": "# Bylaws\n\nOne.\n" } },
+    headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL), origin: "http://127.0.0.1:8788" },
+  });
   expect(res.status(), await res.text()).toBe(201);
 });
 
@@ -53,7 +58,10 @@ test("a listed person who signs out loses their unsent wording, after one warnin
   await sibling.evaluate(() => sessionStorage.setItem("librecanon:suggestion-drafts", '{"draft":{}}'));
 
   const asked: string[] = [];
-  page.on("dialog", (d) => { asked.push(d.message()); void d.accept(); });
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    void d.accept();
+  });
   await page.getByRole("button", { name: /signed in as e2e admin/i }).click();
   const logout = page.waitForRequest((r) => new URL(r.url()).pathname === "/cdn-cgi/access/logout");
   await page.getByRole("button", { name: "Sign out" }).click();

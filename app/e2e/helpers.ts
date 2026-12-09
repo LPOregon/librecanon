@@ -20,10 +20,20 @@ type Who = { name?: string; admin?: boolean; roles?: Record<string, string>; fou
 export async function signIn(page: Page, who: Who = {}) {
   const { name = "E2E Member", admin = false, roles = { "birthday-party": "chair" }, founding, email = "e2e@example.org" } = who;
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
-  // The real Worker always names the fingerprint of the sign-in address (read.ts); drafts are keyed by it (#96 S1).
-  await page.route("**/api/session", (route) => route.fulfill({ json: { name, admin, roles, ...(founding !== undefined && { founding }), activityOwner: createHash("sha256").update(email.toLowerCase()).digest("hex") } }));
+  // The real Worker always names the fingerprint of the sign-in address (read.ts); drafts are keyed by it.
+  await page.route("**/api/session", (route) =>
+    route.fulfill({
+      json: {
+        name,
+        admin,
+        roles,
+        ...(founding !== undefined && { founding }),
+        activityOwner: createHash("sha256").update(email.toLowerCase()).digest("hex"),
+      },
+    }),
+  );
   await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
-  // Admin reads the machine-review settings (#70): none unless a spec serves them (the static preview has no Worker).
+  // Admin reads the machine-review settings: none unless a spec serves them (the static preview has no Worker).
   await page.route("**/api/admin/review", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
 }
 
@@ -37,7 +47,10 @@ export async function signInUnlisted(page: Page, email = "stranger@example.org")
  * Answer every write the app makes and record it. `answers` overrides a path (a string or a RegExp) with a status and a body, once or always.
  * The default is the Worker's success shape, `201 { ok, id, number, revision, dataVersion }`.
  */
-export async function mockWrites(page: Page, answers: Array<{ path: string | RegExp; status?: number; json?: unknown; times?: number }> = []) {
+export async function mockWrites(
+  page: Page,
+  answers: Array<{ path: string | RegExp; status?: number; json?: unknown; times?: number }> = [],
+) {
   const sent: Sent[] = [];
   const left = answers.map((a) => ({ ...a, left: a.times ?? Infinity }));
   await page.route("**/api/**", async (route: Route) => {
@@ -56,8 +69,15 @@ export async function mockWrites(page: Page, answers: Array<{ path: string | Reg
 }
 
 /** Answer `GET /api/members?set=…` (the roster read) with these people; writes fall through to `mockWrites`. */
-export async function mockRoster(page: Page, people: Array<{ id: number; name: string; role: string | null; admin?: boolean; founding?: boolean }>) {
-  await page.route(/\/api\/members(\?|$)/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: people.map((p) => ({ admin: false, ...p })) } }) : route.fallback()));
+export async function mockRoster(
+  page: Page,
+  people: Array<{ id: number; name: string; role: string | null; admin?: boolean; founding?: boolean }>,
+) {
+  await page.route(/\/api\/members(\?|$)/, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { people: people.map((p) => ({ admin: false, ...p })) } })
+      : route.fallback(),
+  );
 }
 
 /** Rewrite the snapshot in flight; `fn` receives the whole parsed snapshot. */
@@ -103,13 +123,23 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
     base: string[];
     edits: Record<string, [number, number, string[]][]>;
   };
-  return patch(page, json => {
+  return patch(page, (json) => {
     const set = birthdayParty(json);
     set.documents[0].base.text = structural.base.join("\n");
     const template = proposal(json, "2");
     set.proposals = Object.entries(structural.edits).map(([id, edits], i) => ({
-      ...template, id, number: i + 1, title: `Fixture ${id}`, parentId: undefined, behind: undefined,
-      status: "recommended", locked: false, state: "open", edits: { bylaws: edits }, alternatives: [], blanks: {},
+      ...template,
+      id,
+      number: i + 1,
+      title: `Fixture ${id}`,
+      parentId: undefined,
+      behind: undefined,
+      status: "recommended",
+      locked: false,
+      state: "open",
+      edits: { bylaws: edits },
+      alternatives: [],
+      blanks: {},
     }));
     if (citations) {
       const referring = set.documents[0];
@@ -120,7 +150,10 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
       set.config.documents.push({ id: "rules", title: "Rules" });
       set.documents.push({ ...referring, id: "rules", base: { ...referring.base, text: reference(5) } });
       set.proposals.push({
-        ...set.proposals[0], id: "H", number: 8, title: "Conform dues citation",
+        ...set.proposals[0],
+        id: "H",
+        number: 8,
+        title: "Conform dues citation",
         edits: { rules: [[0, 1, [reference(4)]]] },
       });
     }
@@ -140,5 +173,9 @@ export async function fileNow(page: Page) {
   await page.getByRole("button", { name: "File as a proposal now" }).click();
   const chip = page.getByRole("button", { name: "Fixes a typo" });
   if (await chip.count()) await chip.click();
-  await page.getByRole("region", { name: "Propose a change" }).getByLabel(/^Your wording/).first().focus();
+  await page
+    .getByRole("region", { name: "Propose a change" })
+    .getByLabel(/^Your wording/)
+    .first()
+    .focus();
 }

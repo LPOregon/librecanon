@@ -29,7 +29,17 @@ rmSync(join(dir, "dist", "data"), { recursive: true, force: true }); // the demo
 
 const bundle = mkdtempSync(join(tmpdir(), "librecanon-worker-"));
 // --assets: wrangler.toml names app/dist, which a clean checkout does not have
-sh("npx", ["wrangler", "deploy", "--dry-run", "--assets", join(dir, "dist"), "--outdir", bundle, "--define", `__ENGINE_VERSION__:${JSON.stringify(version)}`]);
+sh("npx", [
+  "wrangler",
+  "deploy",
+  "--dry-run",
+  "--assets",
+  join(dir, "dist"),
+  "--outdir",
+  bundle,
+  "--define",
+  `__ENGINE_VERSION__:${JSON.stringify(version)}`,
+]);
 cpSync(join(bundle, "index.js"), join(dir, "worker", "index.js"));
 rmSync(bundle, { recursive: true, force: true });
 
@@ -49,9 +59,17 @@ const setting = (key, fallback) => {
   if (fallback !== undefined) return fallback;
   throw new Error(`wrangler.toml has no ${key}`);
 };
-const engine = { version, compatibility_date: setting("compatibility_date"), compatibility_flags: setting("compatibility_flags", []), run_worker_first: setting("run_worker_first") };
+const engine = {
+  version,
+  compatibility_date: setting("compatibility_date"),
+  compatibility_flags: setting("compatibility_flags", []),
+  run_worker_first: setting("run_worker_first"),
+};
 const { allowScripts } = JSON.parse(readFileSync(join(app, "package.json"), "utf8")); // the install scripts approved here, so `npm ci` there is quiet too
-writeFileSync(join(dir, "package.json"), `${JSON.stringify({ private: true, type: "module", allowScripts, devDependencies: { wrangler: wranglerVersion }, engine }, null, 2)}\n`);
+writeFileSync(
+  join(dir, "package.json"),
+  `${JSON.stringify({ private: true, type: "module", allowScripts, devDependencies: { wrangler: wranglerVersion }, engine }, null, 2)}\n`,
+);
 
 // Locks wrangler's own dependencies too, at the versions tested here: the app's lockfile, pruned to what that package.json needs
 // (offline, so nothing is resolved afresh). setup_instance.py installs from it with `npm ci`.

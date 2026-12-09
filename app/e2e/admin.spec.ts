@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { BACKUP_FORMAT, BACKUP_TABLES } from "../src/core/backupFile";
-import { BACKUP_FORMAT_V } from "../src/core/snapshot";
+import { BACKUP_FORMAT, BACKUP_TABLES } from "../core/backupFile";
+import { BACKUP_FORMAT_V } from "../core/snapshot";
 import { expect, test } from "@playwright/test";
 import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, signIn } from "./helpers";
 
 const admin = { name: "Ruth Root", admin: true, roles: {} };
 
 const backupFile = (visibility = "private", extra = {}) => ({
-  format: BACKUP_FORMAT, v: BACKUP_FORMAT_V, exportedAt: "2026-12-05T00:00:00Z",
+  format: BACKUP_FORMAT,
+  v: BACKUP_FORMAT_V,
+  exportedAt: "2026-12-05T00:00:00Z",
   instanceSettings: { visibility, data_version: 0 },
   ...Object.fromEntries(BACKUP_TABLES.map((table) => [table, []])),
   ...extra,
@@ -18,9 +20,15 @@ async function mockExport(page: import("@playwright/test").Page, state: () => Re
   await page.route("**/api/admin/export/*", async (route) => {
     const archive = state();
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/start")) return route.fulfill({
-      json: { version: archive.instanceSettings.data_version, exportedAt: archive.exportedAt, instanceSettings: archive.instanceSettings, tables: BACKUP_TABLES },
-    });
+    if (path.endsWith("/start"))
+      return route.fulfill({
+        json: {
+          version: archive.instanceSettings.data_version,
+          exportedAt: archive.exportedAt,
+          instanceSettings: archive.instanceSettings,
+          tables: BACKUP_TABLES,
+        },
+      });
     if (path.endsWith("/end")) return route.fulfill({ json: { done: true } });
     const table = route.request().postDataJSON().table as keyof typeof archive;
     return route.fulfill({ json: { rows: archive[table] ?? [], next: null } });
@@ -44,18 +52,25 @@ async function mockRestore(page: import("@playwright/test").Page) {
 }
 
 test("Admin shows validation beside the configuration and accepts versioned config", async ({ page }) => {
-  await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.v = 1; });
+  await patch(page, (snapshot) => {
+    snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.v = 1;
+  });
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("Warning: config.yml has a setting this version does not recognize: v", { exact: true })).toHaveCount(0);
-  // The fixture sets neither committee rule: valid, but said (#94).
+  // The fixture sets neither committee rule: valid, but said.
   await expect(page.getByText("Warning: No committee quorum rule is set")).toBeVisible();
   await expect(page.getByText("Warning: No committee recommendation rule is set")).toBeVisible();
   await expect(page.getByText("No configuration problems found.")).toHaveCount(0);
 });
 
-test("the configuration check passes once both committee rules are set (#94)", async ({ page }) => {
+test("the configuration check passes once both committee rules are set", async ({ page }) => {
   const rule = { label: "A majority", basis: "Bylaws Art. IV" };
-  await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.committee_rules = { quorum: rule, recommendation: rule }; });
+  await patch(page, (snapshot) => {
+    snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.committee_rules = {
+      quorum: rule,
+      recommendation: rule,
+    };
+  });
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("No configuration problems found.")).toBeVisible();
 });
@@ -82,13 +97,21 @@ test("a chair manages people for their set and sees nothing instance-wide", asyn
   await expect(page.getByRole("status")).toContainText("Added.");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/members");
-  expect(sent[0]!.body).toEqual({ action: "add", email: "New.Person@Example.org", name: "New Person", set: "birthday-party", role: "member" });
+  expect(sent[0]!.body).toEqual({
+    action: "add",
+    email: "New.Person@Example.org",
+    name: "New Person",
+    set: "birthday-party",
+    role: "member",
+  });
 });
 
 test("an admin can also make chairs and admins, and is told when the sign-in list could not follow", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
-  const sent = await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { failed: "add", added: false, removed: false, tidied: 0, held: 0 } } }]);
+  const sent = await mockWrites(page, [
+    { path: "/api/members", json: { ok: true, signIn: { failed: "add", added: false, removed: false, tidied: 0, held: 0 } } },
+  ]);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByLabel("Role in The Birthday Party").locator("option")).toHaveText(["Chair", "Member", "Alternate", "Non-voting"]);
   await page.getByLabel("Email").fill("a@example.org");
@@ -102,7 +125,11 @@ test("an admin can also make chairs and admins, and is told when the sign-in lis
 
 test("a chair changes a role, renames and removes a person from the table without typing an email", async ({ page }) => {
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
-  await mockRoster(page, [{ id: 3, name: "Chris Chair", role: "chair" }, { id: 7, name: "Bea Member", role: "member" }, { id: 9, name: "Ada Admin", role: "member", admin: true }]);
+  await mockRoster(page, [
+    { id: 3, name: "Chris Chair", role: "chair" },
+    { id: 7, name: "Bea Member", role: "member" },
+    { id: 9, name: "Ada Admin", role: "member", admin: true },
+  ]);
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   const table = page.getByRole("table");
@@ -144,8 +171,13 @@ test("a chair changes a role, renames and removes a person from the table withou
 
 test("an admin removes a person from the whole instance from the confirmation, and a held tidy is theirs to confirm", async ({ page }) => {
   await signIn(page, admin);
-  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }, { id: 8, name: "No Role", role: null }]);
-  const sent = await mockWrites(page, [{ path: "/api/members", times: 1, json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 5 } } }]);
+  await mockRoster(page, [
+    { id: 7, name: "Bea Member", role: "member" },
+    { id: 8, name: "No Role", role: null },
+  ]);
+  const sent = await mockWrites(page, [
+    { path: "/api/members", times: 1, json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 5 } } },
+  ]);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("table").getByRole("row", { name: /No Role/ })).toContainText("No role in");
   await expect(page.getByLabel("Confirm a large removal")).toHaveCount(0);
@@ -154,7 +186,12 @@ test("an admin removes a person from the whole instance from the confirmation, a
   await expect(page.getByRole("status")).toContainText("5 addresses are still on the sign-in list");
   await page.getByLabel("Confirm a large removal").check();
   await page.getByRole("button", { name: "Check sign-in list" }).click();
-  await expect.poll(() => sent.map((s) => s.body)).toEqual([{ action: "remove", id: 7 }, { action: "tidy", confirm: true }]);
+  await expect
+    .poll(() => sent.map((s) => s.body))
+    .toEqual([
+      { action: "remove", id: 7 },
+      { action: "tidy", confirm: true },
+    ]);
 });
 
 test("a chair is told an admin must confirm a held removal, and is not offered the confirmation", async ({ page }) => {
@@ -180,12 +217,15 @@ test("the roster keeps people on connection loss and clears them on a confirmed 
   await mockRoster(page, [{ id: 7, name: "Private Roster Name", role: "member" }]);
   await mockWrites(page);
   let revision = 1;
-  await patch(page, snapshot => { snapshot.revision = revision; });
+  await patch(page, (snapshot) => {
+    snapshot.revision = revision;
+  });
   let outcome: "success" | "network" | "forbidden" | "expired" = "success";
-  await page.route(/\/api\/members\?/, route => {
+  await page.route(/\/api\/members\?/, (route) => {
     if (outcome === "network") return route.abort();
     if (outcome === "forbidden") return route.fulfill({ status: 403, contentType: "text/html", body: "<p>Access denied</p>" });
-    if (outcome === "expired") return route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } });
+    if (outcome === "expired")
+      return route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } });
     return route.fallback();
   });
   await page.goto("/#/birthday-party/admin");
@@ -218,7 +258,9 @@ test("the roster keeps people on connection loss and clears them on a confirmed 
 
 test("a refusal says why, lists the problems, and keeps what was typed", async ({ page }) => {
   await signIn(page, admin);
-  await mockWrites(page, [{ path: "/api/admin/seed", status: 400, json: { error: "invalid-seed", problems: ["proposal 3: find occurs twice"] } }]);
+  await mockWrites(page, [
+    { path: "/api/admin/seed", status: 400, json: { error: "invalid-seed", problems: ["proposal 3: find occurs twice"] } },
+  ]);
   await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Seed file (YAML)").fill("set: birthday-party\nproposals: []\n");
   await page.getByRole("button", { name: "Check and seed" }).click();
@@ -254,7 +296,9 @@ test("each visibility choice says in plain words what it does, and redacted says
 
 test("closing the instance needs no confirmation and sends none", async ({ page }) => {
   await signIn(page, admin);
-  await patch(page, (json) => { json.visibility = "public"; });
+  await patch(page, (json) => {
+    json.visibility = "public";
+  });
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   await page.getByRole("radio", { name: "Private" }).check();
@@ -286,12 +330,16 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
   await page.goto("/#/birthday-party/admin");
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await expect(restore).toBeDisabled();
-  await page.getByLabel("Restore from a backup").setInputFiles({ name: "not.json", mimeType: "application/json", buffer: Buffer.from("nonsense") });
+  await page
+    .getByLabel("Restore from a backup")
+    .setInputFiles({ name: "not.json", mimeType: "application/json", buffer: Buffer.from("nonsense") });
   await page.getByLabel(/replaces every record here/).check();
   await restore.click();
   await expect(page.getByRole("alert")).toContainText("not a backup");
   expect(sent).toHaveLength(0);
-  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile())) });
+  await page
+    .getByLabel("Restore from a backup")
+    .setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile())) });
   await expect(restore).toBeDisabled(); // a different file needs the tick again
   await page.getByLabel(/replaces every record here/).check();
   await restore.click();
@@ -310,7 +358,9 @@ test("a gzip backup whose checksum fails is never sealed or installed", async ({
   await signIn(page, admin);
   const finished = await mockRestore(page);
   const sealed: string[] = [];
-  page.on("request", (request) => { if (request.url().endsWith("/api/admin/restore/seal")) sealed.push(request.url()); });
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/admin/restore/seal")) sealed.push(request.url());
+  });
   const bytes = gzipSync(JSON.stringify(backupFile()));
   bytes[bytes.length - 8] = bytes[bytes.length - 8]! ^ 1;
   await startRestore(page, bytes);
@@ -323,9 +373,11 @@ test("a restore waits out the rate limit and carries on", async ({ page }) => {
   await signIn(page, admin);
   const finished = await mockRestore(page);
   let limited = 0;
-  await page.route("**/api/admin/restore/seal", (route) => limited++ === 0
-    ? route.fulfill({ status: 429, headers: { "retry-after": "1" }, json: { error: "rate-limited" } })
-    : route.fulfill({ json: { sealed: true } }));
+  await page.route("**/api/admin/restore/seal", (route) =>
+    limited++ === 0
+      ? route.fulfill({ status: 429, headers: { "retry-after": "1" }, json: { error: "rate-limited" } })
+      : route.fulfill({ json: { sealed: true } }),
+  );
   await startRestore(page, gzipSync(JSON.stringify(backupFile())));
   await expect(page.getByRole("status")).toContainText("Restored.");
   expect(limited).toBe(2);
@@ -371,12 +423,17 @@ test("export posts and downloads the backup file and says where to keep it", asy
 
 test("an Access redirect on backup export gives a failure and no download", async ({ page }) => {
   await signIn(page, admin);
-  await page.route("**/api/admin/export/start", route => route.fulfill({
-    status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" },
-  }));
+  await page.route("**/api/admin/export/start", (route) =>
+    route.fulfill({
+      status: 302,
+      headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" },
+    }),
+  );
   await page.goto("/#/birthday-party/admin");
   let downloaded = false;
-  page.on("download", () => { downloaded = true; });
+  page.on("download", () => {
+    downloaded = true;
+  });
   await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
   await expect(page.getByRole("button", { name: "Export backup (.json.gz)" })).toHaveCount(0);
   expect(downloaded).toBe(false);
@@ -385,13 +442,15 @@ test("an Access redirect on backup export gives a failure and no download", asyn
 test("a backup still pending when another tab signs out is discarded", async ({ page, context }) => {
   const sibling = await context.newPage();
   await signIn(sibling, admin);
-  await sibling.route("**/cdn-cgi/access/logout", route => route.fulfill({ body: "Signed out" }));
+  await sibling.route("**/cdn-cgi/access/logout", (route) => route.fulfill({ body: "Signed out" }));
   await sibling.goto("/#/birthday-party");
 
   await signIn(page, admin);
   let release!: () => void;
-  const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/admin/export/start", async route => {
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/admin/export/start", async (route) => {
     await pending;
     await route.fulfill({ json: { format: "librecanon-backup", v: 2 } });
   });
@@ -427,7 +486,11 @@ test("a backup file cannot confirm opening the instance on the admin's behalf", 
   await signIn(page, admin);
   const sent = await mockRestore(page);
   await page.goto("/#/birthday-party/admin");
-  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile("private", { confirmOpen: true }))) });
+  await page.getByLabel("Restore from a backup").setInputFiles({
+    name: "b.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(backupFile("private", { confirmOpen: true }))),
+  });
   await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
@@ -451,13 +514,13 @@ test("a saved setting whose read fails offers only Retry refresh, then shows the
   await expect(save).toBeDisabled();
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(save).toBeEnabled();
-  // The recovery button is gone: focus lands on the heading of the section that was saved, not the body (#19).
+  // The recovery button is gone: focus lands on the heading of the section that was saved, not the body.
   await expect(page.getByRole("heading", { name: "Instance settings" })).toBeFocused();
   await expect(page.getByLabel("Organization name")).toHaveValue("");
   expect(sent).toHaveLength(1);
 });
 
-test("Save on a session Access now redirects to its login sends nothing and says access ended (#73)", async ({ page }) => {
+test("Save on a session Access now redirects to its login sends nothing and says access ended", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
@@ -471,7 +534,7 @@ test("Save on a session Access now redirects to its login sends nothing and says
   expect(sent).toHaveLength(0);
 });
 
-test("returning to the tab on a session Access now redirects says access ended at once (#73)", async ({ page }) => {
+test("returning to the tab on a session Access now redirects says access ended at once", async ({ page }) => {
   await signIn(page, admin);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
@@ -500,7 +563,9 @@ test("an uncertain admin write is not repeated, and a failed check leaves it off
   expect(sent).toHaveLength(1);
 });
 
-test("leaving Admin after a saved setting whose read failed, then retrying, shows the record before Save is possible again", async ({ page }) => {
+test("leaving Admin after a saved setting whose read failed, then retrying, shows the record before Save is possible again", async ({
+  page,
+}) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
@@ -538,7 +603,9 @@ test("a chair sees Committee only, and the committee settings read-only with a l
 
 test("an admin sees both parts and edits the convention date without uploading a file", async ({ page }) => {
   await signIn(page, admin);
-  await patch(page, (json) => { birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
+  await patch(page, (json) => {
+    birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" };
+  });
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Instance", exact: true })).toBeVisible();
@@ -555,8 +622,17 @@ test("an admin sees both parts and edits the convention date without uploading a
 
 test("clearing the convention sends null, and a rule without a basis is refused with the Worker's reason", async ({ page }) => {
   await signIn(page, admin);
-  await patch(page, (json) => { birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
-  const sent = await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 400, times: 1, json: { error: "invalid-config", problems: ["committee_rules.quorum.basis is required: cite the bylaws"] } }]);
+  await patch(page, (json) => {
+    birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" };
+  });
+  const sent = await mockWrites(page, [
+    {
+      path: "/api/admin/committee-settings",
+      status: 400,
+      times: 1,
+      json: { error: "invalid-config", problems: ["committee_rules.quorum.basis is required: cite the bylaws"] },
+    },
+  ]);
   await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Convention name").fill("");
   await page.getByLabel("Convention date").fill("");
@@ -567,10 +643,17 @@ test("clearing the convention sends null, and a rule without a basis is refused 
   expect(sent[0]!.body["committee_rules"]).toEqual({ quorum: { label: "A majority" } });
 });
 
-test("people who cannot sign in are marked in the roster, and the repair is Add person with their name and role filled in", async ({ page }) => {
+test("people who cannot sign in are marked in the roster, and the repair is Add person with their name and role filled in", async ({
+  page,
+}) => {
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
-  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }, { id: 8, name: "Cy Alternate", role: "alternate" }]);
-  const sent = await mockWrites(page, [{ path: "/api/members", json: { ok: true, unmatched: [{ id: 7, name: "Bea Member" }], dataVersion: null } }]);
+  await mockRoster(page, [
+    { id: 7, name: "Bea Member", role: "member" },
+    { id: 8, name: "Cy Alternate", role: "alternate" },
+  ]);
+  const sent = await mockWrites(page, [
+    { path: "/api/members", json: { ok: true, unmatched: [{ id: 7, name: "Bea Member" }], dataVersion: null } },
+  ]);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
@@ -586,12 +669,16 @@ test("people who cannot sign in are marked in the roster, and the repair is Add 
   await expect(page.getByRole("status")).toContainText("Type Bea Member's address and choose Add person.");
   await page.getByLabel("Email").fill("bea@example.org");
   await page.getByRole("button", { name: "Add person", exact: true }).click();
-  await expect.poll(() => sent[1]?.body).toEqual({ action: "add", email: "bea@example.org", name: "Bea Member", set: "birthday-party", role: "member" });
+  await expect
+    .poll(() => sent[1]?.body)
+    .toEqual({ action: "add", email: "bea@example.org", name: "Bea Member", set: "birthday-party", role: "member" });
   await expect(page.getByRole("status")).toContainText("use Change address on the old entry for Bea Member");
   await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
 });
 
-test("a chair changes a person's address: the current one is shown, the new one is typed, and a taken address is said plainly", async ({ page }) => {
+test("a chair changes a person's address: the current one is shown, the new one is typed, and a taken address is said plainly", async ({
+  page,
+}) => {
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   const sent = await mockWrites(page, [
@@ -714,10 +801,12 @@ test("typed settings survive a roster action: only a save or a recovery refills 
   await expect(page.getByLabel("Convention name")).toHaveValue("Typed too");
 });
 
-// #36: a refusal that names a field marks that field, says why beside it, and moves focus to the first.
+// A refusal that names a field marks that field, says why beside it, and moves focus to the first.
 test("a settings refusal marks the field it names, says why, takes focus, and clears when the person types", async ({ page }) => {
   await signIn(page, admin);
-  await mockWrites(page, [{ path: "/api/admin/settings", status: 400, json: { error: "invalid-settings", problems: ["organization.url is not valid"] } }]);
+  await mockWrites(page, [
+    { path: "/api/admin/settings", status: 400, json: { error: "invalid-settings", problems: ["organization.url is not valid"] } },
+  ]);
   await page.goto("/#/birthday-party/admin");
   const website = page.getByLabel("Website");
   await website.fill("not a web address");
@@ -732,7 +821,16 @@ test("a settings refusal marks the field it names, says why, takes focus, and cl
 
 test("a committee refusal marks the rule field it names, among two rules of the same labels", async ({ page }) => {
   await signIn(page, admin);
-  await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 400, json: { error: "invalid-config", problems: ["committee_rules.quorum.basis is required: cite the bylaws or the parliamentary authority the rule comes from"] } }]);
+  await mockWrites(page, [
+    {
+      path: "/api/admin/committee-settings",
+      status: 400,
+      json: {
+        error: "invalid-config",
+        problems: ["committee_rules.quorum.basis is required: cite the bylaws or the parliamentary authority the rule comes from"],
+      },
+    },
+  ]);
   await page.goto("/#/birthday-party/admin");
   const quorum = page.getByRole("group", { name: "Committee quorum" });
   await quorum.getByLabel("Rule", { exact: true }).fill("A majority");
@@ -746,10 +844,16 @@ test("a committee refusal marks the rule field it names, among two rules of the 
 
 test("restore asks to open the record only when the backup is more open, and names both", async ({ page }) => {
   await signIn(page, admin);
-  await patch(page, (json) => { json.visibility = "private"; });
+  await patch(page, (json) => {
+    json.visibility = "private";
+  });
   const sent = await mockRestore(page);
   await page.goto("/#/birthday-party/admin");
-  const backup = (visibility: string) => ({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile(visibility))) });
+  const backup = (visibility: string) => ({
+    name: "b.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(backupFile(visibility))),
+  });
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await page.getByLabel("Restore from a backup").setInputFiles(backup("private"));
   await expect(page.getByLabel(/Restore it and open the record/)).toHaveCount(0);
@@ -766,7 +870,10 @@ test("restore asks to open the record only when the backup is more open, and nam
   expect(sent[0]).toMatchObject({ confirmOpen: true });
 });
 
-test("a missing Access policy is explained to an admin with what to set, and to a chair as a matter for an admin", async ({ page, browser }) => {
+test("a missing Access policy is explained to an admin with what to set, and to a chair as a matter for an admin", async ({
+  page,
+  browser,
+}) => {
   const refuse = [{ path: "/api/members", status: 503, json: { error: "access-not-configured" } }];
   const add = async (p: typeof page) => {
     await p.goto("/#/birthday-party/admin");
@@ -802,18 +909,32 @@ test("an admin gives a role in this set to someone on the roster who has none", 
   expect(sent[0]!.body).toEqual({ action: "set-role", id: 8, set: "birthday-party", role: "alternate" });
 });
 
-test.describe("machine review settings (#70)", () => {
-  const config = (over: Record<string, unknown> = {}) => ({ configured: true, endpointHost: "llm.example.com", enabled: false, confirmedHost: null, model: null, instructions: null, mode: "button", hourlyLimit: 20, personHourlyLimit: 5, ...over });
+test.describe("machine review settings", () => {
+  const config = (over: Record<string, unknown> = {}) => ({
+    configured: true,
+    endpointHost: "llm.example.com",
+    enabled: false,
+    confirmedHost: null,
+    model: null,
+    instructions: null,
+    mode: "button",
+    hourlyLimit: 20,
+    personHourlyLimit: 5,
+    ...over,
+  });
   const serve = async (page: import("@playwright/test").Page, c: Record<string, unknown>, visibility = "private") =>
     page.route("**/api/admin/review", (route) => route.fulfill({ json: { config: c, visibility } }));
-  const section = (page: import("@playwright/test").Page) => page.locator("section", { has: page.getByRole("heading", { name: "Machine review" }) });
+  const section = (page: import("@playwright/test").Page) =>
+    page.locator("section", { has: page.getByRole("heading", { name: "Machine review" }) });
 
   test("not set up: says what the Cloudflare account holder sets, and every control is off", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config({ configured: false, endpointHost: null }));
     await page.goto("/#/birthday-party/admin");
     const s = section(page);
-    await expect(s.getByText("Not set up. The Cloudflare account holder sets the REVIEW_BASE_URL and REVIEW_API_KEY secrets for this site.")).toBeVisible();
+    await expect(
+      s.getByText("Not set up. The Cloudflare account holder sets the REVIEW_BASE_URL and REVIEW_API_KEY secrets for this site."),
+    ).toBeVisible();
     await expect(s.getByLabel("Enable machine review")).toBeDisabled();
     await expect(s.getByLabel("Model")).toBeDisabled();
     await expect(s.getByRole("button", { name: "Save review settings" })).toBeDisabled();
@@ -823,12 +944,19 @@ test.describe("machine review settings (#70)", () => {
   test("turning it on, on a private instance, asks to send text to the named host and needs a model first", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config());
-    const sent = await mockWrites(page, [{ path: "/api/admin/review-settings", json: { ok: true, config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }) } }]);
+    const sent = await mockWrites(page, [
+      {
+        path: "/api/admin/review-settings",
+        json: { ok: true, config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }) },
+      },
+    ]);
     await page.goto("/#/birthday-party/admin");
     const s = section(page);
     await expect(s.getByText("Service: llm.example.com")).toBeVisible();
     await s.getByLabel("Enable machine review").check();
-    const confirm = s.getByLabel(/This instance is private: its unpublished work will leave Cloudflare\. Proposal and adopted text will be sent to llm\.example\.com\./);
+    const confirm = s.getByLabel(
+      /This instance is private: its unpublished work will leave Cloudflare\. Proposal and adopted text will be sent to llm\.example\.com\./,
+    );
     await expect(confirm).toBeVisible();
     const save = s.getByRole("button", { name: "Save review settings" });
     await expect(save).toBeDisabled();
@@ -839,7 +967,17 @@ test.describe("machine review settings (#70)", () => {
     await save.click();
     await expect(s.getByRole("status")).toContainText("Machine review settings saved.");
     expect(sent[0]!.path).toBe("/api/admin/review-settings");
-    expect(sent[0]!.body).toEqual({ enabled: true, model: "gpt-test", instructions: "", mode: "button", hourlyLimit: 20, personHourlyLimit: 5, confirmThirdParty: true, confirmHost: "llm.example.com", confirmVisibility: "private" });
+    expect(sent[0]!.body).toEqual({
+      enabled: true,
+      model: "gpt-test",
+      instructions: "",
+      mode: "button",
+      hourlyLimit: 20,
+      personHourlyLimit: 5,
+      confirmThirdParty: true,
+      confirmHost: "llm.example.com",
+      confirmVisibility: "private",
+    });
   });
 
   test("on an open instance the confirmation does not speak of a private instance", async ({ page }) => {
@@ -847,7 +985,9 @@ test.describe("machine review settings (#70)", () => {
     await serve(page, config(), "public");
     await page.goto("/#/birthday-party/admin");
     await section(page).getByLabel("Enable machine review").check();
-    await expect(section(page).getByText("Proposal and adopted text will be sent to llm.example.com. That service’s own terms decide what it keeps.")).toBeVisible();
+    await expect(
+      section(page).getByText("Proposal and adopted text will be sent to llm.example.com. That service’s own terms decide what it keeps."),
+    ).toBeVisible();
     await expect(section(page).getByText(/This instance is private/)).toHaveCount(0);
   });
 
@@ -866,7 +1006,15 @@ test.describe("machine review settings (#70)", () => {
   test("an uncertain review-settings save is checked once and clears, with focus back on the section", async ({ page }) => {
     await signIn(page, admin);
     let reads = 0;
-    await page.route("**/api/admin/review", (route) => (reads++, route.fulfill({ json: { config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }), visibility: "private" } })));
+    await page.route(
+      "**/api/admin/review",
+      (route) => (
+        reads++,
+        route.fulfill({
+          json: { config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }), visibility: "private" },
+        })
+      ),
+    );
     const sent = await mockWrites(page, [{ path: "/api/admin/review-settings", status: 503, json: { error: "unavailable" } }]);
     await page.goto("/#/birthday-party/admin");
     const save = section(page).getByRole("button", { name: "Save review settings" });
@@ -884,7 +1032,9 @@ test.describe("machine review settings (#70)", () => {
   test("a consent refused because the host changed shows the new host, asks again and keeps the typing", async ({ page }) => {
     await signIn(page, admin);
     let host = "llm.example.com";
-    await page.route("**/api/admin/review", (route) => route.fulfill({ json: { config: config({ endpointHost: host }), visibility: "private" } }));
+    await page.route("**/api/admin/review", (route) =>
+      route.fulfill({ json: { config: config({ endpointHost: host }), visibility: "private" } }),
+    );
     await mockWrites(page, [{ path: "/api/admin/review-settings", status: 409, json: { error: "confirm-third-party" } }]);
     await page.goto("/#/birthday-party/admin");
     const s = section(page);
@@ -918,20 +1068,30 @@ test.describe("machine review settings (#70)", () => {
   });
 });
 
-test("a chair, who has no Check sign-in list button, is told to ask an admin (#111)", async ({ page }) => {
+test("a chair, who has no Check sign-in list button, is told to ask an admin", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "chair" } });
-  await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "tidy" } } }) : route.fallback()));
+  await page.route(/\/api\/members\?/, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "tidy" } } })
+      : route.fallback(),
+  );
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("The sign-in list may have been out of step")).toContainText("Ask an admin to choose Check sign-in list.");
   await expect(page.getByRole("button", { name: "Check sign-in list" })).toHaveCount(0);
 });
 
-test("a sign-in list out of step with the committee list stays flagged until a clean check (#77)", async ({ page }) => {
+test("a sign-in list out of step with the committee list stays flagged until a clean check", async ({ page }) => {
   await signIn(page, admin);
   let drift: { since: string; step: string } | null = { since: "2026-11-20T12:00:00.000Z", step: "tidy" };
   let reads = 0;
-  await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? (reads++, route.fulfill({ json: { people: [{ id: 7, name: "Bea Member", role: "member", admin: false }], drift } })) : route.fallback()));
-  await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 0, missing: 1 } } }]);
+  await page.route(/\/api\/members\?/, (route) =>
+    route.request().method() === "GET"
+      ? (reads++, route.fulfill({ json: { people: [{ id: 7, name: "Bea Member", role: "member", admin: false }], drift } }))
+      : route.fallback(),
+  );
+  await mockWrites(page, [
+    { path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 0, missing: 1 } } },
+  ]);
   await page.goto("/#/birthday-party/admin");
   const banner = page.getByText("The sign-in list may have been out of step with the committee's list since");
   await expect(banner).toBeVisible();
@@ -944,23 +1104,29 @@ test("a sign-in list out of step with the committee list stays flagged until a c
   await expect(banner).toHaveCount(0);
 });
 
-test("a held check tells a chair that an admin must confirm it (#77)", async ({ page }) => {
+test("a held check tells a chair that an admin must confirm it", async ({ page }) => {
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
-  await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "held" } } }) : route.fallback()));
+  await page.route(/\/api\/members\?/, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "held" } } })
+      : route.fallback(),
+  );
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("An admin must choose Check sign-in list and confirm the large removal.")).toBeVisible();
 });
 
-test("a change refused because another is still running says to try again (#77)", async ({ page }) => {
+test("a change refused because another is still running says to try again", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, []);
   await mockWrites(page, [{ path: "/api/members", status: 409, json: { error: "sign-in-busy" } }]);
   await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Check sign-in list" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Another change to the sign-in list is still running. Try again in a minute." })).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Another change to the sign-in list is still running. Try again in a minute." }),
+  ).toBeVisible();
 });
 
-test.describe("New term (#15)", () => {
+test.describe("New term", () => {
   const DOC = "The Birthday Party Bylaws";
   const setUp = async (page: import("@playwright/test").Page, answers: Parameters<typeof mockWrites>[1] = [], moveAfter = Infinity) => {
     await signIn(page, admin);
@@ -970,7 +1136,20 @@ test.describe("New term (#15)", () => {
       birthdayPartySet.config.convention = { name: "2027 Convention", date: "2027-04-17" };
       // The fixture has no proposal in a package status (CLAUDE.md trap 6a): #5 (id 2) is recommended, so the close list has a Recommended group.
       const two = birthdayPartySet.proposals.find((p: { id: string }) => p.id === "2");
-      Object.assign(two, { status: "recommended", locked: true, statusHistory: [{ id: "9001", status: "recommended", tally: { yes: 5, no: 1, abstain: 0 }, date: "2027-03-01", by: "Chair", boundRev: two.revision }] });
+      Object.assign(two, {
+        status: "recommended",
+        locked: true,
+        statusHistory: [
+          {
+            id: "9001",
+            status: "recommended",
+            tally: { yes: 5, no: 1, abstain: 0 },
+            date: "2027-03-01",
+            by: "Chair",
+            boundRev: two.revision,
+          },
+        ],
+      });
       // From the read after `moveAfter`, the stored text is another one (an import by someone else).
       if (++reads > moveAfter) birthdayPartySet.documents[0].base.sha = "f".repeat(64);
     });
@@ -984,7 +1163,8 @@ test.describe("New term (#15)", () => {
     await expect(page.getByText("Done: backup downloaded.")).toBeVisible();
     return sent;
   };
-  const newTerm = (page: import("@playwright/test").Page) => page.locator("section", { has: page.getByRole("heading", { name: "New term" }) });
+  const newTerm = (page: import("@playwright/test").Page) =>
+    page.locator("section", { has: page.getByRole("heading", { name: "New term" }) });
   const PDF = "ARTICLE I – NAME\nThe chair shall\n12\n\npreside.\n";
 
   test("rebuilds a PDF copy, compares it with the stored text, and imports it after the shorter-text confirmation", async ({ page }) => {
@@ -992,7 +1172,9 @@ test.describe("New term (#15)", () => {
     await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
     await expect(newTerm(page).getByText("Pasted 7 words; the text to import has 7.")).toBeVisible();
     await expect(newTerm(page).getByText("Taken out: 12 (line 3).")).toBeVisible();
-    await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(/# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/);
+    await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(
+      /# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/,
+    );
     await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2027-04-17 (2027 Convention)");
     const importButton = page.getByRole("button", { name: `Import ${DOC}` });
     await expect(importButton).toBeDisabled();
@@ -1003,7 +1185,9 @@ test.describe("New term (#15)", () => {
     const req = sent.find((s) => s.path === "/api/admin/import-document")!;
     expect(req.body).toMatchObject({ set: "birthday-party", doc: "bylaws" });
     expect(req.body["expectedSha"]).toMatch(/^[0-9a-f]{64}$/);
-    expect(req.body["text"]).toMatch(/^---\ntitle: The Birthday Party Bylaws\nsource: https:\/\/\S+\nadopted: "2027-04-17 \(2027 Convention\)"\n---\n\n# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/);
+    expect(req.body["text"]).toMatch(
+      /^---\ntitle: The Birthday Party Bylaws\nsource: https:\/\/\S+\nadopted: "2027-04-17 \(2027 Convention\)"\n---\n\n# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/,
+    );
   });
 
   test("text that was not read as UTF-8 marks the field and keeps Import off; Nothing changed sends nothing", async ({ page }) => {
@@ -1046,8 +1230,23 @@ test.describe("New term (#15)", () => {
     await page.getByRole("button", { name: `Nothing changed, ${DOC}` }).click();
     await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
   };
-  const RECEIPT = { id: "11111111-1111-4111-8111-111111111111", cycle: "2029", previous: "2027", carried: [{ from: 1, number: 19, id: "Z" }], closed: 18, cleared: false };
-  const CLOSED = { ok: true, set: "birthday-party", cycle: "2029", carried: RECEIPT.carried, closed: 18, receipt: RECEIPT, dataVersion: null };
+  const RECEIPT = {
+    id: "11111111-1111-4111-8111-111111111111",
+    cycle: "2029",
+    previous: "2027",
+    carried: [{ from: 1, number: 19, id: "Z" }],
+    closed: 18,
+    cleared: false,
+  };
+  const CLOSED = {
+    ok: true,
+    set: "birthday-party",
+    cycle: "2029",
+    carried: RECEIPT.carried,
+    closed: 18,
+    receipt: RECEIPT,
+    dataVersion: null,
+  };
 
   test("closes the cycle: every open proposal is sent with its choice, one carried to be ratified", async ({ page }) => {
     const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }]);
@@ -1068,11 +1267,20 @@ test.describe("New term (#15)", () => {
     await newTerm(page).getByLabel("What became of #5", { exact: true }).fill("Not reached");
     await close.click();
     const dialog = page.getByRole("dialog", { name: "Close the cycle?" });
-    await expect(dialog).toContainText("18 open proposals will close with cycle 2027, and 1 proposal will be carried into 2029 as new ones.");
+    await expect(dialog).toContainText(
+      "18 open proposals will close with cycle 2027, and 1 proposal will be carried into 2029 as new ones.",
+    );
     await dialog.getByRole("button", { name: "Close the cycle" }).click();
-    await expect(newTerm(page).getByText("Done: 18 proposals closed; the cycle is now 2029. Carried forward: #1 as #19 (Z).")).toBeVisible();
+    await expect(
+      newTerm(page).getByText("Done: 18 proposals closed; the cycle is now 2029. Carried forward: #1 as #19 (Z)."),
+    ).toBeVisible();
     const req = sent.find((x) => x.path === "/api/admin/new-term")!;
-    expect(req.body).toMatchObject({ set: "birthday-party", expected: { cycle: "2027", convention: { name: "2027 Convention", date: "2027-04-17" } }, cycle: "2029", convention: null });
+    expect(req.body).toMatchObject({
+      set: "birthday-party",
+      expected: { cycle: "2027", convention: { name: "2027 Convention", date: "2027-04-17" } },
+      cycle: "2029",
+      convention: null,
+    });
     expect(typeof req.body["expectedDataVersion"]).toBe("number");
     const rows = req.body["rows"] as Array<Record<string, unknown>>;
     expect(rows).toHaveLength(18);
@@ -1084,9 +1292,9 @@ test.describe("New term (#15)", () => {
   test("keeps a fresh rollover blocked until the receipt read succeeds", async ({ page }) => {
     await signIn(page, admin);
     let retry = false;
-    await page.route("**/api/members?set=birthday-party", (route) => retry
-      ? route.fulfill({ json: { newTerm: RECEIPT, people: [] } })
-      : route.fulfill({ status: 503, json: { error: "unavailable" } }));
+    await page.route("**/api/members?set=birthday-party", (route) =>
+      retry ? route.fulfill({ json: { newTerm: RECEIPT, people: [] } }) : route.fulfill({ status: 503, json: { error: "unavailable" } }),
+    );
     await page.goto("/#/birthday-party/admin");
     const scope = newTerm(page);
     await expect(scope.getByText("The new-term record could not be read.")).toBeVisible();
@@ -1120,12 +1328,32 @@ test.describe("New term (#15)", () => {
       rolled = true;
       return route.abort("failed");
     });
-    await mockExport(page, () => backupFile("private", {
-      instanceSettings: { visibility: "private", data_version: revision },
-      sets: [{ id: "birthday-party", new_term_json: JSON.stringify({ ...receipt, name: "Committee", cutoff: 0, included: [], rows: [], statuses: [], report: "Frozen report" }) }],
-    }));
+    await mockExport(page, () =>
+      backupFile("private", {
+        instanceSettings: { visibility: "private", data_version: revision },
+        sets: [
+          {
+            id: "birthday-party",
+            new_term_json: JSON.stringify({
+              ...receipt,
+              name: "Committee",
+              cutoff: 0,
+              included: [],
+              rows: [],
+              statuses: [],
+              report: "Frozen report",
+            }),
+          },
+        ],
+      }),
+    );
     await page.route("**/api/members", (route) => {
-      expect(route.request().postDataJSON()).toEqual({ action: "clear-set", set: "birthday-party", expectedDataVersion: revision, transition: receipt.id });
+      expect(route.request().postDataJSON()).toEqual({
+        action: "clear-set",
+        set: "birthday-party",
+        expectedDataVersion: revision,
+        transition: receipt.id,
+      });
       if (newWrite) {
         newWrite = false;
         return route.fulfill({ status: 409, json: { error: "archive-changed" } });
@@ -1133,9 +1361,17 @@ test.describe("New term (#15)", () => {
       cleared = true;
       return route.abort("failed");
     });
-    await page.route("**/api/members?set=birthday-party", (route) => route.fulfill({
-      json: { ...(rolled && { newTerm: { ...receipt, cleared } }), people: [{ id: 9, name: "Ada Admin", role: null, admin: true }, ...(!cleared ? [{ id: 7, name: "Bea Member", role: "member", admin: false }] : [])] },
-    }));
+    await page.route("**/api/members?set=birthday-party", (route) =>
+      route.fulfill({
+        json: {
+          ...(rolled && { newTerm: { ...receipt, cleared } }),
+          people: [
+            { id: 9, name: "Ada Admin", role: null, admin: true },
+            ...(!cleared ? [{ id: 7, name: "Bea Member", role: "member", admin: false }] : []),
+          ],
+        },
+      }),
+    );
     await page.reload();
     const restore = page.waitForEvent("download");
     await scope.getByRole("button", { name: "Download a backup", exact: true }).click();
@@ -1153,7 +1389,10 @@ test.describe("New term (#15)", () => {
     await expect(page.getByRole("row", { name: /Bea Member/ })).toBeVisible();
     const confirmClear = async () => {
       await scope.getByRole("button", { name: "Clear this committee's roles…" }).click();
-      await page.getByRole("dialog", { name: "Clear this committee's roles?" }).getByRole("button", { name: "Clear this committee's roles", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Clear this committee's roles?" })
+        .getByRole("button", { name: "Clear this committee's roles", exact: true })
+        .click();
     };
     await confirmClear();
     await expect(scope.getByRole("alert").filter({ hasText: "The record changed after the archive was downloaded." })).toBeVisible();
@@ -1184,7 +1423,9 @@ test.describe("New term (#15)", () => {
     const reread = page.waitForRequest("**/data/snapshot.json");
     await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
     await reread;
-    await expect(newTerm(page).getByRole("alert")).toContainText("The open proposals changed since this list was read. Check the list again.");
+    await expect(newTerm(page).getByRole("alert")).toContainText(
+      "The open proposals changed since this list was read. Check the list again.",
+    );
     await expect(page.getByRole("button", { name: "Close the cycle…" })).toBeEnabled();
   });
 
@@ -1202,7 +1443,16 @@ test("Admin has a section nav that jumps to a section and focuses its heading", 
   await mockRoster(page, []);
   await page.goto("/#/birthday-party/admin");
   const nav = page.getByRole("navigation", { name: "Admin sections" });
-  await expect(nav.getByRole("button")).toHaveText(["People", "Committee settings", "Configuration check", "Instance settings", "Import a set", "Seed proposals", "Backup", "New term"]);
+  await expect(nav.getByRole("button")).toHaveText([
+    "People",
+    "Committee settings",
+    "Configuration check",
+    "Instance settings",
+    "Import a set",
+    "Seed proposals",
+    "Backup",
+    "New term",
+  ]);
   await nav.getByRole("button", { name: "Backup" }).click();
   await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeFocused();
   await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeInViewport();
@@ -1215,7 +1465,11 @@ test("a chair's section nav holds only the committee's sections, and a phone ope
   await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Sections", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
-  await expect(sheet.getByRole("button", { name: /settings|People|check/ })).toHaveText(["People", "Committee settings", "Configuration check"]);
+  await expect(sheet.getByRole("button", { name: /settings|People|check/ })).toHaveText([
+    "People",
+    "Committee settings",
+    "Configuration check",
+  ]);
   await sheet.getByRole("button", { name: "Configuration check" }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole("heading", { name: "Configuration check" })).toBeFocused();
@@ -1227,7 +1481,9 @@ test("a refused import is a notice brought into view, and a good one is announce
   await mockWrites(page, [{ path: "/api/admin/import-set", status: 400, json: { error: "bad-yaml" }, times: 1 }]);
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto("/#/birthday-party/admin");
-  await page.locator('input[type="file"][multiple]').setInputFiles({ name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\n") });
+  await page
+    .locator('input[type="file"][multiple]')
+    .setInputFiles({ name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\n") });
   const button = page.getByRole("button", { name: "Check and import" });
   await button.evaluate((el) => el.scrollIntoView({ block: "end" }));
   await button.click();
@@ -1248,7 +1504,9 @@ test("an answer that changes nothing is written in its section and never toasted
 });
 
 // A file picker closing focuses the window: the session check it starts must not tear down the form the file is going into.
-test("returning from the file picker keeps the Import form, its scroll place and the chosen file while the session is checked", async ({ page }) => {
+test("returning from the file picker keeps the Import form, its scroll place and the chosen file while the session is checked", async ({
+  page,
+}) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   await page.goto("/#/birthday-party/admin");
@@ -1259,11 +1517,15 @@ test("returning from the file picker keeps the Import form, its scroll place and
   const at = await page.evaluate(() => window.scrollY);
   const release = Promise.withResolvers<void>();
   const asked = Promise.withResolvers<void>();
-  await page.route("**/api/session", async (route) => {
-    asked.resolve();
-    await release.promise;
-    await route.fallback();
-  }, { times: 1 });
+  await page.route(
+    "**/api/session",
+    async (route) => {
+      asked.resolve();
+      await release.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await asked.promise;
   expect(await field.evaluate((el) => el.isConnected)).toBe(true);

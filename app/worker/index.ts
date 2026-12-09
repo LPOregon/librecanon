@@ -1,13 +1,13 @@
 // The site Worker's script (SPEC.md §10). Static files never reach this code: only `/api/*` and `/data/*` do (`run_worker_first` in wrangler.toml). Reads and the sign-in routes are in read.ts, writes in write.ts; this file wires them to
 // Cloudflare (D1, Access keys, secrets).
-import { fingerprint } from "../src/core/members";
+import { fingerprint } from "../core/members";
 import type { D1 } from "./d1";
 import { handleRead, refuse, type EdgeCache, type ReadDeps } from "./read";
 import { cloudflareAccess } from "./access";
 import { handleWrite } from "./write";
 import { reclaimStaging } from "./backupStage";
 import { endpoint } from "./reviewSettings";
-import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
+import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../core/accessJwt";
 
 type Env = {
   /** e.g. https://team.cloudflareaccess.com */
@@ -24,7 +24,7 @@ type Env = {
   CF_ACCESS_POLICY_ID?: string;
   /** Cloudflare's rate-limiting binding for the per-person write limit (SPEC §10); absent means no limit. */
   WRITE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
-  /** The machine-review endpoint (#70, SPEC §15, §20): two Worker secrets, the provider's OpenAI-compatible https base and its bearer key (secrets, so a deploy that replaces plain variables keeps them). Unset means review cannot be turned on. */
+  /** The machine-review endpoint (SPEC §15, §20): two Worker secrets, the provider's OpenAI-compatible https base and its bearer key (secrets, so a deploy that replaces plain variables keeps them). Unset means review cannot be turned on. */
   REVIEW_BASE_URL?: string;
   REVIEW_API_KEY?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
@@ -102,7 +102,7 @@ export function createWorker(accessFetch?: typeof fetch) {
     async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
       return denyFraming(await route(request, env, ctx, accessFetch));
     },
-    /** Daily: an abandoned restore upload holds a whole archive (fingerprints, committee-only text), so it is dropped once it expires (#96 P5-1). */
+    /** Daily: an abandoned restore upload holds a whole archive (fingerprints, committee-only text), so it is dropped once it expires. */
     async scheduled(_event: unknown, env: Env): Promise<void> {
       await reclaimStaging(env.DB, Date.now());
     },
@@ -111,7 +111,12 @@ export function createWorker(accessFetch?: typeof fetch) {
 
 export default createWorker();
 
-async function route(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }, accessFetch?: typeof fetch): Promise<Response> {
+async function route(
+  request: Request,
+  env: Env,
+  ctx?: { waitUntil(work: Promise<unknown>): void },
+  accessFetch?: typeof fetch,
+): Promise<Response> {
   const path = new URL(request.url).pathname;
   const reads: ReadDeps = {
     db: env.DB,
@@ -128,7 +133,13 @@ async function route(request: Request, env: Env, ctx?: { waitUntil(work: Promise
   const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;
   return (
     (await handleRead(request, reads)) ??
-    (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }, accessFetch) }), outbound: (input, init) => fetch(input, init), ...(ctx && { background: (work: Promise<unknown>) => ctx.waitUntil(work) }) })) ??
+    (await handleWrite(request, {
+      ...reads,
+      ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }),
+      ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }, accessFetch) }),
+      outbound: (input, init) => fetch(input, init),
+      ...(ctx && { background: (work: Promise<unknown>) => ctx.waitUntil(work) }),
+    })) ??
     refuse(404, "not-found")
   );
 }

@@ -1,10 +1,24 @@
-// Machine review (#70; SPEC §9, §20): the Worker sends one open, filed proposal's wording to the OpenAI-compatible
+// Machine review (SPEC §9; §20): the Worker sends one open, filed proposal's wording to the OpenAI-compatible
 // endpoint the operator set in Cloudflare, and keeps the reply as plain text for the committee. It advises only: it never edits text,
 // files anything, changes a status or moves data_version. The prompt is built from revision rows alone (core/review.ts), so no name,
 // fingerprint, comment, passage idea, wording suggestion or status note is ever sent. No answer, row or log line holds the key or the
 // endpoint's own words: a refusal's body is cancelled unread, and people see only the fixed REVIEW_FAILURE texts.
-import { AUTO_TIMEOUT_MS, isReviewFailure, type ReviewView, MAX_PROMPT_CHARS, MAX_REPLY_BYTES, promptChars, proposalMessages, replyText, REVIEW_TIMEOUT_MS, TEST_TIMEOUT_MS, type ChatMessage, type ReviewFailure, type ReviewItem } from "../src/core/review";
-import { sha256Hex } from "../src/core/hash";
+import {
+  AUTO_TIMEOUT_MS,
+  isReviewFailure,
+  type ReviewView,
+  MAX_PROMPT_CHARS,
+  MAX_REPLY_BYTES,
+  promptChars,
+  proposalMessages,
+  replyText,
+  REVIEW_TIMEOUT_MS,
+  TEST_TIMEOUT_MS,
+  type ChatMessage,
+  type ReviewFailure,
+  type ReviewItem,
+} from "../core/review";
+import { sha256Hex } from "../core/hash";
 import { problems } from "./admin";
 import { chainBases, type Bases, type Change } from "./propose";
 import { privately, refuse, type ReadDeps } from "./read";
@@ -24,7 +38,8 @@ const cancel = async (res: Response) => {
     /* already closed */
   }
 };
-const errorName = (e: unknown) => (typeof e === "object" && e !== null && typeof (e as { name?: unknown }).name === "string" ? (e as { name: string }).name : "");
+const errorName = (e: unknown) =>
+  typeof e === "object" && e !== null && typeof (e as { name?: unknown }).name === "string" ? (e as { name: string }).name : "";
 
 /** One non-streaming chat completion. Never follows a redirect, never reads a refusal's body, and reads at most MAX_REPLY_BYTES of a success. */
 async function callModel(deps: WriteDeps, model: string, messages: ChatMessage[], timeoutMs: number): Promise<Outcome> {
@@ -49,7 +64,14 @@ async function callModel(deps: WriteDeps, model: string, messages: ChatMessage[]
   }
   if (!res.ok) {
     await cancel(res);
-    const reason: ReviewFailure = res.status === 401 || res.status === 403 ? "refused-key" : res.status === 404 ? "not-found" : res.status === 429 ? "rate-limited" : "endpoint-error";
+    const reason: ReviewFailure =
+      res.status === 401 || res.status === 403
+        ? "refused-key"
+        : res.status === 404
+          ? "not-found"
+          : res.status === 429
+            ? "rate-limited"
+            : "endpoint-error";
     return { ok: false, reason, status: res.status };
   }
   const reader = res.body?.getReader();
@@ -94,8 +116,16 @@ async function ancestorTexts(db: WriteDeps["db"], set: string, bases: Bases): Pr
   const ids = bases.chain.map((a) => a.id);
   const out = new Map<string, string>();
   if (ids.length === 0) return out;
-  const rows = (await db.prepare(`SELECT r.changes_json FROM proposal_revisions r JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id AND r.rev >= p.filed_rev WHERE r.set_id = ? AND r.proposal_id IN (${ids.map(() => "?").join(", ")})`).bind(set, ...ids).all<Row>()).results;
-  for (const r of rows) for (const c of JSON.parse(String(r["changes_json"])) as Change[]) out.set(`${c.docId}|${await sha256Hex(c.text)}`, c.text);
+  const rows = (
+    await db
+      .prepare(
+        `SELECT r.changes_json FROM proposal_revisions r JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id AND r.rev >= p.filed_rev WHERE r.set_id = ? AND r.proposal_id IN (${ids.map(() => "?").join(", ")})`,
+      )
+      .bind(set, ...ids)
+      .all<Row>()
+  ).results;
+  for (const r of rows)
+    for (const c of JSON.parse(String(r["changes_json"])) as Change[]) out.set(`${c.docId}|${await sha256Hex(c.text)}`, c.text);
   return out;
 }
 
@@ -107,12 +137,22 @@ async function ancestorTexts(db: WriteDeps["db"], set: string, bases: Bases): Pr
  * the finished review it replaces in `kept_json`, in the same batch, and puts it back if it fails or is abandoned.
  * (A whole-set review was dropped on 2026-11-29: at a national committee's size it exceeds the prompt cap and Workers Free's CPU limit.)
  */
-async function executeReview(deps: WriteDeps, member: Member, set: string, number: number, expectedRev: number, timeoutMs: number, auto = false): Promise<Response> {
+async function executeReview(
+  deps: WriteDeps,
+  member: Member,
+  set: string,
+  number: number,
+  expectedRev: number,
+  timeoutMs: number,
+  auto = false,
+): Promise<Response> {
   const db = deps.db;
   const clock = () => iso(deps.now?.() ?? new Date().toISOString());
   const host = endpointHost(deps);
   if (host === null) return refuse(409, "review-not-configured");
-  const settings = await db.prepare("SELECT enabled, confirmed_host, model, instructions, mode FROM review_settings WHERE id = 1").first<Row>();
+  const settings = await db
+    .prepare("SELECT enabled, confirmed_host, model, instructions, mode FROM review_settings WHERE id = 1")
+    .first<Row>();
   if (!settings || settings["enabled"] !== 1 || (auto && settings["mode"] !== "auto")) return refuse(409, "review-off");
   if (settings["confirmed_host"] !== host) return refuse(409, "review-unconfirmed");
   const model = String(settings["model"]);
@@ -120,13 +160,22 @@ async function executeReview(deps: WriteDeps, member: Member, set: string, numbe
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
 
   // Unfiled `~` drafts have no number, so they are never found here.
-  const row = await db.prepare(PROPOSAL_ROW).bind(set, number, auto ? 1 : 0).first<Row>();
+  const row = await db
+    .prepare(PROPOSAL_ROW)
+    .bind(set, number, auto ? 1 : 0)
+    .first<Row>();
   if (!row) return refuse(404, "not-found");
   if (row["state"] !== "open" || (auto && row["lock_state"] !== "draft")) return refuse(409, "closed");
   const rev = Number(row["current_rev"]);
   if (expectedRev !== rev) return refuse(409, "stale");
   // Only a save that changed the wording or blanks: an edit of the title or sections alone spends nothing.
-  if (auto && row["reason"] === "edit" && row["was_changes"] != null && wordingOf(row["was_changes"], row["was_blanks"]) === wordingOf(row["changes_json"], row["blanks_json"])) return refuse(409, "stale");
+  if (
+    auto &&
+    row["reason"] === "edit" &&
+    row["was_changes"] != null &&
+    wordingOf(row["was_changes"], row["was_blanks"]) === wordingOf(row["changes_json"], row["blanks_json"])
+  )
+    return refuse(409, "stale");
   const revs = { [String(number)]: rev };
 
   // Each change's base: the adopted text it was written on (one read for all of them), or for an amendment an ancestor's wording (one
@@ -135,7 +184,15 @@ async function executeReview(deps: WriteDeps, member: Member, set: string, numbe
   const titles = new Map(docs.map((d) => [String(d["id"]), String(d["title"])]));
   const changes = JSON.parse(String(row["changes_json"])) as Change[];
   const shas = [...new Set(changes.map((c) => c.baseSha))];
-  const adopted = shas.length === 0 ? [] : (await db.prepare(`SELECT doc_id, sha, text FROM base_texts WHERE set_id = ? AND sha IN (${shas.map(() => "?").join(", ")})`).bind(set, ...shas).all<Row>()).results;
+  const adopted =
+    shas.length === 0
+      ? []
+      : (
+          await db
+            .prepare(`SELECT doc_id, sha, text FROM base_texts WHERE set_id = ? AND sha IN (${shas.map(() => "?").join(", ")})`)
+            .bind(set, ...shas)
+            .all<Row>()
+        ).results;
   const known = new Map(adopted.map((b) => [`${String(b["doc_id"])}|${String(b["sha"])}`, String(b["text"])]));
   const parent = (row["parent_id"] as string | null) ?? null;
   if (parent !== null && changes.some((c) => !known.has(`${c.docId}|${c.baseSha}`))) {
@@ -160,39 +217,73 @@ async function executeReview(deps: WriteDeps, member: Member, set: string, numbe
   };
   const messages = proposalMessages(item, instructions);
   const chars = promptChars(messages);
-  if (chars > MAX_PROMPT_CHARS) return new Response(JSON.stringify({ error: "review-too-large", chars, max: MAX_PROMPT_CHARS }), { status: 413, headers: PRIVATE });
+  if (chars > MAX_PROMPT_CHARS)
+    return new Response(JSON.stringify({ error: "review-too-large", chars, max: MAX_PROMPT_CHARS }), { status: 413, headers: PRIVATE });
 
   // The lease and the hour are counted from the reservation, not from the request: the reads above take time too.
   const now = clock();
   const hourAgo = new Date(Date.parse(now) - 3_600_000).toISOString();
   const deadline = new Date(Date.parse(now) + timeoutMs + 30_000).toISOString();
   const runId = crypto.randomUUID();
-  const roleHold: [string, unknown[]] = [`EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role IN (${MAY.propose.map(() => "?").join(", ")}))`, [member.fingerprint, set, ...MAY.propose]];
-  const settingsHold: [string, unknown[]] = [`EXISTS (SELECT 1 FROM review_settings WHERE id = 1 AND enabled = 1 AND confirmed_host = ? AND model = ?${auto ? " AND mode = 'auto'" : ""})`, [host, model]];
-  const notRunning: [string, unknown[]] = ["NOT EXISTS (SELECT 1 FROM reviews WHERE set_id = ? AND number = ? AND state = 'running' AND deadline_at > ?)", [set, number, now]];
-  const poolLeft: [string, unknown[]] = ["EXISTS (SELECT 1 FROM review_settings WHERE id = 1 AND (CASE WHEN window_start IS NULL OR window_start <= ? THEN 0 ELSE window_count END) < hourly_limit)", [hourAgo]];
-  const personLeft: [string, unknown[]] = ["COALESCE((SELECT CASE WHEN window_start <= ? THEN 0 ELSE count END FROM review_usage WHERE fingerprint = ?), 0) < (SELECT person_hourly_limit FROM review_settings WHERE id = 1)", [hourAgo, member.fingerprint]];
+  const roleHold: [string, unknown[]] = [
+    `EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role IN (${MAY.propose.map(() => "?").join(", ")}))`,
+    [member.fingerprint, set, ...MAY.propose],
+  ];
+  const settingsHold: [string, unknown[]] = [
+    `EXISTS (SELECT 1 FROM review_settings WHERE id = 1 AND enabled = 1 AND confirmed_host = ? AND model = ?${auto ? " AND mode = 'auto'" : ""})`,
+    [host, model],
+  ];
+  const notRunning: [string, unknown[]] = [
+    "NOT EXISTS (SELECT 1 FROM reviews WHERE set_id = ? AND number = ? AND state = 'running' AND deadline_at > ?)",
+    [set, number, now],
+  ];
+  const poolLeft: [string, unknown[]] = [
+    "EXISTS (SELECT 1 FROM review_settings WHERE id = 1 AND (CASE WHEN window_start IS NULL OR window_start <= ? THEN 0 ELSE window_count END) < hourly_limit)",
+    [hourAgo],
+  ];
+  const personLeft: [string, unknown[]] = [
+    "COALESCE((SELECT CASE WHEN window_start <= ? THEN 0 ELSE count END FROM review_usage WHERE fingerprint = ?), 0) < (SELECT person_hourly_limit FROM review_settings WHERE id = 1)",
+    [hourAgo, member.fingerprint],
+  ];
   // The exact wording the prompt was built from: a restore can bring back the same number and revision with other words.
   const revHold: [string, unknown[]] = [
     `EXISTS (SELECT 1 FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ? AND p.state = 'open'${auto ? " AND p.lock_state = 'draft'" : ""} AND p.current_rev = ? AND p.id = ? AND p.parent_id IS ? AND r.title = ? AND r.sections_json = ? AND r.blanks_json = ? AND r.alternatives_json = ? AND r.condition_text IS ? AND r.changes_json = ?)`,
-    [set, number, rev, row["id"], parent, row["title"], row["sections_json"], row["blanks_json"], row["alternatives_json"], row["condition_text"] ?? null, row["changes_json"]],
+    [
+      set,
+      number,
+      rev,
+      row["id"],
+      parent,
+      row["title"],
+      row["sections_json"],
+      row["blanks_json"],
+      row["alternatives_json"],
+      row["condition_text"] ?? null,
+      row["changes_json"],
+    ],
   ];
   const keep = auto ? 1 : 0;
   const done = await commit(db, [
     ...[roleHold, settingsHold, revHold, notRunning, poolLeft, personLeft].map(([sql, params]) => guard(db, sql, ...params)),
     db
-      .prepare(`INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at, kept_json) VALUES (?1, ?2, 'running', ?3, ?4, ?5, NULL, ?6, ?7, NULL, NULL)
+      .prepare(
+        `INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at, kept_json) VALUES (?1, ?2, 'running', ?3, ?4, ?5, NULL, ?6, ?7, NULL, NULL)
         ON CONFLICT (set_id, number) DO UPDATE SET
           kept_json = CASE WHEN ?8 = 1 AND reviews.state = 'done' THEN json_object('run_id', reviews.run_id, 'model', reviews.model, 'revs_json', reviews.revs_json, 'text', reviews.text, 'started_at', reviews.started_at, 'deadline_at', reviews.deadline_at, 'finished_at', reviews.finished_at)
                            WHEN ?8 = 1 AND reviews.state = 'running' THEN reviews.kept_json ELSE NULL END,
-          state = 'running', run_id = excluded.run_id, model = excluded.model, revs_json = excluded.revs_json, text = NULL, started_at = excluded.started_at, deadline_at = excluded.deadline_at, finished_at = NULL`)
+          state = 'running', run_id = excluded.run_id, model = excluded.model, revs_json = excluded.revs_json, text = NULL, started_at = excluded.started_at, deadline_at = excluded.deadline_at, finished_at = NULL`,
+      )
       .bind(set, number, runId, model, JSON.stringify(revs), now, deadline, keep),
     db
-      .prepare("UPDATE review_settings SET window_count = CASE WHEN window_start IS NULL OR window_start <= ?1 THEN 1 ELSE window_count + 1 END, window_start = CASE WHEN window_start IS NULL OR window_start <= ?1 THEN ?2 ELSE window_start END WHERE id = 1")
+      .prepare(
+        "UPDATE review_settings SET window_count = CASE WHEN window_start IS NULL OR window_start <= ?1 THEN 1 ELSE window_count + 1 END, window_start = CASE WHEN window_start IS NULL OR window_start <= ?1 THEN ?2 ELSE window_start END WHERE id = 1",
+      )
       .bind(hourAgo, now),
     // SQLite evaluates every SET expression against the row as it was, so count and window_start agree.
     db
-      .prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?1, ?2, 1) ON CONFLICT (fingerprint) DO UPDATE SET count = CASE WHEN review_usage.window_start <= ?3 THEN 1 ELSE review_usage.count + 1 END, window_start = CASE WHEN review_usage.window_start <= ?3 THEN ?2 ELSE review_usage.window_start END")
+      .prepare(
+        "INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?1, ?2, 1) ON CONFLICT (fingerprint) DO UPDATE SET count = CASE WHEN review_usage.window_start <= ?3 THEN 1 ELSE review_usage.count + 1 END, window_start = CASE WHEN review_usage.window_start <= ?3 THEN ?2 ELSE review_usage.window_start END",
+      )
       .bind(member.fingerprint, now, hourAgo),
   ]);
   if (done.conflict) {
@@ -205,7 +296,8 @@ async function executeReview(deps: WriteDeps, member: Member, set: string, numbe
     if (!(await holds(db, notRunning))) return refuse(409, "review-running");
     if (!(await holds(db, poolLeft))) return refuse(429, "review-instance-limit");
     if (!(await holds(db, personLeft))) return refuse(429, "review-person-limit");
-    if (!(await holds(db, ["EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND number = ? AND state = 'open')", [set, number]]))) return refuse(409, "closed");
+    if (!(await holds(db, ["EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND number = ? AND state = 'open')", [set, number]])))
+      return refuse(409, "closed");
     if (!(await holds(db, revHold))) return refuse(409, "stale");
     return refuse(409, "conflict");
   }
@@ -214,16 +306,26 @@ async function executeReview(deps: WriteDeps, member: Member, set: string, numbe
   const finishedAt = clock();
   let stored: { meta?: { changes?: number } };
   try {
-    stored = (out.ok
-      ? await db.prepare("UPDATE reviews SET state = 'done', text = ?, finished_at = ?, kept_json = NULL WHERE set_id = ? AND number = ? AND run_id = ?").bind(out.text, finishedAt, set, number, runId).run()
-      : // A failure puts back the review an automatic run replaced, or records the failure when there is none.
-        await db
-          .prepare(`UPDATE reviews SET state = CASE WHEN kept_json IS NULL THEN 'failed' ELSE 'done' END, run_id = COALESCE(json_extract(kept_json, '$.run_id'), run_id),
+    stored = (
+      out.ok
+        ? await db
+            .prepare(
+              "UPDATE reviews SET state = 'done', text = ?, finished_at = ?, kept_json = NULL WHERE set_id = ? AND number = ? AND run_id = ?",
+            )
+            .bind(out.text, finishedAt, set, number, runId)
+            .run()
+        : // A failure puts back the review an automatic run replaced, or records the failure when there is none.
+          await db
+            .prepare(
+              `UPDATE reviews SET state = CASE WHEN kept_json IS NULL THEN 'failed' ELSE 'done' END, run_id = COALESCE(json_extract(kept_json, '$.run_id'), run_id),
             model = COALESCE(json_extract(kept_json, '$.model'), model), revs_json = COALESCE(json_extract(kept_json, '$.revs_json'), revs_json),
             text = COALESCE(json_extract(kept_json, '$.text'), ?), started_at = COALESCE(json_extract(kept_json, '$.started_at'), started_at),
             deadline_at = COALESCE(json_extract(kept_json, '$.deadline_at'), deadline_at), finished_at = COALESCE(json_extract(kept_json, '$.finished_at'), ?), kept_json = NULL
-            WHERE set_id = ? AND number = ? AND run_id = ?`)
-          .bind(out.reason, finishedAt, set, number, runId).run()) as { meta?: { changes?: number } };
+            WHERE set_id = ? AND number = ? AND run_id = ?`,
+            )
+            .bind(out.reason, finishedAt, set, number, runId)
+            .run()
+    ) as { meta?: { changes?: number } };
   } catch {
     console.error("review: store failed"); // the step only: never the error, the reply or the request
     return refuse(503, "unavailable");
@@ -232,13 +334,23 @@ async function executeReview(deps: WriteDeps, member: Member, set: string, numbe
   if (stored.meta?.changes !== 1) return refuse(409, "conflict");
   // The answer goes only to someone who still holds a role: one removed during the call reads nothing (§20).
   if (!(await holds(db, roleHold))) return refuse(403, "forbidden");
-  const review: ReviewView = { state: out.ok ? "done" : "failed", model, revs, text: out.ok ? out.text : null, reason: out.ok ? null : out.reason, startedAt: now, finishedAt };
+  const review: ReviewView = {
+    state: out.ok ? "done" : "failed",
+    model,
+    revs,
+    text: out.ok ? out.text : null,
+    reason: out.ok ? null : out.reason,
+    startedAt: now,
+    finishedAt,
+  };
   return created({ review });
 }
 
 /** A revision's changes and blanks in an order-free form, so reordering documents or blank names is not a wording change. */
 const wordingOf = (changes: unknown, blanks: unknown): string => {
-  const c = (JSON.parse(String(changes)) as Change[]).map((x) => [x.docId, x.baseSha, x.text]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const c = (JSON.parse(String(changes)) as Change[])
+    .map((x) => [x.docId, x.baseSha, x.text])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   const b = Object.entries(JSON.parse(String(blanks)) as Record<string, unknown>).sort(([x], [y]) => x.localeCompare(y));
   return JSON.stringify([c, b]);
 };
@@ -272,13 +384,35 @@ function viewOf(r: Row, now: string): ReviewView {
   // button waits on it forever.
   if (r["state"] === "running" && String(r["deadline_at"]) <= now) {
     const kept = r["kept_json"] == null ? null : (JSON.parse(String(r["kept_json"])) as Row);
-    if (kept) return { state: "done", model: String(kept["model"]), revs: JSON.parse(String(kept["revs_json"])) as Record<string, number>, text: String(kept["text"]), reason: null, startedAt: String(kept["started_at"]), finishedAt: String(kept["finished_at"]) };
-    return { state: "failed", model: String(r["model"]), revs: JSON.parse(String(r["revs_json"])) as Record<string, number>, text: null, reason: "timeout", startedAt: String(r["started_at"]), finishedAt: String(r["deadline_at"]) };
+    if (kept)
+      return {
+        state: "done",
+        model: String(kept["model"]),
+        revs: JSON.parse(String(kept["revs_json"])) as Record<string, number>,
+        text: String(kept["text"]),
+        reason: null,
+        startedAt: String(kept["started_at"]),
+        finishedAt: String(kept["finished_at"]),
+      };
+    return {
+      state: "failed",
+      model: String(r["model"]),
+      revs: JSON.parse(String(r["revs_json"])) as Record<string, number>,
+      text: null,
+      reason: "timeout",
+      startedAt: String(r["started_at"]),
+      finishedAt: String(r["deadline_at"]),
+    };
   }
-  const base = { model: String(r["model"]), revs: JSON.parse(String(r["revs_json"])) as Record<string, number>, startedAt: String(r["started_at"]) };
+  const base = {
+    model: String(r["model"]),
+    revs: JSON.parse(String(r["revs_json"])) as Record<string, number>,
+    startedAt: String(r["started_at"]),
+  };
   if (r["state"] === "running") return { ...base, state: "running", text: null, reason: null, finishedAt: null };
   const finishedAt = String(r["finished_at"]);
-  if (r["state"] === "failed") return { ...base, state: "failed", text: null, reason: isReviewFailure(r["text"]) ? r["text"] : "endpoint-error", finishedAt };
+  if (r["state"] === "failed")
+    return { ...base, state: "failed", text: null, reason: isReviewFailure(r["text"]) ? r["text"] : "endpoint-error", finishedAt };
   return { ...base, state: "done", text: String(r["text"]), reason: null, finishedAt };
 }
 
@@ -301,7 +435,11 @@ export async function readReview(request: Request, deps: ReadDeps): Promise<Resp
   try {
     // Who may read is checked in the same transaction that reads the review, so a role removed meanwhile never sees it.
     const [reader, settings, current, saved] = (await db.batch([
-      db.prepare("SELECT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?1) AS listed, (EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2) OR EXISTS (SELECT 1 FROM members WHERE fingerprint = ?1 AND admin = 1)) AS allowed").bind(print, set),
+      db
+        .prepare(
+          "SELECT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?1) AS listed, (EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2) OR EXISTS (SELECT 1 FROM members WHERE fingerprint = ?1 AND admin = 1)) AS allowed",
+        )
+        .bind(print, set),
       db.prepare("SELECT enabled, confirmed_host FROM review_settings WHERE id = 1"),
       db.prepare("SELECT state, current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(set, number),
       db.prepare("SELECT * FROM reviews WHERE set_id = ? AND number = ?").bind(set, number),
@@ -338,5 +476,7 @@ export async function testReview(ctx: Ctx): Promise<Response> {
     if (!model) return problems(400, "invalid-settings", ["model is not valid"]);
   }
   const out = await callModel(deps, model, [{ role: "user", content: "Reply with OK." }], TEST_TIMEOUT_MS);
-  return created(out.ok ? { connected: true, model } : { connected: false, reason: out.reason, ...(out.status !== undefined && { status: out.status }) });
+  return created(
+    out.ok ? { connected: true, model } : { connected: false, reason: out.reason, ...(out.status !== undefined && { status: out.status }) },
+  );
 }

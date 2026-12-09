@@ -15,14 +15,17 @@ interface Step {
 interface Workflow {
   on: Record<string, unknown>;
   concurrency?: Record<string, unknown>;
-  jobs: Record<string, {
-    needs?: string[];
-    if?: string;
-    uses?: string;
-    permissions?: Record<string, string>;
-    secrets?: Record<string, string>;
-    steps?: Step[];
-  }>;
+  jobs: Record<
+    string,
+    {
+      needs?: string[];
+      if?: string;
+      uses?: string;
+      permissions?: Record<string, string>;
+      secrets?: Record<string, string>;
+      steps?: Step[];
+    }
+  >;
 }
 
 function readWorkflow(file: string): Workflow {
@@ -31,7 +34,9 @@ function readWorkflow(file: string): Workflow {
 
 const ci = readWorkflow("ci");
 const deploy = readWorkflow("deploy");
-const checks = Object.keys(ci.jobs).filter((job) => job !== "deploy" && job !== "automerge").sort();
+const checks = Object.keys(ci.jobs)
+  .filter((job) => job !== "deploy" && job !== "automerge")
+  .sort();
 const sha = "1".repeat(40);
 
 test("cancels superseded PR runs while each main push keeps a CI run", () => {
@@ -60,9 +65,7 @@ test("builds the checked revision under the sandbox deployment lock", () => {
 });
 
 test("merges only Dependabot-authored pull requests that passed every CI job", () => {
-  expect(ci.jobs["automerge"]?.if).toBe(
-    "github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'",
-  );
+  expect(ci.jobs["automerge"]?.if).toBe("github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'");
   expect(ci.jobs["automerge"]?.needs?.toSorted()).toEqual(checks);
 });
 
@@ -75,7 +78,12 @@ test("passes the checked PR head as the atomic merge precondition", () => {
   });
   expect(result.status).toBe(0);
   expect(result.stdout.trim().split("\n")).toEqual([
-    "pr", "merge", "--squash", "--match-head-commit", sha, "https://github.com/test/repo/pull/1",
+    "pr",
+    "merge",
+    "--squash",
+    "--match-head-commit",
+    sha,
+    "https://github.com/test/repo/pull/1",
   ]);
 });
 
@@ -88,7 +96,12 @@ test.each([
   const step = deploy.jobs["deploy"]?.steps?.find(({ run }) => run?.includes("setup_instance.py deploy"));
   const directory = mkdtempSync(join(tmpdir(), "deploy-workflow-"));
   try {
-    const result = spawnSync("/bin/bash", ["-e", "-c", `
+    const result = spawnSync(
+      "/bin/bash",
+      [
+        "-e",
+        "-c",
+        `
       gh() {
         test "$*" = "api repos/test/repo/git/ref/heads/main --jq .object.sha // empty" || return 2
         printf '%s\\n' "$MAIN_SHA"
@@ -96,17 +109,20 @@ test.each([
       }
       uv() { printf '%s\\n' "$*"; }
       ${step?.run}
-    `], {
-      cwd: directory,
-      encoding: "utf8",
-      env: {
-        INSTANCE_JSON: "{}",
-        GITHUB_REPOSITORY: "test/repo",
-        GITHUB_SHA: sha,
-        MAIN_SHA: mainSha,
-        LOOKUP_STATUS: lookupStatus,
+    `,
+      ],
+      {
+        cwd: directory,
+        encoding: "utf8",
+        env: {
+          INSTANCE_JSON: "{}",
+          GITHUB_REPOSITORY: "test/repo",
+          GITHUB_SHA: sha,
+          MAIN_SHA: mainSha,
+          LOOKUP_STATUS: lookupStatus,
+        },
       },
-    });
+    );
     expect(result.status).toBe(status);
     const command = "run setup_instance.py deploy --org sandbox";
     if (deploys) expect(result.stdout).toContain(command);

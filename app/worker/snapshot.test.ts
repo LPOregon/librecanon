@@ -1,9 +1,9 @@
 // assembleSnapshot (SPEC §7): the Snapshot built from a real local D1.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { editsOf } from "../src/core/merge/difflib";
-import { splitlines } from "../src/core/merge/merge";
+import { editsOf } from "../core/merge/difflib";
+import { splitlines } from "../core/merge/merge";
 import type { D1 } from "./d1";
-import { sha256Hex } from "../src/core/hash";
+import { sha256Hex } from "../core/hash";
 import { addComment, addProposal, addRationale, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
@@ -25,13 +25,29 @@ const withSet = async () => {
 
 describe("an instance", () => {
   it("with nothing in it is private, revision 1, and has no sets", async () => {
-    expect(await snap()).toEqual({ v: 2, revision: 1, generatedAt: NOW, visibility: "private", minorityReport: { allowed: true, minSigners: 1 }, easterEggs: true, sets: [] });
+    expect(await snap()).toEqual({
+      v: 2,
+      revision: 1,
+      generatedAt: NOW,
+      visibility: "private",
+      minorityReport: { allowed: true, minSigners: 1 },
+      easterEggs: true,
+      sets: [],
+    });
   });
 
   it("carries its settings and bumped data_version", async () => {
-    await t.db.prepare("UPDATE instance_settings SET visibility = 'public', easter_eggs = 0, data_version = 7, minority_report_json = ?").bind(JSON.stringify({ allowed: false, minSigners: 4, basis: "Art. 11" })).run();
+    await t.db
+      .prepare("UPDATE instance_settings SET visibility = 'public', easter_eggs = 0, data_version = 7, minority_report_json = ?")
+      .bind(JSON.stringify({ allowed: false, minSigners: 4, basis: "Art. 11" }))
+      .run();
     const s = await snap();
-    expect(s).toMatchObject({ revision: 7, visibility: "public", easterEggs: false, minorityReport: { allowed: false, minSigners: 4, basis: "Art. 11" } });
+    expect(s).toMatchObject({
+      revision: 7,
+      visibility: "public",
+      easterEggs: false,
+      minorityReport: { allowed: false, minSigners: 4, basis: "Art. 11" },
+    });
   });
 
   it("reads everything in one transaction, so a write cannot tear it", async () => {
@@ -70,13 +86,40 @@ describe("a proposal", () => {
 
   it("shows its current revision as line edits against the adopted text", async () => {
     await withSet();
-    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, title: "Move the seat", author: "Pat Member", sections: [{ heading: "Justification", text: "Because." }], alternatives: ["B"], condition: "If funded", origin: "2024 report", reportNumber: "7", blanks: { fee: { label: "Fee", candidates: ["$5", "$10"] } } });
+    await addProposal(t.db, {
+      id: "A",
+      number: 1,
+      changes: { bylaws: edited },
+      title: "Move the seat",
+      author: "Pat Member",
+      sections: [{ heading: "Justification", text: "Because." }],
+      alternatives: ["B"],
+      condition: "If funded",
+      origin: "2024 report",
+      reportNumber: "7",
+      blanks: { fee: { label: "Fee", candidates: ["$5", "$10"] } },
+    });
     const [p] = (await snap()).sets[0]?.proposals ?? [];
     expect(p).toMatchObject({
-      id: "A", number: 1, title: "Move the seat", author: "Pat Member", cycle: "2027", status: "proposed", state: "open",
-      revision: 1, depth: 0, locked: false, alternatives: ["B"], condition: "If funded", origin: "2024 report", reportNumber: "7",
+      id: "A",
+      number: 1,
+      title: "Move the seat",
+      author: "Pat Member",
+      cycle: "2027",
+      status: "proposed",
+      state: "open",
+      revision: 1,
+      depth: 0,
+      locked: false,
+      alternatives: ["B"],
+      condition: "If funded",
+      origin: "2024 report",
+      reportNumber: "7",
       blanks: { fee: { label: "Fee", candidates: ["$5", "$10"] } },
-      body: [{ heading: "Justification", text: "Because." }], comments: [], statusHistory: [], considerationHistory: [],
+      body: [{ heading: "Justification", text: "Because." }],
+      comments: [],
+      statusHistory: [],
+      considerationHistory: [],
     });
     expect(p?.edits).toEqual({ bylaws: editsOf(splitlines(BASE), splitlines(edited)) });
     expect(p?.behind).toBeUndefined();
@@ -86,10 +129,25 @@ describe("a proposal", () => {
   it("carries the declaration with its declarer, date and the people who signed in the app, in order, and nothing on an undeclared proposal", async () => {
     await withSet();
     await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: edited } });
-    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, minorityReport: { for: "B", declaredBy: "Dee Declarer", declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: "Dee Declarer" }, { name: "Sam Signer", note: "Except the second paragraph" }] } });
+    await addProposal(t.db, {
+      id: "A",
+      number: 1,
+      changes: { bylaws: edited },
+      minorityReport: {
+        for: "B",
+        declaredBy: "Dee Declarer",
+        declaredAt: "2026-11-20T00:00:00Z",
+        signers: [{ name: "Dee Declarer" }, { name: "Sam Signer", note: "Except the second paragraph" }],
+      },
+    });
     const s = await snap();
     const [a, b] = s.sets[0]?.proposals ?? [];
-    expect(a?.minorityReport).toEqual({ for: "B", declaredBy: "Dee Declarer", declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: "Dee Declarer" }, { name: "Sam Signer", note: "Except the second paragraph" }] });
+    expect(a?.minorityReport).toEqual({
+      for: "B",
+      declaredBy: "Dee Declarer",
+      declaredAt: "2026-11-20T00:00:00Z",
+      signers: [{ name: "Dee Declarer" }, { name: "Sam Signer", note: "Except the second paragraph" }],
+    });
     expect(b?.minorityReport).toBeUndefined();
     expect(JSON.stringify(s)).not.toContain("d".repeat(64));
   });
@@ -98,14 +156,26 @@ describe("a proposal", () => {
     await withSet();
     await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: edited } });
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, minorityReport: { for: "B" } });
-    expect((await snap()).sets[0]?.proposals.find((p) => p.id === "A")?.minorityReport).toEqual({ for: "B", declaredAt: "2026-11-16T00:00:00Z", signers: [] });
+    expect((await snap()).sets[0]?.proposals.find((p) => p.id === "A")?.minorityReport).toEqual({
+      for: "B",
+      declaredAt: "2026-11-16T00:00:00Z",
+      signers: [],
+    });
   });
 
   it("lists two people of the same name who both signed in the app as two signers", async () => {
     await withSet();
     await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: edited } });
-    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, minorityReport: { for: "B", signers: [{ name: "Pat Smith" }, { name: "Pat Smith" }] } });
-    expect((await snap()).sets[0]?.proposals.find((p) => p.id === "A")?.minorityReport?.signers).toEqual([{ name: "Pat Smith" }, { name: "Pat Smith" }]);
+    await addProposal(t.db, {
+      id: "A",
+      number: 1,
+      changes: { bylaws: edited },
+      minorityReport: { for: "B", signers: [{ name: "Pat Smith" }, { name: "Pat Smith" }] },
+    });
+    expect((await snap()).sets[0]?.proposals.find((p) => p.id === "A")?.minorityReport?.signers).toEqual([
+      { name: "Pat Smith" },
+      { name: "Pat Smith" },
+    ]);
   });
 
   it("leaves out documents it does not change", async () => {
@@ -175,14 +245,42 @@ describe("a proposal", () => {
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
     await addStatusEvent(t.db, { proposal: "A", status: "discussing", date: "2026-11-10" });
     await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "consider", boundRev: 1, by: "Chair", date: "2026-11-11" });
-    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "return_to_drafting", boundRev: 1, note: "By consent", by: "Chair", date: "2026-11-12" });
-    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "discussing",
+      kind: "return_to_drafting",
+      boundRev: 1,
+      note: "By consent",
+      by: "Chair",
+      date: "2026-11-12",
+    });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "discussing",
+      kind: "withdraw",
+      by: "Pat Member",
+      date: "2026-11-13",
+      note: "Superseded",
+    });
     await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "restore", by: "Pat Member", date: "2026-11-14" });
     const [p] = (await snap()).sets[0]?.proposals ?? [];
     expect(p?.statusHistory).toEqual([{ id: expect.any(String), status: "discussing", by: "Chair Person", date: "2026-11-10" }]);
     expect(p?.considerationHistory).toEqual([
-      { action: "begin", boundRev: 1, wording: expect.objectContaining({ boundRev: 1, edits: "current" }), by: "Chair", date: "2026-11-11" },
-      { action: "release", boundRev: 1, wording: expect.objectContaining({ boundRev: 1, edits: "current" }), by: "Chair", date: "2026-11-12", authorization: "By consent" },
+      {
+        action: "begin",
+        boundRev: 1,
+        wording: expect.objectContaining({ boundRev: 1, edits: "current" }),
+        by: "Chair",
+        date: "2026-11-11",
+      },
+      {
+        action: "release",
+        boundRev: 1,
+        wording: expect.objectContaining({ boundRev: 1, edits: "current" }),
+        by: "Chair",
+        date: "2026-11-12",
+        authorization: "By consent",
+      },
     ]);
     expect(p?.stateHistory).toEqual([
       { event: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" },
@@ -193,7 +291,15 @@ describe("a proposal", () => {
   it("shows the note on a consideration that reopened a decision above it", async () => {
     await withSet();
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
-    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "consider", boundRev: 1, note: "Agreed to take it up", by: "Chair", date: "2026-11-11" });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "discussing",
+      kind: "consider",
+      boundRev: 1,
+      note: "Agreed to take it up",
+      by: "Chair",
+      date: "2026-11-11",
+    });
     const [p] = (await snap()).sets[0]?.proposals ?? [];
     expect(p?.considerationHistory).toEqual([expect.objectContaining({ action: "begin", authorization: "Agreed to take it up" })]);
   });
@@ -205,12 +311,24 @@ describe("a proposal", () => {
     await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "consider", boundRev: 1, by: "Chair", date: "2026-11-11" });
     await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: TWO } });
     await t.db.prepare("UPDATE proposal_revisions SET reason = 'agree' WHERE proposal_id = 'A' AND rev = 2").run();
-    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "agree", boundRev: 2, fromRev: 1, by: "Chair", date: "2026-11-12", note: "Agreed in the meeting" });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "discussing",
+      kind: "agree",
+      boundRev: 2,
+      fromRev: 1,
+      by: "Chair",
+      date: "2026-11-12",
+      note: "Agreed in the meeting",
+    });
     await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 2, by: "Chair", date: "2026-11-13", consensus: true });
     // A later edit moves the current revision on: both wordings must still resolve.
     await addProposal(t.db, { id: "A", number: 1, rev: 3, changes: { bylaws: TWO.replace("The name is A.", "The name is Z.") } });
     const [p] = (await snap()).sets[0]?.proposals ?? [];
-    expect(p?.considerationHistory.map((e) => [e.action, e.boundRev, e.fromRev])).toEqual([["begin", 1, undefined], ["agree", 2, 1]]);
+    expect(p?.considerationHistory.map((e) => [e.action, e.boundRev, e.fromRev])).toEqual([
+      ["begin", 1, undefined],
+      ["agree", 2, 1],
+    ]);
     const agreed = p?.considerationHistory[1];
     expect(agreed).toMatchObject({ by: "Chair", date: "2026-11-12", authorization: "Agreed in the meeting" });
     expect(agreed?.wording?.edits).not.toBeNull();
@@ -249,15 +367,21 @@ describe("a proposal", () => {
 
   describe("bound wording", () => {
     const TWO = BASE.replace("one year", "two years");
-    const decide = (proposal: string, boundRev: number | null, kind = "status") => addStatusEvent(t.db, { proposal, status: "recommended", kind, boundRev, date: "2026-11-10" });
+    const decide = (proposal: string, boundRev: number | null, kind = "status") =>
+      addStatusEvent(t.db, { proposal, status: "recommended", kind, boundRev, date: "2026-11-10" });
     const first = async () => (await snap()).sets[0]!;
 
-    it("is \"current\" for a binding to the current revision", async () => {
+    it('is "current" for a binding to the current revision', async () => {
       await withSet();
       await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
       await decide("A", 1);
       const set = await first();
-      expect(set.proposals[0]?.statusHistory[0]?.wording).toEqual({ boundRev: 1, baseShas: { bylaws: await sha256Hex(BASE) }, blanks: {}, edits: "current" });
+      expect(set.proposals[0]?.statusHistory[0]?.wording).toEqual({
+        boundRev: 1,
+        baseShas: { bylaws: await sha256Hex(BASE) },
+        blanks: {},
+        edits: "current",
+      });
       expect(set.baseTexts).toBeUndefined();
     });
 
@@ -267,7 +391,9 @@ describe("a proposal", () => {
       await decide("A", 1);
       await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: TWO } });
       const set = await first();
-      expect(set.proposals[0]?.statusHistory[0]?.wording?.edits).toEqual({ bylaws: { baseSha: await sha256Hex(BASE), edits: editsOf(splitlines(BASE), splitlines(edited)) } });
+      expect(set.proposals[0]?.statusHistory[0]?.wording?.edits).toEqual({
+        bylaws: { baseSha: await sha256Hex(BASE), edits: editsOf(splitlines(BASE), splitlines(edited)) },
+      });
       expect(set.baseTexts).toBeUndefined();
     });
 
@@ -309,7 +435,7 @@ describe("a proposal", () => {
       expect(set.baseTexts?.[sha]).toBe(edited);
     });
 
-    it("is not \"current\" when the proposal is behind", async () => {
+    it('is not "current" when the proposal is behind', async () => {
       await withSet();
       await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
       await decide("A", 1);
@@ -323,7 +449,12 @@ describe("a proposal", () => {
       await withSet();
       await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, baseShas: { bylaws: "0".repeat(64) } });
       await decide("A", 1);
-      expect((await first()).proposals[0]?.statusHistory[0]?.wording).toEqual({ boundRev: 1, baseShas: { bylaws: "0".repeat(64) }, blanks: {}, edits: null });
+      expect((await first()).proposals[0]?.statusHistory[0]?.wording).toEqual({
+        boundRev: 1,
+        baseShas: { bylaws: "0".repeat(64) },
+        blanks: {},
+        edits: null,
+      });
     });
 
     it("is carried by consideration entries", async () => {
@@ -332,14 +463,28 @@ describe("a proposal", () => {
       await decide("A", 1, "consider");
       await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "return_to_drafting", boundRev: 1, note: "By consent" });
       const h = (await first()).proposals[0]?.considerationHistory;
-      expect(h?.map((e) => [e.wording?.boundRev, e.wording?.edits])).toEqual([[1, "current"], [1, "current"]]);
+      expect(h?.map((e) => [e.wording?.boundRev, e.wording?.edits])).toEqual([
+        [1, "current"],
+        [1, "current"],
+      ]);
     });
 
     it("has the bound revision's blanks, not the current ones", async () => {
       await withSet();
-      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, blanks: { amt: { label: "Amount", candidates: ["$5"] } } });
+      await addProposal(t.db, {
+        id: "A",
+        number: 1,
+        changes: { bylaws: edited },
+        blanks: { amt: { label: "Amount", candidates: ["$5"] } },
+      });
       await decide("A", 1);
-      await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: TWO }, blanks: { amt: { label: "Amount", candidates: ["$9"] } } });
+      await addProposal(t.db, {
+        id: "A",
+        number: 1,
+        rev: 2,
+        changes: { bylaws: TWO },
+        blanks: { amt: { label: "Amount", candidates: ["$9"] } },
+      });
       expect((await first()).proposals[0]?.statusHistory[0]?.wording?.blanks).toEqual({ amt: { label: "Amount", candidates: ["$5"] } });
     });
 
@@ -354,46 +499,174 @@ describe("a proposal", () => {
   it("serves placement votes and corrections with the events they name, and keeps them out of the status and state histories", async () => {
     await withSet();
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, status: "recommended", lock: "decided" });
-    await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 1, by: "Chair", date: "2026-11-12", tally: { yes: 9, no: 2, abstain: 1 } });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "recommended",
+      boundRev: 1,
+      by: "Chair",
+      date: "2026-11-12",
+      tally: { yes: 9, no: 2, abstain: 1 },
+    });
     const rec = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
-    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "placement", boundRev: 1, target: rec, placement: "cut", carried: true, question: "Remove #1 from the report?", by: "Chair", date: "2026-11-13", ballot: "Ballot 11", tally: { yes: 7, no: 2, abstain: 0 }, roll: [{ member: "Pat", vote: "yes" }] });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "recommended",
+      kind: "placement",
+      boundRev: 1,
+      target: rec,
+      placement: "cut",
+      carried: true,
+      question: "Remove #1 from the report?",
+      by: "Chair",
+      date: "2026-11-13",
+      ballot: "Ballot 11",
+      tally: { yes: 7, no: 2, abstain: 0 },
+      roll: [{ member: "Pat", vote: "yes" }],
+    });
     const vote = rec + 1;
-    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "correction", target: rec, by: "Chair", date: "2026-11-14", note: "Miscopied", ballot: "Minutes p. 2", tally: { yes: 8, no: 3, abstain: 1 } });
-    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "correction", target: vote, by: "Chair", date: "2026-11-14", note: "Roll miscopied", ballot: "Ballot 11 sheet", tally: { yes: 6, no: 3, abstain: 0 } });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "recommended",
+      kind: "correction",
+      target: rec,
+      by: "Chair",
+      date: "2026-11-14",
+      note: "Miscopied",
+      ballot: "Minutes p. 2",
+      tally: { yes: 8, no: 3, abstain: 1 },
+    });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "recommended",
+      kind: "correction",
+      target: vote,
+      by: "Chair",
+      date: "2026-11-14",
+      note: "Roll miscopied",
+      ballot: "Ballot 11 sheet",
+      tally: { yes: 6, no: 3, abstain: 0 },
+    });
     const p = (await snap()).sets[0]!.proposals[0]!;
-    expect(p.statusHistory).toEqual([expect.objectContaining({ id: String(rec), tally: { yes: 9, no: 2, abstain: 1 }, corrections: [{ id: String(rec + 2), tally: { yes: 8, no: 3, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 2", by: "Chair", date: "2026-11-14", recordedAt: expect.any(String) }] })]);
-    expect(p.placementHistory).toEqual([{
-      id: String(vote), decision: String(rec), question: "Remove #1 from the report?", placement: "cut", carried: true, boundRev: 1, date: "2026-11-13", by: "Chair", ballot: "Ballot 11",
-      tally: { yes: 7, no: 2, abstain: 0 }, roll: [{ member: "Pat", vote: "yes" }],
-      corrections: [{ id: String(rec + 3), tally: { yes: 6, no: 3, abstain: 0 }, reason: "Roll miscopied", source: "Ballot 11 sheet", by: "Chair", date: "2026-11-14", recordedAt: expect.any(String) }],
-    }]);
+    expect(p.statusHistory).toEqual([
+      expect.objectContaining({
+        id: String(rec),
+        tally: { yes: 9, no: 2, abstain: 1 },
+        corrections: [
+          {
+            id: String(rec + 2),
+            tally: { yes: 8, no: 3, abstain: 1 },
+            reason: "Miscopied",
+            source: "Minutes p. 2",
+            by: "Chair",
+            date: "2026-11-14",
+            recordedAt: expect.any(String),
+          },
+        ],
+      }),
+    ]);
+    expect(p.placementHistory).toEqual([
+      {
+        id: String(vote),
+        decision: String(rec),
+        question: "Remove #1 from the report?",
+        placement: "cut",
+        carried: true,
+        boundRev: 1,
+        date: "2026-11-13",
+        by: "Chair",
+        ballot: "Ballot 11",
+        tally: { yes: 7, no: 2, abstain: 0 },
+        roll: [{ member: "Pat", vote: "yes" }],
+        corrections: [
+          {
+            id: String(rec + 3),
+            tally: { yes: 6, no: 3, abstain: 0 },
+            reason: "Roll miscopied",
+            source: "Ballot 11 sheet",
+            by: "Chair",
+            date: "2026-11-14",
+            recordedAt: expect.any(String),
+          },
+        ],
+      },
+    ]);
     expect(p.stateHistory).toEqual([]);
     expect(p.considerationHistory).toEqual([]);
   });
 
-  it("serves the current accepted report rationale with its acceptor, never a replaced or pending one or who supplied any (#65)", async () => {
-    await addSet(t.db, "birthday-party", { template: [{ heading: "Justification", role: "rationale", required: true }], statuses: [{ id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true }, { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true }] });
+  it("serves the current accepted report rationale with its acceptor, never a replaced or pending one or who supplied any", async () => {
+    await addSet(t.db, "birthday-party", {
+      template: [{ heading: "Justification", role: "rationale", required: true }],
+      statuses: [
+        { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+        { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true },
+      ],
+    });
     await setDocument(t.db, "birthday-party", "bylaws", BASE);
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: BASE }, status: "recommended", lock: "decided" });
     await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 1, tally: { yes: 5, no: 1, abstain: 0 } });
-    await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "SENTINEL-REPLACED", by: "SENTINEL-SUBMITTER", acceptedBy: "Chris Chair" });
-    await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "Accepted words.", by: "SENTINEL-SUBMITTER", previous: 1, acceptedBy: "Chris Chair", acceptedAt: "2026-11-18T10:00:00Z" });
-    await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "SENTINEL-PENDING", by: "SENTINEL-SUBMITTER", previous: 2 });
+    await addRationale(t.db, {
+      proposal: "A",
+      decision: 1,
+      heading: "Justification",
+      text: "SENTINEL-REPLACED",
+      by: "SENTINEL-SUBMITTER",
+      acceptedBy: "Chris Chair",
+    });
+    await addRationale(t.db, {
+      proposal: "A",
+      decision: 1,
+      heading: "Justification",
+      text: "Accepted words.",
+      by: "SENTINEL-SUBMITTER",
+      previous: 1,
+      acceptedBy: "Chris Chair",
+      acceptedAt: "2026-11-18T10:00:00Z",
+    });
+    await addRationale(t.db, {
+      proposal: "A",
+      decision: 1,
+      heading: "Justification",
+      text: "SENTINEL-PENDING",
+      by: "SENTINEL-SUBMITTER",
+      previous: 2,
+    });
     const s = await snap();
     // Only the current acceptance: a replaced one leaves the public record (published editions keep their own copy).
-    expect(s.sets[0]!.proposals[0]!.rationales).toEqual([{ id: "2", heading: "Justification", text: "Accepted words.", decision: "1", revision: 1, acceptedBy: "Chris Chair", acceptedAt: "2026-11-18T10:00:00Z" }]);
+    expect(s.sets[0]!.proposals[0]!.rationales).toEqual([
+      {
+        id: "2",
+        heading: "Justification",
+        text: "Accepted words.",
+        decision: "1",
+        revision: 1,
+        acceptedBy: "Chris Chair",
+        acceptedAt: "2026-11-18T10:00:00Z",
+      },
+    ]);
     expect(JSON.stringify(s)).not.toContain("SENTINEL");
     expect(JSON.stringify(s)).not.toContain("a".repeat(64));
   });
 
-  it("drops an acceptance the Report no longer uses: one for a reconsidered decision, or on a declared minority report (#65)", async () => {
-    await addSet(t.db, "birthday-party", { template: [{ heading: "Justification", role: "rationale", required: true }], statuses: [{ id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true }, { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true }] });
+  it("drops an acceptance the Report no longer uses: one for a reconsidered decision, or on a declared minority report", async () => {
+    await addSet(t.db, "birthday-party", {
+      template: [{ heading: "Justification", role: "rationale", required: true }],
+      statuses: [
+        { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+        { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true },
+      ],
+    });
     await setDocument(t.db, "birthday-party", "bylaws", BASE);
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: BASE }, status: "recommended", lock: "decided" });
     await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 1, tally: { yes: 5, no: 1, abstain: 0 } });
     await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "Current words.", acceptedBy: "Chris Chair" });
     expect((await snap()).sets[0]!.proposals[0]!.rationales).toHaveLength(1);
-    await t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, reconsiders_event_id, note, recorder_name, created_at) VALUES ('birthday-party', 'A', 'discussing', 'status', 1, 'Moved', 'x', ?)").bind(NOW).run();
+    await t.db
+      .prepare(
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, reconsiders_event_id, note, recorder_name, created_at) VALUES ('birthday-party', 'A', 'discussing', 'status', 1, 'Moved', 'x', ?)",
+      )
+      .bind(NOW)
+      .run();
     await t.db.prepare("UPDATE proposals SET status_id = 'discussing', lock_state = 'considering' WHERE id = 'A'").run();
     expect((await snap()).sets[0]!.proposals[0]).not.toHaveProperty("rationales");
   });
@@ -408,12 +681,28 @@ describe("a proposal", () => {
     await withSet();
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, status: "recommended" });
     await addStatusEvent(t.db, { proposal: "A", status: "discussing", by: "Chair", date: "2026-11-10" });
-    await addStatusEvent(t.db, { proposal: "A", status: "recommended", by: "Chair", date: "2026-11-12", note: "9-3-1", tally: { yes: 9, no: 3, abstain: 1 }, roll: [{ member: "Pat", vote: "yes" }] });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "recommended",
+      by: "Chair",
+      date: "2026-11-12",
+      note: "9-3-1",
+      tally: { yes: 9, no: 3, abstain: 1 },
+      roll: [{ member: "Pat", vote: "yes" }],
+    });
     expect((await snap()).sets[0]?.proposals[0]).toMatchObject({
       status: "recommended",
       statusHistory: [
         { id: expect.any(String), status: "discussing", by: "Chair", date: "2026-11-10" },
-        { id: expect.any(String), status: "recommended", by: "Chair", date: "2026-11-12", note: "9-3-1", tally: { yes: 9, no: 3, abstain: 1 }, roll: [{ member: "Pat", vote: "yes" }] },
+        {
+          id: expect.any(String),
+          status: "recommended",
+          by: "Chair",
+          date: "2026-11-12",
+          note: "9-3-1",
+          tally: { yes: 9, no: 3, abstain: 1 },
+          roll: [{ member: "Pat", vote: "yes" }],
+        },
       ],
     });
   });
@@ -470,7 +759,11 @@ describe("a proposal that is behind", () => {
     const rules = "# Rules\n\nOne.\nTwo.\n\nThree.\n";
     await setDocument(t.db, "birthday-party", "rules", rules);
     await setDocument(t.db, "birthday-party", "extra", "# Extra\n\nX.\n");
-    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: proposed, rules: rules.replace("One.", "Uno."), extra: "# Extra\n\nY.\n" } });
+    await addProposal(t.db, {
+      id: "A",
+      number: 1,
+      changes: { bylaws: proposed, rules: rules.replace("One.", "Uno."), extra: "# Extra\n\nY.\n" },
+    });
     await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("The seat is B.", "The seat is E."));
     const newRules = rules.replace("Three.", "Tres.");
     await setDocument(t.db, "birthday-party", "rules", newRules);
@@ -492,7 +785,9 @@ describe("a proposal that is behind", () => {
     const [, c] = (await snap()).sets[0]?.proposals ?? [];
     expect(c).toMatchObject({ id: "A.a1", parentId: "A", depth: 1, behind: { onto: "A", result: "rebased" } });
     // Edits are always against the adopted text, so the parent's own change is part of its child's.
-    expect(c?.edits).toEqual({ bylaws: editsOf(lines(BASE), lines(parentNext.replace("The term is one year.", "The term is three years."))) });
+    expect(c?.edits).toEqual({
+      bylaws: editsOf(lines(BASE), lines(parentNext.replace("The term is one year.", "The term is three years."))),
+    });
   });
 });
 
@@ -557,7 +852,10 @@ describe("an amendment", () => {
     await setDocument(t.db, "birthday-party", "rules", next);
     const c = (await snap()).sets[0]?.proposals[1];
     expect(c?.behind).toEqual({ onto: "A", result: "rebased" });
-    expect(c?.edits).toEqual({ bylaws: editsOf(lines(BASE), lines(childText)), rules: editsOf(lines(next), lines(next.replace("One.", "Uno."))) });
+    expect(c?.edits).toEqual({
+      bylaws: editsOf(lines(BASE), lines(childText)),
+      rules: editsOf(lines(next), lines(next.replace("One.", "Uno."))),
+    });
   });
 
   it("is rebased, not empty, when its parent's changes are already in the adopted text", async () => {

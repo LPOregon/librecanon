@@ -45,14 +45,14 @@
 
 <button type="button" class="btn is-plain is-icon help-btn" aria-label="Help" title="Help" onclick={() => void show()}>?</button>
 {#if mounted}
-<Sheet bind:open wide title="Help">
-  {#if pages === "failed"}
-    <p class="notice" role="alert">Help couldn’t load. Check your connection and try again.</p>
-  {:else if pages === null}
-    <p role="status">Loading…</p>
-  {:else}
-    <!-- Under the sheet's own h2, each page's title is an h3. -->
-    {#each pages as text, i (i)}<Markdown {text} minHeading={3} />{/each}
-  {/if}
-</Sheet>
+  <Sheet bind:open wide title="Help">
+    {#if pages === "failed"}
+      <p class="notice" role="alert">Help couldn’t load. Check your connection and try again.</p>
+    {:else if pages === null}
+      <p role="status">Loading…</p>
+    {:else}
+      <!-- Under the sheet's own h2, each page's title is an h3. -->
+      {#each pages as text, i (i)}<Markdown {text} minHeading={3} />{/each}
+    {/if}
+  </Sheet>
 {/if}

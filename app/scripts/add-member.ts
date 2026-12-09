@@ -5,8 +5,8 @@
 // an admin with no role can sign in and read, and gets committee rights when given a role later.
 // The key is read from the environment only (an argument would land in shell history). The email is hashed and never printed or stored;
 // the output holds the fingerprint, the name and the roles. Use --print-fingerprint to print just the fingerprint.
-import { fingerprint } from "../src/core/members";
-import { memberSql } from "../src/core/memberSql";
+import { fingerprint } from "../core/members";
+import { memberSql } from "../core/memberSql";
 
 const fail = (message: string): never => {
   console.error(`add-member: ${message}`);

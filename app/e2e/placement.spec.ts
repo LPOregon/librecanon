@@ -1,4 +1,4 @@
-// Report placement and corrected counts (SPEC §5, #63): what a reader sees once the committee moves a recommendation within the report.
+// Report placement and corrected counts (SPEC §5): what a reader sees once the committee moves a recommendation within the report.
 import { expect, test, type Page } from "@playwright/test";
 import { mockWrites, patch, proposal, signIn } from "./helpers";
 
@@ -11,10 +11,28 @@ const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = [], 
       Object.assign(proposal(json, id), {
         status: "recommended",
         locked: true,
-        statusHistory: [{ id: id === "2" ? decision2() : `90${id}`, status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 2, abstain: 1 }, ...(id === "2" && corrections.length && { corrections }) }],
+        statusHistory: [
+          {
+            id: id === "2" ? decision2() : `90${id}`,
+            status: "recommended",
+            date: "2026-03-03",
+            by: "Chair",
+            tally: { yes: 9, no: 2, abstain: 1 },
+            ...(id === "2" && corrections.length && { corrections }),
+          },
+        ],
       });
     }
-    proposal(json, "2").placementHistory = votes.map((v, i) => ({ id: `v${i}`, decision: "902", question: "Move #2?", boundRev: 1, by: "Chair", date: "2026-03-04", tally: { yes: 7, no: 2, abstain: 0 }, ...v }));
+    proposal(json, "2").placementHistory = votes.map((v, i) => ({
+      id: `v${i}`,
+      decision: "902",
+      question: "Move #2?",
+      boundRev: 1,
+      by: "Chair",
+      date: "2026-03-04",
+      tally: { yes: 7, no: 2, abstain: 0 },
+      ...v,
+    }));
   });
 const row = (page: Page, id: string) => page.locator("li", { has: page.locator(`a.title[href="#/birthday-party/p/${id}"]`) });
 const notice = async (page: Page) => {
@@ -63,7 +81,21 @@ test("a carried reserve stays gold, says if time permits, and is in the Notice u
 
 test("a corrected count shows in the chip, and the history keeps what was first recorded", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await recommend(page, [], [{ id: "c1", tally: { yes: 8, no: 3, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 2", by: "Chair", date: "2026-03-05", recordedAt: "2026-03-05T10:00:00Z" }]);
+  await recommend(
+    page,
+    [],
+    [
+      {
+        id: "c1",
+        tally: { yes: 8, no: 3, abstain: 1 },
+        reason: "Miscopied",
+        source: "Minutes p. 2",
+        by: "Chair",
+        date: "2026-03-05",
+        recordedAt: "2026-03-05T10:00:00Z",
+      },
+    ],
+  );
   await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("8–3–1 · corrected");
   await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
@@ -71,7 +103,10 @@ test("a corrected count shows in the chip, and the history keeps what was first 
 });
 
 test("the placement history lists each vote, and one on a reconsidered decision says so", async ({ page }) => {
-  await recommend(page, [{ placement: "cut", carried: false }, { placement: "reserve", carried: true, decision: "gone", question: "Earlier move", tally: undefined, consensus: true }]);
+  await recommend(page, [
+    { placement: "cut", carried: false },
+    { placement: "reserve", carried: true, decision: "gone", question: "Earlier move", tally: undefined, consensus: true },
+  ]);
   await page.goto("/#/birthday-party/p/2");
   const timeline = page.getByRole("list", { name: "Placement" });
   await expect(timeline.getByRole("listitem")).toHaveCount(2);
@@ -92,13 +127,22 @@ test("a placement vote someone else recorded first keeps the chair's draft and s
   await sheet.getByRole("group", { name: "How it was decided" }).getByText("By consensus", { exact: true }).click();
   await sheet.getByRole("button", { name: "Record placement vote" }).click();
   await expect(page.getByText("Someone recorded a change first. Review the history, then try again.")).toBeVisible();
-  expect(sent.find((r) => r.path.endsWith("/placement"))?.body).toMatchObject({ placement: "reserve", carried: true, consensus: true, expected: 0, decision: 902, expectedRev: 1 });
+  expect(sent.find((r) => r.path.endsWith("/placement"))?.body).toMatchObject({
+    placement: "reserve",
+    carried: true,
+    consensus: true,
+    expected: 0,
+    decision: 902,
+    expectedRev: 1,
+  });
   await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
   await expect(sheet.getByLabel("Question as put")).toHaveValue("Move #2 to the reserve list");
   await expect(sheet.getByRole("group", { name: "Result" }).getByLabel("Carried")).toBeChecked();
 });
 
-test("a placement vote refused because the decision it was opened on was replaced reads the record again, keeps no draft, and binds the new decision", async ({ page }) => {
+test("a placement vote refused because the decision it was opened on was replaced reads the record again, keeps no draft, and binds the new decision", async ({
+  page,
+}) => {
   await signIn(page);
   const replaced = { now: false };
   await recommend(page, [], [], () => (replaced.now ? "912" : "902"));

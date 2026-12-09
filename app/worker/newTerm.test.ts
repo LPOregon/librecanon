@@ -1,11 +1,11 @@
-// POST /api/admin/new-term (SPEC §11, §19; #15 slice 2): an admin closes the cycle in one transaction. Every open proposal is closed with
+// POST /api/admin/new-term (SPEC §11, §19): an admin closes the cycle in one transaction. Every open proposal is closed with
 // its outcome noted, the chosen ones are carried into the new cycle as new proposals, and the set's cycle, convention and rules change.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "../src/core/hash";
-import { openBackupDownload, restoreBackup } from "../src/core/backupTransfer";
-import { packageCycleArchive, type CycleArchive } from "../src/core/newTerm";
-import { packageList } from "../src/core/report";
+import { fingerprint } from "../core/members";
+import { sha256Hex as sha } from "../core/hash";
+import { openBackupDownload, restoreBackup } from "../core/backupTransfer";
+import { packageCycleArchive, type CycleArchive } from "../core/newTerm";
+import { packageList } from "../core/report";
 import { addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, NOW, afterBatch, json, writeKit } from "./testkit";
@@ -42,33 +42,96 @@ statuses:
 `;
 const TEXT = "# Mini Bylaws\n\nOne.\nTwo.\nThree.\nFour.\nFive.\n";
 
-const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
-const all = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).all<T>()).results;
+const one = async <T>(sql: string, ...v: unknown[]) =>
+  (await t.db
+    .prepare(sql)
+    .bind(...v)
+    .first<T>())!;
+const all = async <T>(sql: string, ...v: unknown[]) =>
+  (
+    await t.db
+      .prepare(sql)
+      .bind(...v)
+      .all<T>()
+  ).results;
 const count = async (sql: string, ...v: unknown[]) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${sql}`, ...v)).n;
 const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
-const config = async () => JSON.parse((await one<{ c: string }>("SELECT config_json AS c FROM sets WHERE id = 'mini'")).c) as Record<string, unknown>;
+const config = async () =>
+  JSON.parse((await one<{ c: string }>("SELECT config_json AS c FROM sets WHERE id = 'mini'")).c) as Record<string, unknown>;
 const snapshotSet = async () => (await assembleSnapshot(t.db, { now: () => NOW })).sets.find((s) => s.id === "mini")!;
 /** Everything a refused call must leave as it was. */
-const state = async () => ({ v: await version(), proposals: await all("SELECT * FROM proposals ORDER BY number"), events: await count("status_events"), config: await config() });
+const state = async () => ({
+  v: await version(),
+  proposals: await all("SELECT * FROM proposals ORDER BY number"),
+  events: await count("status_events"),
+  config: await config(),
+});
 
 /**
- * A (#1) recommended and placed if time permits, B (#2) under discussion, C (#3) held (carries forward), A.a1 (#4) an amendment of A.
+ * A recommended and placed if time permits, B under discussion, C held (carries forward), A.a1 an amendment of A.
  * A, B and C each change a different line of the text, no two adjacent.
  */
 beforeEach(async () => {
   await t.reset();
-  for (const [email, name, admin] of [[ROOT, "Ruth Root", true], [PAT, "Pat Member", false], [CHAIR, "Chris Chair", false]] as const) await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, admin });
+  for (const [email, name, admin] of [
+    [ROOT, "Ruth Root", true],
+    [PAT, "Pat Member", false],
+    [CHAIR, "Chris Chair", false],
+  ] as const)
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, admin });
   expect((await call("/api/admin/import-set", { config: MINI, files: { "bylaws.md": TEXT } }, ROOT)).status).toBe(201);
-  await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair')").bind(await fingerprint(CHAIR, KEY)).run();
-  await addProposal(t.db, { set: "mini", id: "A", number: 1, changes: { bylaws: TEXT.replace("One.", "Uno.") }, status: "recommended", lock: "decided", reportNumber: "1", author: "Pat Member" });
+  await t.db
+    .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair')")
+    .bind(await fingerprint(CHAIR, KEY))
+    .run();
+  await addProposal(t.db, {
+    set: "mini",
+    id: "A",
+    number: 1,
+    changes: { bylaws: TEXT.replace("One.", "Uno.") },
+    status: "recommended",
+    lock: "decided",
+    reportNumber: "1",
+    author: "Pat Member",
+  });
   await addStatusEvent(t.db, { set: "mini", proposal: "A", status: "recommended", boundRev: 1, tally: { yes: 5, no: 1, abstain: 0 } });
   const decision = (await one<{ id: number }>("SELECT id FROM status_events WHERE proposal_id = 'A'")).id;
-  await addStatusEvent(t.db, { set: "mini", proposal: "A", status: "recommended", kind: "placement", boundRev: 1, target: decision, placement: "reserve", carried: true, question: "If time permits?", tally: { yes: 4, no: 2, abstain: 0 } });
+  await addStatusEvent(t.db, {
+    set: "mini",
+    proposal: "A",
+    status: "recommended",
+    kind: "placement",
+    boundRev: 1,
+    target: decision,
+    placement: "reserve",
+    carried: true,
+    question: "If time permits?",
+    tally: { yes: 4, no: 2, abstain: 0 },
+  });
   await addProposal(t.db, { set: "mini", id: "B", number: 2, changes: { bylaws: TEXT.replace("Three.", "Tres.") }, status: "discussing" });
-  await addProposal(t.db, { set: "mini", id: "C", number: 3, changes: { bylaws: TEXT.replace("Five.", "Cinco.") }, status: "hold", title: "Spanish five", sections: [{ heading: "Rationale", text: "Because." }], author: "Pat Member" });
+  await addProposal(t.db, {
+    set: "mini",
+    id: "C",
+    number: 3,
+    changes: { bylaws: TEXT.replace("Five.", "Cinco.") },
+    status: "hold",
+    title: "Spanish five",
+    sections: [{ heading: "Rationale", text: "Because." }],
+    author: "Pat Member",
+  });
   await addStatusEvent(t.db, { set: "mini", proposal: "C", status: "hold" });
-  await t.db.prepare("UPDATE proposals SET proposer_fingerprint = ? WHERE id IN ('A', 'C')").bind(await fingerprint(PAT, KEY)).run();
-  await addProposal(t.db, { set: "mini", id: "A.a1", number: 4, parent: "A", changes: { bylaws: TEXT.replace("One.", "Une.") }, status: "pending" });
+  await t.db
+    .prepare("UPDATE proposals SET proposer_fingerprint = ? WHERE id IN ('A', 'C')")
+    .bind(await fingerprint(PAT, KEY))
+    .run();
+  await addProposal(t.db, {
+    set: "mini",
+    id: "A.a1",
+    number: 4,
+    parent: "A",
+    changes: { bylaws: TEXT.replace("One.", "Une.") },
+    status: "pending",
+  });
 });
 
 const ROWS = [
@@ -77,7 +140,14 @@ const ROWS = [
   { number: 3, outcome: "carry" },
   { number: 4, outcome: "close" },
 ];
-const body = async (over: Record<string, unknown> = {}) => ({ set: "mini", expectedDataVersion: await version(), expected: { cycle: "2027", convention: CONVENTION }, cycle: "2029", rows: ROWS, ...over });
+const body = async (over: Record<string, unknown> = {}) => ({
+  set: "mini",
+  expectedDataVersion: await version(),
+  expected: { cycle: "2027", convention: CONVENTION },
+  cycle: "2029",
+  rows: ROWS,
+  ...over,
+});
 const close = (b: Record<string, unknown>, as = ROOT, d = deps()) => call("/api/admin/new-term", b, as, d);
 
 describe("new-term: who may close a cycle, and races", () => {
@@ -106,10 +176,16 @@ describe("new-term: who may close a cycle, and races", () => {
 
   it("a member writing after the checks (a comment) makes it a conflict (409), and nothing of the close is written", async () => {
     const b = await body();
-    const raced = afterBatch(t.db, 2, () => t.db.batch([
-      t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', 'Late word', ?)").bind(NOW),
-      t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1"),
-    ]));
+    const raced = afterBatch(t.db, 2, () =>
+      t.db.batch([
+        t.db
+          .prepare(
+            "INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', 'Late word', ?)",
+          )
+          .bind(NOW),
+        t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1"),
+      ]),
+    );
     const before = await state();
     const res = await close(b, ROOT, deps({ db: raced }));
     expect(res.status).toBe(409);
@@ -131,7 +207,11 @@ describe("new-term: who may close a cycle, and races", () => {
 
   it("refuses rows that do not list exactly the open proposals (409 rows-changed)", async () => {
     const before = await state();
-    for (const rows of [ROWS.slice(0, 3), [...ROWS, { number: 9, outcome: "close" }], [...ROWS.slice(0, 3), { number: 9, outcome: "close" }]]) {
+    for (const rows of [
+      ROWS.slice(0, 3),
+      [...ROWS, { number: 9, outcome: "close" }],
+      [...ROWS.slice(0, 3), { number: 9, outcome: "close" }],
+    ]) {
       const res = await close(await body({ rows }));
       expect([res.status, (await json(res))["error"]]).toEqual([409, "rows-changed"]);
     }
@@ -152,7 +232,14 @@ describe("new-term: who may close a cycle, and races", () => {
   });
 
   it("refuses a new cycle whose slug a proposal of the set already uses, or the current one (409 cycle-used)", async () => {
-    await addProposal(t.db, { set: "mini", id: "E", number: 7, changes: { bylaws: TEXT.replace("Two.", "Zwei.") }, status: "discussing", state: "withdrawn" });
+    await addProposal(t.db, {
+      set: "mini",
+      id: "E",
+      number: 7,
+      changes: { bylaws: TEXT.replace("Two.", "Zwei.") },
+      status: "discussing",
+      state: "withdrawn",
+    });
     await t.db.prepare("UPDATE proposals SET cycle = 'Term A' WHERE id = 'E'").run();
     const before = await state();
     for (const cycle of ["2027", "term a", "TERM-A"]) {
@@ -166,7 +253,9 @@ describe("new-term: who may close a cycle, and races", () => {
     const before = await state();
     const res = await close(await body({ committee_rules: { quorum: { label: "A majority" } } }));
     expect([res.status, (await json(res))["error"]]).toEqual([400, "invalid-config"]);
-    expect(((await json(await close(await body({ committee_rules: { quorum: { label: "A majority" } } }))))["problems"] as string[]).join("\n")).toMatch(/basis is required/);
+    expect(
+      ((await json(await close(await body({ committee_rules: { quorum: { label: "A majority" } } }))))["problems"] as string[]).join("\n"),
+    ).toMatch(/basis is required/);
     expect(await state()).toEqual(before);
   });
 
@@ -176,21 +265,32 @@ describe("new-term: who may close a cycle, and races", () => {
   });
 
   it("refuses a malformed body (400)", async () => {
-    for (const over of [{ rows: [...ROWS, ROWS[0]] }, { rows: "x" }, { rows: [{ number: 1, outcome: "keep" }] }, { rows: [{ number: 1, outcome: "close", note: "x".repeat(501) }] }, { rows: [{ number: 1, outcome: "close", extra: 1 }] }, { expectedDataVersion: "1" }, { cycle: 7 }, { set: "Nope!" }]) {
+    for (const over of [
+      { rows: [...ROWS, ROWS[0]] },
+      { rows: "x" },
+      { rows: [{ number: 1, outcome: "keep" }] },
+      { rows: [{ number: 1, outcome: "close", note: "x".repeat(501) }] },
+      { rows: [{ number: 1, outcome: "close", extra: 1 }] },
+      { expectedDataVersion: "1" },
+      { cycle: 7 },
+      { set: "Nope!" },
+    ]) {
       expect((await close(await body(over))).status, JSON.stringify(over).slice(0, 60)).toBe(400);
     }
     expect((await close(await body({ set: "nope" }))).status).toBe(404);
   });
 });
 
-const recordClear = () => t.db.prepare("UPDATE sets SET new_term_json = json_set(new_term_json, '$.cleared', json('true')) WHERE id = 'mini'").run();
+const recordClear = () =>
+  t.db.prepare("UPDATE sets SET new_term_json = json_set(new_term_json, '$.cleared', json('true')) WHERE id = 'mini'").run();
 
 describe("new-term: what a close records", () => {
   it("records a close with no open proposals and keeps its withdrawn rows out of the next archive", async () => {
     await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE set_id = 'mini'").run();
     const first = await close(await body({ rows: [] }));
     expect(first.status).toBe(201);
-    const archive = async () => JSON.parse((await one<{ receipt: string }>("SELECT new_term_json AS receipt FROM sets WHERE id = 'mini'")).receipt);
+    const archive = async () =>
+      JSON.parse((await one<{ receipt: string }>("SELECT new_term_json AS receipt FROM sets WHERE id = 'mini'")).receipt);
     expect(await archive()).toMatchObject({ cycle: "2029", closed: 0, included: [1, 2, 3, 4], cutoff: 4, cleared: false });
     const original = await archive();
     await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', 'Renamed') WHERE id = 'mini'").run();
@@ -207,29 +307,62 @@ describe("new-term: what a close records", () => {
   it("acceptance 11: after the published text is imported, adopted, conflicting and untouched proposals show as such; closed ones keep their record and the carried one is new and behind", async () => {
     // A was adopted as written; B's line was changed another way on the floor; C's line is untouched.
     const published = TEXT.replace("One.", "Uno.").replace("Three.", "Drei.");
-    expect((await call("/api/admin/import-document", { set: "mini", doc: "bylaws", expectedSha: await sha(TEXT), text: published }, ROOT)).status).toBe(201);
+    expect(
+      (await call("/api/admin/import-document", { set: "mini", doc: "bylaws", expectedSha: await sha(TEXT), text: published }, ROOT))
+        .status,
+    ).toBe(201);
     const preview = new Map((await snapshotSet()).proposals.map((p) => [p.id, p.behind?.result]));
     expect([preview.get("A"), preview.get("B"), preview.get("C")]).toEqual(["empty", "conflict", "rebased"]);
     const eventsOfA = await all("SELECT * FROM status_events WHERE proposal_id = 'A' ORDER BY id");
 
-    const rows = [{ number: 1, outcome: "close", note: "Adopted at convention" }, { number: 2, outcome: "close" }, { number: 3, outcome: "carry", note: "Not reached" }, { number: 4, outcome: "close" }];
+    const rows = [
+      { number: 1, outcome: "close", note: "Adopted at convention" },
+      { number: 2, outcome: "close" },
+      { number: 3, outcome: "carry", note: "Not reached" },
+      { number: 4, outcome: "close" },
+    ];
     const res = await close(await body({ rows }));
     expect(res.status).toBe(201);
     const out = await json(res);
-    expect(out).toMatchObject({ set: "mini", cycle: "2029", carried: [{ from: 3, number: 5, id: "D" }], closed: 4, dataVersion: await version() });
+    expect(out).toMatchObject({
+      set: "mini",
+      cycle: "2029",
+      carried: [{ from: 3, number: 5, id: "D" }],
+      closed: 4,
+      dataVersion: await version(),
+    });
 
     const set = await snapshotSet();
     const by = new Map(set.proposals.map((p) => [p.id, p]));
     for (const id of ["A", "B", "C", "A.a1"]) expect(by.get(id)?.state, id).toBe("closed");
-    expect(by.get("A")?.stateHistory.at(-1)).toMatchObject({ event: "cycle-closed", by: "Ruth Root", date: NOW.slice(0, 10), note: "Adopted at convention" });
+    expect(by.get("A")?.stateHistory.at(-1)).toMatchObject({
+      event: "cycle-closed",
+      by: "Ruth Root",
+      date: NOW.slice(0, 10),
+      note: "Adopted at convention",
+    });
     expect(by.get("C")?.stateHistory.at(-1)?.note).toBe("Not reached; carried forward as #5");
     expect(by.get("B")?.stateHistory.at(-1)?.note).toBeUndefined();
     // The closed proposals' decisions and placement stay exactly as recorded.
-    expect(await all("SELECT * FROM status_events WHERE proposal_id = 'A' AND event_kind <> 'cycle-closed' ORDER BY id")).toEqual(eventsOfA);
+    expect(await all("SELECT * FROM status_events WHERE proposal_id = 'A' AND event_kind <> 'cycle-closed' ORDER BY id")).toEqual(
+      eventsOfA,
+    );
     expect(by.get("A")?.status).toBe("recommended");
 
     const d = by.get("D")!;
-    expect(d).toMatchObject({ number: 5, cycle: "2029", state: "open", status: "discussing", author: "Pat Member", title: "Spanish five", body: [{ heading: "Rationale", text: "Because." }], origin: "Carried forward from #3 (C), 2027: Not reached", behind: { result: "rebased" }, locked: false, revision: 1 });
+    expect(d).toMatchObject({
+      number: 5,
+      cycle: "2029",
+      state: "open",
+      status: "discussing",
+      author: "Pat Member",
+      title: "Spanish five",
+      body: [{ heading: "Rationale", text: "Because." }],
+      origin: "Carried forward from #3 (C), 2027: Not reached",
+      behind: { result: "rebased" },
+      locked: false,
+      revision: 1,
+    });
     expect(d.reportNumber).toBeUndefined();
     expect(d.passedFirst).toBeUndefined();
     const rev = await one<Record<string, unknown>>("SELECT * FROM proposal_revisions WHERE proposal_id = 'D'");
@@ -244,8 +377,22 @@ describe("new-term: what a close records", () => {
     expect((await close(await body({ rows, convention: { name: "Fall Convention", date: "2029-09-01" } }))).status).toBe(201);
     const set = await snapshotSet();
     const d = set.proposals.find((p) => p.id === "D")!;
-    expect(d).toMatchObject({ status: "ratify", locked: true, passedFirst: "2027", cycle: "2029", origin: "Carried forward from #1 (A), 2027, report 1, passed-first 2027" });
-    expect(d.statusHistory).toEqual([expect.objectContaining({ status: "ratify", by: "Ruth Root", date: "2026-04-15", note: "Passed first at Spring Convention", boundRev: 1 })]);
+    expect(d).toMatchObject({
+      status: "ratify",
+      locked: true,
+      passedFirst: "2027",
+      cycle: "2029",
+      origin: "Carried forward from #1 (A), 2027, report 1, passed-first 2027",
+    });
+    expect(d.statusHistory).toEqual([
+      expect.objectContaining({
+        status: "ratify",
+        by: "Ruth Root",
+        date: "2026-04-15",
+        note: "Passed first at Spring Convention",
+        boundRev: 1,
+      }),
+    ]);
     expect(packageList(set).map((p) => p.id)).toEqual(["D"]);
   });
 
@@ -255,7 +402,12 @@ describe("new-term: what a close records", () => {
     expect((await close(await body({ rows, cycle: "2024-26", convention: null }))).status).toBe(201);
     const after = await all<Record<string, unknown>>("SELECT * FROM status_events ORDER BY id");
     expect(after.slice(0, before.length)).toEqual(before);
-    expect(after.slice(before.length).map((e) => [e["proposal_id"], e["event_kind"], e["note"]])).toEqual([["A", "cycle-closed", "Not reached"], ["B", "cycle-closed", "Not reached"], ["C", "cycle-closed", "Not reached"], ["A.a1", "cycle-closed", "Not reached"]]);
+    expect(after.slice(before.length).map((e) => [e["proposal_id"], e["event_kind"], e["note"]])).toEqual([
+      ["A", "cycle-closed", "Not reached"],
+      ["B", "cycle-closed", "Not reached"],
+      ["C", "cycle-closed", "Not reached"],
+      ["A.a1", "cycle-closed", "Not reached"],
+    ]);
     const set = await snapshotSet();
     expect(packageList(set)).toEqual([]);
     expect(set.config.cycle).toBe("2024-26");
@@ -264,29 +416,60 @@ describe("new-term: what a close records", () => {
 
   it("clears the report order and the set's machine reviews, and keeps other sets' reviews", async () => {
     const cfg = await config();
-    await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'mini'").bind(JSON.stringify({ ...cfg, report_order: ["A", "C"] })).run();
-    await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('mini', 1, 'done', 'r', 'm', '[]', 'ok', ?, ?, ?)").bind(NOW, NOW, NOW).run();
+    await t.db
+      .prepare("UPDATE sets SET config_json = ? WHERE id = 'mini'")
+      .bind(JSON.stringify({ ...cfg, report_order: ["A", "C"] }))
+      .run();
+    await t.db
+      .prepare(
+        "INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('mini', 1, 'done', 'r', 'm', '[]', 'ok', ?, ?, ?)",
+      )
+      .bind(NOW, NOW, NOW)
+      .run();
     expect((await close(await body())).status).toBe(201);
     expect(await config()).not.toHaveProperty("report_order");
     expect(await count("reviews WHERE set_id = 'mini'")).toBe(0);
   });
 
   it("gives each carried proposal the next number and working letter, never one used before in the set", async () => {
-    await addProposal(t.db, { set: "mini", id: "E", number: 7, changes: { bylaws: TEXT.replace("Two.", "Zwei.") }, status: "discussing", state: "withdrawn" });
-    const rows = [{ number: 1, outcome: "carry" }, { number: 2, outcome: "carry" }, { number: 3, outcome: "close" }, { number: 4, outcome: "close" }];
+    await addProposal(t.db, {
+      set: "mini",
+      id: "E",
+      number: 7,
+      changes: { bylaws: TEXT.replace("Two.", "Zwei.") },
+      status: "discussing",
+      state: "withdrawn",
+    });
+    const rows = [
+      { number: 1, outcome: "carry" },
+      { number: 2, outcome: "carry" },
+      { number: 3, outcome: "close" },
+      { number: 4, outcome: "close" },
+    ];
     const res = await close(await body({ rows }));
-    expect((await json(res))["carried"]).toEqual([{ from: 1, number: 8, id: "F" }, { from: 2, number: 9, id: "G" }]);
+    expect((await json(res))["carried"]).toEqual([
+      { from: 1, number: 8, id: "F" },
+      { from: 2, number: 9, id: "G" },
+    ]);
   });
 
   it("an exported archive of the closed cycle restores whole", async () => {
     const rows = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "carry", ratifyStatus: "ratify" } : r));
     expect((await close(await body({ rows }))).status).toBe(201);
     const archive = await exportArchive(ROOT);
-    const before = { proposals: await all("SELECT * FROM proposals ORDER BY number"), revisions: await all("SELECT * FROM proposal_revisions ORDER BY proposal_id, rev"), events: await all("SELECT * FROM status_events ORDER BY id") };
+    const before = {
+      proposals: await all("SELECT * FROM proposals ORDER BY number"),
+      revisions: await all("SELECT * FROM proposal_revisions ORDER BY proposal_id, rev"),
+      events: await all("SELECT * FROM status_events ORDER BY id"),
+    };
     const res = await restore(archive, ROOT);
     expect(res.status, await res.clone().text()).toBe(201);
     expect(await count("proposals WHERE state = 'cycle-closed'")).toBe(4);
-    expect(await one("SELECT status_id, lock_state, passed_first FROM proposals WHERE id = 'D'")).toEqual({ status_id: "ratify", lock_state: "decided", passed_first: "2027" });
+    expect(await one("SELECT status_id, lock_state, passed_first FROM proposals WHERE id = 'D'")).toEqual({
+      status_id: "ratify",
+      lock_state: "decided",
+      passed_first: "2027",
+    });
     const strip = (rows: Array<Record<string, unknown>>) => rows.map(({ updated_at: _u, ...r }) => r);
     expect(strip(await all("SELECT * FROM proposals ORDER BY number"))).toEqual(strip(before.proposals as Array<Record<string, unknown>>));
     expect(await all("SELECT * FROM proposal_revisions ORDER BY proposal_id, rev")).toEqual(before.revisions);
@@ -296,9 +479,12 @@ describe("new-term: what a close records", () => {
   it("restore refuses passed_first on an amendment or with a line break, naming the row", async () => {
     const rows = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "carry", ratifyStatus: "ratify" } : r));
     expect((await close(await body({ rows }))).status).toBe(201);
-    const archive = await exportArchive(ROOT) as { proposals: Array<Record<string, unknown>> };
+    const archive = (await exportArchive(ROOT)) as { proposals: Array<Record<string, unknown>> };
     // The amendment's own row is named; a line break in a carried row is found through the receipt's carried list.
-    for (const [id, value, problem] of [["A.a1", "2027", "proposals[4] has an invalid passed_first"], ["D", "2027\n2029", "sets[1] has an invalid carried proposal"]] as const) {
+    for (const [id, value, problem] of [
+      ["A.a1", "2027", "proposals[4] has an invalid passed_first"],
+      ["D", "2027\n2029", "sets[1] has an invalid carried proposal"],
+    ] as const) {
       const bad = structuredClone(archive);
       bad.proposals.find((p) => p["id"] === id)!["passed_first"] = value;
       const res = await restore(bad, ROOT);
@@ -309,19 +495,56 @@ describe("new-term: what a close records", () => {
 
   it("restore rejects invalid receipt references before changing the live record", async () => {
     expect((await close(await body())).status).toBe(201);
-    const backup = await exportArchive(ROOT) as { sets: Array<{ new_term_json: string }> };
+    const backup = (await exportArchive(ROOT)) as { sets: Array<{ new_term_json: string }> };
     const row = backup.sets[0]!;
     const receipt = JSON.parse(row.new_term_json) as CycleArchive;
     const before = await state();
     const duplicate = "sets[1] has duplicate proposal references in its new-term receipt";
     const damages: Array<[(r: CycleArchive) => void, string[]]> = [
-      [(r) => { r.included.push(r.included[0]!); }, [duplicate]],
-      [(r) => { r.included.push(50_000); }, ["sets[1] has an invalid included proposal"]],
-      [(r) => { r.rows[0] = r.rows[1]!; }, [duplicate]],
-      [(r) => { r.rows[0] = { ...r.rows[0]!, id: "D", number: 5 }; r.included.push(5); r.cutoff = 5; }, ["sets[1] has an invalid closed proposal", "sets[1] has an invalid carried proposal"]],
-      [(r) => { r.carried.push(r.carried[0]!); }, [duplicate]],
-      [(r) => { r.carried.pop(); }, ["sets[1] has an invalid carried proposal"]],
-      [(r) => { r.carried[0]!.number = 50_000; }, ["sets[1] has an invalid carried proposal"]],
+      [
+        (r) => {
+          r.included.push(r.included[0]!);
+        },
+        [duplicate],
+      ],
+      [
+        (r) => {
+          r.included.push(50_000);
+        },
+        ["sets[1] has an invalid included proposal"],
+      ],
+      [
+        (r) => {
+          r.rows[0] = r.rows[1]!;
+        },
+        [duplicate],
+      ],
+      [
+        (r) => {
+          r.rows[0] = { ...r.rows[0]!, id: "D", number: 5 };
+          r.included.push(5);
+          r.cutoff = 5;
+        },
+        ["sets[1] has an invalid closed proposal", "sets[1] has an invalid carried proposal"],
+      ],
+      [
+        (r) => {
+          r.carried.push(r.carried[0]!);
+        },
+        [duplicate],
+      ],
+      [
+        (r) => {
+          r.carried.pop();
+        },
+        ["sets[1] has an invalid carried proposal"],
+      ],
+      [
+        (r) => {
+          r.carried[0]!.number = 50_000;
+        },
+        ["sets[1] has an invalid carried proposal"],
+      ],
     ];
     for (const [damage, problems] of damages) {
       const changed = structuredClone(receipt);
@@ -335,9 +558,14 @@ describe("new-term: what a close records", () => {
   }, 60_000); // seven staged restores; over 5 s when the whole suite runs in parallel
 
   it("preserves the live cycle when its own report would exceed a D1 row", async () => {
-    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 110)
+    await t.db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 110)
       INSERT INTO comments (set_id, proposal_id, author_name, body, created_at)
-      SELECT 'mini', 'A', 'Pat Member', ?, ? FROM n`).bind("é".repeat(10_000), NOW).run();
+      SELECT 'mini', 'A', 'Pat Member', ?, ? FROM n`,
+      )
+      .bind("é".repeat(10_000), NOW)
+      .run();
     const before = await state();
     const response = await close(await body());
     expect([response.status, await json(response)]).toEqual([409, { error: "cycle-report-too-large" }]);
@@ -346,9 +574,14 @@ describe("new-term: what a close records", () => {
   });
 
   it("closes a cycle despite historical comments beyond the legacy backup cap", async () => {
-    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
+    await t.db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
       INSERT INTO comments (set_id, proposal_id, author_name, body, created_at)
-      SELECT 'mini', 'B', 'Pat Member', ?, ? FROM n`).bind("é".repeat(10_000), NOW).run();
+      SELECT 'mini', 'B', 'Pat Member', ?, ? FROM n`,
+      )
+      .bind("é".repeat(10_000), NOW)
+      .run();
     const closed = await close(await body());
     expect(closed.status).toBe(201);
     const receipt = (await json(closed)).receipt as { id: string };
@@ -372,16 +605,25 @@ describe("new-term: what a close records", () => {
       await addProposal(t.db, { set: "mini", id, number, changes: { bylaws: TEXT.replace("Four.", "Four " + id) }, status: "hold" });
       await addStatusEvent(t.db, { set: "mini", proposal: id, status: "hold" });
     }
-    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
-      INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) SELECT 'mini', 'B', 'Pat Member', 'Why?', ? FROM n`).bind(NOW).run();
-    const closed = await close(await body({ rows: [...ROWS, ...extra.map(({ number }, i) => ({ number, outcome: i % 2 ? "carry" : "close" }))] }));
+    await t.db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
+      INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) SELECT 'mini', 'B', 'Pat Member', 'Why?', ? FROM n`,
+      )
+      .bind(NOW)
+      .run();
+    const closed = await close(
+      await body({ rows: [...ROWS, ...extra.map(({ number }, i) => ({ number, outcome: i % 2 ? "carry" : "close" }))] }),
+    );
     expect(closed.status).toBe(201);
     const receipt = (await json(closed)).receipt as { id: string };
     let most = 0;
     let requests = 0;
     const fetchImpl: typeof fetch = async (input, init) => {
       let queries = 0;
-      const counted = meteredDb(t.db, (n) => { queries += n; });
+      const counted = meteredDb(t.db, (n) => {
+        queries += n;
+      });
       const response = await call(String(input), JSON.parse(String(init?.body)), ROOT, deps({ db: counted }));
       most = Math.max(most, queries);
       requests++;
@@ -391,15 +633,19 @@ describe("new-term: what a close records", () => {
     const zip = await packageCycleArchive(await openBackupDownload(signal, fetchImpl), "mini", [], receipt.id, signal);
     const start = 30 + new DataView(await zip.slice(0, 30).arrayBuffer()).getUint16(26, true);
     const size = new DataView(await zip.slice(0, 30).arrayBuffer()).getUint32(18, true);
-    expect(await restoreBackup(new File([zip.slice(start, start + size)], "backup.json"), false, signal, fetchImpl)).toMatchObject({ ok: true });
+    expect(await restoreBackup(new File([zip.slice(start, start + size)], "backup.json"), false, signal, fetchImpl)).toMatchObject({
+      ok: true,
+    });
     expect(most).toBeLessThanOrEqual(45);
     // Few D1 calls per step keep it near the CPU allowance; the whole transfer stays a few hundred requests at most.
     expect(requests).toBeLessThan(250);
   }, 120_000);
 
   it("preserves large escaped historical values during rollover", async () => {
-    await t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', ?, ?)")
-      .bind('"\\'.repeat(600_000), NOW).run();
+    await t.db
+      .prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', ?, ?)")
+      .bind('"\\'.repeat(600_000), NOW)
+      .run();
     expect((await close(await body())).status).toBe(201);
     expect(await exportArchive(ROOT)).toHaveProperty("proposals");
   });
@@ -410,19 +656,40 @@ describe("new-term: what a close records", () => {
     await recordClear();
     // The 2029 convention (in Committee settings now) is not the one that passed it: the copy must not take its name or date.
     const fall = { name: "Fall Convention", date: "2026-10-01" };
-    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.convention', json(?)) WHERE id = 'mini'").bind(JSON.stringify(fall)).run();
-    const res = await close(await body({ expected: { cycle: "2029", convention: fall }, cycle: "2031", rows: [{ number: 5, outcome: "carry", ratifyStatus: "ratify", note: "Not reached" }, { number: 6, outcome: "close" }] }));
+    await t.db
+      .prepare("UPDATE sets SET config_json = json_set(config_json, '$.convention', json(?)) WHERE id = 'mini'")
+      .bind(JSON.stringify(fall))
+      .run();
+    const res = await close(
+      await body({
+        expected: { cycle: "2029", convention: fall },
+        cycle: "2031",
+        rows: [
+          { number: 5, outcome: "carry", ratifyStatus: "ratify", note: "Not reached" },
+          { number: 6, outcome: "close" },
+        ],
+      }),
+    );
     expect(res.status).toBe(201);
-    // The first close carried A as D (#5, to ratify) and C as E (#6); this one carries D again as F.
+    // The first close carried A as D (to ratify) and C as E; this one carries D again as F.
     const e = (await snapshotSet()).proposals.find((p) => p.id === "F")!;
-    expect(e).toMatchObject({ status: "ratify", passedFirst: "2027", cycle: "2031", origin: "Carried forward from #5 (D), 2029, passed-first 2027: Not reached" });
-    expect(e.statusHistory).toEqual([expect.objectContaining({ status: "ratify", date: "2026-04-15", note: "Passed first at Spring Convention" })]);
+    expect(e).toMatchObject({
+      status: "ratify",
+      passedFirst: "2027",
+      cycle: "2031",
+      origin: "Carried forward from #5 (D), 2029, passed-first 2027: Not reached",
+    });
+    expect(e.statusHistory).toEqual([
+      expect.objectContaining({ status: "ratify", date: "2026-04-15", note: "Passed first at Spring Convention" }),
+    ]);
   });
 
   it("a convention in Committee settings dated after today is not the one that passed it: the first passage is recorded today, in the closing cycle", async () => {
     await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.convention.date', '2027-04-15') WHERE id = 'mini'").run();
     const rows = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "carry", ratifyStatus: "ratify" } : r));
-    expect((await close(await body({ rows, expected: { cycle: "2027", convention: { ...CONVENTION, date: "2027-04-15" } } }))).status).toBe(201);
+    expect((await close(await body({ rows, expected: { cycle: "2027", convention: { ...CONVENTION, date: "2027-04-15" } } }))).status).toBe(
+      201,
+    );
     const d = (await snapshotSet()).proposals.find((p) => p.id === "D")!;
     expect(d.statusHistory).toEqual([expect.objectContaining({ date: NOW.slice(0, 10), note: "Passed first in 2027" })]);
   });
@@ -432,15 +699,36 @@ describe("new-term: what a close records", () => {
     expect((await close(await body({ rows: first }))).status).toBe(201);
     await recordClear();
     await t.db.prepare("DELETE FROM status_events WHERE proposal_id = 'D'").run();
-    expect((await close(await body({ expected: { cycle: "2029", convention: CONVENTION }, cycle: "2031", rows: [{ number: 5, outcome: "carry", ratifyStatus: "ratify" }, { number: 6, outcome: "close" }] }))).status).toBe(201);
+    expect(
+      (
+        await close(
+          await body({
+            expected: { cycle: "2029", convention: CONVENTION },
+            cycle: "2031",
+            rows: [
+              { number: 5, outcome: "carry", ratifyStatus: "ratify" },
+              { number: 6, outcome: "close" },
+            ],
+          }),
+        )
+      ).status,
+    ).toBe(201);
     const f = (await snapshotSet()).proposals.find((p) => p.id === "F")!;
     expect(f.statusHistory).toEqual([expect.objectContaining({ date: NOW.slice(0, 10), note: "Passed first in 2027" })]);
   });
 
   it("an unfiled idea's cycle label does not block a new cycle: only filed proposals name past cycles", async () => {
     await t.db.batch([
-      t.db.prepare("INSERT INTO proposals (set_id, id, number, filed_rev, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', '~idea', NULL, NULL, '2031', 'Pat Member', 'discussing', 1, ?, ?)").bind(NOW, NOW),
-      t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', '~idea', 1, 'Pat Member', 'create', 'Idea', '[]', '{}', '[]', '[]', ?)").bind(NOW),
+      t.db
+        .prepare(
+          "INSERT INTO proposals (set_id, id, number, filed_rev, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', '~idea', NULL, NULL, '2031', 'Pat Member', 'discussing', 1, ?, ?)",
+        )
+        .bind(NOW, NOW),
+      t.db
+        .prepare(
+          "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', '~idea', 1, 'Pat Member', 'create', 'Idea', '[]', '{}', '[]', '[]', ?)",
+        )
+        .bind(NOW),
     ]);
     expect((await close(await body({ cycle: "2031" }))).status).toBe(201);
   });

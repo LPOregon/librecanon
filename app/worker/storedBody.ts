@@ -1,5 +1,5 @@
-// Stored snapshot body read/write (SPEC.md §7, §10, §20; #97). Kept as a leaf module so read.ts does not cycle through stored.ts and propose.ts.
-import { ENGINE_VERSION, type Visibility } from "../src/core/snapshot";
+// Stored snapshot body read/write (SPEC.md §7; §10; §20). Kept as a leaf module so read.ts does not cycle through stored.ts and propose.ts.
+import { ENGINE_VERSION, type Visibility } from "../core/snapshot";
 import type { D1 } from "./d1";
 
 /** D1 holds at most 2,000,000 bytes in a row: a larger body is not stored, and reads assemble. */
@@ -16,7 +16,12 @@ const byteLength = (s: string): number => new TextEncoder().encode(s).length;
 
 /** The body at the current data_version, with the visibility it is current under; null when there is none. One statement, so one version. */
 export async function readStored(db: D1, engine: string): Promise<{ body: string; revision: number; visibility: Visibility } | null> {
-  const row = await db.prepare("SELECT s.visibility, b.revision, b.body FROM instance_settings s JOIN snapshot_body b ON b.id = 1 AND b.engine = ? AND b.revision = s.data_version AND b.visibility = s.visibility WHERE s.id = 1").bind(engine).first<{ visibility: Visibility; revision: number; body: string }>();
+  const row = await db
+    .prepare(
+      "SELECT s.visibility, b.revision, b.body FROM instance_settings s JOIN snapshot_body b ON b.id = 1 AND b.engine = ? AND b.revision = s.data_version AND b.visibility = s.visibility WHERE s.id = 1",
+    )
+    .bind(engine)
+    .first<{ visibility: Visibility; revision: number; body: string }>();
   return row ?? null;
 }
 
@@ -30,9 +35,15 @@ export async function storeSnapshot(db: D1, engine: string, body: string, revisi
   const same = `${NOW_AT} = ?`;
   const claimed = -(revision + 1);
   await db.batch([
-    db.prepare(`INSERT INTO snapshot_body (id, engine, revision, visibility, body) SELECT 1, ?, ?, ?, ? WHERE ${same} ON CONFLICT (id) DO UPDATE SET engine = excluded.engine, revision = excluded.revision, visibility = excluded.visibility, body = excluded.body WHERE snapshot_body.engine <> excluded.engine OR snapshot_body.revision <> ? OR snapshot_body.visibility <> excluded.visibility`).bind(engine, claimed, visibility, body, revision, revision),
+    db
+      .prepare(
+        `INSERT INTO snapshot_body (id, engine, revision, visibility, body) SELECT 1, ?, ?, ?, ? WHERE ${same} ON CONFLICT (id) DO UPDATE SET engine = excluded.engine, revision = excluded.revision, visibility = excluded.visibility, body = excluded.body WHERE snapshot_body.engine <> excluded.engine OR snapshot_body.revision <> ? OR snapshot_body.visibility <> excluded.visibility`,
+      )
+      .bind(engine, claimed, visibility, body, revision, revision),
     db.prepare("DELETE FROM snapshot_paths WHERE EXISTS (SELECT 1 FROM snapshot_body WHERE id = 1 AND revision < 0)"),
-    db.prepare("INSERT INTO snapshot_paths (set_id, id, path) SELECT json_extract(s.value, '$.id'), json_extract(p.value, '$.id'), '$.sets[' || s.key || '].proposals[' || p.key || ']' FROM snapshot_body b, json_each(b.body, '$.sets') s, json_each(s.value, '$.proposals') p WHERE b.id = 1 AND b.revision < 0"),
+    db.prepare(
+      "INSERT INTO snapshot_paths (set_id, id, path) SELECT json_extract(s.value, '$.id'), json_extract(p.value, '$.id'), '$.sets[' || s.key || '].proposals[' || p.key || ']' FROM snapshot_body b, json_each(b.body, '$.sets') s, json_each(s.value, '$.proposals') p WHERE b.id = 1 AND b.revision < 0",
+    ),
     db.prepare("UPDATE snapshot_body SET revision = -revision - 1 WHERE id = 1 AND revision < 0"),
   ]);
 }

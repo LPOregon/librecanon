@@ -1,0 +1,538 @@
+{
+ "id": "birthday-party",
+ "proposals": [
+  {
+   "id": "1",
+   "title": "Executive Committee seats for registered members only",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "A voter who has left party preference blank can sit on the Executive Committee today. People who direct the Party between conventions should carry its name on their own registration."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      147,
+      148,
+      [
+       "Executive Committee members must be both sustaining members and registered members."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "1a",
+   "title": "District representative eligibility clarified",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "The Party's own records lag behind address changes, so caucus assignments drift. The state voter file is public and dated, and forty-five days lines the cutoff up with the convention call. Replacement representatives should meet the same test as elected ones."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      137,
+      138,
+      [
+       "A district qualifies when at least five eligible members from it are present at the annual convention while district representatives are elected."
+      ]
+     ],
+     [
+      141,
+      142,
+      [
+       "Sustaining and emeritus members caucus by district at each annual convention to elect district representatives, and each member may vote only in the caucus for the district shown in the state voter file 45 days before the convention."
+      ]
+     ],
+     [
+      143,
+      144,
+      [
+       "If a district representative's seat falls vacant, the other representative from that district shall appoint an eligible member registered in that district to serve out the term and shall notify the Chair and Secretary in writing."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "1b",
+   "title": "Waiting period change for convention district caucuses",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "Keeps Article X in step with"
+    },
+    {
+     "heading": "Notes",
+     "text": "Sec. 3 still points to the Party's records while Sec. 4 (like #1a) points to the state voter file. Encoded as submitted; the committee may want both sections to name the same source."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      236,
+      237,
+      [
+       "Sustaining and emeritus members may vote on every question, but in the caucus that elects district representatives each votes only for the district in the Party's records forty-five days prior to the convention."
+      ]
+     ],
+     [
+      240,
+      241,
+      [
+       "A convention quorum is thirty members or one-fourth of the sustaining members, whichever is fewer, except that the quorum for election of district representatives is five sustaining or emeritus members whose district in the state voter file forty-five days prior to the convention is that district."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "1c",
+   "title": "National convention delegates must be registered members of the Party",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "Delegates speak for Pellmont at the national convention; an unaffiliated voter should not hold that seat."
+    },
+    {
+     "heading": "Notes",
+     "text": "Article XV amendments take effect two years after final adoption (Art. XVIII Sec. 1). The only Article XV edit in this fixture."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      284,
+      285,
+      [
+       "(c) registered members of the Party."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "2",
+   "title": "Circulate minutes within two weeks",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "Members cannot correct minutes they first see at the next meeting."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      156,
+      156,
+      [
+       "The Secretary shall send draft minutes of each meeting to every member of the Executive Committee within fourteen days."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "3",
+   "title": "Let members petition for a nominating convention",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "Today only the Executive Committee can start a nomination. Members who want a candidate on the ballot should have a route of their own; last cycle's \"Release the Bats\" signature drive showed how many would use it."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      242,
+      243,
+      [
+       "## Article XI – Nominating Procedures"
+      ]
+     ],
+     [
+      244,
+      245,
+      [
+       "A nominating convention, called by the Executive Committee or by a petition of fifty registered members, serves only to pick Party members as candidates for public office."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "4.0",
+   "title": "Let every attending member vote on all nominations, statewide and district",
+   "alternatives": [
+    "4.1"
+   ],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "A district nomination can be settled by the two or three members who live there. Opening every nomination to the whole floor makes each nominee answer to the Party as a whole."
+    },
+    {
+     "heading": "Problems",
+     "text": "Without a waiting period, a voter who changes registration the week before the convention can vote on every nomination."
+    },
+    {
+     "heading": "Notes",
+     "text": "Kept as a fixture: the parent of the rebase scenarios and the declared alternative of #4.1."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      245,
+      246,
+      [
+       "Every registered member who signs in at the convention may vote on nominations for every office."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "4.1",
+   "title": "Raised quorum for other-party nominees",
+   "alternatives": [
+    "4.0"
+   ],
+   "blanks": {
+    "X": {
+     "label": "Registered members needed to nominate an outside candidate",
+     "candidates": [
+      "10"
+     ]
+    }
+   },
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "An outside candidate should need a real turnout, not a handful of members in a back room. Ten seems right to me."
+    },
+    {
+     "heading": "Problems",
+     "text": "Hard to check at the sign-in table on the morning of the convention."
+    },
+    {
+     "heading": "Notes",
+     "text": "The proposer suggests ten but left the number open, so it is a blank."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      248,
+      249,
+      [
+       "A convention may nominate a candidate who is not a registered member only if no fewer than [[X]] registered members are signed in.",
+       "For any other nomination, a majority of the registered members signed in at the convention is a quorum."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "4.2",
+   "title": "Waiting period for voting members",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "A waiting period stops last-minute registrations from deciding nominations, and the longer notice gives members time to qualify. Works with either #4.0 or #4.1."
+    },
+    {
+     "heading": "Notes",
+     "text": "Read with #4.0, the eligibility sentence becomes one composed sentence that the app flags for review."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      245,
+      246,
+      [
+       "Every member who was registered forty-five days prior to the convention and signs in may vote on nominations for offices whose districts include the member's home address."
+      ]
+     ],
+     [
+      247,
+      248,
+      [
+       "The Secretary shall announce each nominating convention to all sustaining members by mail at least forty-five days before the convention, and in any other manner that state election law requires."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "4.3",
+   "title": "Sixty-day convention notice",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Notes",
+     "text": "Synthetic test case: overlaps #4.2 on the same words."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      247,
+      248,
+      [
+       "The Secretary shall announce each nominating convention to all sustaining members by mail at least sixty days before the convention, and in any other manner that state election law requires."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "4.4",
+   "title": "Electronic convention notice",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Notes",
+     "text": "Synthetic test case: composes with #4.2 in one sentence."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      247,
+      248,
+      [
+       "The Secretary shall announce each nominating convention to all sustaining members by email at least thirty days before the convention, and in any other manner that state election law requires."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "5",
+   "title": "Nominees must be registered members, with a waiting period",
+   "alternatives": [
+    "5-alt"
+   ],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "The Party's nominees should be people who chose the Party on their own registration, and not the week before the convention."
+    },
+    {
+     "heading": "Notes",
+     "text": "Needs the exceptional procedure because it changes Article XII (three-fourths at two conventions)."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      260,
+      260,
+      [
+       "Nobody may be nominated who registered as a member fewer than forty-five days before the convention."
+      ]
+     ],
+     [
+      261,
+      262,
+      []
+     ]
+    ]
+   }
+  },
+  {
+   "id": "5-alt",
+   "title": "Permit fusion nominees from other parties only when no registered member runs",
+   "alternatives": [
+    "5"
+   ],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "A sympathetic candidate from another party can still carry the Party's line when no member wants to run, and the last sentence makes clear what a nomination does and does not mean."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      261,
+      262,
+      [
+       "If no registered member is a candidate, a sustaining member who has a majority and the most votes is the nominee.",
+       "A nomination does not make the Party answerable for the nominee's other positions."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "6",
+   "title": "Nominees must attend their nominating convention",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "A nominee who will not face the members who nominate them is unlikely to face the voters either."
+    },
+    {
+     "heading": "Notes",
+     "text": "Inserted after the Article XI quorum sentence, so it sits beside any #4 variant and #3. With #4.1 it is the fixture's case of a replaced sentence with an insertion right after it."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      249,
+      249,
+      [
+       "Each nominee for public office must attend the convention that nominates them."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "7",
+   "title": "Send meeting notices to the whole membership",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Notes",
+     "text": "Members have no way to learn when the Executive Committee meets."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      154,
+      155,
+      [
+       "Ten days or more before any meeting, the Secretary shall send notice to every member of the Party."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "8",
+   "title": "Exceptional amendment for a wider purposes clause",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "Article II names a single purpose: winning elections. Most of what members actually do, such as drafting bills, building chapters and running public forums, sits outside it.\n\nA purposes clause that narrow also reaches into discipline. Article IV, Section 7 lets the Executive Committee charge a member with conduct that harms the Party, and a reader could treat any work that is not electioneering as outside the Party's business.\n\nThe Founding Charter, which Article III already adopts, describes a wider mission. Tying Article II to it keeps elections first while naming the rest of the work.\n\nItems (a) to (d) are written so that each can be read alone in a chapter charter, and none of them commits the Party to any particular policy."
+    },
+    {
+     "heading": "Notes",
+     "text": "Article II falls under the exceptional procedure (Art. XVIII Sec. 2): three-fourths at two successive annual conventions."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      14,
+      15,
+      [
+       "The Party exists to advance its Founding Charter by:",
+       "",
+       "(a) running candidates for public office and supporting them in public elections;",
+       "",
+       "(b) drafting and promoting changes to state and local law;",
+       "",
+       "(c) founding and supporting local chapters throughout Pellmont; and",
+       "",
+       "(d) publishing its newsletter, Prayers on Fire, and holding public forums on questions of self-government."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "9",
+   "title": "Vacate seats after repeated absences",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "Seats held by people who never come make quorum harder for everyone else. Three missed regular meetings in a row is most of a year."
+    },
+    {
+     "heading": "Notes",
+     "text": "Numbered 6 as the next free section."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      156,
+      156,
+      [
+       "",
+       "### Sec. 6. Absences and Vacated Seats",
+       "",
+       "A member of the Executive Committee who misses three regular meetings in a row without leave of the Committee vacates the seat at the close of the third missed meeting.",
+       "",
+       "A member who joins a meeting by telephone or video counts as present.",
+       "Absence from a special meeting is not counted."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "3a",
+   "title": "Convene before the filing deadline",
+   "alternatives": [],
+   "blanks": {},
+   "body": [
+    {
+     "heading": "Justification",
+     "text": "Nominees need time to gather signatures and file. A convention after the deadline nominates no one."
+    },
+    {
+     "heading": "Notes",
+     "text": "With #3 both changes land in the first sentence of Article XI; it is not said whether a petition can also force the date."
+    }
+   ],
+   "edits": {
+    "bylaws": [
+     [
+      244,
+      245,
+      [
+       "A nominating convention, called by the Executive Committee, serves only to pick Party members as candidates for public office, at least thirty days before the state filing deadline."
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

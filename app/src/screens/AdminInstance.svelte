@@ -1,0 +1,198 @@
+<script lang="ts">
+  // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
+  import type { Snippet } from "svelte";
+  import { VISIBILITY, visibilityRank } from "../../core/admin";
+  import { settingsFieldErrors } from "../../core/fieldProblems";
+  import { snapshot } from "../../core/state";
+  import type { AdminContext } from "./adminContext";
+
+  let {
+    ctx,
+    why,
+    report,
+  }: {
+    ctx: AdminContext;
+    why: Snippet<[string]>;
+    report: Snippet<[string]>;
+  } = $props();
+
+  const VISIBILITY_WORDS = {
+    private: { label: "Private", says: "Only people on the committee's list can read anything." },
+    redacted: {
+      label: "Redacted",
+      says: "Anyone can read. Names in structured fields (authors, commenters, voters, signers, recorders) are hidden; names written inside proposal text, comments and documents remain.",
+    },
+    public: { label: "Public", says: "Anyone can read everything, names included." },
+  } as const;
+
+  // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
+  let visibility = $state<string>("private");
+  let confirmOpen = $state(false);
+  let easterEggs = $state(true);
+  let orgName = $state("");
+  let orgShort = $state("");
+  let orgUrl = $state("");
+  let brandTitle = $state("");
+  let brandAccent = $state("");
+  let brandLogo = $state("");
+  let minAllowed = $state(true);
+  let minSigners = $state("1");
+  let minBasis = $state("");
+  function fillSettings() {
+    const now = snapshot.get();
+    if (!now) return;
+    visibility = now.visibility;
+    confirmOpen = false;
+    easterEggs = now.easterEggs;
+    orgName = now.organization?.name ?? "";
+    orgShort = now.organization?.short ?? "";
+    orgUrl = now.organization?.url ?? "";
+    brandTitle = now.branding?.title ?? "";
+    brandAccent = now.branding?.accent ?? "";
+    brandLogo = now.branding?.logo ?? "";
+    minAllowed = now.minorityReport.allowed;
+    minSigners = String(now.minorityReport.minSigners);
+    minBasis = now.minorityReport.basis ?? "";
+  }
+  const opening = $derived(!!$snapshot && visibilityRank(visibility) > visibilityRank($snapshot.visibility));
+  const clean = <T extends Record<string, string>>(o: T) =>
+    Object.fromEntries(
+      Object.entries(o)
+        .filter(([, v]) => v.trim() !== "")
+        .map(([k, v]) => [k, v.trim()]),
+    );
+  const saveSettings = () =>
+    ctx.run(
+      "settings",
+      "Settings saved.",
+      (post) =>
+        post("/api/admin/settings", {
+          visibility,
+          ...(opening && { confirmOpen }),
+          easterEggs,
+          organization: clean({ name: orgName, short: orgShort, url: orgUrl }),
+          branding: clean({ title: brandTitle, accent: brandAccent, logo: brandLogo }),
+          minorityReport: { allowed: minAllowed, minSigners: Number(minSigners) || 1, ...(minBasis.trim() && { basis: minBasis.trim() }) },
+        }),
+      settingsFieldErrors,
+    );
+
+  export { fillSettings as fill };
+  fillSettings();
+</script>
+
+<section class="admin-section">
+  <h3 id="admin-settings" tabindex="-1">Instance settings</h3>
+  <div class="fields" oninput={ctx.unmark} onchange={ctx.unmark}>
+    <fieldset class="field">
+      <legend>Who can read</legend>
+      {#each VISIBILITY as v (v)}
+        <div class="choice">
+          <input
+            id={`vis-${v}`}
+            type="radio"
+            name="visibility"
+            value={v}
+            checked={visibility === v}
+            aria-describedby={`vis-${v}-says`}
+            onchange={() => (visibility = v)}
+          />
+          <span>
+            <label for={`vis-${v}`}><strong>{VISIBILITY_WORDS[v].label}</strong></label>
+            <span class="help" id={`vis-${v}-says`}>{VISIBILITY_WORDS[v].says}</span>
+          </span>
+        </div>
+      {/each}
+    </fieldset>
+    {#if opening}
+      <!-- The label's text stays on one line: the e2e spec finds it by a regex over the label's text, which a wrapped line breaks. -->
+      <!-- prettier-ignore -->
+      <label class="field"><span><input type="checkbox" checked={confirmOpen} onchange={(e) => (confirmOpen = e.currentTarget.checked)} /> I understand that opening this instance cannot be taken back: copies and caches may keep what was public.</span></label>
+    {/if}
+    <label class="field">
+      <span>
+        <input type="checkbox" checked={easterEggs} onchange={(e) => (easterEggs = e.currentTarget.checked)} /> Small surprises in the interface
+      </span>
+    </label>
+    <label class="field">
+      Organization name <input
+        class="input"
+        {...ctx.fa("org-name")}
+        value={orgName}
+        oninput={(e) => (orgName = e.currentTarget.value)}
+      />{@render why("org-name")}
+    </label>
+    <label class="field">
+      Short name <input
+        class="input"
+        {...ctx.fa("org-short")}
+        value={orgShort}
+        oninput={(e) => (orgShort = e.currentTarget.value)}
+      />{@render why("org-short")}
+    </label>
+    <label class="field">
+      Website <input
+        class="input"
+        {...ctx.fa("org-url")}
+        value={orgUrl}
+        oninput={(e) => (orgUrl = e.currentTarget.value)}
+        placeholder="https://"
+      />{@render why("org-url")}
+    </label>
+    <label class="field">
+      Site title <input
+        class="input"
+        {...ctx.fa("brand-title")}
+        value={brandTitle}
+        oninput={(e) => (brandTitle = e.currentTarget.value)}
+      />{@render why("brand-title")}
+    </label>
+    <label class="field">
+      Accent colour <input
+        class="input"
+        {...ctx.fa("brand-accent")}
+        value={brandAccent}
+        oninput={(e) => (brandAccent = e.currentTarget.value)}
+        placeholder="#fed000"
+      />{@render why("brand-accent")}
+    </label>
+    <label class="field">
+      Logo (a path on this site) <input
+        class="input"
+        {...ctx.fa("brand-logo")}
+        value={brandLogo}
+        oninput={(e) => (brandLogo = e.currentTarget.value)}
+        placeholder="/logo.svg"
+      />{@render why("brand-logo")}
+    </label>
+    <label class="field">
+      <span>
+        <input type="checkbox" checked={minAllowed} onchange={(e) => (minAllowed = e.currentTarget.checked)} /> Minority reports allowed
+      </span>
+    </label>
+    <label class="field">
+      Signers needed <input
+        class="input"
+        {...ctx.fa("min-signers")}
+        inputmode="numeric"
+        size={3}
+        value={minSigners}
+        oninput={(e) => (minSigners = e.currentTarget.value)}
+      />{@render why("min-signers")}
+    </label>
+    <label class="field">
+      Basis (where the rule comes from) <input
+        class="input"
+        {...ctx.fa("min-basis")}
+        value={minBasis}
+        oninput={(e) => (minBasis = e.currentTarget.value)}
+      />{@render why("min-basis")}
+    </label>
+  </div>
+  <div class="actions">
+    <button class="btn" disabled={ctx.busy || ctx.blocked || (opening && !confirmOpen)} onclick={() => void saveSettings()}>
+      Save settings
+    </button>
+  </div>
+  {@render report("settings")}
+</section>

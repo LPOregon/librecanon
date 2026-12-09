@@ -1,21 +1,43 @@
 <script lang="ts">
-  import { numberedSegments, proposalLocations } from "../core/structuralNumbering";
+  import { numberedSegments, proposalLocations } from "../../core/structuralNumbering";
   import CitationWarnings from "./CitationWarnings.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onMount, tick, untrack } from "svelte";
-  import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, ruleScope, softText, subUnitOf, wordDelta } from "../core/compute";
-  import { textBlocks, tocOf } from "../core/outline";
-  import { splitlines, type Edit } from "../core/merge/merge";
+  import {
+    articlesTouched,
+    combineSet,
+    composedText,
+    procedureFor,
+    ruleLines,
+    ruleRank,
+    ruleScope,
+    softText,
+    subUnitOf,
+    wordDelta,
+  } from "../../core/compute";
+  import { textBlocks, tocOf } from "../../core/outline";
+  import { splitlines, type Edit } from "../../core/merge/merge";
   import Redline from "../Redline.svelte";
-  import { withoutRawHtml } from "../core/markdown";
-  import { bodyStart, fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../core/redline";
-  import { closeSelection, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
-  import { session } from "../core/session";
+  import { withoutRawHtml } from "../../core/markdown";
+  import { bodyStart, fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../../core/redline";
+  import {
+    closeSelection,
+    dropWithdrawn,
+    isWithdrawn,
+    NO_PACKAGE,
+    packageIds,
+    restrictTo,
+    selectedDescendant,
+    selectionForMerge,
+    type Selection,
+    withdrawnNoteFor,
+  } from "../../core/select";
+  import { session } from "../../core/session";
   import { selectionActions } from "../popoverActions";
-  import { navigate, snapshot } from "../core/state";
-  import { hashFor, type PassageAnchor } from "../core/route";
-  import { unchangedSourceRange, type SelectionHit } from "../core/edit/selection";
-  import type { SnapProposal, SetSnapshot } from "../core/snapshot";
+  import { navigate, snapshot } from "../../core/state";
+  import { hashFor, type PassageAnchor } from "../../core/route";
+  import { unchangedSourceRange, type SelectionHit } from "../../core/edit/selection";
+  import type { SnapProposal, SetSnapshot } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Contents from "../Contents.svelte";
   import Icon from "../Icon.svelte";
@@ -26,7 +48,7 @@
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
   import { PRINT_CSS } from "../print";
-  import { docTitle } from "../core/report";
+  import { docTitle } from "../../core/report";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
 
@@ -37,7 +59,8 @@
     { value: "changes-only", label: "Changes only" },
   ];
 
-  const illustrationNotice = "Selections and blank choices are an unofficial what-if illustration. They do not record committee decisions or alter adopted text. A clean combination is not a procedural ruling.";
+  const illustrationNotice =
+    "Selections and blank choices are an unofficial what-if illustration. They do not record committee decisions or alter adopted text. A clean combination is not a procedural ruling.";
   let { set, sel, passage }: { set: SetSnapshot; sel: Selection; passage?: PassageAnchor | undefined } = $props();
   // The accepted Combined route owns the selection (SPEC §8); every change goes through navigate().
   const cur = $derived(sel);
@@ -55,7 +78,11 @@
   const eggs = $derived(($snapshot?.easterEggs ?? true) !== false);
 
   /** What the editor starts from: a copy of this selection, its blank picks and its order (SPEC §9 Working passage). The editor never writes it back. */
-  const localSources = () => ({ ids: [...cur.ids], blanks: structuredClone($state.snapshot(cur.blanks)), ...(cur.order && { order: [...cur.order] as [string, string] }) });
+  const localSources = () => ({
+    ids: [...cur.ids],
+    blanks: structuredClone($state.snapshot(cur.blanks)),
+    ...(cur.order && { order: [...cur.order] as [string, string] }),
+  });
 
   const write = (next: Selection) => navigate({ kind: "combine", set: set.id, sel: next }, "replace");
 
@@ -85,10 +112,14 @@
   const conflictedIds = $derived(mergeCandidates.filter((id) => behindOf(byId.get(id))?.result === "conflict"));
   const mergeIds = $derived(mergeCandidates.filter((id) => behindOf(byId.get(id))?.result !== "conflict"));
 
-  const displaySelection = $derived(effIds.map((id) => {
-    const descendant = cur.ids.includes(id) ? undefined : selectedDescendant(byId, mergeCandidates, id);
-    return descendant ? `#${id} (included via #${descendant})` : `#${id}`;
-  }).join(", "));
+  const displaySelection = $derived(
+    effIds
+      .map((id) => {
+        const descendant = cur.ids.includes(id) ? undefined : selectedDescendant(byId, mergeCandidates, id);
+        return descendant ? `#${id} (included via #${descendant})` : `#${id}`;
+      })
+      .join(", "),
+  );
   const combined = $derived(combineSet(set, mergeIds, cur.order));
   const altWarnings = $derived(combined.warnings.filter((w) => w.startsWith("Declared alternatives")));
 
@@ -118,9 +149,7 @@
   const selectedRows = $derived(set.proposals.filter((p) => cur.ids.includes(p.id)));
   const otherRows = $derived(
     set.proposals.filter(
-      (p) =>
-        !cur.ids.includes(p.id) &&
-        (needle === "" || p.id.toLowerCase().includes(needle) || p.title.toLowerCase().includes(needle)),
+      (p) => !cur.ids.includes(p.id) && (needle === "" || p.id.toLowerCase().includes(needle) || p.title.toLowerCase().includes(needle)),
     ),
   );
 
@@ -134,11 +163,32 @@
       const merged = numbering.cleanLines ? fillMergedBlanks(base, segments, cur.blanks, blanks) : null;
       const edits: Edit[] = mergeIds.flatMap((id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[]);
       const touched = articlesTouched(base, edits, subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure));
-      const locations = proposalLocations(base, numbering, mergeIds.map(id => [id, [...(byId.get(id)?.edits[d.id] ?? [])]]));
-      return { def: d, base, edits, result: r, numbering, segments, locations, merged, touched, toc: tocOf(textBlocks(base)), proc: procedureFor(set, d.id, touched) };
+      const locations = proposalLocations(
+        base,
+        numbering,
+        mergeIds.map((id) => [id, [...(byId.get(id)?.edits[d.id] ?? [])]]),
+      );
+      return {
+        def: d,
+        base,
+        edits,
+        result: r,
+        numbering,
+        segments,
+        locations,
+        merged,
+        touched,
+        toc: tocOf(textBlocks(base)),
+        proc: procedureFor(set, d.id, touched),
+      };
     }),
   );
-  const worst = $derived(docs.map((d) => d.proc).filter((proc) => proc.label).sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0]);
+  const worst = $derived(
+    docs
+      .map((d) => d.proc)
+      .filter((proc) => proc.label)
+      .sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0],
+  );
   const rule = $derived(worst ? ruleLines(worst) : { primary: "" });
   // Which changes the pinned adoption rule answers for.
   const ruleFor = $derived(
@@ -148,33 +198,28 @@
       .join("; "),
   );
   const baseAll = $derived(docs.map((d) => d.def.base.text).join("\n"));
-  const mergedAll = $derived(
-    docs.every((d) => d.merged) ? docs.map((d) => d.merged!.join("\n")).join("\n") : null,
-  );
-  const numberingBlocked = $derived(docs.some(d => d.numbering.diagnostics.length > 0));
+  const mergedAll = $derived(docs.every((d) => d.merged) ? docs.map((d) => d.merged!.join("\n")).join("\n") : null);
+  const numberingBlocked = $derived(docs.some((d) => d.numbering.diagnostics.length > 0));
   const delta = $derived(mergedAll === null ? null : wordDelta(baseAll, mergedAll));
 
   // Summary line.
-  const nConflicts = $derived(
-    docs.reduce((n, d) => n + d.result.segments.filter((s) => s.kind === "conflict").length, 0),
-  );
+  const nConflicts = $derived(docs.reduce((n, d) => n + d.result.segments.filter((s) => s.kind === "conflict").length, 0));
   const deltaText = $derived(
-    delta === null
-      ? ""
-      : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} ${Math.abs(delta) === 1 ? "word" : "words"}`,
+    delta === null ? "" : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} ${Math.abs(delta) === 1 ? "word" : "words"}`,
   );
   const stateText = $derived(
-    mergeIds.length === 0
-      ? "Nothing combined"
-      : combined.status === "clean-ordered"
-          ? "Combined in automatic order"
-          : "Combined cleanly",
+    mergeIds.length === 0 ? "Nothing combined" : combined.status === "clean-ordered" ? "Combined in automatic order" : "Combined cleanly",
   );
   const recommendedIds = $derived(packageIds(set));
   const conflictName = $derived.by(() => {
     for (const d of docs) {
       const first = d.result.segments.find((s) => s.kind === "conflict");
-      if (first) return headingContext(d.base, first.base[0], first.base[1] > first.base[0]).at(-1)?.replace(/^#{2,3} /, "") ?? docTitle(set, d.def.id);
+      if (first)
+        return (
+          headingContext(d.base, first.base[0], first.base[1] > first.base[0])
+            .at(-1)
+            ?.replace(/^#{2,3} /, "") ?? docTitle(set, d.def.id)
+        );
     }
     return "document";
   });
@@ -221,7 +266,8 @@
     });
     // One proposal opens with its first change centred, short of the landing line: it counts once it is that high.
     const first = single && idx < 0 ? document.getElementById(changeIds[0]!) : null;
-    if (first && first.getBoundingClientRect().top <= (pad + parseFloat(getComputedStyle(first).scrollMarginTop) + window.innerHeight) / 2) idx = 0;
+    if (first && first.getBoundingClientRect().top <= (pad + parseFloat(getComputedStyle(first).scrollMarginTop) + window.innerHeight) / 2)
+      idx = 0;
     current = atEnd ? changeIds.length - 1 : idx;
   };
   const jump = (dir: 1 | -1) => {
@@ -274,7 +320,8 @@
       const heading = document.getElementById(`hunk-${doc}-h-${line}`);
       if (heading) return heading;
       const change = [...section.querySelectorAll<HTMLElement>(".doc [data-base-start]")].find((el) => {
-        const start = Number(el.dataset.baseStart), end = Number(el.dataset.baseEnd);
+        const start = Number(el.dataset.baseStart),
+          end = Number(el.dataset.baseEnd);
         return start <= line && (line < end || (exact && line === start && start === end));
       });
       if (!change && exact) return section.querySelector<HTMLElement>(`.doc [data-line="${line}"]`)?.closest<HTMLElement>("p, h2, h3");
@@ -283,7 +330,9 @@
         const lines = docs.find((d) => d.def.id === doc)!.base;
         const level = (l: string) => /^#+(?= )/.exec(l)?.[0].length ?? 9;
         const end = lines.findIndex((l, i) => i > line && level(l) <= level(lines[line]!));
-        return [...section.querySelectorAll<HTMLElement>(".doc .hunk")].find((el) => Number(el.dataset.baseStart) >= line && (end < 0 || Number(el.dataset.baseStart) < end));
+        return [...section.querySelectorAll<HTMLElement>(".doc .hunk")].find(
+          (el) => Number(el.dataset.baseStart) >= line && (end < 0 || Number(el.dataset.baseStart) < end),
+        );
       }
       // Clean replacements render their text through a display: contents wrapper.
       return change?.matches(".changed") ? change.querySelector<HTMLElement>(":scope > :first-child") : change;
@@ -306,8 +355,12 @@
     if (!passage) return;
     const { doc, line } = passage;
     let active = true;
-    void tick().then(() => { if (active) void goTo(doc, line, true); });
-    return () => { active = false; };
+    void tick().then(() => {
+      if (active) void goTo(doc, line, true);
+    });
+    return () => {
+      active = false;
+    };
   });
 
   const typing = (e: KeyboardEvent): boolean => {
@@ -346,7 +399,8 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const freeLunch = () => toaster?.show("There ain't no such thing as a free lunch. (This software is, though: effectively public domain.)");
+  const freeLunch = () =>
+    toaster?.show("There ain't no such thing as a free lunch. (This software is, though: effectively public domain.)");
 
   // TANSTAAFL easter egg: disabled in Present and when the instance turns eggs off.
   $effect(() => {
@@ -373,24 +427,35 @@
         const merged = d.merged ?? [];
         const lines = merged.slice(bodyStart(merged));
         const first = lines.findIndex((l) => l.trim());
-        const body = d.merged ? lines.slice(lines[first]?.startsWith("# ") ? first + 1 : Math.max(first, 0)).join("\n").trim() : "(conflict — resolve first)";
+        const body = d.merged
+          ? lines
+              .slice(lines[first]?.startsWith("# ") ? first + 1 : Math.max(first, 0))
+              .join("\n")
+              .trim()
+          : "(conflict — resolve first)";
         return `${head}\n\n${body}`;
       })
       .join("\n\n");
   const markdown = () => {
-    const citations = combined.citations.map(w => {
+    const citations = combined.citations.map((w) => {
       const source = `${docTitle(set, w.sourceDoc)}, line ${w.sourceLine + 1}`;
       const target = `${docTitle(set, w.targetDoc)}, adopted ${w.from}, line ${w.targetLine + 1}`;
       return `- Citation in ${source} refers to ${target}. ${w.to ? `Its target becomes ${w.to}.` : "Its target is deleted."}`;
     });
     const warnings = citations.length ? `\n\n## Citations to review\n\n${citations.join("\n")}` : "";
-    return withoutRawHtml(`${illustrationNotice}\n\n# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`);
+    return withoutRawHtml(
+      `${illustrationNotice}\n\n# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`,
+    );
   };
   const staleNote = "Update or drop proposals that conflict with the current text before exporting merged wording.";
   const mergedReason = $derived(
-    numberingBlocked ? "Review structural numbering before exporting clean wording."
-      : nConflicts > 0 ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.`
-      : conflictedIds.length ? staleNote : "",
+    numberingBlocked
+      ? "Review structural numbering before exporting clean wording."
+      : nConflicts > 0
+        ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.`
+        : conflictedIds.length
+          ? staleNote
+          : "",
   );
   const downloadMd = () => {
     if (mergedReason) return;
@@ -411,17 +476,34 @@
   };
   const share = () => copy(window.location.href, "Link copied", "Couldn’t copy the link");
   const passageActions = (pick: SelectionHit) => {
-    const actions = selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id,
-      propose: (seed) => { edit = { passages: [seed], sources: localSources() }; },
-      amend: (parent, passages) => { edit = { parent, passages, sources: localSources() }; } });
+    const actions = selectionActions({
+      set,
+      who: $session,
+      pick,
+      docId: set.documents[0]!.id,
+      propose: (seed) => {
+        edit = { passages: [seed], sources: localSources() };
+      },
+      amend: (parent, passages) => {
+        edit = { parent, passages, sources: localSources() };
+      },
+    });
     const doc = pick.docId;
     // Hunks carry adopted-text lines; paragraphs are comparison-text lines, so map them back before using either as an anchor.
     const edits = [...(docs.find((d) => d.def.id === doc)?.edits ?? [])].sort((x, y) => x[0] - y[0]);
-    const at = Math.min(...pick.hunks.map(h => h.start), ...pick.paras.flatMap(([start, end]) => unchangedSourceRange([start, end], edits)?.[0] ?? []));
-    if (doc && Number.isFinite(at)) actions.push({ label: "Share this passage", run: () => {
-      const hash = hashFor({ kind: "combine", set: set.id, sel: cur, passage: { doc, line: at } });
-      void copy(new URL(hash, window.location.href).href, "Link copied", "Couldn’t copy the link");
-    }, more: true });
+    const at = Math.min(
+      ...pick.hunks.map((h) => h.start),
+      ...pick.paras.flatMap(([start, end]) => unchangedSourceRange([start, end], edits)?.[0] ?? []),
+    );
+    if (doc && Number.isFinite(at))
+      actions.push({
+        label: "Share this passage",
+        run: () => {
+          const hash = hashFor({ kind: "combine", set: set.id, sel: cur, passage: { doc, line: at } });
+          void copy(new URL(hash, window.location.href).href, "Link copied", "Couldn’t copy the link");
+        },
+        more: true,
+      });
     return actions;
   };
   const copyText = () => {
@@ -449,19 +531,28 @@
     </label>
     <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a>
     <span class="title" title={p.title}>{p.title}</span>
-    <span class="meta">{rowStatus}{#if b} <BehindBadge short onto={b.onto} result={b.result} />{/if}</span>
+    <span class="meta">
+      {rowStatus}{#if b}
+        <BehindBadge short onto={b.onto} result={b.result} />{/if}
+    </span>
   </li>
 {/snippet}
 
 {#snippet warnings()}
   {#if withdrawnNote.length > 0}
-    <p class="meta">{withdrawnNote.map((id) => {
-      const proposal = byId.get(id);
-      return proposal && isWithdrawn(proposal) ? `#${id} was withdrawn` : `#${id} has a withdrawn ancestor`;
-    }).join("; ")}.</p>
+    <p class="meta">
+      {withdrawnNote
+        .map((id) => {
+          const proposal = byId.get(id);
+          return proposal && isWithdrawn(proposal) ? `#${id} was withdrawn` : `#${id} has a withdrawn ancestor`;
+        })
+        .join("; ")}.
+    </p>
   {/if}
   {#if conflictedIds.length > 0}
-    <p class="notice">{`Left out of the combination (behind the current text and in conflict with it): ${conflictedIds.map((id) => `#${id}`).join(", ")}. Update before combining.`}</p>
+    <p class="notice">
+      {`Left out of the combination (behind the current text and in conflict with it): ${conflictedIds.map((id) => `#${id}`).join(", ")}. Update before combining.`}
+    </p>
   {/if}
   {#each altWarnings as w, i (i)}
     <p class="notice">{w}</p>
@@ -525,7 +616,9 @@
       {#if eggs && !present && delta < 0}<Porcupine onReceipt={freeLunch} />{/if}
     {/if}
     {#if nConflicts > 0}
-      <button type="button" class="btn is-plain" onclick={toFirstConflict}>{nConflicts === 1 ? `Jump to conflict in ${conflictName}` : `${nConflicts} conflicts · Jump to first in ${conflictName}`}</button>
+      <button type="button" class="btn is-plain" onclick={toFirstConflict}>
+        {nConflicts === 1 ? `Jump to conflict in ${conflictName}` : `${nConflicts} conflicts · Jump to first in ${conflictName}`}
+      </button>
     {:else}<span class="chip">{stateText}</span>{/if}
   </div>
 {/snippet}
@@ -539,7 +632,9 @@
     <p class="meta">
       {softText(docTitle(set, s.doc), s.a, s.b)}
       {#if s.swappable}
-        <button type="button" class="btn is-plain no-print" onclick={() => write({ ...cur, order: swapped ? undefined : [s.a, s.b] })}>{swapped ? "Restore order" : "Swap order"}</button>
+        <button type="button" class="btn is-plain no-print" onclick={() => write({ ...cur, order: swapped ? undefined : [s.a, s.b] })}>
+          {swapped ? "Restore order" : "Swap order"}
+        </button>
       {/if}
     </p>
   {/each}
@@ -549,7 +644,9 @@
   <div class="empty">
     <p class="lead">Nothing selected yet.</p>
     <p>Choose proposals to read the rules as they would be with those changes made.</p>
-    <button type="button" class="btn" disabled={recommendedIds.length === 0} onclick={() => write(restrictTo(cur, recommendedIds))}>Load recommended package</button>
+    <button type="button" class="btn" disabled={recommendedIds.length === 0} onclick={() => write(restrictTo(cur, recommendedIds))}>
+      Load recommended package
+    </button>
     {#if recommendedIds.length === 0}<p class="meta">{NO_PACKAGE}</p>{/if}
   </div>
 {/snippet}
@@ -557,7 +654,9 @@
 {#snippet exportItems(menu: string)}
   {#if mergedReason}<p class="meta">{mergedReason}</p>{/if}
   <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={downloadMd}>Markdown</button>
-  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={copyText}>Copy as plain text</button>
+  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={copyText}>
+    Copy as plain text
+  </button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => window.print()}>Print</button>
   <a href={hashFor({ kind: "reports", set: set.id, illustration: { ...cur, ids: mergeCandidates, present: false } })}>Illustrated report</a>
 {/snippet}
@@ -571,11 +670,14 @@
         <p class="meta"><ProcBadge label={d.proc.label} detail={d.proc.detail} warn={!!d.proc.exceptional} /></p>
       {/if}
       {#each d.numbering.diagnostics as issue, i (i)}
-        <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map(id => "#" + id).join(", ")})` : ""}</p>
+        <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map((id) => "#" + id).join(", ")})` : ""}</p>
       {/each}
       {#if mode !== "clean"}
-        {#each d.locations.filter(loc => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
-          <p class="meta"><a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> · <span>adopted {loc.adopted} → projected {loc.projected}</span></p>
+        {#each d.locations.filter((loc) => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
+          <p class="meta">
+            <a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> ·
+            <span>adopted {loc.adopted} → projected {loc.projected}</span>
+          </p>
         {/each}
       {/if}
       {#if present && groupHunks(d.segments).length === 0}
@@ -589,7 +691,7 @@
           scopedPicks={cur.blanks}
           onScopedPick={pick}
           onDrop={drop}
-          titles={titles}
+          {titles}
           linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
           idPrefix={`hunk-${d.def.id}`}
           focusBaseLine={passage?.doc === d.def.id ? passage.line : undefined}
@@ -600,11 +702,21 @@
 {/snippet}
 
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
-  <style>{PRINT_CSS}</style>
+  <!-- prettier-ignore -->
+  <style>
+{PRINT_CSS}
+  </style>
   <RecoveryBar />
   <EditPopover {set} sourceIds={cur.ids} resolve={passageActions} />
   {#if edit}
-    <Editor {set} parent={edit.parent} open={edit} onClose={() => { edit = null; }} />
+    <Editor
+      {set}
+      parent={edit.parent}
+      open={edit}
+      onClose={() => {
+        edit = null;
+      }}
+    />
   {/if}
   <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
   <p class="meta">{illustrationNotice}</p>
@@ -665,7 +777,13 @@
 
     {#if jumpable}
       <div class="jumper no-print" role="group" aria-label="Changes">
-        <button type="button" class="btn is-plain is-icon" aria-label="Previous change" title="Previous change (p)" onclick={() => jump(-1)}>
+        <button
+          type="button"
+          class="btn is-plain is-icon"
+          aria-label="Previous change"
+          title="Previous change (p)"
+          onclick={() => jump(-1)}
+        >
           <Icon name="up" />
         </button>
         <span>{current < 0 ? "–" : current + 1} / {changeIds.length}</span>
@@ -679,8 +797,14 @@
 </main>
 
 <style>
-  .print-warning { display: none; }
-  @media print { .print-warning { display: block; } }
+  .print-warning {
+    display: none;
+  }
+  @media print {
+    .print-warning {
+      display: block;
+    }
+  }
   .doc-title {
     margin: var(--s-6) 0 var(--s-2);
   }

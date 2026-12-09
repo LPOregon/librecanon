@@ -65,12 +65,11 @@
        ]
       },
       {
+       "kind": "conflict",
        "base": [
         19,
         30
        ],
-       "reason": "lines",
-       "kind": "conflict",
        "sides": [
         {
          "id": "4",
@@ -94,7 +93,8 @@
           "Tie votes affecting the outcome shall be decided by lot."
          ]
         }
-       ]
+       ],
+       "reason": "lines"
       },
       {
        "kind": "base",
@@ -422,12 +422,11 @@
        ]
       },
       {
+       "kind": "conflict",
        "base": [
         19,
         30
        ],
-       "reason": "lines",
-       "kind": "conflict",
        "sides": [
         {
          "id": "4",
@@ -451,7 +450,8 @@
           "Tie votes affecting the outcome shall be decided by lot."
          ]
         }
-       ]
+       ],
+       "reason": "lines"
       },
       {
        "kind": "base",

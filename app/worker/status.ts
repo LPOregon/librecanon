@@ -2,8 +2,8 @@
 // a formal consideration or its release, or a reconsideration. One transaction. The state the event is judged against is
 // derived (core/deriveState) from the proposal's events, and the transaction asserts that no event, revision or closure has
 // landed since: a write that lost a race fails whole, then looks again and is either refused with its reason or retried.
-import { deriveState, standingDecision, type Derived, type EventKind, type StateEvent, type StatusConfig } from "../src/core/deriveState";
-import { isSafeName } from "../src/core/members";
+import { deriveState, standingDecision, type Derived, type EventKind, type StateEvent, type StatusConfig } from "../core/deriveState";
+import { isSafeName } from "../core/members";
 import { chainBases, MAX_CHAIN, type Change } from "./propose";
 import { textAt } from "./rebase";
 import { CONSIDERING_BELOW } from "./lifecycle";
@@ -40,17 +40,32 @@ const EARLIEST = "2000-01-01"; // a decision date before this is a typing slip
 const ATTEMPTS = 5; // each round of simultaneous recorders lets one win; the rest look again. A committee is small.
 const bad = () => refuse(400, "bad-request");
 
-const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+const isDate = (v: unknown): v is string =>
+  typeof v === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) &&
+  new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 export const tallyOf = (v: unknown): Tally | undefined => {
   if (!isObj(v) || Object.keys(v).length !== 3) return undefined;
   const { yes, no, abstain } = v;
-  return [yes, no, abstain].every((n) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= MAX_TALLY) ? { yes: yes as number, no: no as number, abstain: abstain as number } : undefined;
+  return [yes, no, abstain].every((n) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= MAX_TALLY)
+    ? { yes: yes as number, no: no as number, abstain: abstain as number }
+    : undefined;
 };
 export const rollOf = (v: unknown): Roll | undefined => {
   if (!Array.isArray(v) || v.length < 1 || v.length > MAX_ROLL) return undefined;
   const roll: Roll = [];
   for (const r of v) {
-    if (!isObj(r) || Object.keys(r).length !== 2 || typeof r["member"] !== "string" || !isSafeName(r["member"]) || typeof r["vote"] !== "string" || !VOTES.includes(r["vote"]) || roll.some((x) => x.member === r["member"])) return undefined;
+    if (
+      !isObj(r) ||
+      Object.keys(r).length !== 2 ||
+      typeof r["member"] !== "string" ||
+      !isSafeName(r["member"]) ||
+      typeof r["vote"] !== "string" ||
+      !VOTES.includes(r["vote"]) ||
+      roll.some((x) => x.member === r["member"])
+    )
+      return undefined;
     roll.push({ member: r["member"], vote: r["vote"] });
   }
   return roll;
@@ -58,12 +73,26 @@ export const rollOf = (v: unknown): Roll | undefined => {
 
 /** The roster for a roll call: the set's member and chair rows (SPEC §10). */
 export const rosterNames = async (db: D1, set: string): Promise<string[]> =>
-  (await db.prepare("SELECT m.name FROM members m JOIN member_roles r ON r.fingerprint = m.fingerprint WHERE r.set_id = ? AND r.role IN ('member', 'chair')").bind(set).all<{ name: string }>()).results.map((r) => r.name);
+  (
+    await db
+      .prepare(
+        "SELECT m.name FROM members m JOIN member_roles r ON r.fingerprint = m.fingerprint WHERE r.set_id = ? AND r.role IN ('member', 'chair')",
+      )
+      .bind(set)
+      .all<{ name: string }>()
+  ).results.map((r) => r.name);
 /** The count a vote records: a roll's own count wins over a tally sent with it. */
 export const countedOf = (tally: Tally | undefined, roll: Roll | undefined): Tally | undefined =>
-  roll ? { yes: roll.filter((r) => r.vote === "yes").length, no: roll.filter((r) => r.vote === "no").length, abstain: roll.filter((r) => r.vote === "abstain").length } : tally;
+  roll
+    ? {
+        yes: roll.filter((r) => r.vote === "yes").length,
+        no: roll.filter((r) => r.vote === "no").length,
+        abstain: roll.filter((r) => r.vote === "abstain").length,
+      }
+    : tally;
 /** Were any votes cast? Every count zero, or a roll of only `absent`, is no vote. */
-export const castIn = (tally: Tally | undefined, roll: Roll | undefined): boolean => (roll ? roll.some((r) => r.vote !== "absent") : tally ? tally.yes + tally.no + tally.abstain > 0 : false);
+export const castIn = (tally: Tally | undefined, roll: Roll | undefined): boolean =>
+  roll ? roll.some((r) => r.vote !== "absent") : tally ? tally.yes + tally.no + tally.abstain > 0 : false;
 
 /** The date a recorder gives for what the committee did: today when absent, and a day ahead of the Worker's UTC day at most (time zones west of it). Undefined when malformed. */
 export function decisionDate(value: unknown, now: string): string | undefined {
@@ -75,7 +104,14 @@ export function decisionDate(value: unknown, now: string): string | undefined {
 /** The request, or undefined when any part is malformed or a field does not belong to the event. */
 function parse(b: Record<string, unknown>, now: string): Req | undefined {
   const { set, number, event } = b;
-  if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(number) || (number as number) < 1 || (event !== "status" && event !== "consider" && event !== "return_to_drafting")) return undefined;
+  if (
+    typeof set !== "string" ||
+    !SET_ID.test(set) ||
+    !Number.isSafeInteger(number) ||
+    (number as number) < 1 ||
+    (event !== "status" && event !== "consider" && event !== "return_to_drafting")
+  )
+    return undefined;
   const has = (...keys: string[]) => keys.some((k) => b[k] !== undefined);
   const note = b["note"] === undefined ? undefined : oneLine(b["note"], 500);
   const ballot = b["ballot"] === undefined ? undefined : oneLine(b["ballot"], 200);
@@ -84,35 +120,87 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
   const expectedRev = b["expectedRev"];
   // The decisions above that the chair was shown this write reopens (SPEC §5): absent is none.
   const reopens = b["reopens"];
-  if (has("reopens") && (event === "return_to_drafting" || (event === "status" && b["reconsidersEventId"] === undefined) || !Array.isArray(reopens) || reopens.length > MAX_CHAIN
-      || !reopens.every((id) => Number.isSafeInteger(id) && id >= 1) || new Set(reopens).size !== reopens.length)) return undefined;
+  if (
+    has("reopens") &&
+    (event === "return_to_drafting" ||
+      (event === "status" && b["reconsidersEventId"] === undefined) ||
+      !Array.isArray(reopens) ||
+      reopens.length > MAX_CHAIN ||
+      !reopens.every((id) => Number.isSafeInteger(id) && id >= 1) ||
+      new Set(reopens).size !== reopens.length)
+  )
+    return undefined;
   const date = decisionDate(b["date"], now);
   if (date === undefined) return undefined;
-  if ((has("note") && note === undefined) || (has("ballot") && ballot === undefined) || (has("tally") && !tally) || (has("roll") && !roll)) return undefined;
+  if ((has("note") && note === undefined) || (has("ballot") && ballot === undefined) || (has("tally") && !tally) || (has("roll") && !roll))
+    return undefined;
   if (has("withoutObjection") && typeof b["withoutObjection"] !== "boolean") return undefined;
   if (has("asAmended") && typeof b["asAmended"] !== "boolean") return undefined;
   if (has("consensus") && typeof b["consensus"] !== "boolean") return undefined;
   if (has("expectedRev") && (!Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1)) return undefined;
   if (b["withoutObjection"] === true && has("tally", "roll")) return undefined; // unanimous consent has no count
   if (b["consensus"] === true && (has("tally", "roll") || b["withoutObjection"] === true)) return undefined; // a reported consensus is its own manner (SPEC §5)
-  const rest = { set, number: number as number, event, date, ...(note !== undefined && { note }), ...(Array.isArray(reopens) && { reopens: reopens as number[] }), withoutObjection: b["withoutObjection"] === true, consensus: b["consensus"] === true };
+  const rest = {
+    set,
+    number: number as number,
+    event,
+    date,
+    ...(note !== undefined && { note }),
+    ...(Array.isArray(reopens) && { reopens: reopens as number[] }),
+    withoutObjection: b["withoutObjection"] === true,
+    consensus: b["consensus"] === true,
+  };
   const pick = <T extends object>(r: T): Req => ({ ...rest, ...r }) as Req;
 
-  if (event === "consider") return has("status", "ballot", "tally", "roll", "withoutObjection", "consensus", "asAmended", "reconsidersEventId") || expectedRev === undefined ? undefined : pick({ expectedRev });
-  if (event === "return_to_drafting") return has("status", "ballot", "tally", "roll", "withoutObjection", "consensus", "asAmended", "reconsidersEventId", "expectedRev") || note === undefined ? undefined : pick({});
+  if (event === "consider")
+    return has("status", "ballot", "tally", "roll", "withoutObjection", "consensus", "asAmended", "reconsidersEventId") ||
+      expectedRev === undefined
+      ? undefined
+      : pick({ expectedRev });
+  if (event === "return_to_drafting")
+    return has("status", "ballot", "tally", "roll", "withoutObjection", "consensus", "asAmended", "reconsidersEventId", "expectedRev") ||
+      note === undefined
+      ? undefined
+      : pick({});
   if (b["reconsidersEventId"] !== undefined) {
     const id = b["reconsidersEventId"];
     // The note is the committee's authorization, as a release's is.
-    if (has("status", "tally", "roll", "withoutObjection", "consensus", "asAmended", "expectedRev") || !Number.isSafeInteger(id) || (id as number) < 1 || note === undefined) return undefined;
+    if (
+      has("status", "tally", "roll", "withoutObjection", "consensus", "asAmended", "expectedRev") ||
+      !Number.isSafeInteger(id) ||
+      (id as number) < 1 ||
+      note === undefined
+    )
+      return undefined;
     return pick({ reconsiders: id as number, ...(ballot !== undefined && { ballot }) });
   }
   const status = b["status"];
   if (typeof status !== "string" || !SET_ID.test(status)) return undefined;
-  return pick({ status, ...(ballot !== undefined && { ballot }), ...(tally && { tally }), ...(roll && { roll }), ...(b["asAmended"] !== undefined && { asAmended: b["asAmended"] as boolean }), ...(expectedRev !== undefined && { expectedRev: expectedRev as number }) });
+  return pick({
+    status,
+    ...(ballot !== undefined && { ballot }),
+    ...(tally && { tally }),
+    ...(roll && { roll }),
+    ...(b["asAmended"] !== undefined && { asAmended: b["asAmended"] as boolean }),
+    ...(expectedRev !== undefined && { expectedRev: expectedRev as number }),
+  });
 }
 
 /** What one check decided to write: who may write it, the event's columns, the state it leaves the proposal in, and what it was judged against. */
-type Plan = { configJson: string; roles: readonly string[]; next: Derived; statusId: string; boundRev: number | null; reconsiders: number | null; asAmended: boolean; tally: Tally | undefined; lastEvent: number; row: Row; decides: boolean; above: Above[] };
+type Plan = {
+  configJson: string;
+  roles: readonly string[];
+  next: Derived;
+  statusId: string;
+  boundRev: number | null;
+  reconsiders: number | null;
+  asAmended: boolean;
+  tally: Tally | undefined;
+  lastEvent: number;
+  row: Row;
+  decides: boolean;
+  above: Above[];
+};
 /** An amendment's ancestor as read, and, when its decision stands and this write reopens it, that reconsideration. */
 type Above = { id: string; lastEvent: number; reopen?: { statusId: string; reconsiders: number; next: Derived } };
 
@@ -127,7 +215,12 @@ export async function status(ctx: Ctx): Promise<Response> {
 
   const check = async (): Promise<Response | { plan: Plan }> => {
     const setRow = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
-    const row = setRow ? await db.prepare("SELECT id, parent_id, state, current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(set, number).first<Row>() : null;
+    const row = setRow
+      ? await db
+          .prepare("SELECT id, parent_id, state, current_rev FROM proposals WHERE set_id = ? AND number = ?")
+          .bind(set, number)
+          .first<Row>()
+      : null;
     if (!setRow || !row) return refuse(404, "not-found");
     if (row.state !== "open") return refuse(409, "closed");
     let statuses: StatusConfig[];
@@ -140,7 +233,12 @@ export async function status(ctx: Ctx): Promise<Response> {
     const def = req.status === undefined ? undefined : statuses.find((s) => s.id === req.status && s.applies_to.includes(kind));
     if (req.status !== undefined && !def) return refuse(400, "unknown-status");
     // A decision binds the revision the recorder confirmed; an ordinary status carries no revision and no "as amended" mark.
-    if (req.event === "status" && req.reconsiders === undefined && ((def?.decided === true) !== (req.expectedRev !== undefined) || (def?.decided !== true && req.asAmended !== undefined))) return bad();
+    if (
+      req.event === "status" &&
+      req.reconsiders === undefined &&
+      ((def?.decided === true) !== (req.expectedRev !== undefined) || (def?.decided !== true && req.asAmended !== undefined))
+    )
+      return bad();
     const roles = chairOnly ? ["chair"] : ((def?.["roles"] as string[] | undefined) ?? ["member", "chair"]);
     if (!roles.includes(member.roles[set] ?? "")) return refuse(403, "forbidden");
     // A decision says how it was decided: a reported consensus, a count, a roll call or general consent, never a bare outcome, and a vote with no votes
@@ -156,46 +254,121 @@ export async function status(ctx: Ctx): Promise<Response> {
     let unverified = false;
     if ((req.event === "consider" || def?.decided === true) && req.expectedRev === row.current_rev) {
       const bases = await chainBases(db, set, row.parent_id);
-      const revision = await db.prepare("SELECT changes_json FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?").bind(set, row.id, row.current_rev).first<{ changes_json: string }>();
-      for (const c of JSON.parse(revision?.changes_json ?? "[]") as Change[]) if (bases.expected.get(c.docId) !== c.baseSha && (await textAt(db, set, c.docId, c.baseSha, bases)) === undefined) unverified = true;
+      const revision = await db
+        .prepare("SELECT changes_json FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?")
+        .bind(set, row.id, row.current_rev)
+        .first<{ changes_json: string }>();
+      for (const c of JSON.parse(revision?.changes_json ?? "[]") as Change[])
+        if (bases.expected.get(c.docId) !== c.baseSha && (await textAt(db, set, c.docId, c.baseSha, bases)) === undefined)
+          unverified = true;
     }
-    const folded = def?.decided === true ? await db.prepare("SELECT 1 AS ok FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'folded' LIMIT 1").bind(set, row.id).first() : null;
+    const folded =
+      def?.decided === true
+        ? await db
+            .prepare("SELECT 1 AS ok FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'folded' LIMIT 1")
+            .bind(set, row.id)
+            .first()
+        : null;
     // The last read before the commit: what the guards below hold the transaction to.
-    const events = (await db.prepare("SELECT id, event_kind, status_id, bound_rev, reconsiders_event_id FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id").bind(set, row.id).all<{ id: number; event_kind: string; status_id: string; bound_rev: number | null; reconsiders_event_id: number | null }>()).results;
-    const history: StateEvent[] = events.map((e) => ({ id: e.id, kind: e.event_kind as EventKind, status: e.status_id, reconsiders: e.reconsiders_event_id }));
+    const events = (
+      await db
+        .prepare(
+          "SELECT id, event_kind, status_id, bound_rev, reconsiders_event_id FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id",
+        )
+        .bind(set, row.id)
+        .all<{ id: number; event_kind: string; status_id: string; bound_rev: number | null; reconsiders_event_id: number | null }>()
+    ).results;
+    const history: StateEvent[] = events.map((e) => ({
+      id: e.id,
+      kind: e.event_kind as EventKind,
+      status: e.status_id,
+      reconsiders: e.reconsiders_event_id,
+    }));
     const derived = deriveState(history, statuses, kind);
     const lastEvent = events.reduce((m, e) => Math.max(m, e.id), 0);
-    const plan = (over: Partial<Pick<Plan, "statusId" | "boundRev" | "reconsiders" | "asAmended" | "tally" | "decides" | "above">>): { plan: Plan } => {
-      const p = { statusId: derived.status, boundRev: null, reconsiders: null, asAmended: false, tally: undefined, decides: false, above: [], ...over };
-      const next = deriveState([...history, { id: lastEvent + 1, kind: req.event, status: p.statusId, reconsiders: p.reconsiders }], statuses, kind);
+    const plan = (
+      over: Partial<Pick<Plan, "statusId" | "boundRev" | "reconsiders" | "asAmended" | "tally" | "decides" | "above">>,
+    ): { plan: Plan } => {
+      const p = {
+        statusId: derived.status,
+        boundRev: null,
+        reconsiders: null,
+        asAmended: false,
+        tally: undefined,
+        decides: false,
+        above: [],
+        ...over,
+      };
+      const next = deriveState(
+        [...history, { id: lastEvent + 1, kind: req.event, status: p.statusId, reconsiders: p.reconsiders }],
+        statuses,
+        kind,
+      );
       return { plan: { configJson: setRow.config_json, roles, next, lastEvent, row, ...p } };
     };
 
     if (derived.lock === "decided" && req.reconsiders === undefined) return refuse(409, "decided");
     // An amendment at any depth below under consideration is written on this wording (or on wording written on it), so deciding it would strand that amendment: refused below as amendment-pending, after the revision check.
-    const amending = def?.decided === true && req.reconsiders === undefined ? await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first() : null;
+    const amending =
+      def?.decided === true && req.reconsiders === undefined ? await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first() : null;
     if (req.event === "return_to_drafting") {
       if (derived.lock !== "considering") return refuse(409, "not-considering");
       // The wording the release concerns is the one the committee has pending, whatever the proposal's newest revision is: the one it was
       // put before the committee on, or the one a reconsideration reopened (the reconsidered decision's).
       // Agreed wording replaces what is pending: it is the wording under consideration from then on.
-      const pending = [...events].reverse().find((e) => e.event_kind === "consider" || e.event_kind === "agree" || (e.event_kind === "status" && e.reconsiders_event_id !== null));
-      const reopened = pending?.event_kind === "consider" || pending?.event_kind === "agree" ? pending : events.find((e) => e.id === pending?.reconsiders_event_id);
+      const pending = [...events]
+        .reverse()
+        .find(
+          (e) => e.event_kind === "consider" || e.event_kind === "agree" || (e.event_kind === "status" && e.reconsiders_event_id !== null),
+        );
+      const reopened =
+        pending?.event_kind === "consider" || pending?.event_kind === "agree"
+          ? pending
+          : events.find((e) => e.id === pending?.reconsiders_event_id);
       return plan({ boundRev: reopened?.bound_rev ?? null });
     }
     // The proposal and amendments this one amends, nearest first, with the reconsideration each decided one would take.
     const ancestors = async (): Promise<Above[]> => {
       const out: Above[] = [];
-      for (let id = row.parent_id; id !== null; ) {
-        const a = await db.prepare("SELECT id, parent_id, lock_state FROM proposals WHERE set_id = ? AND id = ?").bind(set, id).first<{ id: string; parent_id: string | null; lock_state: string }>();
+      for (let id = row.parent_id; id !== null;) {
+        const a = await db
+          .prepare("SELECT id, parent_id, lock_state FROM proposals WHERE set_id = ? AND id = ?")
+          .bind(set, id)
+          .first<{ id: string; parent_id: string | null; lock_state: string }>();
         if (!a) break;
-        const evs = (await db.prepare("SELECT id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id").bind(set, a.id).all<{ id: number; event_kind: string; status_id: string; reconsiders_event_id: number | null }>()).results;
-        const h: StateEvent[] = evs.map((e) => ({ id: e.id, kind: e.event_kind as EventKind, status: e.status_id, reconsiders: e.reconsiders_event_id }));
+        const evs = (
+          await db
+            .prepare(
+              "SELECT id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id",
+            )
+            .bind(set, a.id)
+            .all<{ id: number; event_kind: string; status_id: string; reconsiders_event_id: number | null }>()
+        ).results;
+        const h: StateEvent[] = evs.map((e) => ({
+          id: e.id,
+          kind: e.event_kind as EventKind,
+          status: e.status_id,
+          reconsiders: e.reconsiders_event_id,
+        }));
         const aKind = a.parent_id === null ? "proposal" : "amendment";
         const last = evs.reduce((m, e) => Math.max(m, e.id), 0);
         const standing = standingDecision(h, statuses, aKind);
         const decision = evs.find((e) => e.id === standing);
-        out.push({ id: a.id, lastEvent: last, ...(decision && { reopen: { statusId: decision.status_id, reconsiders: decision.id, next: deriveState([...h, { id: last + 1, kind: "status", status: decision.status_id, reconsiders: decision.id }], statuses, aKind) } }) });
+        out.push({
+          id: a.id,
+          lastEvent: last,
+          ...(decision && {
+            reopen: {
+              statusId: decision.status_id,
+              reconsiders: decision.id,
+              next: deriveState(
+                [...h, { id: last + 1, kind: "status", status: decision.status_id, reconsiders: decision.id }],
+                statuses,
+                aKind,
+              ),
+            },
+          }),
+        });
         id = a.parent_id;
       }
       return out;
@@ -220,7 +393,11 @@ export async function status(ctx: Ctx): Promise<Response> {
       const target = events.find((e) => e.id === req.reconsiders);
       if (!target || target.event_kind !== "status") return refuse(400, "unknown-event"); // another proposal's event looks the same as none
       // Only the decision that stands can be reconsidered: deriveState reopens the question for it and for nothing else.
-      const after = deriveState([...history, { id: lastEvent + 1, kind: "status", status: target.status_id, reconsiders: target.id }], statuses, kind);
+      const after = deriveState(
+        [...history, { id: lastEvent + 1, kind: "status", status: target.status_id, reconsiders: target.id }],
+        statuses,
+        kind,
+      );
       if (derived.lock !== "decided" || after.lock !== "considering") return refuse(409, "not-standing");
       // Reopening an amendment reopens every decision that stands above it, in the same write, with the same note: its wording could not change a decided text.
       const above = await ancestors();
@@ -231,7 +408,13 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (def?.decided === true && req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
     if (amending) return refuse(409, "amendment-pending");
     if (def?.decided === true && unverified) return refuse(409, "base-unavailable");
-    return plan({ statusId: req.status!, boundRev: def?.decided === true ? row.current_rev : null, asAmended: req.asAmended ?? folded !== null, tally: countedOf(req.tally, req.roll), decides: def?.decided === true });
+    return plan({
+      statusId: req.status!,
+      boundRev: def?.decided === true ? row.current_rev : null,
+      asAmended: req.asAmended ?? folded !== null,
+      tally: countedOf(req.tally, req.roll),
+      decides: def?.decided === true,
+    });
   };
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -241,40 +424,121 @@ export async function status(ctx: Ctx): Promise<Response> {
     const { row } = p;
     // The rows as written: the stored snapshot's patch builds its entries from them.
     const event = {
-      status_id: p.statusId, event_kind: req.event, bound_rev: p.boundRev, recorder_name: member.name, recorded_date: req.date, note: req.note ?? null, ballot: req.ballot ?? null,
-      tally_json: p.tally ? JSON.stringify(p.tally) : null, roll_json: req.roll ? JSON.stringify(req.roll) : null, without_objection: req.withoutObjection ? 1 : 0, consensus: req.consensus ? 1 : 0,
-      as_amended: p.asAmended ? 1 : 0, reconsiders_event_id: p.reconsiders, created_at: now,
+      status_id: p.statusId,
+      event_kind: req.event,
+      bound_rev: p.boundRev,
+      recorder_name: member.name,
+      recorded_date: req.date,
+      note: req.note ?? null,
+      ballot: req.ballot ?? null,
+      tally_json: p.tally ? JSON.stringify(p.tally) : null,
+      roll_json: req.roll ? JSON.stringify(req.roll) : null,
+      without_objection: req.withoutObjection ? 1 : 0,
+      consensus: req.consensus ? 1 : 0,
+      as_amended: p.asAmended ? 1 : 0,
+      reconsiders_event_id: p.reconsiders,
+      created_at: now,
     };
     const record = db
-      .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(set, row.id, event.status_id, event.event_kind, event.bound_rev, member.fingerprint, event.recorder_name, event.recorded_date, event.note, event.ballot, event.tally_json, event.roll_json, event.without_objection, event.consensus, event.as_amended, event.reconsiders_event_id, event.created_at);
-    const reopened: Recorded[] = p.above.flatMap((a) => (a.reopen ? [{ id: a.id, next: a.reopen.next, event: { status_id: a.reopen.statusId, event_kind: "status", recorder_name: member.name, recorded_date: req.date, note: req.note ?? null, ballot: req.ballot ?? null, reconsiders_event_id: a.reopen.reconsiders, created_at: now } }] : []));
-    // Check every changed item, including ancestors reopened by reconsidering an amendment (#96 U3).
+      .prepare(
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        set,
+        row.id,
+        event.status_id,
+        event.event_kind,
+        event.bound_rev,
+        member.fingerprint,
+        event.recorder_name,
+        event.recorded_date,
+        event.note,
+        event.ballot,
+        event.tally_json,
+        event.roll_json,
+        event.without_objection,
+        event.consensus,
+        event.as_amended,
+        event.reconsiders_event_id,
+        event.created_at,
+      );
+    const reopened: Recorded[] = p.above.flatMap((a) =>
+      a.reopen
+        ? [
+            {
+              id: a.id,
+              next: a.reopen.next,
+              event: {
+                status_id: a.reopen.statusId,
+                event_kind: "status",
+                recorder_name: member.name,
+                recorded_date: req.date,
+                note: req.note ?? null,
+                ballot: req.ballot ?? null,
+                reconsiders_event_id: a.reopen.reconsiders,
+                created_at: now,
+              },
+            },
+          ]
+        : [],
+    );
+    // Check every changed item, including ancestors reopened by reconsidering an amendment.
     const statuses = (JSON.parse(p.configJson) as { statuses: StatusConfig[] }).statuses;
     const packaged = [{ id: row.id, next: p.next }, ...reopened]
       .filter(({ next }) => statuses.find((s) => s.id === next.status)?.["in_package"] === true)
       .map(({ id }) => id);
     const declared = "SELECT 1 FROM minority_reports WHERE set_id = ? AND proposal_id IN (SELECT value FROM json_each(?))";
     const packagedIds = JSON.stringify(packaged);
-    if (packaged.length && await db.prepare(declared).bind(set, packagedIds).first()) return refuse(409, "minority-report");
+    if (packaged.length && (await db.prepare(declared).bind(set, packagedIds).first())) return refuse(409, "minority-report");
     const statements = [
       roleGuard(db, member.fingerprint, set, p.roles),
       // The statuses it was judged by are still the set's (other settings may change): a status no longer `decided` stops a decision standing without an event.
-      guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, p.configJson),
-      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, row.id, row.current_rev),
+      guard(
+        db,
+        "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))",
+        set,
+        p.configJson,
+      ),
+      guard(
+        db,
+        "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)",
+        set,
+        row.id,
+        row.current_rev,
+      ),
       // No event of any kind has landed since the state was derived.
       guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, p.lastEvent),
       // Nothing was recorded on a proposal or amendment above this one since it was read.
-      ...p.above.map((a) => guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, a.id, a.lastEvent)),
+      ...p.above.map((a) =>
+        guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, a.id, a.lastEvent),
+      ),
       // No amendment below this item became pending since it was read.
       ...(p.decides ? [guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id)] : []),
       ...(packaged.length ? [guard(db, `NOT EXISTS (${declared})`, set, packagedIds)] : []),
       record,
-      db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(p.next.status, p.next.lock, now, set, row.id),
+      db
+        .prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?")
+        .bind(p.next.status, p.next.lock, now, set, row.id),
       ...reopened.flatMap(({ id, next, event: e }) => [
-        db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_fingerprint, recorder_name, recorded_date, note, ballot, reconsiders_event_id, created_at) VALUES (?, ?, ?, 'status', ?, ?, ?, ?, ?, ?, ?)")
-          .bind(set, id, e["status_id"], member.fingerprint, e["recorder_name"], e["recorded_date"], e["note"], e["ballot"], e["reconsiders_event_id"], now),
-        db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next.status, next.lock, now, set, id),
+        db
+          .prepare(
+            "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_fingerprint, recorder_name, recorded_date, note, ballot, reconsiders_event_id, created_at) VALUES (?, ?, ?, 'status', ?, ?, ?, ?, ?, ?, ?)",
+          )
+          .bind(
+            set,
+            id,
+            e["status_id"],
+            member.fingerprint,
+            e["recorder_name"],
+            e["recorded_date"],
+            e["note"],
+            e["ballot"],
+            e["reconsiders_event_id"],
+            now,
+          ),
+        db
+          .prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?")
+          .bind(next.status, next.lock, now, set, id),
       ]),
       bump(db, now),
       readVersion(db),
@@ -285,7 +549,14 @@ export async function status(ctx: Ctx): Promise<Response> {
       continue; // the check now sees what landed and refuses with its reason, or the write goes through on the new state
     }
     const n = done.results.length;
-    return created({ id: row.id, number, event: done.results[statements.indexOf(record)]?.meta?.last_row_id ?? null, status: p.next.status, lock: p.next.lock, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
+    return created({
+      id: row.id,
+      number,
+      event: done.results[statements.indexOf(record)]?.meta?.last_row_id ?? null,
+      status: p.next.status,
+      lock: p.next.lock,
+      dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"],
+    });
   }
   return refuse(409, "conflict");
 }

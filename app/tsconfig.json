@@ -11,7 +11,7 @@
     "isolatedModules": true,
     "types": []
   },
-  "include": ["src", "site"],
+  "include": ["src", "core", "site"],
   // svelte-check-native (npm run typecheck) checks the .svelte files on TS 7.
-  "exclude": ["src/**/*.test.ts", "src/**/*.tsx"]
+  "exclude": ["src/**/*.test.ts", "core/**/*.test.ts", "src/**/*.tsx"]
 }

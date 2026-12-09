@@ -1,20 +1,24 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onDestroy } from "svelte";
-  import { send } from "../core/client";
-  import { behindInPackage } from "../core/report";
-  import { hashFor, parseHash } from "../core/route";
-  import { session, settleSession } from "../core/session";
-  import type { SetSnapshot } from "../core/snapshot";
-  import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
-  import { updateAll } from "../core/updateAll";
+  import { send } from "../../core/client";
+  import { behindInPackage } from "../../core/report";
+  import { hashFor, parseHash } from "../../core/route";
+  import { session, settleSession } from "../../core/session";
+  import type { SetSnapshot } from "../../core/snapshot";
+  import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
+  import { updateAll } from "../../core/updateAll";
 
   let { set, scope }: { set: SetSnapshot; scope: "package" | "all" } = $props();
   const allowed = (id: string) => session.get()?.admin === true || session.get()?.roles[id] === "chair";
   const canUpdate = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
-  const hasBehind = $derived(scope === "package" ? behindInPackage(set).length > 0 : set.proposals.some((p) => p.state === "open" && p.behind));
+  const hasBehind = $derived(
+    scope === "package" ? behindInPackage(set).length > 0 : set.proposals.some((p) => p.state === "open" && p.behind),
+  );
   let active = true;
-  onDestroy(() => { active = false; });
+  onDestroy(() => {
+    active = false;
+  });
 
   let busy = $state(false);
   let refreshing = $state(false);
@@ -53,7 +57,7 @@
     refreshError = "";
     try {
       await refreshSnapshot();
-      if (result?.message) result.message = "Record refreshed."
+      if (result?.message) result.message = "Record refreshed.";
     } catch {
       refreshError = "Couldn't refresh the record. Try again.";
     } finally {
@@ -81,14 +85,17 @@
         {#each result.items as item (item.id)}
           <li>
             <a href={hashFor({ kind: "proposal", set: set.id, id: item.id })}>#{item.id} {item.title}</a>
-            · {item.outcome}{#if item.reason} — {item.reason}{/if}
+            · {item.outcome}{#if item.reason}
+              — {item.reason}{/if}
           </li>
         {/each}
       </ul>
     {/if}
     <RecoveryBar />
     {#if $writeRecovery === null && result?.items.some((item) => item.outcome === "Failed" || item.outcome === "Not attempted")}
-      <button type="button" class="btn" disabled={refreshing || busy || $writeRecovery === "pending"} onclick={refresh}>Refresh record</button>
+      <button type="button" class="btn" disabled={refreshing || busy || $writeRecovery === "pending"} onclick={refresh}>
+        Refresh record
+      </button>
     {/if}
     {#if refreshError}<p role="alert">{refreshError}</p>{/if}
   </div>

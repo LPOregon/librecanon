@@ -1,8 +1,8 @@
 // GET /api/snapshot and GET /api/version on a private instance (SPEC §7, §10): every refusal fails closed.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { sha256Hex } from "../src/core/hash";
-import { fingerprint } from "../src/core/members";
-import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
+import { sha256Hex } from "../core/hash";
+import { fingerprint } from "../core/members";
+import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../core/snapshot";
 import type { D1, D1Statement } from "./d1";
 import { editionDoc, gate, handleRead, type ReadDeps } from "./read";
 import { addComment, addEdition, addMember, addProposal, addSet, addStatusEvent, frozenV2, setDocument } from "./seedD1";
@@ -31,8 +31,16 @@ const deps = (over: Partial<ReadDeps> = {}): ReadDeps => ({
   now: () => now,
   ...over,
 });
-const get = (path: string, email?: string, init: RequestInit = {}) => new Request(`https://example.org${path}`, { ...init, headers: { ...(email ? { "x-email": email } : {}), ...((init.headers as Record<string, string> | undefined) ?? {}) } });
-const join = async (email = ME) => t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat Member', ?)").bind(await fingerprint(email, KEY), now).run();
+const get = (path: string, email?: string, init: RequestInit = {}) =>
+  new Request(`https://example.org${path}`, {
+    ...init,
+    headers: { ...(email ? { "x-email": email } : {}), ...((init.headers as Record<string, string> | undefined) ?? {}) },
+  });
+const join = async (email = ME) =>
+  t.db
+    .prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat Member', ?)")
+    .bind(await fingerprint(email, KEY), now)
+    .run();
 const setVisibility = (v: string) => t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(v).run();
 
 /** A D1 that works until the named query, which throws with text that must never reach a client. */
@@ -101,7 +109,13 @@ describe("a private instance", () => {
     const res = (await handleRead(get("/api/snapshot", ME), deps()))!;
     expect(res.status).toBe(200);
     expectPrivate(res);
-    const snap = JSON.parse(await res.text()) as { v: number; revision: number; generatedAt: string; visibility: string; sets: Array<{ proposals: Array<{ id: string }> }> };
+    const snap = JSON.parse(await res.text()) as {
+      v: number;
+      revision: number;
+      generatedAt: string;
+      visibility: string;
+      sets: Array<{ proposals: Array<{ id: string }> }>;
+    };
     expect(snap).toMatchObject({ v: SNAPSHOT_FORMAT_V, revision: 1, generatedAt: now, visibility: "private" });
     expect(snap.sets[0]?.proposals.map((p) => p.id)).toEqual(["A"]);
   });
@@ -140,7 +154,10 @@ describe("a private instance", () => {
     const res = (await handleRead(get("/api/version", ME), deps()))!;
     expect(res.status).toBe(200);
     expectPrivate(res);
-    expect(await body(res)).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: 2, edition: 2 } });
+    expect(await body(res)).toEqual({
+      engine: ENGINE_VERSION,
+      formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: 2, edition: 2 },
+    });
   });
 
   it("refuses the version to someone who may not read the snapshot", async () => {
@@ -182,7 +199,10 @@ describe("failing closed", () => {
   });
   it("answers 503 before any sign-in work when the database is down", async () => {
     let verified = false;
-    const res = (await handleRead(get("/api/snapshot", ME), deps({ db: failing("visibility"), verify: async () => ((verified = true), { email: ME }) })))!;
+    const res = (await handleRead(
+      get("/api/snapshot", ME),
+      deps({ db: failing("visibility"), verify: async () => ((verified = true), { email: ME }) }),
+    ))!;
     expect(res.status).toBe(503);
     expect(verified).toBe(false);
   });
@@ -202,15 +222,67 @@ const counting = () => {
   return { db, n };
 };
 
-const SENT = ["S-proposer", "S-commenter", "S-recorder", "S-voter", "S-signer", "S-declarer", "S-publisher", "S-editor", "S-member-name", "S-frozen-name"];
+const SENT = [
+  "S-proposer",
+  "S-commenter",
+  "S-recorder",
+  "S-voter",
+  "S-signer",
+  "S-declarer",
+  "S-publisher",
+  "S-editor",
+  "S-member-name",
+  "S-frozen-name",
+];
 const seedNames = async () => {
   await addSet(t.db);
   await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\nOne.\n");
   await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" }, author: "S-proposer", editor: "S-editor" });
-  await addProposal(t.db, { id: "M", number: 2, changes: { bylaws: "# Bylaws\n\nThree.\n" }, author: "S-proposer", minorityReport: { for: "A", declaredBy: "S-declarer", signers: [{ name: "S-declarer" }, { name: "S-signer", note: "Prose stays in a signer's note." }] } });
+  await addProposal(t.db, {
+    id: "M",
+    number: 2,
+    changes: { bylaws: "# Bylaws\n\nThree.\n" },
+    author: "S-proposer",
+    minorityReport: {
+      for: "A",
+      declaredBy: "S-declarer",
+      signers: [{ name: "S-declarer" }, { name: "S-signer", note: "Prose stays in a signer's note." }],
+    },
+  });
   await addComment(t.db, { proposal: "A", by: "S-commenter", body: "Prose stays in comments." });
-  await addStatusEvent(t.db, { proposal: "A", status: "recommended", by: "S-recorder", tally: { yes: 2, no: 0, abstain: 0 }, roll: [{ member: "S-voter", vote: "yes" }] });
-  await addEdition(t.db, { by: "S-publisher", frozen: { ...frozenV2(), notes: "Prose stays", package: ["A"], composite: { included: false, reason: "Prose stays" }, proposals: [{ id: "A", title: "T", number: 1, author: "S-frozen-name", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, blanks: {}, passages: [], statusHistory: [{ status: "recommended", by: "S-frozen-name", roll: [{ member: "S-frozen-name", vote: "yes" }] }], considerationHistory: [] }] } });
+  await addStatusEvent(t.db, {
+    proposal: "A",
+    status: "recommended",
+    by: "S-recorder",
+    tally: { yes: 2, no: 0, abstain: 0 },
+    roll: [{ member: "S-voter", vote: "yes" }],
+  });
+  await addEdition(t.db, {
+    by: "S-publisher",
+    frozen: {
+      ...frozenV2(),
+      notes: "Prose stays",
+      package: ["A"],
+      composite: { included: false, reason: "Prose stays" },
+      proposals: [
+        {
+          id: "A",
+          title: "T",
+          number: 1,
+          author: "S-frozen-name",
+          cycle: "2027",
+          status: "recommended",
+          revision: 1,
+          body: [],
+          edits: {},
+          blanks: {},
+          passages: [],
+          statusHistory: [{ status: "recommended", by: "S-frozen-name", roll: [{ member: "S-frozen-name", vote: "yes" }] }],
+          considerationHistory: [],
+        },
+      ],
+    },
+  });
   await t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'S-member-name', ?)").bind("c".repeat(64), now).run();
 };
 
@@ -262,8 +334,13 @@ describe("an open instance", () => {
     expect(res.headers.get("cache-control")).toBe("no-cache");
     expect(n.builds).toBe(0);
     expect(c.log).toEqual(before);
-    expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": `W/"stale", ${etag}` } }), deps({ cache: c.cache })))?.status).toBe(304);
-    expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": 'W/"stale"' } }), deps({ cache: c.cache })))?.status).toBe(200);
+    expect(
+      (await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": `W/"stale", ${etag}` } }), deps({ cache: c.cache })))
+        ?.status,
+    ).toBe(304);
+    expect(
+      (await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": 'W/"stale"' } }), deps({ cache: c.cache })))?.status,
+    ).toBe(200);
   });
 
   it("serves the new data, under a new ETag, as soon as data_version rises", async () => {
@@ -273,7 +350,10 @@ describe("an open instance", () => {
     const a = (await handleRead(anonymous(), deps({ cache: c.cache })))!;
     await setDocument(t.db, "birthday-party", "bylaws", "# New\n");
     await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
-    const b = (await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": a.headers.get("etag")! } }), deps({ cache: c.cache })))!;
+    const b = (await handleRead(
+      anonymous("/api/snapshot", { headers: { "if-none-match": a.headers.get("etag")! } }),
+      deps({ cache: c.cache }),
+    ))!;
     expect(b.status).toBe(200);
     expect(b.headers.get("etag")).not.toBe(a.headers.get("etag"));
     expect(JSON.parse(await b.text())).toMatchObject({ revision: 2, sets: [{ documents: [{ id: "bylaws" }] }] });
@@ -294,7 +374,12 @@ describe("an open instance", () => {
     const c = fakeCache();
     const { db, n } = counting();
     const plain = await (await handleRead(anonymous(), deps({ db, cache: c.cache })))!.text();
-    const noisy = await (await handleRead(anonymous("/api/snapshot?x=1&y=2", { headers: { cookie: "a=b", authorization: "Bearer x", "x-email": ME, "cf-access-jwt-assertion": "whatever" } }), deps({ db, cache: c.cache })))!.text();
+    const noisy = await (await handleRead(
+      anonymous("/api/snapshot?x=1&y=2", {
+        headers: { cookie: "a=b", authorization: "Bearer x", "x-email": ME, "cf-access-jwt-assertion": "whatever" },
+      }),
+      deps({ db, cache: c.cache }),
+    ))!.text();
     expect(noisy).toBe(plain);
     expect(n.builds).toBe(1);
     expect([...c.store.keys()].every((k) => !k.includes("x=1") && !k.includes(ME))).toBe(true);
@@ -358,14 +443,18 @@ describe("an open instance", () => {
     expect(res.headers.get("etag")).toBeNull();
     expect(res.headers.get("cache-control")).toBe("no-cache");
     expect(c.log).toEqual({ matches: 0, puts: 0 });
-    expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": "*" } }), deps({ cache: c.cache, engine: "0.0.0-local" })))?.status).toBe(200);
+    expect(
+      (await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": "*" } }), deps({ cache: c.cache, engine: "0.0.0-local" })))
+        ?.status,
+    ).toBe(200);
   });
 
   it("keeps the entries of two hostnames apart, since one zone's cache is shared", async () => {
     await setVisibility("public");
     const c = fakeCache();
     const { db, n } = counting();
-    for (const host of ["https://dev.example.org", "https://example.org"]) await handleRead(new Request(`${host}/api/snapshot`), deps({ db, cache: c.cache }));
+    for (const host of ["https://dev.example.org", "https://example.org"])
+      await handleRead(new Request(`${host}/api/snapshot`), deps({ db, cache: c.cache }));
     expect(n.builds).toBe(1); // the second hostname's miss is served from the stored body
     expect(c.store.size).toBe(2);
   });
@@ -441,7 +530,10 @@ describe("a redacted instance", () => {
       run: () => st.run(),
     });
     // Only the gate's own query is wrapped: batch() needs the platform's real statements.
-    return { prepare: (sql) => (sql.includes("visibility FROM instance_settings") ? wrap(t.db.prepare(sql), true) : t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    return {
+      prepare: (sql) => (sql.includes("visibility FROM instance_settings") ? wrap(t.db.prepare(sql), true) : t.db.prepare(sql)),
+      batch: (s) => t.db.batch(s),
+    };
   };
 
   it("redacts by what it actually builds when a write makes the instance redacted just after the gate read it", async () => {
@@ -484,8 +576,30 @@ describe("a redacted instance", () => {
   it("strips placement and correction recorders and rolls from a redacted instance's served snapshot", async () => {
     await seedNames();
     const rec = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
-    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "placement", boundRev: 1, target: rec, placement: "reserve", carried: true, question: "Prose stays: move it?", by: "S-placer", roll: [{ member: "S-placer-voter", vote: "yes" }], tally: { yes: 1, no: 0, abstain: 0 } });
-    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "correction", target: rec, by: "S-corrector", note: "Prose stays: miscopied", ballot: "Minutes", roll: [{ member: "S-corrector-voter", vote: "no" }], tally: { yes: 0, no: 1, abstain: 0 } });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "recommended",
+      kind: "placement",
+      boundRev: 1,
+      target: rec,
+      placement: "reserve",
+      carried: true,
+      question: "Prose stays: move it?",
+      by: "S-placer",
+      roll: [{ member: "S-placer-voter", vote: "yes" }],
+      tally: { yes: 1, no: 0, abstain: 0 },
+    });
+    await addStatusEvent(t.db, {
+      proposal: "A",
+      status: "recommended",
+      kind: "correction",
+      target: rec,
+      by: "S-corrector",
+      note: "Prose stays: miscopied",
+      ballot: "Minutes",
+      roll: [{ member: "S-corrector-voter", vote: "no" }],
+      tally: { yes: 0, no: 1, abstain: 0 },
+    });
     await setVisibility("redacted");
     const res = (await handleRead(get("/api/snapshot"), deps()))!;
     expect(res.status).toBe(200);
@@ -506,7 +620,8 @@ describe("a redacted instance", () => {
 });
 
 describe("GET /api/editions/<set>/<slug>", () => {
-  const edition = (set = "birthday-party", slug = "draft-1", email?: string, init: RequestInit = {}) => get(`/api/editions/${set}/${slug}`, email, init);
+  const edition = (set = "birthday-party", slug = "draft-1", email?: string, init: RequestInit = {}) =>
+    get(`/api/editions/${set}/${slug}`, email, init);
 
   it("serves the frozen edition to a member of a private instance, never cached, and refuses everyone else", async () => {
     await seedNames();
@@ -518,7 +633,18 @@ describe("GET /api/editions/<set>/<slug>", () => {
     const res = (await handleRead(edition("birthday-party", "draft-1", ME), deps({ cache: c.cache })))!;
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(JSON.parse(await res.text())).toMatchObject({ v: 2, set: "birthday-party", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-publisher", notes: "Prose stays", package: ["A"], composite: { included: false } });
+    expect(JSON.parse(await res.text())).toMatchObject({
+      v: 2,
+      set: "birthday-party",
+      slug: "draft-1",
+      name: "Draft 1",
+      designation: "draft",
+      date: "2026-11-15",
+      publishedBy: "S-publisher",
+      notes: "Prose stays",
+      package: ["A"],
+      composite: { included: false },
+    });
     expect(c.log).toEqual({ matches: 0, puts: 0 });
   });
 
@@ -535,7 +661,10 @@ describe("GET /api/editions/<set>/<slug>", () => {
     expect(c.log.puts).toBe(1);
     expect(n.settings).toBe(2);
     const etag = a.headers.get("etag")!;
-    expect((await handleRead(edition("birthday-party", "draft-1", undefined, { headers: { "if-none-match": etag } }), deps({ cache: c.cache })))?.status).toBe(304);
+    expect(
+      (await handleRead(edition("birthday-party", "draft-1", undefined, { headers: { "if-none-match": etag } }), deps({ cache: c.cache })))
+        ?.status,
+    ).toBe(304);
   });
 
   it("keeps editions and the snapshot, and one edition and another, in separate cache entries", async () => {
@@ -564,12 +693,54 @@ describe("GET /api/editions/<set>/<slug>", () => {
 
   it("serves frozen placement votes and corrections: names and rolls stripped when redacted, kept when public", async () => {
     await addSet(t.db);
-    const fix = { id: "9", tally: { yes: 8, no: 3, abstain: 1 }, roll: [{ member: "S-voter", vote: "yes" }], reason: "Michigan miscopied", source: "Ballot 11 minutes", by: "S-recorder", date: "2026-11-14", recordedAt: "2026-11-15T00:00:00Z" };
-    await addEdition(t.db, { frozen: { ...frozenV2(), package: ["C"], composite: { included: false, reason: "None" }, proposals: [{
-      id: "C", title: "T", number: 3, author: "A", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, blanks: {}, passages: [], placement: "reserve",
-      statusHistory: [{ id: "5", status: "recommended", by: "S-recorder", tally: { yes: 9, no: 2, abstain: 1 }, corrections: [fix] }], considerationHistory: [],
-      placementHistory: [{ id: "8", decision: "5", question: "Move #C to the reserve list", placement: "reserve", carried: true, boundRev: 1, by: "S-recorder", tally: { yes: 7, no: 2, abstain: 0 }, roll: [{ member: "S-voter", vote: "yes" }] }],
-    }] } });
+    const fix = {
+      id: "9",
+      tally: { yes: 8, no: 3, abstain: 1 },
+      roll: [{ member: "S-voter", vote: "yes" }],
+      reason: "Michigan miscopied",
+      source: "Ballot 11 minutes",
+      by: "S-recorder",
+      date: "2026-11-14",
+      recordedAt: "2026-11-15T00:00:00Z",
+    };
+    await addEdition(t.db, {
+      frozen: {
+        ...frozenV2(),
+        package: ["C"],
+        composite: { included: false, reason: "None" },
+        proposals: [
+          {
+            id: "C",
+            title: "T",
+            number: 3,
+            author: "A",
+            cycle: "2027",
+            status: "recommended",
+            revision: 1,
+            body: [],
+            edits: {},
+            blanks: {},
+            passages: [],
+            placement: "reserve",
+            statusHistory: [{ id: "5", status: "recommended", by: "S-recorder", tally: { yes: 9, no: 2, abstain: 1 }, corrections: [fix] }],
+            considerationHistory: [],
+            placementHistory: [
+              {
+                id: "8",
+                decision: "5",
+                question: "Move #C to the reserve list",
+                placement: "reserve",
+                carried: true,
+                boundRev: 1,
+                by: "S-recorder",
+                tally: { yes: 7, no: 2, abstain: 0 },
+                roll: [{ member: "S-voter", vote: "yes" }],
+              },
+            ],
+          },
+        ],
+      },
+    });
     await setVisibility("redacted");
     const redacted = (await handleRead(edition(), deps()))!;
     expect(redacted.status).toBe(200);
@@ -579,7 +750,10 @@ describe("GET /api/editions/<set>/<slug>", () => {
     const doc = JSON.parse(text);
     expect(doc.proposals[0].placementHistory[0].question).toBe("Move #C to the reserve list");
     expect(doc.proposals[0].placement).toBe("reserve");
-    expect(doc.proposals[0].statusHistory[0].corrections[0]).toMatchObject({ reason: "Michigan miscopied", tally: { yes: 8, no: 3, abstain: 1 } });
+    expect(doc.proposals[0].statusHistory[0].corrections[0]).toMatchObject({
+      reason: "Michigan miscopied",
+      tally: { yes: 8, no: 3, abstain: 1 },
+    });
     await setVisibility("public");
     const open = JSON.parse(await (await handleRead(edition(), deps()))!.text());
     expect(open.proposals[0].statusHistory[0].corrections[0].by).toBe("S-recorder");
@@ -588,24 +762,78 @@ describe("GET /api/editions/<set>/<slug>", () => {
 
   it("refuses a frozen placement it cannot read", async () => {
     await addSet(t.db);
-    const frozen = (over: Record<string, unknown>) => ({ ...frozenV2(), package: ["C"], composite: { included: false, reason: "None" }, proposals: [{ id: "C", title: "T", number: 3, author: "A", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, blanks: {}, passages: [], statusHistory: [], considerationHistory: [], ...over }] });
+    const frozen = (over: Record<string, unknown>) => ({
+      ...frozenV2(),
+      package: ["C"],
+      composite: { included: false, reason: "None" },
+      proposals: [
+        {
+          id: "C",
+          title: "T",
+          number: 3,
+          author: "A",
+          cycle: "2027",
+          status: "recommended",
+          revision: 1,
+          body: [],
+          edits: {},
+          blanks: {},
+          passages: [],
+          statusHistory: [],
+          considerationHistory: [],
+          ...over,
+        },
+      ],
+    });
     await setVisibility("public");
     await addEdition(t.db, { slug: "bad-1", frozen: frozen({ placement: "cut" }) });
     await addEdition(t.db, { slug: "bad-2", frozen: frozen({ placementHistory: {} }) });
-    await addEdition(t.db, { slug: "bad-3", frozen: frozen({ statusHistory: [{ id: "1", status: "recommended", corrections: [{ id: "2", reason: "r", source: "s", by: "b", date: "d", recordedAt: "t" }] }] }) });
-    await addEdition(t.db, { slug: "bad-4", frozen: frozen({ placementHistory: [{ id: "1", decision: "0", question: "Q", placement: "cut", carried: true, boundRev: 1, by: "b", corrections: [{ id: "2", tally: { yes: "x" } }] }] }) });
-    for (const slug of ["bad-1", "bad-2", "bad-3", "bad-4"]) expect((await handleRead(edition("birthday-party", slug), deps()))!.status).not.toBe(200);
+    await addEdition(t.db, {
+      slug: "bad-3",
+      frozen: frozen({
+        statusHistory: [
+          { id: "1", status: "recommended", corrections: [{ id: "2", reason: "r", source: "s", by: "b", date: "d", recordedAt: "t" }] },
+        ],
+      }),
+    });
+    await addEdition(t.db, {
+      slug: "bad-4",
+      frozen: frozen({
+        placementHistory: [
+          {
+            id: "1",
+            decision: "0",
+            question: "Q",
+            placement: "cut",
+            carried: true,
+            boundRev: 1,
+            by: "b",
+            corrections: [{ id: "2", tally: { yes: "x" } }],
+          },
+        ],
+      }),
+    });
+    for (const slug of ["bad-1", "bad-2", "bad-3", "bad-4"])
+      expect((await handleRead(edition("birthday-party", slug), deps()))!.status).not.toBe(200);
   });
 
   it("projects stored frozen fields for anonymous readers and validates the same keys on restore", async () => {
     await addSet(t.db);
     await setVisibility("public");
     const proposal = {
-      id: "C", title: "T", number: 3, author: "A", cycle: "2027", status: "recommended", revision: 1, edits: {},
+      id: "C",
+      title: "T",
+      number: 3,
+      author: "A",
+      cycle: "2027",
+      status: "recommended",
+      revision: 1,
+      edits: {},
       body: [{ heading: "H", text: "T", extra: 1 }],
       passages: [{ doc: "bylaws", current: [], proposed: [], statement: "s", extra: 1 }],
       blanks: { b: { label: "L", candidates: [], extra: 1 } },
-      statusHistory: [{ id: "1", status: "recommended", by: "Recorder", extra: 1 }], considerationHistory: [],
+      statusHistory: [{ id: "1", status: "recommended", by: "Recorder", extra: 1 }],
+      considerationHistory: [],
       rationales: [{ id: "1", heading: "H", text: "Reason", decision: "1", revision: 1, acceptedBy: "Chair", acceptedAt: "now", extra: 1 }],
     };
     const frozen = { ...frozenV2(), package: ["C"], composite: { included: false, reason: "None" }, proposals: [proposal] };
@@ -614,8 +842,14 @@ describe("GET /api/editions/<set>/<slug>", () => {
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(text).not.toContain('"extra"');
-    expect(JSON.parse(text).proposals[0]).toMatchObject({ author: "A", rationales: [{ acceptedBy: "Chair" }], statusHistory: [{ by: "Recorder" }] });
-    expect(() => editionDoc({ snapshot_json: JSON.stringify(frozen) }, "birthday-party", "stored-fields", true)).toThrow("unsupported nested fields");
+    expect(JSON.parse(text).proposals[0]).toMatchObject({
+      author: "A",
+      rationales: [{ acceptedBy: "Chair" }],
+      statusHistory: [{ by: "Recorder" }],
+    });
+    expect(() => editionDoc({ snapshot_json: JSON.stringify(frozen) }, "birthday-party", "stored-fields", true)).toThrow(
+      "unsupported nested fields",
+    );
   });
 
   it("reads frozen historical bases and masthead after the live document and organization change", async () => {
@@ -623,39 +857,86 @@ describe("GET /api/editions/<set>/<slug>", () => {
     const old = "Thirty days.";
     const current = "Twenty days.";
     const [oldSha, currentSha] = await Promise.all([sha256Hex(old), sha256Hex(current)]);
-    await addEdition(t.db, { by: "S-publisher", frozen: {
-      v: 2, date: "2026-11-14", organization: "Original organization", committee: "Bylaws Committee", cycle: "2027",
-      baseTexts: { [oldSha]: old, [currentSha]: current },
-      package: ["2"], composite: { included: false, reason: "Published prose" },
-      documents: [{ id: "bylaws", sha: currentSha, title: "Bylaws" }],
-      proposals: [{
-        id: "2", title: "Test", number: 2, author: "S-author", cycle: "2027", status: "recommended", revision: 2,
-        body: [], edits: {}, blanks: {}, passages: [], considerationHistory: [],
-        statusHistory: [{ id: "1", status: "recommended", by: "S-voter", boundRev: 1, wording: {
-          boundRev: 1, baseShas: { bylaws: oldSha }, blanks: {},
-          edits: { bylaws: { baseSha: oldSha, edits: [[0, 1, ["Forty days."]]] } },
-        } }],
-      }],
-    } });
+    await addEdition(t.db, {
+      by: "S-publisher",
+      frozen: {
+        v: 2,
+        date: "2026-11-14",
+        organization: "Original organization",
+        committee: "Bylaws Committee",
+        cycle: "2027",
+        baseTexts: { [oldSha]: old, [currentSha]: current },
+        package: ["2"],
+        composite: { included: false, reason: "Published prose" },
+        documents: [{ id: "bylaws", sha: currentSha, title: "Bylaws" }],
+        proposals: [
+          {
+            id: "2",
+            title: "Test",
+            number: 2,
+            author: "S-author",
+            cycle: "2027",
+            status: "recommended",
+            revision: 2,
+            body: [],
+            edits: {},
+            blanks: {},
+            passages: [],
+            considerationHistory: [],
+            statusHistory: [
+              {
+                id: "1",
+                status: "recommended",
+                by: "S-voter",
+                boundRev: 1,
+                wording: {
+                  boundRev: 1,
+                  baseShas: { bylaws: oldSha },
+                  blanks: {},
+                  edits: { bylaws: { baseSha: oldSha, edits: [[0, 1, ["Forty days."]]] } },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
     await setDocument(t.db, "birthday-party", "bylaws", "Unrelated live text");
-    await t.db.prepare("UPDATE instance_settings SET organization_json = ?").bind(JSON.stringify({ name: "Renamed organization" })).run();
+    await t.db
+      .prepare("UPDATE instance_settings SET organization_json = ?")
+      .bind(JSON.stringify({ name: "Renamed organization" }))
+      .run();
     await setVisibility("redacted");
     const res = (await handleRead(edition(), deps()))!;
     expect(res.status).toBe(200);
     const raw = await res.text();
     expect(JSON.parse(raw)).toMatchObject({
-      v: 2, organization: "Original organization", committee: "Bylaws Committee", date: "2026-11-14",
-      package: ["2"], documents: [{ title: "Bylaws" }], baseTexts: { [oldSha]: old, [currentSha]: current },
+      v: 2,
+      organization: "Original organization",
+      committee: "Bylaws Committee",
+      date: "2026-11-14",
+      package: ["2"],
+      documents: [{ title: "Bylaws" }],
+      baseTexts: { [oldSha]: old, [currentSha]: current },
     });
     expect(Object.keys(JSON.parse(raw).baseTexts)).toHaveLength(2);
     expect(raw).toContain("Published prose");
-    for (const name of ["S-publisher", "S-author", "S-voter", "Unrelated live text", "Renamed organization"]) expect(raw).not.toContain(name);
+    for (const name of ["S-publisher", "S-author", "S-voter", "Unrelated live text", "Renamed organization"])
+      expect(raw).not.toContain(name);
   });
 
   it("answers 404 for an edition or set that does not exist, and for a malformed name, privately", async () => {
     await seedNames();
     await setVisibility("public");
-    for (const path of ["/api/editions/birthday-party/nope", "/api/editions/nope/draft-1", "/api/editions/birthday-party/..%2Fx", "/api/editions/BIRTHDAY-PARTY/draft-1", "/api/editions/birthday-party", "/api/editions/birthday-party/draft-1/extra", "/api/editions/"]) {
+    for (const path of [
+      "/api/editions/birthday-party/nope",
+      "/api/editions/nope/draft-1",
+      "/api/editions/birthday-party/..%2Fx",
+      "/api/editions/BIRTHDAY-PARTY/draft-1",
+      "/api/editions/birthday-party",
+      "/api/editions/birthday-party/draft-1/extra",
+      "/api/editions/",
+    ]) {
       const res = (await handleRead(get(path), deps()))!;
       expect(res.status, path).toBe(404);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -665,8 +946,10 @@ describe("GET /api/editions/<set>/<slug>", () => {
   it("answers 503, without the stored text, when the frozen record cannot be read", async () => {
     await seedNames();
     await setVisibility("public");
-    const wellFormed = (v: number) => JSON.stringify({ ...frozenV2({ v }), package: [], composite: { included: false, reason: "None" }, proposals: [] });
-    for (const raw of ["not json at all S-frozen-name", JSON.stringify({ v: 1, S: "S-frozen-name" }), wellFormed(1), wellFormed(3)]) {
+    const wellFormed = (v: number) =>
+      JSON.stringify({ ...frozenV2({ v }), package: [], composite: { included: false, reason: "None" }, proposals: [] });
+    // Text that is not JSON never reaches the column: `json_valid(snapshot_json)` refuses it (schema.test.ts).
+    for (const raw of [JSON.stringify({ v: 1, S: "S-frozen-name" }), wellFormed(1), wellFormed(3)]) {
       await t.db.prepare("UPDATE editions SET snapshot_json = ?").bind(raw).run();
       const res = (await handleRead(edition(), deps()))!;
       expect(res.status).toBe(503);
@@ -703,10 +986,22 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
   it("refuses a malformed question with 400 and a revision the proposal never had with 404", async () => {
     await twoRevisions();
     await setVisibility("public");
-    for (const q of ["set=birthday-party&number=1&from=2&to=1", "set=birthday-party&number=1&from=1&to=1", "set=birthday-party&number=0&from=1&to=2", "set=birthday-party&number=x&from=1&to=2", "set=birthday-party&number=1&from=1.5&to=2", "set=BIRTHDAY-PARTY!&number=1&from=1&to=2", "number=1&from=1&to=2"]) {
+    for (const q of [
+      "set=birthday-party&number=1&from=2&to=1",
+      "set=birthday-party&number=1&from=1&to=1",
+      "set=birthday-party&number=0&from=1&to=2",
+      "set=birthday-party&number=x&from=1&to=2",
+      "set=birthday-party&number=1&from=1.5&to=2",
+      "set=BIRTHDAY-PARTY!&number=1&from=1&to=2",
+      "number=1&from=1&to=2",
+    ]) {
       expect((await handleRead(get(url(q)), deps()))!.status, q).toBe(400);
     }
-    for (const q of ["set=birthday-party&number=1&from=1&to=3", "set=birthday-party&number=9&from=1&to=2", "set=nope&number=1&from=1&to=2"]) {
+    for (const q of [
+      "set=birthday-party&number=1&from=1&to=3",
+      "set=birthday-party&number=9&from=1&to=2",
+      "set=nope&number=1&from=1&to=2",
+    ]) {
       expect((await handleRead(get(url(q)), deps()))!.status, q).toBe(404);
     }
   });
@@ -724,7 +1019,13 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
   it("answers 503, without the SQL, when the record cannot be read", async () => {
     await twoRevisions();
     await setVisibility("public");
-    const broken: D1 = { prepare: (sql) => { if (sql.includes("proposal_revisions")) throw new Error("secret-sql wording"); return t.db.prepare(sql); }, batch: (s) => t.db.batch(s) };
+    const broken: D1 = {
+      prepare: (sql) => {
+        if (sql.includes("proposal_revisions")) throw new Error("secret-sql wording");
+        return t.db.prepare(sql);
+      },
+      batch: (s) => t.db.batch(s),
+    };
     const res = (await handleRead(get(url("set=birthday-party&number=1&from=1&to=2")), deps({ db: broken })))!;
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain("secret-sql");
@@ -768,7 +1069,8 @@ describe("GET /api/whoami, /api/session and /api/login (SPEC §8, §10)", () => 
     await join();
     for (const v of ["private", "redacted", "public"]) {
       await setVisibility(v);
-      for (const path of ["/api/whoami", "/api/session"]) expect((await handleRead(get(path, ME), deps()))?.status, `${v} ${path}`).toBe(200);
+      for (const path of ["/api/whoami", "/api/session"])
+        expect((await handleRead(get(path, ME), deps()))?.status, `${v} ${path}`).toBe(200);
       expect((await handleRead(get("/api/login", ME), deps()))?.status, `${v} login`).toBe(303);
     }
   });
@@ -776,22 +1078,35 @@ describe("GET /api/whoami, /api/session and /api/login (SPEC §8, §10)", () => 
   it("session returns the member's name, admin flag and roles by fingerprint", async () => {
     await addSet(t.db, "birthday-party");
     await addSet(t.db, "other");
-    await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Pat Chair", admin: true, roles: { "birthday-party": "chair", other: "alternate" } });
+    await addMember(t.db, {
+      fingerprint: await fingerprint(ME, KEY),
+      name: "Pat Chair",
+      admin: true,
+      roles: { "birthday-party": "chair", other: "alternate" },
+    });
     const res = await handleRead(get("/api/session", ME), deps());
     expect(res?.status).toBe(200);
     expect(await body(res!)).toEqual({
-      name: "Pat Chair", admin: true, roles: { "birthday-party": "chair", other: "alternate" }, activityOwner: await sha256Hex("activity:" + await fingerprint(ME, KEY)),
+      name: "Pat Chair",
+      admin: true,
+      roles: { "birthday-party": "chair", other: "alternate" },
+      activityOwner: await sha256Hex("activity:" + (await fingerprint(ME, KEY))),
     });
     const other = "other@example.org";
     await addMember(t.db, { fingerprint: await fingerprint(other, KEY), name: "Pat Chair" });
     const sameName = (await handleRead(get("/api/session", other), deps()))!;
-    expect((await body(sameName))["activityOwner"]).toBe(await sha256Hex("activity:" + await fingerprint(other, KEY)));
+    expect((await body(sameName))["activityOwner"]).toBe(await sha256Hex("activity:" + (await fingerprint(other, KEY))));
     expectPrivate(res!);
   });
 
   it("session says admin false and no roles for a plain member", async () => {
     await join();
-    expect(await body((await handleRead(get("/api/session", ME), deps()))!)).toEqual({ name: "Pat Member", admin: false, roles: {}, activityOwner: await sha256Hex("activity:" + await fingerprint(ME, KEY)) });
+    expect(await body((await handleRead(get("/api/session", ME), deps()))!)).toEqual({
+      name: "Pat Member",
+      admin: false,
+      roles: {},
+      activityOwner: await sha256Hex("activity:" + (await fingerprint(ME, KEY))),
+    });
   });
 
   it("session refuses a caller who is not on the list, and reads the list fresh each time", async () => {
@@ -805,7 +1120,10 @@ describe("GET /api/whoami, /api/session and /api/login (SPEC §8, §10)", () => 
   });
 
   it("session never hands out a stored name that could break rendering", async () => {
-    await t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, ?, ?)").bind(await fingerprint(ME, KEY), "<b>Pat</b>", now).run();
+    await t.db
+      .prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, ?, ?)")
+      .bind(await fingerprint(ME, KEY), "<b>Pat</b>", now)
+      .run();
     const res = await handleRead(get("/api/session", ME), deps());
     expect(res?.status).toBe(500);
     expect(await body(res!)).toEqual({ error: "bad-member-name" });

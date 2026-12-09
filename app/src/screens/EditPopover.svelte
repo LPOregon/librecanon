@@ -2,14 +2,28 @@
   // The popover only finds what was selected: the source-line ranges the rendered text carries (`data-para`, and `data-base-start` /
   // `data-base-end` / `data-owners` on a changed hunk). What to offer is the screen's decision, given as `resolve` (SPEC §9).
   import { tick } from "svelte";
-  import type { SelectionHit } from "../core/edit/selection";
-  import { hashFor, parseHash } from "../core/route";
-  import { ensureWorkerSession, mayComment, notOnList, pendingResume, session, settleSession, type PassageResume } from "../core/session";
-  import type { SetSnapshot } from "../core/snapshot";
-  import { readPassively, route } from "../core/state";
+  import type { SelectionHit } from "../../core/edit/selection";
+  import { hashFor, parseHash } from "../../core/route";
+  import {
+    ensureWorkerSession,
+    mayComment,
+    notOnList,
+    pendingResume,
+    session,
+    settleSession,
+    type PassageResume,
+  } from "../../core/session";
+  import type { SetSnapshot } from "../../core/snapshot";
+  import { readPassively, route } from "../../core/state";
   import { passageSource, type PopoverAction } from "../popoverActions";
 
-  let { set, sourceIds = [], comparison, resolve, suggest }: {
+  let {
+    set,
+    sourceIds = [],
+    comparison,
+    resolve,
+    suggest,
+  }: {
     set: SetSnapshot;
     sourceIds?: string[];
     comparison?: PassageResume["comparison"];
@@ -28,7 +42,9 @@
   let restoredMenu = $state<HTMLDivElement>();
   let notice = $state("");
   let active = true;
-  $effect(() => () => { active = false; });
+  $effect(() => () => {
+    active = false;
+  });
   const currentHash = () => hashFor(parseHash(window.location.hash));
   // The restored menu is flat on purpose: the person already chose, so there is nothing to disclose.
   const choices = $derived(restored ? resolve(restored.pick, restored.comparison).filter((a) => "run" in a) : []);
@@ -40,7 +56,9 @@
     try {
       const result = await readPassively(undefined, sameRoute);
       fresh = result === "updated" || result === "same";
-    } catch { /* require a fresh record before using saved coordinates */ }
+    } catch {
+      /* require a fresh record before using saved coordinates */
+    }
     await settleSession();
     await tick();
     if (!sameRoute() || !session.get()) return;
@@ -80,7 +98,8 @@
     if (!passage) return;
     restored = undefined;
     const action = resolve(passage.pick, passage.comparison).find((a) => a.label === label);
-    if (currentHash() === passage.hash && passageSource(set, passage.pick, sourceIds) === passage.source && action && "run" in action) action.run();
+    if (currentHash() === passage.hash && passageSource(set, passage.pick, sourceIds) === passage.source && action && "run" in action)
+      action.run();
     else notice = unavailable;
   }
 
@@ -101,15 +120,29 @@
   let selectionRect: DOMRect | undefined;
   let pending: ReturnType<typeof setTimeout> | undefined;
 
-  const dismiss = () => { clearTimeout(pending); pending = undefined; if (menu?.matches(":popover-open")) menu.hidePopover(); quote = ""; intent = undefined; actions = []; };
+  const dismiss = () => {
+    clearTimeout(pending);
+    pending = undefined;
+    if (menu?.matches(":popover-open")) menu.hidePopover();
+    quote = "";
+    intent = undefined;
+    actions = [];
+  };
   const capture = () => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.rangeCount) return dismiss();
-    const parent = (node: Node | null) => node instanceof Element ? node : node?.parentElement;
+    const parent = (node: Node | null) => (node instanceof Element ? node : node?.parentElement);
     const start = parent(selection.anchorNode);
     const end = parent(selection.focusNode);
     const doc = start?.closest(".doc");
-    if (!doc || end?.closest(".doc") !== doc || start?.closest("dialog, [popover]") || end?.closest("dialog, [popover]") || !selection.toString().trim()) return dismiss();
+    if (
+      !doc ||
+      end?.closest(".doc") !== doc ||
+      start?.closest("dialog, [popover]") ||
+      end?.closest("dialog, [popover]") ||
+      !selection.toString().trim()
+    )
+      return dismiss();
     const range = selection.getRangeAt(0);
     // Strictly inside: a triple-click ends at the very start of the next block, which must not count as selecting it.
     const covers = (el: Element) => {
@@ -120,11 +153,22 @@
     // The "#id title" note of a hunk and a conflict's heading are chrome, not wording: a selection may run across them, and they are
     // left out of the quote. A link, button or field anywhere else in the selection is not text to quote at all.
     const chrome = ".note, .conflict .heading, .conflict .id";
-    if ([...doc.querySelectorAll("a, button, input, textarea, select")].some((el) => covers(el) && !el.closest(chrome) && !el.matches(chrome))) return dismiss();
+    if (
+      [...doc.querySelectorAll("a, button, input, textarea, select")].some((el) => covers(el) && !el.closest(chrome) && !el.matches(chrome))
+    )
+      return dismiss();
     const rect = range.getBoundingClientRect();
     const hits = (selector: string) => [...doc.querySelectorAll<HTMLElement>(selector)].filter(covers);
-    const paras = hits("p[data-para]").map((el): [number, number] => { const [a, b] = el.dataset["para"]!.split("-").map(Number); return [a!, b!]; });
-    const hunks = hits("[data-owners][data-base-start]").map((el) => ({ start: Number(el.dataset["baseStart"]), end: Number(el.dataset["baseEnd"]), owners: el.dataset["owners"]!.split(" ").filter(Boolean), parentRelative: el.hasAttribute("data-parent-relative") }));
+    const paras = hits("p[data-para]").map((el): [number, number] => {
+      const [a, b] = el.dataset["para"]!.split("-").map(Number);
+      return [a!, b!];
+    });
+    const hunks = hits("[data-owners][data-base-start]").map((el) => ({
+      start: Number(el.dataset["baseStart"]),
+      end: Number(el.dataset["baseEnd"]),
+      owners: el.dataset["owners"]!.split(" ").filter(Boolean),
+      parentRelative: el.hasAttribute("data-parent-relative"),
+    }));
     // On changed text the struck wording is not part of what the person means; paragraph breaks stay blank lines for a Markdown quote.
     let text = selection.toString();
     if (hunks.length > 0 || [...doc.querySelectorAll(chrome)].some(covers)) {
@@ -150,7 +194,7 @@
       highlight = { text: readable(range.cloneContents()), block: { text: context, start: readable(before.cloneContents()).length } };
     }
     const pick: SelectionHit = { quote: text, docId, paras, hunks, ...(highlight && { highlight }) };
-    // Comment leads, the wording action is second, and what `more` marks sits under More (#119 S7).
+    // Comment leads, the wording action is second, and what `more` marks sits under More.
     const offered = text.trim().length >= 3 ? resolve(pick) : [];
     const primary = offered.filter((a) => !("more" in a));
     const found = [...primary.slice(0, 1), ...(action ? [action] : []), ...primary.slice(1), ...offered.filter((a) => "more" in a)];
@@ -185,8 +229,12 @@
     });
   };
   // More makes the menu taller after it was placed: pull it back up so every item stays inside the window.
-  const keepOnScreen = () => { y = Math.max(0, Math.min(y, window.innerHeight - menu.getBoundingClientRect().height)); };
-  const onMouseUp = (event: MouseEvent) => { if (!(event.target as Element).closest("[popover]")) capture(); };
+  const keepOnScreen = () => {
+    y = Math.max(0, Math.min(y, window.innerHeight - menu.getBoundingClientRect().height));
+  };
+  const onMouseUp = (event: MouseEvent) => {
+    if (!(event.target as Element).closest("[popover]")) capture();
+  };
   const onScroll = () => {
     const current = window.getSelection();
     if (!current?.rangeCount || !selectionRect) return dismiss();
@@ -195,7 +243,9 @@
   };
   // The pointer in use, not the device class: a touchscreen laptop is both. Starts from the primary pointer.
   let touch = matchMedia("(pointer: coarse)").matches;
-  const onPointerDown = (e: PointerEvent) => { touch = e.pointerType === "touch"; };
+  const onPointerDown = (e: PointerEvent) => {
+    touch = e.pointerType === "touch";
+  };
   // Touch selection ends with no mouseup: follow the selection itself, after it settles.
   let settle: ReturnType<typeof setTimeout> | undefined;
   const onSelectionChange = () => {
@@ -203,7 +253,9 @@
     clearTimeout(settle);
     settle = setTimeout(capture, 300);
   };
-  const onKeyUp = (event: KeyboardEvent) => { if (event.shiftKey && event.key.startsWith("Arrow")) capture(); };
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (event.shiftKey && event.key.startsWith("Arrow")) capture();
+  };
   $effect(() => {
     document.addEventListener("mouseup", onMouseUp);
     document.addEventListener("keyup", onKeyUp);
@@ -211,15 +263,44 @@
     document.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", dismiss);
-    return () => { clearTimeout(pending); clearTimeout(settle); document.removeEventListener("selectionchange", onSelectionChange); document.removeEventListener("pointerdown", onPointerDown, true); document.removeEventListener("mouseup", onMouseUp); document.removeEventListener("keyup", onKeyUp); window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", dismiss); };
+    return () => {
+      clearTimeout(pending);
+      clearTimeout(settle);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("mouseup", onMouseUp);
+      document.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", dismiss);
+    };
   });
 </script>
 
-<div bind:this={menu} popover="auto" class="menu selection-menu" style={`--selection-x: ${x}px; --selection-y: ${y}px`} ontoggle={(e) => { if (e.newState === "closed") quote = ""; }}>
+<div
+  bind:this={menu}
+  popover="auto"
+  class="menu selection-menu"
+  style={`--selection-x: ${x}px; --selection-y: ${y}px`}
+  ontoggle={(e) => {
+    if (e.newState === "closed") quote = "";
+  }}
+>
   {#each lead as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}
   {#if rest.length > 0}
-    <button type="button" aria-expanded={more} aria-controls="more-actions" onclick={() => { more = !more; void tick().then(keepOnScreen); }}>More</button>
-    {#if more}<div id="more-actions">{#each rest as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}</div>{/if}
+    <button
+      type="button"
+      aria-expanded={more}
+      aria-controls="more-actions"
+      onclick={() => {
+        more = !more;
+        void tick().then(keepOnScreen);
+      }}
+    >
+      More
+    </button>
+    {#if more}<div id="more-actions">
+        {#each rest as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}
+      </div>{/if}
   {/if}
 </div>
 
@@ -228,6 +309,14 @@
   <div role="group" aria-label="Selected passage actions" bind:this={restoredMenu}>
     <blockquote>{restored.pick.quote}</blockquote>
     {#each choices as a (a.label)}<button type="button" class="btn is-plain" onclick={() => runRestored(a.label)}>{a.label}</button>{/each}
-    <button type="button" class="btn is-plain" onclick={() => { restored = undefined; }}>Dismiss</button>
+    <button
+      type="button"
+      class="btn is-plain"
+      onclick={() => {
+        restored = undefined;
+      }}
+    >
+      Dismiss
+    </button>
   </div>
 {/if}

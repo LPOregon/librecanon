@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recoveryFocus } from "./recoveryFocus";
 
-const button = () => ({ focus: vi.fn(), }) as unknown as HTMLElement;
+const button = () => ({ focus: vi.fn() }) as unknown as HTMLElement;
 
 describe("recoveryFocus", () => {
   beforeEach(() => vi.stubGlobal("document", { querySelector: () => null }));

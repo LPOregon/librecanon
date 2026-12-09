@@ -1,16 +1,32 @@
-// #11: the print stylesheet and the 390/820/1440 x light/dark overflow sweep (DESIGN §12).
+// The print stylesheet and the 390/820/1440 x light/dark overflow sweep (DESIGN §12).
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
 
-const SCREENS = ["/#/birthday-party", "/#/birthday-party/text", "/#/birthday-party/combine?sel=2,4.2", "/#/birthday-party/p/4.2", "/#/birthday-party/reports", "/#/birthday-party/admin", "/#/nope/nothing", "/design.html"];
-const SIZES = [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }];
+const SCREENS = [
+  "/#/birthday-party",
+  "/#/birthday-party/text",
+  "/#/birthday-party/combine?sel=2,4.2",
+  "/#/birthday-party/p/4.2",
+  "/#/birthday-party/reports",
+  "/#/birthday-party/admin",
+  "/#/nope/nothing",
+  "/design.html",
+];
+const SIZES = [
+  { width: 390, height: 844 },
+  { width: 820, height: 1180 },
+  { width: 1440, height: 900 },
+];
 
 for (const viewport of SIZES) {
   test(`the Editor dialog has no sideways scroll at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
     await page.goto("/#/birthday-party/p/4.2");
-    await page.getByRole("button", { name: /^(Amend|More actions)$/ }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^(Amend|More actions)$/ })
+      .first()
+      .waitFor();
     const more = page.getByRole("button", { name: "More actions" });
     if (await more.isVisible()) await more.click(); // narrow screens keep Amend in the menu
     await page.getByRole("button", { name: "Amend", exact: true }).first().click();
@@ -35,7 +51,12 @@ for (const viewport of SIZES) {
 }
 
 // Which screens must carry redline marks (so the ins/del checks cannot pass by finding none).
-const PRINTED: Array<[string, boolean]> = [["/#/birthday-party/text", false], ["/#/birthday-party/combine?sel=2,4.2", true], ["/#/birthday-party/p/4.2", false], ["/#/birthday-party/reports", false]];
+const PRINTED: Array<[string, boolean]> = [
+  ["/#/birthday-party/text", false],
+  ["/#/birthday-party/combine?sel=2,4.2", true],
+  ["/#/birthday-party/p/4.2", false],
+  ["/#/birthday-party/reports", false],
+];
 for (const [url, marks] of PRINTED) {
   test(`printing ${url} from dark mode: no chrome, black on white, marks readable without colour`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
@@ -52,13 +73,23 @@ for (const [url, marks] of PRINTED) {
     });
     expect(body).toEqual({ bg: "rgb(255, 255, 255)", fg: "rgb(0, 0, 0)" });
     for (const sel of [".meta:visible", "h1:visible", "h2:visible", "a:visible"]) {
-      for (const el of await page.locator(sel).all()) expect(await el.evaluate((n) => Math.max(...getComputedStyle(n).color.match(/\d+/g)!.slice(0, 3).map(Number))), `${sel} is dark ink`).toBeLessThan(80);
+      for (const el of await page.locator(sel).all())
+        expect(
+          await el.evaluate((n) => Math.max(...getComputedStyle(n).color.match(/\d+/g)!.slice(0, 3).map(Number))),
+          `${sel} is dark ink`,
+        ).toBeLessThan(80);
     }
-    for (const [tag, deco] of [["ins", "underline"], ["del", "line-through"]] as const) {
+    for (const [tag, deco] of [
+      ["ins", "underline"],
+      ["del", "line-through"],
+    ] as const) {
       const el = page.locator(`.doc ${tag}, main ${tag}`).first();
       if (marks) expect(await el.count(), `${url} should show ${tag}`).toBeGreaterThan(0);
       if (await el.count()) {
-        const m = await el.evaluate((n) => { const c = getComputedStyle(n); return { d: c.textDecorationLine, fg: c.color, bg: c.backgroundColor }; });
+        const m = await el.evaluate((n) => {
+          const c = getComputedStyle(n);
+          return { d: c.textDecorationLine, fg: c.color, bg: c.backgroundColor };
+        });
         expect(m.d).toContain(deco);
         expect(m.fg).toBe("rgb(0, 0, 0)");
         expect(["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]).toContain(m.bg);
@@ -85,8 +116,11 @@ test("printing an empty Reports screen leaves no button on the page", async ({ p
   await expect(page.locator(".empty > .btn")).toBeHidden();
 });
 
-// #11 sweep C4: app-bar chrome meets the 44 px touch rule without growing the bar (DESIGN §2).
-for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+// App-bar chrome meets the 44 px touch rule without growing the bar (DESIGN §2).
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 820, height: 1180 },
+]) {
   test.describe(`touch at ${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
     test("wordmark, set-name link and avatar are at least 44 px tall", async ({ page }) => {

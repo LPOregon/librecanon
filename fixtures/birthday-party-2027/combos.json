@@ -506,11 +506,11 @@
        ]
       },
       {
+       "kind": "edit",
        "base": [
         244,
         245
        ],
-       "kind": "edit",
        "lines": [
         "A nominating convention, called by the Executive Committee or by a petition of fifty registered members, serves only to pick Party members as candidates for public office, at least thirty days before the state filing deadline."
        ],
@@ -622,11 +622,11 @@
        ]
       },
       {
+       "kind": "edit",
        "base": [
         245,
         246
        ],
-       "kind": "edit",
        "lines": [
         "Every member who was registered forty-five days prior to the convention and signs in may vote on nominations for every office."
        ],
@@ -708,12 +708,11 @@
        ]
       },
       {
+       "kind": "conflict",
        "base": [
         247,
         248
        ],
-       "reason": "overlap",
-       "kind": "conflict",
        "sides": [
         {
          "id": "4.2",
@@ -727,7 +726,8 @@
           "The Secretary shall announce each nominating convention to all sustaining members by mail at least sixty days before the convention, and in any other manner that state election law requires."
          ]
         }
-       ]
+       ],
+       "reason": "overlap"
       },
       {
        "kind": "base",
@@ -781,11 +781,11 @@
        ]
       },
       {
+       "kind": "edit",
        "base": [
         247,
         248
        ],
-       "kind": "edit",
        "lines": [
         "The Secretary shall announce each nominating convention to all sustaining members by email at least forty-five days before the convention, and in any other manner that state election law requires."
        ],
@@ -994,12 +994,11 @@
        ]
       },
       {
+       "kind": "conflict",
        "base": [
         261,
         262
        ],
-       "reason": "lines",
-       "kind": "conflict",
        "sides": [
         {
          "id": "5",
@@ -1012,7 +1011,8 @@
           "A nomination does not make the Party answerable for the nominee's other positions."
          ]
         }
-       ]
+       ],
+       "reason": "lines"
       },
       {
        "kind": "base",
@@ -1435,11 +1435,11 @@
        ]
       },
       {
+       "kind": "edit",
        "base": [
         244,
         245
        ],
-       "kind": "edit",
        "lines": [
         "A nominating convention, called by the Executive Committee or by a petition of fifty registered members, serves only to pick Party members as candidates for public office, at least thirty days before the state filing deadline."
        ],

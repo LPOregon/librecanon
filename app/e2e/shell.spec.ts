@@ -22,7 +22,9 @@ test("combined nav carries the selection and badges its count", async ({ page })
   await expect(combined).toHaveAttribute("aria-current", "page");
 });
 
-test("a signed-out visitor on the set picker has a Sign in control that goes to the login, and the page does not scroll sideways at phone width", async ({ page }) => {
+test("a signed-out visitor on the set picker has a Sign in control that goes to the login, and the page does not scroll sideways at phone width", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto("/#/");
   const signIn = page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true });
@@ -33,7 +35,9 @@ test("a signed-out visitor on the set picker has a Sign in control that goes to 
   await login;
 });
 
-test("on the set picker an unlisted visitor has the banner's Sign out and no Sign in; a signed-in person has the name and Sign out under Theme", async ({ page }) => {
+test("on the set picker an unlisted visitor has the banner's Sign out and no Sign in; a signed-in person has the name and Sign out under Theme", async ({
+  page,
+}) => {
   await signInUnlisted(page);
   await page.goto("/#/");
   await expect(page.getByRole("alert")).toContainText("isn't on this committee's list");

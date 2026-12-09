@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { refusalText, saveWrite } from "../core/client";
-  import { moveId, reportList } from "../core/report";
-  import { session } from "../core/session";
-  import { writeRecovery } from "../core/state";
-  import type { SetSnapshot } from "../core/snapshot";
+  import { refusalText, saveWrite } from "../../core/client";
+  import { moveId, reportList } from "../../core/report";
+  import { session } from "../../core/session";
+  import { writeRecovery } from "../../core/state";
+  import type { SetSnapshot } from "../../core/snapshot";
   import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
   import Sheet from "../Sheet.svelte";
@@ -41,7 +41,8 @@
     try {
       const out = await saveWrite((post) => post("/api/report-order", { set: set.id, expected: seenOrder, order }));
       if (out.kind === "preflight-failed") error = out.message;
-      else if (out.kind === "refused") error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
+      else if (out.kind === "refused")
+        error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
       else if (out.kind === "uncertain") error = "The result could not be confirmed. Check the record before trying again.";
       else {
         open = false;
@@ -58,8 +59,11 @@
 {#if may && current.length > 1}
   <button type="button" class="btn" onclick={show}>Set report order</button>
 {/if}
-<Sheet bind:open title="Set report order" footer={footer}>
-  <p class="help">The order in which the committee considers and presents the package. Proposals that join the package later follow, by number.{#if toRatify.size} Items to ratify come first; each part keeps its own order.{/if}</p>
+<Sheet bind:open title="Set report order" {footer}>
+  <p class="help">
+    The order in which the committee considers and presents the package. Proposals that join the package later follow, by number.{#if toRatify.size}
+      Items to ratify come first; each part keeps its own order.{/if}
+  </p>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
   <ul class="order">
     {#each order as id, i (id)}
@@ -67,8 +71,24 @@
         <IdChip {id} />
         <span class="title">{titles.get(id) ?? "(no longer open)"}</span>
         <span class="moves">
-          <button type="button" class="btn is-plain is-icon" aria-label={`Move #${id} up`} disabled={i === 0 || crosses(i, i - 1)} onclick={() => move(id, -1)}><Icon name="up" /></button>
-          <button type="button" class="btn is-plain is-icon" aria-label={`Move #${id} down`} disabled={i === order.length - 1 || crosses(i, i + 1)} onclick={() => move(id, 1)}><Icon name="down" /></button>
+          <button
+            type="button"
+            class="btn is-plain is-icon"
+            aria-label={`Move #${id} up`}
+            disabled={i === 0 || crosses(i, i - 1)}
+            onclick={() => move(id, -1)}
+          >
+            <Icon name="up" />
+          </button>
+          <button
+            type="button"
+            class="btn is-plain is-icon"
+            aria-label={`Move #${id} down`}
+            disabled={i === order.length - 1 || crosses(i, i + 1)}
+            onclick={() => move(id, 1)}
+          >
+            <Icon name="down" />
+          </button>
         </span>
       </li>
     {/each}

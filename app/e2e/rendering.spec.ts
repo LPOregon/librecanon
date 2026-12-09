@@ -8,24 +8,30 @@ for (const view of ["Redline", "Changes only"]) {
     let baseWording = "";
     await patch(page, (json) => {
       const range = proposal(json, "4.0").edits.bylaws[0].slice(0, 2);
-      baseWording = birthdayParty(json).documents.find((d: { id: string }) => d.id === "bylaws")
-        .base.text.split("\n").slice(...range).join(" ");
-      proposal(json, "4.0").edits.bylaws = [[...range, [
-        "## Attendance eligibility", "", "### Registered members",
-        "Attendance requires [[X]] registered members.",
-      ]]];
+      baseWording = birthdayParty(json)
+        .documents.find((d: { id: string }) => d.id === "bylaws")
+        .base.text.split("\n")
+        .slice(...range)
+        .join(" ");
+      proposal(json, "4.0").edits.bylaws = [
+        [...range, ["## Attendance eligibility", "", "### Registered members", "Attendance requires [[X]] registered members."]],
+      ];
       proposal(json, "4.0").blanks = { X: { label: "Attendance minimum", candidates: ["12"] } };
-      proposal(json, "4.2").edits.bylaws = [[...range, [
-        "## Residency eligibility", "", "### Resident members",
-        "Members must register forty-five days before the convention.",
-      ]]];
+      proposal(json, "4.2").edits.bylaws = [
+        [
+          ...range,
+          ["## Residency eligibility", "", "### Resident members", "Members must register forty-five days before the convention."],
+        ],
+      ];
     });
     await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
     await page.getByText(view, { exact: true }).click();
     const conflict = page.locator(".doc .conflict");
     const attendance = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.0", exact: true }) });
     const residency = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.2", exact: true }) });
-    await expect(attendance.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ })).toBeVisible();
+    await expect(
+      attendance.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ }),
+    ).toBeVisible();
     await expect(attendance.getByRole("heading", { level: 3, name: "Inserted: Registered members", exact: true })).toBeVisible();
     await expect(residency.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Residency eligibility$/ })).toBeVisible();
     await expect(residency.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
@@ -44,14 +50,16 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(conflict.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Stop presenting", exact: true }).click();
     await page.getByText("Clean", { exact: true }).click();
-    // Clean shows the same conflict display as Redline, each version under its proposal (#119 S3).
+    // Clean shows the same conflict display as Redline, each version under its proposal.
     await expect(conflict.locator(".version")).toHaveCount(2);
     await expect(conflict).toContainText("Attendance eligibility");
     await page.getByText(view, { exact: true }).click();
     await conflict.getByRole("button", { name: "Show only #4.0", exact: true }).click();
     await expect(page).toHaveURL(/sel=4\.0&/);
     await expect(conflict).toHaveCount(0);
-    await expect(page.locator(".doc").getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ })).toBeVisible();
+    await expect(
+      page.locator(".doc").getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ }),
+    ).toBeVisible();
     expect(errors).toEqual([]);
   });
 }

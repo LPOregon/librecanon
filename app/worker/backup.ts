@@ -2,11 +2,11 @@
 // The archive is the tables as they are, with the columns they have, so a restore is a replacement and never a migration.
 // A restore is validated page by page over private staging tables (shape, hashes, keys between tables, the status and lock each
 // proposal's events derive) and then replaces the instance in ONE db.batch at finish: a refused archive changes nothing, and a lost race fails whole.
-import type { StatusConfig } from "../src/core/deriveState";
-import { isSafeName } from "../src/core/members";
-import { IDEA_ID } from "../src/core/passageIdeas";
+import type { StatusConfig } from "../core/deriveState";
+import { isSafeName } from "../core/members";
+import { IDEA_ID } from "../core/passageIdeas";
 import { markDriftStatement } from "./signInState";
-import { BACKUP_PAGE_BYTES, BACKUP_TABLES, MAX_BACKUP_ROW_BYTES } from "../src/core/backupFile";
+import { BACKUP_PAGE_BYTES, BACKUP_TABLES, MAX_BACKUP_ROW_BYTES } from "../core/backupFile";
 import { adminGuard } from "./admin";
 import type { D1Statement } from "./d1";
 import { parseBlanks } from "./propose";
@@ -23,36 +23,205 @@ type Cols = Record<string, Kind>;
 type Table = { sql: string; pk: string[]; cols: Cols };
 
 /** instance_settings is one row, `id = 1`, which the schema inserts: restore updates it. */
-export const SETTINGS: Cols = { visibility: "t", easter_eggs: "i", organization_json: "t", branding_json: "t", minority_report_json: "t", data_version: "i", updated_at: "t" };
+export const SETTINGS: Cols = {
+  visibility: "t",
+  easter_eggs: "i",
+  organization_json: "t",
+  branding_json: "t",
+  minority_report_json: "t",
+  data_version: "i",
+  updated_at: "t",
+};
 /** In the order rows are written (parents first); deletes run the other way. Keys are the archive's names. */
 export const TABLES: Record<string, Table> = {
   sets: { sql: "sets", pk: ["id"], cols: { id: "t", sort_order: "i", config_json: "t", new_term_json: "t?", updated_at: "t" } },
-  documents: { sql: "documents", pk: ["set_id", "id"], cols: { set_id: "t", id: "t", sort_order: "i", title: "t", kind: "t?", source: "t?", adopted: "t?", amendment_rules_json: "t", default_rule_json: "t?", text: "t", sha: "t" } },
+  documents: {
+    sql: "documents",
+    pk: ["set_id", "id"],
+    cols: {
+      set_id: "t",
+      id: "t",
+      sort_order: "i",
+      title: "t",
+      kind: "t?",
+      source: "t?",
+      adopted: "t?",
+      amendment_rules_json: "t",
+      default_rule_json: "t?",
+      text: "t",
+      sha: "t",
+    },
+  },
   baseTexts: { sql: "base_texts", pk: ["set_id", "doc_id", "sha"], cols: { set_id: "t", doc_id: "t", sha: "t", text: "t" } },
-  members: { sql: "members", pk: ["fingerprint"], cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t", founding: "t?" } },
+  members: {
+    sql: "members",
+    pk: ["fingerprint"],
+    cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t", founding: "t?" },
+  },
   memberRoles: { sql: "member_roles", pk: ["fingerprint", "set_id"], cols: { fingerprint: "t", set_id: "t", role: "t" } },
-  proposals: { sql: "proposals", pk: ["set_id", "id"], cols: { set_id: "t", id: "t", number: "i?", filed_rev: "i?", cycle: "t", parent_id: "t?", proposer_fingerprint: "t?", proposer_name: "t", status_id: "t", state: "t", lock_state: "t", current_rev: "i", passed_first: "t?", created_at: "t", updated_at: "t" } },
+  proposals: {
+    sql: "proposals",
+    pk: ["set_id", "id"],
+    cols: {
+      set_id: "t",
+      id: "t",
+      number: "i?",
+      filed_rev: "i?",
+      cycle: "t",
+      parent_id: "t?",
+      proposer_fingerprint: "t?",
+      proposer_name: "t",
+      status_id: "t",
+      state: "t",
+      lock_state: "t",
+      current_rev: "i",
+      passed_first: "t?",
+      created_at: "t",
+      updated_at: "t",
+    },
+  },
   proposalRevisions: {
     sql: "proposal_revisions",
     pk: ["set_id", "proposal_id", "rev"],
-    cols: { set_id: "t", proposal_id: "t", rev: "i", editor_fingerprint: "t?", editor_name: "t", reason: "t", title: "t", sections_json: "t", blanks_json: "t", alternatives_json: "t", condition_text: "t?", origin_text: "t?", report_number: "t?", changes_json: "t", created_at: "t" },
+    cols: {
+      set_id: "t",
+      proposal_id: "t",
+      rev: "i",
+      editor_fingerprint: "t?",
+      editor_name: "t",
+      reason: "t",
+      title: "t",
+      sections_json: "t",
+      blanks_json: "t",
+      alternatives_json: "t",
+      condition_text: "t?",
+      origin_text: "t?",
+      report_number: "t?",
+      changes_json: "t",
+      created_at: "t",
+    },
   },
-  passageIdeas: { sql: "passage_ideas", pk: ["idea_id"], cols: { idea_id: "t", set_id: "t", proposal_id: "t", doc_id: "t", base_sha: "t", start_line: "i", end_line: "i", question: "t", resolved_by: "t?", resolved_at: "t?" } },
-  passageSuggestions: { sql: "passage_suggestions", pk: ["suggestion_id"], cols: { suggestion_id: "t", set_id: "t", proposal_id: "t", source_rev: "i", doc_id: "t", source_sha: "t", start_line: "i", end_line: "i", start_column: "i?", end_column: "i?", excerpt: "t", replacement: "t", author_fingerprint: "t", author_name: "t", created_at: "t", reviewed_by: "t?", reviewed_at: "t?", applied_rev: "i?", offered_id: "t?" } },
-  minorityReports: { sql: "minority_reports", pk: ["set_id", "proposal_id"], cols: { set_id: "t", proposal_id: "t", for_id: "t", declarer_fingerprint: "t?", declarer_name: "t?", created_at: "t" } },
-  minoritySigners: { sql: "minority_signers", pk: ["set_id", "proposal_id", "fingerprint"], cols: { set_id: "t", proposal_id: "t", fingerprint: "t", name: "t", note: "t?", created_at: "t" } },
-  comments: { sql: "comments", pk: ["id"], cols: { id: "i", set_id: "t", proposal_id: "t", author_fingerprint: "t?", author_name: "t", quote: "t?", body: "t", committee_only: "i", reply_id: "t?", created_at: "t" } },
+  passageIdeas: {
+    sql: "passage_ideas",
+    pk: ["idea_id"],
+    cols: {
+      idea_id: "t",
+      set_id: "t",
+      proposal_id: "t",
+      doc_id: "t",
+      base_sha: "t",
+      start_line: "i",
+      end_line: "i",
+      question: "t",
+      resolved_by: "t?",
+      resolved_at: "t?",
+    },
+  },
+  passageSuggestions: {
+    sql: "passage_suggestions",
+    pk: ["suggestion_id"],
+    cols: {
+      suggestion_id: "t",
+      set_id: "t",
+      proposal_id: "t",
+      source_rev: "i",
+      doc_id: "t",
+      source_sha: "t",
+      start_line: "i",
+      end_line: "i",
+      start_column: "i?",
+      end_column: "i?",
+      excerpt: "t",
+      replacement: "t",
+      author_fingerprint: "t",
+      author_name: "t",
+      created_at: "t",
+      reviewed_by: "t?",
+      reviewed_at: "t?",
+      applied_rev: "i?",
+      offered_id: "t?",
+    },
+  },
+  minorityReports: {
+    sql: "minority_reports",
+    pk: ["set_id", "proposal_id"],
+    cols: { set_id: "t", proposal_id: "t", for_id: "t", declarer_fingerprint: "t?", declarer_name: "t?", created_at: "t" },
+  },
+  minoritySigners: {
+    sql: "minority_signers",
+    pk: ["set_id", "proposal_id", "fingerprint"],
+    cols: { set_id: "t", proposal_id: "t", fingerprint: "t", name: "t", note: "t?", created_at: "t" },
+  },
+  comments: {
+    sql: "comments",
+    pk: ["id"],
+    cols: {
+      id: "i",
+      set_id: "t",
+      proposal_id: "t",
+      author_fingerprint: "t?",
+      author_name: "t",
+      quote: "t?",
+      body: "t",
+      committee_only: "i",
+      reply_id: "t?",
+      created_at: "t",
+    },
+  },
   statusEvents: {
     sql: "status_events",
     pk: ["id"],
-    cols: { id: "i", set_id: "t", proposal_id: "t", status_id: "t", event_kind: "t", bound_rev: "i?", from_rev: "i?", recorder_fingerprint: "t?", recorder_name: "t", recorded_date: "t?", note: "t?", ballot: "t?", tally_json: "t?", roll_json: "t?", without_objection: "i", consensus: "i", as_amended: "i", reconsiders_event_id: "i?", target_event_id: "i?", placement: "t?", carried: "i?", question: "t?", created_at: "t" },
+    cols: {
+      id: "i",
+      set_id: "t",
+      proposal_id: "t",
+      status_id: "t",
+      event_kind: "t",
+      bound_rev: "i?",
+      from_rev: "i?",
+      recorder_fingerprint: "t?",
+      recorder_name: "t",
+      recorded_date: "t?",
+      note: "t?",
+      ballot: "t?",
+      tally_json: "t?",
+      roll_json: "t?",
+      without_objection: "i",
+      consensus: "i",
+      as_amended: "i",
+      reconsiders_event_id: "i?",
+      target_event_id: "i?",
+      placement: "t?",
+      carried: "i?",
+      question: "t?",
+      created_at: "t",
+    },
   },
   reportRationales: {
     sql: "report_rationales",
     pk: ["id"],
-    cols: { id: "i", set_id: "t", proposal_id: "t", decision_id: "i", bound_rev: "i", heading: "t", text: "t", submitter_fingerprint: "t?", submitter_name: "t", submitted_at: "t", previous_accepted_id: "i?", acceptor_fingerprint: "t?", acceptor_name: "t?", accepted_at: "t?" },
+    cols: {
+      id: "i",
+      set_id: "t",
+      proposal_id: "t",
+      decision_id: "i",
+      bound_rev: "i",
+      heading: "t",
+      text: "t",
+      submitter_fingerprint: "t?",
+      submitter_name: "t",
+      submitted_at: "t",
+      previous_accepted_id: "i?",
+      acceptor_fingerprint: "t?",
+      acceptor_name: "t?",
+      accepted_at: "t?",
+    },
   },
-  editions: { sql: "editions", pk: ["set_id", "slug"], cols: { set_id: "t", slug: "t", title: "t", designation: "t", published_by_name: "t", published_at: "t", snapshot_json: "t" } },
+  editions: {
+    sql: "editions",
+    pk: ["set_id", "slug"],
+    cols: { set_id: "t", slug: "t", title: "t", designation: "t", published_by_name: "t", published_at: "t", snapshot_json: "t" },
+  },
 };
 const NAMES = BACKUP_TABLES;
 
@@ -60,12 +229,22 @@ export const backupResponse = (body: Record<string, unknown>): Response =>
   Response.json(body, { headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
 
 export function pageSizeExpression(columns: Record<string, string>): string {
-  return Object.entries(columns).map(([key, kind]) =>
-    kind[0] === "t"
-      ? '(' + (key.length + 8) + ' + CASE WHEN coalesce(octet_length(' + key + '), 0) <= 300000 '
-        + 'THEN octet_length(json_quote(' + key + ')) ELSE 6 * octet_length(' + key + ') + 2 END)'
-      : String(key.length + 25),
-  ).join(" + ");
+  return Object.entries(columns)
+    .map(([key, kind]) =>
+      kind[0] === "t"
+        ? "(" +
+          (key.length + 8) +
+          " + CASE WHEN coalesce(octet_length(" +
+          key +
+          "), 0) <= 300000 " +
+          "THEN octet_length(json_quote(" +
+          key +
+          ")) ELSE 6 * octet_length(" +
+          key +
+          ") + 2 END)"
+        : String(key.length + 25),
+    )
+    .join(" + ");
 }
 
 export function takePage(candidates: { cursor: string; bytes: number }[]): string[] {
@@ -80,8 +259,10 @@ export function takePage(candidates: { cursor: string; bytes: number }[]): strin
 }
 
 /** The rows of a page: candidates are in rowid order, so a page is one range, whatever its length (D1 binds at most 100 values). */
-export const pageRange = (column: string, page: string[]): [string, (string | null)[]] =>
-  [column + " BETWEEN CAST(? AS INTEGER) AND CAST(? AS INTEGER)", [page[0] ?? null, page.at(-1) ?? null]];
+export const pageRange = (column: string, page: string[]): [string, (string | null)[]] => [
+  column + " BETWEEN CAST(? AS INTEGER) AND CAST(? AS INTEGER)",
+  [page[0] ?? null, page.at(-1) ?? null],
+];
 
 const str = (r: Row, k: string): string => String(r[k]);
 const idOf = (r: Row, cols: readonly string[]): string => cols.map((c) => str(r, c)).join("/");
@@ -89,7 +270,8 @@ export const HEX64 = /^[0-9a-f]{64}$/;
 
 export function normalizeBackupRow(table: string, row: unknown): unknown {
   return table === "passageSuggestions" && isObj(row) && !("start_column" in row) && !("end_column" in row)
-    ? { ...row, start_column: null, end_column: null } : row;
+    ? { ...row, start_column: null, end_column: null }
+    : row;
 }
 
 /** The row has exactly these columns, of these types (and JSON where a column is `*_json`). */
@@ -98,7 +280,8 @@ export function shapeOk(where: string, r: unknown, cols: Cols, bad: (m: string) 
   let ok = true;
   const no = (m: string) => ((ok = false), bad(`${where} ${m}`));
   for (const k of Object.keys(r)) if (!Object.hasOwn(cols, k)) no(`has an unknown column ${k}`);
-  if (Object.values(r).reduce<number>((n, v) => n + (typeof v === "string" ? byteLength(v) : 0), 0) > MAX_ROW) no("is over 2 MB, more than a database row holds");
+  if (Object.values(r).reduce<number>((n, v) => n + (typeof v === "string" ? byteLength(v) : 0), 0) > MAX_ROW)
+    no("is over 2 MB, more than a database row holds");
   for (const [c, kind] of Object.entries(cols)) {
     if (!Object.hasOwn(r, c)) {
       no(`has no column ${c}`);
@@ -106,7 +289,8 @@ export function shapeOk(where: string, r: unknown, cols: Cols, bad: (m: string) 
     }
     const v = r[c];
     const nullable = kind.endsWith("?");
-    if (v === null ? !nullable : kind[0] === "t" ? typeof v !== "string" : !Number.isSafeInteger(v)) no(`.${c} must be ${kind[0] === "t" ? "text" : "an integer"}${nullable ? " or null" : ""}`);
+    if (v === null ? !nullable : kind[0] === "t" ? typeof v !== "string" : !Number.isSafeInteger(v))
+      no(`.${c} must be ${kind[0] === "t" ? "text" : "an integer"}${nullable ? " or null" : ""}`);
     else if (typeof v === "string" && c.endsWith("_json")) {
       try {
         JSON.parse(v);
@@ -123,13 +307,16 @@ type Change = { docId: string; baseSha: string; text: string };
 const isText = (v: unknown): v is string => typeof v === "string";
 const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0;
 /** The shapes the readers (the snapshot assembler and redaction) take for granted: a column that parses is not yet a column they can read. */
-/** An archive row's JSON holds exactly the keys the writers make: an extra key would be served to anonymous readers as it stands (#96 U4). */
+/** An archive row's JSON holds exactly the keys the writers make: an extra key would be served to anonymous readers as it stands. */
 export const onlyKeys = (o: object, keys: readonly string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
-export const sectionsOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && onlyKeys(x, ["heading", "text"]) && isText(x["heading"]) && isText(x["text"]));
+export const sectionsOk = (v: unknown): boolean =>
+  Array.isArray(v) && v.every((x) => isObj(x) && onlyKeys(x, ["heading", "text"]) && isText(x["heading"]) && isText(x["text"]));
 export const blanksOk = (v: unknown): boolean => isObj(v) && (Object.keys(v).length === 0 || parseBlanks(v) !== undefined);
 // Exactly these keys: a count or a roll entry carries nothing else into the snapshot or a frozen edition.
-const tallyOk = (v: unknown): boolean => isObj(v) && Object.keys(v).length === 3 && isCount(v["yes"]) && isCount(v["no"]) && isCount(v["abstain"]);
-const rollOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && Object.keys(x).length === 2 && isText(x["member"]) && isText(x["vote"]));
+const tallyOk = (v: unknown): boolean =>
+  isObj(v) && Object.keys(v).length === 3 && isCount(v["yes"]) && isCount(v["no"]) && isCount(v["abstain"]);
+const rollOk = (v: unknown): boolean =>
+  Array.isArray(v) && v.every((x) => isObj(x) && Object.keys(x).length === 2 && isText(x["member"]) && isText(x["vote"]));
 const parsed = (r: Row, k: string): unknown => (r[k] === null ? null : JSON.parse(str(r, k)));
 /** The state a proposal's withdraw, restore, fold and cycle-closed events leave it in (the last of them counts; none means open). */
 export const STATE_OF: Record<string, string> = { withdraw: "withdrawn", restore: "open", fold: "folded", "cycle-closed": "cycle-closed" };
@@ -137,70 +324,157 @@ export const STATE_OF: Record<string, string> = { withdraw: "withdrawn", restore
 type Bad = (message: string) => void;
 const named = (where: string, value: unknown, bad: Bad) => isSafeName(value) || bad(`${where} is not a name the roster accepts`);
 
-export function checkBackupEvent(where: string, e: Row, targetProposal: Row | undefined, statuses: StatusConfig[] | undefined,
-  references: { bound: boolean; from: boolean; reconsiders: boolean; aimed?: Row }, bad: Bad): void {
+export function checkBackupEvent(
+  where: string,
+  e: Row,
+  targetProposal: Row | undefined,
+  statuses: StatusConfig[] | undefined,
+  references: { bound: boolean; from: boolean; reconsiders: boolean; aimed?: Row },
+  bad: Bad,
+): void {
   const key = idOf(e, ["set_id", "proposal_id"]);
   if (targetProposal?.["number"] == null) bad(`${where}: belongs to no filed proposal`);
   named(`${where}: recorder_name`, e["recorder_name"], bad);
-  if ((e["tally_json"] !== null && !tallyOk(parsed(e, "tally_json"))) || (e["roll_json"] !== null && !rollOk(parsed(e, "roll_json")))) bad(`${where}: tally_json or roll_json is not a tally or a roll`);
-  if (e["bound_rev"] !== null && (!references.bound || Number(e["bound_rev"]) < Number(targetProposal?.["filed_rev"]))) bad(`${where}: bound_rev ${str(e, "bound_rev")} is no revision of the proposal`);
-  if (e["from_rev"] !== null && (!references.from || Number(e["from_rev"]) < Number(targetProposal?.["filed_rev"]))) bad(`${where}: from_rev ${str(e, "from_rev")} is no revision of the proposal`);
+  if ((e["tally_json"] !== null && !tallyOk(parsed(e, "tally_json"))) || (e["roll_json"] !== null && !rollOk(parsed(e, "roll_json"))))
+    bad(`${where}: tally_json or roll_json is not a tally or a roll`);
+  if (e["bound_rev"] !== null && (!references.bound || Number(e["bound_rev"]) < Number(targetProposal?.["filed_rev"])))
+    bad(`${where}: bound_rev ${str(e, "bound_rev")} is no revision of the proposal`);
+  if (e["from_rev"] !== null && (!references.from || Number(e["from_rev"]) < Number(targetProposal?.["filed_rev"])))
+    bad(`${where}: from_rev ${str(e, "from_rev")} is no revision of the proposal`);
   // The same rules schema.sql's CHECKs hold a written row to (SPEC §5): a reported consensus carries no count, roll or consent, and agreed wording names the revision it replaced.
   const noVote = e["tally_json"] === null && e["roll_json"] === null && e["without_objection"] === 0;
-  if (e["consensus"] === 1 && ((e["event_kind"] !== "status" && e["event_kind"] !== "placement") || e["reconsiders_event_id"] !== null || !noVote)) bad(`${where}: consensus belongs to a decision recorded with no count, roll call or consent`);
+  if (
+    e["consensus"] === 1 &&
+    ((e["event_kind"] !== "status" && e["event_kind"] !== "placement") || e["reconsiders_event_id"] !== null || !noVote)
+  )
+    bad(`${where}: consensus belongs to a decision recorded with no count, roll call or consent`);
   if ((e["from_rev"] === null) !== (e["event_kind"] !== "agree")) bad(`${where}: from_rev belongs to agreed wording and to nothing else`);
-  if (e["event_kind"] === "agree" && (!noVote || e["reconsiders_event_id"] !== null || e["as_amended"] !== 0 || e["bound_rev"] === null || e["from_rev"] === null || Number(e["bound_rev"]) <= Number(e["from_rev"]))) bad(`${where}: agreed wording names a later revision and carries no vote`);
+  if (
+    e["event_kind"] === "agree" &&
+    (!noVote ||
+      e["reconsiders_event_id"] !== null ||
+      e["as_amended"] !== 0 ||
+      e["bound_rev"] === null ||
+      e["from_rev"] === null ||
+      Number(e["bound_rev"]) <= Number(e["from_rev"]))
+  )
+    bad(`${where}: agreed wording names a later revision and carries no vote`);
   const target = e["reconsiders_event_id"];
-  if (target !== null && !((target as number) < (e["id"] as number) && references.reconsiders)) bad(`${where}: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);
+  if (target !== null && !((target as number) < (e["id"] as number) && references.reconsiders))
+    bad(`${where}: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);
   // A placement moves a standing decision within the report; a correction fixes the count of a decision or a placement vote (SPEC §5).
   const kind = e["event_kind"];
   const aims = e["target_event_id"];
   const blank = (k: string) => typeof e[k] !== "string" || (e[k] as string).trim() === "";
-  if ((aims !== null) !== (kind === "placement" || kind === "correction")) bad(`${where}: target_event_id belongs to a placement or a correction`);
+  if ((aims !== null) !== (kind === "placement" || kind === "correction"))
+    bad(`${where}: target_event_id belongs to a placement or a correction`);
   else if (aims !== null) {
     const aimed = references.aimed;
-    if (!((aims as number) < (e["id"] as number) && aimed !== undefined && idOf(aimed, ["set_id", "proposal_id"]) === key)) bad(`${where}: target_event_id ${str(e, "target_event_id")} is no earlier event of the proposal`);
-    else if (kind === "placement" && !(aimed?.["event_kind"] === "status" && aimed["reconsiders_event_id"] === null
-      && statuses?.find((s) => s.id === aimed["status_id"] && s.applies_to.includes("proposal"))?.decided === true)) bad(`${where}: a placement targets a decision`);
+    if (!((aims as number) < (e["id"] as number) && aimed !== undefined && idOf(aimed, ["set_id", "proposal_id"]) === key))
+      bad(`${where}: target_event_id ${str(e, "target_event_id")} is no earlier event of the proposal`);
+    else if (
+      kind === "placement" &&
+      !(
+        aimed?.["event_kind"] === "status" &&
+        aimed["reconsiders_event_id"] === null &&
+        statuses?.find((s) => s.id === aimed["status_id"] && s.applies_to.includes("proposal"))?.decided === true
+      )
+    )
+      bad(`${where}: a placement targets a decision`);
     else if (kind === "placement" && e["bound_rev"] !== aimed?.["bound_rev"]) bad(`${where}: a placement is bound to the decided wording`);
-    else if (kind === "correction" && !((aimed?.["event_kind"] === "status" || aimed?.["event_kind"] === "placement") && (aimed["tally_json"] !== null || aimed["roll_json"] !== null))) bad(`${where}: a correction corrects a recorded count`);
+    else if (
+      kind === "correction" &&
+      !(
+        (aimed?.["event_kind"] === "status" || aimed?.["event_kind"] === "placement") &&
+        (aimed["tally_json"] !== null || aimed["roll_json"] !== null)
+      )
+    )
+      bad(`${where}: a correction corrects a recorded count`);
   }
   const manner = e["tally_json"] !== null || e["roll_json"] !== null || e["without_objection"] === 1 || e["consensus"] === 1;
-  if ((kind === "placement") !== (["primary", "reserve", "cut"].includes(e["placement"] as string) && (e["carried"] === 0 || e["carried"] === 1) && !blank("question") && manner)) bad(`${where}: a placement states its question, placement and outcome, and nothing else does`);
+  if (
+    (kind === "placement") !==
+    (["primary", "reserve", "cut"].includes(e["placement"] as string) &&
+      (e["carried"] === 0 || e["carried"] === 1) &&
+      !blank("question") &&
+      manner)
+  )
+    bad(`${where}: a placement states its question, placement and outcome, and nothing else does`);
   if (kind === "placement" && targetProposal?.["parent_id"] !== null) bad(`${where}: a placement belongs to a proposal, not an amendment`);
-  if (kind === "placement" && (e["bound_rev"] === null || e["reconsiders_event_id"] !== null || e["as_amended"] !== 0)) bad(`${where}: a placement is bound to the decided wording`);
-  if (kind === "correction" && e["roll_json"] !== null && e["tally_json"] !== null && rollOk(parsed(e, "roll_json")) && tallyOk(parsed(e, "tally_json"))) {
+  if (kind === "placement" && (e["bound_rev"] === null || e["reconsiders_event_id"] !== null || e["as_amended"] !== 0))
+    bad(`${where}: a placement is bound to the decided wording`);
+  if (
+    kind === "correction" &&
+    e["roll_json"] !== null &&
+    e["tally_json"] !== null &&
+    rollOk(parsed(e, "roll_json")) &&
+    tallyOk(parsed(e, "tally_json"))
+  ) {
     const roll = parsed(e, "roll_json") as Array<{ vote: string }>;
     const tally = parsed(e, "tally_json") as Record<string, number>;
-    if (["yes", "no", "abstain"].some((v) => roll.filter((r) => r.vote === v).length !== tally[v])) bad(`${where}: a correction's tally is not its roll's count`);
+    if (["yes", "no", "abstain"].some((v) => roll.filter((r) => r.vote === v).length !== tally[v]))
+      bad(`${where}: a correction's tally is not its roll's count`);
   }
-  if (kind === "correction" && (blank("note") || blank("ballot") || e["tally_json"] === null || e["without_objection"] !== 0 || e["consensus"] !== 0 || e["as_amended"] !== 0 || e["reconsiders_event_id"] !== null || e["bound_rev"] !== null)) bad(`${where}: a correction carries a reason, a source and a count, and nothing else of a vote`);
+  if (
+    kind === "correction" &&
+    (blank("note") ||
+      blank("ballot") ||
+      e["tally_json"] === null ||
+      e["without_objection"] !== 0 ||
+      e["consensus"] !== 0 ||
+      e["as_amended"] !== 0 ||
+      e["reconsiders_event_id"] !== null ||
+      e["bound_rev"] !== null)
+  )
+    bad(`${where}: a correction carries a reason, a source and a count, and nothing else of a vote`);
 }
 
-export function checkBackupRationale(where: string, r: Row, owner: Row | undefined, decision: Row | undefined, before: Row | undefined,
-  statuses: StatusConfig[] | undefined, bad: Bad): void {
+export function checkBackupRationale(
+  where: string,
+  r: Row,
+  owner: Row | undefined,
+  decision: Row | undefined,
+  before: Row | undefined,
+  statuses: StatusConfig[] | undefined,
+  bad: Bad,
+): void {
   const key = idOf(r, ["set_id", "proposal_id"]);
   if (owner?.["number"] == null || owner["parent_id"] !== null) bad(`${where}: belongs to no top-level filed proposal`);
-  const decides = decision && idOf(decision, ["set_id", "proposal_id"]) === key && decision["event_kind"] === "status" && decision["reconsiders_event_id"] === null
-    && statuses?.find((st) => st.id === decision["status_id"] && st.applies_to.includes("proposal"))?.decided === true;
+  const decides =
+    decision &&
+    idOf(decision, ["set_id", "proposal_id"]) === key &&
+    decision["event_kind"] === "status" &&
+    decision["reconsiders_event_id"] === null &&
+    statuses?.find((st) => st.id === decision["status_id"] && st.applies_to.includes("proposal"))?.decided === true;
   if (!decides) bad(`${where}: decision_id ${str(r, "decision_id")} is no decision of the proposal`);
-  else if (decision["bound_rev"] !== r["bound_rev"]) bad(`${where}: bound_rev ${str(r, "bound_rev")} is not the revision its decision voted`);
+  else if (decision["bound_rev"] !== r["bound_rev"])
+    bad(`${where}: bound_rev ${str(r, "bound_rev")} is not the revision its decision voted`);
   if (!text(r["heading"], 80) || str(r, "heading").includes("\n")) bad(`${where}: heading is not one line`);
   if (!text(r["text"], 10_000)) bad(`${where}: text is blank or too long`);
   named(`${where}: submitter_name`, r["submitter_name"], bad);
-  for (const k of ["submitter_fingerprint", "acceptor_fingerprint"]) if (r[k] !== null && !HEX64.test(str(r, k))) bad(`${where}: ${k} is not 64 hex digits`);
-  if ((r["acceptor_name"] === null) !== (r["accepted_at"] === null) || (r["acceptor_fingerprint"] !== null && r["acceptor_name"] === null)) bad(`${where}: acceptor and acceptance time go together`);
+  for (const k of ["submitter_fingerprint", "acceptor_fingerprint"])
+    if (r[k] !== null && !HEX64.test(str(r, k))) bad(`${where}: ${k} is not 64 hex digits`);
+  if ((r["acceptor_name"] === null) !== (r["accepted_at"] === null) || (r["acceptor_fingerprint"] !== null && r["acceptor_name"] === null))
+    bad(`${where}: acceptor and acceptance time go together`);
   if (r["acceptor_name"] !== null) named(`${where}: acceptor_name`, r["acceptor_name"], bad);
   const prev = r["previous_accepted_id"];
   if (prev !== null) {
-    if (!before || (prev as number) >= (r["id"] as number) || before["accepted_at"] === null || idOf(before, ["set_id", "proposal_id"]) !== key
-        || before["decision_id"] !== r["decision_id"] || before["heading"] !== r["heading"]) bad(`${where}: previous_accepted_id ${str(r, "previous_accepted_id")} is no earlier acceptance for the same decision and heading`);
+    if (
+      !before ||
+      (prev as number) >= (r["id"] as number) ||
+      before["accepted_at"] === null ||
+      idOf(before, ["set_id", "proposal_id"]) !== key ||
+      before["decision_id"] !== r["decision_id"] ||
+      before["heading"] !== r["heading"]
+    )
+      bad(`${where}: previous_accepted_id ${str(r, "previous_accepted_id")} is no earlier acceptance for the same decision and heading`);
   }
 }
 
 export function checkBackupComment(where: string, c: Row, target: Row | undefined, hasIdea: boolean, bad: Bad): void {
   if (c["committee_only"] === 1) {
-    if (!hasIdea || !IDEA_ID.test(str(c, "reply_id")) || !text(c["body"], 20_000) || c["quote"] !== null) bad(`${where}: invalid private reply`);
+    if (!hasIdea || !IDEA_ID.test(str(c, "reply_id")) || !text(c["body"], 20_000) || c["quote"] !== null)
+      bad(`${where}: invalid private reply`);
   } else if (target?.["number"] == null) bad(`${where}: belongs to no filed proposal`);
   named(`${where}: author_name`, c["author_name"], bad);
 }
@@ -215,18 +489,17 @@ export function safeChanges(r: Row): Change[] {
   }
 }
 
-export const visibilityRank = (visibility: unknown): number =>
-  ["private", "redacted", "public"].indexOf(String(visibility));
+export const visibilityRank = (visibility: unknown): number => ["private", "redacted", "public"].indexOf(String(visibility));
 
 export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisibility: unknown): D1Statement[] {
   const { db, member, now } = ctx;
   // When the Access settings are there the restore sets the sign-in marker, so it waits for any check that is running: that check read the
-  // old tables and would clear the marker this sets (#77).
+  // old tables and would clear the marker this sets.
   return [
     adminGuard(db, member.fingerprint),
     // Nothing has been written since the version read above: a write that landed would be replaced unseen.
     guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", live),
-    // Machine reviews and their usage counts are not in the archive (#70, D3): a restore clears them; review_settings stays as it is,
+    // Machine reviews and their usage counts are not in the archive: a restore clears them; review_settings stays as it is,
     // except when the archive closes an open instance to private, where review turns off until an admin confirms the private warning.
     db.prepare("DELETE FROM reviews"),
     db.prepare("DELETE FROM review_usage"),
@@ -234,13 +507,25 @@ export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisib
     // check (SPEC §10). Only when the Access settings are there: otherwise there is no policy, and no check could clear it. The lease is
     // not the archive's, so it stays as it is.
     ...(ctx.deps.access ? [markDriftStatement(db, "restore", now)] : []),
-    ...(settings["visibility"] === "private" && liveVisibility !== "private" ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
-    // The stored snapshot is derived from what is being replaced (#97): dropped, not left to age out. Its edit lists go with their revisions.
+    ...(settings["visibility"] === "private" && liveVisibility !== "private"
+      ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")]
+      : []),
+    // The stored snapshot is derived from what is being replaced: dropped, not left to age out. Its edit lists go with their revisions.
     db.prepare("DELETE FROM snapshot_body"),
     db.prepare("DELETE FROM snapshot_paths"),
     ...[...NAMES].reverse().map((k) => db.prepare(`DELETE FROM ${TABLES[k]!.sql}`)),
     db
-      .prepare("UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1")
-      .bind(settings["visibility"], settings["easter_eggs"], settings["organization_json"], settings["branding_json"], settings["minority_report_json"], settings["data_version"], now),
+      .prepare(
+        "UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1",
+      )
+      .bind(
+        settings["visibility"],
+        settings["easter_eggs"],
+        settings["organization_json"],
+        settings["branding_json"],
+        settings["minority_report_json"],
+        settings["data_version"],
+        now,
+      ),
   ];
 }

@@ -1,0 +1,147 @@
+{
+ "id": "lp-national",
+ "proposals": [
+  {
+   "id": "4",
+   "title": "Alternative Voting Procedures",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "bylaws": [
+     [
+      6,
+      7,
+      [
+       "The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."
+      ]
+     ]
+    ],
+    "special-rules": [
+     [
+      19,
+      30,
+      [
+       "The election shall be conducted by cumulative voting."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "8",
+   "title": "Restructure LNC (Art. 15 and Rule 8 parts only)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "bylaws": [
+     [
+      6,
+      7,
+      [
+       "The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."
+      ]
+     ]
+    ],
+    "special-rules": [
+     [
+      21,
+      22,
+      [
+       "a. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position."
+      ]
+     ],
+     [
+      28,
+      29,
+      [
+       "The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected."
+      ]
+     ],
+     [
+      35,
+      39,
+      []
+     ]
+    ]
+   }
+  },
+  {
+   "id": "1",
+   "title": "Election of LNC Officers (stand-in edit to Rule 8 Section 1)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "special-rules": [
+     [
+      14,
+      15,
+      [
+       "c. [Proposal 1 replacement text for Rule 8 Section 1]"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "9",
+   "title": "Add Section 5 after Section 4 (test proposal)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "special-rules": [
+     [
+      39,
+      39,
+      [
+       "",
+       "### Section 5",
+       "",
+       "The Secretary shall publish the results of each election within seven days."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "10",
+   "title": "Delete Section 3 (test proposal)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "special-rules": [
+     [
+      31,
+      35,
+      []
+     ]
+    ]
+   }
+  },
+  {
+   "id": "11",
+   "title": "Add Section 3A after Section 3 (test proposal)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "special-rules": [
+     [
+      35,
+      35,
+      [
+       "### Section 3A",
+       "",
+       "A nomination may be withdrawn by the nominee at any time before the vote.",
+       ""
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

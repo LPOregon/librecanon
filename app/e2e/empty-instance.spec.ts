@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { mockRoster, mockWrites, patch, signIn } from "./helpers";
 
-const empty = (json: any) => { json.sets = []; };
+const empty = (json: any) => {
+  json.sets = [];
+};
 
 test("an admin on an empty instance is led to import the first set, and the instance page needs no set", async ({ page }) => {
   await signIn(page, { admin: true, roles: {} });
@@ -27,7 +29,10 @@ test("an admin on an empty instance is led to import the first set, and the inst
   await page.getByRole("button", { name: "Check and seed" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Seeded" })).toBeVisible();
   await expect(seedFile).toHaveValue("");
-  expect(sent.find((s) => s.path === "/api/admin/import-set")?.body).toMatchObject({ config: "v: 2\nid: demo\n", files: { "bylaws.md": "# Bylaws\n" } });
+  expect(sent.find((s) => s.path === "/api/admin/import-set")?.body).toMatchObject({
+    config: "v: 2\nid: demo\n",
+    files: { "bylaws.md": "# Bylaws\n" },
+  });
 });
 
 test("a member on an empty instance sees a plain empty state and no import path", async ({ page }) => {
@@ -44,11 +49,27 @@ test("a member on an empty instance sees a plain empty state and no import path"
 test("before any set exists, an admin invites a founding chair or another admin and manages the instance's list", async ({ page }) => {
   await signIn(page, { admin: true, roles: {} });
   await patch(page, empty);
-  await mockRoster(page, [{ id: 1, name: "Ada Admin", role: null, admin: true }, { id: 2, name: "Bea Member", role: null }, { id: 3, name: "Fran Founder", role: null, founding: true }]);
+  await mockRoster(page, [
+    { id: 1, name: "Ada Admin", role: null, admin: true },
+    { id: 2, name: "Bea Member", role: null },
+    { id: 3, name: "Fran Founder", role: null, founding: true },
+  ]);
   const sent = await mockWrites(page, [
     { path: "/api/members", times: 1, json: { ok: true, signIn: { added: true } } },
     { path: "/api/members", times: 1, json: { ok: true, signIn: { added: false } } },
-    { path: "/api/members", times: 1, json: { ok: true, unmatched: [{ id: 1, name: "Ada Admin" }, { id: 2, name: "Bea Member" }, { id: 3, name: "Fran Founder" }], dataVersion: null } },
+    {
+      path: "/api/members",
+      times: 1,
+      json: {
+        ok: true,
+        unmatched: [
+          { id: 1, name: "Ada Admin" },
+          { id: 2, name: "Bea Member" },
+          { id: 3, name: "Fran Founder" },
+        ],
+        dataVersion: null,
+      },
+    },
     { path: "/api/members", times: 1, status: 409, json: { error: "no-roles" } },
   ]);
   await page.goto("/#/admin");
@@ -99,14 +120,17 @@ test("a founding chair is led to import documents, and sees nothing else of the 
   await page.getByRole("link", { name: "Import documents" }).click();
   await expect(page.getByRole("heading", { name: "Set up your document set" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Import a set" })).toBeVisible();
-  for (const name of ["People", "Instance settings", "Backup", "Seed proposals"]) await expect(page.getByRole("heading", { name, exact: true })).toHaveCount(0);
+  for (const name of ["People", "Instance settings", "Backup", "Seed proposals"])
+    await expect(page.getByRole("heading", { name, exact: true })).toHaveCount(0);
   await expect(page.getByText("Only an admin can use this page.")).toHaveCount(0);
 });
 
 test("the founding chair may re-import or seed their set while it has no proposals, and not after", async ({ page }) => {
   await signIn(page, { name: "Fran Founder", roles: { "birthday-party": "chair" }, founding: "birthday-party" });
   let none = true;
-  await patch(page, (json) => { if (none) json.sets.find((s: any) => s.id === "birthday-party").proposals = []; });
+  await patch(page, (json) => {
+    if (none) json.sets.find((s: any) => s.id === "birthday-party").proposals = [];
+  });
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Seed proposals" })).toBeVisible();
@@ -127,7 +151,9 @@ test("the founding chair may re-import or seed their set while it has no proposa
 
 test("a founding chair whose right an admin has ended is told so, and the controls go", async ({ page }) => {
   await signIn(page, { name: "Fran Founder", roles: { "birthday-party": "chair" }, founding: "birthday-party" });
-  await patch(page, (json) => { json.sets.find((s: any) => s.id === "birthday-party").proposals = []; });
+  await patch(page, (json) => {
+    json.sets.find((s: any) => s.id === "birthday-party").proposals = [];
+  });
   await mockWrites(page, [{ path: "/api/admin/seed", status: 403, json: { error: "forbidden" } }]);
   await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Seed file (YAML)").fill("set: birthday-party");

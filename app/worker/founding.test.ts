@@ -1,7 +1,7 @@
 // The founding chair (SPEC §10, Roles; §20): an admin invites someone who may import one new set, becomes its chair, and may replace that
 // import or seed the set while it holds no filed proposal. Nothing else on the instance is open to them.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { fingerprint } from "../src/core/members";
+import { fingerprint } from "../core/members";
 import type { AccessClient } from "./access";
 import { handleRead } from "./read";
 import { addMember } from "./seedD1";
@@ -23,7 +23,8 @@ const { call, deps, archive: exportArchive, restore } = writeKit(() => t.db);
 let emails: string[];
 const access: AccessClient = { read: async () => [...emails], write: async (next) => void (emails = [...next]) };
 const withAccess = () => deps({ access: () => access });
-const invite = (email = NEW, as = ROOT, extra: Record<string, unknown> = {}) => call("/api/members", { action: "add", email, name: "Fran Founder", founding: true, ...extra }, as, withAccess());
+const invite = (email = NEW, as = ROOT, extra: Record<string, unknown> = {}) =>
+  call("/api/members", { action: "add", email, name: "Fran Founder", founding: true, ...extra }, as, withAccess());
 const members = (body: Record<string, unknown>, as = ROOT) => call("/api/members", body, as, withAccess());
 
 const config = (id: string) => `v: 2
@@ -49,12 +50,29 @@ proposals:
       - { find: "One.", replace: "Uno." }
 `;
 const importSet = (id: string, as = NEW, d = deps(), body?: string) => call("/api/admin/import-set", upload(id, body), as, d);
-const textOf = async (id: string) => (await t.db.prepare("SELECT text FROM documents WHERE set_id = ?").bind(id).first<{ text: string }>())!.text;
+const textOf = async (id: string) =>
+  (await t.db.prepare("SELECT text FROM documents WHERE set_id = ?").bind(id).first<{ text: string }>())!.text;
 const seed = (id: string, as = NEW, d = deps()) => call("/api/admin/seed", { seed: seedText(id) }, as, d);
 
-const read = (path: string, as: string) => handleRead(new Request(`https://example.org${path}`, { headers: { "x-email": as } }), { ...deps(), verify: async (r) => ({ email: r.headers.get("x-email")! }) }) as Promise<Response>;
-const row = async (email: string) => t.db.prepare("SELECT id, admin, founding FROM members WHERE fingerprint = ?").bind(await fp(email)).first<{ id: number; admin: number; founding: string | null }>();
-const rolesOf = async (email: string) => Object.fromEntries((await t.db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(await fp(email)).all<{ set_id: string; role: string }>()).results.map((r) => [r.set_id, r.role]));
+const read = (path: string, as: string) =>
+  handleRead(new Request(`https://example.org${path}`, { headers: { "x-email": as } }), {
+    ...deps(),
+    verify: async (r) => ({ email: r.headers.get("x-email")! }),
+  }) as Promise<Response>;
+const row = async (email: string) =>
+  t.db
+    .prepare("SELECT id, admin, founding FROM members WHERE fingerprint = ?")
+    .bind(await fp(email))
+    .first<{ id: number; admin: number; founding: string | null }>();
+const rolesOf = async (email: string) =>
+  Object.fromEntries(
+    (
+      await t.db
+        .prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?")
+        .bind(await fp(email))
+        .all<{ set_id: string; role: string }>()
+    ).results.map((r) => [r.set_id, r.role]),
+  );
 const count = async (table: string) => (await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
 
 beforeEach(async () => {
@@ -94,7 +112,20 @@ describe("inviting a founding chair", () => {
     expect((await json(res))["error"]).toBe("already-admin");
     await addMember(t.db, { fingerprint: await fp(NEW), name: "Already Here", roles: {} });
     emails.push(NEW);
-    const raced = await call("/api/members", { action: "add", email: NEW, name: "Fran", founding: true }, ROOT, deps({ access: () => access, db: afterBatch(t.db, 2, async () => t.db.prepare("UPDATE members SET admin = 1 WHERE fingerprint = ?").bind(await fp(NEW)).run()) }));
+    const raced = await call(
+      "/api/members",
+      { action: "add", email: NEW, name: "Fran", founding: true },
+      ROOT,
+      deps({
+        access: () => access,
+        db: afterBatch(t.db, 2, async () =>
+          t.db
+            .prepare("UPDATE members SET admin = 1 WHERE fingerprint = ?")
+            .bind(await fp(NEW))
+            .run(),
+        ),
+      }),
+    );
     expect(raced.status).toBe(409);
     expect(await row(NEW)).toMatchObject({ founding: null });
   });
@@ -103,7 +134,10 @@ describe("inviting a founding chair", () => {
     await invite();
     await importSet("mini", ROOT);
     await addMember(t.db, { fingerprint: await fp(PAT), name: "Pat Chair", roles: { mini: "chair" } });
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'member')").bind(await fp(NEW)).run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'member')")
+      .bind(await fp(NEW))
+      .run();
     const chairs = (await json(await read("/api/members?set=mini", PAT)))["people"] as Array<Record<string, unknown>>;
     expect(chairs.some((p) => "founding" in p)).toBe(false);
     await members({ action: "set-admin", id: (await row(NEW))!.id, admin: true });
@@ -165,7 +199,10 @@ describe("what the grant opens", () => {
     await importSet("mini");
     await importSet("other", ROOT);
     expect((await importSet("other", NEW, deps(), "Mine now.")).status).toBe(403);
-    await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(NEW)).run();
+    await t.db
+      .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+      .bind(await fp(NEW))
+      .run();
     expect((await importSet("mini", NEW, deps(), "Mine still.")).status).toBe(403);
     expect(await textOf("mini")).toContain("One.");
     expect(await textOf("other")).toContain("One.");
@@ -195,14 +232,26 @@ describe("what the grant opens", () => {
 
   it("stops seeding for them once they no longer chair it", async () => {
     await importSet("mini");
-    await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?").bind(await fp(NEW)).run();
+    await t.db
+      .prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?")
+      .bind(await fp(NEW))
+      .run();
     expect((await seed("mini")).status).toBe(403);
     expect(await count("proposals")).toBe(0);
   });
 
   it("opens no other admin route", async () => {
     await importSet("mini");
-    for (const path of ["settings", "export/start", "restore/start", "new-term", "import-document", "committee-settings", "review-settings", "review-test"]) {
+    for (const path of [
+      "settings",
+      "export/start",
+      "restore/start",
+      "new-term",
+      "import-document",
+      "committee-settings",
+      "review-settings",
+      "review-test",
+    ]) {
       expect([path, (await call(`/api/admin/${path}`, {}, NEW)).status]).toEqual([path, 403]);
     }
   });
@@ -221,13 +270,29 @@ describe("an admin's change to the founded set", () => {
     await importSet("mini");
   });
   const sha = async () => (await t.db.prepare("SELECT sha FROM documents WHERE set_id = 'mini'").first<{ sha: string }>())!.sha;
-  const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings WHERE id = 1").first<{ v: number }>())!.v;
+  const version = async () =>
+    (await t.db.prepare("SELECT data_version AS v FROM instance_settings WHERE id = 1").first<{ v: number }>())!.v;
 
   it.each([
     ["an import", async () => importSet("mini", ROOT, deps(), "Fixed.")],
-    ["committee settings", async () => call("/api/admin/committee-settings", { set: "mini", expected: { cycle: "2027" }, cycle: "2028" }, ROOT)],
-    ["an adopted text", async () => call("/api/admin/import-document", { set: "mini", doc: "bylaws", expectedSha: await sha(), text: "# Bylaws\n\nFixed.\n" }, ROOT)],
-    ["a new term", async () => call("/api/admin/new-term", { set: "mini", expectedDataVersion: await version(), expected: { cycle: "2027" }, cycle: "2029", rows: [] }, ROOT)],
+    [
+      "committee settings",
+      async () => call("/api/admin/committee-settings", { set: "mini", expected: { cycle: "2027" }, cycle: "2028" }, ROOT),
+    ],
+    [
+      "an adopted text",
+      async () =>
+        call("/api/admin/import-document", { set: "mini", doc: "bylaws", expectedSha: await sha(), text: "# Bylaws\n\nFixed.\n" }, ROOT),
+    ],
+    [
+      "a new term",
+      async () =>
+        call(
+          "/api/admin/new-term",
+          { set: "mini", expectedDataVersion: await version(), expected: { cycle: "2027" }, cycle: "2029", rows: [] },
+          ROOT,
+        ),
+    ],
   ])("by %s ends the founder's right to replace or seed it, and leaves them its chair", async (_, change) => {
     expect((await change()).status).toBe(201);
     expect(await row(NEW)).toMatchObject({ founding: null });
@@ -246,7 +311,11 @@ describe("an admin's change to the founded set", () => {
     const id = (await row(NEW))!.id;
     expect((await change(id)).status).toBe(201);
     expect(await row(NEW)).toMatchObject({ founding: null });
-    await members(( await rolesOf(NEW))["mini"] ? { action: "set-role", id, set: "mini", role: "chair" } : { action: "add", email: NEW, name: "Fran Founder", set: "mini", role: "chair" });
+    await members(
+      (await rolesOf(NEW))["mini"]
+        ? { action: "set-role", id, set: "mini", role: "chair" }
+        : { action: "add", email: NEW, name: "Fran Founder", set: "mini", role: "chair" },
+    );
     expect(await rolesOf(NEW)).toMatchObject({ mini: "chair" });
     expect((await seed("mini")).status).toBe(403);
   });
@@ -269,13 +338,26 @@ describe("a grant that changes during the request", () => {
   const during = (action: () => Promise<unknown>) => deps({ db: afterBatch(t.db, 2, action) });
 
   it("writes nothing when the grant is taken away before the import commits", async () => {
-    const res = await importSet("mini", NEW, during(async () => t.db.prepare("UPDATE members SET founding = NULL WHERE fingerprint = ?").bind(await fp(NEW)).run()));
+    const res = await importSet(
+      "mini",
+      NEW,
+      during(async () =>
+        t.db
+          .prepare("UPDATE members SET founding = NULL WHERE fingerprint = ?")
+          .bind(await fp(NEW))
+          .run(),
+      ),
+    );
     expect(res.status).toBe(403);
     expect(await count("sets")).toBe(0);
   });
 
   it("writes nothing when someone else creates the set first", async () => {
-    const res = await importSet("mini", NEW, during(() => importSet("mini", ROOT)));
+    const res = await importSet(
+      "mini",
+      NEW,
+      during(() => importSet("mini", ROOT)),
+    );
     expect(res.status).toBe(409);
     expect((await json(res))["error"]).toBe("set-exists");
     expect(await rolesOf(NEW)).toEqual({});
@@ -283,21 +365,46 @@ describe("a grant that changes during the request", () => {
 
   it("replaces nothing when a proposal is filed, or the chair is taken away, before their correction commits", async () => {
     await importSet("mini");
-    const raced = await importSet("mini", NEW, during(() => seed("mini", ROOT)), "Raced.");
+    const raced = await importSet(
+      "mini",
+      NEW,
+      during(() => seed("mini", ROOT)),
+      "Raced.",
+    );
     expect(raced.status).toBe(409);
     expect((await json(raced))["error"]).toBe("not-empty");
     expect(await textOf("mini")).toContain("One.");
     await importSet("bare", ROOT);
-    await t.db.prepare("UPDATE members SET founding = 'bare' WHERE fingerprint = ?").bind(await fp(NEW)).run();
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'bare', 'chair')").bind(await fp(NEW)).run();
-    const res = await importSet("bare", NEW, during(async () => t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(NEW)).run()), "Raced.");
+    await t.db
+      .prepare("UPDATE members SET founding = 'bare' WHERE fingerprint = ?")
+      .bind(await fp(NEW))
+      .run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'bare', 'chair')")
+      .bind(await fp(NEW))
+      .run();
+    const res = await importSet(
+      "bare",
+      NEW,
+      during(async () =>
+        t.db
+          .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+          .bind(await fp(NEW))
+          .run(),
+      ),
+      "Raced.",
+    );
     expect(res.status).toBe(403);
     expect(await textOf("bare")).toContain("One.");
   });
 
   it("seeds nothing when another proposal arrives before the seed commits", async () => {
     await importSet("mini");
-    const res = await seed("mini", NEW, during(() => call("/api/admin/seed", { seed: seedText("mini").replace('id: "A"', 'id: "B"') }, ROOT)));
+    const res = await seed(
+      "mini",
+      NEW,
+      during(() => call("/api/admin/seed", { seed: seedText("mini").replace('id: "A"', 'id: "B"') }, ROOT)),
+    );
     expect(res.status).toBe(409);
     expect((await json(res))["error"]).toBe("not-empty");
     expect(await count("proposals")).toBe(1);
@@ -305,7 +412,16 @@ describe("a grant that changes during the request", () => {
 
   it("seeds nothing when they stop being chair before the seed commits", async () => {
     await importSet("mini");
-    const res = await seed("mini", NEW, during(async () => t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(NEW)).run()));
+    const res = await seed(
+      "mini",
+      NEW,
+      during(async () =>
+        t.db
+          .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+          .bind(await fp(NEW))
+          .run(),
+      ),
+    );
     expect(res.status).toBe(403);
     expect(await count("proposals")).toBe(0);
   });
@@ -338,21 +454,41 @@ describe("a pending grant keeps its holder on the list", () => {
   });
 
   it("while a spent grant does not: such a person with nothing left goes", async () => {
-    await t.db.prepare("UPDATE members SET founding = 'mini' WHERE fingerprint = ?").bind(await fp(NEW)).run();
+    await t.db
+      .prepare("UPDATE members SET founding = 'mini' WHERE fingerprint = ?")
+      .bind(await fp(NEW))
+      .run();
     const id = (await row(NEW))!.id;
     await members({ action: "set-admin", id, admin: true });
-    await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(NEW)).run();
+    await t.db
+      .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+      .bind(await fp(NEW))
+      .run();
     const refused = await members({ action: "set-admin", id, admin: false });
     expect((await json(refused))["error"]).toBe("no-roles");
-    await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fp(NEW)).run();
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'member')").bind(await fp(NEW)).run();
+    await t.db
+      .prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?")
+      .bind(await fp(NEW))
+      .run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'member')")
+      .bind(await fp(NEW))
+      .run();
     expect((await members({ action: "clear-set", set: "mini" })).status).toBe(201);
     expect(await row(NEW)).toBeNull();
   });
 
   it("and a grant spent during a removal makes the removal a conflict", async () => {
     const id = (await row(NEW))!.id;
-    const res = await call("/api/members", { action: "remove", id, set: "mini" }, ROOT, deps({ access: () => access, db: afterBatch(t.db, 2, async () => t.db.prepare("UPDATE members SET founding = 'mini' WHERE id = ?").bind(id).run()) }));
+    const res = await call(
+      "/api/members",
+      { action: "remove", id, set: "mini" },
+      ROOT,
+      deps({
+        access: () => access,
+        db: afterBatch(t.db, 2, async () => t.db.prepare("UPDATE members SET founding = 'mini' WHERE id = ?").bind(id).run()),
+      }),
+    );
     expect(res.status).toBe(409);
     expect(await rolesOf(NEW)).toEqual({ mini: "member" });
   });

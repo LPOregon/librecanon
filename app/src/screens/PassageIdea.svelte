@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { editsOf } from "../core/merge/difflib";
-  import { splitlines } from "../core/merge/merge";
-  import { targetRange } from "../core/edit/workbench";
-  import type { Seed } from "../core/edit/selection";
-  import { loadPassages, savePassage } from "../core/passageClient";
-  import { watchPassage } from "../core/passageUpdates";
-  import type { IdeaDetail, PassageRecord } from "../core/passageIdeas";
-  import { missingRequiredHeadings } from "../core/report";
-  import { hashFor } from "../core/route";
-  import { ensureWorkerSession, mayComment, session } from "../core/session";
-  import type { SetSnapshot, SnapProposal, Visibility } from "../core/snapshot";
-  import { checkWriteRecord, writeRecovery } from "../core/state";
+  import { editsOf } from "../../core/merge/difflib";
+  import { splitlines } from "../../core/merge/merge";
+  import { targetRange } from "../../core/edit/workbench";
+  import type { Seed } from "../../core/edit/selection";
+  import { loadPassages, savePassage } from "../../core/passageClient";
+  import { watchPassage } from "../../core/passageUpdates";
+  import type { IdeaDetail, PassageRecord } from "../../core/passageIdeas";
+  import { missingRequiredHeadings } from "../../core/report";
+  import { hashFor } from "../../core/route";
+  import { ensureWorkerSession, mayComment, session } from "../../core/session";
+  import type { SetSnapshot, SnapProposal, Visibility } from "../../core/snapshot";
+  import { checkWriteRecord, writeRecovery } from "../../core/state";
   import Markdown from "../Markdown.svelte";
   import ReasonChips, { withReason } from "../ReasonChips.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
@@ -38,7 +38,9 @@
     fileTitle = found.draft.title;
     const saved = found.draft.sections;
     fileSections = [
-      ...set.config.template.filter((t) => t.required).map(({ heading }) => ({ heading, text: saved.find((x) => x.heading === heading)?.text ?? "" })),
+      ...set.config.template
+        .filter((t) => t.required)
+        .map(({ heading }) => ({ heading, text: saved.find((x) => x.heading === heading)?.text ?? "" })),
       ...saved.filter((x) => !set.config.template.some((t) => t.required && t.heading === x.heading)),
     ];
     fileOpen = true;
@@ -64,7 +66,8 @@
   }
   $effect(() => {
     const who = $session;
-    const setId = discussionSet, id = ideaId;
+    const setId = discussionSet,
+      id = ideaId;
     clear();
     loaded = false;
     readError = false;
@@ -80,25 +83,38 @@
         if (!current()) return next;
         loaded = true;
         readError = false;
-        if (!next) { clear(); return null; }
+        if (!next) {
+          clear();
+          return null;
+        }
         if (next.dataVersion < version) return record;
         version = next.dataVersion;
         record = next;
-        if (replyId && next.replies.some((item) => item.replyId === replyId)) { reply = ""; replyId = ""; }
+        if (replyId && next.replies.some((item) => item.replyId === replyId)) {
+          reply = "";
+          replyId = "";
+        }
         if (next.idea?.filed) fileOpen = false;
         return next;
       } catch (error) {
-        if (current()) { loaded = true; readError = true; }
+        if (current()) {
+          loaded = true;
+          readError = true;
+        }
         throw error;
       }
     };
     getRecord = read;
     void read().catch(() => {});
     const stop = watchPassage(read);
-    return () => { mounted = false; stop(); };
+    return () => {
+      mounted = false;
+      stop();
+    };
   });
 
-  const textOf = (docId: string) => (record?.pendingDraft ?? idea?.draft)?.changes.find((change) => change.docId === docId)?.text ?? documents.get(docId)?.base.text ?? "";
+  const textOf = (docId: string) =>
+    (record?.pendingDraft ?? idea?.draft)?.changes.find((change) => change.docId === docId)?.text ?? documents.get(docId)?.base.text ?? "";
   const rangeFor = (docId: string, start: number, end: number): [number, number] =>
     targetRange(editsOf(splitlines(documents.get(docId)?.base.text ?? ""), splitlines(textOf(docId))), [start, end]);
   const defaultSpan = $derived.by(() => {
@@ -110,25 +126,55 @@
 
   function develop(seed: Seed) {
     if (!idea || !record?.canEdit) return;
-    if (outdatedDraft && !window.confirm("Some saved wording uses earlier adopted text. Start those documents from the current text? The earlier wording stays in revision history.")) return;
+    if (
+      outdatedDraft &&
+      !window.confirm(
+        "Some saved wording uses earlier adopted text. Start those documents from the current text? The earlier wording stays in revision history.",
+      )
+    )
+      return;
     choosing = false;
-    const edits = Object.fromEntries(idea.draft.changes.flatMap((change) => {
-      const base = documents.get(change.docId)?.base;
-      if (!base || base.sha !== change.baseSha) return [];
-      return [[change.docId, editsOf(splitlines(base.text), splitlines(change.text))]];
-    }));
+    const edits = Object.fromEntries(
+      idea.draft.changes.flatMap((change) => {
+        const base = documents.get(change.docId)?.base;
+        if (!base || base.sha !== change.baseSha) return [];
+        return [[change.docId, editsOf(splitlines(base.text), splitlines(change.text))]];
+      }),
+    );
     const proposal: SnapProposal = {
-      id: `~${ideaId}`, number: 0, title: idea.draft.title, state: "open", author: idea.author, cycle: set.config.cycle,
-      status: "", statusHistory: [], considerationHistory: [], stateHistory: [], revision: idea.revision, depth: 0, locked: false,
-      alternatives: idea.draft.alternatives, condition: idea.draft.condition, blanks: idea.draft.blanks,
-      body: idea.draft.sections, edits, comments: [], updatedAt: "",
+      id: `~${ideaId}`,
+      number: 0,
+      title: idea.draft.title,
+      state: "open",
+      author: idea.author,
+      cycle: set.config.cycle,
+      status: "",
+      statusHistory: [],
+      considerationHistory: [],
+      stateHistory: [],
+      revision: idea.revision,
+      depth: 0,
+      locked: false,
+      alternatives: idea.draft.alternatives,
+      condition: idea.draft.condition,
+      blanks: idea.draft.blanks,
+      body: idea.draft.sections,
+      edits,
+      comments: [],
+      updatedAt: "",
     };
     const [start, end] = seed.section ? [seed.start, seed.end] : targetRange(edits[seed.docId] ?? [], [seed.start, seed.end]);
-    editor = { proposal, open: { passages: [{ ...seed, start, end }], idea: { ideaId, read: getRecord, currentRevision: () => record?.currentRevision } } };
+    editor = {
+      proposal,
+      open: { passages: [{ ...seed, start, end }], idea: { ideaId, read: getRecord, currentRevision: () => record?.currentRevision } },
+    };
   }
 
   function startWriting() {
-    if (!currentAnchor || outdatedDraft) { choosing = true; return; }
+    if (!currentAnchor || outdatedDraft) {
+      choosing = true;
+      return;
+    }
     const { docId, sha, start, end } = currentAnchor;
     develop({ docId, start, end, baseSha: sha });
   }
@@ -143,10 +189,20 @@
   }
   async function file() {
     if (!filing) return;
-    message = await savePassage(`/api/passage-ideas/${ideaId}/file`, {
-      set: set.id, expectedRev: filing.idea.revision, expectedVisibility: filing.visibility,
-      title: fileTitle.trim(), sections: fileSections.map(({ heading, text }) => ({ heading, text: text.trim() })).filter((x) => x.text),
-    }, getRecord, () => { fileOpen = false; });
+    message = await savePassage(
+      `/api/passage-ideas/${ideaId}/file`,
+      {
+        set: set.id,
+        expectedRev: filing.idea.revision,
+        expectedVisibility: filing.visibility,
+        title: fileTitle.trim(),
+        sections: fileSections.map(({ heading, text }) => ({ heading, text: text.trim() })).filter((x) => x.text),
+      },
+      getRecord,
+      () => {
+        fileOpen = false;
+      },
+    );
     if (!message && record?.idea?.filed) message = `Filed as #${record.idea.filed.id}. The committee can see it.`;
   }
 </script>
@@ -158,7 +214,15 @@
     {#if draft.changes.length > 1}<h3>{set.config.documents.find((def) => def.id === change.docId)?.title ?? change.docId}</h3>{/if}
     {#if doc?.base.sha === change.baseSha}
       {@const changes = editsOf(base, splitlines(change.text))}
-      <Redline {base} segments={changes.map(([a, b, lines]) => ({ kind: "edit", base: [a, b], lines, from: [] }))} mode="changes-only" blanks={{}} picks={{}} onPick={() => {}} titles={{}} />
+      <Redline
+        {base}
+        segments={changes.map(([a, b, lines]) => ({ kind: "edit", base: [a, b], lines, from: [] }))}
+        mode="changes-only"
+        blanks={{}}
+        picks={{}}
+        onPick={() => {}}
+        titles={{}}
+      />
     {:else}
       <p class="help">Saved against earlier adopted text.</p>
       <div class="doc"><Markdown text={change.text} /></div>
@@ -172,10 +236,14 @@
     <div class="head">
       <p class="meta">
         {#if idea.filed}
-          <a href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id, activity: "suggestions" })}>Back to proposal #{idea.filed.id}</a>
+          <a href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id, activity: "suggestions" })}>
+            Back to proposal #{idea.filed.id}
+          </a>
           <span aria-hidden="true"> · </span>
         {/if}
-        <a href={hashFor({ kind: "text", set: set.id, doc: idea.anchor.docId, ...(currentAnchor && { line: currentAnchor.start }) })}>Back to {set.config.documents.find((doc) => doc.id === idea?.anchor.docId)?.title ?? "adopted text"}</a>
+        <a href={hashFor({ kind: "text", set: set.id, doc: idea.anchor.docId, ...(currentAnchor && { line: currentAnchor.start }) })}>
+          Back to {set.config.documents.find((doc) => doc.id === idea?.anchor.docId)?.title ?? "adopted text"}
+        </a>
       </p>
       <h1>{idea.title}</h1>
       <p class="meta">{idea.author} · Visible only to people with a role in {set.config.name}</p>
@@ -187,12 +255,22 @@
       <Markdown text={idea.question} />
       {#if idea.resolvedBy}<p class="meta">Resolved by {idea.resolvedBy}.</p>{/if}
       {#if record.canResolve}
-        <button type="button" class="btn" disabled={!!$writeRecovery} onclick={resolveThread}>{idea.resolvedAt ? "Reopen thread" : "Resolve thread"}</button>
+        <button type="button" class="btn" disabled={!!$writeRecovery} onclick={resolveThread}>
+          {idea.resolvedAt ? "Reopen thread" : "Resolve thread"}
+        </button>
       {/if}
       {#each record.replies as item (item.replyId)}
-        <article class="comment"><p class="meta">{item.author}</p><Markdown text={item.body} /></article>
+        <article class="comment">
+          <p class="meta">{item.author}</p>
+          <Markdown text={item.body} />
+        </article>
       {/each}
-      <form onsubmit={(event) => { event.preventDefault(); void postReply(); }}>
+      <form
+        onsubmit={(event) => {
+          event.preventDefault();
+          void postReply();
+        }}
+      >
         <label class="field">Reply<textarea bind:value={reply} rows={3} maxlength={20000} required></textarea></label>
         <button type="submit" class="btn" disabled={!!$writeRecovery}>Post reply</button>
       </form>
@@ -203,7 +281,9 @@
       {#if idea.filed}
         <a class="btn" href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id })}>Open proposal #{idea.filed.id}</a>
       {:else}
-        {#if record.canEdit}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={startWriting}>{currentAnchor && !outdatedDraft ? "Develop wording" : "Select a current passage"}</button>{/if}
+        {#if record.canEdit}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={startWriting}>
+            {currentAnchor && !outdatedDraft ? "Develop wording" : "Select a current passage"}
+          </button>{/if}
         {#if record.canFile && idea.draft.changes.length && !outdatedDraft}
           <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(idea!)}>File proposal</button>
         {/if}
@@ -212,26 +292,42 @@
     <PassageSuggestions {set} target={{ ideaId }} {record} read={getRecord} {textOf} {defaultSpan} />
     <details>
       <summary>Revision history</summary>
-      <ul>{#each idea.revisions as item (item.revision)}
-        <li><details>
-          <summary>Revision {item.revision} · {item.editor}{item.reason === "file" ? " · Filed" : ""}</summary>
-          <p>{item.draft.title}</p>
-          {@render draftText(item.draft)}
-          {#each item.draft.sections as part}<p class="label">{part.heading}</p><Markdown text={part.text} />{/each}
-        </details></li>
-      {/each}</ul>
+      <ul>
+        {#each idea.revisions as item (item.revision)}
+          <li>
+            <details>
+              <summary>Revision {item.revision} · {item.editor}{item.reason === "file" ? " · Filed" : ""}</summary>
+              <p>{item.draft.title}</p>
+              {@render draftText(item.draft)}
+              {#each item.draft.sections as part}<p class="label">{part.heading}</p>
+                <Markdown text={part.text} />{/each}
+            </details>
+          </li>
+        {/each}
+      </ul>
     </details>
     {#if choosing}
-      <Chooser sheet title="Select a current passage" {set} docId={idea.anchor.docId} textOf={(id) => documents.get(id)?.base.text ?? ""} onChoose={develop} onCancel={() => (choosing = false)} />
+      <Chooser
+        sheet
+        title="Select a current passage"
+        {set}
+        docId={idea.anchor.docId}
+        textOf={(id) => documents.get(id)?.base.text ?? ""}
+        onChoose={develop}
+        onCancel={() => (choosing = false)}
+      />
     {/if}
     {#if editor}<Editor {set} proposal={editor.proposal} open={editor.open} onClose={() => (editor = null)} />{/if}
     <Sheet bind:open={fileOpen} title="File proposal">
       {#if filing}
         <p class="help">
-          {filing.visibility === "private" ? "Only signed-in members of this site can read the filed wording and its author."
-            : filing.visibility === "redacted" ? "Anyone can read the filed wording. The author’s name is hidden."
-            : "Anyone can read the filed wording and its author."}
-          The title, explanation, alternatives, conditions and blank choices are filed with the wording. The question, internal replies and suggestions stay within {set.config.name}.
+          {filing.visibility === "private"
+            ? "Only signed-in members of this site can read the filed wording and its author."
+            : filing.visibility === "redacted"
+              ? "Anyone can read the filed wording. The author’s name is hidden."
+              : "Anyone can read the filed wording and its author."}
+          The title, explanation, alternatives, conditions and blank choices are filed with the wording. The question, internal replies and suggestions
+          stay within {set.config.name}.
         </p>
         <p class="meta">Revision {filing.idea.revision}</p>
         <label class="field">Title<input bind:value={fileTitle} maxlength={120} /></label>
@@ -239,18 +335,38 @@
         {#each fileSections as part, i (i)}
           <label class="field">{part.heading}<textarea rows="3" bind:value={fileSections[i]!.text}></textarea></label>
         {/each}
-        {#if set.config.template.some((t) => t.required)}<ReasonChips pick={(reason) => { const i = fileSections.findIndex((x) => set.config.template.some((t) => t.required && t.heading === x.heading)); if (i >= 0) fileSections[i]!.text = withReason(fileSections[i]!.text, reason); }} />{/if}
+        {#if set.config.template.some((t) => t.required)}<ReasonChips
+            pick={(reason) => {
+              const i = fileSections.findIndex((x) => set.config.template.some((t) => t.required && t.heading === x.heading));
+              if (i >= 0) fileSections[i]!.text = withReason(fileSections[i]!.text, reason);
+            }}
+          />{/if}
         {#if owed.length}<p class="help">Add {owed.join(", ")}.</p>{/if}
         {#if filing.idea.draft.condition}<p class="meta">Condition · {filing.idea.draft.condition}</p>{/if}
-        {#if filing.idea.draft.alternatives.length}<p class="meta">Alternatives · {filing.idea.draft.alternatives.map((id) => `#${id}`).join(", ")}</p>{/if}
+        {#if filing.idea.draft.alternatives.length}<p class="meta">
+            Alternatives · {filing.idea.draft.alternatives.map((id) => `#${id}`).join(", ")}
+          </p>{/if}
         {#each Object.values(filing.idea.draft.blanks) as blank}
           <p class="label">{blank.label}</p>
-          <ul>{#each blank.candidates as candidate}<li>{candidate}</li>{/each}</ul>
+          <ul>
+            {#each blank.candidates as candidate}<li>{candidate}</li>{/each}
+          </ul>
         {/each}
         {#if message}<p class="notice" role="status">{message}</p>{/if}
-        <button type="button" class="btn is-primary" disabled={!!$writeRecovery || owed.length > 0 || !fileTitle.trim()} onclick={file}>File proposal</button>
+        <button type="button" class="btn is-primary" disabled={!!$writeRecovery || owed.length > 0 || !fileTitle.trim()} onclick={file}>
+          File proposal
+        </button>
         {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
-          <button type="button" class="btn" onclick={() => void checkWriteRecord().catch(() => { message = "Couldn’t read the record. Try again."; })}>Check the record</button>
+          <button
+            type="button"
+            class="btn"
+            onclick={() =>
+              void checkWriteRecord().catch(() => {
+                message = "Couldn’t read the record. Try again.";
+              })}
+          >
+            Check the record
+          </button>
         {/if}
       {/if}
     </Sheet>

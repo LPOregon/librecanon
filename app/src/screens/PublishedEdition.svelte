@@ -2,20 +2,54 @@
   import { tick } from "svelte";
   import { diffLines, diffWordsWithSpace } from "diff";
   import Markdown from "../Markdown.svelte";
-  import { editionHistory } from "../core/edition";
-  import { fmtLocalDate } from "../core/format";
-  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionCutIds, editionCutItems, editionCutLines, editionDecisions, editionDecisionLines, editionDesignation, editionPlacementLabel, editionPlacementLabelOf, editionPlacementLines, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionPassages, editionWarning, type EditionView } from "../core/editionOutput";
-  import { diffEditions, type ReportPassage } from "../core/report";
-  import { hashFor } from "../core/route";
-  import type { EditionDoc, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
+  import { editionHistory } from "../../core/edition";
+  import { fmtLocalDate } from "../../core/format";
+  import {
+    rationaleFor,
+    editionBlankCandidates,
+    editionBoundPassages,
+    editionCutIds,
+    editionCutItems,
+    editionCutLines,
+    editionDecisions,
+    editionDecisionLines,
+    editionDesignation,
+    editionPlacementLabel,
+    editionPlacementLabelOf,
+    editionPlacementLines,
+    editionDocumentTitle,
+    editionIllustrationText,
+    editionItems,
+    editionLinks,
+    editionMasthead,
+    editionOutput,
+    editionPassages,
+    editionWarning,
+    type EditionView,
+  } from "../../core/editionOutput";
+  import { diffEditions, type ReportPassage } from "../../core/report";
+  import { hashFor } from "../../core/route";
+  import type { EditionDoc, FrozenProposal, SetSnapshot, Visibility } from "../../core/snapshot";
 
-  let { set, edition, complete, compare, visibility, revision }: {
-    set: SetSnapshot; edition?: string | undefined; complete?: boolean | undefined; compare?: [string, string] | undefined; visibility: Visibility; revision: number;
+  let {
+    set,
+    edition,
+    complete,
+    compare,
+    visibility,
+    revision,
+  }: {
+    set: SetSnapshot;
+    edition?: string | undefined;
+    complete?: boolean | undefined;
+    compare?: [string, string] | undefined;
+    visibility: Visibility;
+    revision: number;
   } = $props();
   const history = $derived(editionHistory(set.editions));
   const selected = $derived(edition === "latest" ? history[0]?.slug : edition);
   const predecessor = $derived.by(() => {
-    const index = history.findIndex(e => e.slug === selected);
+    const index = history.findIndex((e) => e.slug === selected);
     return index >= 0 ? history[index + 1]?.slug : undefined;
   });
   let current = $state<EditionDoc>();
@@ -33,19 +67,26 @@
   const items = $derived(current ? editionItems(current, view) : []);
   const cutItems = $derived(current ? editionCutItems(current, view) : []);
   const explained = $derived(current ? editionCutIds(current) : new Set<string>());
-  const packetDiff = $derived(packetDiffOpen && older && current
-    ? diffLines(editionOutput(older, "report", false), editionOutput(current, "report", false), { timeout: 250 }) : undefined);
+  const packetDiff = $derived(
+    packetDiffOpen && older && current
+      ? diffLines(editionOutput(older, "report", false), editionOutput(current, "report", false), { timeout: 250 })
+      : undefined,
+  );
 
   const link = (slug: string) => hashFor({ kind: "reports", set: set.id, edition: slug });
   const compareLink = (a: string, b: string) => hashFor({ kind: "reports", set: set.id, compare: [a, b] });
 
   async function readEdition(setId: string, slug: string, signal: AbortSignal): Promise<EditionDoc> {
     const response = await fetch(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`, {
-      cache: "no-cache", redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      cache: "no-cache",
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
     if (response.status === 404) throw new Error("Edition not found.");
-    if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") throw new Error("Sign in with access to this edition.");
-    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t load the edition. Try again.");
+    if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect")
+      throw new Error("Sign in with access to this edition.");
+    if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
+      throw new Error("Couldn’t load the edition. Try again.");
     const doc: EditionDoc = await response.json();
     if (doc.v !== 2 || doc.set !== setId || doc.slug !== slug) throw new Error("This edition could not be read.");
     return doc;
@@ -85,9 +126,15 @@
             if (!controller.signal.aborted) main?.focus();
           }
         }
-        const previous = prior && prior !== slug
-          ? await readEdition(setId, prior, controller.signal).catch((cause: unknown) => { if (comparing) throw cause; return undefined; })
-          : comparing ? doc : undefined;
+        const previous =
+          prior && prior !== slug
+            ? await readEdition(setId, prior, controller.signal).catch((cause: unknown) => {
+                if (comparing) throw cause;
+                return undefined;
+              })
+            : comparing
+              ? doc
+              : undefined;
         if (controller.signal.aborted) return;
         older = previous;
         current = doc;
@@ -102,7 +149,8 @@
   });
 
   // Escape every CSS string delimiter and line break before putting a published title in a page margin.
-  const cssString = (text: string) => '"' + text.replace(/["\\\u0000-\u001f\u007f]/g, c => "\\" + c.codePointAt(0)!.toString(16) + " ") + '"';
+  const cssString = (text: string) =>
+    '"' + text.replace(/["\\\u0000-\u001f\u007f]/g, (c) => "\\" + c.codePointAt(0)!.toString(16) + " ") + '"';
   $effect(() => {
     if (!current || compare) return;
     const header = [current.name, editionWarning(current, view)].filter(Boolean).join(" · ");
@@ -115,15 +163,21 @@
     return () => style.remove();
   });
 
-  const proposalText = (p?: FrozenProposal) => p
-    ? [p.title, ...p.body.map(part => `${part.heading}\n${part.text}`),
-      ...(p.passages ?? []).map(passage => [passage.statement, ...passage.proposed].join("\n"))].join("\n\n")
-    : "";
+  const proposalText = (p?: FrozenProposal) =>
+    p
+      ? [
+          p.title,
+          ...p.body.map((part) => `${part.heading}\n${part.text}`),
+          ...(p.passages ?? []).map((passage) => [passage.statement, ...passage.proposed].join("\n")),
+        ].join("\n\n")
+      : "";
 
   function download(markdown: boolean) {
     if (!current) return;
     const ext = markdown ? "md" : "txt";
-    const data = new Blob([editionOutput(current, view, markdown, window.location.href)], { type: markdown ? "text/markdown" : "text/plain" });
+    const data = new Blob([editionOutput(current, view, markdown, window.location.href)], {
+      type: markdown ? "text/markdown" : "text/plain",
+    });
     const url = URL.createObjectURL(data);
     const a = document.createElement("a");
     a.href = url;
@@ -139,19 +193,26 @@
     {#if notice}<p>{item.statement}</p>{/if}
     <div class="edition-columns">
       <div>
-        {#if item.insertionContext}<h5>Unchanged context</h5><pre class="insertion-context">{item.insertionContext.join(" ")}</pre>
-        {:else}<h5>Current wording</h5><pre>{item.current.join("\n") || "(insertion point)"}</pre>{/if}
+        {#if item.insertionContext}<h5>Unchanged context</h5>
+          <pre class="insertion-context">{item.insertionContext.join(" ")}</pre>
+        {:else}<h5>Current wording</h5>
+          <pre>{item.current.join("\n") || "(insertion point)"}</pre>{/if}
       </div>
-      <div><h5>Will read</h5><pre>{item.proposed.join("\n") || "(deletion)"}</pre></div>
+      <div>
+        <h5>Will read</h5>
+        <pre>{item.proposed.join("\n") || "(deletion)"}</pre>
+      </div>
     </div>
     <h5>Proposed amendment</h5>
-    <pre>{#if item.current.length}<del>{item.current.join("\n")}</del>{/if}{#if item.current.length && item.proposed.length}{"\n"}{/if}{#if item.proposed.length}<ins>{item.proposed.join("\n")}</ins>{/if}</pre>
+    <pre>{#if item.current.length}<del>{item.current.join("\n")}</del
+        >{/if}{#if item.current.length && item.proposed.length}{"\n"}{/if}{#if item.proposed.length}<ins>{item.proposed.join("\n")}</ins
+        >{/if}</pre>
     {#if !notice && item.consequential}<p>{item.consequential}</p>{/if}
   </div>
 {/snippet}
 
 {#snippet proposal(doc: EditionDoc, p: FrozenProposal, notice: boolean)}
-  {@const answers = doc.proposals.filter(report => report.minorityReport?.for === p.id)}
+  {@const answers = doc.proposals.filter((report) => report.minorityReport?.for === p.id)}
   <article>
     <h3>#{p.id} — {p.title}{p.reportNumber ? ` (Report ${p.reportNumber})` : ""}</h3>
     {#if editionPlacementLabel(p)}<p class="meta">{editionPlacementLabel(p)}</p>{/if}
@@ -159,16 +220,17 @@
     {#if p.locations?.length}<p class="meta">{p.locations.join(" · ")}</p>{/if}
     {#if p.procedure}<p>{[p.procedure.label, p.procedure.detail].filter(Boolean).join(" · ")}</p>{/if}
     {#if p.condition}<p>Condition: {p.condition}</p>{/if}
-    {#if p.alternatives?.length}<p>Alternatives: {p.alternatives.map(id => "#" + id).join(", ")}</p>{/if}
+    {#if p.alternatives?.length}<p>Alternatives: {p.alternatives.map((id) => "#" + id).join(", ")}</p>{/if}
     {#if p.minorityReport}
       <p>The undersigned, a minority of the committee, present their views on #{p.minorityReport.for} by leave of the convention.</p>
-      <p>{p.minorityReport.signers.map(s => s.note ? `${s.name} · ${s.note}` : s.name).join(", ")}</p>
+      <p>{p.minorityReport.signers.map((s) => (s.note ? `${s.name} · ${s.note}` : s.name)).join(", ")}</p>
     {/if}
     {#if !notice}
-      {#if answers.length}<p>Minority report: {answers.map(report => "#" + report.id).join(", ")}</p>{/if}
+      {#if answers.length}<p>Minority report: {answers.map((report) => "#" + report.id).join(", ")}</p>{/if}
       {#each p.body as part}
         {@const note = rationaleFor(p.rationales, part.heading)}
-        <h4>{part.heading}</h4><div class="edition-prose"><Markdown text={part.text} /></div>
+        <h4>{part.heading}</h4>
+        <div class="edition-prose"><Markdown text={part.text} /></div>
         {#if note}<p class="meta">{note}</p>{/if}
       {/each}
       {#each editionDecisions(p) as decision}
@@ -193,14 +255,23 @@
 {#snippet changelog(diff: ReturnType<typeof diffEditions>)}
   <ul>
     {#each diff.added as id (id)}<li>#{id} added</li>{/each}
-    {#each diff.removed as id (id)}<li>#{id} {diff.cut[id] === id ? "removed from the report by placement vote" : diff.cut[id] ? `left the report with #${diff.cut[id]}` : "removed"}</li>{/each}
+    {#each diff.removed as id (id)}<li>
+        #{id}
+        {diff.cut[id] === id
+          ? "removed from the report by placement vote"
+          : diff.cut[id]
+            ? `left the report with #${diff.cut[id]}`
+            : "removed"}
+      </li>{/each}
     {#each diff.changed as { id, reasons } (id)}<li>#{id} {reasons.join(", ")}</li>{/each}
     {#if diff.reordered}<li>Report order changed</li>{/if}
     {#if diff.frontMatterChanged}<li>Edition details changed (name, date, notes, organization, committee or cycle)</li>{/if}
-    {#each diff.cutNew.filter(id => !diff.removed.includes(id)) as id (id)}<li>#{id} newly removed from the report</li>{/each}
+    {#each diff.cutNew.filter((id) => !diff.removed.includes(id)) as id (id)}<li>#{id} newly removed from the report</li>{/each}
     {#each diff.cutChanged as id (id)}<li>#{id}: the record of its removal from the report changed</li>{/each}
     {#each diff.cutDropped as id (id)}<li>#{id} no longer listed as removed</li>{/each}
-    {#if !diff.added.length && !diff.removed.length && !diff.changed.length && !diff.reordered && !diff.frontMatterChanged && !diff.cutNew.length && !diff.cutChanged.length && !diff.cutDropped.length}<li>No report changes</li>{/if}
+    {#if !diff.added.length && !diff.removed.length && !diff.changed.length && !diff.reordered && !diff.frontMatterChanged && !diff.cutNew.length && !diff.cutChanged.length && !diff.cutDropped.length}<li>
+        No report changes
+      </li>{/if}
   </ul>
 {/snippet}
 
@@ -209,41 +280,78 @@
   {#if error}
     <h1>Published edition</h1>
     <p class="notice" role="alert">{error}</p>
-    <button type="button" class="btn" onclick={() => { refresh += 1; }}>Try again</button>
+    <button
+      type="button"
+      class="btn"
+      onclick={() => {
+        refresh += 1;
+      }}
+    >
+      Try again
+    </button>
   {:else if !current}
     <p role="status">Loading edition…</p>
   {:else if compare && older && comparison}
     <h1>Compare editions</h1>
-    <p><a href={link(older.slug)}>{editionDesignation(older)} · {fmtLocalDate(older.date)}</a> → <a href={link(current.slug)}>{editionDesignation(current)} · {fmtLocalDate(current.date)}</a></p>
+    <p>
+      <a href={link(older.slug)}>{editionDesignation(older)} · {fmtLocalDate(older.date)}</a> →
+      <a href={link(current.slug)}>{editionDesignation(current)} · {fmtLocalDate(current.date)}</a>
+    </p>
     {@render changelog(comparison)}
-    <button type="button" class="btn is-plain" aria-expanded={packetDiffOpen} onclick={() => { packetDiffOpen = !packetDiffOpen; }}>Whole report redline</button>
+    <button
+      type="button"
+      class="btn is-plain"
+      aria-expanded={packetDiffOpen}
+      onclick={() => {
+        packetDiffOpen = !packetDiffOpen;
+      }}
+    >
+      Whole report redline
+    </button>
     {#if packetDiffOpen}
       {#if packetDiff}
-        <pre>{#each packetDiff as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins>{:else}{part.value}{/if}{/each}</pre>
+        <pre>{#each packetDiff as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins
+              >{:else}{part.value}{/if}{/each}</pre>
       {:else}<p>This report is too large to compare as a whole. Compare each proposal below instead.</p>{/if}
     {/if}
     <div class="edition-columns">
-      <section><h2>{older.name}</h2><p>{editionMasthead(older)}</p>{#if older.notes}<Markdown text={older.notes} />{/if}</section>
-      <section><h2>{current.name}</h2><p>{editionMasthead(current)}</p>{#if current.notes}<Markdown text={current.notes} />{/if}</section>
+      <section>
+        <h2>{older.name}</h2>
+        <p>{editionMasthead(older)}</p>
+        {#if older.notes}<Markdown text={older.notes} />{/if}
+      </section>
+      <section>
+        <h2>{current.name}</h2>
+        <p>{editionMasthead(current)}</p>
+        {#if current.notes}<Markdown text={current.notes} />{/if}
+      </section>
     </div>
-    {#each [...new Set([...current.proposals, ...older.proposals].map(p => p.id))] as id (id)}
-      {@const before = older.proposals.find(p => p.id === id)}
-      {@const after = current.proposals.find(p => p.id === id)}
+    {#each [...new Set([...current.proposals, ...older.proposals].map((p) => p.id))] as id (id)}
+      {@const before = older.proposals.find((p) => p.id === id)}
+      {@const after = current.proposals.find((p) => p.id === id)}
       {@const changes = diffWordsWithSpace(proposalText(before), proposalText(after), { timeout: 100 })}
       <section class="edition-compare-item">
         <h2>#{id} — {after?.title ?? before?.title}</h2>
-        {#if changes?.some(part => part.added || part.removed)}
+        {#if changes?.some((part) => part.added || part.removed)}
           <h3>Changes to wording and report sections</h3>
-          <pre>{#each changes as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins>{:else}{part.value}{/if}{/each}</pre>
+          <pre>{#each changes as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins
+                >{:else}{part.value}{/if}{/each}</pre>
         {/if}
         <div class="edition-columns">
-          <div>{#if before}{@render proposal(older, before, false)}{:else}<p>Absent from {editionDesignation(older)}.</p>{/if}</div>
-          <div>{#if after}{@render proposal(current, after, false)}{:else}<p>Absent from {editionDesignation(current)}.</p>{/if}</div>
+          <div>
+            {#if before}{@render proposal(older, before, false)}{:else}<p>Absent from {editionDesignation(older)}.</p>{/if}
+          </div>
+          <div>
+            {#if after}{@render proposal(current, after, false)}{:else}<p>Absent from {editionDesignation(current)}.</p>{/if}
+          </div>
         </div>
       </section>
     {/each}
   {:else}
-    <header><h1>{current.name}</h1><p>{editionMasthead(current)}</p></header>
+    <header>
+      <h1>{current.name}</h1>
+      <p>{editionMasthead(current)}</p>
+    </header>
     {#if current.designation === "draft"}<p class="no-print">DRAFT — not for adoption</p>{/if}
     <p class="no-print">Published by {current.publishedBy} · <a href={link(current.slug)}>Permanent link</a></p>
     {#if current.notes}<div class="edition-prose"><Markdown text={current.notes} /></div>{/if}
@@ -252,10 +360,46 @@
       <p><a href={links.final}>Final edition</a> · <a href={links.complete}>Complete package</a></p>
     {/if}
     <div class="toolbar no-print" role="group" aria-label="Published document">
-      {#if supplement}<button type="button" class="btn" aria-pressed={view === "supplement"} onclick={() => { view = "supplement"; }}>Supplement</button>{/if}
-      <button type="button" class="btn" aria-pressed={view === "report"} onclick={() => { view = "report"; }}>{supplement ? "Complete report" : "Report"}</button>
-      <button type="button" class="btn" aria-pressed={view === "notice"} onclick={() => { view = "notice"; }}>Notice</button>
-      {#if canShowComposite}<button type="button" class="btn" aria-pressed={view === "composite"} onclick={() => { view = "composite"; }}>Full text as amended</button>{/if}
+      {#if supplement}<button
+          type="button"
+          class="btn"
+          aria-pressed={view === "supplement"}
+          onclick={() => {
+            view = "supplement";
+          }}
+        >
+          Supplement
+        </button>{/if}
+      <button
+        type="button"
+        class="btn"
+        aria-pressed={view === "report"}
+        onclick={() => {
+          view = "report";
+        }}
+      >
+        {supplement ? "Complete report" : "Report"}
+      </button>
+      <button
+        type="button"
+        class="btn"
+        aria-pressed={view === "notice"}
+        onclick={() => {
+          view = "notice";
+        }}
+      >
+        Notice
+      </button>
+      {#if canShowComposite}<button
+          type="button"
+          class="btn"
+          aria-pressed={view === "composite"}
+          onclick={() => {
+            view = "composite";
+          }}
+        >
+          Full text as amended
+        </button>{/if}
       <button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>
       <button type="button" class="btn is-plain" onclick={() => download(true)}>Markdown</button>
       <button type="button" class="btn is-plain" onclick={() => download(false)}>Plain text</button>
@@ -272,11 +416,18 @@
       <h2>Unofficial composite — not adopted text</h2>
       <p>{editionIllustrationText(current.composite)}</p>
       {#each current.documents as d (d.id)}
-        {@const badges = new Map(current.compositeBadges?.[d.id]?.map(badge => [badge.line, badge.ids]))}
+        {@const badges = new Map(current.compositeBadges?.[d.id]?.map((badge) => [badge.line, badge.ids]))}
         <h3>{d.title}</h3>
         <div class="edition-composite">
           {#each (current.compositeTexts[d.id] ?? "").split("\n") as line, i}
-            <div><span>{line}</span><span class="meta">{badges.get(i)?.map(id => "#" + id).join(" ")}</span></div>
+            <div>
+              <span>{line}</span><span class="meta">
+                {badges
+                  .get(i)
+                  ?.map((id) => "#" + id)
+                  .join(" ")}
+              </span>
+            </div>
           {/each}
         </div>
       {/each}
@@ -285,21 +436,23 @@
       {#if view === "notice"}<p>Scope of notice: the committee’s proposed amendments and alternatives listed below.</p>
       {:else}<p>Each proposal is shown against the current text at publication. Vote counts are yes–no–abstain.</p>{/if}
       <p>Strikethrough marks deletions. Underlining marks insertions.</p>
-      {#each items.filter(p => !p.minorityReport) as p (p.id)}{@render proposal(current, p, view === "notice")}{/each}
+      {#each items.filter((p) => !p.minorityReport) as p (p.id)}{@render proposal(current, p, view === "notice")}{/each}
       {#if view !== "notice"}
-        {#if items.some(p => p.minorityReport)}
+        {#if items.some((p) => p.minorityReport)}
           <h2>Minority reports</h2>
           <p>Strikethrough marks deletions. Underlining marks insertions.</p>
-      {#each items.filter(p => p.minorityReport) as p (p.id)}{@render proposal(current, p, false)}{/each}
+          {#each items.filter((p) => p.minorityReport) as p (p.id)}{@render proposal(current, p, false)}{/each}
         {/if}
         {#if view === "supplement" && supplement}
-          {@const removed = supplement.changed.filter(id => !current?.proposals.some(p => p.id === id) && !explained.has(id))}
-          {#if removed.length}<p>Removed from the package: {removed.map(id => "#" + id).join(", ")}</p>{/if}
+          {@const removed = supplement.changed.filter((id) => !current?.proposals.some((p) => p.id === id) && !explained.has(id))}
+          {#if removed.length}<p>Removed from the package: {removed.map((id) => "#" + id).join(", ")}</p>{/if}
           {#if !supplement.changed.length}<p>No recommendations changed since the preceding edition.</p>{/if}
         {/if}
         {#if current.interactions?.length}
           <h2>Interactions</h2>
-          <ul>{#each current.interactions as text}<li>{text}</li>{/each}</ul>
+          <ul>
+            {#each current.interactions as text}<li>{text}</li>{/each}
+          </ul>
         {/if}
         {#if cutItems.length}
           <h2>Removed from the report</h2>
@@ -314,5 +467,7 @@
 </main>
 
 <style>
-  .insertion-context { color: var(--ink-2); }
+  .insertion-context {
+    color: var(--ink-2);
+  }
 </style>

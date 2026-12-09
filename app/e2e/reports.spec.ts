@@ -9,8 +9,17 @@ const pack = (json: any, id = "2") => {
   Object.assign(p, {
     status: "recommended",
     locked: true,
-    statusHistory: [{ id: "1", status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 3, abstain: 1 },
-      boundRev: p.revision, wording: { boundRev: p.revision, baseShas: {}, blanks: p.blanks, edits: "current" } }],
+    statusHistory: [
+      {
+        id: "1",
+        status: "recommended",
+        date: "2026-03-03",
+        by: "Chair",
+        tally: { yes: 9, no: 3, abstain: 1 },
+        boundRev: p.revision,
+        wording: { boundRev: p.revision, baseShas: {}, blanks: p.blanks, edits: "current" },
+      },
+    ],
   });
 };
 
@@ -89,7 +98,9 @@ test("the live report retains a vote with no bound wording and withholds its unr
 });
 
 test("no in_package status says so", async ({ page }) => {
-  await patch(page, (json) => { for (const s of birthdayParty(json).config.statuses) s.in_package = false; });
+  await patch(page, (json) => {
+    for (const s of birthdayParty(json).config.statuses) s.in_package = false;
+  });
   await page.goto("/#/birthday-party/reports");
   await expect(page.getByText("No status in this set’s configuration puts a proposal in the package.")).toBeVisible();
 });
@@ -112,7 +123,9 @@ test("the live Report and Notice show the package", async ({ page }) => {
   // RONR 57:14: the formal statement comes before the current and proposed columns.
   const statement = notice.getByText(/^To amend .+ by /).first();
   const current = notice.getByText("Current:", { exact: true }).first();
-  expect(await statement.evaluate((a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), await current.elementHandle())).toBe(true);
+  expect(
+    await statement.evaluate((a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), await current.elementHandle()),
+  ).toBe(true);
 });
 
 test("a package proposal decided by consensus shows that manner in the Report, not a count", async ({ page }) => {
@@ -127,8 +140,10 @@ test("a package proposal decided by consensus shows that manner in the Report, n
   await expect(page.locator("#report").getByText("9–3–1")).toHaveCount(0);
 });
 
-test("Before you publish lists what is left and the full text opens on the package (#117, #123)", async ({ page }) => {
-  await patch(page, (json) => { pack(json); });
+test("Before you publish lists what is left and the full text opens on the package", async ({ page }) => {
+  await patch(page, (json) => {
+    pack(json);
+  });
   await page.goto("/#/birthday-party/reports");
   const todo = page.getByRole("region", { name: "Before you publish" });
   await expect(todo.getByRole("region", { name: "Proposals with no recorded decision" })).toBeVisible();
@@ -138,21 +153,29 @@ test("Before you publish lists what is left and the full text opens on the packa
   await expect(page.getByText(/Recommended package · #2$/)).toBeVisible();
 });
 
-test("overlapping package proposals are listed and withhold the full text, naming both and the ways out (#117, #123)", async ({ page }) => {
-  await patch(page, (json) => { pack(json, "4.2"); pack(json, "4.3"); });
+test("overlapping package proposals are listed and withhold the full text, naming both and the ways out", async ({ page }) => {
+  await patch(page, (json) => {
+    pack(json, "4.2");
+    pack(json, "4.3");
+  });
   await page.goto("/#/birthday-party/reports");
   const overlaps = page.getByRole("region", { name: "Before you publish" }).getByRole("region", { name: "Overlapping changes" });
   await expect(overlaps).toContainText("#4.2 and #4.3");
   await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
   await expect(page.getByText("Resolve the overlapping proposals before printing a composite.")).toBeVisible();
   await expect(page.getByText(/#4\.2 and #4\.3 change the same words\./)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Full text as amended" }).getByRole("link", { name: "Combined", exact: true })).toHaveAttribute("href", /combine\?sel=4\.2,4\.3$/);
+  await expect(
+    page.getByRole("region", { name: "Full text as amended" }).getByRole("link", { name: "Combined", exact: true }),
+  ).toHaveAttribute("href", /combine\?sel=4\.2,4\.3$/);
   await expect(page.getByRole("button", { name: "Print", exact: true })).toBeDisabled();
 });
 
 test("a behind package member blocks both documents", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
-  await patch(page, (json) => { pack(json); proposal(json, "2").behind = { onto: "adopted", result: "rebased" }; });
+  await patch(page, (json) => {
+    pack(json);
+    proposal(json, "2").behind = { onto: "adopted", result: "rebased" };
+  });
   await page.goto("/#/birthday-party/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/birthday-party/p/2");
@@ -167,7 +190,8 @@ test("Combined's Export has no Notice", async ({ page }) => {
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("button", { name: "Notice", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toHaveCount(0);
-  for (const name of ["Markdown", "Copy as plain text", "Print"]) await expect(page.getByRole("button", { name, exact: true }).first()).toBeVisible();
+  for (const name of ["Markdown", "Copy as plain text", "Print"])
+    await expect(page.getByRole("button", { name, exact: true }).first()).toBeVisible();
 });
 
 test("a member downloads a valid interim record from the loaded snapshot while offline", async ({ page, context }) => {
@@ -204,7 +228,10 @@ test("a member downloads just the interim report as a Word document", async ({ p
   const doc = readStoredZip(await readFile(await download.path()));
   expect(Object.keys(doc)).toContain("word/document.xml");
   expect(doc["word/document.xml"]).toContain("interim and unofficial");
-  const broken = await page.evaluate((parts) => parts.filter((xml) => new DOMParser().parseFromString(xml, "application/xml").querySelector("parsererror")).length, Object.values(doc));
+  const broken = await page.evaluate(
+    (parts) => parts.filter((xml) => new DOMParser().parseFromString(xml, "application/xml").querySelector("parsererror")).length,
+    Object.values(doc),
+  );
   expect(broken).toBe(0);
 });
 
@@ -214,7 +241,9 @@ test("Reports makes no request of its own", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.waitForLoadState("networkidle");
   const seen: string[] = [];
-  page.on("request", (r) => { if (r.url().includes("/api/")) seen.push(r.url()); });
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) seen.push(r.url());
+  });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   expect(seen).toEqual([]);
@@ -243,16 +272,24 @@ test("a chair updates the package and sees both the result and the restored repo
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
   const checkingSession = Promise.withResolvers<void>();
   const releaseSession = Promise.withResolvers<void>();
-  await page.route("**/api/session", async (route) => {
-    checkingSession.resolve();
-    await releaseSession.promise;
-    await route.fallback();
-  }, { times: 1 });
-  await page.route("**/api/version", async (route) => {
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await checkingSession.promise;
-    await route.fallback();
-  }, { times: 1 });
+  await page.route(
+    "**/api/session",
+    async (route) => {
+      checkingSession.resolve();
+      await releaseSession.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  await page.route(
+    "**/api/version",
+    async (route) => {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await checkingSession.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
   await page.getByRole("button", { name: "Update all in package" }).click();
   await checkingSession.promise;
   try {
@@ -286,9 +323,20 @@ test("the publication blocker lands the chair on the proposal's Report explanati
     pack(json);
     proposal(json, "2").body = [];
   });
-  await page.route("**/api/report-rationales?*", (route) => route.fulfill({ json: {
-    dataVersion: 1, decision: "1", revision: 1, headings: ["Justification"], current: {}, canSubmit: true, canAccept: true, rationales: [],
-  } }));
+  await page.route("**/api/report-rationales?*", (route) =>
+    route.fulfill({
+      json: {
+        dataVersion: 1,
+        decision: "1",
+        revision: 1,
+        headings: ["Justification"],
+        current: {},
+        canSubmit: true,
+        canAccept: true,
+        rationales: [],
+      },
+    }),
+  );
   await page.goto("/#/birthday-party/reports");
   await page.getByRole("region", { name: "Fields needed for publication" }).getByRole("link", { name: /^#2 / }).click();
   await expect(page.getByRole("heading", { name: "Report explanation" })).toBeFocused();
@@ -300,8 +348,14 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
     set.config.report_order = reportOrder;
     for (const p of set.proposals) {
       p.locked = true;
-      p.statusHistory = [{ id: String(p.number), status: p.status, boundRev: p.revision,
-        wording: { boundRev: p.revision, baseShas: { bylaws: set.documents[0].base.sha }, blanks: p.blanks, edits: "current" } }];
+      p.statusHistory = [
+        {
+          id: String(p.number),
+          status: p.status,
+          boundRev: p.revision,
+          wording: { boundRev: p.revision, baseShas: { bylaws: set.documents[0].base.sha }, blanks: p.blanks, edits: "current" },
+        },
+      ];
     }
   });
   await page.goto("/#/birthday-party/reports?sel=A,B");
@@ -312,18 +366,22 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: "Full text as amended (unofficial)", exact: true })).toBeVisible();
-  expect(await page.locator("main").evaluate(el => getComputedStyle(el).page)).toBe("composite");
+  expect(await page.locator("main").evaluate((el) => getComputedStyle(el).page)).toBe("composite");
   await expect(page.getByRole("heading", { name: "Sec. 5. Eligibility", exact: true })).toBeVisible();
   await expect(page.getByText("All residents qualify.", { exact: true })).toBeVisible();
   await page.emulateMedia({ media: "screen" });
   await page.goto("/#/birthday-party/reports?sel=B");
   await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
   await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 2");
+  await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText(
+    "Report position 2",
+  );
   reportOrder = ["B", "A"];
   await page.reload();
   await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 1");
+  await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText(
+    "Report position 1",
+  );
   await expect(b).toHaveCount(0);
   await page.goto("/#/birthday-party/reports");
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
@@ -332,13 +390,33 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
 
 test("a chair confirms publication once and reaches its permanent link", async ({ page }) => {
   await signIn(page);
-  await patch(page, (snapshot) => { pack(snapshot); birthdayParty(snapshot).config.template = []; });
+  await patch(page, (snapshot) => {
+    pack(snapshot);
+    birthdayParty(snapshot).config.template = [];
+  });
   const writes = await mockWrites(page);
-  await page.route("**/api/editions/birthday-party/draft-1", route => route.fulfill({ json: {
-    v: 2, set: "birthday-party", slug: "draft-1", name: "Town hall packet", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
-    publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
-    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
-  } }));
+  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+    route.fulfill({
+      json: {
+        v: 2,
+        set: "birthday-party",
+        slug: "draft-1",
+        name: "Town hall packet",
+        designation: "draft",
+        date: "2026-11-24",
+        publishedAt: "2026-11-28",
+        publishedBy: "Chair",
+        package: [],
+        composite: { included: false, reason: "Separate consideration." },
+        organization: "Organization",
+        committee: "Committee",
+        cycle: "2027",
+        documents: [],
+        proposals: [],
+        baseTexts: {},
+      },
+    }),
+  );
   await page.goto("/#/birthday-party/reports");
   const opener = page.getByRole("button", { name: "Publish edition…" });
   await opener.click();
@@ -353,14 +431,14 @@ test("a chair confirms publication once and reaches its permanent link", async (
   await expect(page.getByRole("heading", { name: "Town hall packet" })).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
   await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toHaveCount(0);
-  expect(writes.map(write => write.path)).toEqual(["/api/editions"]);
+  expect(writes.map((write) => write.path)).toEqual(["/api/editions"]);
 });
 
 test("an ordinary member can open an edition but cannot publish", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/reports");
   await expect(page.getByRole("button", { name: "Publish edition…" })).toHaveCount(0);
-  await page.route("**/api/editions/birthday-party/missing", route => route.fulfill({ status: 404, json: { error: "not-found" } }));
+  await page.route("**/api/editions/birthday-party/missing", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
   await page.goto("/#/birthday-party/reports/missing");
   await expect(page.getByRole("alert")).toContainText("Edition not found.");
   await page.getByRole("link", { name: "Reports and edition history" }).click();
@@ -369,9 +447,11 @@ test("an ordinary member can open an edition but cannot publish", async ({ page 
 
 test("an Access redirect on an edition gives sign-in feedback", async ({ page }) => {
   let expired = false;
-  await page.route("**/api/editions/birthday-party/draft-1", route => expired
-    ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
-    : route.abort());
+  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+    expired
+      ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
+      : route.abort(),
+  );
   await page.goto("/#/birthday-party/reports/draft-1");
   await expect(page.getByRole("alert")).toBeVisible();
   expired = true;
@@ -381,17 +461,32 @@ test("an Access redirect on an edition gives sign-in feedback", async ({ page })
 
 test("a slow edition fetch cannot replace the newly selected edition", async ({ page }) => {
   let release: () => void = () => {};
-  const slow = new Promise<void>(resolve => { release = resolve; });
-  const packet = (slug: string, name: string) => ({
-    v: 2, set: "birthday-party", slug, name, designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
-    publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
-    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  await page.route("**/api/editions/birthday-party/draft-1", async route => {
+  const packet = (slug: string, name: string) => ({
+    v: 2,
+    set: "birthday-party",
+    slug,
+    name,
+    designation: "draft",
+    date: "2026-11-24",
+    publishedAt: "2026-11-28",
+    publishedBy: "Chair",
+    package: [],
+    composite: { included: false, reason: "Separate consideration." },
+    organization: "Organization",
+    committee: "Committee",
+    cycle: "2027",
+    documents: [],
+    proposals: [],
+    baseTexts: {},
+  });
+  await page.route("**/api/editions/birthday-party/draft-1", async (route) => {
     await slow;
     await route.fulfill({ json: packet("draft-1", "Earlier packet") }).catch(() => {});
   });
-  await page.route("**/api/editions/birthday-party/draft-2", route => route.fulfill({ json: packet("draft-2", "Newer packet") }));
+  await page.route("**/api/editions/birthday-party/draft-2", (route) => route.fulfill({ json: packet("draft-2", "Newer packet") }));
   const started = page.waitForRequest("**/api/editions/birthday-party/draft-1");
   await page.goto("/#/birthday-party/reports/draft-1");
   await started;
@@ -401,35 +496,140 @@ test("a slow edition fetch cannot replace the newly selected edition", async ({ 
   await expect(page.getByRole("heading", { name: "Earlier packet" })).toHaveCount(0);
 });
 
-const fix = (id: string, yes: number, no: number) => ({ id, tally: { yes, no, abstain: 0 }, reason: "Miscopied", source: "Minutes", by: "Chair", date: "2026-03-05", recordedAt: "2026-03-05T10:00:00Z" });
+const fix = (id: string, yes: number, no: number) => ({
+  id,
+  tally: { yes, no, abstain: 0 },
+  reason: "Miscopied",
+  source: "Minutes",
+  by: "Chair",
+  date: "2026-03-05",
+  recordedAt: "2026-03-05T10:00:00Z",
+});
 
-test("an edition lists each item removed from the report with the recommendation and the vote that removed it and the vote history it was published with (#13, #39)", async ({ page }) => {
-  await page.route("**/api/editions/birthday-party/draft-1", route => route.fulfill({ json: {
-    v: 2, set: "birthday-party", slug: "draft-1", name: "Draft with a cut", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
-    publishedBy: "Chair", package: ["8"], composite: { included: false, reason: "Separate consideration." },
-    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], baseTexts: {},
-    proposals: [{ id: "8", title: "Hold the seat", number: 8, author: "A", status: "recommended", statusLabel: "Recommended", decisionId: "12", body: [], edits: {}, blanks: {}, passages: [],
-      statusHistory: [{ id: "10", status: "recommended", date: "2026-03-01", tally: { yes: 7, no: 2, abstain: 0 }, wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: "current" }, corrections: [fix("11", 6, 3)] },
-        { id: "11", status: "discussing", reconsiders: "10" }, { id: "12", status: "recommended", date: "2026-04-01", tally: { yes: 8, no: 1, abstain: 0 } }],
-      placementHistory: [{ id: "13", decision: "10", question: "Remove #8 for time?", placement: "cut", carried: true, boundRev: 1, tally: { yes: 3, no: 2, abstain: 0 } },
-        { id: "14", decision: "12", question: "Move #8 later?", placement: "reserve", carried: true, boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } }] }],
-    cut: [{ id: "7", title: "Move the seat", number: 7, statusLabel: "Recommended", amendments: [{ id: "7.1", title: "Keep the seat" }],
-      decision: { id: "3", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } },
-      vote: { id: "4", decision: "3", question: "Remove #7 for time?", placement: "cut", carried: true, boundRev: 1, tally: { yes: 2, no: 1, abstain: 0 },
-        roll: [{ member: "Ann", vote: "yes" }, { member: "Bo", vote: "yes" }, { member: "Cy", vote: "no" }],
-        corrections: [{ ...fix("5", 1, 2), roll: [{ member: "Ann", vote: "yes" }, { member: "Bo", vote: "no" }, { member: "Cy", vote: "no" }] }] } }],
-  } }));
+test("an edition lists each item removed from the report with the recommendation and the vote that removed it and the vote history it was published with", async ({
+  page,
+}) => {
+  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+    route.fulfill({
+      json: {
+        v: 2,
+        set: "birthday-party",
+        slug: "draft-1",
+        name: "Draft with a cut",
+        designation: "draft",
+        date: "2026-11-24",
+        publishedAt: "2026-11-28",
+        publishedBy: "Chair",
+        package: ["8"],
+        composite: { included: false, reason: "Separate consideration." },
+        organization: "Organization",
+        committee: "Committee",
+        cycle: "2027",
+        documents: [],
+        baseTexts: {},
+        proposals: [
+          {
+            id: "8",
+            title: "Hold the seat",
+            number: 8,
+            author: "A",
+            status: "recommended",
+            statusLabel: "Recommended",
+            decisionId: "12",
+            body: [],
+            edits: {},
+            blanks: {},
+            passages: [],
+            statusHistory: [
+              {
+                id: "10",
+                status: "recommended",
+                date: "2026-03-01",
+                tally: { yes: 7, no: 2, abstain: 0 },
+                wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: "current" },
+                corrections: [fix("11", 6, 3)],
+              },
+              { id: "11", status: "discussing", reconsiders: "10" },
+              { id: "12", status: "recommended", date: "2026-04-01", tally: { yes: 8, no: 1, abstain: 0 } },
+            ],
+            placementHistory: [
+              {
+                id: "13",
+                decision: "10",
+                question: "Remove #8 for time?",
+                placement: "cut",
+                carried: true,
+                boundRev: 1,
+                tally: { yes: 3, no: 2, abstain: 0 },
+              },
+              {
+                id: "14",
+                decision: "12",
+                question: "Move #8 later?",
+                placement: "reserve",
+                carried: true,
+                boundRev: 1,
+                tally: { yes: 4, no: 1, abstain: 0 },
+              },
+            ],
+          },
+        ],
+        cut: [
+          {
+            id: "7",
+            title: "Move the seat",
+            number: 7,
+            statusLabel: "Recommended",
+            amendments: [{ id: "7.1", title: "Keep the seat" }],
+            decision: { id: "3", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } },
+            vote: {
+              id: "4",
+              decision: "3",
+              question: "Remove #7 for time?",
+              placement: "cut",
+              carried: true,
+              boundRev: 1,
+              tally: { yes: 2, no: 1, abstain: 0 },
+              roll: [
+                { member: "Ann", vote: "yes" },
+                { member: "Bo", vote: "yes" },
+                { member: "Cy", vote: "no" },
+              ],
+              corrections: [
+                {
+                  ...fix("5", 1, 2),
+                  roll: [
+                    { member: "Ann", vote: "yes" },
+                    { member: "Bo", vote: "no" },
+                    { member: "Cy", vote: "no" },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  );
   await page.goto("/#/birthday-party/reports/draft-1");
   await expect(page.getByRole("heading", { name: "Removed from the report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
   await expect(page.getByText(/Standing decision · Recommended · 9–3–1/)).toBeVisible();
-  await expect(page.getByText(/Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1–2–0 · corrected, first recorded 2–1–0/)).toBeVisible();
+  await expect(
+    page.getByText(
+      /Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1–2–0 · corrected, first recorded 2–1–0/,
+    ),
+  ).toBeVisible();
   await expect(page.getByText("Roll call as first recorded: Ann: yes, Bo: yes, Cy: no")).toBeVisible();
   await expect(page.getByText("Roll call corrected: Bo: yes → no")).toBeVisible();
   // A packaged item: the corrected count leads, the first one is kept, and the cut on the replaced decision no longer applies.
   await expect(page.getByText(/Reconsidered decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0/)).toBeVisible();
-  await expect(page.getByText(/Count corrected from 7–2–0 to 6–3–0 · Miscopied · source Minutes · [^·]+ · Chair · this count stands/)).toBeVisible();
-  await expect(page.getByText(/Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Remove #8 for time\?/)).toBeVisible();
+  await expect(
+    page.getByText(/Count corrected from 7–2–0 to 6–3–0 · Miscopied · source Minutes · [^·]+ · Chair · this count stands/),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Remove #8 for time\?/),
+  ).toBeVisible();
   await expect(page.getByText(/Placement vote in effect · Move #8 later\?/)).toBeVisible();
   await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();
 });

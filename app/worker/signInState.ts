@@ -14,7 +14,12 @@ const iso = (t: string | number) => new Date(t).toISOString();
 /** True when `holder` now holds the lease: it was free or its time ran out. */
 export async function acquireLease(db: D1, holder: string, now: string): Promise<boolean> {
   const at = iso(now);
-  const got = await db.prepare("UPDATE sign_in_state SET lease_holder = ?, lease_until = ? WHERE id = 1 AND (lease_holder IS NULL OR lease_until <= ?) RETURNING id").bind(holder, iso(Date.parse(at) + LEASE_MS), at).first();
+  const got = await db
+    .prepare(
+      "UPDATE sign_in_state SET lease_holder = ?, lease_until = ? WHERE id = 1 AND (lease_holder IS NULL OR lease_until <= ?) RETURNING id",
+    )
+    .bind(holder, iso(Date.parse(at) + LEASE_MS), at)
+    .first();
   return got !== null;
 }
 
@@ -28,7 +33,7 @@ export async function releaseLease(db: D1, holder: string): Promise<void> {
  */
 export async function withLease<T>(db: D1, clock: () => string, work: () => Promise<T>): Promise<T | "busy"> {
   const holder = crypto.randomUUID();
-  if (!(await acquireLease(db, holder, clock()))) return "busy"; // timed from here, not from the start of the request (#96 R1)
+  if (!(await acquireLease(db, holder, clock()))) return "busy"; // timed from here, not from the start of the request
   try {
     return await work();
   } finally {
@@ -50,9 +55,12 @@ export async function clearDrift(db: D1): Promise<void> {
 }
 
 /** The marker's row, for a read batch; `driftOf` turns its first result into the marker. */
-export const driftStatement = (db: D1): D1Statement => db.prepare("SELECT drift_since AS since, drift_step AS step FROM sign_in_state WHERE id = 1");
+export const driftStatement = (db: D1): D1Statement =>
+  db.prepare("SELECT drift_since AS since, drift_step AS step FROM sign_in_state WHERE id = 1");
 export const driftOf = (r: Record<string, unknown> | null | undefined): { since: string; step: DriftStep } | null =>
-  typeof r?.["since"] === "string" && typeof r["step"] === "string" && STEPS.includes(r["step"]) ? { since: r["since"], step: r["step"] as DriftStep } : null;
+  typeof r?.["since"] === "string" && typeof r["step"] === "string" && STEPS.includes(r["step"])
+    ? { since: r["since"], step: r["step"] as DriftStep }
+    : null;
 
 export async function readDrift(db: D1): Promise<{ since: string; step: DriftStep } | null> {
   return driftOf(await driftStatement(db).first());

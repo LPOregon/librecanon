@@ -31,16 +31,12 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: npm --prefix app ci
-      # The Python reference merge and its parity with the shipped fixtures (tools carry PEP 723 metadata).
-      - run: uv run tools/check_seed.py seed/birthday-party-2027.yml texts/birthday-party --fixtures fixtures/birthday-party-2027
-      - run: uv run tools/check_seed.py seed/lp-national-2026-test.yml texts/lp-national --fixtures fixtures/lp-national-2026
-      - run: uv run tools/test_merge.py
-      - run: uv run python -m unittest discover -s tools -p 'test_bylaws2md.py'
-      - run: uv run tools/test_config.py
-      - run: uv run tools/test_redact.py
+      # The Python tools that remain (tools carry PEP 723 metadata); the merge itself is TypeScript, tested in `npm test`.
+      - run: uv run tools/test_bylaws2md.py
       - run: uv run tools/test_setup_instance.py
       - run: uv run tools/test_check_release.py
       - run: npm --prefix app run knip
+      - run: npm --prefix app run format:check
       # `build` runs typecheck.
       - run: npm --prefix app run build
       - run: npm --prefix app run site
@@ -68,7 +64,6 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.1 # worker/admin.test.ts runs uv
       - run: npm --prefix app ci
       # `test` regenerates the static fixture first (the built app refuses writes against a stale one).
       - run: npm --prefix app test -- --shard=${{ matrix.shard }}/2

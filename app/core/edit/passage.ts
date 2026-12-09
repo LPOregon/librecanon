@@ -1,0 +1,171 @@
+// What the editor knows about one passage it is changing, apart from the screen: the saved-draft reader, the section's wording, the
+// titles it proposes, and the checks on a blank. Pure functions over their arguments (no runes, no stores), so each is tested alone.
+import { articlesTouched, shortCite, subUnitOf } from "../compute";
+import { splitlines } from "../merge/merge";
+import type { DocDef, SetSnapshot } from "../snapshot";
+import { projectNumbering, provisionAt } from "../structuralNumbering";
+import { placesOf } from "./sections";
+import type { Seed } from "./selection";
+import { LOCAL, type Comparison } from "./workbench";
+
+/** A word-level piece of a passage already filed in an earlier motion from this editor, and the proposal it went into. */
+export type Filed = { before: string; after: string; n: number; id: string };
+
+/**
+ * One passage being changed: wording for `[start, end)` of a document, or a new section inserted at `start`. A wording passage's
+ * field follows the selected changes until the person types; then `text` is theirs, `from` is the wording it began from and `span`
+ * the lines of the text it was written on that it replaces (fixed when typing begins).
+ */
+export type Passage = {
+  key: number;
+  seed: Seed;
+  kind: "wording" | "section";
+  text: string | null;
+  from: string;
+  span: [number, number] | null;
+  filed: Filed[];
+  heading: string;
+  initial: string;
+  draft: string;
+};
+
+export type SavedDraft = { heading?: string; text: string; span?: [number, number]; filed: Filed[] };
+
+/** The draft stored under `key`, or null when there is none or it is not one. `lines` is the length of the text it was written on. */
+export const readDraft = (key: string, lines: number, storage: Pick<Storage, "getItem">): SavedDraft | null => {
+  try {
+    const raw = storage.getItem(key);
+    if (raw === null) return null;
+    const v: unknown = JSON.parse(raw);
+    if (!v || typeof v !== "object") return null;
+    const span = (v as { span?: unknown }).span;
+    const filed = (v as { filed?: unknown }).filed;
+    return {
+      heading: String((v as { heading?: unknown }).heading ?? ""),
+      text: String((v as { text?: unknown }).text ?? ""),
+      // A span that does not fit the text it was written on is not trusted: the passage falls back to its own lines.
+      ...(Array.isArray(span) &&
+        span.length === 2 &&
+        span.every((n) => Number.isInteger(n) && n >= 0) &&
+        span[0] <= span[1] &&
+        span[1] <= lines && { span: [span[0], span[1]] as [number, number] }),
+      filed: Array.isArray(filed)
+        ? filed.flatMap((f): Filed[] =>
+            f &&
+            typeof f.before === "string" &&
+            typeof f.after === "string" &&
+            Number.isInteger(f.n) &&
+            f.n >= 0 &&
+            typeof f.id === "string"
+              ? [{ before: f.before, after: f.after, n: f.n, id: f.id }]
+              : [],
+          )
+        : [],
+    };
+  } catch {
+    return null;
+  }
+};
+
+/** Two seeds name the same place: the same document and overlapping lines, or the same insertion point. */
+export const touches = (a: Seed, b: Seed): boolean =>
+  a.docId === b.docId && (a.start === a.end && b.start === b.end ? a.start === b.start : a.start < b.end && b.start < a.end);
+
+/** The person has typed something that differs from the wording it replaces (`current`). */
+export const typedDirty = (p: Passage, current: string): boolean =>
+  p.kind === "section" ? p.heading !== "" || p.text !== "" : p.text !== null && p.text !== current;
+
+export const headingText = (heading: string): string =>
+  heading
+    .trim()
+    .replace(/^#+\s*/, "")
+    .replace(/\s+/g, " ");
+
+/** A new section as Markdown: its heading at the level its seed asks for, then its text. Empty until it has a heading. */
+export const sectionWording = (p: Passage): string => {
+  const h = headingText(p.heading);
+  const t = (p.text ?? "").trim();
+  return h ? `${p.seed.section === "article" ? "##" : "###"} ${h}${t ? `\n\n${t}` : ""}` : "";
+};
+
+/** A new proposal's starting title, "Change to Art. V §2", from where its first passage sits in the adopted text. */
+export function defaultTitle(set: Pick<SetSnapshot, "documents" | "config">, seed: Seed | undefined): string {
+  const doc = seed && set.documents.find((d) => d.id === seed.docId);
+  if (!seed || !doc) return "";
+  const [first] = articlesTouched(
+    splitlines(doc.base.text),
+    [[seed.start, seed.end, []]],
+    subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure),
+  );
+  return first ? `Change to ${shortCite(first)}` : "";
+}
+
+/** "Amendment to #id: <where>": the provision the passage starts in, the heading above it, or the document's title. */
+export function amendmentTitle(
+  id: string,
+  lines: readonly string[],
+  structure: DocDef["structure"],
+  at: number | undefined,
+  docTitle: string,
+): string {
+  const title = `Amendment to #${id}`;
+  if (at === undefined) return title;
+  const numbering = projectNumbering([...lines], structure, { segments: [{ kind: "base", base: [0, lines.length] }], soft: [] });
+  const label =
+    provisionAt(numbering, at)?.adoptedLabel?.replace(/[.:]$/, "") ||
+    placesOf(lines).findLast((place) => place.line <= at)?.text ||
+    docTitle;
+  return `${title}: ${label.slice(0, 80).trimEnd()}`;
+}
+
+/** Who a comparison's wording came from, for the line under it. `againstId` is the proposal the editor is written against. */
+export const credit = (c: Comparison, againstId: string | undefined): string =>
+  c.contributors
+    .filter((id) => id !== againstId)
+    .map((id) => (id === LOCAL ? "your wording" : `#${id}`))
+    .join(", ") || "the wording you started from";
+
+/** What is left to do in a comparison that still has conflicts: a conflict among the proposals is settled under Selected changes, one with the member's own wording by them. */
+export const openAdvice = (c: Comparison, againstId: string | undefined): string => {
+  const mine = c.view.conflicts.filter((x) => x.sides.some((y) => y.id === LOCAL));
+  const others = [...new Set(mine.flatMap((x) => x.sides.map((y) => y.id).filter((id) => id !== LOCAL && id !== againstId)))];
+  const theirs = c.view.conflicts.length - mine.length;
+  return [
+    mine.length === 0
+      ? ""
+      : others.length > 0
+        ? `Your wording and ${others.map((id) => `#${id}`).join(", ")} change the same text: untick ${others.length === 1 ? "it" : "them"}, or reword yours.`
+        : "Your wording conflicts with the text here: reword yours.",
+    theirs > 0 ? "Choose a version under Selected changes, or reword it." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
+
+/** A blank's option or label is one line; the Worker refuses anything longer than its limits (`propose.ts`). */
+export const tidy = (v: string): string => v.replace(/\s+/g, " ").trim();
+export const MAX_LABEL = 200;
+export const MAX_OPTION = 100;
+export const MAX_OPTIONS = 20;
+
+/** The label and options a blank card holds, tidied, or the sentence that says what is wrong with them. */
+export function checkBlank(card: { label: string; options: readonly string[] }): { label: string; options: string[] } | { error: string } {
+  const label = tidy(card.label);
+  const options = card.options.map(tidy).filter(Boolean);
+  if (!label) return { error: "Say what is being chosen." };
+  if (label.length > MAX_LABEL) return { error: `Keep what is being chosen under ${MAX_LABEL} characters.` };
+  if (options.length === 0) return { error: "Give at least one option." };
+  if (options.length > MAX_OPTIONS || options.some((o) => o.length > MAX_OPTION))
+    return { error: `Give at most ${MAX_OPTIONS} options of ${MAX_OPTION} characters each.` };
+  return { label, options };
+}
+
+/** The `[[names]]` a text already uses. */
+export const blankNamesIn = (text: string): string[] => [...text.matchAll(/\[\[([^[\]]+)\]\]/g)].map((m) => m[1]!);
+
+/** The first `B1`, `B2`, … that none of `used` has taken. */
+export const nextBlankName = (used: ReadonlySet<string>): string => {
+  let n = 1;
+  while (used.has(`B${n}`)) n++;
+  return `B${n}`;
+};

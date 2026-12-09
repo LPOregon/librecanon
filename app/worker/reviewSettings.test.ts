@@ -1,7 +1,7 @@
-// Machine review settings (#70; SPEC §15 Instance configuration, §20): GET /api/admin/review and POST /api/admin/review-settings, admin only.
+// Machine review settings (SPEC §15 Instance configuration; §20): GET /api/admin/review and POST /api/admin/review-settings, admin only.
 // The endpoint and key are Cloudflare settings (REVIEW_BASE_URL, REVIEW_API_KEY): no read, answer or row ever holds the key.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { fingerprint } from "../src/core/members";
+import { fingerprint } from "../core/members";
 import { handleRead } from "./read";
 import { endpoint } from "./reviewSettings";
 import { addMember } from "./seedD1";
@@ -30,7 +30,8 @@ beforeEach(async () => {
   await addMember(t.db, { fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", roles: { mini: "member" } });
 });
 
-const read = (as = ROOT, d: WriteDeps = on(), method = "GET") => handleRead(new Request(`${ORIGIN}/api/admin/review`, { method, headers: { "x-email": as } }), d) as Promise<Response>;
+const read = (as = ROOT, d: WriteDeps = on(), method = "GET") =>
+  handleRead(new Request(`${ORIGIN}/api/admin/review`, { method, headers: { "x-email": as } }), d) as Promise<Response>;
 const save = (body: Record<string, unknown>, as = ROOT, d: WriteDeps = on()) => call("/api/admin/review-settings", body, as, d);
 const CONSENT = { confirmThirdParty: true, confirmHost: "llm.example.com", confirmVisibility: "private" };
 const ENABLE = { enabled: true, model: "gpt-test", ...CONSENT };
@@ -49,7 +50,10 @@ describe("endpoint(REVIEW_BASE_URL, REVIEW_API_KEY)", () => {
   });
   it("takes an https base and a printable key", () => {
     expect(endpoint("https://llm.example.com/v1", "k")).toEqual({ baseUrl: "https://llm.example.com/v1", key: "k" });
-    expect(endpoint("https://LLM.example.com:8443/openai/v1", SECRET)).toEqual({ baseUrl: "https://llm.example.com:8443/openai/v1", key: SECRET });
+    expect(endpoint("https://LLM.example.com:8443/openai/v1", SECRET)).toEqual({
+      baseUrl: "https://llm.example.com:8443/openai/v1",
+      key: SECRET,
+    });
   });
   it.each([
     ["missing", undefined, "k"],
@@ -87,7 +91,17 @@ describe("GET /api/admin/review", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(await json(res)).toEqual({
-      config: { configured: true, endpointHost: "llm.example.com", enabled: false, confirmedHost: null, model: null, instructions: null, mode: "button", hourlyLimit: 20, personHourlyLimit: 5 },
+      config: {
+        configured: true,
+        endpointHost: "llm.example.com",
+        enabled: false,
+        confirmedHost: null,
+        model: null,
+        instructions: null,
+        mode: "button",
+        hourlyLimit: 20,
+        personHourlyLimit: 5,
+      },
       visibility: "private",
     });
     expect(limit).not.toHaveBeenCalled();
@@ -95,7 +109,17 @@ describe("GET /api/admin/review", () => {
   it("refuses an admin demoted after the check and before the read (403)", async () => {
     let seen = 0;
     // The 1st batch is the sign-in lookup, the 2nd the settings read.
-    const db = { prepare: (sql: string) => t.db.prepare(sql), batch: async (stmts: Parameters<typeof t.db.batch>[0]) => { if (++seen === 2) await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fingerprint(ROOT, KEY)).run(); return t.db.batch(stmts); } } as typeof t.db;
+    const db = {
+      prepare: (sql: string) => t.db.prepare(sql),
+      batch: async (stmts: Parameters<typeof t.db.batch>[0]) => {
+        if (++seen === 2)
+          await t.db
+            .prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?")
+            .bind(await fingerprint(ROOT, KEY))
+            .run();
+        return t.db.batch(stmts);
+      },
+    } as typeof t.db;
     expect((await read(ROOT, on({ db }))).status).toBe(403);
   });
   it("says not configured, with no host, when Cloudflare has no endpoint", async () => {
@@ -117,7 +141,14 @@ describe("POST /api/admin/review-settings", () => {
   ])("refuses %s before the body is read (403), and changes nothing", async (_, as) => {
     const before = await row();
     expect((await save(ENABLE, as)).status).toBe(403);
-    const raw = handleWrite(new Request(`${ORIGIN}/api/admin/review-settings`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), on()) as Promise<Response>;
+    const raw = handleWrite(
+      new Request(`${ORIGIN}/api/admin/review-settings`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as },
+        body: "{nope",
+      }),
+      on(),
+    ) as Promise<Response>;
     expect((await raw).status).toBe(403);
     expect(await row()).toEqual(before);
   });
@@ -146,7 +177,13 @@ describe("POST /api/admin/review-settings", () => {
     const before = await version();
     const res = await save(ENABLE);
     expect(res.status).toBe(201);
-    expect((await json(res))["config"]).toMatchObject({ configured: true, enabled: true, endpointHost: "llm.example.com", confirmedHost: "llm.example.com", model: "gpt-test" });
+    expect((await json(res))["config"]).toMatchObject({
+      configured: true,
+      enabled: true,
+      endpointHost: "llm.example.com",
+      confirmedHost: "llm.example.com",
+      model: "gpt-test",
+    });
     expect(await version()).toBe(before);
   });
 
@@ -154,7 +191,13 @@ describe("POST /api/admin/review-settings", () => {
     expect((await save(ENABLE)).status).toBe(201);
     const res = await save({ instructions: "Cite RONR.", hourlyLimit: 40, personHourlyLimit: 2, mode: "auto" });
     expect(res.status).toBe(201);
-    expect((await json(res))["config"]).toMatchObject({ enabled: true, instructions: "Cite RONR.", hourlyLimit: 40, personHourlyLimit: 2, mode: "auto" });
+    expect((await json(res))["config"]).toMatchObject({
+      enabled: true,
+      instructions: "Cite RONR.",
+      hourlyLimit: 40,
+      personHourlyLimit: 2,
+      mode: "auto",
+    });
     expect((await save({ enabled: true, model: "other-model" })).status).toBe(201);
   });
 

@@ -1,9 +1,9 @@
-// Machine review (#70; SPEC §9, §20): POST /api/review, GET /api/review and POST /api/admin/review-test against a real local D1,
+// Machine review (SPEC §9; §20): POST /api/review, GET /api/review and POST /api/admin/review-test against a real local D1,
 // with the model endpoint stubbed through `outbound`. Advisory only: no review edits text, files anything or moves data_version.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { sha256Hex } from "../src/core/hash";
-import { fingerprint } from "../src/core/members";
-import { MAX_PROMPT_CHARS, MAX_REPLY_BYTES } from "../src/core/review";
+import { sha256Hex } from "../core/hash";
+import { fingerprint } from "../core/members";
+import { MAX_PROMPT_CHARS, MAX_REPLY_BYTES } from "../core/review";
 import { handleRead } from "./read";
 import { addComment, addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
@@ -36,7 +36,11 @@ const IDEA = "82468298-f890-4fd7-9b51-52c97dab8aba";
 const SUGGESTION = "82468298-f890-4fd7-9b51-52c97dab8abc";
 
 type Outbound = NonNullable<WriteDeps["outbound"]>;
-const reply = (content = "No problems found.") => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }), { status: 200, headers: { "content-type": "application/json" } });
+const reply = (content = "No problems found.") =>
+  new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
 let outbound: ReturnType<typeof vi.fn<Outbound>>;
 const on = (over: Partial<WriteDeps> = {}): WriteDeps => deps({ review: REVIEW, outbound, ...over });
 const at = (ms: number) => new Date(Date.parse(NOW) + ms).toISOString();
@@ -45,10 +49,16 @@ beforeEach(async () => {
   await t.reset();
   outbound = vi.fn<Outbound>(async () => reply());
   await addSet(t.db, "birthday-party", {
-    statuses: [{ id: "draft", label: "Draft", default: true, applies_to: ["proposal"] }, { id: "pending", label: "Pending", default: true, applies_to: ["amendment"] }],
+    statuses: [
+      { id: "draft", label: "Draft", default: true, applies_to: ["proposal"] },
+      { id: "pending", label: "Pending", default: true, applies_to: ["amendment"] },
+    ],
     documents: [{ id: "bylaws", file: "bylaws.md", title: "Bylaws", amendment_rules: [] }],
   });
-  await addSet(t.db, "other", { statuses: [{ id: "draft", label: "Draft", default: true, applies_to: ["proposal", "amendment"] }], documents: [{ id: "rules", file: "rules.md", title: "Rules" }] });
+  await addSet(t.db, "other", {
+    statuses: [{ id: "draft", label: "Draft", default: true, applies_to: ["proposal", "amendment"] }],
+    documents: [{ id: "rules", file: "rules.md", title: "Rules" }],
+  });
   await setDocument(t.db, "other", "rules", "# Rules\n\nRule.\n");
   await setDocument(t.db, "birthday-party", "bylaws", BASE);
   for (const [email, name, roles, admin] of [
@@ -59,27 +69,88 @@ beforeEach(async () => {
     [NOVA, "Nova Nonvoting", { "birthday-party": "nonvoting" }, false],
     [OTHER, "Other Chair", { other: "chair" }, false],
     [ADMIN, "Admin Only", {}, true],
-  ] as const) await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles, admin });
-  await addProposal(t.db, { id: "A", number: 1, title: "Longer notice", author: "Zed Unique", sections: [{ heading: "Justification", text: "Thirty days is too short." }], changes: { bylaws: A_TEXT } });
-  await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", title: "Not that long", author: "Zed Unique", changes: { bylaws: A1_TEXT } });
-  await addProposal(t.db, { id: "W", number: 3, title: "Withdrawn one", state: "withdrawn", changes: { bylaws: BASE.replace("Bylaws", "Withdrawn") } });
-  await addProposal(t.db, { id: "F", number: 4, title: "Folded one", state: "folded", changes: { bylaws: BASE.replace("Bylaws", "Folded") } });
-  await addProposal(t.db, { id: "C", number: 5, title: "Closed one", state: "cycle-closed", changes: { bylaws: BASE.replace("Bylaws", "Closed") } });
+  ] as const)
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles, admin });
+  await addProposal(t.db, {
+    id: "A",
+    number: 1,
+    title: "Longer notice",
+    author: "Zed Unique",
+    sections: [{ heading: "Justification", text: "Thirty days is too short." }],
+    changes: { bylaws: A_TEXT },
+  });
+  await addProposal(t.db, {
+    id: "A.a1",
+    number: 2,
+    parent: "A",
+    title: "Not that long",
+    author: "Zed Unique",
+    changes: { bylaws: A1_TEXT },
+  });
+  await addProposal(t.db, {
+    id: "W",
+    number: 3,
+    title: "Withdrawn one",
+    state: "withdrawn",
+    changes: { bylaws: BASE.replace("Bylaws", "Withdrawn") },
+  });
+  await addProposal(t.db, {
+    id: "F",
+    number: 4,
+    title: "Folded one",
+    state: "folded",
+    changes: { bylaws: BASE.replace("Bylaws", "Folded") },
+  });
+  await addProposal(t.db, {
+    id: "C",
+    number: 5,
+    title: "Closed one",
+    state: "cycle-closed",
+    changes: { bylaws: BASE.replace("Bylaws", "Closed") },
+  });
   await t.db.prepare("UPDATE review_settings SET enabled = 1, confirmed_host = 'llm.example.com', model = 'gpt-test' WHERE id = 1").run();
 });
 
 const current = async (number: number, set = "birthday-party"): Promise<number> =>
-  (await t.db.prepare("SELECT current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(set, number).first<{ current_rev: number }>())?.current_rev ?? 1;
+  (
+    await t.db
+      .prepare("SELECT current_rev FROM proposals WHERE set_id = ? AND number = ?")
+      .bind(set, number)
+      .first<{ current_rev: number }>()
+  )?.current_rev ?? 1;
 const review = async (number: number, as = PAT, d: WriteDeps = on(), set = "birthday-party", expectedRev?: number) =>
   call("/api/review", { set, number, expectedRev: expectedRev ?? (await current(number, set)) }, as, d);
-const readReview = (query: string, as = PAT, d: WriteDeps = on()) => handleRead(new Request(`https://example.org/api/review?${query}`, { headers: { "x-email": as } }), d) as Promise<Response>;
-const rows = () => t.db.prepare("SELECT * FROM reviews ORDER BY set_id, number").all().then((r) => r.results);
-const usage = async (email: string) => (await t.db.prepare("SELECT count FROM review_usage WHERE fingerprint = ?").bind(await fingerprint(email, KEY)).first<{ count: number }>())?.count ?? 0;
+const readReview = (query: string, as = PAT, d: WriteDeps = on()) =>
+  handleRead(new Request(`https://example.org/api/review?${query}`, { headers: { "x-email": as } }), d) as Promise<Response>;
+const rows = () =>
+  t.db
+    .prepare("SELECT * FROM reviews ORDER BY set_id, number")
+    .all()
+    .then((r) => r.results);
+const usage = async (email: string) =>
+  (
+    await t.db
+      .prepare("SELECT count FROM review_usage WHERE fingerprint = ?")
+      .bind(await fingerprint(email, KEY))
+      .first<{ count: number }>()
+  )?.count ?? 0;
 const sent = (i = 0) => {
   const [url, init] = outbound.mock.calls[i]!;
-  return { url: String(url), init: init!, body: JSON.parse(String(init!.body)) as { model: string; stream: boolean; messages: Array<{ role: string; content: string }>; max_tokens?: number } };
+  return {
+    url: String(url),
+    init: init!,
+    body: JSON.parse(String(init!.body)) as {
+      model: string;
+      stream: boolean;
+      messages: Array<{ role: string; content: string }>;
+      max_tokens?: number;
+    },
+  };
 };
-const prompt = (i = 0) => sent(i).body.messages.map((m) => m.content).join("\n");
+const prompt = (i = 0) =>
+  sent(i)
+    .body.messages.map((m) => m.content)
+    .join("\n");
 const error = async (res: Response) => (await json(res))["error"];
 /** A model call that stays pending until `release` is called. */
 const pending = () => {
@@ -111,7 +182,16 @@ describe("when review may not run", () => {
     const moved = on({ review: { baseUrl: "https://elsewhere.example.net/v1", key: SECRET } });
     const res = await review(1, PAT, moved);
     expect([res.status, await error(res)]).toEqual([409, "review-unconfirmed"]);
-    expect((await call("/api/admin/review-settings", { enabled: true, confirmThirdParty: true, confirmHost: "elsewhere.example.net", confirmVisibility: "private" }, ADMIN, moved)).status).toBe(201);
+    expect(
+      (
+        await call(
+          "/api/admin/review-settings",
+          { enabled: true, confirmThirdParty: true, confirmHost: "elsewhere.example.net", confirmVisibility: "private" },
+          ADMIN,
+          moved,
+        )
+      ).status,
+    ).toBe(201);
     expect((await review(1, PAT, moved)).status).toBe(201);
     expect(sent().url).toBe("https://elsewhere.example.net/v1/chat/completions");
   });
@@ -124,7 +204,13 @@ describe("who may run a review", () => {
   ])("lets %s of the set review one proposal", async (_, as) => {
     const res = await review(1, as);
     expect(res.status).toBe(201);
-    expect((await json(res))["review"]).toMatchObject({ state: "done", model: "gpt-test", revs: { "1": 1 }, text: "No problems found.", reason: null });
+    expect((await json(res))["review"]).toMatchObject({
+      state: "done",
+      model: "gpt-test",
+      revs: { "1": 1 },
+      text: "No problems found.",
+      reason: null,
+    });
   });
   it.each([
     ["an alternate", ALEX],
@@ -184,19 +270,72 @@ describe("what is sent", () => {
     await addComment(t.db, { proposal: "A", by: "Zed Unique", body: "COMMENT-SECRET" });
     await addStatusEvent(t.db, { proposal: "A", status: "draft", note: "STATUS-NOTE-SECRET" });
     const sha = await sha256Hex(BASE);
-    expect((await call("/api/passage-ideas", { set: "birthday-party", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "UNFILED-TITLE", question: "QUESTION-SECRET" })).status).toBe(201);
-    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, title: "UNFILED-TITLE", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: BASE.replace("Bylaws", "UNFILED-DRAFT") }] })).status).toBe(201);
+    expect(
+      (
+        await call("/api/passage-ideas", {
+          set: "birthday-party",
+          ideaId: IDEA,
+          anchor: { docId: "bylaws", sha, start: 3, end: 4 },
+          title: "UNFILED-TITLE",
+          question: "QUESTION-SECRET",
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await call(`/api/passage-ideas/${IDEA}/edit`, {
+          set: "birthday-party",
+          expectedRev: 1,
+          title: "UNFILED-TITLE",
+          sections: [],
+          changes: [{ doc: "bylaws", baseSha: sha, text: BASE.replace("Bylaws", "UNFILED-DRAFT") }],
+        })
+      ).status,
+    ).toBe(201);
     const range = { docId: "bylaws", sha: await sha256Hex(A_TEXT), start: 3, end: 4 };
-    expect((await call("/api/wording-suggestions", { set: "birthday-party", target: { number: 1 }, suggestionId: SUGGESTION, sourceRev: 1, range, replacement: "SUGGESTION-SECRET" }, LEE)).status).toBe(201);
+    expect(
+      (
+        await call(
+          "/api/wording-suggestions",
+          { set: "birthday-party", target: { number: 1 }, suggestionId: SUGGESTION, sourceRev: 1, range, replacement: "SUGGESTION-SECRET" },
+          LEE,
+        )
+      ).status,
+    ).toBe(201);
     await setDocument(t.db, "other", "rules", "# Rules\n\nOTHER-SET-RULE.\n");
-    await addProposal(t.db, { set: "other", id: "O", number: 9, title: "OTHER-SET-TITLE", changes: { rules: "# Rules\n\nOTHER-SET-PROPOSAL.\n" } });
+    await addProposal(t.db, {
+      set: "other",
+      id: "O",
+      number: 9,
+      title: "OTHER-SET-TITLE",
+      changes: { rules: "# Rules\n\nOTHER-SET-PROPOSAL.\n" },
+    });
     expect((await review(1)).status).toBe(201);
     {
       const p = prompt();
       expect(p).toContain("#A: Longer notice");
       expect(p).toContain("+ Allow 45 days.");
       const prints = await Promise.all([PAT, LEE, CHAIR].map((e) => fingerprint(e, KEY)));
-      for (const s of ["Zed Unique", "Pat Member", "Lee Peer", "Chris Chair", "COMMENT-SECRET", "STATUS-NOTE-SECRET", "QUESTION-SECRET", "UNFILED-TITLE", "UNFILED-DRAFT", "SUGGESTION-SECRET", "Withdrawn one", "Folded one", "Closed one", "OTHER-SET-RULE", "OTHER-SET-TITLE", "OTHER-SET-PROPOSAL", ...prints]) expect(p).not.toContain(s);
+      for (const s of [
+        "Zed Unique",
+        "Pat Member",
+        "Lee Peer",
+        "Chris Chair",
+        "COMMENT-SECRET",
+        "STATUS-NOTE-SECRET",
+        "QUESTION-SECRET",
+        "UNFILED-TITLE",
+        "UNFILED-DRAFT",
+        "SUGGESTION-SECRET",
+        "Withdrawn one",
+        "Folded one",
+        "Closed one",
+        "OTHER-SET-RULE",
+        "OTHER-SET-TITLE",
+        "OTHER-SET-PROPOSAL",
+        ...prints,
+      ])
+        expect(p).not.toContain(s);
     }
   });
 
@@ -239,8 +378,18 @@ describe("one review at a time, and abandoned runs", () => {
   });
 
   it("shows a run abandoned past its deadline as failed (timeout), and lets the next run replace it", async () => {
-    await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', 1, 'running', 'gone', 'gpt-test', '{\"1\":1}', NULL, ?, ?, NULL)").bind(at(-200_000), at(-1)).run();
-    expect((await json(await readReview("set=birthday-party&number=1")))["review"]).toMatchObject({ state: "failed", reason: "timeout", text: null, finishedAt: at(-1) });
+    await t.db
+      .prepare(
+        "INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', 1, 'running', 'gone', 'gpt-test', '{\"1\":1}', NULL, ?, ?, NULL)",
+      )
+      .bind(at(-200_000), at(-1))
+      .run();
+    expect((await json(await readReview("set=birthday-party&number=1")))["review"]).toMatchObject({
+      state: "failed",
+      reason: "timeout",
+      text: null,
+      finishedAt: at(-1),
+    });
     const res = await review(1);
     expect(res.status).toBe(201);
     expect((await json(res))["review"]).toMatchObject({ state: "done" });
@@ -263,7 +412,12 @@ describe("what changes between the checks and the start", () => {
   // The documents read is the last standalone read before the start batch.
   const DOCS = "SELECT id, title FROM documents";
   it("refuses a member removed from the set mid-request (403), and calls nothing", async () => {
-    const racing = afterRead(DOCS, async () => t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run());
+    const racing = afterRead(DOCS, async () =>
+      t.db
+        .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+        .bind(await fingerprint(PAT, KEY))
+        .run(),
+    );
     expect((await review(1, PAT, on({ db: racing }))).status).toBe(403);
     expect(outbound).not.toHaveBeenCalled();
     expect(await usage(PAT)).toBe(0);
@@ -292,7 +446,11 @@ describe("what changes between the checks and the start", () => {
 
 describe("what changes while the review runs", () => {
   it("refuses wording replaced under the same number and revision mid-request, as a restore can (409 stale)", async () => {
-    const racing = afterRead("SELECT id, title FROM documents", () => t.db.prepare("UPDATE proposal_revisions SET changes_json = replace(changes_json, '45 days', '99 days') WHERE proposal_id = 'A'").run());
+    const racing = afterRead("SELECT id, title FROM documents", () =>
+      t.db
+        .prepare("UPDATE proposal_revisions SET changes_json = replace(changes_json, '45 days', '99 days') WHERE proposal_id = 'A'")
+        .run(),
+    );
     const res = await review(1, PAT, on({ db: racing }));
     expect([res.status, await error(res)]).toEqual([409, "stale"]);
     expect(outbound).not.toHaveBeenCalled();
@@ -301,12 +459,18 @@ describe("what changes while the review runs", () => {
     const p = pending();
     const first = review(1, PAT, on({ outbound: p.fn }));
     await until(() => p.fn.mock.calls.length === 1);
-    await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
+    await t.db
+      .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+      .bind(await fingerprint(PAT, KEY))
+      .run();
     p.release(reply("PRIVATE-ADVICE"));
     const res = await first;
     expect(res.status).toBe(403);
     expect(await res.text()).not.toContain("PRIVATE-ADVICE");
-    expect((await json(await readReview("set=birthday-party&number=1", LEE)))["review"]).toMatchObject({ state: "done", text: "PRIVATE-ADVICE" }); // the committee still has it
+    expect((await json(await readReview("set=birthday-party&number=1", LEE)))["review"]).toMatchObject({
+      state: "done",
+      text: "PRIVATE-ADVICE",
+    }); // the committee still has it
   });
   it("says a run was superseded when its row was replaced meanwhile (409), instead of advice nobody stored", async () => {
     const p = pending();
@@ -319,7 +483,17 @@ describe("what changes while the review runs", () => {
     expect(await rows()).toEqual([]);
   });
   it("reads a timeout while the reply's body is arriving as a timeout", async () => {
-    outbound.mockImplementation(async () => new Response(new ReadableStream({ pull(c) { c.error(new DOMException("slow", "TimeoutError")); } }), { status: 200 }));
+    outbound.mockImplementation(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(c) {
+              c.error(new DOMException("slow", "TimeoutError"));
+            },
+          }),
+          { status: 200 },
+        ),
+    );
     const res = await review(1);
     expect((await json(res))["review"]).toMatchObject({ state: "failed", reason: "timeout" });
   });
@@ -334,7 +508,10 @@ describe("hourly limits", () => {
     expect([res.status, await error(res)]).toEqual([429, "review-instance-limit"]);
     expect(outbound).toHaveBeenCalledTimes(2);
     expect((await review(2, CHAIR, on({ now: () => at(3_600_001) }))).status).toBe(201);
-    expect((await t.db.prepare("SELECT window_start, window_count FROM review_settings").first())).toEqual({ window_start: at(3_600_001), window_count: 1 });
+    expect(await t.db.prepare("SELECT window_start, window_count FROM review_settings").first()).toEqual({
+      window_start: at(3_600_001),
+      window_count: 1,
+    });
   });
 
   it("holds each person's cap without stopping anyone else, and a new hour starts it again", async () => {
@@ -349,11 +526,38 @@ describe("hourly limits", () => {
 });
 
 describe("the endpoint's answer", () => {
-  const big = () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(MAX_REPLY_BYTES + 1).fill(32)); c.close(); } }), { status: 200 });
+  const big = () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new Uint8Array(MAX_REPLY_BYTES + 1).fill(32));
+          c.close();
+        },
+      }),
+      { status: 200 },
+    );
   it.each<[string, () => Promise<Response>, string]>([
-    ["a network error", async () => { throw new TypeError("fetch failed"); }, "unreachable"],
-    ["a timeout", async () => { throw new DOMException("timed out", "TimeoutError"); }, "timeout"],
-    ["an abort", async () => { throw new DOMException("aborted", "AbortError"); }, "timeout"],
+    [
+      "a network error",
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+      "unreachable",
+    ],
+    [
+      "a timeout",
+      async () => {
+        throw new DOMException("timed out", "TimeoutError");
+      },
+      "timeout",
+    ],
+    [
+      "an abort",
+      async () => {
+        throw new DOMException("aborted", "AbortError");
+      },
+      "timeout",
+    ],
     ["401", async () => new Response("no", { status: 401 }), "refused-key"],
     ["403", async () => new Response("no", { status: 403 }), "refused-key"],
     ["404", async () => new Response("no", { status: 404 }), "not-found"],
@@ -375,7 +579,20 @@ describe("the endpoint's answer", () => {
   it("never lets the key out when the endpoint echoes it, and does not read the refusal's body", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     let cancelled = false;
-    outbound.mockImplementation(async () => new Response(new ReadableStream({ pull(c) { c.enqueue(new TextEncoder().encode(`bad key ${SECRET}`)); }, cancel() { cancelled = true; } }), { status: 401, headers: { "x-echo": SECRET } }));
+    outbound.mockImplementation(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(c) {
+              c.enqueue(new TextEncoder().encode(`bad key ${SECRET}`));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 401, headers: { "x-echo": SECRET } },
+        ),
+    );
     const res = await review(1);
     const text = await res.text();
     expect(text).not.toContain(SECRET);
@@ -394,18 +611,21 @@ describe("the endpoint's answer", () => {
 });
 
 describe("GET /api/review", () => {
-  it.each(["private", "redacted", "public"])("answers every role in the set and an admin, privately, on a %s instance, without spending the write limit", async (visibility) => {
-    await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
-    expect((await review(1)).status).toBe(201);
-    const limit = vi.fn(async () => true);
-    for (const as of [CHAIR, PAT, ALEX, NOVA, ADMIN]) {
-      const res = await readReview("set=birthday-party&number=1", as, on({ limit }));
-      expect(res.status).toBe(200);
-      expect(res.headers.get("cache-control")).toBe("private, no-store");
-      expect(await json(res)).toMatchObject({ enabled: true, stale: false, review: { state: "done", text: "No problems found." } });
-    }
-    expect(limit).not.toHaveBeenCalled();
-  });
+  it.each(["private", "redacted", "public"])(
+    "answers every role in the set and an admin, privately, on a %s instance, without spending the write limit",
+    async (visibility) => {
+      await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
+      expect((await review(1)).status).toBe(201);
+      const limit = vi.fn(async () => true);
+      for (const as of [CHAIR, PAT, ALEX, NOVA, ADMIN]) {
+        const res = await readReview("set=birthday-party&number=1", as, on({ limit }));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("cache-control")).toBe("private, no-store");
+        expect(await json(res)).toMatchObject({ enabled: true, stale: false, review: { state: "done", text: "No problems found." } });
+      }
+      expect(limit).not.toHaveBeenCalled();
+    },
+  );
   it.each([
     ["someone not on the list", STRANGER],
     ["another set's chair", OTHER],
@@ -413,7 +633,12 @@ describe("GET /api/review", () => {
     expect((await readReview("set=birthday-party&number=1", as)).status).toBe(403);
   });
   it("answers no review yet, and says when review is off", async () => {
-    expect(await json(await readReview("set=birthday-party&number=1"))).toEqual({ enabled: true, runnable: true, review: null, stale: false });
+    expect(await json(await readReview("set=birthday-party&number=1"))).toEqual({
+      enabled: true,
+      runnable: true,
+      review: null,
+      stale: false,
+    });
     await t.db.prepare("UPDATE review_settings SET enabled = 0").run();
     expect((await json(await readReview("set=birthday-party&number=1")))["enabled"]).toBe(false);
   });
@@ -490,9 +715,15 @@ describe("automatic mode (each filed draft save)", () => {
   let work: Promise<unknown>[];
   const auto = (over: Partial<WriteDeps> = {}) => on({ background: (p) => void work.push(p), ...over });
   const settle = () => Promise.all(work);
-  const draft = async (text: string) => ({ set: "birthday-party", title: "Shorter", sections: [{ heading: "Justification", text: "Because." }], changes: [{ doc: "bylaws", baseSha: await sha256Hex(BASE), text }] });
+  const draft = async (text: string) => ({
+    set: "birthday-party",
+    title: "Shorter",
+    sections: [{ heading: "Justification", text: "Because." }],
+    changes: [{ doc: "bylaws", baseSha: await sha256Hex(BASE), text }],
+  });
   const proposeAs = async (as: string, d: WriteDeps, text = A1_TEXT) => call("/api/propose", await draft(text), as, d);
-  const editAs = async (number: number, expectedRev: number, text: string, as: string, d: WriteDeps) => call(`/api/proposal/${number}/edit`, { ...(await draft(text)), expectedRev }, as, d);
+  const editAs = async (number: number, expectedRev: number, text: string, as: string, d: WriteDeps) =>
+    call(`/api/proposal/${number}/edit`, { ...(await draft(text)), expectedRev }, as, d);
   beforeEach(async () => {
     work = [];
     await t.db.prepare("UPDATE review_settings SET mode = 'auto'").run();
@@ -514,11 +745,46 @@ describe("automatic mode (each filed draft save)", () => {
 
   it("reviews an idea when it is filed, and never while it is unfiled", async () => {
     const sha = await sha256Hex(BASE);
-    expect((await call("/api/passage-ideas", { set: "birthday-party", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "Timing", question: "Shorter?" }, PAT, auto())).status).toBe(201);
-    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }] }, PAT, auto())).status).toBe(201);
+    expect(
+      (
+        await call(
+          "/api/passage-ideas",
+          {
+            set: "birthday-party",
+            ideaId: IDEA,
+            anchor: { docId: "bylaws", sha, start: 3, end: 4 },
+            title: "Timing",
+            question: "Shorter?",
+          },
+          PAT,
+          auto(),
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await call(
+          `/api/passage-ideas/${IDEA}/edit`,
+          {
+            set: "birthday-party",
+            expectedRev: 1,
+            title: "Timing",
+            sections: [],
+            changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }],
+          },
+          PAT,
+          auto(),
+        )
+      ).status,
+    ).toBe(201);
     await settle();
     expect(outbound).not.toHaveBeenCalled();
-    const filed = await call(`/api/passage-ideas/${IDEA}/file`, { set: "birthday-party", expectedRev: 2, expectedVisibility: "private" }, PAT, auto());
+    const filed = await call(
+      `/api/passage-ideas/${IDEA}/file`,
+      { set: "birthday-party", expectedRev: 2, expectedVisibility: "private" },
+      PAT,
+      auto(),
+    );
     expect(filed.status).toBe(201);
     const number = (await json(filed))["number"] as number;
     await settle();
@@ -528,14 +794,31 @@ describe("automatic mode (each filed draft save)", () => {
   it("reviews a filed draft when its author accepts a wording suggestion, and not on a dismissal", async () => {
     const number = (await json(await proposeAs(PAT, on())))["number"] as number;
     const range = { docId: "bylaws", sha: await sha256Hex(A1_TEXT), start: 3, end: 4 };
-    const suggest = (id: string) => call("/api/wording-suggestions", { set: "birthday-party", target: { number }, suggestionId: id, sourceRev: 1, range, replacement: "Allow 35 days." }, LEE);
+    const suggest = (id: string) =>
+      call(
+        "/api/wording-suggestions",
+        { set: "birthday-party", target: { number }, suggestionId: id, sourceRev: 1, range, replacement: "Allow 35 days." },
+        LEE,
+      );
     expect((await suggest(SUGGESTION)).status).toBe(201);
     const other = "82468298-f890-4fd7-9b51-52c97dab8abd";
     expect((await suggest(other)).status).toBe(201);
-    expect((await call(`/api/wording-suggestions/${other}/review`, { set: "birthday-party", expectedRev: 1, action: "dismiss" }, PAT, auto())).status).toBe(201);
+    expect(
+      (await call(`/api/wording-suggestions/${other}/review`, { set: "birthday-party", expectedRev: 1, action: "dismiss" }, PAT, auto()))
+        .status,
+    ).toBe(201);
     await settle();
     expect(outbound).not.toHaveBeenCalled();
-    expect((await call(`/api/wording-suggestions/${SUGGESTION}/review`, { set: "birthday-party", expectedRev: 1, action: "accept" }, PAT, auto())).status).toBe(201);
+    expect(
+      (
+        await call(
+          `/api/wording-suggestions/${SUGGESTION}/review`,
+          { set: "birthday-party", expectedRev: 1, action: "accept" },
+          PAT,
+          auto(),
+        )
+      ).status,
+    ).toBe(201);
     await settle();
     expect(await rows()).toEqual([expect.objectContaining({ number, revs_json: JSON.stringify({ [String(number)]: 2 }) })]);
     expect(await usage(PAT)).toBe(1);
@@ -543,11 +826,56 @@ describe("automatic mode (each filed draft save)", () => {
 
   it("does not review an unfiled idea when its author accepts a suggestion on it", async () => {
     const sha = await sha256Hex(BASE);
-    expect((await call("/api/passage-ideas", { set: "birthday-party", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "Timing", question: "Shorter?" }, PAT)).status).toBe(201);
-    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }] }, PAT)).status).toBe(201);
+    expect(
+      (
+        await call(
+          "/api/passage-ideas",
+          {
+            set: "birthday-party",
+            ideaId: IDEA,
+            anchor: { docId: "bylaws", sha, start: 3, end: 4 },
+            title: "Timing",
+            question: "Shorter?",
+          },
+          PAT,
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await call(
+          `/api/passage-ideas/${IDEA}/edit`,
+          {
+            set: "birthday-party",
+            expectedRev: 1,
+            title: "Timing",
+            sections: [],
+            changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }],
+          },
+          PAT,
+        )
+      ).status,
+    ).toBe(201);
     const range = { docId: "bylaws", sha: await sha256Hex(A1_TEXT), start: 3, end: 4 };
-    expect((await call("/api/wording-suggestions", { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: SUGGESTION, sourceRev: 2, range, replacement: "Allow 35 days." }, LEE)).status).toBe(201);
-    expect((await call(`/api/wording-suggestions/${SUGGESTION}/review`, { set: "birthday-party", expectedRev: 2, action: "accept" }, PAT, auto())).status).toBe(201);
+    expect(
+      (
+        await call(
+          "/api/wording-suggestions",
+          { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: SUGGESTION, sourceRev: 2, range, replacement: "Allow 35 days." },
+          LEE,
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await call(
+          `/api/wording-suggestions/${SUGGESTION}/review`,
+          { set: "birthday-party", expectedRev: 2, action: "accept" },
+          PAT,
+          auto(),
+        )
+      ).status,
+    ).toBe(201);
     await settle();
     expect(outbound).not.toHaveBeenCalled();
     expect(await rows()).toEqual([]);
@@ -568,7 +896,10 @@ describe("automatic mode (each filed draft save)", () => {
 
   it("never holds up a save on a hung endpoint", async () => {
     const hung = vi.fn<Outbound>(() => new Promise<Response>(() => {}));
-    const res = await Promise.race([proposeAs(PAT, auto({ outbound: hung })), new Promise<"slow">((r) => setTimeout(() => r("slow"), 2_000))]);
+    const res = await Promise.race([
+      proposeAs(PAT, auto({ outbound: hung })),
+      new Promise<"slow">((r) => setTimeout(() => r("slow"), 2_000)),
+    ]);
     expect(res).not.toBe("slow");
     expect((res as Response).status).toBe(201);
     await until(() => hung.mock.calls.length === 1);
@@ -578,15 +909,26 @@ describe("automatic mode (each filed draft save)", () => {
   it("ends quietly when a review is already running or a limit is reached", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const number = (await json(await proposeAs(PAT, on())))["number"] as number;
-    await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', ?, 'running', 'busy', 'gpt-test', '{}', NULL, ?, ?, NULL)").bind(number, NOW, at(600_000)).run();
+    await t.db
+      .prepare(
+        "INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', ?, 'running', 'busy', 'gpt-test', '{}', NULL, ?, ?, NULL)",
+      )
+      .bind(number, NOW, at(600_000))
+      .run();
     expect((await editAs(number, 1, BASE.replace(/30 days\.\n$/, "21 days.\n"), PAT, auto())).status).toBe(201);
     await settle();
     await t.db.prepare("DELETE FROM reviews").run();
     await t.db.prepare("UPDATE review_settings SET person_hourly_limit = 1").run();
-    await t.db.prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 1)").bind(await fingerprint(PAT, KEY), NOW).run();
+    await t.db
+      .prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 1)")
+      .bind(await fingerprint(PAT, KEY), NOW)
+      .run();
     expect((await editAs(number, 2, BASE.replace(/30 days\.\n$/, "22 days.\n"), PAT, auto())).status).toBe(201);
     await settle();
-    await t.db.prepare("UPDATE review_settings SET person_hourly_limit = 5, hourly_limit = 1, window_start = ?, window_count = 1").bind(NOW).run();
+    await t.db
+      .prepare("UPDATE review_settings SET person_hourly_limit = 5, hourly_limit = 1, window_start = ?, window_count = 1")
+      .bind(NOW)
+      .run();
     expect((await editAs(number, 3, BASE.replace(/30 days\.\n$/, "23 days.\n"), PAT, auto())).status).toBe(201);
     await settle();
     expect(outbound).not.toHaveBeenCalled();
@@ -609,11 +951,15 @@ describe("automatic mode (each filed draft save)", () => {
     outbound.mockImplementation(async () => reply("A good review."));
     expect((await review(number, PAT)).status).toBe(201);
     await t.db.prepare("UPDATE review_settings SET mode = 'auto'").run();
-    outbound.mockImplementation(async () => { throw new DOMException("slow", "TimeoutError"); });
+    outbound.mockImplementation(async () => {
+      throw new DOMException("slow", "TimeoutError");
+    });
     expect((await editAs(number, 1, BASE.replace(/30 days\.\n$/, "24 days.\n"), PAT, auto())).status).toBe(201);
     await settle();
     expect(outbound).toHaveBeenCalledTimes(2);
-    expect(await rows()).toEqual([expect.objectContaining({ state: "done", text: "A good review.", revs_json: JSON.stringify({ [String(number)]: 1 }) })]);
+    expect(await rows()).toEqual([
+      expect.objectContaining({ state: "done", text: "A good review.", revs_json: JSON.stringify({ [String(number)]: 1 }) }),
+    ]);
     expect((await json(await readReview(`set=birthday-party&number=${number}`)))["stale"]).toBe(true);
   });
 
@@ -656,7 +1002,10 @@ describe("automatic mode (each filed draft save)", () => {
     expect((await editAs(number, 1, BASE.replace(/30 days\.\n$/, "31 days.\n"), PAT, auto({ outbound: hung }))).status).toBe(201);
     await until(() => hung.mock.calls.length === 1);
     const later = on({ now: () => at(3_600_000) });
-    expect((await json(await readReview(`set=birthday-party&number=${number}`, PAT, later)))["review"]).toMatchObject({ state: "done", text: "Kept review." });
+    expect((await json(await readReview(`set=birthday-party&number=${number}`, PAT, later)))["review"]).toMatchObject({
+      state: "done",
+      text: "Kept review.",
+    });
     expect((await review(number, PAT, later)).status).toBe(201); // and the next run may start
   });
 
@@ -676,7 +1025,12 @@ describe("D1 queries (Workers Free allows 50 per request, a batch counting as on
     let n = 0;
     const raw = new WeakMap<object, D1Statement>();
     const wrap = (st: D1Statement): D1Statement => {
-      const w: D1Statement = { bind: (...v) => wrap(st.bind(...v)), first: () => (n++, st.first()) as never, all: () => (n++, st.all()) as never, run: () => (n++, st.run()) };
+      const w: D1Statement = {
+        bind: (...v) => wrap(st.bind(...v)),
+        first: () => (n++, st.first()) as never,
+        all: () => (n++, st.all()) as never,
+        run: () => (n++, st.run()),
+      };
       raw.set(w, st);
       return w;
     };

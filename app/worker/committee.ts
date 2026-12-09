@@ -1,8 +1,8 @@
-// POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?} (SPEC §15, §20; #24). Admin only (the route refuses
+// POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?} (SPEC §15; §20). Admin only (the route refuses
 // everyone else before the body is read, and the batch asserts it again). Changes only those three fields of `sets.config_json`, through the
 // validator import and restore use, and only if the stored three still equal `expected`, the values the form was read with: a stale read is a 409.
-import { cycleSlug } from "../src/core/admin";
-import { validateSetConfig } from "../src/core/setConfig";
+import { cycleSlug } from "../core/admin";
+import { validateSetConfig } from "../core/setConfig";
 import type { D1Statement } from "./d1";
 import { adminGuard, cycleTaken, endFounding, lost, problems } from "./admin";
 import { refuse } from "./read";
@@ -10,7 +10,8 @@ import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } fr
 
 export const FIELDS = ["cycle", "convention", "committee_rules"] as const;
 /** JSON with sorted keys, so the same value read back in another key order still matches. */
-export const canon = (v: unknown): string | undefined => JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+export const canon = (v: unknown): string | undefined =>
+  JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 /** `held` with `patch` applied. A null in the patch removes the field (a convention or a committee rule is optional); the validator then judges what is left, so a required field cannot be cleared. */
 export const mergeConfig = (held: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> =>
@@ -20,9 +21,16 @@ export const mergeConfig = (held: Record<string, unknown>, patch: Record<string,
  * Changes some fields of one set's `config_json` and nothing else: the stored `fields` must equal `expected` (the values the caller read; an absent
  * key is absent), the merged config must pass the shared validator, and the row must be unchanged at commit. `by.guard` is the caller's authority
  * asserted in the batch; `by.still` asks it again after a failed batch (403 when it is gone, 409 when someone else got there first).
- * Shared by committee settings (#24) and the chair's report order (#10). `by.also` is written with the change.
+ * Shared by committee settings and the chair's report order. `by.also` is written with the change.
  */
-export async function patchConfig({ db, now }: Ctx, set: string, fields: readonly string[], expected: Record<string, unknown>, patch: Record<string, unknown>, by: { guard: D1Statement; also?: D1Statement[]; still(): Promise<boolean> }): Promise<Response> {
+export async function patchConfig(
+  { db, now }: Ctx,
+  set: string,
+  fields: readonly string[],
+  expected: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  by: { guard: D1Statement; also?: D1Statement[]; still(): Promise<boolean> },
+): Promise<Response> {
   const read = (await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>())?.config_json;
   if (read === undefined) return refuse(404, "not-found");
   const held = JSON.parse(read) as Record<string, unknown>;
@@ -31,10 +39,19 @@ export async function patchConfig({ db, now }: Ctx, set: string, fields: readonl
   const merged = mergeConfig(held, patch);
   const checked = validateSetConfig(merged);
   if (!checked.config) return problems(400, "invalid-config", checked.errors);
-  // The past-cycle view tells cycles apart by slug (SPEC §11): a label a past cycle already has is refused, and so is any change while filed proposals sit under the held cycle: New term moves on (#87).
+  // The past-cycle view tells cycles apart by slug (SPEC §11): a label a past cycle already has is refused, and so is any change while filed proposals sit under the held cycle: New term moves on.
   if (patch["cycle"] !== undefined && cycleSlug(String(checked.config.cycle)) !== cycleSlug(String(held["cycle"]))) {
-    const used = (await db.prepare("SELECT DISTINCT cycle FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ cycle: string }>()).results;
-    if (cycleTaken(held["cycle"], checked.config.cycle, used.map((r) => r.cycle))) return refuse(409, "cycle-used");
+    const used = (
+      await db.prepare("SELECT DISTINCT cycle FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ cycle: string }>()
+    ).results;
+    if (
+      cycleTaken(
+        held["cycle"],
+        checked.config.cycle,
+        used.map((r) => r.cycle),
+      )
+    )
+      return refuse(409, "cycle-used");
   }
 
   const done = await commit(db, [
@@ -46,13 +63,22 @@ export async function patchConfig({ db, now }: Ctx, set: string, fields: readonl
     readVersion(db),
   ]);
   if (done.conflict) return (await by.still()) ? refuse(409, "conflict") : refuse(403, "forbidden");
-  return created({ config: Object.fromEntries(fields.filter((k) => merged[k] !== undefined).map((k) => [k, merged[k]])), dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
+  return created({
+    config: Object.fromEntries(fields.filter((k) => merged[k] !== undefined).map((k) => [k, merged[k]])),
+    dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null,
+  });
 }
 
 export async function committeeSettings(ctx: Ctx): Promise<Response> {
   const { db, member, body } = ctx;
   const { set, expected } = body;
-  if (typeof set !== "string" || !SET_ID.test(set) || !isObj(expected) || Object.keys(expected).some((k) => !(FIELDS as readonly string[]).includes(k))) return refuse(400, "bad-request");
+  if (
+    typeof set !== "string" ||
+    !SET_ID.test(set) ||
+    !isObj(expected) ||
+    Object.keys(expected).some((k) => !(FIELDS as readonly string[]).includes(k))
+  )
+    return refuse(400, "bad-request");
   const sent = FIELDS.filter((k) => body[k] !== undefined);
   if (!sent.length) return refuse(400, "bad-request");
   return patchConfig(ctx, set, FIELDS, expected, Object.fromEntries(sent.map((k) => [k, body[k]])), {

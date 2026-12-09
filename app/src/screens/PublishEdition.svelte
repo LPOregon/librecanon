@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { editionIllustrationText } from "../core/editionOutput";
+  import { editionIllustrationText } from "../../core/editionOutput";
   import Sheet from "../Sheet.svelte";
-  import { refusalText, saveWrite } from "../core/client";
-  import { freezeEdition, nextEditionSlug, type PublishEditionInput } from "../core/edition";
-  import { hashFor } from "../core/route";
-  import type { Selection } from "../core/select";
-  import type { SetSnapshot, Snapshot } from "../core/snapshot";
-  import { refreshSnapshot, writeRecovery } from "../core/state";
+  import { refusalText, saveWrite } from "../../core/client";
+  import { freezeEdition, nextEditionSlug, type PublishEditionInput } from "../../core/edition";
+  import { hashFor } from "../../core/route";
+  import type { Selection } from "../../core/select";
+  import type { SetSnapshot, Snapshot } from "../../core/snapshot";
+  import { refreshSnapshot, writeRecovery } from "../../core/state";
 
   let { set, snapshot, illustration }: { set: SetSnapshot; snapshot: Snapshot; illustration?: Selection | undefined } = $props();
   let open = $state(false);
@@ -22,19 +22,33 @@
   let diagnostics = $state<string[]>([]);
   let reviewRevision = $state(0);
   let attemptedLink = $state("");
-  const hasFinal = $derived(set.editions.some(e => e.designation === "final"));
+  const hasFinal = $derived(set.editions.some((e) => e.designation === "final"));
   const slug = $derived(nextEditionSlug(set.editions, designation) ?? "");
-  const suggested = $derived(slug ? slug.replace(/^[a-z]/, c => c.toUpperCase()).replace("-", " ") : "");
+  const suggested = $derived(slug ? slug.replace(/^[a-z]/, (c) => c.toUpperCase()).replace("-", " ") : "");
   const request = $derived<PublishEditionInput>({
-    set: set.id, expectedRevision: reviewRevision, slug, title: title.trim() || suggested, date, designation, notes: notes.trim(),
+    set: set.id,
+    expectedRevision: reviewRevision,
+    slug,
+    title: title.trim() || suggested,
+    date,
+    designation,
+    notes: notes.trim(),
     composite: includeComposite
-      ? { included: true, ...(useIllustration && illustration ? { ids: illustration.ids, blanks: illustration.blanks, ...(illustration.order && { order: illustration.order }) } : {}) }
+      ? {
+          included: true,
+          ...(useIllustration && illustration
+            ? { ids: illustration.ids, blanks: illustration.blanks, ...(illustration.order && { order: illustration.order }) }
+            : {}),
+        }
       : { included: false, reason: reason.trim() },
   });
   const preview = $derived.by(() => {
     if (!open) return undefined;
-    try { return freezeEdition(snapshot, request); }
-    catch { return undefined; }
+    try {
+      return freezeEdition(snapshot, request);
+    } catch {
+      return undefined;
+    }
   });
 
   function begin() {
@@ -56,19 +70,28 @@
     const link = hashFor({ kind: "reports", set: reviewed.set, edition: reviewed.slug });
     attemptedLink = link;
     try {
-      const result = await saveWrite((post) => post("/api/editions", reviewed), () => {
-        open = false;
-        window.location.hash = link;
-      });
+      const result = await saveWrite(
+        (post) => post("/api/editions", reviewed),
+        () => {
+          open = false;
+          window.location.hash = link;
+        },
+      );
       if (result.kind === "refused") {
         diagnostics = result.refusal.problems ?? [];
-        message = result.refusal.error === "edition-too-large" ? "This edition is too large to store. Ask an admin to review its size."
-          : result.refusal.status === 409 ? "The record changed. Review the refreshed package before confirming."
-          : result.refusal.error === "publication-problems" ? "Resolve the publication problems below."
-          : refusalText(result.refusal);
+        message =
+          result.refusal.error === "edition-too-large"
+            ? "This edition is too large to store. Ask an admin to review its size."
+            : result.refusal.status === 409
+              ? "The record changed. Review the refreshed package before confirming."
+              : result.refusal.error === "publication-problems"
+                ? "Resolve the publication problems below."
+                : refusalText(result.refusal);
         if (result.refusal.status === 409) {
-          await refreshSnapshot().catch(() => { message = "Couldn’t refresh the package. Reload Reports before confirming."; });
-          if (set.editions.some(e => e.designation === "final") && designation !== "supplement") designation = "supplement";
+          await refreshSnapshot().catch(() => {
+            message = "Couldn’t refresh the package. Reload Reports before confirming.";
+          });
+          if (set.editions.some((e) => e.designation === "final") && designation !== "supplement") designation = "supplement";
         }
       } else if (result.kind === "uncertain") message = "Publication could not be confirmed. Check the permanent link before trying again.";
       else if (result.kind === "preflight-failed") message = result.message;
@@ -80,8 +103,16 @@
 
 <button type="button" class="btn" onclick={begin}>Publish edition…</button>
 <Sheet bind:open title="Publish edition" beforeClose={() => !pending}>
-  <form id="publish-edition" class="fields" onsubmit={(event) => { event.preventDefault(); void confirm(); }}>
-    <label>Designation
+  <form
+    id="publish-edition"
+    class="fields"
+    onsubmit={(event) => {
+      event.preventDefault();
+      void confirm();
+    }}
+  >
+    <label>
+      Designation
       <select bind:value={designation}>
         {#if hasFinal}<option value="supplement">Supplement</option>
         {:else}<option value="draft">Draft</option><option value="final">Final</option>{/if}
@@ -104,17 +135,24 @@
         <p>{preview.payload.composite.reason} Publication will include Report and Notice.</p>
       {/if}
       <h3>Package in report order</h3>
-      <ol>{#each preview.payload.proposals as p (p.id)}<li>#{p.id} {p.title}</li>{/each}</ol>
+      <ol>
+        {#each preview.payload.proposals as p (p.id)}<li>#{p.id} {p.title}</li>{/each}
+      </ol>
     {:else if preview}
       <ul>
         {#each preview.problems as problem}
           <li>
             {#if problem.id}<a href={hashFor({ kind: "proposal", set: set.id, id: problem.id })}>#{problem.id}</a>{/if}
-            {#if problem.code === "missing-fields"} Complete {problem.headings?.join(", ")}.
-            {:else if problem.code === "behind"} Update it to the current text.
-            {:else if problem.code === "unavailable-wording"} Exact wording could not be verified.
-            {:else if problem.code === "empty-package"} The package has no recommendations.
-            {:else} Review the choices for the full text as amended.{/if}
+            {#if problem.code === "missing-fields"}
+              Complete {problem.headings?.join(", ")}.
+            {:else if problem.code === "behind"}
+              Update it to the current text.
+            {:else if problem.code === "unavailable-wording"}
+              Exact wording could not be verified.
+            {:else if problem.code === "empty-package"}
+              The package has no recommendations.
+            {:else}
+              Review the choices for the full text as amended.{/if}
           </li>
         {/each}
       </ul>
@@ -123,17 +161,43 @@
     {/if}
     {#if reviewRevision !== snapshot.revision}
       <p class="notice">The record changed while you were reviewing it.</p>
-      <button type="button" class="btn is-plain" onclick={() => { reviewRevision = snapshot.revision; }}>Use the refreshed package</button>
+      <button
+        type="button"
+        class="btn is-plain"
+        onclick={() => {
+          reviewRevision = snapshot.revision;
+        }}
+      >
+        Use the refreshed package
+      </button>
     {/if}
     <p>The edition gets a permanent link. Later changes require a new edition.</p>
     {#if message}<p class="notice" role="alert">{message}</p>{/if}
-    {#if diagnostics.length}<ul>{#each diagnostics as problem}<li>{problem}</li>{/each}</ul>{/if}
+    {#if diagnostics.length}<ul>
+        {#each diagnostics as problem}<li>{problem}</li>{/each}
+      </ul>{/if}
     {#if $writeRecovery === "uncertain" && attemptedLink}
       <a href={attemptedLink}>Check the permanent link</a>
     {/if}
   </form>
   {#snippet footer()}
-    <button type="button" class="btn is-plain" disabled={pending} onclick={() => { open = false; }}>Cancel</button>
-    <button type="submit" form="publish-edition" class="btn" disabled={pending || $writeRecovery !== null || reviewRevision !== snapshot.revision || !preview?.ok || !slug}>Confirm publication</button>
+    <button
+      type="button"
+      class="btn is-plain"
+      disabled={pending}
+      onclick={() => {
+        open = false;
+      }}
+    >
+      Cancel
+    </button>
+    <button
+      type="submit"
+      form="publish-edition"
+      class="btn"
+      disabled={pending || $writeRecovery !== null || reviewRevision !== snapshot.revision || !preview?.ok || !slug}
+    >
+      Confirm publication
+    </button>
   {/snippet}
 </Sheet>

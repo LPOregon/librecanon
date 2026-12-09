@@ -1,10 +1,20 @@
-// #44: the DESIGN §12 states the #11 sweep could not cover: error screens, the loading skeleton under Slow 4G,
+// The DESIGN §12 states the sweep could not cover: error screens, the loading skeleton under Slow 4G,
 // long-content stress, and controls covered by the nav, tray, scrim, sheets or popovers.
 import { expect, test, type Page } from "@playwright/test";
 import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
-const SIZES = [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }];
-const SCREENS = ["/#/birthday-party", "/#/birthday-party/p/4.2", "/#/birthday-party/text", "/#/birthday-party/combine?sel=2,4.2", "/#/birthday-party/reports"];
+const SIZES = [
+  { width: 390, height: 844 },
+  { width: 820, height: 1180 },
+  { width: 1440, height: 900 },
+];
+const SCREENS = [
+  "/#/birthday-party",
+  "/#/birthday-party/p/4.2",
+  "/#/birthday-party/text",
+  "/#/birthday-party/combine?sel=2,4.2",
+  "/#/birthday-party/reports",
+];
 
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
@@ -16,34 +26,42 @@ const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentEl
  */
 async function coverage(page: Page, root = "body", scroll = true) {
   // Scroll-driven (the edge fade) and endless animations never finish; wait only for sheets and menus that are still opening.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.timeline !== document.timeline || a.effect?.getTiming().iterations === Infinity));
-  return page.evaluate(([root, scroll]) => {
-    const scope = document.querySelector(root)!;
-    const controls = [...scope.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [role=button]")];
-    const out: string[] = [];
-    let checked = 0;
-    const describe = (el: Element) => `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`;
-    for (const el of controls) {
-      // checkVisibility also sees the sections of a collapsed <details>; the skip link shows only on focus.
-      if (!el.checkVisibility({ visibilityProperty: true }) || el.closest("[inert]") || el.matches(".skip")) continue;
-      if (el.getBoundingClientRect().width === 0) continue;
-      if ((el as HTMLInputElement).type === "hidden") continue;
-      if (el.closest("[aria-hidden=true]")) {
-        if (el.tabIndex >= 0) out.push(`${describe(el)} is focusable inside aria-hidden`);
-        continue;
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== "running" || a.timeline !== document.timeline || a.effect?.getTiming().iterations === Infinity),
+  );
+  return page.evaluate(
+    ([root, scroll]) => {
+      const scope = document.querySelector(root)!;
+      const controls = [...scope.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [role=button]")];
+      const out: string[] = [];
+      let checked = 0;
+      const describe = (el: Element) =>
+        `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`;
+      for (const el of controls) {
+        // checkVisibility also sees the sections of a collapsed <details>; the skip link shows only on focus.
+        if (!el.checkVisibility({ visibilityProperty: true }) || el.closest("[inert]") || el.matches(".skip")) continue;
+        if (el.getBoundingClientRect().width === 0) continue;
+        if ((el as HTMLInputElement).type === "hidden") continue;
+        if (el.closest("[aria-hidden=true]")) {
+          if (el.tabIndex >= 0) out.push(`${describe(el)} is focusable inside aria-hidden`);
+          continue;
+        }
+        checked += 1;
+        if (scroll) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        const r = el.getBoundingClientRect();
+        const x = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1);
+        const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
+        const hit = document.elementFromPoint(x, y);
+        const label = (el as HTMLInputElement).labels?.[0];
+        if (hit && (el.contains(hit) || label?.contains(hit))) continue;
+        out.push(`${describe(el)} under ${hit?.tagName.toLowerCase()}.${hit?.className}`);
       }
-      checked += 1;
-      if (scroll) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-      const r = el.getBoundingClientRect();
-      const x = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1);
-      const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
-      const hit = document.elementFromPoint(x, y);
-      const label = (el as HTMLInputElement).labels?.[0];
-      if (hit && (el.contains(hit) || label?.contains(hit))) continue;
-      out.push(`${describe(el)} under ${hit?.tagName.toLowerCase()}.${hit?.className}`);
-    }
-    return { checked, out };
-  }, [root, scroll] as const);
+      return { checked, out };
+    },
+    [root, scroll] as const,
+  );
 }
 
 /** The covered controls in `root`, after checking that the scope held any control at all (an empty scope proves nothing). */
@@ -109,7 +127,12 @@ test.describe("loading skeleton", () => {
     });
     // DevTools' Slow 4G preset.
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 562.5, downloadThroughput: 180_000, uploadThroughput: 84_375 });
+    await cdp.send("Network.emulateNetworkConditions", {
+      offline: false,
+      latency: 562.5,
+      downloadThroughput: 180_000,
+      uploadThroughput: 84_375,
+    });
     // Hold the record until the skeleton has been captured, so the capture cannot race the load.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
@@ -125,13 +148,25 @@ test.describe("loading skeleton", () => {
     await expect(page.locator(".visually-hidden", { hasText: "Loading…" })).toHaveCount(1); // the word only for screen readers (DESIGN §6)
     await info.attach("skeleton-390-slow4g", { body: await page.screenshot(), contentType: "image/png" });
     // CLS cannot see the skeleton being replaced (removed and inserted nodes are not shifts), so compare boxes across the swap.
-    const boxes = () => page.evaluate(() => {
-      const top = (sel: string) => document.querySelector(sel)!.getBoundingClientRect().top;
-      return { bar: document.querySelector(".app-bar")!.getBoundingClientRect().height, main: top("main"), heading: top("main .skeleton.is-title, main h1") };
-    });
+    const boxes = () =>
+      page.evaluate(() => {
+        const top = (sel: string) => document.querySelector(sel)!.getBoundingClientRect().top;
+        return {
+          bar: document.querySelector(".app-bar")!.getBoundingClientRect().height,
+          main: top("main"),
+          heading: top("main .skeleton.is-title, main h1"),
+        };
+      });
     const before = await boxes();
     // The throttle is real: the app's script took Slow 4G time to arrive.
-    const js = await page.evaluate(() => Math.max(...performance.getEntriesByType("resource").filter((e) => e.name.endsWith(".js")).map((e) => e.duration)));
+    const js = await page.evaluate(() =>
+      Math.max(
+        ...performance
+          .getEntriesByType("resource")
+          .filter((e) => e.name.endsWith(".js"))
+          .map((e) => e.duration),
+      ),
+    );
     expect(js).toBeGreaterThan(1000);
     release();
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -158,8 +193,15 @@ test.describe("long content", () => {
       const template = proposal(json, "1");
       for (let n = set.proposals.length + 1; n <= 60; n++) {
         set.proposals.push({
-          ...template, id: `S${n}`, number: n, title: `Stress proposal ${n}`, edits: {}, comments: [],
-          statusHistory: [], considerationHistory: [], stateHistory: [],
+          ...template,
+          id: `S${n}`,
+          number: n,
+          title: `Stress proposal ${n}`,
+          edits: {},
+          comments: [],
+          statusHistory: [],
+          considerationHistory: [],
+          stateHistory: [],
         });
       }
       for (const p of set.proposals) p.status = "recommended";

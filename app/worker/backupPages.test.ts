@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { BACKUP_TABLES } from "../src/core/backupFile";
-import { fingerprint } from "../src/core/members";
+import { BACKUP_TABLES } from "../core/backupFile";
+import { fingerprint } from "../core/members";
 import { addComment, addMember, addProposal, addSet } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
 
 let t: TestDb;
-beforeAll(async () => { t = await openTestDb(); });
+beforeAll(async () => {
+  t = await openTestDb();
+});
 afterAll(() => t.dispose());
 const ROOT = "root@example.org";
 beforeEach(async () => {
@@ -32,7 +34,7 @@ it("returns every row across bounded pages at the selected version", async () =>
     const page = await call("/api/admin/export/page", { version, table: "comments", after }, ROOT);
     expect(page.status).toBe(200);
     const { rows: current, next } = await json(page);
-    rows.push(...current as unknown[]);
+    rows.push(...(current as unknown[]));
     after = next as string | null;
     pages++;
   } while (after !== null && pages < 20);
@@ -83,10 +85,12 @@ it("does not call a record invalid when a write lands in the middle of a validat
     const job = await t.db.prepare("SELECT cursor FROM backup_export_validation").first<{ cursor: string }>();
     if ((JSON.parse(job!.cursor) as { table: number }).table > members) break;
   }
-  const raced = afterRead("SELECT CAST(rowid AS TEXT) AS cursor", () => t.db.batch([
-    t.db.prepare("UPDATE proposals SET state = 'withdrawn'"),
-    t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1"),
-  ]));
+  const raced = afterRead("SELECT CAST(rowid AS TEXT) AS cursor", () =>
+    t.db.batch([
+      t.db.prepare("UPDATE proposals SET state = 'withdrawn'"),
+      t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1"),
+    ]),
+  );
   const response = await call("/api/admin/export/end", { version }, ROOT, deps({ db: raced }));
   expect(await json(response)).toEqual({ error: "backup-version-changed" });
 });

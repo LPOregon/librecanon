@@ -1,0 +1,226 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { committeeFieldErrors } from "../../core/fieldProblems";
+  import { refusalText } from "../../core/client";
+  import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
+  import type { SetSnapshot } from "../../core/snapshot";
+  import type { AdminContext } from "./adminContext";
+
+  let {
+    ctx,
+    set,
+    why,
+    report,
+  }: {
+    ctx: AdminContext;
+    set: SetSnapshot;
+    why: Snippet<[string]>;
+    report: Snippet<[string]>;
+  } = $props();
+
+  // Committee settings (SPEC §15): cycle, convention and the two guidance rules. `committeeRead` is exactly what the form was filled
+  // from, and travels as `expected`, so a save over a changed config is refused (409) and not merged.
+  type RuleForm = { label: string; detail: string; basis: string };
+  const RULES = [
+    { key: "quorum", title: "Committee quorum" },
+    { key: "recommendation", title: "Recommendation" },
+  ] as const;
+  type RuleKey = (typeof RULES)[number]["key"];
+  const blankRule = (): RuleForm => ({ label: "", detail: "", basis: "" });
+  let committeeRead: Record<string, unknown> = {};
+  let cycle = $state("");
+  let convName = $state("");
+  let convDate = $state("");
+  let ruleForm = $state<Record<RuleKey, RuleForm>>({ quorum: blankRule(), recommendation: blankRule() });
+  function fillCommittee(c: SetSnapshot["config"]) {
+    const conv = c.convention as { name?: string; date?: string } | undefined;
+    const rules = (c.committee_rules ?? {}) as Partial<Record<RuleKey, Partial<RuleForm>>>;
+    committeeRead = {
+      cycle: c.cycle,
+      ...(c.convention !== undefined && { convention: c.convention }),
+      ...(c.committee_rules !== undefined && { committee_rules: c.committee_rules }),
+    };
+    cycle = c.cycle;
+    convName = conv?.name ?? "";
+    convDate = conv?.date ?? "";
+    for (const { key } of RULES)
+      ruleForm[key] = { label: rules[key]?.label ?? "", detail: rules[key]?.detail ?? "", basis: rules[key]?.basis ?? "" };
+  }
+  /** A rule left wholly blank is absent. A blank basis is left out, not sent empty, so the Worker's refusal says a basis is required. */
+  const ruleOf = (key: RuleKey) => {
+    const f = ruleForm[key];
+    if (!f.label.trim() && !f.detail.trim() && !f.basis.trim()) return undefined;
+    const articles = ((committeeRead["committee_rules"] as Record<string, { articles?: unknown }> | undefined)?.[key] ?? {}).articles;
+    return {
+      ...(articles !== undefined && { articles }),
+      ...(f.label.trim() && { label: f.label.trim() }),
+      ...(f.detail.trim() && { detail: f.detail.trim() }),
+      ...(f.basis.trim() && { basis: f.basis.trim() }),
+    };
+  };
+  // A refused save (someone else changed the config) keeps the typing; the way back is to read the current settings, never to retry over them.
+  let committeeConflict = $state(false);
+  const loadCurrentCommittee = async () => {
+    ctx.busy = true;
+    try {
+      await refreshSnapshot();
+      if ($writeRecovery === null) {
+        ctx.fieldErr = {};
+        fillCommitteeForm();
+        committeeConflict = false;
+        ctx.error = null;
+      } else ctx.error = "The record could not be read yet. Try again.";
+    } catch {
+      ctx.error = "Couldn't read the record. Try again.";
+    } finally {
+      ctx.busy = false;
+    }
+  };
+  const saveCommittee = async () => {
+    const rules = Object.fromEntries(
+      RULES.flatMap(({ key }) => {
+        const r = ruleOf(key);
+        return r ? [[key, r]] : [];
+      }),
+    );
+    const blankConv = !convName.trim() && !convDate.trim();
+    const data = await ctx.run(
+      "committee",
+      "Committee settings saved.",
+      (post) =>
+        post("/api/admin/committee-settings", {
+          set: ctx.setId,
+          expected: committeeRead,
+          cycle: cycle.trim(),
+          convention: blankConv ? null : { name: convName.trim(), date: convDate.trim() },
+          committee_rules: Object.keys(rules).length ? rules : null,
+        }),
+      (list) => committeeFieldErrors(list, { convName, convDate }),
+    );
+    committeeConflict = !data && ctx.error === refusalText({ status: 409, error: "conflict" });
+  };
+  const MEANINGS: Array<[keyof SetSnapshot["config"]["statuses"][number], string]> = [
+    ["default", "the starting status"],
+    ["in_package", "goes in the committee's package"],
+    ["decided", "records a decision"],
+    ["enables_fold", "lets an amendment be folded into its parent"],
+    ["carry_forward", "carries into the next term"],
+  ];
+  const fillCommitteeForm = () => {
+    const now = snapshot.get();
+    if (now && set) fillCommittee(now.sets.find((x) => x.id === ctx.setId)?.config ?? set.config);
+  };
+
+  export { fillCommitteeForm as fill };
+  fillCommitteeForm();
+</script>
+
+<section class="admin-section">
+  <h3 id="admin-committee" tabindex="-1">Committee settings</h3>
+  <p class="help">
+    {#if ctx.isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it
+      does not set the rule.{:else}Only an admin can change these.{/if}
+  </p>
+  <div class="fields" oninput={ctx.unmark} onchange={ctx.unmark}>
+    <label class="field">
+      Cycle <input
+        class="input"
+        {...ctx.fa("committee-cycle")}
+        value={cycle}
+        readonly={!ctx.isAdmin}
+        oninput={(e) => (cycle = e.currentTarget.value)}
+      />{@render why("committee-cycle")}
+    </label>
+    <label class="field">
+      Convention name <input
+        class="input"
+        {...ctx.fa("committee-conv-name")}
+        value={convName}
+        readonly={!ctx.isAdmin}
+        oninput={(e) => (convName = e.currentTarget.value)}
+      />{@render why("committee-conv-name")}
+    </label>
+    <label class="field">
+      Convention date <input
+        class="input"
+        {...ctx.fa("committee-conv-date")}
+        type="date"
+        value={convDate}
+        readonly={!ctx.isAdmin}
+        oninput={(e) => (convDate = e.currentTarget.value)}
+      />{@render why("committee-conv-date")}
+    </label>
+    {#each RULES as { key, title } (key)}
+      <fieldset class="rule">
+        <legend>{title}</legend>
+        <label class="field">
+          Rule <input
+            class="input"
+            {...ctx.fa(`rule-${key}-label`)}
+            value={ruleForm[key].label}
+            readonly={!ctx.isAdmin}
+            oninput={(e) => (ruleForm[key].label = e.currentTarget.value)}
+          />{@render why(`rule-${key}-label`)}
+        </label>
+        <label class="field">
+          Detail <input
+            class="input"
+            {...ctx.fa(`rule-${key}-detail`)}
+            value={ruleForm[key].detail}
+            readonly={!ctx.isAdmin}
+            oninput={(e) => (ruleForm[key].detail = e.currentTarget.value)}
+          />{@render why(`rule-${key}-detail`)}
+        </label>
+        <label class="field">
+          Basis (the bylaws or authority it comes from) <input
+            class="input"
+            {...ctx.fa(`rule-${key}-basis`)}
+            value={ruleForm[key].basis}
+            readonly={!ctx.isAdmin}
+            oninput={(e) => (ruleForm[key].basis = e.currentTarget.value)}
+          />{@render why(`rule-${key}-basis`)}
+        </label>
+      </fieldset>
+    {/each}
+  </div>
+  {#if ctx.isAdmin}<div class="actions">
+      <button class="btn" disabled={ctx.busy || ctx.blocked} onclick={() => void saveCommittee()}>Save committee settings</button>
+    </div>{/if}
+  {@render report("committee")}
+  {#if committeeConflict}<p>
+      <button type="button" class="btn is-plain" disabled={ctx.busy} onclick={() => void loadCurrentCommittee()}>
+        Load the current settings
+      </button> <span class="help">Your typing is kept until you do.</span>
+    </p>{/if}
+  <h4>Statuses</h4>
+  <p class="help">
+    Changing a status during a cycle affects proposals that already have it, so statuses change only by importing the set's <code>
+      config.yml
+    </code>.
+  </p>
+  <ul class="statuses">
+    {#each set?.config.statuses ?? [] as st (st.id)}
+      <li>
+        <strong>{st.label}</strong>
+        <span class="help">
+          for {st.applies_to.join(" and ")}{#each MEANINGS.filter(([k]) => st[k]) as [, m] (m)}; {m}{/each}
+        </span>
+      </li>
+    {/each}
+  </ul>
+</section>
+
+<style>
+  /* Admin.svelte's shared section rules (`.admin :global(:where(.admin-section) fieldset)`) reset margin and padding: this one names its own root too, so it outranks them. */
+  .admin-section fieldset.rule {
+    display: grid;
+    gap: var(--s-3);
+    margin-top: var(--s-4);
+  }
+  .admin-section fieldset.rule legend {
+    font-weight: 500;
+  }
+  .statuses {
+    padding-left: var(--s-5);
+  }
+</style>

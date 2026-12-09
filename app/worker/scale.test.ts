@@ -1,8 +1,8 @@
 // Scale check (SPEC §16): a 60-page adopted text (~1,500 sentences) with 200 proposals, a realistic comment and decision
-// history, assembled from a real local D1, then 30 proposals combined. It prints the figures the release record needs (#16);
+// history, assembled from a real local D1, then 30 proposals combined. It prints the figures the release record needs;
 // vitest hides console output, so read them with `npx vitest run worker/scale.test.ts --silent=false`.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { combineSet } from "../src/core/compute";
+import { combineSet } from "../core/compute";
 import { addComment, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
@@ -16,7 +16,14 @@ const EVENTS = 300;
 const policy = Array.from({ length: 200 }, (_, i) => `Policy ${i + 1} requires step ${i + 1}.`).join("\n") + "\n";
 const policyLines = policy.split("\n");
 
-const base = Array.from({ length: ARTICLES }, (_, a) => [`## Article ${a + 1}`, "", ...Array.from({ length: PER_ARTICLE }, (_, s) => `Section ${a + 1}.${s + 1} states rule number ${s + 1} of article ${a + 1}.`), ""].join("\n")).join("\n");
+const base = Array.from({ length: ARTICLES }, (_, a) =>
+  [
+    `## Article ${a + 1}`,
+    "",
+    ...Array.from({ length: PER_ARTICLE }, (_, s) => `Section ${a + 1}.${s + 1} states rule number ${s + 1} of article ${a + 1}.`),
+    "",
+  ].join("\n"),
+).join("\n");
 const lines = base.split("\n");
 const editable = lines.flatMap((l, i) => (l.startsWith("Section") ? [i] : []));
 
@@ -42,13 +49,22 @@ describe("a 60-page text with 200 proposals", () => {
       await addProposal(t.db, { id: `P${n}`, number: n, changes });
     }
     // Two rivals rewrite the same sentence: combining them is a real conflict.
-    for (const [id, number] of [["X1", PROPOSALS + 1], ["X2", PROPOSALS + 2]] as const) {
+    for (const [id, number] of [
+      ["X1", PROPOSALS + 1],
+      ["X2", PROPOSALS + 2],
+    ] as const) {
       const edited = lines.slice();
       edited[editable[3]!] = `Section 1.4 now reads differently (${id}).`;
       await addProposal(t.db, { id, number, changes: { bylaws: edited.join("\n") } });
     }
-    for (let i = 0; i < COMMENTS; i++) await addComment(t.db, { proposal: i < HOT ? "P1" : `P${(i % (PROPOSALS - 1)) + 2}`, body: `Comment ${i}`, at: `2026-11-16T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z` });
-    for (let i = 0; i < EVENTS; i++) await addStatusEvent(t.db, { proposal: `P${(i % PROPOSALS) + 1}`, status: "proposed", note: `Event ${i}` });
+    for (let i = 0; i < COMMENTS; i++)
+      await addComment(t.db, {
+        proposal: i < HOT ? "P1" : `P${(i % (PROPOSALS - 1)) + 2}`,
+        body: `Comment ${i}`,
+        at: `2026-11-16T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`,
+      });
+    for (let i = 0; i < EVENTS; i++)
+      await addStatusEvent(t.db, { proposal: `P${(i % PROPOSALS) + 1}`, status: "proposed", note: `Event ${i}` });
 
     const t0 = performance.now();
     const snap = await assembleSnapshot(t.db);
@@ -61,7 +77,9 @@ describe("a 60-page text with 200 proposals", () => {
     const combined = combineSet(set, ids);
     const combine = performance.now() - t1;
 
-    console.log(`scale: ${lines.length} lines, ${PROPOSALS} proposals, ${COMMENTS} comments (${HOT} on one), ${EVENTS} events; assemble ${assemble.toFixed(0)} ms, snapshot ${(bytes / 1024).toFixed(0)} KB, combine 30 ${combine.toFixed(0)} ms; node ${process.version}`);
+    console.log(
+      `scale: ${lines.length} lines, ${PROPOSALS} proposals, ${COMMENTS} comments (${HOT} on one), ${EVENTS} events; assemble ${assemble.toFixed(0)} ms, snapshot ${(bytes / 1024).toFixed(0)} KB, combine 30 ${combine.toFixed(0)} ms; node ${process.version}`,
+    );
     expect(set.proposals).toHaveLength(PROPOSALS + 2);
     expect(combined.status).toBe("clean");
     const rivals = combineSet(set, [...ids, "X1", "X2"]);

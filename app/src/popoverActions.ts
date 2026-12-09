@@ -1,14 +1,27 @@
 // What the selection popover offers for a selection (SPEC §9 Highlight to edit). The popover finds the lines; this decides the actions.
 import { commentOn } from "./commentOn";
-import { selectedParagraphRange, changedSeeds, proposalsTouching, touchesHunk, unchangedSourceRange, type SelectionHit, type Seed } from "./core/edit/selection";
-import { mayComment, mayPropose, type PassageResume, type Session } from "./core/session";
-import type { SetSnapshot, SnapProposal } from "./core/snapshot";
-import { effectiveText, ownParent } from "./core/edit/draft";
-import { splitlines } from "./core/merge/merge";
-import { editsOf } from "./core/merge/difflib";
+import {
+  selectedParagraphRange,
+  changedSeeds,
+  proposalsTouching,
+  touchesHunk,
+  unchangedSourceRange,
+  type SelectionHit,
+  type Seed,
+} from "../core/edit/selection";
+import { mayComment, mayPropose, type PassageResume, type Session } from "../core/session";
+import type { SetSnapshot, SnapProposal } from "../core/snapshot";
+import { effectiveText, ownParent } from "../core/edit/draft";
+import { splitlines } from "../core/merge/merge";
+import { editsOf } from "../core/merge/difflib";
 
 export type PopoverAction = { label: string } & (
-  { signIn: PassageResume["action"] } | { run: () => void; propose?: true; /** Shown under More: the two lead actions are Comment and the wording action (#119 S7). */ more?: true }
+  | { signIn: PassageResume["action"] }
+  | {
+      run: () => void;
+      propose?: true;
+      /** Shown under More: the two lead actions are Comment and the wording action. */ more?: true;
+    }
 );
 
 /** The inputs that give the captured coordinates meaning, including implicit proposal ancestors. */
@@ -35,7 +48,7 @@ export function selectionActions(o: {
   docId: string;
   comparisonParent?: SnapProposal;
   propose: (seed: Seed) => void;
-  /** Where given (the Text screen), the wording action saves an idea instead of starting a proposal (#119 S8). */
+  /** Where given (the Text screen), the wording action saves an idea instead of starting a proposal. */
   idea?: (seed: Seed) => void;
   ask?: (seed: Seed) => void;
   /** Absent where amending is not offered (the Text screen: amend from the proposal). */
@@ -43,23 +56,37 @@ export function selectionActions(o: {
 }): PopoverAction[] {
   const { set, who, pick } = o;
   const doc = pick.docId ?? o.docId;
-  const withHighlight = (seed: Seed): Seed => pick.highlight ? { ...seed, highlight: pick.highlight } : seed;
+  const withHighlight = (seed: Seed): Seed => (pick.highlight ? { ...seed, highlight: pick.highlight } : seed);
   // On changed text (a hunk, with the proposals that made it): Amend #x and Comment.
   if (pick.hunks.length > 0) {
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
     const out: PopoverAction[] = [];
     // Comment leads; Amend and any further owner's Comment go under More.
-    if (mayComment(who, set.id)) owners.forEach((p, i) => out.push({ label: owners.length === 1 ? "Comment" : `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote), ...(i > 0 && { more: true as const }) }));
+    if (mayComment(who, set.id))
+      owners.forEach((p, i) =>
+        out.push({
+          label: owners.length === 1 ? "Comment" : `Comment on #${p.id}`,
+          run: () => commentOn(set, p, pick.quote),
+          ...(i > 0 && { more: true as const }),
+        }),
+      );
     if (o.amend && mayPropose(who, set.id)) {
       const amend = o.amend;
       // A passed-first proposal takes no amendment (SPEC §5): its wording is ratified as it stands.
       for (const p of owners.filter((x) => x.state === "open" && x.passedFirst === undefined)) {
         const parent = ownParent(set, p);
         const relative = pick.hunks.some((h) => h.parentRelative && h.owners.includes(p.id));
-        const edits = relative && parent ? editsOf(splitlines(effectiveText(set, parent, doc)), splitlines(effectiveText(set, p, doc))) : p.edits[doc] ?? [];
+        const edits =
+          relative && parent
+            ? editsOf(splitlines(effectiveText(set, parent, doc)), splitlines(effectiveText(set, p, doc)))
+            : (p.edits[doc] ?? []);
         const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)), edits);
-        out.push({ label: `Amend #${p.id}`, run: () => amend(p, (seeds.length > 0 ? seeds : changedSeeds(set, p, doc)).map(withHighlight)), more: true });
+        out.push({
+          label: `Amend #${p.id}`,
+          run: () => amend(p, (seeds.length > 0 ? seeds : changedSeeds(set, p, doc)).map(withHighlight)),
+          more: true,
+        });
       }
     }
     return out;
@@ -76,7 +103,8 @@ export function selectionActions(o: {
     const seed = withHighlight({ docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) });
     const out: PopoverAction[] = [];
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
-    if (parent.state === "open" && parent.passedFirst === undefined && o.amend && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend!(parent, [seed]), more: true });
+    if (parent.state === "open" && parent.passedFirst === undefined && o.amend && mayPropose(who, set.id))
+      out.push({ label: `Amend #${parent.id}`, run: () => o.amend!(parent, [seed]), more: true });
     return out;
   }
   const seed: Seed = { docId: doc, start: range[0], end: range[1], ...(sha && { baseSha: sha }) };
@@ -84,10 +112,14 @@ export function selectionActions(o: {
   const out: PopoverAction[] = [];
   if (mayPropose(who, set.id)) {
     if (o.ask) out.push({ label: "Comment", run: () => o.ask?.(seed) });
-    out.push(o.idea
-      ? { label: "Suggest wording", propose: true, run: () => o.idea?.(withHighlight(seed)) }
-      : { label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
+    out.push(
+      o.idea
+        ? { label: "Suggest wording", propose: true, run: () => o.idea?.(withHighlight(seed)) }
+        : { label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) },
+    );
   }
-  if (mayComment(who, set.id)) for (const p of proposalsTouching(set, doc, range[0], range[1])) out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote), more: true });
+  if (mayComment(who, set.id))
+    for (const p of proposalsTouching(set, doc, range[0], range[1]))
+      out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote), more: true });
   return out;
 }

@@ -52,7 +52,7 @@ These stay, whatever else relaxes:
 
 - Plain CSS and semantic HTML. No CSS framework, no component library, no icon font, no
   animation library, no CSS-in-JS.
-- Core (`app/src/core/`) never imports Svelte or CSS. UI slices normally touch screens and
+- Core (`app/core/`) never imports Svelte or CSS. UI slices normally touch screens and
   components only. A core change requires an explicitly reviewed exception naming its scope in
   the approved slice plan; that exception does not authorize unrelated core work.
 - Never render raw HTML from proposal bodies or comments; Markdown goes through `Markdown.svelte` only.

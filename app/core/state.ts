@@ -1,0 +1,279 @@
+// Framework-neutral app state: nanostores atoms, read through `$atom` in Svelte. This module never imports Svelte.
+// The snapshot is the Worker's `GET /api/snapshot`; a write is followed by `refreshSnapshot()`, never by patching it by hand.
+import { atom } from "nanostores";
+import { noteVersion } from "./passageUpdates";
+import { hashFor, parseHash, screenOf, type Route } from "./route";
+import type { Selection } from "./select";
+import { loadSnapshot, type Snapshot } from "./snapshot";
+import { SnapshotRefused } from "./snapshotRefused";
+
+export const route = atom<Route>({ kind: "picker" });
+export const snapshot = atom<Snapshot | null>(null);
+/** Each ruleset's last accepted Proposals/Combined selection, so other screens (Text, Proposal) can carry it; the route owns the live value (SPEC §8). */
+export const remembered = atom<Record<string, Selection>>({});
+
+/** The Proposals list as the reader left it, per set, in memory only. `row` is the proposal whose row they left by. */
+export type ListView = { filter: string; query: string; section: string; cycle?: string | undefined; row?: string | undefined };
+export const LIST_VIEW: ListView = { filter: "all", query: "", section: "" };
+export const AWAITING_DECISION = "@pending";
+export const listViews = atom<Record<string, ListView>>({});
+export function patchListView(set: string, patch: Partial<ListView>): void {
+  listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });
+}
+
+/** The route of a screen just entered by in-app navigation, so the shell can move focus there; never set by the first load. */
+export const arrived = atom<Route | null>(null);
+/** How a route was reached. "quiet": the first load, or an edit of the URL in place. "push": a new history entry. "traverse": Back or Forward. */
+type How = "quiet" | "push" | "traverse";
+/** Marks a history entry the app has already shown, which tells Back and Forward from a followed link. */
+const SEEN = { librecanon: true };
+
+let started = false;
+/** The URL the route was last asked to follow, synchronously (the route atom itself updates inside a view transition). */
+let followed = "";
+
+function accept(next: Route, how: How): void {
+  if (next.kind === "set" || next.kind === "combine")
+    remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
+  // A Text route carries the selection when it names one; without `sel` it leaves the remembered one alone.
+  else if (next.kind === "text" && next.sel) remembered.set({ ...remembered.get(), [next.set]: next.sel });
+  followed = hashFor(next);
+  const prev = route.get();
+  if (
+    next.kind === "set" &&
+    next.filter === "pending" &&
+    (prev.kind !== "set" || prev.set !== next.set || prev.filter !== next.filter) &&
+    !(how === "traverse" && listViews.get()[next.set]?.filter === AWAITING_DECISION)
+  ) {
+    listViews.set({ ...listViews.get(), [next.set]: { ...LIST_VIEW, filter: AWAITING_DECISION } });
+  }
+  const entering = how !== "quiet" && screenOf(prev) !== screenOf(next);
+  if (entering) {
+    // Returning from a proposal that was not opened from a row (a shared link): its own row is the place to come back to.
+    if (prev.kind === "proposal" && next.kind === "set" && prev.set === next.set && !listViews.get()[next.set]?.row)
+      patchListView(next.set, { row: prev.id });
+    // A screen opened forward starts at its top, before it renders, so its own scrolling still wins. Back keeps the browser's.
+    if (how === "push") window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  route.set(next);
+  if (entering) arrived.set(next);
+}
+
+/** Accept a parsed route inside a same-document view transition when the browser
+ *  supports it; otherwise at once. Reduced motion is handled in CSS
+ *  (ui.css disables view-transition animation), so no JS check is needed.
+ *  No tick() here: core never imports Svelte; the transition captures the
+ *  microtask-flushed DOM update on its next frame. */
+function setRoute(next: Route, how: How): void {
+  type Doc = Document & { startViewTransition?: (cb: () => void) => void };
+  const d = globalThis.document as Doc | undefined;
+  if (typeof d?.startViewTransition === "function") d.startViewTransition(() => accept(next, how));
+  else accept(next, how);
+}
+
+/** The one in-app navigation: URL and route change together. A selection edit on the same screen uses "replace"; no transition. */
+export function navigate(next: Route, mode: "push" | "replace" = "push"): void {
+  // A late "replace" from a screen already being left (a snapshot refresh mid-transition) must not overwrite the URL that screen was left for.
+  if (mode === "replace" && followed) {
+    const cur = parseHash(followed);
+    if (cur.kind !== next.kind || ("set" in cur && "set" in next && cur.set !== next.set)) return;
+  }
+  const url = hashFor(next);
+  // Compare canonical forms: the browser percent-encodes characters such as `>` in the fragment.
+  if (hashFor(parseHash(window.location.hash || "#/")) !== url)
+    window.history[mode === "push" ? "pushState" : "replaceState"](SEEN, "", url);
+  accept(next, mode === "push" ? "push" : "quiet");
+}
+
+/** Boot the app once: route tracking and snapshot load. */
+export function init(): Promise<void> {
+  if (started) return Promise.resolve();
+  started = true;
+  window.history.replaceState(SEEN, "");
+  accept(parseHash(window.location.hash || "#/"), "quiet");
+  /** The boot redirect below changes the hash too, but it is still the first load. */
+  let redirect = "";
+  // hashchange and popstate both fire on most traversals; the second finds the route already current and does nothing.
+  const follow = () => {
+    const seen = window.history.state?.librecanon === true;
+    if (!seen) window.history.replaceState(SEEN, "");
+    const next = parseHash(window.location.hash || "#/");
+    // With one set the picker has nothing to choose: replace it (Back must not bounce off it) with the set's text.
+    const only = next.kind === "picker" ? singleSet() : undefined;
+    if (only) return window.location.replace(hashFor({ kind: "text", set: only.id }));
+    const url = hashFor(next);
+    if (url === followed) return; // the route is set inside a view transition, so it can lag the event that asked for it
+    followed = url;
+    setRoute(next, url === redirect ? "quiet" : seen ? "traverse" : "push");
+    redirect = "";
+  };
+  window.addEventListener("hashchange", follow);
+  window.addEventListener("popstate", follow);
+  return refreshSnapshot().then(() => {
+    const only = singleSet();
+    if (only && route.get().kind === "picker") {
+      redirect = hashFor({ kind: "text", set: only.id });
+      window.location.hash = redirect;
+    }
+  });
+}
+
+/** The one set of an instance that has exactly one: `#/` goes straight to it. */
+const singleSet = () => {
+  const sets = snapshot.get()?.sets ?? [];
+  return sets.length === 1 ? sets[0] : undefined;
+};
+
+/** Reads are numbered as they begin: the record held says which read published it, so an older read of another audience cannot undo it. */
+let seq = 0;
+let heldSeq = 0;
+/** Bumped when earlier reads must be discarded (a refusal, or a change of who the record is shown to). */
+let generation = 0;
+let anonymous = false;
+const readSnapshot = (held?: Snapshot): Promise<Snapshot> => (anonymous ? loadSnapshot(held, "omit") : loadSnapshot(held));
+
+/** The Worker (401/403) or Access (a redirect to its login) confirmed this session may no longer read the record: nothing read before may be shown again. */
+function revoke(): void {
+  generation++;
+  snapshot.set(null);
+  accessRefused.set(true);
+}
+
+/**
+ * Drop identity-bound state and invalidate earlier reads. After sign-out, read without the Access cookie until sign-in succeeds.
+ */
+export function forgetRecord(): void {
+  anonymous = true;
+  commentForms.clear();
+  commentRev.set(commentRev.get() + 1);
+  revoke();
+}
+
+export function resumeRecordAccess(): boolean {
+  if (!anonymous) return false;
+  anonymous = false;
+  generation++;
+  return true;
+}
+
+/** Read the snapshot again, after a write or on demand. `/api/snapshot` is read-after-write consistent and never cached for a private instance. */
+export async function refreshSnapshot(loader: () => Promise<Snapshot> = readSnapshot, checkedPrivate = false): Promise<Snapshot> {
+  const recovery = writeRecovery.get();
+  const mine = ++seq;
+  const started = generation;
+  let fresh: Snapshot;
+  try {
+    fresh = await loader();
+  } catch (e) {
+    if (started === generation && e instanceof SnapshotRefused && snapshot.get()) revoke();
+    throw e;
+  }
+  if (started !== generation) throw new Error("snapshot read began before access changed");
+  const accepted = snapshot.get();
+  if (accepted && fresh.revision < accepted.revision) return accepted;
+  snapshot.set(fresh);
+  noteVersion(fresh.revision);
+  heldSeq = mine;
+  accessRefused.set(false);
+  // An accepted read is the "check the record" an open recovery asks for (SPEC §7), unless a write is in flight or the recovery
+  // changed while this read was out (it may predate that write's outcome).
+  if (recovery !== "pending" && writeRecovery.get() === recovery && (!privateRecovery || checkedPrivate)) {
+    writeRecovery.set(null);
+    privateRecovery = undefined;
+    clearCommentRecovery();
+  }
+  return fresh;
+}
+
+/** True after the Worker (401/403) or Access (a redirect to its login) confirmed this session may no longer read the record: the screens show how to sign in again. */
+export const accessRefused = atom(false);
+
+/**
+ * A read the editor makes in the background. Unlike `refreshSnapshot` it never reads or clears a write recovery and never
+ * acknowledges a comment recovery: it only learns what others shared. Returns `updated`, `same` (nothing new for this audience),
+ * `stale` (older than what is held, begun before a refusal or audience change, or `alive()` went false) or `refused`; a failed
+ * read throws and is the caller's to retry. A refusal removes the shared record from memory: nothing read earlier may be shown again.
+ */
+export async function readPassively(
+  loader: (held?: Snapshot) => Promise<Snapshot> = readSnapshot,
+  alive: () => boolean = () => true,
+): Promise<"updated" | "same" | "stale" | "refused"> {
+  const mine = ++seq;
+  const started = generation;
+  let fresh: Snapshot;
+  try {
+    fresh = await loader(snapshot.get() ?? undefined);
+  } catch (e) {
+    if (!(e instanceof SnapshotRefused)) throw e;
+    if (started !== generation || !alive()) return "stale";
+    revoke();
+    return "refused";
+  }
+  if (started !== generation || !alive()) return "stale";
+  const held = snapshot.get();
+  if (held && fresh.revision < held.revision) return "stale";
+  if (held && fresh.revision === held.revision) {
+    if (fresh.visibility === held.visibility) return "same";
+    // Another audience's view of the same revision: only a read begun after the one held may replace it.
+    if (mine < heldSeq) return "stale";
+    generation++;
+  }
+  snapshot.set(fresh);
+  noteVersion(fresh.revision);
+  heldSeq = mine;
+  return "updated";
+}
+
+/**
+ * Whether the browser may write, app-wide so it survives a screen remount or a closed sheet: `pending` (a write is in flight),
+ * `uncertain` (the last write's result is unknown) or `refresh` (it was saved but the record could not be read). Writes stay off
+ * while it is set; `saveWrite` clears `pending`, and only an accepted snapshot read clears the other two.
+ */
+export const writeRecovery = atom<null | "pending" | "uncertain" | "refresh">(null);
+let privateRecovery: (() => Promise<unknown>) | undefined;
+
+export function setPrivateRecovery(read?: () => Promise<unknown>): void {
+  privateRecovery = read;
+}
+
+export async function checkWriteRecord(): Promise<Snapshot> {
+  const started = generation;
+  const read = privateRecovery;
+  if (read) await read();
+  if (started !== generation) throw new Error("record check began before access changed");
+  return refreshSnapshot(readSnapshot, read === privateRecovery);
+}
+
+// `refreshPending`: the comment was saved but the snapshot read failed; only a read is offered.
+type CommentFormState = { body: string; mode: "idle" | "sending" | "uncertain"; refreshPending: boolean };
+
+// Per-proposal comment form state, memory-only (nothing confirmed is written to browser storage, SPEC §20). Proposal.svelte remounts
+// on every proposal navigation ({#key r.id} in App.svelte), so a draft and an unconfirmed send live here, keyed by set and number,
+// and never leak onto another proposal.
+const commentForms = new Map<string, CommentFormState>();
+
+/** Bumped whenever a comment form's mode or flag changes, so a mounted screen (a new instance after navigation) re-reads it. */
+export const commentRev = atom(0);
+export function patchCommentForm(setId: string, number: number, patch: Partial<CommentFormState>): void {
+  Object.assign(getCommentForm(setId, number), patch);
+  commentRev.set(commentRev.get() + 1);
+}
+function clearCommentRecovery(): void {
+  let changed = false;
+  for (const f of commentForms.values()) {
+    if (f.mode === "uncertain" || f.refreshPending) changed = true;
+    if (f.mode === "uncertain") f.mode = "idle";
+    f.refreshPending = false;
+  }
+  if (changed) commentRev.set(commentRev.get() + 1);
+}
+
+export function getCommentForm(setId: string, number: number): CommentFormState {
+  const k = `${setId}:${number}`;
+  let form = commentForms.get(k);
+  if (!form) {
+    form = { body: "", mode: "idle", refreshPending: false };
+    commentForms.set(k, form);
+  }
+  return form;
+}

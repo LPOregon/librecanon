@@ -1,12 +1,27 @@
-import { cycleCloseOf } from "../src/core/newTerm";
+import { cycleCloseOf } from "../core/newTerm";
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
 // (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
-import { editionBaseShas } from "../src/core/edition";
-import { sha256Hex } from "../src/core/hash";
-import { isSafeName } from "../src/core/members";
-import { redactEdition, redactSnapshot } from "../src/core/redact";
-import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type Correction, type CutItem, type EditionDoc, type FrozenProposal, type StatusEntry, type Snapshot, type VersionInfo, type Visibility, type Wording } from "../src/core/snapshot";
+import { editionBaseShas } from "../core/edition";
+import { sha256Hex } from "../core/hash";
+import { isSafeName } from "../core/members";
+import { redactEdition, redactSnapshot } from "../core/redact";
+import {
+  BACKUP_FORMAT_V,
+  CONFIG_FORMAT_V,
+  EDITION_FORMAT_V,
+  ENGINE_VERSION,
+  SNAPSHOT_FORMAT_V,
+  type Correction,
+  type CutItem,
+  type EditionDoc,
+  type FrozenProposal,
+  type StatusEntry,
+  type Snapshot,
+  type VersionInfo,
+  type Visibility,
+  type Wording,
+} from "../core/snapshot";
 import type { D1 } from "./d1";
 import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { readRationales } from "./rationale";
@@ -32,12 +47,13 @@ export type ReadDeps = {
   cache?: EdgeCache;
   /** The running engine version, part of every cache key; defaults to this build's. */
   engine?: string;
-  /** The machine-review endpoint and key (#70), from REVIEW_BASE_URL and the REVIEW_API_KEY secret; absent when either is unset or invalid. Never stored in D1 or sent to a browser. */
+  /** The machine-review endpoint and key, from REVIEW_BASE_URL and the REVIEW_API_KEY secret; absent when either is unset or invalid. Never stored in D1 or sent to a browser. */
   review?: { baseUrl: string; key: string };
 };
 
 const PRIVATE = { "content-type": "application/json", "cache-control": "private, no-store" };
-export const refuse = (status: number, error: string, extra: Record<string, string> = {}): Response => new Response(JSON.stringify({ error }), { status, headers: { ...PRIVATE, ...extra } });
+export const refuse = (status: number, error: string, extra: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify({ error }), { status, headers: { ...PRIVATE, ...extra } });
 
 /** The same response, marked uncacheable everywhere: private data must never be stored and replayed. */
 function uncacheable(response: Response): Response {
@@ -70,7 +86,9 @@ const unavailable = (where: string): Response => {
 export async function gate(request: Request, deps: ReadDeps, openFor: readonly Visibility[]): Promise<Response | Allowed> {
   let settings: { visibility: string; data_version: number } | null;
   try {
-    settings = await deps.db.prepare("SELECT data_version, visibility FROM instance_settings WHERE id = 1").first<{ visibility: string; data_version: number }>();
+    settings = await deps.db
+      .prepare("SELECT data_version, visibility FROM instance_settings WHERE id = 1")
+      .first<{ visibility: string; data_version: number }>();
   } catch {
     return unavailable("settings");
   }
@@ -88,60 +106,160 @@ export async function gate(request: Request, deps: ReadDeps, openFor: readonly V
     return refuse(500, "not-configured");
   }
   try {
-    if (!(await deps.db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ?").bind(print).first())) return refuse(403, "not-on-list");
+    if (!(await deps.db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ?").bind(print).first()))
+      return refuse(403, "not-on-list");
   } catch {
     return unavailable("members");
   }
   return { open: false, visibility, dataVersion };
 }
 
-const VERSION: VersionInfo = { engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: BACKUP_FORMAT_V, edition: EDITION_FORMAT_V } };
+const VERSION: VersionInfo = {
+  engine: ENGINE_VERSION,
+  formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: BACKUP_FORMAT_V, edition: EDITION_FORMAT_V },
+};
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const JSON_HEADERS = { "content-type": "application/json" };
 
 /** `If-None-Match` names this validator (weak comparison, as the HTTP rules say for GET). */
-const matches = (header: string | null, etag: string): boolean => (header ?? "").split(",").some((v) => v.trim() === "*" || v.trim().replace(/^W\//, "") === etag.replace(/^W\//, ""));
+const matches = (header: string | null, etag: string): boolean =>
+  (header ?? "").split(",").some((v) => v.trim() === "*" || v.trim().replace(/^W\//, "") === etag.replace(/^W\//, ""));
 
 /** A built body, with the visibility and `data_version` it was actually built from (not the ones read a moment earlier). */
 type Built = { body: string; revision: number; visibility: Visibility } | Response;
 
 const FROZEN_PROPOSAL_FIELDS = {
-  id: true, title: true, number: true, author: true, cycle: true, status: true, statusHistory: true, considerationHistory: true,
-  reportNumber: true, origin: true, passedFirst: true, minorityReport: true, condition: true, revision: true, blanks: true, body: true, edits: true,
-  alternatives: true, statusLabel: true, decisionId: true, passages: true, procedure: true, locations: true, placementHistory: true, placement: true, rationales: true,
+  id: true,
+  title: true,
+  number: true,
+  author: true,
+  cycle: true,
+  status: true,
+  statusHistory: true,
+  considerationHistory: true,
+  reportNumber: true,
+  origin: true,
+  passedFirst: true,
+  minorityReport: true,
+  condition: true,
+  revision: true,
+  blanks: true,
+  body: true,
+  edits: true,
+  alternatives: true,
+  statusLabel: true,
+  decisionId: true,
+  passages: true,
+  procedure: true,
+  locations: true,
+  placementHistory: true,
+  placement: true,
+  rationales: true,
 } satisfies Record<keyof FrozenProposal, true>;
 
-const counted = (v: unknown): boolean => isObj(v) && Object.keys(v).length === 3 && ["yes", "no", "abstain"].every((k) => Number.isSafeInteger(v[k]));
+const counted = (v: unknown): boolean =>
+  isObj(v) && Object.keys(v).length === 3 && ["yes", "no", "abstain"].every((k) => Number.isSafeInteger(v[k]));
 /** Fields the edition reader prints as text, a count and a roll: each absent or of the printed shape. */
 const PRINTED = ["id", "status", "question", "date", "by", "note", "ballot", "reason", "source"];
-const printable = (e: Record<string, unknown>): boolean => PRINTED.every((k) => e[k] === undefined || typeof e[k] === "string")
-  && (e["tally"] === undefined || counted(e["tally"]))
-  && (e["roll"] === undefined || (Array.isArray(e["roll"]) && e["roll"].every((r) => isObj(r) && Object.keys(r).length === 2 && typeof r["member"] === "string" && typeof r["vote"] === "string")));
+const printable = (e: Record<string, unknown>): boolean =>
+  PRINTED.every((k) => e[k] === undefined || typeof e[k] === "string") &&
+  (e["tally"] === undefined || counted(e["tally"])) &&
+  (e["roll"] === undefined ||
+    (Array.isArray(e["roll"]) &&
+      e["roll"].every((r) => isObj(r) && Object.keys(r).length === 2 && typeof r["member"] === "string" && typeof r["vote"] === "string")));
 /** A frozen history list whose entries and corrections the edition reader can print; each correction carries a count (absent is fine). */
-const recorded = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((e) => isObj(e) && printable(e)
-  && (e["corrections"] === undefined || (Array.isArray(e["corrections"]) && e["corrections"].every((c) => isObj(c) && counted(c["tally"]) && printable(c))))));
+const recorded = (list: unknown): boolean =>
+  list === undefined ||
+  (Array.isArray(list) &&
+    list.every(
+      (e) =>
+        isObj(e) &&
+        printable(e) &&
+        (e["corrections"] === undefined ||
+          (Array.isArray(e["corrections"]) && e["corrections"].every((c) => isObj(c) && counted(c["tally"]) && printable(c)))),
+    ));
 
-/** The keys a frozen appendix item (#13) and its records may carry: anything else is refused, as for frozen proposals. */
+/** The keys a frozen appendix item and its records may carry: anything else is refused, as for frozen proposals. */
 const CUT_FIELDS = new Set(["id", "title", "number", "statusLabel", "decision", "vote", "amendments"] satisfies (keyof CutItem)[]);
-const CUT_DECISION_FIELDS = new Set(["id", "status", "date", "by", "note", "tally", "ballot", "roll", "withoutObjection", "consensus", "asAmended", "reconsiders", "boundRev", "corrections"] satisfies (keyof CutItem["decision"])[]);
-const CUT_VOTE_FIELDS = new Set(["id", "decision", "question", "placement", "carried", "boundRev", "date", "by", "note", "ballot", "tally", "roll", "withoutObjection", "consensus", "corrections"] satisfies (keyof CutItem["vote"])[]);
+const CUT_DECISION_FIELDS = new Set([
+  "id",
+  "status",
+  "date",
+  "by",
+  "note",
+  "tally",
+  "ballot",
+  "roll",
+  "withoutObjection",
+  "consensus",
+  "asAmended",
+  "reconsiders",
+  "boundRev",
+  "corrections",
+] satisfies (keyof CutItem["decision"])[]);
+const CUT_VOTE_FIELDS = new Set([
+  "id",
+  "decision",
+  "question",
+  "placement",
+  "carried",
+  "boundRev",
+  "date",
+  "by",
+  "note",
+  "ballot",
+  "tally",
+  "roll",
+  "withoutObjection",
+  "consensus",
+  "corrections",
+] satisfies (keyof CutItem["vote"])[]);
 const AMENDMENT_FIELDS = new Set(["id", "title"]);
 const CORRECTION_FIELDS = new Set(["id", "tally", "roll", "reason", "source", "by", "date", "recordedAt"] satisfies (keyof Correction)[]);
 const only = (v: Record<string, unknown>, keys: Set<string>) => Object.keys(v).every((k) => keys.has(k));
-const corrections = (v: Record<string, unknown>) => v["corrections"] === undefined || (v["corrections"] as unknown[]).every((c) => only(c as Record<string, unknown>, CORRECTION_FIELDS));
-/** Frozen accepted rationales (#65): the heading and text the body used, and who accepted them when (absent when there are none). */
-const accepted = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((r) => isObj(r)
-  && ["id", "heading", "text", "decision", "acceptedBy", "acceptedAt"].every((k) => typeof r[k] === "string") && Number.isSafeInteger(r["revision"])));
+const corrections = (v: Record<string, unknown>) =>
+  v["corrections"] === undefined || (v["corrections"] as unknown[]).every((c) => only(c as Record<string, unknown>, CORRECTION_FIELDS));
+/** Frozen accepted rationales: the heading and text the body used, and who accepted them when (absent when there are none). */
+const accepted = (list: unknown): boolean =>
+  list === undefined ||
+  (Array.isArray(list) &&
+    list.every(
+      (r) =>
+        isObj(r) &&
+        ["id", "heading", "text", "decision", "acceptedBy", "acceptedAt"].every((k) => typeof r[k] === "string") &&
+        Number.isSafeInteger(r["revision"]),
+    ));
 
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
 export function editionDoc(row: Record<string, unknown>, set: string, slug: string, strict = false): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
-  if (typeof f !== "object" || f === null || f["v"] !== EDITION_FORMAT_V || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
-  if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
-      || Object.keys(p).some((field) => !Object.hasOwn(FROZEN_PROPOSAL_FIELDS, field))
-      || (p["passedFirst"] !== undefined && oneLine(p["passedFirst"], 200) === undefined)
-      || !recorded(p["statusHistory"]) || !recorded(p["placementHistory"]) || !accepted(p["rationales"]) || (p["placement"] !== undefined && p["placement"] !== "reserve"))) throw new Error("edition has unsupported proposal fields");
+  if (
+    typeof f !== "object" ||
+    f === null ||
+    f["v"] !== EDITION_FORMAT_V ||
+    !Array.isArray(f["package"]) ||
+    !Array.isArray(f["documents"]) ||
+    !Array.isArray(f["proposals"]) ||
+    typeof f["composite"] !== "object" ||
+    f["composite"] === null
+  )
+    throw new Error("edition unreadable");
+  if (
+    f["proposals"].some(
+      (p: unknown) =>
+        !isObj(p) ||
+        typeof p["id"] !== "string" ||
+        !PROPOSAL_ID.test(p["id"]) ||
+        Object.keys(p).some((field) => !Object.hasOwn(FROZEN_PROPOSAL_FIELDS, field)) ||
+        (p["passedFirst"] !== undefined && oneLine(p["passedFirst"], 200) === undefined) ||
+        !recorded(p["statusHistory"]) ||
+        !recorded(p["placementHistory"]) ||
+        !accepted(p["rationales"]) ||
+        (p["placement"] !== undefined && p["placement"] !== "reserve"),
+    )
+  )
+    throw new Error("edition has unsupported proposal fields");
   const common = {
     set,
     slug,
@@ -155,17 +273,37 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     proposals: f["proposals"] as EditionDoc["proposals"],
   };
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
-  const proposalIds = new Set(common.proposals.map(p => p.id));
-  if (!strings(f["package"]) || new Set(f["package"]).size !== f["package"].length ||
-      f["package"].some(id => !proposalIds.has(id)) || proposalIds.size !== common.proposals.length) throw new Error("edition package unreadable");
+  const proposalIds = new Set(common.proposals.map((p) => p.id));
+  if (
+    !strings(f["package"]) ||
+    new Set(f["package"]).size !== f["package"].length ||
+    f["package"].some((id) => !proposalIds.has(id)) ||
+    proposalIds.size !== common.proposals.length
+  )
+    throw new Error("edition package unreadable");
   for (const p of common.proposals) {
-    const blanksOk = isObj(p.blanks) && Object.values(p.blanks).every((b) => isObj(b) && typeof b["label"] === "string" && strings(b["candidates"]));
-    if (!Array.isArray(p.body) || p.body.some((part) => !isObj(part) || typeof part["heading"] !== "string" || typeof part["text"] !== "string") ||
-        !Array.isArray(p.passages) || p.passages.some((item) => !isObj(item) || typeof item["doc"] !== "string" ||
-          typeof item["statement"] !== "string" || !strings(item["current"]) || !strings(item["proposed"]) ||
-          (item["consequential"] !== undefined && typeof item["consequential"] !== "string")) ||
-        !Array.isArray(p.statusHistory) || !Array.isArray(p.considerationHistory) ||
-        !isObj(p.edits) || !blanksOk || typeof p.title !== "string") throw new Error("edition proposal unreadable");
+    const blanksOk =
+      isObj(p.blanks) && Object.values(p.blanks).every((b) => isObj(b) && typeof b["label"] === "string" && strings(b["candidates"]));
+    if (
+      !Array.isArray(p.body) ||
+      p.body.some((part) => !isObj(part) || typeof part["heading"] !== "string" || typeof part["text"] !== "string") ||
+      !Array.isArray(p.passages) ||
+      p.passages.some(
+        (item) =>
+          !isObj(item) ||
+          typeof item["doc"] !== "string" ||
+          typeof item["statement"] !== "string" ||
+          !strings(item["current"]) ||
+          !strings(item["proposed"]) ||
+          (item["consequential"] !== undefined && typeof item["consequential"] !== "string"),
+      ) ||
+      !Array.isArray(p.statusHistory) ||
+      !Array.isArray(p.considerationHistory) ||
+      !isObj(p.edits) ||
+      !blanksOk ||
+      typeof p.title !== "string"
+    )
+      throw new Error("edition proposal unreadable");
   }
   // Restore rejects extra keys. Reads project the same fields from records already stored.
   function pick<T extends object>(value: T, keys: readonly (keyof T)[]): T {
@@ -179,15 +317,34 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
   const wording = (value: Wording): Wording => {
     const fields = pick(value, ["boundRev", "baseShas", "blanks", "edits"]);
     return {
-      ...fields, blanks: blanks(fields.blanks),
-      edits: fields.edits === null || fields.edits === "current" ? fields.edits
-        : Object.fromEntries(Object.entries(fields.edits).map(([id, edit]) => [id, pick(edit, ["baseSha", "edits"])])),
+      ...fields,
+      blanks: blanks(fields.blanks),
+      edits:
+        fields.edits === null || fields.edits === "current"
+          ? fields.edits
+          : Object.fromEntries(Object.entries(fields.edits).map(([id, edit]) => [id, pick(edit, ["baseSha", "edits"])])),
     };
   };
-  const counts = (values: Correction[]): Correction[] => values.map((c) =>
-    pick(c, ["id", "tally", "roll", "reason", "source", "by", "date", "recordedAt"]));
+  const counts = (values: Correction[]): Correction[] =>
+    values.map((c) => pick(c, ["id", "tally", "roll", "reason", "source", "by", "date", "recordedAt"]));
   const status = (entry: StatusEntry): StatusEntry => ({
-    ...pick(entry, ["id", "status", "date", "by", "note", "tally", "ballot", "roll", "withoutObjection", "consensus", "asAmended", "reconsiders", "boundRev", "wording", "corrections"]),
+    ...pick(entry, [
+      "id",
+      "status",
+      "date",
+      "by",
+      "note",
+      "tally",
+      "ballot",
+      "roll",
+      "withoutObjection",
+      "consensus",
+      "asAmended",
+      "reconsiders",
+      "boundRev",
+      "wording",
+      "corrections",
+    ]),
     ...(entry.wording && { wording: wording(entry.wording) }),
     ...(entry.corrections && { corrections: counts(entry.corrections) }),
   });
@@ -202,73 +359,187 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
       ...(entry.wording && { wording: wording(entry.wording) }),
       ...(entry.fromWording && { fromWording: wording(entry.fromWording) }),
     })),
-    ...(p.placementHistory && { placementHistory: p.placementHistory.map((entry) => ({
-      ...pick(entry, ["id", "decision", "question", "placement", "carried", "boundRev", "date", "by", "note", "tally", "ballot", "roll", "withoutObjection", "consensus", "corrections"]),
-      ...(entry.corrections && { corrections: counts(entry.corrections) }),
-    })) }),
-    ...(p.rationales && { rationales: p.rationales.map((r) => pick(r, ["id", "heading", "text", "decision", "revision", "acceptedBy", "acceptedAt"])) }),
-    ...(p.minorityReport && { minorityReport: {
-      ...pick(p.minorityReport, ["for", "declaredBy", "declaredAt", "signers"]),
-      signers: p.minorityReport.signers.map((signer) => pick(signer, ["name", "note"])),
-    } }),
+    ...(p.placementHistory && {
+      placementHistory: p.placementHistory.map((entry) => ({
+        ...pick(entry, [
+          "id",
+          "decision",
+          "question",
+          "placement",
+          "carried",
+          "boundRev",
+          "date",
+          "by",
+          "note",
+          "tally",
+          "ballot",
+          "roll",
+          "withoutObjection",
+          "consensus",
+          "corrections",
+        ]),
+        ...(entry.corrections && { corrections: counts(entry.corrections) }),
+      })),
+    }),
+    ...(p.rationales && {
+      rationales: p.rationales.map((r) => pick(r, ["id", "heading", "text", "decision", "revision", "acceptedBy", "acceptedAt"])),
+    }),
+    ...(p.minorityReport && {
+      minorityReport: {
+        ...pick(p.minorityReport, ["for", "declaredBy", "declaredAt", "signers"]),
+        signers: p.minorityReport.signers.map((signer) => pick(signer, ["name", "note"])),
+      },
+    }),
     ...(p.procedure && { procedure: pick(p.procedure, ["label", "detail"]) }),
   }));
   common.composite = common.composite.included
     ? pick(common.composite, ["included", "choices", "ids", "blanks"])
     : pick(common.composite, ["included", "reason"]);
   const { date, organization, committee, cycle, baseTexts } = f;
-  if (typeof date !== "string" || typeof organization !== "string" || typeof committee !== "string" || typeof cycle !== "string" || !isObj(baseTexts)) throw new Error("edition metadata unreadable");
+  if (
+    typeof date !== "string" ||
+    typeof organization !== "string" ||
+    typeof committee !== "string" ||
+    typeof cycle !== "string" ||
+    !isObj(baseTexts)
+  )
+    throw new Error("edition metadata unreadable");
   const documents = (f["documents"] as unknown[]).map((d) => {
-    if (!isObj(d) || typeof d["id"] !== "string" || typeof d["sha"] !== "string" || typeof d["title"] !== "string") throw new Error("edition document unreadable");
-    return { id: d["id"], sha: d["sha"], title: d["title"], ...(d["structure"] !== undefined && { structure: typeof d["structure"] === "string" ? d["structure"]
-      : pick(d["structure"] as Exclude<EditionDoc["documents"][number]["structure"], string | undefined>,
-         ["level1", "level2", "numbering", "level2_marker", "item_markers"]) }) };
+    if (!isObj(d) || typeof d["id"] !== "string" || typeof d["sha"] !== "string" || typeof d["title"] !== "string")
+      throw new Error("edition document unreadable");
+    return {
+      id: d["id"],
+      sha: d["sha"],
+      title: d["title"],
+      ...(d["structure"] !== undefined && {
+        structure:
+          typeof d["structure"] === "string"
+            ? d["structure"]
+            : pick(d["structure"] as Exclude<EditionDoc["documents"][number]["structure"], string | undefined>, [
+                "level1",
+                "level2",
+                "numbering",
+                "level2_marker",
+                "item_markers",
+              ]),
+      }),
+    };
   });
   const hashes = editionBaseShas(documents, common.proposals);
-  if (Object.keys(baseTexts).length !== hashes.size || [...hashes].some((sha) => !/^[a-f0-9]{64}$/.test(sha) || typeof baseTexts[sha] !== "string")) throw new Error("edition bases unreadable");
+  if (
+    Object.keys(baseTexts).length !== hashes.size ||
+    [...hashes].some((sha) => !/^[a-f0-9]{64}$/.test(sha) || typeof baseTexts[sha] !== "string")
+  )
+    throw new Error("edition bases unreadable");
   const { compositeTexts, compositeBadges, interactions, cut, supplement } = f;
   if (common.composite.included === true) {
-    if (!isObj(compositeTexts) || Object.keys(compositeTexts).length !== documents.length ||
-        documents.some(d => typeof compositeTexts[d.id] !== "string") || !strings(common.composite.ids) ||
-        common.composite.ids.some(id => !common.package.includes(id))) throw new Error("edition composite unreadable");
+    if (
+      !isObj(compositeTexts) ||
+      Object.keys(compositeTexts).length !== documents.length ||
+      documents.some((d) => typeof compositeTexts[d.id] !== "string") ||
+      !strings(common.composite.ids) ||
+      common.composite.ids.some((id) => !common.package.includes(id))
+    )
+      throw new Error("edition composite unreadable");
   } else if (common.composite.included !== false || typeof common.composite.reason !== "string" || compositeTexts !== undefined) {
     throw new Error("edition omission unreadable");
   }
-  if (compositeBadges !== undefined && (!common.composite.included || !isObj(compositeBadges) ||
-      Object.entries(compositeBadges).some(([doc, badges]) => !documents.some(d => d.id === doc) ||
-        !Array.isArray(badges) || badges.some((badge: unknown) => !isObj(badge) ||
-          typeof badge["line"] !== "number" || !Number.isSafeInteger(badge["line"]) || badge["line"] < 0 ||
-          !strings(badge["ids"]) || badge["ids"].some(id => !common.package.includes(id)))))) throw new Error("edition badges unreadable");
+  if (
+    compositeBadges !== undefined &&
+    (!common.composite.included ||
+      !isObj(compositeBadges) ||
+      Object.entries(compositeBadges).some(
+        ([doc, badges]) =>
+          !documents.some((d) => d.id === doc) ||
+          !Array.isArray(badges) ||
+          badges.some(
+            (badge: unknown) =>
+              !isObj(badge) ||
+              typeof badge["line"] !== "number" ||
+              !Number.isSafeInteger(badge["line"]) ||
+              badge["line"] < 0 ||
+              !strings(badge["ids"]) ||
+              badge["ids"].some((id) => !common.package.includes(id)),
+          ),
+      ))
+  )
+    throw new Error("edition badges unreadable");
   if (interactions !== undefined && !strings(interactions)) throw new Error("edition interactions unreadable");
   // Each cut item, and each amendment that left with it: out of the package and listed once. Its vote carried a cut of the
   // recommendation frozen with it (no bound wording), and every record holds only known keys of a printable shape.
   if (cut !== undefined) {
-    const named = (v: unknown) => isObj(v) && typeof v["id"] === "string" && PROPOSAL_ID.test(v["id"]) && !common.package.includes(v["id"]) && typeof v["title"] === "string";
+    const named = (v: unknown) =>
+      isObj(v) &&
+      typeof v["id"] === "string" &&
+      PROPOSAL_ID.test(v["id"]) &&
+      !common.package.includes(v["id"]) &&
+      typeof v["title"] === "string";
     const items = Array.isArray(cut) ? cut : [];
-    const ids = items.flatMap((c: unknown) => isObj(c) ? [c["id"], ...(Array.isArray(c["amendments"]) ? c["amendments"].map((a: unknown) => isObj(a) && a["id"]) : [])] : [c]);
+    const ids = items.flatMap((c: unknown) =>
+      isObj(c) ? [c["id"], ...(Array.isArray(c["amendments"]) ? c["amendments"].map((a: unknown) => isObj(a) && a["id"]) : [])] : [c],
+    );
     const amendment = (a: unknown) => named(a) && only(a as Record<string, unknown>, AMENDMENT_FIELDS);
-    const item = (c: unknown): boolean => isObj(c) && named(c) && only(c, CUT_FIELDS) && typeof c["statusLabel"] === "string" && Number.isSafeInteger(c["number"])
-      && isObj(c["decision"]) && only(c["decision"], CUT_DECISION_FIELDS) && typeof c["decision"]["id"] === "string" && typeof c["decision"]["status"] === "string"
-      && recorded([c["decision"]]) && corrections(c["decision"])
-      && isObj(c["vote"]) && only(c["vote"], CUT_VOTE_FIELDS) && c["vote"]["placement"] === "cut" && c["vote"]["carried"] === true
-      && typeof c["vote"]["id"] === "string" && typeof c["vote"]["question"] === "string" && Number.isSafeInteger(c["vote"]["boundRev"])
-      && c["vote"]["decision"] === c["decision"]["id"] && recorded([c["vote"]]) && corrections(c["vote"])
-      && (c["amendments"] === undefined || (Array.isArray(c["amendments"]) && c["amendments"].every(amendment)));
+    const item = (c: unknown): boolean =>
+      isObj(c) &&
+      named(c) &&
+      only(c, CUT_FIELDS) &&
+      typeof c["statusLabel"] === "string" &&
+      Number.isSafeInteger(c["number"]) &&
+      isObj(c["decision"]) &&
+      only(c["decision"], CUT_DECISION_FIELDS) &&
+      typeof c["decision"]["id"] === "string" &&
+      typeof c["decision"]["status"] === "string" &&
+      recorded([c["decision"]]) &&
+      corrections(c["decision"]) &&
+      isObj(c["vote"]) &&
+      only(c["vote"], CUT_VOTE_FIELDS) &&
+      c["vote"]["placement"] === "cut" &&
+      c["vote"]["carried"] === true &&
+      typeof c["vote"]["id"] === "string" &&
+      typeof c["vote"]["question"] === "string" &&
+      Number.isSafeInteger(c["vote"]["boundRev"]) &&
+      c["vote"]["decision"] === c["decision"]["id"] &&
+      recorded([c["vote"]]) &&
+      corrections(c["vote"]) &&
+      (c["amendments"] === undefined || (Array.isArray(c["amendments"]) && c["amendments"].every(amendment)));
     if (!Array.isArray(cut) || new Set(ids).size !== ids.length || !items.every(item)) throw new Error("edition appendix unreadable");
   }
-  if (supplement !== undefined && (!isObj(supplement) || typeof supplement["final"] !== "string" ||
-      typeof supplement["previous"] !== "string" || !strings(supplement["changed"]))) throw new Error("edition supplement unreadable");
+  if (
+    supplement !== undefined &&
+    (!isObj(supplement) ||
+      typeof supplement["final"] !== "string" ||
+      typeof supplement["previous"] !== "string" ||
+      !strings(supplement["changed"]))
+  )
+    throw new Error("edition supplement unreadable");
   return {
-    ...common, v: 2, publishedAt: common.date, date, organization, committee, cycle, documents,
+    ...common,
+    v: 2,
+    publishedAt: common.date,
+    date,
+    organization,
+    committee,
+    cycle,
+    documents,
     baseTexts: baseTexts as Record<string, string>,
     ...(compositeTexts !== undefined && { compositeTexts: compositeTexts as Record<string, string> }),
-    ...(compositeBadges !== undefined && { compositeBadges: Object.fromEntries(
-      Object.entries(compositeBadges as NonNullable<EditionDoc["compositeBadges"]>).map(([doc, badges]) =>
-        [doc, badges.map((badge) => pick(badge, ["line", "ids"]))]),
-    ) }),
+    ...(compositeBadges !== undefined && {
+      compositeBadges: Object.fromEntries(
+        Object.entries(compositeBadges as NonNullable<EditionDoc["compositeBadges"]>).map(([doc, badges]) => [
+          doc,
+          badges.map((badge) => pick(badge, ["line", "ids"])),
+        ]),
+      ),
+    }),
     ...(interactions !== undefined && { interactions }),
     ...(cut !== undefined && { cut: cut as NonNullable<EditionDoc["cut"]> }),
-    ...(supplement !== undefined && { supplement: { final: supplement["final"] as string, previous: supplement["previous"] as string, changed: supplement["changed"] as string[] } }),
+    ...(supplement !== undefined && {
+      supplement: {
+        final: supplement["final"] as string,
+        previous: supplement["previous"] as string,
+        changed: supplement["changed"] as string[],
+      },
+    }),
   };
 }
 
@@ -288,7 +559,8 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
   const attempt = async (): Promise<Built> => {
     try {
       const built = await build();
-      if (!(built instanceof Response) && allowed.open && built.visibility !== "public" && built.visibility !== "redacted") throw new Error("instance is no longer open");
+      if (!(built instanceof Response) && allowed.open && built.visibility !== "public" && built.visibility !== "redacted")
+        throw new Error("instance is no longer open");
       return built;
     } catch {
       return unavailable(scope.split("/")[0] ?? scope);
@@ -296,7 +568,8 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
   };
   const engine = deps.engine ?? ENGINE_VERSION;
   const stable = engine !== PLACEHOLDER_ENGINE;
-  const stamp = (visibility: Visibility, revision: number) => encodeURIComponent([engine, SNAPSHOT_FORMAT_V, EDITION_FORMAT_V, visibility, revision, scope].join("|"));
+  const stamp = (visibility: Visibility, revision: number) =>
+    encodeURIComponent([engine, SNAPSHOT_FORMAT_V, EDITION_FORMAT_V, visibility, revision, scope].join("|"));
   const tagOf = (visibility: Visibility, revision: number) => `W/"${stamp(visibility, revision)}"`;
   const known = tagOf(allowed.visibility, allowed.dataVersion);
   if (!allowed.open) {
@@ -305,16 +578,20 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
       return new Response(null, { status: 304, headers: { ...PRIVATE, etag: known } });
     }
     const built = await attempt();
-    return built instanceof Response ? built : new Response(built.body, {
-      headers: { ...PRIVATE, ...(conditional && { etag: tagOf(built.visibility, built.revision) }) },
-    });
+    return built instanceof Response
+      ? built
+      : new Response(built.body, {
+          headers: { ...PRIVATE, ...(conditional && { etag: tagOf(built.visibility, built.revision) }) },
+        });
   }
 
   const keyOf = (visibility: Visibility, revision: number) => `${new URL(request.url).origin}/__reads/${stamp(visibility, revision)}`;
-  const reply = (body: string, tag?: string) => new Response(body, { headers: { ...JSON_HEADERS, "cache-control": "no-cache", ...(tag && { etag: tag }) } });
+  const reply = (body: string, tag?: string) =>
+    new Response(body, { headers: { ...JSON_HEADERS, "cache-control": "no-cache", ...(tag && { etag: tag }) } });
 
   if (stable) {
-    if (matches(request.headers.get("if-none-match"), known)) return new Response(null, { status: 304, headers: { "cache-control": "no-cache", etag: known } });
+    if (matches(request.headers.get("if-none-match"), known))
+      return new Response(null, { status: 304, headers: { "cache-control": "no-cache", etag: known } });
     try {
       const hit = await deps.cache?.match(keyOf(allowed.visibility, allowed.dataVersion));
       if (hit) return reply(await hit.text(), known);
@@ -328,7 +605,10 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
   const tag = tagOf(built.visibility, built.revision);
   if (stable) {
     try {
-      await deps.cache?.put(keyOf(built.visibility, built.revision), new Response(built.body, { headers: { ...JSON_HEADERS, "cache-control": "public, s-maxage=31536000", etag: tag } }));
+      await deps.cache?.put(
+        keyOf(built.visibility, built.revision),
+        new Response(built.body, { headers: { ...JSON_HEADERS, "cache-control": "public, s-maxage=31536000", etag: tag } }),
+      );
     } catch {
       /* the read is already built; the next one will try again */
     }
@@ -363,7 +643,13 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
   // The name goes into the page and every record, so one that could break rendering is a broken roster row, not a sign-in.
   if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
   // A browser storage key scoped to this verified caller, derived from the keyed fingerprint: the address cannot be guessed from it (TP-05).
-  return ok({ name: member.name, admin: member.admin, roles: member.roles, ...(member.founding !== null && { founding: member.founding }), activityOwner: await sha256Hex("activity:" + print) });
+  return ok({
+    name: member.name,
+    admin: member.admin,
+    roles: member.roles,
+    ...(member.founding !== null && { founding: member.founding }),
+    activityOwner: await sha256Hex("activity:" + print),
+  });
 }
 
 /**
@@ -390,10 +676,22 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   try {
     // The caller's authority is read again in the same batch as the list: a demotion after the check above must not still return it.
     const [row, people, marker, still] = (await deps.db.batch([
-      deps.db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) THEN json_remove(new_term_json, '$.report', '$.rows', '$.included', '$.statuses', '$.cutoff', '$.name') END AS receipt FROM sets WHERE id = ?").bind(member.fingerprint, id),
-      deps.db.prepare("SELECT m.id AS id, m.name AS name, m.admin AS admin, m.founding AS founding, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id").bind(id),
+      deps.db
+        .prepare(
+          "SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) THEN json_remove(new_term_json, '$.report', '$.rows', '$.included', '$.statuses', '$.cutoff', '$.name') END AS receipt FROM sets WHERE id = ?",
+        )
+        .bind(member.fingerprint, id),
+      deps.db
+        .prepare(
+          "SELECT m.id AS id, m.name AS name, m.admin AS admin, m.founding AS founding, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id",
+        )
+        .bind(id),
       driftStatement(deps.db),
-      deps.db.prepare("SELECT m.admin AS admin, (SELECT role FROM member_roles WHERE fingerprint = m.fingerprint AND set_id = ?) AS role FROM members m WHERE m.fingerprint = ?").bind(id, member.fingerprint),
+      deps.db
+        .prepare(
+          "SELECT m.admin AS admin, (SELECT role FROM member_roles WHERE fingerprint = m.fingerprint AND set_id = ?) AS role FROM members m WHERE m.fingerprint = ?",
+        )
+        .bind(id, member.fingerprint),
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
     const now = still?.results[0];
     const admin = now?.["admin"] === 1;
@@ -401,9 +699,19 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
     if (set !== null && !row?.results.length) return refuse(404, "not-found");
     const stored = row?.results[0]?.["receipt"];
     const newTerm = admin && typeof stored === "string" ? cycleCloseOf(JSON.parse(stored)) : undefined;
-    const list = (people?.results ?? []).filter((p) => admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]), ...(admin && p["admin"] !== 1 && p["founding"] === "" && { founding: true }) }));
-    // Whether the sign-in list may be out of step with the tables (#77): instance-wide, a time and a step, never who.
-    return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]), ...(newTerm && { newTerm }) }), { headers: PRIVATE });
+    const list = (people?.results ?? [])
+      .filter((p) => admin || p["role"] !== null)
+      .map((p) => ({
+        id: Number(p["id"]),
+        name: String(p["name"]),
+        admin: p["admin"] === 1,
+        role: p["role"] === null ? null : String(p["role"]),
+        ...(admin && p["admin"] !== 1 && p["founding"] === "" && { founding: true }),
+      }));
+    // Whether the sign-in list may be out of step with the tables: instance-wide, a time and a step, never who.
+    return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]), ...(newTerm && { newTerm }) }), {
+      headers: PRIVATE,
+    });
   } catch {
     return unavailable("members");
   }
@@ -417,17 +725,31 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
   const number = Number(params.get("number"));
   const from = Number(params.get("from"));
   const to = Number(params.get("to"));
-  if (!SET_ID.test(set) || ![number, from, to].every((value) => Number.isSafeInteger(value) && value > 0) || from >= to) return refuse(400, "bad-request");
+  if (!SET_ID.test(set) || ![number, from, to].every((value) => Number.isSafeInteger(value) && value > 0) || from >= to)
+    return refuse(400, "bad-request");
   try {
-    const rows = await deps.db.prepare(`SELECT r.rev, r.changes_json, r.blanks_json FROM proposal_revisions r
+    const rows = await deps.db
+      .prepare(
+        `SELECT r.rev, r.changes_json, r.blanks_json FROM proposal_revisions r
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
       WHERE p.set_id = ? AND p.number = ? AND r.rev IN (?, ?) AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
-      AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`)
-      .bind(set, number, from, to, allowed.dataVersion).all<{ rev: number; changes_json: string; blanks_json: string }>();
+      AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`,
+      )
+      .bind(set, number, from, to, allowed.dataVersion)
+      .all<{ rev: number; changes_json: string; blanks_json: string }>();
     if (rows.results?.length !== 2) return refuse(404, "not-found");
-    return new Response(JSON.stringify(rows.results.map((row) => ({
-      revision: row.rev, changes: (JSON.parse(row.changes_json) as Array<{ docId: string; baseSha: string; text: string }>).map(({ docId, baseSha, text }) => ({ docId, baseSha, text })), blanks: JSON.parse(row.blanks_json),
-    }))), { headers: PRIVATE });
+    return new Response(
+      JSON.stringify(
+        rows.results.map((row) => ({
+          revision: row.rev,
+          changes: (JSON.parse(row.changes_json) as Array<{ docId: string; baseSha: string; text: string }>).map(
+            ({ docId, baseSha, text }) => ({ docId, baseSha, text }),
+          ),
+          blanks: JSON.parse(row.blanks_json),
+        })),
+      ),
+      { headers: PRIVATE },
+    );
   } catch {
     return unavailable("wording");
   }
@@ -435,14 +757,19 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
 
 async function respond(request: Request, deps: ReadDeps): Promise<Response | null> {
   const path = new URL(request.url).pathname;
-  if (path === "/api/passage-ideas/activity" && (request.method === "GET" || request.method === "HEAD")) return readSuggestionActivity(request, deps);
-  if (path === "/api/proposal-wording" && (request.method === "GET" || request.method === "HEAD")) return readWordingComparison(request, deps);
+  if (path === "/api/passage-ideas/activity" && (request.method === "GET" || request.method === "HEAD"))
+    return readSuggestionActivity(request, deps);
+  if (path === "/api/proposal-wording" && (request.method === "GET" || request.method === "HEAD"))
+    return readWordingComparison(request, deps);
   // Only the read of /api/members is here; its POST is the write route's.
   if (path === "/api/passage-ideas" && (request.method === "GET" || request.method === "HEAD")) return readPassageIdeas(request, deps);
   if (path === "/api/report-rationales" && (request.method === "GET" || request.method === "HEAD")) return readRationales(request, deps);
   // Only the read of /api/review is here; its POST is the write route's.
   if (path === "/api/review") return request.method === "GET" || request.method === "HEAD" ? readReview(request, deps) : null;
-  if (path === "/api/admin/review") return request.method === "GET" || request.method === "HEAD" ? adminReviewRead(request, deps) : refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
+  if (path === "/api/admin/review")
+    return request.method === "GET" || request.method === "HEAD"
+      ? adminReviewRead(request, deps)
+      : refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
   if (path === "/api/members") return request.method === "GET" || request.method === "HEAD" ? roster(request, deps) : null;
   if (path === "/api/whoami" || path === "/api/session" || path === "/api/login") {
     if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
@@ -463,7 +790,9 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
       // The settings and the edition in one transaction, so the visibility we redact by is the one the data was read under.
       const [settings, edition] = (await deps.db.batch([
         deps.db.prepare("SELECT visibility, data_version FROM instance_settings WHERE id = 1"),
-        deps.db.prepare("SELECT title, designation, published_by_name, published_at, snapshot_json FROM editions WHERE set_id = ? AND slug = ?").bind(set, slug),
+        deps.db
+          .prepare("SELECT title, designation, published_by_name, published_at, snapshot_json FROM editions WHERE set_id = ? AND slug = ?")
+          .bind(set, slug),
       ])) as Array<{ results: Array<Record<string, unknown>> }>;
       const s = settings?.results[0];
       if (!s) throw new Error("settings missing");
@@ -471,7 +800,11 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
       if (!row) return refuse(404, "not-found");
       const visibility = String(s["visibility"]) as Visibility;
       const doc = editionDoc(row, set, slug);
-      return { body: JSON.stringify(visibility === "redacted" ? redactEdition(doc) : doc), revision: Number(s["data_version"]), visibility };
+      return {
+        body: JSON.stringify(visibility === "redacted" ? redactEdition(doc) : doc),
+        revision: Number(s["data_version"]),
+        visibility,
+      };
     });
   }
   return serve(request, deps, allowed, "snapshot", () => snapshotBody(deps));
@@ -492,9 +825,15 @@ async function snapshotBody(deps: ReadDeps): Promise<Built> {
   const full = engine || snapshot.visibility !== "redacted" ? JSON.stringify(snapshot) : "";
   if (engine) {
     console.log("read: stored snapshot stale, assembled"); // watched on a deployed instance: a patched write that stops patching shows here
-    await storeSnapshot(deps.db, engine, full, snapshot.revision, snapshot.visibility).catch(() => console.error("read: snapshot not stored"));
+    await storeSnapshot(deps.db, engine, full, snapshot.revision, snapshot.visibility).catch(() =>
+      console.error("read: snapshot not stored"),
+    );
   }
-  return { body: snapshot.visibility === "redacted" ? JSON.stringify(redactSnapshot(snapshot)) : full, revision: snapshot.revision, visibility: snapshot.visibility };
+  return {
+    body: snapshot.visibility === "redacted" ? JSON.stringify(redactSnapshot(snapshot)) : full,
+    revision: snapshot.revision,
+    visibility: snapshot.visibility,
+  };
 }
 
 /** The response for `/api/snapshot`, `/api/version`, `/api/editions/<set>/<slug>` or a sign-in route (`/api/whoami`, `/api/session`, `/api/login`), or null for any other path. HEAD is GET without the body. */

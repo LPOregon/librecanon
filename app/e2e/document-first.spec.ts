@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { patch, proposal, selectSentence, signIn } from "./helpers";
 
-// #119 S1: a visitor opens a set on its adopted text.
+// A visitor opens a set on its adopted text.
 test("the set picker opens the adopted text", async ({ page }) => {
   await page.goto("/#/");
   await page.getByRole("link", { name: /The Birthday Party.*proposals/ }).click();
@@ -18,7 +18,10 @@ test("the nav lists the document first and Proposals stays at #/<set>", async ({
   await expect(links.nth(1)).toHaveAttribute("aria-current", "page");
 });
 
-for (const [who, shown] of [["member", true], ["alternate", false]] as const) {
+for (const [who, shown] of [
+  ["member", true],
+  ["alternate", false],
+] as const) {
   test(`the text hint is ${shown ? "shown to" : "left out for"} ${who}`, async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": who } });
     await page.goto("/#/birthday-party/text");
@@ -41,13 +44,16 @@ test("with one set, #/ at any time lands on its text and Back does not bounce of
     await route.fulfill({ response: res, json });
   });
   await page.goto("/#/birthday-party/p/1");
-  await page.getByRole("banner").getByRole("link", { name: /LibreCanon/ }).click();
+  await page
+    .getByRole("banner")
+    .getByRole("link", { name: /LibreCanon/ })
+    .click();
   await expect(page).toHaveURL(/#\/birthday-party\/text$/);
   await page.goBack();
   await expect(page).toHaveURL(/#\/birthday-party\/p\/1$/);
 });
 
-// Showing a change in place (#119 S2).
+// Showing a change in place.
 const card = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
 const hunkOf = (page: Page, id: string) => page.locator(`.doc .hunk[data-owners~="${id}"]`);
 
@@ -79,8 +85,13 @@ test("a second change joins the first and taking one out leaves the other", asyn
 test("the shown changes carry to Proposals and Combined", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await card(page, "7").getByRole("button", { name: "Show change" }).click();
-  await expect(page.getByRole("navigation", { name: "Main" }).or(page.locator("nav.nav")).getByRole("link", { name: "Combined" })).toHaveAttribute("href", /sel=7/);
-  await expect(card(page, "7").getByRole("link", { name: "Open in Combined" })).toHaveAttribute("href", /#\/birthday-party\/combine.*sel=7/);
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).or(page.locator("nav.nav")).getByRole("link", { name: "Combined" }),
+  ).toHaveAttribute("href", /sel=7/);
+  await expect(card(page, "7").getByRole("link", { name: "Open in Combined" })).toHaveAttribute(
+    "href",
+    /#\/birthday-party\/combine.*sel=7/,
+  );
 });
 
 test("a card's comments open read-only, with a link to write one on the proposal", async ({ page }) => {
@@ -102,11 +113,16 @@ test("a selection inside a shown change offers Comment and no Amend", async ({ p
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/text");
   await card(page, "7").getByRole("button", { name: "Show change" }).click();
-  await hunkOf(page, "7").first().evaluate((el) => {
-    const range = document.createRange(); range.selectNodeContents(el);
-    const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-  });
+  await hunkOf(page, "7")
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
   await expect(page.locator(".selection-menu").getByRole("button", { name: /^Comment/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Amend/ })).toHaveCount(0);
 });
@@ -125,7 +141,7 @@ test("two shown changes to the same text name each other on their cards", async 
   await expect(card(page, "5-alt")).toContainText("Changes the same text as #5.");
 });
 
-test("Show only on a conflicting version hides the other change and leaves that one in the text (#119 S3)", async ({ page }) => {
+test("Show only on a conflicting version hides the other change and leaves that one in the text", async ({ page }) => {
   await page.goto("/#/birthday-party/text?sel=5,5-alt");
   const conflict = page.locator(".doc .conflict").first();
   await expect(conflict.locator(".version")).toHaveCount(2);
@@ -135,7 +151,9 @@ test("Show only on a conflicting version hides the other change and leaves that 
   await expect(hunkOf(page, "5-alt")).not.toHaveCount(0);
 });
 
-test("showing a change keeps the rest of the shared selection and the line, and leaves every heading its contents anchor", async ({ page }) => {
+test("showing a change keeps the rest of the shared selection and the line, and leaves every heading its contents anchor", async ({
+  page,
+}) => {
   await page.goto("/#/birthday-party/text?line=1&sel=1");
   await card(page, "7").getByRole("button", { name: "Show change" }).click();
   await expect(page).toHaveURL(/line=1/);
@@ -162,7 +180,11 @@ test.describe("on a phone", () => {
     await page.goto("/#/birthday-party/text?sel=5,5-alt");
     const c = card(page, "5-alt");
     await expect(c).toContainText("Changes the same text as #5.");
-    for (const control of [c.getByRole("button", { name: "Show change" }), c.getByRole("link", { name: "Open in Combined" }), c.getByRole("button", { name: /comments?$/ })]) {
+    for (const control of [
+      c.getByRole("button", { name: "Show change" }),
+      c.getByRole("link", { name: "Open in Combined" }),
+      c.getByRole("button", { name: /comments?$/ }),
+    ]) {
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     const head = page.locator(".sec-head", { has: c });
@@ -175,14 +197,18 @@ test.describe("on a phone", () => {
 
 test("the orientation line names Show change and Open in Combined, signed out, and is absent with no proposals", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
-  await expect(page.getByText("Show change on a card redlines that proposal here; Open in Combined reads it together with any others shown.")).toBeVisible();
-  await patch(page, (json) => { for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals) p.state = "withdrawn"; });
+  await expect(
+    page.getByText("Show change on a card redlines that proposal here; Open in Combined reads it together with any others shown."),
+  ).toBeVisible();
+  await patch(page, (json) => {
+    for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals) p.state = "withdrawn";
+  });
   await page.reload();
   await expect(page.getByText("No open proposals change this document.")).toBeVisible();
   await expect(page.getByText("Show change on a card")).toHaveCount(0);
 });
 
-// #119 S4: comment anywhere. The section button and the selection menu open the same sheet, titled from the heading.
+// Comment anywhere. The section button and the selection menu open the same sheet, titled from the heading.
 test("a member's Comment on this section opens the comment sheet titled from the heading", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/text");
@@ -192,14 +218,23 @@ test("a member's Comment on this section opens the comment sheet titled from the
   await expect(sheet.getByRole("button", { name: "Save comment" })).toBeVisible();
 });
 
-// #119 S8: an unfiled idea with wording is drawn as an Idea card; showing it is local to the view.
+// An unfiled idea with wording is drawn as an Idea card; showing it is local to the view.
 async function mockIdea(page: Page) {
   const snap = await (await page.request.get("/data/snapshot.json")).json();
   const doc = snap.sets[0].documents[0];
   const lines = (doc.base.text as string).split("\n");
   const at = lines.findIndex((l) => l.startsWith("A quorum of the Executive Committee"));
-  const text = [...lines.slice(0, at), "A quorum of the Executive Committee is one-third of its members.", ...lines.slice(at + 1)].join("\n");
-  const idea = { ideaId: "11111111-1111-4111-8111-111111111111", anchor: { docId: doc.id, sha: doc.base.sha, start: at, end: at + 1 }, title: "Quorum idea", author: "Pat Member", filed: null, changes: [{ docId: doc.id, baseSha: doc.base.sha, text }] };
+  const text = [...lines.slice(0, at), "A quorum of the Executive Committee is one-third of its members.", ...lines.slice(at + 1)].join(
+    "\n",
+  );
+  const idea = {
+    ideaId: "11111111-1111-4111-8111-111111111111",
+    anchor: { docId: doc.id, sha: doc.base.sha, start: at, end: at + 1 },
+    title: "Quorum idea",
+    author: "Pat Member",
+    filed: null,
+    changes: [{ docId: doc.id, baseSha: doc.base.sha, text }],
+  };
   await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { dataVersion: 1, ideas: [idea] } }));
   return idea;
 }
@@ -223,7 +258,9 @@ test("a saved idea shows as an Idea card; Show change redlines it with no URL ch
 test("a question with no wording is an Idea card too, with a link to it and nothing to show", async ({ page }) => {
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   const idea = await mockIdea(page);
-  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { dataVersion: 1, ideas: [{ ...idea, changes: undefined, title: "Why one-third?" }] } }));
+  await page.route("**/api/passage-ideas?*", (route) =>
+    route.fulfill({ json: { dataVersion: 1, ideas: [{ ...idea, changes: undefined, title: "Why one-third?" }] } }),
+  );
   await page.goto("/#/birthday-party/text");
   const card = page.locator(".margin-card", { hasText: "Why one-third?" });
   await expect(card).toBeVisible();
@@ -235,7 +272,9 @@ test("a filed idea is a link, not an Idea card, and its redline is gone", async 
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   const idea = await mockIdea(page);
   let filed = false;
-  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { dataVersion: 1, ideas: [filed ? { ...idea, changes: undefined, filed: { id: "99", number: 99 } } : idea] } }));
+  await page.route("**/api/passage-ideas?*", (route) =>
+    route.fulfill({ json: { dataVersion: 1, ideas: [filed ? { ...idea, changes: undefined, filed: { id: "99", number: 99 } } : idea] } }),
+  );
   await page.goto("/#/birthday-party/text");
   const card = page.locator(".margin-card", { hasText: "Quorum idea" });
   await card.getByRole("button", { name: "Show change" }).click();
@@ -273,7 +312,7 @@ test("a member whose role is refused the idea list sees no Idea card", async ({ 
   await expect(page.locator(".margin-card", { hasText: "Quorum idea" })).toHaveCount(0);
 });
 
-// #119 S5: the first minute. From the landing page a newcomer shows three changes in the text with one click each, takes the second out with one,
+// The first minute. From the landing page a newcomer shows three changes in the text with one click each, takes the second out with one,
 // reads one proposal's comments with one, and reaches a comment box on a sentence in two.
 test("the first minute: show three changes, take the middle one out, read one card's comments, comment on a sentence", async ({ page }) => {
   await patch(page, (json) => {
@@ -296,6 +335,9 @@ test("the first minute: show three changes, take the middle one out, read one ca
   await expect(card(page, "7").getByText("Fine by me.")).toBeVisible();
   await expect(page.getByText("Too strict.")).toBeHidden();
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members."); // action one
-  await page.locator(".selection-menu").getByRole("button", { name: /^Comment/ }).click(); // action two
+  await page
+    .locator(".selection-menu")
+    .getByRole("button", { name: /^Comment/ })
+    .click(); // action two
   await expect(page.getByRole("dialog", { name: "Comment", exact: true }).getByRole("button", { name: "Save comment" })).toBeVisible();
 });

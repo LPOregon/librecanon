@@ -1,28 +1,39 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { SAMPLE, sampleAsked } from "./core/sample";
+  import { SAMPLE, sampleAsked } from "../core/sample";
   import Admin from "./screens/Admin.svelte";
   import Bylaws from "./screens/Bylaws.svelte";
   import Help, { type HelpPage } from "./Help.svelte";
   import Icon from "./Icon.svelte";
   import Popover from "./Popover.svelte";
   import Seg from "./Seg.svelte";
-  import { roleWords } from "./core/members";
+  import { roleWords } from "../core/members";
   import Combine from "./screens/Combine.svelte";
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
   import PassageIdea from "./screens/PassageIdea.svelte";
   import Reports from "./screens/Reports.svelte";
-  import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "./core/state";
-  import { init } from "./core/state";
-  import { hashFor, landsItself, parseHash } from "./core/route";
-  import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
-  import { checkVersion, loadVersion } from "./core/snapshot";
-  import { SnapshotRefused } from "./core/snapshotRefused";
-  import { readSuggestionDrafts } from "./core/edit/suggestionDraft";
-  import { ownedDraftPrefix, signoutClears } from "./core/edit/draft";
-  import { clearBrowserSession, ensureWorkerSession, SIGNOUT_KEY, loadSession, notOnList, pendingResume, session, settleSession, signOut, takeReturn } from "./core/session";
+  import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
+  import { init } from "../core/state";
+  import { hashFor, landsItself, parseHash } from "../core/route";
+  import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "../core/theme";
+  import { checkVersion, loadVersion } from "../core/snapshot";
+  import { SnapshotRefused } from "../core/snapshotRefused";
+  import { readSuggestionDrafts } from "../core/edit/suggestionDraft";
+  import { ownedDraftPrefix, signoutClears } from "../core/edit/draft";
+  import {
+    clearBrowserSession,
+    ensureWorkerSession,
+    SIGNOUT_KEY,
+    loadSession,
+    notOnList,
+    pendingResume,
+    session,
+    settleSession,
+    signOut,
+    takeReturn,
+  } from "../core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
     { value: "light", label: "Light" },
@@ -35,7 +46,7 @@
   const onStorage = (event: StorageEvent) => {
     if (event.key === THEME_KEY || event.key === null) theme = readTheme(safeStorage());
     if (event.key === SIGNOUT_KEY && event.newValue) {
-      // A private record stays dropped ("Your access has ended"); only an open one is read again, anonymously (L1, #96).
+      // A private record stays dropped ("Your access has ended"); only an open one is read again, anonymously.
       const open = $snapshot?.visibility !== "private";
       clearBrowserSession(null);
       failed = false;
@@ -50,27 +61,38 @@
   const r = $derived($route);
 
   // The set for set-scoped routes; null on the picker and unknown routes.
-  const set = $derived(
-    snap && "set" in r
-      ? (snap.sets.find((s) => s.id === r.set) ?? null)
-      : null,
-  );
+  const set = $derived(snap && "set" in r ? (snap.sets.find((s) => s.id === r.set) ?? null) : null);
   // Which nav tab the current route belongs to.
   const tab = $derived(
-    r.kind === "combine" ? "combine" : (r.kind === "text" || r.kind === "idea") ? "text" : r.kind === "reports" ? "reports" : r.kind === "admin" ? "admin" : "proposals",
+    r.kind === "combine"
+      ? "combine"
+      : r.kind === "text" || r.kind === "idea"
+        ? "text"
+        : r.kind === "reports"
+          ? "reports"
+          : r.kind === "admin"
+            ? "admin"
+            : "proposals",
   );
   // The task page "?" opens (SPEC §18); the picker and unknown routes get the Proposals page.
   const helpPage = $derived<HelpPage>(
-    r.kind === "combine" ? "combine" : r.kind === "proposal" ? "proposal" : r.kind === "text" || r.kind === "idea" ? "text"
-    : r.kind === "reports" ? "reports" : r.kind === "admin" || r.kind === "instance" ? "admin" : "proposals",
+    r.kind === "combine"
+      ? "combine"
+      : r.kind === "proposal"
+        ? "proposal"
+        : r.kind === "text" || r.kind === "idea"
+          ? "text"
+          : r.kind === "reports"
+            ? "reports"
+            : r.kind === "admin" || r.kind === "instance"
+              ? "admin"
+              : "proposals",
   );
   // The ruleset's accepted selection travels between its screens (SPEC §8); another ruleset's never appears here.
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
   // Document-kind label for the Text tab (SPEC §8, DESIGN §6).
-  const textLabel = $derived(
-    (set?.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text",
-  );
-  // After in-app navigation, keyboard and screen-reader users land on the new screen's heading (#91).
+  const textLabel = $derived((set?.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
+  // After in-app navigation, keyboard and screen-reader users land on the new screen's heading.
   $effect(() => {
     const to = $arrived;
     if (!to || landsItself(to)) return;
@@ -88,14 +110,19 @@
       return true;
     };
     // A screen that reads before it has a heading (a passage idea) gets it when it appears.
-    const observer = new MutationObserver(() => { if (take()) observer.disconnect(); });
+    const observer = new MutationObserver(() => {
+      if (take()) observer.disconnect();
+    });
     void tick().then(() => {
       from = document.activeElement;
       if (live && !take()) observer.observe(content, { childList: true, subtree: true });
     });
-    return () => { live = false; observer.disconnect(); };
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
   });
-  // A bar that wraps (large text, #95) is taller than its minimum: sticky headings and jumps follow its real height.
+  // A bar that wraps (large text) is taller than its minimum: sticky headings and jumps follow its real height.
   let barHeight = $state(0);
   $effect(() => {
     if (barHeight) document.documentElement.style.setProperty("--bar-h", `${barHeight}px`);
@@ -103,16 +130,31 @@
   });
   // One title per route: "<page> · <ruleset> — LibreCanon" (picker: just LibreCanon).
   $effect(() => {
-    if (r.kind === "instance") { document.title = "Admin — LibreCanon"; return; }
-    if (!set) { document.title = "LibreCanon"; return; }
+    if (r.kind === "instance") {
+      document.title = "Admin — LibreCanon";
+      return;
+    }
+    if (!set) {
+      document.title = "LibreCanon";
+      return;
+    }
     const page =
-      r.kind === "combine" ? "Combined"
-      : r.kind === "text" ? textLabel
-      : r.kind === "idea" ? "Passage idea"
-      : r.kind === "reports" ? "Reports"
-      : r.kind === "admin" ? "Admin"
-      : r.kind === "proposal" ? (() => { const p = set.proposals.find((x) => x.id === r.id); return p ? `#${p.id} ${p.title}` : `#${r.id}`; })()
-      : "Proposals";
+      r.kind === "combine"
+        ? "Combined"
+        : r.kind === "text"
+          ? textLabel
+          : r.kind === "idea"
+            ? "Passage idea"
+            : r.kind === "reports"
+              ? "Reports"
+              : r.kind === "admin"
+                ? "Admin"
+                : r.kind === "proposal"
+                  ? (() => {
+                      const p = set.proposals.find((x) => x.id === r.id);
+                      return p ? `#${p.id} ${p.title}` : `#${r.id}`;
+                    })()
+                  : "Proposals";
     document.title = `${page} · ${set.config.name} — LibreCanon`;
   });
   // Roles come from the Worker's `/api/session`; until its first answer nothing role-gated is shown, and a later check keeps the rights held.
@@ -126,7 +168,9 @@
     let drafts = Object.keys(readSuggestionDrafts()).length > 0;
     try {
       drafts ||= Object.keys(localStorage).some((k) => signoutClears(k, mine));
-    } catch { /* none to lose */ }
+    } catch {
+      /* none to lose */
+    }
     if (!drafts || confirm("Signing out discards your unsaved wording.")) signOut();
   }
   // The signed-in person's role in the active set, in plain words; null on the picker, where no set is active.
@@ -145,7 +189,7 @@
       const version = await loadVersion();
       if (version && !checkVersion(version)) versionNotice = "A newer version of this site is available — reload.";
     } catch (e) {
-      // An ended session (#73): reading the record says so now. Anything else: saving checks again and reports it.
+      // An ended session: reading the record says so now. Anything else: saving checks again and reports it.
       if (e instanceof SnapshotRefused) void refreshSnapshot().catch(() => {});
     }
   }
@@ -154,36 +198,44 @@
   const signInAgain = async () => {
     session.set(null);
     await ensureWorkerSession();
-    if (session.get()?.name) await refreshSnapshot().catch(() => { failed = true; });
+    if (session.get()?.name)
+      await refreshSnapshot().catch(() => {
+        failed = true;
+      });
   };
   onMount(() => {
     // Restore an Access return before init can choose a default set for the empty fragment.
     const ret = takeReturn();
     if (ret && (!window.location.hash || window.location.hash === "#/")) window.location.hash = ret.hash;
-    void init().then(() => {
-      const checked = loadSession();
-      if (!ret?.resume) return;
-      const resume = ret.resume;
-      if (resume.passage) {
-        void checked.then(async () => {
-          await settleSession();
-          if (session.get() && resume.passage?.hash === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
-        });
-      } else if (hashFor(parseHash(ret.hash)) === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
-    }).catch(() => {
-      failed = true;
-      // On a private instance an unlisted address is refused the snapshot too: the session still has to answer, so the banner can say why.
-      void loadSession();
-    });
+    void init()
+      .then(() => {
+        const checked = loadSession();
+        if (!ret?.resume) return;
+        const resume = ret.resume;
+        if (resume.passage) {
+          void checked.then(async () => {
+            await settleSession();
+            if (session.get() && resume.passage?.hash === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
+          });
+        } else if (hashFor(parseHash(ret.hash)) === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
+      })
+      .catch(() => {
+        failed = true;
+        // On a private instance an unlisted address is refused the snapshot too: the session still has to answer, so the banner can say why.
+        void loadSession();
+      });
   });
   $effect(() => {
     const passage = $pendingResume?.passage;
-    if (passage && (passage.hash !== hashFor(r) || !set || (r.kind === "proposal" && !set.proposals.some((p) => p.id === r.id)))) pendingResume.set(null);
+    if (passage && (passage.hash !== hashFor(r) || !set || (r.kind === "proposal" && !set.proposals.some((p) => p.id === r.id))))
+      pendingResume.set(null);
   });
 </script>
 
 {#snippet who()}
-  <span class="meta">{storedName}{#if $session?.admin}{" · Admin"}{/if}</span>
+  <span class="meta">
+    {storedName}{#if $session?.admin}{" · Admin"}{/if}
+  </span>
   {#if set}
     {#if myRole}
       <span class="meta">{myRole.label} in {set.config.name}.</span>
@@ -195,138 +247,159 @@
   {#if !$session?.admin && $session?.founding === ""}<a href="#/admin">Import your document set</a>{/if}
 {/snippet}
 <svelte:window onstorage={onStorage} ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
-<a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
-  <header class="app-bar" bind:offsetHeight={barHeight}>
-    <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
-    {#if set}
-      {#if snap!.sets.length > 1}
-        <a class="set-name" href="#/" title={set.config.name}>{set.config.name}</a>
-      {:else}
-        <span class="set-name" title={set.config.name}>{set.config.name}</span>
-      {/if}
-      <nav class="nav" aria-label="Main">
-        <a href={hashFor({ kind: "text", set: set.id, sel: selForNav })} aria-current={tab === "text" ? "page" : undefined}>
-          <Icon name="text" />
-          {textLabel}
-        </a>
-        <a href={hashFor({ kind: "set", set: set.id, sel: selForNav })} aria-current={tab === "proposals" ? "page" : undefined}>
-          <Icon name="proposals" />
-          Proposals
-        </a>
-        <a
-          href={hashFor({ kind: "combine", set: set.id, sel: selForNav })}
-          aria-current={tab === "combine" ? "page" : undefined}
-        >
-          <Icon name="combine" />
-          Combined{#if selForNav.ids.length > 0} <span class="count">{selForNav.ids.length}</span>{/if}
-        </a>
-        <a href={`#/${set.id}/reports`} aria-current={tab === "reports" ? "page" : undefined}>
-          <Icon name="reports" />
-          Reports
-        </a>
-        {#if canAdmin}
-          <a href={`#/${set.id}/admin`} aria-current={tab === "admin" ? "page" : undefined}>
-            <Icon name="admin" />
-            Admin
-          </a>
-        {/if}
-      </nav>
-      {#if storedName}
-        <button
-          class="avatar"
-          popovertarget="person-menu"
-          aria-label={`Signed in as ${storedName}. Open account menu.`}
-        >
-          {initials}
-        </button>
-        <Popover id="person-menu">
-          {@render who()}
-          <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
-          <button type="button" onclick={leave}>Sign out</button>
-        </Popover>
-      {:else if !unlisted}
-        <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
-      {/if}
+<a
+  class="skip"
+  href="#content"
+  onclick={(e) => {
+    e.preventDefault();
+    document.getElementById("content")?.focus();
+  }}
+>
+  Skip to content
+</a>
+<header class="app-bar" bind:offsetHeight={barHeight}>
+  <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
+  {#if set}
+    {#if snap!.sets.length > 1}
+      <a class="set-name" href="#/" title={set.config.name}>{set.config.name}</a>
+    {:else}
+      <span class="set-name" title={set.config.name}>{set.config.name}</span>
     {/if}
-    {#if !set || !storedName}
-      <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
-      <!-- No ruleset: neither the person menu nor the bar's Sign in is here, so both live in this group (SPEC §8). -->
-      {#if !set && !storedName && !unlisted}
-        <button type="button" class="btn is-plain theme-end" onclick={() => void ensureWorkerSession()}>Sign in</button>
+    <nav class="nav" aria-label="Main">
+      <a href={hashFor({ kind: "text", set: set.id, sel: selForNav })} aria-current={tab === "text" ? "page" : undefined}>
+        <Icon name="text" />
+        {textLabel}
+      </a>
+      <a href={hashFor({ kind: "set", set: set.id, sel: selForNav })} aria-current={tab === "proposals" ? "page" : undefined}>
+        <Icon name="proposals" />
+        Proposals
+      </a>
+      <a href={hashFor({ kind: "combine", set: set.id, sel: selForNav })} aria-current={tab === "combine" ? "page" : undefined}>
+        <Icon name="combine" />
+        Combined{#if selForNav.ids.length > 0}
+          <span class="count">{selForNav.ids.length}</span>{/if}
+      </a>
+      <a href={`#/${set.id}/reports`} aria-current={tab === "reports" ? "page" : undefined}>
+        <Icon name="reports" />
+        Reports
+      </a>
+      {#if canAdmin}
+        <a href={`#/${set.id}/admin`} aria-current={tab === "admin" ? "page" : undefined}>
+          <Icon name="admin" />
+          Admin
+        </a>
       {/if}
-      <button type="button" class="btn is-plain" class:theme-end={!set && (storedName || unlisted)} popovertarget="theme-menu">Theme</button>
-      <Popover id="theme-menu">
-        {#if storedName}{@render who()}{/if}
+    </nav>
+    {#if storedName}
+      <button class="avatar" popovertarget="person-menu" aria-label={`Signed in as ${storedName}. Open account menu.`}>
+        {initials}
+      </button>
+      <Popover id="person-menu">
+        {@render who()}
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
-        {#if storedName}<button type="button" onclick={leave}>Sign out</button>{/if}
+        <button type="button" onclick={leave}>Sign out</button>
       </Popover>
+    {:else if !unlisted}
+      <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
     {/if}
-    <Help page={helpPage} />
-  </header>
-  <div id="content" tabindex="-1">
-    {#if unlisted}
-      <div class="notice" role="alert">
-        <span>Signed in, but that email address isn't on this committee's list. Ask the chair to add it, or sign out to try another address.</span>
-        <button type="button" class="btn is-plain" onclick={leave}>Sign out</button>
-      </div>
+  {/if}
+  {#if !set || !storedName}
+    <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
+    <!-- No ruleset: neither the person menu nor the bar's Sign in is here, so both live in this group (SPEC §8). -->
+    {#if !set && !storedName && !unlisted}
+      <button type="button" class="btn is-plain theme-end" onclick={() => void ensureWorkerSession()}>Sign in</button>
     {/if}
-    {#if SAMPLE}
-      <p class="notice is-info" role="status" tabindex="-1" {@attach (el) => { if ($sampleAsked) el.focus(); }}>
-        <span>Sample, read-only: signing in, commenting and proposing work on a real instance, not here.</span>
-        <a href="https://github.com/LPOregon/librecanon/blob/main/SETUP.md">Set up your own</a>
-      </p>
-    {/if}
-    {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
-    {#if failed && unlisted}
-      <!-- The banner above is the whole answer: not "Couldn't read the record". -->
-    {:else if failed}
-      <main>
-        <div class="empty" role="alert">
-          {#if !online}
-            <h1 class="lead">You’re offline.</h1>
-            <p>Connect to load the committee’s record, then try again.</p>
-          {:else}
-            <h1 class="lead">Couldn’t read the record.</h1>
-            <p>The snapshot didn’t load. Check your connection and try again.</p>
-          {/if}
-          <button class="btn" onclick={() => window.location.reload()}>Retry</button>
-        </div>
-      </main>
-    {:else if !snap && $accessRefused}
-      <main>
-        <!-- The editor that held focus is gone: focus starts on the heading, which reads its explanation with it, so no alert repeats it (#56). -->
-        <div class="empty">
-          <h1 class="lead" tabindex="-1" aria-describedby="access-ended-why" {@attach (el) => el.focus()}>Your access has ended.</h1>
-          <p id="access-ended-why">Your session expired or your access to this committee changed. Wording you were typing is kept on this device. Sign in again to continue.</p>
-          <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
-        </div>
-      </main>
-    {:else if !snap}
-      <main role="status" aria-label="Loading">
-        <span class="visually-hidden">Loading…</span>
-        <span class="skeleton is-title" aria-hidden="true"></span>
-        <span class="skeleton is-row" aria-hidden="true"></span>
-        <span class="skeleton is-row" aria-hidden="true"></span>
-        <span class="skeleton is-row" aria-hidden="true"></span>
-        <span class="skeleton is-row" aria-hidden="true"></span>
-      </main>
-    {:else if r.kind === "picker"}
-      <main>
-        {#if snap.sets.length === 0}
-          <h1>No documents yet</h1>
-          {#if $session?.admin}
-            <p>Import the first set of documents (bylaws, a platform or rules): its <code>config.yml</code> and the files it lists. Or invite its chair to do that.</p>
-            <p><a class="btn" href="#/admin">Invite people or import documents</a></p>
-          {:else if $session?.founding === ""}
-            <p>You are invited to set up a set of documents (bylaws, a platform or rules): import its <code>config.yml</code> and the files it lists, and you become its chair.</p>
-            <p><a class="btn" href="#/admin">Import documents</a></p>
-          {:else}
-            <p>An admin has not added any yet.</p>
-          {/if}
+    <button type="button" class="btn is-plain" class:theme-end={!set && (storedName || unlisted)} popovertarget="theme-menu">Theme</button>
+    <Popover id="theme-menu">
+      {#if storedName}{@render who()}{/if}
+      <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
+      {#if storedName}<button type="button" onclick={leave}>Sign out</button>{/if}
+    </Popover>
+  {/if}
+  <Help page={helpPage} />
+</header>
+<div id="content" tabindex="-1">
+  {#if unlisted}
+    <div class="notice" role="alert">
+      <span>
+        Signed in, but that email address isn't on this committee's list. Ask the chair to add it, or sign out to try another address.
+      </span>
+      <button type="button" class="btn is-plain" onclick={leave}>Sign out</button>
+    </div>
+  {/if}
+  {#if SAMPLE}
+    <p
+      class="notice is-info"
+      role="status"
+      tabindex="-1"
+      {@attach (el) => {
+        if ($sampleAsked) el.focus();
+      }}
+    >
+      <span>Sample, read-only: signing in, commenting and proposing work on a real instance, not here.</span>
+      <a href="https://github.com/LPOregon/librecanon/blob/main/SETUP.md">Set up your own</a>
+    </p>
+  {/if}
+  {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
+  {#if failed && unlisted}
+    <!-- The banner above is the whole answer: not "Couldn't read the record". -->
+  {:else if failed}
+    <main>
+      <div class="empty" role="alert">
+        {#if !online}
+          <h1 class="lead">You’re offline.</h1>
+          <p>Connect to load the committee’s record, then try again.</p>
         {:else}
-          <h1>Choose a document set</h1>
+          <h1 class="lead">Couldn’t read the record.</h1>
+          <p>The snapshot didn’t load. Check your connection and try again.</p>
         {/if}
-        {#if snap.sets.length > 0}
+        <button class="btn" onclick={() => window.location.reload()}>Retry</button>
+      </div>
+    </main>
+  {:else if !snap && $accessRefused}
+    <main>
+      <!-- The editor that held focus is gone: focus starts on the heading, which reads its explanation with it, so no alert repeats it. -->
+      <div class="empty">
+        <h1 class="lead" tabindex="-1" aria-describedby="access-ended-why" {@attach (el) => el.focus()}>Your access has ended.</h1>
+        <p id="access-ended-why">
+          Your session expired or your access to this committee changed. Wording you were typing is kept on this device. Sign in again to
+          continue.
+        </p>
+        <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
+      </div>
+    </main>
+  {:else if !snap}
+    <main role="status" aria-label="Loading">
+      <span class="visually-hidden">Loading…</span>
+      <span class="skeleton is-title" aria-hidden="true"></span>
+      <span class="skeleton is-row" aria-hidden="true"></span>
+      <span class="skeleton is-row" aria-hidden="true"></span>
+      <span class="skeleton is-row" aria-hidden="true"></span>
+      <span class="skeleton is-row" aria-hidden="true"></span>
+    </main>
+  {:else if r.kind === "picker"}
+    <main>
+      {#if snap.sets.length === 0}
+        <h1>No documents yet</h1>
+        {#if $session?.admin}
+          <p>
+            Import the first set of documents (bylaws, a platform or rules): its <code>config.yml</code> and the files it lists. Or invite its
+            chair to do that.
+          </p>
+          <p><a class="btn" href="#/admin">Invite people or import documents</a></p>
+        {:else if $session?.founding === ""}
+          <p>
+            You are invited to set up a set of documents (bylaws, a platform or rules): import its <code>config.yml</code> and the files it lists,
+            and you become its chair.
+          </p>
+          <p><a class="btn" href="#/admin">Import documents</a></p>
+        {:else}
+          <p>An admin has not added any yet.</p>
+        {/if}
+      {:else}
+        <h1>Choose a document set</h1>
+      {/if}
+      {#if snap.sets.length > 0}
         <ul class="picker">
           {#each snap.sets as s (s.id)}
             {@const open = s.proposals.filter((p) => p.state === "open").length}
@@ -342,37 +415,45 @@
             </li>
           {/each}
         </ul>
-        {/if}
-        {#if snap.sets.length > 0 && $session?.admin}<p><a href="#/admin">Instance admin</a></p>{/if}
-        {#if snap.sets.length > 0 && !$session?.admin && $session?.founding === ""}<p><a href="#/admin">Import your document set</a></p>{/if}
-      </main>
-    {:else if r.kind === "instance"}
-      <Admin set={null} />
-    {:else if !set}
-      <NotFound />
-    {:else}
-      <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
-      {#key set.id}
-        {#if r.kind === "set"}
-          <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} pending={r.filter === "pending"} />
-        {:else if r.kind === "combine"}
-          <Combine {set} sel={r.sel} passage={r.passage} />
-        {:else if r.kind === "proposal"}
-          {#key r.id}
-            <Proposal {set} id={r.id} activity={r.activity} />
-          {/key}
-        {:else if r.kind === "text"}
-          <Bylaws {set} doc={r.doc} line={r.line} sel={r.sel ?? selForNav} />
-        {:else if r.kind === "idea"}
-          {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
-        {:else if r.kind === "reports"}
-          <Reports {set} snapshot={snap} illustration={r.illustration} edition={r.edition} complete={r.complete} compare={r.compare} canPublish={$session?.roles[set.id] === "chair"} />
-        {:else if r.kind === "admin"}
-          <Admin {set} />
-        {/if}
-      {/key}
-    {/if}
-  </div>
+      {/if}
+      {#if snap.sets.length > 0 && $session?.admin}<p><a href="#/admin">Instance admin</a></p>{/if}
+      {#if snap.sets.length > 0 && !$session?.admin && $session?.founding === ""}<p><a href="#/admin">Import your document set</a></p>{/if}
+    </main>
+  {:else if r.kind === "instance"}
+    <Admin set={null} />
+  {:else if !set}
+    <NotFound />
+  {:else}
+    <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
+    {#key set.id}
+      {#if r.kind === "set"}
+        <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} pending={r.filter === "pending"} />
+      {:else if r.kind === "combine"}
+        <Combine {set} sel={r.sel} passage={r.passage} />
+      {:else if r.kind === "proposal"}
+        {#key r.id}
+          <Proposal {set} id={r.id} activity={r.activity} />
+        {/key}
+      {:else if r.kind === "text"}
+        <Bylaws {set} doc={r.doc} line={r.line} sel={r.sel ?? selForNav} />
+      {:else if r.kind === "idea"}
+        {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
+      {:else if r.kind === "reports"}
+        <Reports
+          {set}
+          snapshot={snap}
+          illustration={r.illustration}
+          edition={r.edition}
+          complete={r.complete}
+          compare={r.compare}
+          canPublish={$session?.roles[set.id] === "chair"}
+        />
+      {:else if r.kind === "admin"}
+        <Admin {set} />
+      {/if}
+    {/key}
+  {/if}
+</div>
 
 <style>
   .avatar {

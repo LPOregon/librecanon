@@ -53,7 +53,11 @@ test("amend and save", async ({ page }) => {
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.path).toBe("/api/propose");
-  expect(sent[0]!.body).toMatchObject({ set: "birthday-party", parent: 9, sections: [{ heading: "Justification", text: "Because the committee asked." }] });
+  expect(sent[0]!.body).toMatchObject({
+    set: "birthday-party",
+    parent: 9,
+    sections: [{ heading: "Justification", text: "Because the committee asked." }],
+  });
   const [change] = sent[0]!.body["changes"];
   expect(change.doc).toBe("bylaws");
   expect(change.baseSha).toMatch(/^[0-9a-f]{64}$/);
@@ -75,7 +79,10 @@ test("filing from Text asks for the required fields first, with one-tap reasons"
   await expect(dialog.getByLabel("Justification")).toBeVisible();
   await expect(dialog.getByText("Add Justification.")).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
-  await dialog.getByLabel(/^Your wording/).first().fill("A quorum of the Executive Committee is one-third of its members.");
+  await dialog
+    .getByLabel(/^Your wording/)
+    .first()
+    .fill("A quorum of the Executive Committee is one-third of its members.");
   await expect(dialog.getByRole("button", { name: "Propose", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Fixes a typo" }).click();
   await expect(dialog.getByLabel("Justification")).toHaveValue("Fixes a typo.");
@@ -153,7 +160,9 @@ test("edit sends the revision it was opened on, and keeps the proposal's parent-
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.0");
-  const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "birthday-party"));
+  const snap = await page.evaluate(async () =>
+    (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "birthday-party"),
+  );
   const p = snap.proposals.find((q: any) => q.id === "4.0");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.0" });
@@ -216,9 +225,11 @@ test("a behind but unlocked edit sends the current adopted base hash", async ({ 
   await editor.getByLabel("Your wording").first().fill("Edited after rebase.");
   await editor.getByRole("button", { name: "Save edit" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body["changes"]).toEqual(expect.arrayContaining([
-    expect.objectContaining({ doc: "bylaws", baseSha: baseSha!, text: expect.stringContaining("Edited after rebase.") }),
-  ]));
+  expect(sent[0]!.body["changes"]).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ doc: "bylaws", baseSha: baseSha!, text: expect.stringContaining("Edited after rebase.") }),
+    ]),
+  );
 });
 
 const insertedArticle = "## Inserted article\n\nInserted rule.";
@@ -227,10 +238,12 @@ test("browse and search a long section picker by keyboard without losing editor 
   await page.setViewportSize({ width: 390, height: 720 });
   await patch(page, (snapshot) => {
     const set = birthdayParty(snapshot);
-    const text = Array.from({ length: 9 }, (_, article) => [
-      `## Article ${article + 1}${article === 8 ? ` ${"LongHeading".repeat(12)}` : ""}`,
-      ...Array.from({ length: 4 }, (_, section) => `### Section ${section + 1}\n\nRule ${article + 1}.${section + 1}.`),
-    ].join("\n\n")).join("\n\n");
+    const text = Array.from({ length: 9 }, (_, article) =>
+      [
+        `## Article ${article + 1}${article === 8 ? ` ${"LongHeading".repeat(12)}` : ""}`,
+        ...Array.from({ length: 4 }, (_, section) => `### Section ${section + 1}\n\nRule ${article + 1}.${section + 1}.`),
+      ].join("\n\n"),
+    ).join("\n\n");
     set.documents[0].base = { text, sha: createHash("sha256").update(text).digest("hex") };
     set.proposals = [];
   });
@@ -243,7 +256,10 @@ test("browse and search a long section picker by keyboard without losing editor 
   const picker = page.getByRole("dialog", { name: "Section", exact: true });
   await expect(picker.getByRole("button", { name: "Start of the document" })).toBeInViewport();
   await expect(picker.getByRole("button", { name: "End of the document" })).toBeInViewport();
-  await picker.locator("summary").filter({ hasText: /^Article 1$/ }).press("Enter");
+  await picker
+    .locator("summary")
+    .filter({ hasText: /^Article 1$/ })
+    .press("Enter");
   await page.keyboard.press("Tab");
   await expect(picker.getByRole("button", { name: "Article 1", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -260,10 +276,12 @@ test("browse and search a long section picker by keyboard without losing editor 
   await section.press("Enter");
   await expect(search).toHaveValue("Article 9 Section 4");
   await expect(picker.locator("summary")).toBeVisible();
-  expect(await picker.evaluate((dialog) => {
-    const results = dialog.querySelector(".results")!;
-    return [dialog, results].every((element) => element.scrollWidth <= element.clientWidth);
-  })).toBe(true);
+  expect(
+    await picker.evaluate((dialog) => {
+      const results = dialog.querySelector(".results")!;
+      return [dialog, results].every((element) => element.scrollWidth <= element.clientWidth);
+    }),
+  ).toBe(true);
   await search.press("ArrowDown");
   await expect(picker.getByRole("button", { name: "Section 4", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -298,7 +316,9 @@ for (const [location, expected, headingless] of [
     await patch(page, (snapshot) => {
       const set = birthdayParty(snapshot);
       const preamble = "# Rules\n\nIntroductory text.\n";
-      const text = headingless ? preamble : `${preamble}\n## First article\n\n### Its section\n\nFirst rule.\n\n## Next article\n\nNext rule.\n`;
+      const text = headingless
+        ? preamble
+        : `${preamble}\n## First article\n\n### Its section\n\nFirst rule.\n\n## Next article\n\nNext rule.\n`;
       set.documents[0].base = { text, sha: createHash("sha256").update(text).digest("hex") };
       set.proposals = [];
     });
@@ -344,7 +364,9 @@ test("a new proposal sends the selected document's changed text on the adopted t
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
-  const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "birthday-party"));
+  const snap = await page.evaluate(async () =>
+    (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "birthday-party"),
+  );
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.getByRole("button", { name: "Suggest wording" }).click();
   await fileNow(page);
@@ -384,14 +406,16 @@ test("a long refusal and a long draft fit the 360px reduced-motion editor with r
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("alert")).toContainText("A long problem");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
-  await dialog.locator(".body").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await dialog.locator(".body").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   await expect(dialog.getByRole("button", { name: "Save edit" })).toBeInViewport();
 });
 
 test("long selected quote wraps inside the 360px editor", async ({ page }) => {
-    await signIn(page, MEMBER);
+  await signIn(page, MEMBER);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#/birthday-party/text");
@@ -399,17 +423,17 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   await page.getByRole("button", { name: "Suggest wording" }).click();
   await fileNow(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
-  // In place the struck wording in the preview is the quote (#25).
+  // In place the struck wording in the preview is the quote.
   await expect(dialog.getByRole("region", { name: "Preview of this motion" })).toContainText("Regular meetings of the Executive Committee");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await dialog.getByRole("button", { name: "Cancel" }).scrollIntoViewIfNeeded();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
   await page.screenshot({ path: "/tmp/slice8-shots/long-quote-360-reduced.png" });
 });
 
- test("preview shows context and expands without changing wording", async ({ page }) => {
-    await signIn(page, MEMBER);
+test("preview shows context and expands without changing wording", async ({ page }) => {
+  await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.getByRole("button", { name: "Suggest wording" }).click();
@@ -427,7 +451,11 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   await expect(preview.getByText("Additional wording.")).toBeVisible();
 });
 
-for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 820, height: 1180 },
+  { width: 1440, height: 900 },
+]) {
   test(`wording grows within viewport at ${viewport.width}px`, async ({ page }) => {
     await signIn(page, MEMBER);
     await page.setViewportSize(viewport);
@@ -438,21 +466,29 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
     const dialog = page.getByRole("region", { name: "Propose a change" });
     const wording = dialog.getByLabel("Your wording").first();
     await wording.fill("Short.");
-    const initial = await wording.evaluate(el => ({ height: el.getBoundingClientRect().height, width: el.getBoundingClientRect().width }));
+    const initial = await wording.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      width: el.getBoundingClientRect().width,
+    }));
     await wording.fill(Array.from({ length: 40 }, (_, i) => `Draft line ${i}`).join("\n"));
-    const long = await wording.evaluate(el => ({ height: el.getBoundingClientRect().height, width: el.getBoundingClientRect().width, scroll: el.scrollHeight, client: el.clientHeight }));
+    const long = await wording.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      width: el.getBoundingClientRect().width,
+      scroll: el.scrollHeight,
+      client: el.clientHeight,
+    }));
     expect(long.height).toBeGreaterThan(initial.height);
     expect(long.height).toBeLessThanOrEqual(viewport.height * 0.46);
     expect(long.scroll).toBeGreaterThan(long.client);
     expect(Math.abs(long.width - initial.width)).toBeLessThan(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // In place the footer follows the editor down the page: reachable, not pinned (#25).
+    // In place the footer follows the editor down the page: reachable, not pinned.
     await dialog.getByRole("button", { name: "Cancel" }).scrollIntoViewIfNeeded();
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
   });
 }
 
-test("a wheel past the end of the editor preview scrolls the page (#102)", async ({ page }) => {
+test("a wheel past the end of the editor preview scrolls the page", async ({ page }) => {
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
@@ -460,7 +496,9 @@ test("a wheel past the end of the editor preview scrolls the page (#102)", async
   await fileNow(page);
   const pane = page.getByRole("region", { name: "Propose a change" }).getByRole("region", { name: "Preview of this motion" });
   await pane.scrollIntoViewIfNeeded();
-  await pane.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await pane.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   const before = await page.evaluate(() => window.scrollY);
   await pane.hover();
   await page.mouse.wheel(0, 400);
@@ -468,7 +506,7 @@ test("a wheel past the end of the editor preview scrolls the page (#102)", async
 });
 
 test("preview navigation preserves reading position while wording changes", async ({ page }) => {
-    await signIn(page, MEMBER);
+  await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.getByRole("button", { name: "Suggest wording" }).click();
@@ -477,18 +515,32 @@ test("preview navigation preserves reading position while wording changes", asyn
   const pane = dialog.getByRole("region", { name: "Preview of this motion" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toBeVisible();
-  await expect.poll(() => marker.evaluate(el => { const p = el.closest("[role=region]")!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);
+  await expect
+    .poll(() =>
+      marker.evaluate((el) => {
+        const p = el.closest("[role=region]")!.getBoundingClientRect(),
+          r = el.getBoundingClientRect();
+        return r.bottom > p.top && r.top < p.bottom;
+      }),
+    )
+    .toBe(true);
   await dialog.getByRole("button", { name: "Show full document" }).click();
-  await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await pane.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   const back = dialog.getByRole("button", { name: "Back to change" });
   await expect(back).toBeVisible();
-  const before = await pane.evaluate(el => el.scrollTop);
+  const before = await pane.evaluate((el) => el.scrollTop);
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill((await wording.inputValue()) + " Added sentence.");
-  expect(Math.abs(await pane.evaluate(el => el.scrollTop) - before)).toBeLessThan(2);
+  expect(Math.abs((await pane.evaluate((el) => el.scrollTop)) - before)).toBeLessThan(2);
   await back.click();
   await expect(back).toBeHidden();
-  const visible = await marker.evaluate(el => { const p = el.closest('[role=region]')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; });
+  const visible = await marker.evaluate((el) => {
+    const p = el.closest("[role=region]")!.getBoundingClientRect(),
+      r = el.getBoundingClientRect();
+    return r.bottom > p.top && r.top < p.bottom;
+  });
   expect(visible).toBe(true);
   await dialog.getByRole("button", { name: "Show full article" }).click();
   await dialog.getByRole("button", { name: "Show affected section" }).click();
@@ -507,13 +559,24 @@ test("an amendment opens on the proposal's changed passage, never an empty selec
   const pane = dialog.getByRole("region", { name: "Preview of this motion" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toContainText("An appended change.");
-  await expect.poll(() => marker.evaluate(el => { const p = el.closest('[role=region]')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);
+  await expect
+    .poll(() =>
+      marker.evaluate((el) => {
+        const p = el.closest("[role=region]")!.getBoundingClientRect(),
+          r = el.getBoundingClientRect();
+        return r.bottom > p.top && r.top < p.bottom;
+      }),
+    )
+    .toBe(true);
 });
 
 test("someone not signed in who selects wording is sent to sign in, not to a dead form", async ({ page }) => {
   await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
   let login = 0;
-  await page.route("**/api/login", (route) => { login += 1; return route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }); });
+  await page.route("**/api/login", (route) => {
+    login += 1;
+    return route.fulfill({ contentType: "text/html", body: "<!doctype html>login" });
+  });
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.locator(".selection-menu").getByRole("button", { name: "Sign in to suggest wording" }).click();
@@ -540,7 +603,9 @@ test("editing a proposal without blanks sends no blanks key at all (the Worker r
   expect(sent[0]!.body).not.toHaveProperty("blanks");
 });
 
-test("committee wording is not written to browser storage on opening, only the person's own typing, and none after a save", async ({ page }) => {
+test("committee wording is not written to browser storage on opening, only the person's own typing, and none after a save", async ({
+  page,
+}) => {
   await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
@@ -603,7 +668,9 @@ test("after a result that cannot be known, Save stays off until the record is ch
 });
 
 test("amending under a parent that is behind is stopped with the reason, before anything is sent", async ({ page }) => {
-  await patch(page, (json) => { Object.assign(proposal(json, "4.2"), { behind: { onto: "adopted", result: "rebased" } }); });
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "4.2"), { behind: { onto: "adopted", result: "rebased" } });
+  });
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
@@ -624,7 +691,13 @@ test("an amendment with no title gets one, and Make a blank asks what is chosen 
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Pay a fee of X dollars.");
   await dialog.getByLabel("Justification").fill("Because.");
-  await dialog.getByLabel("Your wording").first().evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(13, 14); });
+  await dialog
+    .getByLabel("Your wording")
+    .first()
+    .evaluate((el: HTMLTextAreaElement) => {
+      el.focus();
+      el.setSelectionRange(13, 14);
+    });
   await dialog.getByRole("button", { name: "Make a blank" }).click();
   const card = dialog.getByRole("group", { name: "Make a blank" });
   await expect(card.getByLabel("Option 1")).toHaveValue("X");
@@ -648,7 +721,13 @@ test("a blank with no option is explained on Save, in its opened disclosure, bef
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Pay a fee of X dollars.");
   await dialog.getByLabel("Justification").fill("Because.");
-  await dialog.getByLabel("Your wording").first().evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(13, 14); });
+  await dialog
+    .getByLabel("Your wording")
+    .first()
+    .evaluate((el: HTMLTextAreaElement) => {
+      el.focus();
+      el.setSelectionRange(13, 14);
+    });
   await dialog.getByRole("button", { name: "Make a blank" }).click();
   await dialog.getByLabel("What is being chosen?").fill("The fee");
   await dialog.getByRole("group", { name: "Make a blank" }).getByRole("button", { name: "Insert blank" }).click();
@@ -661,7 +740,9 @@ test("a blank with no option is explained on Save, in its opened disclosure, bef
   expect(sent).toHaveLength(0);
 });
 
-test("a confirmed save whose refresh fails keeps the sheet open with Retry refresh, then closes once the record is read", async ({ page }) => {
+test("a confirmed save whose refresh fails keeps the sheet open with Retry refresh, then closes once the record is read", async ({
+  page,
+}) => {
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");

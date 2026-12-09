@@ -8,10 +8,10 @@ import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
 import { ADMIN_EMAIL, KEY, STATE } from "./constants.mjs";
-import { combineSet } from "../../src/core/compute";
-import { combinedStatus, mergedLines, splitlines, type Segment, type SoftConflict } from "../../src/core/merge/merge";
-import type { SetSnapshot } from "../../src/core/snapshot";
-import { openBackupDownload, restoreBackup } from "../../src/core/backupTransfer";
+import { combineSet } from "../../core/compute";
+import { combinedStatus, mergedLines, splitlines, type Segment, type SoftConflict } from "../../core/merge/merge";
+import type { SetSnapshot } from "../../core/snapshot";
+import { openBackupDownload, restoreBackup } from "../../core/backupTransfer";
 
 test.describe.configure({ mode: "serial" });
 
@@ -21,9 +21,13 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
 const fingerprint = (email: string) => createHmac("sha256", KEY).update(email.trim().toLowerCase()).digest("hex");
 /** The roster is changed in D1 directly: changing it through the Worker needs the Access policy token, which a local run does not have. */
-const sql = (command: string) => void execFileSync("npx", ["wrangler", "d1", "execute", "librecanon", "--local", "--persist-to", STATE, "--command", command], { stdio: "pipe" });
+const sql = (command: string) =>
+  void execFileSync("npx", ["wrangler", "d1", "execute", "librecanon", "--local", "--persist-to", STATE, "--command", command], {
+    stdio: "pipe",
+  });
 
-const tokenFor = async (request: APIRequestContext, email: string) => (await (await request.get(`http://127.0.0.1:8791/token?email=${encodeURIComponent(email)}`)).text()).trim();
+const tokenFor = async (request: APIRequestContext, email: string) =>
+  (await (await request.get(`http://127.0.0.1:8791/token?email=${encodeURIComponent(email)}`)).text()).trim();
 
 /** Every request the page makes carries this person's Access token, as it would behind Access. */
 async function as(page: Page, email: string) {
@@ -31,14 +35,19 @@ async function as(page: Page, email: string) {
 }
 
 async function post(request: APIRequestContext, email: string, path: string, data: Record<string, unknown>) {
-  return request.post(path, { data, headers: { "cf-access-jwt-assertion": await tokenFor(request, email), origin: "http://127.0.0.1:8788" } });
+  return request.post(path, {
+    data,
+    headers: { "cf-access-jwt-assertion": await tokenFor(request, email), origin: "http://127.0.0.1:8788" },
+  });
 }
 
 /** The app's own paged backup, run as `email` against the real Worker. */
-const asFetch = (request: APIRequestContext, email: string): typeof fetch => async (input, init) => {
-  const res = await post(request, email, String(input), JSON.parse(String(init?.body)));
-  return new Response(await res.body(), { status: res.status(), headers: res.headers() });
-};
+const asFetch =
+  (request: APIRequestContext, email: string): typeof fetch =>
+  async (input, init) => {
+    const res = await post(request, email, String(input), JSON.parse(String(init?.body)));
+    return new Response(await res.body(), { status: res.status(), headers: res.headers() });
+  };
 async function exportRecord(request: APIRequestContext, email: string): Promise<Record<string, any>> {
   const download = await openBackupDownload(new AbortController().signal, asFetch(request, email));
   const out: Record<string, any> = {};
@@ -82,7 +91,9 @@ test("an admin on an empty instance imports the first set from the app", async (
   await page.getByRole("link", { name: "Invite people or import documents" }).click();
   // The instance's list is read without a set.
   await expect(page.getByRole("row", { name: /E2E Admin/ })).toBeVisible();
-  await page.locator('input[type="file"][multiple]').setInputFiles([resolve(root, "texts/birthday-party/config.yml"), resolve(root, "texts/birthday-party/bylaws.md")]);
+  await page
+    .locator('input[type="file"][multiple]')
+    .setInputFiles([resolve(root, "texts/birthday-party/config.yml"), resolve(root, "texts/birthday-party/bylaws.md")]);
   await page.getByRole("button", { name: "Check and import" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Set imported." })).toContainText("Set imported.");
   // One set: the picker has nothing to choose, so `#/` opens its text.
@@ -113,11 +124,15 @@ test("changing the committee's list says plainly when the instance has no Access
   await page.getByRole("button", { name: "Add person" }).click();
   await expect(page.getByRole("alert")).toContainText("CF_ACCESS_TOKEN");
   // Nothing was written: the person is still not on the list.
-  const session = await page.request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(page.request, MEMBER_EMAIL) } });
+  const session = await page.request.get("/api/session", {
+    headers: { "cf-access-jwt-assertion": await tokenFor(page.request, MEMBER_EMAIL) },
+  });
   expect(session.status()).toBe(403);
 });
 
-test("an admin edits the committee settings in the form: the Worker validates and stores them, and a cleared convention stays cleared", async ({ page }) => {
+test("an admin edits the committee settings in the form: the Worker validates and stores them, and a cleared convention stays cleared", async ({
+  page,
+}) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Convention name").fill("Spring Convention");
@@ -140,17 +155,29 @@ test("an admin edits the committee settings in the form: the Worker validates an
 });
 
 test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ request }) => {
-  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'birthday-party', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'birthday-party', 'chair')`);
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z')`,
+  );
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'birthday-party', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'birthday-party', 'chair')`,
+  );
   const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
   expect(await session.json()).toEqual({
-    name: "E2E Member", admin: false, roles: { "birthday-party": "member" },
-    activityOwner: createHash("sha256").update("activity:" + fingerprint(MEMBER_EMAIL)).digest("hex"),
+    name: "E2E Member",
+    admin: false,
+    roles: { "birthday-party": "member" },
+    activityOwner: createHash("sha256")
+      .update("activity:" + fingerprint(MEMBER_EMAIL))
+      .digest("hex"),
   });
   const admin = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
   expect(await admin.json()).toEqual({
-    name: "E2E Admin", admin: true, roles: { "birthday-party": "chair" },
-    activityOwner: createHash("sha256").update("activity:" + fingerprint(ADMIN_EMAIL)).digest("hex"),
+    name: "E2E Admin",
+    admin: true,
+    roles: { "birthday-party": "chair" },
+    activityOwner: createHash("sha256")
+      .update("activity:" + fingerprint(ADMIN_EMAIL))
+      .digest("hex"),
   });
 });
 
@@ -279,7 +306,11 @@ test("an earlier decision still opens the wording it bound after a reconsiderati
   await as(page, ADMIN_EMAIL);
   await page.reload();
   await expect(page.getByRole("main")).toContainText("decision.");
-  await page.locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).first().click();
+  await page
+    .locator(".timeline")
+    .getByRole("button", { name: /^View (wording decided|decided wording)/ })
+    .first()
+    .click();
   const wording = page.getByRole("dialog", { name: /^Wording decided/ });
   // The redline interleaves words with the base line, so the two wordings are told apart by words only one of them has.
   await expect(wording).toContainText("through");
@@ -298,7 +329,9 @@ test("a decision without objection is recorded by the Worker with no count", asy
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("without objection");
 });
 
-test("a member declares a minority report, the chair signs it with a note, and the declarer withdraws it once alone, against the real Worker", async ({ page }) => {
+test("a member declares a minority report, the chair signs it with a note, and the declarer withdraws it once alone, against the real Worker", async ({
+  page,
+}) => {
   await as(page, MEMBER_EMAIL);
   await page.goto("/#/birthday-party/p/3");
   await page.getByRole("button", { name: "Declare as minority report", exact: true }).click();
@@ -308,7 +341,9 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#2 /]);
   await page.keyboard.press("Escape");
   await declare.getByRole("button", { name: "Declare", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Declared the minority report for #2." })).toContainText("Declared the minority report for #2.");
+  await expect(page.getByRole("status").filter({ hasText: "Declared the minority report for #2." })).toContainText(
+    "Declared the minority report for #2.",
+  );
   await expect(page.locator(".head")).toContainText("Minority report on #2");
   await expect(page.getByRole("region", { name: "Signers" })).toContainText("E2E Member");
   // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
@@ -353,16 +388,27 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await expect(page.locator(".timeline").first()).toContainText("Adopted");
 });
 
-test("a chair renames and re-roles a person from the roster without typing an email; a member cannot read the roster", async ({ page, request }) => {
+test("a chair renames and re-roles a person from the roster without typing an email; a member cannot read the roster", async ({
+  page,
+  request,
+}) => {
   const CHAIR_EMAIL = "chair@e2e.example";
   const RAVI = "ravi@e2e.example";
-  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'Cleo Chair', 0, '2026-11-19T00:00:00Z'), ('${fingerprint(RAVI)}', 'Ravi Roster', 0, '2026-11-19T00:00:00Z')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'birthday-party', 'chair'), ('${fingerprint(RAVI)}', 'birthday-party', 'member')`);
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'Cleo Chair', 0, '2026-11-19T00:00:00Z'), ('${fingerprint(RAVI)}', 'Ravi Roster', 0, '2026-11-19T00:00:00Z')`,
+  );
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'birthday-party', 'chair'), ('${fingerprint(RAVI)}', 'birthday-party', 'member')`,
+  );
 
   // The roster is the chair's (or an admin's): a member is refused by the Worker, and nothing in it is an address or a fingerprint.
-  const asMember = await request.get("/api/members?set=birthday-party", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
+  const asMember = await request.get("/api/members?set=birthday-party", {
+    headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) },
+  });
   expect(asMember.status()).toBe(403);
-  const asChair = await request.get("/api/members?set=birthday-party", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR_EMAIL) } });
+  const asChair = await request.get("/api/members?set=birthday-party", {
+    headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR_EMAIL) },
+  });
   expect(asChair.status()).toBe(200);
   const text = await asChair.text();
   for (const secret of [RAVI, CHAIR_EMAIL, fingerprint(RAVI), fingerprint(CHAIR_EMAIL)]) expect(text).not.toContain(secret);
@@ -397,21 +443,33 @@ test("a chair renames and re-roles a person from the roster without typing an em
   await expect(row("Ravi Renamed")).toBeVisible();
 });
 
-test("an admin finds and fixes a mistyped address: reveal shows it, re-address moves the person, the old address stops working (#31)", async ({ request }) => {
+test("an admin finds and fixes a mistyped address: reveal shows it, re-address moves the person, the old address stops working", async ({
+  request,
+}) => {
   const TYPO = "wren.typo@e2e.example";
   const FIXED = "wren@e2e.example";
   const policyUrl = "http://127.0.0.1:8791/policy";
-  const { result: { include } } = await (await request.get(policyUrl)).json();
+  const {
+    result: { include },
+  } = await (await request.get(policyUrl)).json();
   await request.put(policyUrl, { data: { include: [...include, { email: { email: TYPO } }] } });
   sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(TYPO)}', 'Wren Typo', 0, '2026-11-19T00:00:00Z');
     INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(TYPO)}', 'birthday-party', 'member')`);
-  const headers = async (email: string) => ({ "cf-access-jwt-assertion": await tokenFor(request, email), "x-e2e-policy": "on", origin: "http://127.0.0.1:8788" });
-  const roster = (await (await request.get("/api/members?set=birthday-party", { headers: await headers(ADMIN_EMAIL) })).json()).people as Array<{ id: number; name: string }>;
+  const headers = async (email: string) => ({
+    "cf-access-jwt-assertion": await tokenFor(request, email),
+    "x-e2e-policy": "on",
+    origin: "http://127.0.0.1:8788",
+  });
+  const roster = (await (await request.get("/api/members?set=birthday-party", { headers: await headers(ADMIN_EMAIL) })).json())
+    .people as Array<{ id: number; name: string }>;
   const id = roster.find((p) => p.name === "Wren Typo")!.id;
 
   const shown = await request.post("/api/members", { data: { action: "reveal", id }, headers: await headers(ADMIN_EMAIL) });
   expect([shown.status(), await shown.json()]).toEqual([201, { ok: true, address: TYPO, dataVersion: null }]);
-  const moved = await request.post("/api/members", { data: { action: "re-address", id, email: FIXED }, headers: await headers(ADMIN_EMAIL) });
+  const moved = await request.post("/api/members", {
+    data: { action: "re-address", id, email: FIXED },
+    headers: await headers(ADMIN_EMAIL),
+  });
   expect(moved.status(), await moved.text()).toBe(201);
   expect(await moved.text()).not.toContain("e2e.example");
 
@@ -421,27 +479,34 @@ test("an admin finds and fixes a mistyped address: reveal shows it, re-address m
   expect(policy).toContainEqual({ email: { email: FIXED } });
   expect(policy).not.toContainEqual({ email: { email: TYPO } });
   const again = await request.get("/api/members?set=birthday-party", { headers: await headers(ADMIN_EMAIL) });
-  expect(((await again.json()).people as Array<{ id: number; name: string }>).filter((p) => p.name === "Wren Typo")).toEqual([expect.objectContaining({ id })]);
+  expect(((await again.json()).people as Array<{ id: number; name: string }>).filter((p) => p.name === "Wren Typo")).toEqual([
+    expect.objectContaining({ id }),
+  ]);
   // Put the shared stub back as it was: a leftover address would make a later test's tidy look like a large removal.
-  sql(`DELETE FROM member_roles WHERE fingerprint = '${fingerprint(FIXED)}'; DELETE FROM members WHERE fingerprint = '${fingerprint(FIXED)}'`);
+  sql(
+    `DELETE FROM member_roles WHERE fingerprint = '${fingerprint(FIXED)}'; DELETE FROM members WHERE fingerprint = '${fingerprint(FIXED)}'`,
+  );
   await request.put(policyUrl, { data: { include } });
 });
 
-// ---- live passage comparison between two members (#49) ----
+// ---- live passage comparison between two members ----
 /** Select the rendered sentences from `first` to `last` (inclusive), as a reader dragging across them would, and let the selection menu see it. */
 async function selectRun(page: Page, first: string, last: string) {
   await page.waitForFunction((t) => [...document.querySelectorAll(".doc .line")].some((l) => l.textContent!.trim() === t), last);
-  await page.evaluate(([a, b]) => {
-    const lines = [...document.querySelectorAll(".doc .line")];
-    const from = lines.find((l) => l.textContent!.trim() === a)!;
-    const to = lines.find((l) => l.textContent!.trim() === b)!;
-    const range = document.createRange();
-    range.setStartBefore(from);
-    range.setEndAfter(to);
-    getSelection()!.removeAllRanges();
-    getSelection()!.addRange(range);
-    to.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
-  }, [first, last]);
+  await page.evaluate(
+    ([a, b]) => {
+      const lines = [...document.querySelectorAll(".doc .line")];
+      const from = lines.find((l) => l.textContent!.trim() === a)!;
+      const to = lines.find((l) => l.textContent!.trim() === b)!;
+      const range = document.createRange();
+      range.setStartBefore(from);
+      range.setEndAfter(to);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      to.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+    },
+    [first, last],
+  );
 }
 const occurrences = (text: string, part: string) => text.split(part).length - 1;
 
@@ -450,18 +515,27 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   const ALICE = "alice@e2e.example";
   const BOB = "bob@e2e.example";
   const national = read("texts/lp-national/config.yml");
-  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  const files = {
+    "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"),
+    "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md"),
+  };
   const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config: national, files });
   expect(imported.status(), await imported.text()).toBe(201);
   const seeded = await post(request, ADMIN_EMAIL, "/api/admin/seed", { seed: read("seed/lp-national-2026-test.yml") });
   expect(seeded.status(), await seeded.text()).toBe(201);
-  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ALICE)}', 'Alice Member', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(BOB)}', 'Bob Member', 0, '2026-11-22T00:00:00Z')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ALICE)}', 'lp-national', 'member'), ('${fingerprint(BOB)}', 'lp-national', 'member')`);
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ALICE)}', 'Alice Member', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(BOB)}', 'Bob Member', 0, '2026-11-22T00:00:00Z')`,
+  );
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ALICE)}', 'lp-national', 'member'), ('${fingerprint(BOB)}', 'lp-national', 'member')`,
+  );
 
-  // The reference merge (tools/check_seed.py writes combos.json): the record the Worker serves from D1 must combine to it exactly.
+  // The golden merge (`npm run fixtures` writes combos.json): the record the Worker serves from D1 must combine to it exactly.
   // It runs on the record exactly as this test's own import and seed left it, before anyone here revises a proposal.
   type DocResult = { status: string; soft: SoftConflict[]; segments: Segment[]; merged: string | null };
-  const fixture = JSON.parse(read("fixtures/lp-national-2026/combos.json")) as { combos: Array<{ combo: string[]; status: string; documents: Record<string, DocResult> }> };
+  const fixture = JSON.parse(read("fixtures/lp-national-2026/combos.json")) as {
+    combos: Array<{ combo: string[]; status: string; documents: Record<string, DocResult> }>;
+  };
   const servedRes = await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ALICE) } });
   expect(servedRes.ok(), await servedRes.text()).toBe(true);
   const nationalSet = ((await servedRes.json()) as { sets: SetSnapshot[] }).sets.find((s) => s.id === "lp-national");
@@ -469,7 +543,10 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   for (const want of fixture.combos) {
     const label = want.combo.join(" + ");
     // A missing proposal would merge as no change at all, so each one must be in the record.
-    expect(want.combo.filter((id) => !nationalSet.proposals.some((p) => p.id === id)), label).toEqual([]);
+    expect(
+      want.combo.filter((id) => !nationalSet.proposals.some((p) => p.id === id)),
+      label,
+    ).toEqual([]);
     const got = combineSet(nationalSet, want.combo);
     for (const [doc, exp] of Object.entries(want.documents)) {
       const r = got.perDoc[doc];
@@ -482,15 +559,19 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
     expect(combinedStatus(Object.values(got.perDoc)), label).toBe(want.status);
   }
   // The Rule 8 §2 conflict (adopted lines 19-30, opened below from FLOOR = rules[18]).
-  const conflict48 = fixture.combos.find((c) => c.combo.join() === "4,8")?.documents["special-rules"]?.segments
-    .find((s): s is Extract<Segment, { kind: "conflict" }> => s.kind === "conflict" && s.base[0] === 19);
+  const conflict48 = fixture.combos
+    .find((c) => c.combo.join() === "4,8")
+    ?.documents["special-rules"]?.segments.find(
+      (s): s is Extract<Segment, { kind: "conflict" }> => s.kind === "conflict" && s.base[0] === 19,
+    );
   if (!conflict48) throw new Error("combos.json: #4 + #8 should conflict at Rule 8 §2 (line 19)");
   /** A version's wording as the reader takes it: struck words, the #id and buttons left out, whitespace as one space. */
-  const readWording = (version: Locator) => version.evaluate((el) => {
-    const copy = el.cloneNode(true) as HTMLElement;
-    copy.querySelectorAll("del, .id, button").forEach((n) => n.remove());
-    return copy.textContent!.replace(/\s+/g, " ").trim();
-  });
+  const readWording = (version: Locator) =>
+    version.evaluate((el) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll("del, .id, button").forEach((n) => n.remove());
+      return copy.textContent!.replace(/\s+/g, " ").trim();
+    });
 
   const rules = files["special-rules-2024-excerpt.md"].split("\n");
   const FLOOR = rules[18]!; // the nominations sentence of Rule 8 §2
@@ -511,7 +592,10 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   const dialogOf = (page: Page) => page.getByRole("region", { name: "Propose a change" });
   const sourcesOf = (page: Page) => dialogOf(page).getByRole("group", { name: "Proposed changes to this passage" });
   const resultOf = (page: Page) => dialogOf(page).getByRole("region", { name: "With selected proposals" });
-  const fieldOf = (page: Page) => dialogOf(page).getByRole("textbox", { name: /^Your wording/ }).first();
+  const fieldOf = (page: Page) =>
+    dialogOf(page)
+      .getByRole("textbox", { name: /^Your wording/ })
+      .first();
   // The menu is built when the selection is made: made before /api/session answers, it only ever offers "Sign in to propose".
   const signedIn = (page: Page) => expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
   const openRun = async (page: Page, doc: string, first: string, last: string) => {
@@ -550,9 +634,14 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   await expect(result.locator(".conflict .heading")).toHaveText("Choose a version or reword it");
   await expect(result.locator(".conflict .version")).toHaveCount(2);
   await expect(result.locator(".conflict .version .id")).toHaveText(["#4", "#8"]);
-  // Each version reads as the reference merge's side, word for word.
+  // Each version reads as the golden merge's side, word for word.
   for (const [i, side] of conflict48.sides.entries()) {
-    expect(await readWording(result.locator(".conflict .version").nth(i)), `#${side.id}`).toBe(side.lines.filter((l) => l.trim()).join(" ").replace(/\s+/g, " "));
+    expect(await readWording(result.locator(".conflict .version").nth(i)), `#${side.id}`).toBe(
+      side.lines
+        .filter((l) => l.trim())
+        .join(" ")
+        .replace(/\s+/g, " "),
+    );
   }
   await expect(result).toContainText("no clean wording yet");
 
@@ -597,8 +686,16 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   await b.page.goto(`/#/lp-national/p/${id}`);
   await b.page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const edit = b.page.getByRole("dialog", { name: `Edit #${id}` });
-  const second = (await edit.getByRole("textbox", { name: /^Your wording/ }).first().inputValue()).replace("or by petition", "or by signed petition");
-  await edit.getByRole("textbox", { name: /^Your wording/ }).first().fill(second);
+  const second = (
+    await edit
+      .getByRole("textbox", { name: /^Your wording/ })
+      .first()
+      .inputValue()
+  ).replace("or by petition", "or by signed petition");
+  await edit
+    .getByRole("textbox", { name: /^Your wording/ })
+    .first()
+    .fill(second);
   await edit.getByRole("button", { name: "Save edit" }).click();
   await expect(edit).toBeHidden();
   await a.context.setOffline(false);
@@ -646,10 +743,17 @@ test("carries one passage idea from question to filing", async ({ browser, reque
   const AUTHOR = "idea-author@e2e.example";
   const PEER = "idea-peer@e2e.example";
   const config = read("texts/lp-national/config.yml");
-  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  const files = {
+    "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"),
+    "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md"),
+  };
   expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
-  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Idea Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Idea Peer', 0, '2026-11-22T00:00:00Z')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', 'lp-national', 'member'), ('${fingerprint(PEER)}', 'lp-national', 'member')`);
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Idea Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Idea Peer', 0, '2026-11-22T00:00:00Z')`,
+  );
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', 'lp-national', 'member'), ('${fingerprint(PEER)}', 'lp-national', 'member')`,
+  );
   const author = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
   const peer = await browser.newPage({ baseURL: "http://127.0.0.1:8788", viewport: { width: 360, height: 800 } });
   try {
@@ -667,7 +771,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await capture.getByRole("button", { name: "Save comment" }).click();
     await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
     const ideaUrl = author.url();
-    // #25: Propose a change on the same passage opens in place over the paragraph; the question's margin card (#119) stays beside it.
+    // Propose a change on the same passage opens in place over the paragraph; the question's margin card stays beside it.
     await author.goto("/#/lp-national/text/bylaws");
     await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
     const asked = files["bylaws-2024-excerpt.md"].split("\n")[6]!;
@@ -697,7 +801,10 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await author.getByRole("button", { name: "Develop wording" }).click();
     const editor = author.getByRole("dialog", { name: "Develop wording" });
     await expect(editor.getByRole("group", { name: "Proposed changes to this passage" })).not.toContainText(ideaUrl.split("/").at(-1)!);
-    await editor.getByLabel(/^Your wording/).first().fill("Give notice at least 45 days before the meeting.");
+    await editor
+      .getByLabel(/^Your wording/)
+      .first()
+      .fill("Give notice at least 45 days before the meeting.");
     const editPath = "**/api/passage-ideas/*/edit";
     await author.route(editPath, async (route) => {
       const response = await route.fetch();
@@ -752,7 +859,13 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     expect(author.url()).toBe(ideaUrl);
     await expect(author.getByRole("link", { name: /Back to proposal/ })).toHaveAttribute("href", /\?activity=suggestions$/);
 
-    const restored = await restoreBackup(new File([JSON.stringify(await exportRecord(request, ADMIN_EMAIL))], "backup.json"), false, new AbortController().signal, asFetch(request, ADMIN_EMAIL), null);
+    const restored = await restoreBackup(
+      new File([JSON.stringify(await exportRecord(request, ADMIN_EMAIL))], "backup.json"),
+      false,
+      new AbortController().signal,
+      asFetch(request, ADMIN_EMAIL),
+      null,
+    );
     expect(restored.ok, JSON.stringify(restored)).toBe(true);
     await peer.reload();
     await expect(peer.getByText("Peer reply stays internal.")).toBeVisible();
@@ -783,20 +896,39 @@ test("carries one passage idea from question to filing", async ({ browser, reque
   }
 });
 
-test("the chair records agreed wording on a pending secondary amendment from a suggestion, then an outcome by consensus", async ({ browser, request }) => {
+test("the chair records agreed wording on a pending secondary amendment from a suggestion, then an outcome by consensus", async ({
+  browser,
+  request,
+}) => {
   test.setTimeout(120_000);
   const AUTHOR = "agree-author@e2e.example";
   const PEER = "agree-peer@e2e.example";
   const CHAIR = "agree-chair@e2e.example";
   const SET = "lp-national";
   const config = read("texts/lp-national/config.yml");
-  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  const files = {
+    "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"),
+    "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md"),
+  };
   expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
-  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Agree Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Agree Peer', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(CHAIR)}', 'Agree Chair', 0, '2026-11-22T00:00:00Z')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', '${SET}', 'member'), ('${fingerprint(PEER)}', '${SET}', 'member'), ('${fingerprint(CHAIR)}', '${SET}', 'chair')`);
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Agree Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Agree Peer', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(CHAIR)}', 'Agree Chair', 0, '2026-11-22T00:00:00Z')`,
+  );
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', '${SET}', 'member'), ('${fingerprint(PEER)}', '${SET}', 'member'), ('${fingerprint(CHAIR)}', '${SET}', 'chair')`,
+  );
   const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-  const snapshot = async () => (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR) } })).json()) as { sets: Array<{ id: string; documents: Array<{ id: string; base: { sha: string; text: string } }>; proposals: Array<Record<string, any>> }> };
-  const doc = (await snapshot()).sets.find((s) => s.id === SET)!.documents.find((d) => d.id === "bylaws-2024-excerpt" || d.id.startsWith("bylaws"))!;
+  const snapshot = async () =>
+    (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR) } })).json()) as {
+      sets: Array<{
+        id: string;
+        documents: Array<{ id: string; base: { sha: string; text: string } }>;
+        proposals: Array<Record<string, any>>;
+      }>;
+    };
+  const doc = (await snapshot()).sets
+    .find((s) => s.id === SET)!
+    .documents.find((d) => d.id === "bylaws-2024-excerpt" || d.id.startsWith("bylaws"))!;
   const lines = doc.base.text.split("\n");
   const at = 6; // the line each amendment in the chain changes
   const written = (n: number, word: string) => lines.map((l, i) => (i === at ? `${l} ${word}${n}` : l)).join("\n");
@@ -804,7 +936,13 @@ test("the chair records agreed wording on a pending secondary amendment from a s
   const A1 = written(2, "Alpha Beta");
   const A2 = written(3, "Alpha Beta Gamma");
   const propose = async (email: string, text: string, base: string, parent?: number) => {
-    const res = await post(request, email, "/api/propose", { set: SET, title: "Chain", sections: [], ...(parent !== undefined && { parent }), changes: [{ doc: doc.id, baseSha: sha(base), text }] });
+    const res = await post(request, email, "/api/propose", {
+      set: SET,
+      title: "Chain",
+      sections: [],
+      ...(parent !== undefined && { parent }),
+      changes: [{ doc: doc.id, baseSha: sha(base), text }],
+    });
     expect(res.status(), await res.text()).toBe(201);
     return (await res.json()) as { id: string; number: number };
   };
@@ -816,7 +954,14 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     expect(res.status(), await res.text()).toBe(201);
   }
   const SUGGESTION = "82468298-f890-4fd7-9b51-52c97dab8ac1";
-  const suggested = await post(request, PEER, "/api/wording-suggestions", { set: SET, target: { number: second.number }, suggestionId: SUGGESTION, sourceRev: 1, range: { docId: doc.id, sha: sha(A2), start: at, end: at + 1 }, replacement: `${lines[at]} Alpha Beta Gamma agreed` });
+  const suggested = await post(request, PEER, "/api/wording-suggestions", {
+    set: SET,
+    target: { number: second.number },
+    suggestionId: SUGGESTION,
+    sourceRev: 1,
+    range: { docId: doc.id, sha: sha(A2), start: at, end: at + 1 },
+    replacement: `${lines[at]} Alpha Beta Gamma agreed`,
+  });
   expect(suggested.status(), await suggested.text()).toBe(201);
 
   const page = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
@@ -845,10 +990,20 @@ test("the chair records agreed wording on a pending secondary amendment from a s
 
     const after = (await snapshot()).sets.find((s) => s.id === SET)!.proposals;
     const byId = (id: string) => after.find((p) => p.id === id)!;
-    expect([byId(second.id).number, byId(second.id).parentId, byId(second.id).revision, byId(second.id).status, byId(second.id).locked]).toEqual([second.number, first.id, 2, "pending", true]);
+    expect([
+      byId(second.id).number,
+      byId(second.id).parentId,
+      byId(second.id).revision,
+      byId(second.id).status,
+      byId(second.id).locked,
+    ]).toEqual([second.number, first.id, 2, "pending", true]);
     expect([byId(primary.id).revision, byId(first.id).revision]).toEqual([1, 1]);
     // The author cannot record the committee's agreement.
-    const refused = await post(request, AUTHOR, `/api/proposal/${second.number}/agree`, { set: SET, expectedRev: 2, changes: [{ doc: doc.id, baseSha: sha(A1), text: written(3, "Alpha Beta Delta") }] });
+    const refused = await post(request, AUTHOR, `/api/proposal/${second.number}/agree`, {
+      set: SET,
+      expectedRev: 2,
+      changes: [{ doc: doc.id, baseSha: sha(A1), text: written(3, "Alpha Beta Delta") }],
+    });
     expect(refused.status()).toBe(403);
 
     await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
@@ -870,17 +1025,30 @@ test("exact wording suggestion and proposal activity across two sessions", async
   const peerEmail = "wording-peer@e2e.example";
   const set = "lp-national";
   const config = read("texts/lp-national/config.yml");
-  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  const files = {
+    "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"),
+    "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md"),
+  };
   expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
-  for (const [email, name] of [[authorEmail, "Wording Author"], [peerEmail, "Wording Peer"]]) {
-    sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-11-22T00:00:00Z')`);
+  for (const [email, name] of [
+    [authorEmail, "Wording Author"],
+    [peerEmail, "Wording Peer"],
+  ]) {
+    sql(
+      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-11-22T00:00:00Z')`,
+    );
     sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email!)}', '${set}', 'member')`);
   }
   const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-  const snap = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, authorEmail) } })).json();
+  const snap = await (
+    await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, authorEmail) } })
+  ).json();
   const doc = snap.sets.find((entry: { id: string }) => entry.id === set).documents.find((entry: { id: string }) => entry.id === "bylaws");
   const line = "Allow 30 days or 30 days. Preserve quorum.";
-  const text = doc.base.text.split("\n").map((value: string, i: number) => i === 6 ? line : value).join("\n");
+  const text = doc.base.text
+    .split("\n")
+    .map((value: string, i: number) => (i === 6 ? line : value))
+    .join("\n");
   const draft = { set, title: "Exact notice wording", sections: [], changes: [{ doc: doc.id, baseSha: doc.base.sha, text }] };
   const filed = await post(request, authorEmail, "/api/propose", draft);
   expect(filed.status(), await filed.text()).toBe(201);
@@ -893,7 +1061,15 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await as(peer, peerEmail);
     await author.goto(href);
     await expect(author.getByRole("heading", { name: "Wording suggestions (0)" })).toBeVisible();
-    await expect.poll(() => author.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith("librecanon:activity:") && JSON.parse(localStorage.getItem(key)!).suggestions !== undefined))).toBe(true);
+    await expect
+      .poll(() =>
+        author.evaluate(() =>
+          Object.keys(localStorage).some(
+            (key) => key.startsWith("librecanon:activity:") && JSON.parse(localStorage.getItem(key)!).suggestions !== undefined,
+          ),
+        ),
+      )
+      .toBe(true);
 
     await peer.goto(href);
     await expect(peer.getByRole("heading", { name: "Wording suggestions (0)" })).toBeVisible();
@@ -923,7 +1099,12 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await expect(peer.getByText("Suggestion saved.", { exact: true })).toBeVisible();
 
     expect((await post(request, peerEmail, "/api/comment", { set, number, body: "One peer comment." })).status()).toBe(201);
-    const child = await post(request, peerEmail, "/api/propose", { ...draft, title: "Peer amendment", parent: number, changes: [{ doc: doc.id, baseSha: sha(text), text: text.replace("quorum", "the quorum") }] });
+    const child = await post(request, peerEmail, "/api/propose", {
+      ...draft,
+      title: "Peer amendment",
+      parent: number,
+      changes: [{ doc: doc.id, baseSha: sha(text), text: text.replace("quorum", "the quorum") }],
+    });
     expect(child.status(), await child.text()).toBe(201);
     await author.goto(`/#/${set}`);
     const row = author.locator(`#proposal-row-${id}`).locator("../..");
@@ -954,7 +1135,11 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await author.goto(`/#/${set}`);
 
     const revised = text.replace("Preserve quorum", "Preserve the quorum");
-    const edit = await post(request, authorEmail, `/api/proposal/${number}/edit`, { ...draft, expectedRev: 1, changes: [{ ...draft.changes[0], text: revised }] });
+    const edit = await post(request, authorEmail, `/api/proposal/${number}/edit`, {
+      ...draft,
+      expectedRev: 1,
+      changes: [{ ...draft.changes[0], text: revised }],
+    });
     expect(edit.status(), await edit.text()).toBe(201);
     await author.reload();
     await row.getByRole("link", { name: "Wording changed · rev 2" }).click();
@@ -965,15 +1150,22 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await author.getByRole("button", { name: "Review against current wording" }).click();
     const review = author.getByRole("dialog", { name: "Review against current wording" });
     await review.getByRole("searchbox", { name: "Find a passage" }).fill("30 days");
-    await review.getByRole("button", { name: /30 days/ }).last().click();
+    await review
+      .getByRole("button", { name: /30 days/ })
+      .last()
+      .click();
     await review.getByRole("button", { name: "Use selected wording" }).click();
     await review.getByRole("checkbox", { name: /I reviewed this replacement/ }).check();
     await review.getByRole("button", { name: "Accept reviewed wording" }).click();
     await expect(author.getByText(/Accepted by Wording Author in revision 3/)).toBeVisible();
     const record = await exportRecord(request, ADMIN_EMAIL);
-    const stored = record.proposalRevisions.find((entry: Record<string, unknown>) => entry["proposal_id"] === id && entry["set_id"] === set && entry["rev"] === 3);
+    const stored = record.proposalRevisions.find(
+      (entry: Record<string, unknown>) => entry["proposal_id"] === id && entry["set_id"] === set && entry["rev"] === 3,
+    );
     expect(JSON.parse(stored.changes_json)[0].text).toBe(revised.replace("or 30 days", "or 45 days"));
-    const denied = await request.get(`/api/passage-ideas/activity?set=${set}&numbers=${number}`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, "unlisted@e2e.example") } });
+    const denied = await request.get(`/api/passage-ideas/activity?set=${set}&numbers=${number}`, {
+      headers: { "cf-access-jwt-assertion": await tokenFor(request, "unlisted@e2e.example") },
+    });
     expect(denied.status()).toBe(403);
     expect(await denied.text()).not.toContain("suggestionId");
 
@@ -991,14 +1183,20 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeEnabled();
     await composer.getByLabel("Replacement wording").fill("attendance");
     const nextText = revised.replace("or 30 days", "or 45 days").replace("Preserve the quorum", "Confirm the quorum");
-    await peer.route("**/api/wording-suggestions", async (route) => {
-      expect(await composer.getByLabel("Replacement wording").isDisabled()).toBe(true);
-      const edit = await post(request, authorEmail, `/api/proposal/${number}/edit`, {
-        ...draft, expectedRev: 3, changes: [{ ...draft.changes[0], text: nextText }],
-      });
-      expect(edit.status(), await edit.text()).toBe(201);
-      await route.continue();
-    }, { times: 1 });
+    await peer.route(
+      "**/api/wording-suggestions",
+      async (route) => {
+        expect(await composer.getByLabel("Replacement wording").isDisabled()).toBe(true);
+        const edit = await post(request, authorEmail, `/api/proposal/${number}/edit`, {
+          ...draft,
+          expectedRev: 3,
+          changes: [{ ...draft.changes[0], text: nextText }],
+        });
+        expect(edit.status(), await edit.text()).toBe(201);
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await composer.getByRole("button", { name: "Save suggestion" }).click();
     await composer.getByRole("searchbox", { name: "Find a passage" }).fill("quorum");
     await composer.getByRole("button", { name: /Confirm the quorum/ }).click();
@@ -1016,7 +1214,6 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await expect(row.getByRole("link", { name: /suggestions?$/ })).toHaveCount(0);
     await expect(row.getByRole("link", { name: "1 comment" })).toBeVisible();
     await expect(author.getByText("Couldn’t load wording suggestion activity.")).toHaveCount(0);
-
   } finally {
     await author.close();
     await peer.close();
@@ -1045,11 +1242,18 @@ template:
   const response = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
   expect(response.status(), await response.text()).toBe(201);
   sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(readerEmail)}', 'Edition Reader', '2026-11-28')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(readerEmail)}', '${set}', 'member')`);
-  const long = Array.from({ length: 48 }, (_, i) => `Paragraph ${i + 1}. The committee considered the available dates and gave members time to respond.`).join("\n\n");
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(readerEmail)}', '${set}', 'member')`,
+  );
+  const long = Array.from(
+    { length: 48 },
+    (_, i) => `Paragraph ${i + 1}. The committee considered the available dates and gave members time to respond.`,
+  ).join("\n\n");
   const recommend = async (title: string, word: string, explain: string) => {
     const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
-      set, title, sections: [{ heading: "Justification", text: explain }],
+      set,
+      title,
+      sections: [{ heading: "Justification", text: explain }],
       changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(original).digest("hex"), text: original.replace("ten", word) }],
     });
     expect(filed.status(), await filed.text()).toBe(201);
@@ -1057,7 +1261,12 @@ template:
     const considering = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "consider", expectedRev: 1 });
     expect(considering.status(), await considering.text()).toBe(201);
     const vote = await post(request, ADMIN_EMAIL, "/api/status", {
-      set, number, event: "status", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 }, expectedRev: 1,
+      set,
+      number,
+      event: "status",
+      status: "recommended",
+      tally: { yes: 9, no: 3, abstain: 1 },
+      expectedRev: 1,
     });
     expect(vote.status(), await vote.text()).toBe(201);
     return id as string;
@@ -1073,7 +1282,7 @@ template:
     if (designation) await dialog.getByLabel("Designation").selectOption(designation);
     await dialog.getByLabel("Title").fill(name);
     await dialog.getByLabel("Date").fill("2026-11-24");
-    const written = page.waitForResponse(res => res.url().endsWith("/api/editions") && res.request().method() === "POST");
+    const written = page.waitForResponse((res) => res.url().endsWith("/api/editions") && res.request().method() === "POST");
     await dialog.getByRole("button", { name: "Confirm publication" }).click();
     const published = await written;
     expect(published.status(), await published.text()).toBe(201);
@@ -1157,14 +1366,20 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
 
   await as(page, MEMBER_EMAIL);
   await page.reload();
-  await expect(page.getByRole("list", { name: "Placement" })).toContainText("Remove #6 from the report · removed from the report · carried · 7–2–0");
+  await expect(page.getByRole("list", { name: "Placement" })).toContainText(
+    "Remove #6 from the report · removed from the report · carried · 7–2–0",
+  );
   await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstaining · Miscopied from the minutes/)).toBeVisible();
   await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
   await expect(page.getByRole("button", { name: "Record a placement vote" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
 });
 
-test("a member supplies a blank report explanation after the vote, the chair accepts it, and the Report and frozen edition print it (#65)", async ({ page, browser, request }) => {
+test("a member supplies a blank report explanation after the vote, the chair accepts it, and the Report and frozen edition print it", async ({
+  page,
+  browser,
+  request,
+}) => {
   test.setTimeout(90_000);
   const set = "rationale";
   const writerEmail = "rationale-writer@e2e.example";
@@ -1188,22 +1403,44 @@ template:
   const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
   expect(imported.status(), await imported.text()).toBe(201);
   sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(writerEmail)}', 'Rationale Writer', '2026-11-28')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(writerEmail)}', '${set}', 'member')`);
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(writerEmail)}', '${set}', 'member')`,
+  );
   const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
-    set, title: "Extend the deadline", sections: [],
+    set,
+    title: "Extend the deadline",
+    sections: [],
     changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(original).digest("hex"), text: original.replace("ten", "twenty") }],
   });
   expect(filed.status(), await filed.text()).toBe(201);
   const { number, id } = await filed.json();
   const recommend = async () => {
-    const vote = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 }, expectedRev: 1 });
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", {
+      set,
+      number,
+      event: "status",
+      status: "recommended",
+      tally: { yes: 9, no: 3, abstain: 1 },
+      expectedRev: 1,
+    });
     expect(vote.status(), await vote.text()).toBe(201);
     return (await vote.json()).event as number;
   };
   expect((await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "consider", expectedRev: 1 })).status()).toBe(201);
   const decision = await recommend();
-  const revision = async () => (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json()).revision as number;
-  const publish = async (slug: string) => post(request, ADMIN_EMAIL, "/api/editions", { set, expectedRevision: await revision(), slug, title: slug, designation: "draft", date: "2026-11-28", composite: { included: true } });
+  const revision = async () =>
+    (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json())
+      .revision as number;
+  const publish = async (slug: string) =>
+    post(request, ADMIN_EMAIL, "/api/editions", {
+      set,
+      expectedRevision: await revision(),
+      slug,
+      title: slug,
+      designation: "draft",
+      date: "2026-11-28",
+      composite: { included: true },
+    });
 
   // Blank: publication refuses, naming the heading.
   const refused = await publish("draft-1");
@@ -1218,13 +1455,19 @@ template:
   await section.getByLabel("Suggest report text for Justification").fill("PENDING-SENTINEL: twenty days gives members time to respond.");
   await section.getByRole("button", { name: /^Send to the committee/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Sent to the committee." })).toContainText("Sent to the committee.");
-  await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText(/Rationale Writer[\s\S]*Waiting for the chair/);
+  await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText(
+    /Rationale Writer[\s\S]*Waiting for the chair/,
+  );
 
   // Pending text is committee-only: someone with no role in this set reads neither it nor its author.
   const outsider = await tokenFor(request, MEMBER_EMAIL);
   const snapshot = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": outsider } })).text();
   expect(snapshot).not.toContain("PENDING-SENTINEL");
-  expect((await request.get(`/api/report-rationales?set=${set}&number=${number}`, { headers: { "cf-access-jwt-assertion": outsider } })).status()).toBe(403);
+  expect(
+    (
+      await request.get(`/api/report-rationales?set=${set}&number=${number}`, { headers: { "cf-access-jwt-assertion": outsider } })
+    ).status(),
+  ).toBe(403);
   expect((await publish("draft-1")).status()).toBe(422); // pending text does not make it publishable
 
   // The chair accepts it, by keyboard.
@@ -1241,13 +1484,19 @@ template:
   // The check clears, and the frozen edition prints the same words; the voted revision stays blank.
   const published = await publish("draft-1");
   expect(published.status(), await published.text()).toBe(201);
-  const edition = await (await request.get(`/api/editions/${set}/draft-1`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
-  expect(edition.proposals[0].body).toEqual([{ heading: "Justification", text: "PENDING-SENTINEL: twenty days gives members time to respond." }]);
+  const edition = await (
+    await request.get(`/api/editions/${set}/draft-1`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
+  ).json();
+  expect(edition.proposals[0].body).toEqual([
+    { heading: "Justification", text: "PENDING-SENTINEL: twenty days gives members time to respond." },
+  ]);
   expect(edition.proposals[0].rationales[0].acceptedBy).toBe("E2E Admin");
   await page.goto(`/#/${set}/reports/draft-1`);
   await expect(page.locator(".published-edition")).toContainText("twenty days gives members time to respond.");
   await expect(page.locator(".published-edition")).toContainText("Explanation accepted after the vote by E2E Admin");
-  const live = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
+  const live = await (
+    await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
+  ).json();
   expect(live.sets.find((s: { id: string }) => s.id === set).proposals[0].body).toEqual([]);
 
   // A correction pending at a reconsideration goes out of date: the new decision needs its own explanation.
@@ -1262,7 +1511,17 @@ template:
   } finally {
     await writer.close();
   }
-  expect((await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", reconsidersEventId: decision, note: "Moved and carried" })).status()).toBe(201);
+  expect(
+    (
+      await post(request, ADMIN_EMAIL, "/api/status", {
+        set,
+        number,
+        event: "status",
+        reconsidersEventId: decision,
+        note: "Moved and carried",
+      })
+    ).status(),
+  ).toBe(201);
   await recommend();
   await page.goto(`/#/${set}/p/${id}`);
   await page.reload();
@@ -1282,7 +1541,10 @@ template:
   expect(publicRecord).not.toContain("E2E Admin");
 });
 
-test("a placement or reopening sheet whose decision changed while it was open is refused whole, and reopening asks again on the decisions that stand now", async ({ page, request }) => {
+test("a placement or reopening sheet whose decision changed while it was open is refused whole, and reopening asks again on the decisions that stand now", async ({
+  page,
+  request,
+}) => {
   test.setTimeout(90_000);
   const set = "stale";
   const config = `v: 2
@@ -1303,20 +1565,48 @@ statuses:
   expect(imported.status(), await imported.text()).toBe(201);
   sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair')`);
   const proposed = original.replace("ten", "twenty");
-  const filed = await post(request, ADMIN_EMAIL, "/api/propose", { set, title: "Extend the deadline", sections: [], changes: [{ doc: "bylaws", baseSha: sha(original), text: proposed }] });
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+    set,
+    title: "Extend the deadline",
+    sections: [],
+    changes: [{ doc: "bylaws", baseSha: sha(original), text: proposed }],
+  });
   expect(filed.status(), await filed.text()).toBe(201);
   const { number, id } = await filed.json();
-  const amended = await post(request, ADMIN_EMAIL, "/api/propose", { set, parent: number, title: "Thirty instead", sections: [], changes: [{ doc: "bylaws", baseSha: sha(proposed), text: proposed.replace("twenty", "thirty") }] });
+  const amended = await post(request, ADMIN_EMAIL, "/api/propose", {
+    set,
+    parent: number,
+    title: "Thirty instead",
+    sections: [],
+    changes: [{ doc: "bylaws", baseSha: sha(proposed), text: proposed.replace("twenty", "thirty") }],
+  });
   expect(amended.status(), await amended.text()).toBe(201);
   const amendment = (await amended.json()).id as string;
   const recommend = async () => {
-    const vote = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 }, expectedRev: 1 });
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", {
+      set,
+      number,
+      event: "status",
+      status: "recommended",
+      tally: { yes: 9, no: 3, abstain: 1 },
+      expectedRev: 1,
+    });
     expect(vote.status(), await vote.text()).toBe(201);
     return (await vote.json()).event as number;
   };
   /** Another chair, in another tab: reconsider the standing recommendation and recommend it again on the same wording. */
   const replace = async (decision: number) => {
-    expect((await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", reconsidersEventId: decision, note: "Moved and carried" })).status()).toBe(201);
+    expect(
+      (
+        await post(request, ADMIN_EMAIL, "/api/status", {
+          set,
+          number,
+          event: "status",
+          reconsidersEventId: decision,
+          note: "Moved and carried",
+        })
+      ).status(),
+    ).toBe(201);
     return recommend();
   };
   let decision = await recommend();
@@ -1345,9 +1635,13 @@ statuses:
   await consider.getByLabel("Note").fill("Agreed to take it up.");
   decision = await replace(decision);
   await consider.getByRole("button", { name: "Mark under consideration", exact: true }).click();
-  await expect(consider.getByRole("alert")).toContainText("The decisions this would reopen changed. Review the updated list, then confirm again."); // shown again, on the decision that stands now
+  await expect(consider.getByRole("alert")).toContainText(
+    "The decisions this would reopen changed. Review the updated list, then confirm again.",
+  ); // shown again, on the decision that stands now
   await expect(consider).toContainText(`This also reopens the decision on #${id}`);
-  const snapshot = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
+  const snapshot = await (
+    await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
+  ).json();
   const parent = snapshot.sets.find((s: { id: string }) => s.id === set).proposals.find((p: { id: string }) => p.id === id);
   expect(parent.locked).toBe(true); // nothing was reopened
   expect(parent.statusHistory.at(-1).id).toBe(String(decision));
@@ -1357,9 +1651,12 @@ statuses:
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Under consideration");
 });
 
-// #15: New term against the real Worker, on its own set so the rest of this file is untouched. The published text changes another line, so the
+// New term against the real Worker, on its own set so the rest of this file is untouched. The published text changes another line, so the
 // item carried to be ratified is behind; Update all brings it onto the new text (a passed-first item is decided yet updated) and the Report prints.
-test("New term imports the published text, closes the cycle carrying one item to ratify, and Update all lets the Report print it", async ({ page, request }) => {
+test("New term imports the published text, closes the cycle carrying one item to ratify, and Update all lets the Report print it", async ({
+  page,
+  request,
+}) => {
   const TEXT = "# NT Bylaws\n\n## Article I – Name\n\nOne.\nTwo.\nThree.\nFour.\nFive.\n";
   const config = `v: 2
 id: nt
@@ -1377,7 +1674,12 @@ statuses:
   expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": TEXT } })).status()).toBe(201);
   sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'nt', 'chair')`);
   const baseSha = createHash("sha256").update(TEXT).digest("hex");
-  const filed = await post(request, ADMIN_EMAIL, "/api/propose", { set: "nt", title: "Spanish one", sections: [], changes: [{ doc: "bylaws", baseSha, text: TEXT.replace("One.", "Uno.") }] });
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+    set: "nt",
+    title: "Spanish one",
+    sections: [],
+    changes: [{ doc: "bylaws", baseSha, text: TEXT.replace("One.", "Uno.") }],
+  });
   expect(filed.status()).toBe(201);
   const { number } = (await filed.json()) as { number: number };
 
@@ -1393,7 +1695,10 @@ statuses:
   await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
 
   await page.getByLabel("New cycle").fill("2029");
-  await page.getByRole("group", { name: `Carry or close #${number}`, exact: true }).getByText("Carry", { exact: true }).click();
+  await page
+    .getByRole("group", { name: `Carry or close #${number}`, exact: true })
+    .getByText("Carry", { exact: true })
+    .click();
   await page.getByLabel("Passed first: carry it to be ratified").check();
   await page.getByRole("button", { name: "Close the cycle…" }).click();
   await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
@@ -1404,7 +1709,8 @@ statuses:
   await page.goto(`/#/nt/p/${id}`);
   await expect(page.getByText(`origin: Carried forward from #${number} (A), 2027, passed-first 2027`)).toBeVisible();
   await expect(page.getByText("Passed first in 2027: up for ratification as it stands")).toBeVisible();
-  for (const name of ["Edit", "Amend", "Preview wording", "Record agreed wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Edit", "Amend", "Preview wording", "Record agreed wording"])
+    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
 
   await page.goto("/#/nt/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
@@ -1434,21 +1740,42 @@ statuses:
   expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } })).status()).toBe(201);
   sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair')`);
   const policyUrl = "http://127.0.0.1:8791/policy";
-  const { result: { include } } = await (await request.get(policyUrl)).json();
+  const {
+    result: { include },
+  } = await (await request.get(policyUrl)).json();
   await request.put(policyUrl, { data: { include: [...include, { email: { email: outgoing } }] } });
   sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(outgoing)}', 'Outgoing Member', 0, '2026-11-18T00:00:00Z');
     INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(outgoing)}', '${set}', 'chair')`);
   const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
-    set, title: "Spanish one", sections: [],
+    set,
+    title: "Spanish one",
+    sections: [],
     changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(original).digest("hex"), text: original.replace("One.", "Uno.") }],
   });
   expect(filed.status()).toBe(201);
   const { number } = await filed.json();
-  const recommendation = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", status: "recommended", expectedRev: 1, withoutObjection: true });
+  const recommendation = await post(request, ADMIN_EMAIL, "/api/status", {
+    set,
+    number,
+    event: "status",
+    status: "recommended",
+    expectedRev: 1,
+    withoutObjection: true,
+  });
   expect(recommendation.status(), await recommendation.text()).toBe(201);
 
-  const revision = (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json()).revision;
-  const edition = await post(request, ADMIN_EMAIL, "/api/editions", { set, expectedRevision: revision, slug: "draft-1", title: "Convention packet", designation: "draft", date: "2026-11-30", composite: { included: true } });
+  const revision = (
+    await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json()
+  ).revision;
+  const edition = await post(request, ADMIN_EMAIL, "/api/editions", {
+    set,
+    expectedRevision: revision,
+    slug: "draft-1",
+    title: "Convention packet",
+    designation: "draft",
+    date: "2026-11-30",
+    composite: { included: true },
+  });
   expect(edition.status(), await edition.text()).toBe(201);
 
   await page.context().setExtraHTTPHeaders({ "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL), "x-e2e-policy": "on" });
@@ -1460,7 +1787,10 @@ statuses:
   await page.getByRole("button", { name: "Import Archive Bylaws" }).click();
   await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
   await page.getByLabel("New cycle", { exact: true }).fill("2029");
-  await page.getByRole("group", { name: `Carry or close #${number}`, exact: true }).getByText("Carry", { exact: true }).click();
+  await page
+    .getByRole("group", { name: `Carry or close #${number}`, exact: true })
+    .getByText("Carry", { exact: true })
+    .click();
   await page.getByLabel(`What became of #${number}`, { exact: true }).fill("Not reached");
   await page.getByRole("button", { name: "Close the cycle…" }).click();
   await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle", exact: true }).click();
@@ -1496,13 +1826,18 @@ statuses:
   expect(entry("backup.json")).not.toContain(outgoing);
 
   await page.getByRole("button", { name: "Clear this committee's roles…" }).click();
-  await page.getByRole("dialog", { name: "Clear this committee's roles?" }).getByRole("button", { name: "Clear this committee's roles", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Clear this committee's roles?" })
+    .getByRole("button", { name: "Clear this committee's roles", exact: true })
+    .click();
   await expect(page.getByText(/Done: committee roles cleared/)).toBeVisible();
   await expect(page.getByRole("row", { name: /Outgoing Member/ })).toHaveCount(0);
   const policy = await (await request.get(policyUrl)).json();
   expect(policy.result.include).toContainEqual({ email: { email: ADMIN_EMAIL } });
   expect(policy.result.include).not.toContainEqual({ email: { email: outgoing } });
-  expect((await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, outgoing) } })).status()).toBe(403);
+  expect((await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, outgoing) } })).status()).toBe(
+    403,
+  );
   await page.getByLabel("Email", { exact: true }).fill("incoming@e2e.example");
   await page.getByLabel("Name", { exact: true }).fill("Incoming Chair");
   await page.getByRole("combobox", { name: "Role in Archive Committee", exact: true }).selectOption("chair");
@@ -1519,7 +1854,12 @@ statuses:
   await handoff.close();
   const transition = backup.sets.find((row: { id: string }) => row.id === set);
   const retried = await request.post("/api/members", {
-    data: { action: "clear-set", set, expectedDataVersion: backup.instanceSettings.data_version, transition: JSON.parse(transition.new_term_json).id },
+    data: {
+      action: "clear-set",
+      set,
+      expectedDataVersion: backup.instanceSettings.data_version,
+      transition: JSON.parse(transition.new_term_json).id,
+    },
     headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL), "x-e2e-policy": "on", origin: "http://127.0.0.1:8788" },
   });
   expect([retried.status(), await retried.json()]).toEqual([409, { error: "term-advanced" }]);
@@ -1528,10 +1868,12 @@ statuses:
   await expect(page.getByText("Vier.", { exact: true })).toBeVisible();
 });
 
-// ---- the founding chair (#16): one new set, its chair, and its first seed, and nothing else on the instance ----
+// ---- the founding chair: one new set, its chair, and its first seed, and nothing else on the instance ----
 test("a founding chair imports a new set from the app, becomes its chair and seeds it", async ({ page, request }) => {
   const FOUNDER = "founder@e2e.example";
-  sql(`INSERT INTO members (fingerprint, name, admin, founding, created_at) VALUES ('${fingerprint(FOUNDER)}', 'Fran Founder', 0, '', '2026-12-03T00:00:00Z')`);
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, founding, created_at) VALUES ('${fingerprint(FOUNDER)}', 'Fran Founder', 0, '', '2026-12-03T00:00:00Z')`,
+  );
   const config = `v: 2
 id: founded
 name: Founded Committee
@@ -1560,7 +1902,14 @@ template:
     { name: "platform.md", mimeType: "text/markdown", buffer: Buffer.from("# Platform\n\nWe love cake.\n") },
   ]);
   await page.getByRole("button", { name: "Check and import" }).click();
-  await expect.poll(async () => (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, FOUNDER) } })).json()).sets.find((s: { id: string }) => s.id === "founded").documents[0].base.text).toContain("We love cake.");
+  await expect
+    .poll(
+      async () =>
+        (
+          await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, FOUNDER) } })).json()
+        ).sets.find((s: { id: string }) => s.id === "founded").documents[0].base.text,
+    )
+    .toContain("We love cake.");
   await page.getByLabel("Seed file (YAML)").fill(`set: founded
 proposals:
   - id: "F1"
@@ -1573,6 +1922,8 @@ proposals:
   await expect(page.getByRole("status").filter({ hasText: "Seeded 1 proposal(s)." }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Seed proposals" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Import a set" })).toHaveCount(0);
-  expect(await (await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, FOUNDER) } })).json()).toMatchObject({ admin: false, roles: { founded: "chair" }, founding: "founded" });
+  expect(
+    await (await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, FOUNDER) } })).json(),
+  ).toMatchObject({ admin: false, roles: { founded: "chair" }, founding: "founded" });
   expect((await post(request, FOUNDER, "/api/admin/export/start", {})).status()).toBe(403);
 });

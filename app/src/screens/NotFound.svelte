@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { snapshot } from "../core/state";
+  import { snapshot } from "../../core/state";
 
   // With easter_eggs: false this page is a plain lead + link (SPEC §8).
   const off = $derived(($snapshot?.easterEggs ?? true) === false);

@@ -28,9 +28,15 @@ describe("the lease", () => {
     expect((await row())?.["lease_holder"]).toBe("b");
   });
 
-  it("is timed from when it is taken, not from the start of the request (#96 R1)", async () => {
+  it("is timed from when it is taken, not from the start of the request", async () => {
     const times = [later(5_000), later(5_000)];
-    expect(await withLease(t.db, () => times.shift()!, async () => (await row())?.["lease_until"])).toBe(later(5_000 + LEASE_MS));
+    expect(
+      await withLease(
+        t.db,
+        () => times.shift()!,
+        async () => (await row())?.["lease_until"],
+      ),
+    ).toBe(later(5_000 + LEASE_MS));
   });
 
   it("compares whole instants, with or without milliseconds", async () => {
@@ -68,6 +74,8 @@ describe("the out-of-step marker", () => {
   });
 
   it("refuses a step it does not know", async () => {
-    await expect(t.db.prepare("UPDATE sign_in_state SET drift_step = 'add', drift_since = ? WHERE id = 1").bind(T0).run()).rejects.toThrow();
+    await expect(
+      t.db.prepare("UPDATE sign_in_state SET drift_step = 'add', drift_since = ? WHERE id = 1").bind(T0).run(),
+    ).rejects.toThrow();
   });
 });

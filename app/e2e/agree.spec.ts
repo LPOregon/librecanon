@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { mockWrites, patch, proposal, signIn } from "./helpers";
 
-// Preview wording and record it as agreed (SPEC §9, #45). Writes are mocked; the real Worker and D1 are covered by backend.spec.ts.
+// Preview wording and record it as agreed (SPEC §9). Writes are mocked; the real Worker and D1 are covered by backend.spec.ts.
 const CHAIR = { name: "Chris Chair", roles: { "birthday-party": "chair" } };
 const MEMBER = { name: "Pat Member", roles: { "birthday-party": "member" } };
 const ID = "4.2";
@@ -9,7 +9,7 @@ const ID = "4.2";
 const dialogOf = (page: import("@playwright/test").Page) => page.getByRole("dialog", { name: `Preview wording · #${ID}` });
 const open = async (page: import("@playwright/test").Page) => {
   await page.goto(`/#/birthday-party/p/${ID}`);
-  // The chair's button on an undecided item names the task (#109); everyone else previews.
+  // The chair's button on an undecided item names the task; everyone else previews.
   const direct = page.getByRole("button", { name: /^(Preview wording|Record agreed wording)$/ }).first();
   const more = page.getByRole("button", { name: "More actions" });
   await expect(direct.or(more)).toBeVisible();
@@ -18,7 +18,10 @@ const open = async (page: import("@playwright/test").Page) => {
   await direct.click();
 };
 /** The item is before the committee, on its current revision. */
-const considering = (page: import("@playwright/test").Page) => patch(page, (json) => { Object.assign(proposal(json, ID), { locked: true }); });
+const considering = (page: import("@playwright/test").Page) =>
+  patch(page, (json) => {
+    Object.assign(proposal(json, ID), { locked: true });
+  });
 
 test("the chair previews wording and records it as agreed in one write, with no manner and no decision", async ({ page }) => {
   await considering(page);
@@ -28,7 +31,9 @@ test("the chair previews wording and records it as agreed in one write, with no 
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("under consideration")).toBeVisible();
-  await expect(dialog.getByText(`Recording replaces the wording of #${ID} with what the committee agreed; it does not decide #${ID}.`)).toBeVisible();
+  await expect(
+    dialog.getByText(`Recording replaces the wording of #${ID} with what the committee agreed; it does not decide #${ID}.`),
+  ).toBeVisible();
   // Title and explanation are not this record's: they carry over.
   await expect(dialog.getByLabel("Title")).toHaveCount(0);
   const wording = dialog.getByLabel("Your wording").first();
@@ -38,16 +43,23 @@ test("the chair previews wording and records it as agreed in one write, with no 
   await dialog.getByRole("button", { name: "Record agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.path).toMatch(/^\/api\/proposal\/\d+\/agree$/);
-  expect(sent[0]!.body).toMatchObject({ set: "birthday-party", expectedRev: 1, note: "Agreed aloud.", date: new Date().toLocaleDateString("en-CA") });
+  expect(sent[0]!.body).toMatchObject({
+    set: "birthday-party",
+    expectedRev: 1,
+    note: "Agreed aloud.",
+    date: new Date().toLocaleDateString("en-CA"),
+  });
   expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "date", "expectedRev", "note", "set"]);
   expect(sent[0]!.body["changes"][0].text).toContain("The committee agreed this sentence.");
   expect(sent.some((m) => m.path === "/api/status")).toBe(false);
 });
 
-test("the chair's button on an undecided item reads Record agreed wording (#109)", async ({ page }) => {
+test("the chair's button on an undecided item reads Record agreed wording", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto(`/#/birthday-party/p/${ID}`);
-  await expect(page.getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: "Record agreed wording", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: "Record agreed wording", exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview wording", exact: true })).toHaveCount(0);
 });
 
@@ -68,7 +80,11 @@ test("wording shown for context stays out of what is recorded, and nothing offer
   const inserted = new Map<string, string[]>();
   await patch(page, (json) => {
     Object.assign(proposal(json, ID), { locked: true });
-    for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals) inserted.set(p.id, (Object.values(p.edits ?? {}).flat() as Array<[number, number, string[]]>).flatMap((e) => e[2]));
+    for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals)
+      inserted.set(
+        p.id,
+        (Object.values(p.edits ?? {}).flat() as Array<[number, number, string[]]>).flatMap((e) => e[2]),
+      );
   });
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
@@ -76,9 +92,13 @@ test("wording shown for context stays out of what is recorded, and nothing offer
   const dialog = dialogOf(page);
   const wording = dialog.getByLabel("Your wording").first();
   const before = await wording.inputValue();
-  const offered = dialog.getByRole("group", { name: /^Proposed changes to th(is|ese) passages?$/ }).getByRole("checkbox", { name: /^Select #/ });
+  const offered = dialog
+    .getByRole("group", { name: /^Proposed changes to th(is|ese) passages?$/ })
+    .getByRole("checkbox", { name: /^Select #/ });
   await expect(offered.first()).toBeVisible();
-  const other = ((await offered.first().getAttribute("aria-label")) ?? (await offered.first().evaluate((el) => el.closest("label")?.textContent ?? ""))).replace(/^.*#/, "");
+  const other = (
+    (await offered.first().getAttribute("aria-label")) ?? (await offered.first().evaluate((el) => el.closest("label")?.textContent ?? ""))
+  ).replace(/^.*#/, "");
   await offered.first().check();
   // The comparison shows the other proposal; the wording being recorded does not follow it, and nothing offers to make it.
   await expect(dialog.getByRole("region", { name: "With selected proposals" })).toBeVisible();
@@ -95,12 +115,18 @@ test("wording shown for context stays out of what is recorded, and nothing offer
 });
 
 test("a conflict among the selected changes does not stop the chair recording", async ({ page }) => {
-  await patch(page, (json) => { Object.assign(proposal(json, ID), { locked: true }); });
+  await patch(page, (json) => {
+    Object.assign(proposal(json, ID), { locked: true });
+  });
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await open(page);
   const dialog = dialogOf(page);
-  for (const box of await dialog.getByRole("group", { name: /^Proposed changes to th(is|ese) passages?$/ }).getByRole("checkbox", { name: /^Select #/ }).all()) await box.check();
+  for (const box of await dialog
+    .getByRole("group", { name: /^Proposed changes to th(is|ese) passages?$/ })
+    .getByRole("checkbox", { name: /^Select #/ })
+    .all())
+    await box.check();
   // The comparison does show a conflict among them; it is comparison only and asks nothing of the chair.
   await expect(dialog.locator(".editor-selected .conflict").first()).toBeVisible();
   await expect(dialog.getByText(/conflicts? to reconcile/)).toHaveCount(0);
@@ -142,7 +168,9 @@ test("a refusal because someone decided meanwhile keeps the dialog and the wordi
 });
 
 test("a decided item opens as a preview only", async ({ page }) => {
-  await patch(page, (json) => { Object.assign(proposal(json, ID), { locked: true, status: "recommended" }); });
+  await patch(page, (json) => {
+    Object.assign(proposal(json, ID), { locked: true, status: "recommended" });
+  });
   await mockWrites(page);
   await signIn(page, CHAIR);
   await open(page);

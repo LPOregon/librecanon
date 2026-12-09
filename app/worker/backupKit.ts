@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
-import { fingerprint } from "../src/core/members";
+import { fingerprint } from "../core/members";
 import { assembleSnapshot } from "./snapshot";
 import { addComment, addEdition, addMember } from "./seedD1";
 import { KEY, NOW, json, writeKit } from "./testkit";
@@ -69,7 +69,10 @@ export const importSet = (config: string, files: Record<string, string>) => call
 export const seed = (text: string) => call("/api/admin/seed", { seed: text }, ROOT);
 export const folder = (dir: string) => {
   const config = read(`texts/${dir}/config.yml`);
-  return { config, files: Object.fromEntries([...config.matchAll(/^\s+file:\s*(\S+)/gm)].map((m) => [m[1]!, read(`texts/${dir}/${m[1]}`)])) };
+  return {
+    config,
+    files: Object.fromEntries([...config.matchAll(/^\s+file:\s*(\S+)/gm)].map((m) => [m[1]!, read(`texts/${dir}/${m[1]}`)])),
+  };
 };
 
 /** A set with every kind of row, including a signed minority report and a replaced document that puts the proposals behind. */
@@ -79,14 +82,28 @@ export async function build(): Promise<void> {
   await addMember(t.db, { fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", roles: { mini: "member" } });
   await addMember(t.db, { fingerprint: await fingerprint(CHAIR, KEY), name: "Chris Chair", roles: { mini: "chair" } });
   await t.db.batch([
-    t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A', 'discussing', 'consider', 1, 'Chris Chair', '2026-11-16', 'n')"),
+    t.db.prepare(
+      "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A', 'discussing', 'consider', 1, 'Chris Chair', '2026-11-16', 'n')",
+    ),
     t.db.prepare("UPDATE proposals SET lock_state = 'considering' WHERE set_id = 'mini' AND id = 'A'"),
-    t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, tally_json, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', '{\"yes\":3,\"no\":0,\"abstain\":1}', 'n')"),
+    t.db.prepare(
+      "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, tally_json, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', '{\"yes\":3,\"no\":0,\"abstain\":1}', 'n')",
+    ),
     t.db.prepare("UPDATE proposals SET status_id = 'adopted', lock_state = 'decided' WHERE set_id = 'mini' AND id = 'A.a1'"),
   ]);
   await addComment(t.db, { set: "mini", proposal: "A", body: "Why?\nSecond line.", quote: "One.\nTwo." });
-  await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('mini', 'D', 'A', ?, 'Pat Member', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
-  await t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('mini', 'D', ?, 'Pat Member', 'Except the proviso', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
+  await t.db
+    .prepare(
+      "INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('mini', 'D', 'A', ?, 'Pat Member', '2026-11-17T00:00:00Z')",
+    )
+    .bind(await fingerprint(PAT, KEY))
+    .run();
+  await t.db
+    .prepare(
+      "INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('mini', 'D', ?, 'Pat Member', 'Except the proviso', '2026-11-17T00:00:00Z')",
+    )
+    .bind(await fingerprint(PAT, KEY))
+    .run();
   await addEdition(t.db, { set: "mini" });
   expect((await importSet(MINI, { "bylaws.md": TEXT.replace("Three.", "Drei.") })).status).toBe(201);
 }
@@ -103,13 +120,17 @@ export const tampered = (a: Archive, change: (c: Archive) => void): Archive => {
   change(c);
   return c;
 };
-export const find = (a: Archive, table: string, match: Record<string, unknown>) => rowsOf(a, table).find((r) => Object.entries(match).every(([k, v]) => r[k] === v))!;
+export const find = (a: Archive, table: string, match: Record<string, unknown>) =>
+  rowsOf(a, table).find((r) => Object.entries(match).every(([k, v]) => r[k] === v))!;
 /** Everything the database holds, in the archive's own form (without the time of the export). */
 export const dump = async () => {
   const { exportedAt: _, ...rest } = await exported();
   return rest;
 };
-export const listed = async (res: Response) => { const body = await json(res); return ((body["problems"] as string[] | undefined) ?? [String(body["error"])]).join("\n"); };
+export const listed = async (res: Response) => {
+  const body = await json(res);
+  return ((body["problems"] as string[] | undefined) ?? [String(body["error"])]).join("\n");
+};
 export const snapshot = async () => assembleSnapshot(t.db, { now: () => NOW });
 export const count = async (table: string) => (await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
 export const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;

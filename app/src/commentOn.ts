@@ -1,10 +1,13 @@
 // "Comment on #x" from a selection: go to the proposal and put the selected wording in its comment field as a Markdown quote (SPEC §9).
-import { getCommentForm, navigate, patchCommentForm } from "./core/state";
-import type { SetSnapshot, SnapProposal } from "./core/snapshot";
+import { getCommentForm, navigate, patchCommentForm } from "../core/state";
+import type { SetSnapshot, SnapProposal } from "../core/snapshot";
 
 /** The comment body for a quoted passage: each line quoted, then a blank line for the person's own words. */
 const quotedBody = (existing: string, quote: string): string => {
-  const quoted = quote.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
+  const quoted = quote
+    .split("\n")
+    .map((l) => `> ${l}`.trimEnd())
+    .join("\n");
   return `${existing.trim() ? `${existing.trimEnd()}\n\n` : ""}${quoted}\n\n`;
 };
 

@@ -1,0 +1,92 @@
+// What the proposal screen derives from the snapshot alone: which statuses a role may set, which decisions a reconsideration
+// reopens, which amendments still await folding. Pure: the screen and its sheets call these with the same inputs.
+import { droppedByReopening, isDecided, standingDecision } from "./decision";
+import { effectiveText, ownParent } from "./edit/draft";
+import { fmtDate } from "./format";
+import { articlesTouched, subUnitOf } from "./compute";
+import { editsOf } from "./merge/difflib";
+import { mergeEdits, splitlines } from "./merge/merge";
+import type { SetSnapshot, SnapProposal, StateEvent, StatusDef, StatusEntry } from "./snapshot";
+
+/** The statuses `role` may set on `p`, split into ordinary ones and decided ones (SPEC §5). */
+export function eligibleStatuses(
+  set: SetSnapshot,
+  p: SnapProposal | undefined,
+  role: string | undefined,
+): { all: StatusDef[]; eligible: StatusDef[]; decided: StatusDef[] } {
+  const kind = p?.parentId ? "amendment" : "proposal";
+  const all = set.config.statuses.filter(
+    (s) =>
+      s.applies_to.includes(kind) &&
+      (!p?.minorityReport || s.in_package !== true) &&
+      (!s.roles || (role !== undefined && s.roles.includes(role))),
+  );
+  return { all, eligible: all.filter((s) => s.decided !== true), decided: all.filter((s) => s.decided === true) };
+}
+
+/** Decisions above this amendment that reconsidering it reopens too, nearest first (SPEC §5). */
+export function reopensAbove(set: SetSnapshot, p: SnapProposal | undefined): Array<{ id: string; decision: number }> {
+  const out: Array<{ id: string; decision: number }> = [];
+  for (let q = p ? ownParent(set, p) : undefined; q; q = ownParent(set, q)) {
+    const d = standingDecision(set, q);
+    if (d) out.push({ id: q.id, decision: Number(d.id) });
+  }
+  return out;
+}
+
+/** What each reopened decision stops counting for, so the chair sees it before confirming. */
+export const dropsOf = (set: SetSnapshot, ids: string[]) =>
+  ids
+    .map((id) => ({ id, drops: ((q) => (q ? droppedByReopening(set, q) : []))(set.proposals.find((x) => x.id === id)) }))
+    .filter((x) => x.drops.length);
+
+/** Amendments the wording does not yet hold (SPEC §5): adopted ones still to fold, and those not decided. */
+export function foldState(set: SetSnapshot, children: SnapProposal[]): { unfolded: SnapProposal[]; undecided: SnapProposal[] } {
+  const foldable = (c: SnapProposal) => {
+    const def = set.config.statuses.find((x) => x.id === c.status);
+    return isDecided(set, c) && def?.enables_fold === true && def.applies_to.includes("amendment");
+  };
+  return {
+    unfolded: children.filter((c) => c.state === "open" && foldable(c)),
+    undecided: children.filter((c) => c.state === "open" && !isDecided(set, c)),
+  };
+}
+
+export const decidedTitle = (e: StatusEntry): string => (e.date ? `Wording decided ${fmtDate(e.date)}` : "Wording decided");
+
+export const histMeta = (s: StatusEntry): string[] => {
+  const out: string[] = [];
+  if (s.by) out.push(s.by);
+  if (s.date) out.push(fmtDate(s.date));
+  if (s.ballot) out.push(`ballot ${s.ballot}`);
+  return out;
+};
+
+export const STATE_WORDS: Record<StateEvent["event"], string> = {
+  withdraw: "Withdrawn",
+  restore: "Restored",
+  fold: "Folded into its parent",
+  "cycle-closed": "Closed with the cycle",
+};
+
+/** The title of a document in the set, or its id when the set does not list it. */
+export const docTitle = (set: SetSnapshot, docId: string): string => set.config.documents.find((d) => d.id === docId)?.title ?? docId;
+
+/** What `q` changes against its parent's wording, per document: the wording a fold would write into the parent (SPEC §5). */
+export function againstParent(set: SetSnapshot, q: SnapProposal, parent: SnapProposal) {
+  return set.documents.flatMap((def) => {
+    if (q.behind?.result === "conflict" && !(q.edits[def.id] ?? []).length) return [];
+    const base = splitlines(effectiveText(set, parent, def.id));
+    const edits = editsOf(base, splitlines(effectiveText(set, q, def.id)));
+    return edits.length
+      ? [
+          {
+            def,
+            base,
+            result: mergeEdits(base, [[q.id, edits]]),
+            touched: articlesTouched(base, edits, subUnitOf(set.config.documents.find((c) => c.id === def.id)?.structure)),
+          },
+        ]
+      : [];
+  });
+}

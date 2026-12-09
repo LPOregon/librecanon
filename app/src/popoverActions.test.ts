@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { selectionActions } from "./popoverActions";
-import type { Session } from "./core/session";
-import type { Snapshot } from "./core/snapshot";
+import type { Session } from "../core/session";
+import type { Snapshot } from "../core/snapshot";
 
 const snapshot = JSON.parse(readFileSync(fileURLToPath(new URL("../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot;
 const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
@@ -13,9 +13,11 @@ const noop = () => undefined;
 const pick = { quote: "x", paras: [[0, 1]] as Array<[number, number]>, hunks: [] };
 const base = { set, pick, docId: set.documents[0]!.id, propose: noop, ask: noop, idea: noop };
 
-describe("selection menu order (#119 S7)", () => {
+describe("selection menu order", () => {
   it("leads with Comment, then Suggest wording, on Text", () => {
-    const labels = selectionActions({ ...base, who: member }).filter((a) => !("more" in a)).map((a) => a.label);
+    const labels = selectionActions({ ...base, who: member })
+      .filter((a) => !("more" in a))
+      .map((a) => a.label);
     expect(labels).toEqual(["Comment", "Suggest wording"]);
   });
   it("puts Comment on #x under More, never among the lead actions", () => {

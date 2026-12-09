@@ -11,9 +11,17 @@
     title={onReceipt ? "Read the lunch receipt" : undefined}
     onclick={onReceipt ?? (() => (adjourned = true))}
   >
-    <svg width={onReceipt ? 36 : 60} height={onReceipt ? 28 : 46} viewBox="0 0 48 36"
-      fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"
-      aria-hidden="true">
+    <svg
+      width={onReceipt ? 36 : 60}
+      height={onReceipt ? 28 : 46}
+      viewBox="0 0 48 36"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.4"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
       <path d="M4 25h34v4H4z" />
       {#if onReceipt}
         <path d="M34 26h11l-2 8-2-1-2 1-2-1-2 1z" fill="var(--paper)" />

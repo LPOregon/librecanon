@@ -2,9 +2,9 @@
   // The proposals a member can borrow wording from for the passage(s) in the Editor (SPEC §9 Working passage). A local selection only:
   // it makes no request and never touches the route.
   import { tick } from "svelte";
-  import type { SourceUpdate } from "../core/edit/passageSources";
-  import type { Offer, Sources } from "../core/edit/workbench";
-  import type { SetSnapshot } from "../core/snapshot";
+  import type { SourceUpdate } from "../../core/edit/passageSources";
+  import type { Offer, Sources } from "../../core/edit/workbench";
+  import type { SetSnapshot } from "../../core/snapshot";
 
   let {
     set,
@@ -25,7 +25,7 @@
     sources: Sources;
     /** Declared alternatives ticked together (Combined's own sentences). */
     alternatives?: string[];
-    /** Shared changes to a source the member is using: the pinned revision stays until one is accepted (#49). */
+    /** Shared changes to a source the member is using: the pinned revision stays until one is accepted. */
     updates?: SourceUpdate[];
     /** Offered proposals the member had not been shown when the editor opened. */
     fresh?: string[];
@@ -49,7 +49,13 @@
     if (reviewing && !live.some((u) => u.id === reviewing!.id)) reviewing = null;
   });
   // One polite line, changing only when what is available changes: typing in the field is never announced over.
-  const announce = $derived([...live.map((u) => `Revision ${u.availableRevision} of #${u.id} is available.`), ...gone.map((id) => `#${id} is no longer available.`), ...(fresh.length ? [`New: ${fresh.map((id) => `#${id}`).join(", ")}.`] : [])].join(" "));
+  const announce = $derived(
+    [
+      ...live.map((u) => `Revision ${u.availableRevision} of #${u.id} is available.`),
+      ...gone.map((id) => `#${id} is no longer available.`),
+      ...(fresh.length ? [`New: ${fresh.map((id) => `#${id}`).join(", ")}.`] : []),
+    ].join(" "),
+  );
   const back = async (id: string) => {
     await tick();
     (document.getElementById(`${uid}-review-${id}`) ?? document.getElementById(`${uid}-pick-${id}`))?.focus();
@@ -68,7 +74,8 @@
     const next = on ? [...sources.ids, id] : sources.ids.filter((x) => x !== id);
     onChange({ ...sources, ids: set.proposals.map((p) => p.id).filter((x) => next.includes(x)) });
   };
-  const selectAll = () => onChange({ ...sources, ids: set.proposals.map((p) => p.id).filter((x) => sources.ids.includes(x) || selectable.includes(x)) });
+  const selectAll = () =>
+    onChange({ ...sources, ids: set.proposals.map((p) => p.id).filter((x) => sources.ids.includes(x) || selectable.includes(x)) });
   const clear = () => onChange({ ...sources, ids: [] });
 </script>
 
@@ -79,7 +86,9 @@
     <p class="help">No other proposal changes this passage.</p>
   {:else}
     <div class="editor-actions">
-      <button type="button" class="btn is-plain" disabled={selectable.every((id) => sources.ids.includes(id))} onclick={selectAll}>Select all</button>
+      <button type="button" class="btn is-plain" disabled={selectable.every((id) => sources.ids.includes(id))} onclick={selectAll}>
+        Select all
+      </button>
       <button type="button" class="btn is-plain" disabled={sources.ids.length === 0} onclick={clear}>Clear</button>
     </div>
     <ul class="rows">
@@ -88,7 +97,13 @@
         <li class="row is-compact" class:is-withdrawn={o.state === "left-out"}>
           {#if o.state === "selectable"}
             <label class="check-cell">
-              <input class="check" id={`${uid}-pick-${o.id}`} type="checkbox" checked={sources.ids.includes(o.id)} onchange={(e) => toggle(o.id, e.currentTarget.checked)} />
+              <input
+                class="check"
+                id={`${uid}-pick-${o.id}`}
+                type="checkbox"
+                checked={sources.ids.includes(o.id)}
+                onchange={(e) => toggle(o.id, e.currentTarget.checked)}
+              />
               <span class="visually-hidden">Select #{o.id}</span>
             </label>
           {:else}<span class="check-cell"></span>{/if}
@@ -97,7 +112,8 @@
           <span class="meta">
             {#if o.state === "included"}Included with #{o.via}
             {:else if o.state === "left-out"}Behind the current text and in conflict with it. Update it first.
-            {:else}{set.config.statuses.find((x) => x.id === p?.status)?.label ?? p?.status}{#if fresh.includes(o.id)} · New since you opened this{/if}{/if}
+            {:else}{set.config.statuses.find((x) => x.id === p?.status)?.label ?? p?.status}{#if fresh.includes(o.id)}
+                · New since you opened this{/if}{/if}
           </span>
         </li>
       {/each}
@@ -107,29 +123,82 @@
   {#if updates.length > 0 || gone.length > 0}
     <ul class="editor-updates">
       {#each gone as id (id)}
-        <li><p>#{id} is no longer available (withdrawn, or built on a withdrawn amendment), so it no longer contributes to this passage. Your wording is kept.</p></li>
+        <li>
+          <p>
+            #{id} is no longer available (withdrawn, or built on a withdrawn amendment), so it no longer contributes to this passage. Your wording
+            is kept.
+          </p>
+        </li>
       {/each}
       {#each live as u (u.id)}
         {@const review = reviewing?.id === u.id ? reviewing : null}
         <li>
           <p>
             Using revision {u.pinnedRevision} of #{u.id}.
-            {u.availableRevision === u.pinnedRevision ? "Its wording here is different because the text it builds on has changed." : u.state === "moved" ? `Revision ${u.availableRevision} no longer changes this passage.` : `Revision ${u.availableRevision} is available.`}
-            <button type="button" class="btn is-plain" id={`${uid}-review-${u.id}`} aria-expanded={review !== null} aria-controls={`${uid}-review-panel-${u.id}`} onclick={() => (reviewing = review ? null : { id: u.id, key: u.key })}>Review the new wording of #{u.id}</button>
+            {u.availableRevision === u.pinnedRevision
+              ? "Its wording here is different because the text it builds on has changed."
+              : u.state === "moved"
+                ? `Revision ${u.availableRevision} no longer changes this passage.`
+                : `Revision ${u.availableRevision} is available.`}
+            <button
+              type="button"
+              class="btn is-plain"
+              id={`${uid}-review-${u.id}`}
+              aria-expanded={review !== null}
+              aria-controls={`${uid}-review-panel-${u.id}`}
+              onclick={() => (reviewing = review ? null : { id: u.id, key: u.key })}
+            >
+              Review the new wording of #{u.id}
+            </button>
           </p>
           {#if review}
-            <div role="group" tabindex="-1" id={`${uid}-review-panel-${u.id}`} aria-label={`Review revision ${u.availableRevision} of #${u.id}`}>
+            <div
+              role="group"
+              tabindex="-1"
+              id={`${uid}-review-panel-${u.id}`}
+              aria-label={`Review revision ${u.availableRevision} of #${u.id}`}
+            >
               {#if review.key !== u.key}
-                <p role="alert">A newer revision arrived while you were reviewing. Review it before using it.
-                  <button type="button" class="btn is-plain" onclick={() => { reviewing = { id: u.id, key: u.key }; void tick().then(() => document.getElementById(`${uid}-review-panel-${u.id}`)?.focus()); }}>Review the newer wording</button></p>
+                <p role="alert">
+                  A newer revision arrived while you were reviewing. Review it before using it.
+                  <button
+                    type="button"
+                    class="btn is-plain"
+                    onclick={() => {
+                      reviewing = { id: u.id, key: u.key };
+                      void tick().then(() => document.getElementById(`${uid}-review-panel-${u.id}`)?.focus());
+                    }}
+                  >
+                    Review the newer wording
+                  </button>
+                </p>
               {:else}
                 <p class="meta">Revision {u.pinnedRevision} (in use)</p>
-                {#each wordingFor(u.id, "pinned") as w, i}{#if many}<p class="meta" id={`${uid}-pinned-${u.id}-${i}`}>{passageLabels[i]}</p>{/if}<blockquote class="editor-quote" aria-labelledby={many ? `${uid}-pinned-${u.id}-${i}` : undefined}>{w || "(no wording here)"}</blockquote>{/each}
+                {#each wordingFor(u.id, "pinned") as w, i}{#if many}<p class="meta" id={`${uid}-pinned-${u.id}-${i}`}>
+                      {passageLabels[i]}
+                    </p>{/if}
+                  <blockquote class="editor-quote" aria-labelledby={many ? `${uid}-pinned-${u.id}-${i}` : undefined}>
+                    {w || "(no wording here)"}
+                  </blockquote>{/each}
                 <p class="meta">Revision {u.availableRevision}</p>
                 {#if u.state === "moved"}<p>This revision does not change this passage, so the adopted wording stands here.</p>
-                {:else}{#each wordingFor(u.id, "live") as w, i}{#if many}<p class="meta" id={`${uid}-live-${u.id}-${i}`}>{passageLabels[i]}</p>{/if}<blockquote class="editor-quote" aria-labelledby={many ? `${uid}-live-${u.id}-${i}` : undefined}>{w || "(no wording here)"}</blockquote>{/each}{/if}
+                {:else}{#each wordingFor(u.id, "live") as w, i}{#if many}<p class="meta" id={`${uid}-live-${u.id}-${i}`}>
+                        {passageLabels[i]}
+                      </p>{/if}
+                    <blockquote class="editor-quote" aria-labelledby={many ? `${uid}-live-${u.id}-${i}` : undefined}>
+                      {w || "(no wording here)"}
+                    </blockquote>{/each}{/if}
                 <div class="editor-actions">
-                  <button type="button" class="btn is-plain" onclick={() => { reviewing = null; void back(u.id); }}>Keep using revision {u.pinnedRevision}</button>
+                  <button
+                    type="button"
+                    class="btn is-plain"
+                    onclick={() => {
+                      reviewing = null;
+                      void back(u.id);
+                    }}
+                  >
+                    Keep using revision {u.pinnedRevision}
+                  </button>
                   <button type="button" class="btn" onclick={() => accept(u.id, review.key)}>Use revision {u.availableRevision}</button>
                 </div>
               {/if}

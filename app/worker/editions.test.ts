@@ -1,24 +1,43 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { editionDecisionText, editionOutput } from "../src/core/editionOutput";
-import { diffEditions } from "../src/core/report";
-import { ANONYMOUS } from "../src/core/redact";
-import type { EditionDoc } from "../src/core/snapshot";
-import { fingerprint } from "../src/core/members";
+import { editionDecisionText, editionOutput } from "../core/editionOutput";
+import { diffEditions } from "../core/report";
+import { ANONYMOUS } from "../core/redact";
+import type { EditionDoc } from "../core/snapshot";
+import { fingerprint } from "../core/members";
 import { handleRead } from "./read";
 import { addComment, addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { openTestDb, type TestDb } from "./testdb";
 import { afterBatch, json, KEY, NOW, ORIGIN, writeKit } from "./testkit";
 
 let t: TestDb;
-beforeAll(async () => { t = await openTestDb(); });
+beforeAll(async () => {
+  t = await openTestDb();
+});
 afterAll(() => t?.dispose());
 const { call, deps, archive: exportArchive, restore } = writeKit(() => t.db);
 const chair = "pat@example.org";
-const actor = async (email: string, roles: Record<string, string>, admin = false) => addMember(t.db, { fingerprint: await fingerprint(email, KEY), roles, admin });
-const draft = { set: "birthday-party", expectedRevision: 1, slug: "draft-1", title: "Town hall draft", date: "2026-11-14", designation: "draft", composite: { included: true } };
+const actor = async (email: string, roles: Record<string, string>, admin = false) =>
+  addMember(t.db, { fingerprint: await fingerprint(email, KEY), roles, admin });
+const draft = {
+  set: "birthday-party",
+  expectedRevision: 1,
+  slug: "draft-1",
+  title: "Town hall draft",
+  date: "2026-11-14",
+  designation: "draft",
+  composite: { included: true },
+};
 const publish = (over = {}, email = chair) => call("/api/editions", { ...draft, ...over }, email);
-const version = () => t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>().then(row => row?.v);
-const count = () => t.db.prepare("SELECT COUNT(*) AS n FROM editions").first<{ n: number }>().then(row => row?.n);
+const version = () =>
+  t.db
+    .prepare("SELECT data_version AS v FROM instance_settings")
+    .first<{ v: number }>()
+    .then((row) => row?.v);
+const count = () =>
+  t.db
+    .prepare("SELECT COUNT(*) AS n FROM editions")
+    .first<{ n: number }>()
+    .then((row) => row?.n);
 
 beforeEach(async () => {
   await t.reset();
@@ -37,8 +56,13 @@ beforeEach(async () => {
   await actor(chair, { "birthday-party": "chair" });
 });
 
-it("never freezes a machine review into an edition (#70)", async () => {
-  await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', 2, 'done', 'r', 'gpt-test', '{}', 'REVIEW-TEXT-MARKER', ?, ?, ?)").bind(NOW, NOW, NOW).run();
+it("never freezes a machine review into an edition", async () => {
+  await t.db
+    .prepare(
+      "INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', 2, 'done', 'r', 'gpt-test', '{}', 'REVIEW-TEXT-MARKER', ?, ?, ?)",
+    )
+    .bind(NOW, NOW, NOW)
+    .run();
   expect((await publish())?.status).toBe(201);
   const stored = await t.db.prepare("SELECT snapshot_json FROM editions").first<{ snapshot_json: string }>();
   expect(stored!.snapshot_json).not.toContain("REVIEW-TEXT-MARKER");
@@ -77,7 +101,7 @@ it("reads, supplements and exports a published edition with passed-first wording
     proposals: [{ id: "2", passedFirst: "2026" }],
     supplement: { final: "final", previous: "final", changed: [] },
   });
-  const archive = await exportArchive(chair) as { editions: { slug: string; snapshot_json: string }[] };
+  const archive = (await exportArchive(chair)) as { editions: { slug: string; snapshot_json: string }[] };
   expect(archive.editions.map(({ slug, snapshot_json }) => ({ slug, proposals: JSON.parse(snapshot_json).proposals }))).toMatchObject([
     { slug: "final", proposals: [{ id: "2", passedFirst: "2026" }] },
     { slug: "supplement-1", proposals: [{ id: "2", passedFirst: "2026" }] },
@@ -95,8 +119,10 @@ it("refuses to save an edition the reader cannot open", async () => {
 });
 
 it("refuses to publish the wording of an unbound recommendation", async () => {
-  await t.db.prepare("UPDATE status_events SET bound_rev = NULL, tally_json = ? WHERE proposal_id = '2'")
-    .bind(JSON.stringify({ yes: 7, no: 1, abstain: 0 })).run();
+  await t.db
+    .prepare("UPDATE status_events SET bound_rev = NULL, tally_json = ? WHERE proposal_id = '2'")
+    .bind(JSON.stringify({ yes: 7, no: 1, abstain: 0 }))
+    .run();
   for (const composite of [draft.composite, { included: false, reason: "Separate consideration." }]) {
     const refused = await publish({ composite });
     expect(refused.status).toBe(422);
@@ -108,8 +134,10 @@ it("refuses to publish the wording of an unbound recommendation", async () => {
 
 it("refuses publication when the decision's bound base is unavailable", async () => {
   await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Current recommendation.\n" } });
-  await t.db.prepare("UPDATE proposal_revisions SET changes_json = ? WHERE proposal_id = '2' AND rev = 1")
-    .bind(JSON.stringify([{ docId: "bylaws", baseSha: "0".repeat(64), text: "Earlier recommendation.\n" }])).run();
+  await t.db
+    .prepare("UPDATE proposal_revisions SET changes_json = ? WHERE proposal_id = '2' AND rev = 1")
+    .bind(JSON.stringify([{ docId: "bylaws", baseSha: "0".repeat(64), text: "Earlier recommendation.\n" }]))
+    .run();
   const refused = await publish();
   expect(refused.status).toBe(422);
   expect(await json(refused)).toMatchObject({ publicationProblems: [{ code: "unavailable-wording", id: "2" }] });
@@ -122,7 +150,8 @@ it("refuses members, other-set chairs, admins without the chair role, and demote
   await actor("member@example.org", { "birthday-party": "member" });
   await actor("other@example.org", { other: "chair" });
   await actor("admin@example.org", {}, true);
-  for (const email of ["member@example.org", "other@example.org", "admin@example.org"]) expect((await publish({}, email))?.status).toBe(403);
+  for (const email of ["member@example.org", "other@example.org", "admin@example.org"])
+    expect((await publish({}, email))?.status).toBe(403);
   const db = afterBatch(t.db, 2, () => t.db.prepare("UPDATE member_roles SET role = 'member' WHERE set_id = 'birthday-party'").run());
   expect((await call("/api/editions", draft, chair, deps({ db })))?.status).toBe(403);
   expect(await count()).toBe(0);
@@ -143,7 +172,10 @@ it("rejects invalid dates, stale previews and out-of-sequence designations", asy
 it("archives the exact historical bases and refuses a corrupt base without replacing the destination", { timeout: 60_000 }, async () => {
   await t.db.prepare("UPDATE members SET admin = 1").run();
   const oldSha = await setDocument(t.db, "birthday-party", "bylaws", "Earlier adopted text.\n");
-  await t.db.prepare("UPDATE proposal_revisions SET changes_json = ?").bind(JSON.stringify([{ docId: "bylaws", baseSha: oldSha, text: "Earlier recommendation.\n" }])).run();
+  await t.db
+    .prepare("UPDATE proposal_revisions SET changes_json = ?")
+    .bind(JSON.stringify([{ docId: "bylaws", baseSha: oldSha, text: "Earlier recommendation.\n" }]))
+    .run();
   await setDocument(t.db, "birthday-party", "bylaws", "Twenty days.\n");
   await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Thirty days.\n" } });
 
@@ -184,27 +216,73 @@ it("archives the exact historical bases and refuses a corrupt base without repla
 
     // The cut appendix must hold placement votes that removed the item, with readable corrections.
     payload.compositeTexts = original.compositeTexts;
-    const entry = (vote: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ id: "9", title: "T", number: 9, statusLabel: "Recommended",
-      decision: { id: "7", status: "recommended" }, vote: { id: "8", decision: "7", question: "Remove #9?", carried: true, boundRev: 1, placement: "cut", ...vote }, ...more });
+    const entry = (vote: Record<string, unknown>, more: Record<string, unknown> = {}) => ({
+      id: "9",
+      title: "T",
+      number: 9,
+      statusLabel: "Recommended",
+      decision: { id: "7", status: "recommended" },
+      vote: { id: "8", decision: "7", question: "Remove #9?", carried: true, boundRev: 1, placement: "cut", ...vote },
+      ...more,
+    });
     const appendix = (vote: Record<string, unknown>, more?: Record<string, unknown>) => [entry(vote, more)];
     const packaged = (payload.package as string[])[0];
     const decision = (more: Record<string, unknown>) => ({ decision: { id: "7", status: "recommended", ...more } });
-    for (const cut of [{}, appendix({ placement: "primary" }), appendix({ corrections: [{}] }), appendix({ carried: false }), appendix({ decision: "8" }),
+    for (const cut of [
+      {},
+      appendix({ placement: "primary" }),
+      appendix({ corrections: [{}] }),
+      appendix({ carried: false }),
+      appendix({ decision: "8" }),
       appendix({}, decision({ wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: "current" } })),
-      appendix({}, { id: packaged }), appendix({}, { amendments: [{ id: "bad id!", title: "T" }] }), [entry({}), entry({})],
+      appendix({}, { id: packaged }),
+      appendix({}, { amendments: [{ id: "bad id!", title: "T" }] }),
+      [entry({}), entry({})],
       // Unknown keys anywhere in an item are refused, so a crafted archive cannot store extra data in the appendix.
-      appendix({}, { email: "a@b" }), appendix({}, decision({ email: "a@b" })), appendix({ email: "a@b" }),
-      appendix({ corrections: [{ id: "1", tally: { yes: 1, no: 0, abstain: 0 }, reason: "r", source: "s", by: "b", date: "d", recordedAt: "t", email: "a@b" }] }),
+      appendix({}, { email: "a@b" }),
+      appendix({}, decision({ email: "a@b" })),
+      appendix({ email: "a@b" }),
+      appendix({
+        corrections: [
+          { id: "1", tally: { yes: 1, no: 0, abstain: 0 }, reason: "r", source: "s", by: "b", date: "d", recordedAt: "t", email: "a@b" },
+        ],
+      }),
       appendix({}, { amendments: [{ id: "9.1", title: "T", email: "a@b" }] }),
       // Shapes the reader prints must be printable.
-      appendix({ roll: "xx" }), appendix({ tally: "x" }), appendix({ tally: { yes: 1, no: 0, abstain: 0, email: "a@b" } }),
-      appendix({ roll: [{ member: "M", vote: "yes", email: "a@b" }] }), appendix({ id: undefined }), appendix({ question: undefined }), appendix({ boundRev: "1" }), appendix({ question: { text: "Q" } }), appendix({}, decision({ roll: [{ member: 1 }] })),
-      appendix({}, { number: 1.5 }), appendix({}, { title: 7 }), appendix({}, { statusLabel: undefined }), appendix({}, { decision: undefined }), appendix({}, { vote: "v" }),
-      appendix({}, decision({ id: 7 })), appendix({}, decision({ corrections: [{}] })), appendix({}, { amendments: "9.1" }),
+      appendix({ roll: "xx" }),
+      appendix({ tally: "x" }),
+      appendix({ tally: { yes: 1, no: 0, abstain: 0, email: "a@b" } }),
+      appendix({ roll: [{ member: "M", vote: "yes", email: "a@b" }] }),
+      appendix({ id: undefined }),
+      appendix({ question: undefined }),
+      appendix({ boundRev: "1" }),
+      appendix({ question: { text: "Q" } }),
+      appendix({}, decision({ roll: [{ member: 1 }] })),
+      appendix({}, { number: 1.5 }),
+      appendix({}, { title: 7 }),
+      appendix({}, { statusLabel: undefined }),
+      appendix({}, { decision: undefined }),
+      appendix({}, { vote: "v" }),
+      appendix({}, decision({ id: 7 })),
+      appendix({}, decision({ corrections: [{}] })),
+      appendix({}, { amendments: "9.1" }),
       // Each amendment is out of the package and listed once, not as its own item or twice.
-      appendix({}, { amendments: [{ id: packaged, title: "T" }] }), appendix({}, { amendments: [{ id: "9", title: "T" }] }),
-      appendix({}, { amendments: [{ id: "9.1", title: "T" }, { id: "9.1", title: "T" }] }),
-      [entry({}, { amendments: [{ id: "8", title: "T" }] }), entry({ decision: "6" }, { id: "8", decision: { id: "6", status: "recommended" } })]]) {
+      appendix({}, { amendments: [{ id: packaged, title: "T" }] }),
+      appendix({}, { amendments: [{ id: "9", title: "T" }] }),
+      appendix(
+        {},
+        {
+          amendments: [
+            { id: "9.1", title: "T" },
+            { id: "9.1", title: "T" },
+          ],
+        },
+      ),
+      [
+        entry({}, { amendments: [{ id: "8", title: "T" }] }),
+        entry({ decision: "6" }, { id: "8", decision: { id: "6", status: "recommended" } }),
+      ],
+    ]) {
       payload.cut = cut;
       row.snapshot_json = JSON.stringify(payload);
       expect((await restore(archive, chair, other)).status).toBe(400);
@@ -213,7 +291,9 @@ it("archives the exact historical bases and refuses a corrupt base without repla
     payload.cut = appendix({}, { amendments: [{ id: "9.1", title: "Shorten it" }] });
     row.snapshot_json = JSON.stringify(payload);
     expect((await restore(archive, chair, other)).status).toBe(201);
-    expect(editionOutput(await load(other), "report", true)).toMatch(/### #9 — T\n\nStanding decision · Recommended[^\n]*\n\nPlacement vote in effect · Remove #9\? · removed from the report · carried\n\nWith its amendments #9\.1 Shorten it/);
+    expect(editionOutput(await load(other), "report", true)).toMatch(
+      /### #9 — T\n\nStanding decision · Recommended[^\n]*\n\nPlacement vote in effect · Remove #9\? · removed from the report · carried\n\nWith its amendments #9\.1 Shorten it/,
+    );
   } finally {
     await destination.dispose();
   }
@@ -227,7 +307,10 @@ it("tracks changes relative to the preceding supplement independently of packet 
   expect(first.status, await first.clone().text()).toBe(201);
   const second = await publish({ expectedRevision: 3, date: "2026-01-03", designation: "supplement", slug: "supplement-2" });
   expect(second.status, await second.clone().text()).toBe(201);
-  for (const [slug, previous, changed] of [["supplement-1", "final", ["2"]], ["supplement-2", "supplement-1", []]] as const) {
+  for (const [slug, previous, changed] of [
+    ["supplement-1", "final", ["2"]],
+    ["supplement-2", "supplement-1", []],
+  ] as const) {
     const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/${slug}`), deps()))!;
     expect(await json(res)).toMatchObject({ supplement: { final: "final", previous, changed } });
   }
@@ -239,7 +322,9 @@ it("re-evaluates visibility even when a public response is cached for this slug"
   const store = new Map<string, Response>();
   const cache = {
     match: async (key: string) => store.get(key)?.clone(),
-    put: async (key: string, response: Response) => { store.set(key, response.clone()); },
+    put: async (key: string, response: Response) => {
+      store.set(key, response.clone());
+    },
   };
   const request = new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`);
   const d = deps({ cache, engine: "edition-test", verify: async () => new Response(null, { status: 401 }) });
@@ -248,7 +333,7 @@ it("re-evaluates visibility even when a public response is cached for this slug"
   expect(store.size).toBe(1);
 
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
-  const redacted = await (await handleRead(request, d))!.json() as EditionDoc;
+  const redacted = (await (await handleRead(request, d))!.json()) as EditionDoc;
   for (const view of ["report", "notice", "composite"] as const) {
     const output = editionOutput(redacted, view, false);
     expect(output).toContain("Approved distribution prose");
@@ -271,14 +356,47 @@ it("refuses a multibyte payload that exceeds the D1 row limit before inserting o
   expect(await version()).toBe(1);
 });
 
-const read = async (slug: string) => (await json((await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/${slug}`), deps()))!)) as unknown as EditionDoc;
-const decisionId = async () => (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE event_kind = 'status'").first<{ id: number }>())!.id;
-const place = async (placement: string, carried: boolean, expected = 0) => call("/api/proposal/2/placement", { set: "birthday-party", decision: (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE proposal_id = '2' AND event_kind = 'status'").first<{ id: number }>())!.id, expectedRev: 1, expected, question: "Move #2?", placement, carried, tally: { yes: 3, no: 2, abstain: 0 } }, chair);
+const read = async (slug: string) =>
+  (await json((await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/${slug}`), deps()))!)) as unknown as EditionDoc;
+const decisionId = async () =>
+  (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE event_kind = 'status'").first<{ id: number }>())!.id;
+const place = async (placement: string, carried: boolean, expected = 0) =>
+  call(
+    "/api/proposal/2/placement",
+    {
+      set: "birthday-party",
+      decision: (await t.db
+        .prepare("SELECT MAX(id) AS id FROM status_events WHERE proposal_id = '2' AND event_kind = 'status'")
+        .first<{ id: number }>())!.id,
+      expectedRev: 1,
+      expected,
+      question: "Move #2?",
+      placement,
+      carried,
+      tally: { yes: 3, no: 2, abstain: 0 },
+    },
+    chair,
+  );
 
 it("keeps an earlier edition's count after a correction, and the next edition shows the corrected one", async () => {
   expect((await publish()).status).toBe(201);
   const rec = await decisionId();
-  expect((await call("/api/proposal/2/correction", { set: "birthday-party", corrects: rec, expected: 0, tally: { yes: 3, no: 2, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
+  expect(
+    (
+      await call(
+        "/api/proposal/2/correction",
+        {
+          set: "birthday-party",
+          corrects: rec,
+          expected: 0,
+          tally: { yes: 3, no: 2, abstain: 0 },
+          reason: "Miscopied",
+          source: "Minutes p. 2",
+        },
+        chair,
+      )
+    ).status,
+  ).toBe(201);
   expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
   const [d1, d2] = [await read("draft-1"), await read("draft-2")];
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).toContain("4–1–0");
@@ -290,10 +408,27 @@ it("keeps an earlier edition's count after a correction, and the next edition sh
 });
 
 it("prints the count first recorded, each correction, and which placement applies to the recommendation that stands, redacted too", async () => {
-  await t.db.prepare("UPDATE status_events SET tally_json = ?, roll_json = ?, recorded_date = '2026-03-01' WHERE proposal_id = '2'")
-    .bind(JSON.stringify({ yes: 7, no: 2, abstain: 0 }), JSON.stringify([{ member: "Roll Voter", vote: "yes" }])).run();
+  await t.db
+    .prepare("UPDATE status_events SET tally_json = ?, roll_json = ?, recorded_date = '2026-03-01' WHERE proposal_id = '2'")
+    .bind(JSON.stringify({ yes: 7, no: 2, abstain: 0 }), JSON.stringify([{ member: "Roll Voter", vote: "yes" }]))
+    .run();
   const first = await decisionId();
-  expect((await call("/api/proposal/2/correction", { set: "birthday-party", corrects: first, expected: 0, tally: { yes: 6, no: 3, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
+  expect(
+    (
+      await call(
+        "/api/proposal/2/correction",
+        {
+          set: "birthday-party",
+          corrects: first,
+          expected: 0,
+          tally: { yes: 6, no: 3, abstain: 0 },
+          reason: "Miscopied",
+          source: "Minutes p. 2",
+        },
+        chair,
+      )
+    ).status,
+  ).toBe(201);
   expect((await place("cut", true)).status).toBe(201);
   // Reconsidered and recommended again on the same wording: the cut targeted the replaced decision.
   await addStatusEvent(t.db, { proposal: "2", status: "discussing", note: "Reopened" });
@@ -306,12 +441,16 @@ it("prints the count first recorded, each correction, and which placement applie
     const report = editionOutput(e, "report", false);
     expect(report).toMatch(/Reconsidered decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0 · 2026-03-01/);
     expect(report).toMatch(/Count corrected from 7–2–0 to 6–3–0 · Miscopied · source Minutes p\. 2 · [^\n]+ · this count stands/);
-    expect(report).toMatch(/Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Move #2\? · removed from the report · carried · 3–2–0/);
+    expect(report).toMatch(
+      /Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Move #2\? · removed from the report · carried · 3–2–0/,
+    );
     expect(report).toMatch(/Standing decision · Recommended · 8–1–0/);
     expect(report).toMatch(/Placement vote in effect · Move #2\? · to the if-time-permits list · carried · 3–2–0/);
   };
   check(await read("draft-1"));
-  expect(editionOutput(await read("draft-1"), "report", false)).toContain("Roll call as first recorded: Roll Voter: yes\n\nCount corrected from 7–2–0 to 6–3–0");
+  expect(editionOutput(await read("draft-1"), "report", false)).toContain(
+    "Roll call as first recorded: Roll Voter: yes\n\nCount corrected from 7–2–0 to 6–3–0",
+  );
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
   const redacted = await read("draft-1");
   check(redacted);
@@ -322,7 +461,9 @@ it("lists a reserve placement between editions as a placement change", async () 
   expect((await publish()).status).toBe(201);
   expect((await place("reserve", true)).status).toBe(201);
   expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
-  expect(diffEditions(await read("draft-1"), await read("draft-2")).changed).toEqual([{ id: "2", reasons: ["decision record changed", "placement changed"] }]);
+  expect(diffEditions(await read("draft-1"), await read("draft-2")).changed).toEqual([
+    { id: "2", reasons: ["decision record changed", "placement changed"] },
+  ]);
 });
 
 it("leaves a carried cut out of the next edition's package, which an earlier edition keeps; a failed cut stays in", async () => {
@@ -331,7 +472,9 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   expect((await publish({ composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
   expect((await place("cut", false)).status).toBe(201);
   const failed = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
-  expect((await publish({ slug: "draft-2", expectedRevision: 3, composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  expect((await publish({ slug: "draft-2", expectedRevision: 3, composite: { included: false, reason: "Alternatives" } })).status).toBe(
+    201,
+  );
   expect((await read("draft-2")).package).toEqual(["2", "3"]);
   expect((await place("cut", true, failed)).status).toBe(201);
   // Losing the wording binding of an already removed item does not block the remaining package.
@@ -339,27 +482,51 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   // An amendment in a package status leaves with its cut parent, and the appendix names it.
   await addProposal(t.db, { id: "2.1", number: 4, parent: "2", changes: { bylaws: "Thirty-one days.\n" }, status: "recommended" });
   // One under a withdrawn intermediate amendment was out of the package already, so it did not leave with the cut.
-  await addProposal(t.db, { id: "2.2", number: 5, parent: "2", changes: { bylaws: "Thirty-two days.\n" }, status: "recommended", state: "withdrawn" });
+  await addProposal(t.db, {
+    id: "2.2",
+    number: 5,
+    parent: "2",
+    changes: { bylaws: "Thirty-two days.\n" },
+    status: "recommended",
+    state: "withdrawn",
+  });
   await addProposal(t.db, { id: "2.2.1", number: 6, parent: "2.2", changes: { bylaws: "Thirty-three days.\n" }, status: "recommended" });
-  await t.db.prepare("UPDATE status_events SET roll_json = ? WHERE proposal_id = '2' AND event_kind = 'status'").bind(JSON.stringify([{ member: "Roll Voter", vote: "yes" }])).run();
-  expect((await publish({ slug: "draft-3", expectedRevision: 5, composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  await t.db
+    .prepare("UPDATE status_events SET roll_json = ? WHERE proposal_id = '2' AND event_kind = 'status'")
+    .bind(JSON.stringify([{ member: "Roll Voter", vote: "yes" }]))
+    .run();
+  expect((await publish({ slug: "draft-3", expectedRevision: 5, composite: { included: false, reason: "Alternatives" } })).status).toBe(
+    201,
+  );
   const [d1, d3] = [await read("draft-1"), await read("draft-3")];
   expect(d1.package).toEqual(["2", "3"]);
   expect(d3.package).toEqual(["3"]);
-  // The frozen appendix (#13, #63 decision 8): the cut item and the vote that removed it; earlier editions have none.
+  // The frozen appendix: the cut item and the vote that removed it; earlier editions have none.
   expect(d1.cut).toBeUndefined();
-  expect(d3.cut).toEqual([{ id: "2", title: expect.any(String), number: 2, statusLabel: expect.any(String), amendments: [{ id: "2.1", title: expect.any(String) }],
-    decision: expect.objectContaining({ status: "recommended", tally: { yes: 4, no: 1, abstain: 0 }, by: "Chair Person" }),
-    vote: expect.objectContaining({ question: "Move #2?", placement: "cut", carried: true }) }]);
+  expect(d3.cut).toEqual([
+    {
+      id: "2",
+      title: expect.any(String),
+      number: 2,
+      statusLabel: expect.any(String),
+      amendments: [{ id: "2.1", title: expect.any(String) }],
+      decision: expect.objectContaining({ status: "recommended", tally: { yes: 4, no: 1, abstain: 0 }, by: "Chair Person" }),
+      vote: expect.objectContaining({ question: "Move #2?", placement: "cut", carried: true }),
+    },
+  ]);
   expect(d3.cut![0]!.decision).not.toHaveProperty("wording");
   const report = editionOutput(d3, "report", true);
-  expect(report).toMatch(/## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4–1–0[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3–2–0[^\n]*\n\nWith its amendments #2\.1 /);
+  expect(report).toMatch(
+    /## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4–1–0[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3–2–0[^\n]*\n\nWith its amendments #2\.1 /,
+  );
   const diff = diffEditions(await read("draft-2"), d3);
   expect(diff).toMatchObject({ cut: { "2": "2" }, cutNew: ["2"], cutChanged: [], cutDropped: [] });
   expect(diffEditions(d1, await read("draft-2"))).toMatchObject({ cut: {}, cutNew: [], cutChanged: [], cutDropped: [] });
   // Withdrawn after its cut: the next edition no longer lists it, and the comparison says so.
   await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = '2'").run();
-  expect((await publish({ slug: "draft-4", expectedRevision: 6, composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  expect((await publish({ slug: "draft-4", expectedRevision: 6, composite: { included: false, reason: "Alternatives" } })).status).toBe(
+    201,
+  );
   const d4 = await read("draft-4");
   expect(d4.cut).toBeUndefined();
   expect(diffEditions(d3, d4)).toMatchObject({ cutNew: [], cutChanged: [], cutDropped: ["2"] });
@@ -383,11 +550,28 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
   expect(unchanged.supplement?.changed).toEqual([]);
   expect(editionOutput(unchanged, "supplement", true)).not.toContain("Removed from the report");
   expect(editionOutput(unchanged, "report", true)).toContain("Removed from the report");
-  expect((await call("/api/proposal/2/correction", { set: "birthday-party", corrects: vote, expected: 0, tally: { yes: 3, no: 1, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 3" }, chair)).status).toBe(201);
+  expect(
+    (
+      await call(
+        "/api/proposal/2/correction",
+        {
+          set: "birthday-party",
+          corrects: vote,
+          expected: 0,
+          tally: { yes: 3, no: 1, abstain: 1 },
+          reason: "Miscopied",
+          source: "Minutes p. 3",
+        },
+        chair,
+      )
+    ).status,
+  ).toBe(201);
   expect((await publish({ designation: "supplement", slug: "supplement-2", expectedRevision: 5, ...omit })).status).toBe(201);
   const corrected = await read("supplement-2");
   expect(corrected.supplement?.changed).toEqual(["2"]);
-  expect(editionOutput(corrected, "supplement", true)).toMatch(/## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3–2–0 to 3–1–1/);
+  expect(editionOutput(corrected, "supplement", true)).toMatch(
+    /## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3–2–0 to 3–1–1/,
+  );
   expect(editionOutput(corrected, "supplement", true)).not.toContain("Removed from the package");
 });
 
@@ -400,19 +584,30 @@ it("marks a reserve item in the edition and keeps it in the Notice under If time
   const notice = editionOutput(d1, "notice", true);
   expect(notice).toContain("#2");
   expect(notice).toMatch(/#2[^\n]*\n\nIf time permits/);
-  expect(editionOutput(d1, "report", true)).toContain("Placement vote in effect · Move #2? · to the if-time-permits list · carried · 3–2–0");
+  expect(editionOutput(d1, "report", true)).toContain(
+    "Placement vote in effect · Move #2? · to the if-time-permits list · carried · 3–2–0",
+  );
 });
 
-it("freezes the accepted rationale with its acceptor; a later correction reaches only the next edition, and pending text neither (#65)", async () => {
-  await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json('[{\"heading\":\"Justification\",\"role\":\"rationale\",\"required\":true}]')) WHERE id = 'birthday-party'").run();
+it("freezes the accepted rationale with its acceptor; a later correction reaches only the next edition, and pending text neither", async () => {
+  await t.db
+    .prepare(
+      'UPDATE sets SET config_json = json_set(config_json, \'$.template\', json(\'[{"heading":"Justification","role":"rationale","required":true}]\')) WHERE id = \'birthday-party\'',
+    )
+    .run();
   await actor("sam@example.org", { "birthday-party": "member" });
   const decision = await decisionId();
   const submit = async (text: string, expected = 0) => {
-    const res = await call("/api/proposal/2/rationale", { set: "birthday-party", decision, revision: 1, heading: "Justification", expected, text }, "sam@example.org");
+    const res = await call(
+      "/api/proposal/2/rationale",
+      { set: "birthday-party", decision, revision: 1, heading: "Justification", expected, text },
+      "sam@example.org",
+    );
     expect(res.status).toBe(201);
     return (await json(res))["id"] as number;
   };
-  const accept = async (id: number) => expect((await call("/api/proposal/2/rationale/accept", { set: "birthday-party", id, decision, revision: 1 }, chair)).status).toBe(201);
+  const accept = async (id: number) =>
+    expect((await call("/api/proposal/2/rationale/accept", { set: "birthday-party", id, decision, revision: 1 }, chair)).status).toBe(201);
   const refused = await publish();
   expect(refused.status).toBe(422);
   expect(JSON.stringify(await json(refused))).toContain("Justification");
@@ -426,7 +621,9 @@ it("freezes the accepted rationale with its acceptor; a later correction reaches
   expect((await publish({ slug: "draft-2", expectedRevision: 7 })).status).toBe(201);
   const [d1, d2] = [await read("draft-1"), await read("draft-2")];
   expect(d1.proposals[0]!.body).toEqual([{ heading: "Justification", text: "Thirty days gives members time." }]);
-  expect(d1.proposals[0]!.rationales).toEqual([expect.objectContaining({ heading: "Justification", acceptedBy: "Pat Member", acceptedAt: NOW })]);
+  expect(d1.proposals[0]!.rationales).toEqual([
+    expect.objectContaining({ heading: "Justification", acceptedBy: "Pat Member", acceptedAt: NOW }),
+  ]);
   expect(d2.proposals[0]!.body).toEqual([{ heading: "Justification", text: "Thirty days matches the notice rule." }]);
   expect(editionOutput(d1, "report", true)).toContain("Thirty days gives members time.");
   expect(editionOutput(d1, "report", true)).not.toContain("notice rule");
@@ -434,5 +631,7 @@ it("freezes the accepted rationale with its acceptor; a later correction reaches
   expect(diffEditions(d1, d2).changed).toEqual([{ id: "2", reasons: ["report sections changed"] }]);
   for (const d of [d1, d2]) expect(JSON.stringify(d)).not.toContain("SENTINEL");
   // The voted revision stays as it was: blank.
-  expect(JSON.parse((await t.db.prepare("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = '2'").first<{ s: string }>())!.s)).toEqual([]);
+  expect(
+    JSON.parse((await t.db.prepare("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = '2'").first<{ s: string }>())!.s),
+  ).toEqual([]);
 });

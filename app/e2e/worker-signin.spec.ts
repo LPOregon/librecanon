@@ -15,7 +15,9 @@ function selectPassage(locator: Locator) {
 test("worker Sign in stays on the route and shows the name", async ({ page }) => {
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "chair@example.org" } }));
   let sessionStatus = 403;
-  await page.route("**/api/session", (route) => route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }),
+  );
   await page.goto("/#/birthday-party/combine?sel=2,3");
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   sessionStatus = 200;
@@ -34,7 +36,10 @@ test("Sign in for someone Access has not signed in goes to /api/login, keeping t
   let login = 0;
   await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
   await page.route("**/api/session", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
-  await page.route("**/api/login", (route) => { login += 1; return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Access</title>login" }); });
+  await page.route("**/api/login", (route) => {
+    login += 1;
+    return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Access</title>login" });
+  });
   await page.goto("/#/birthday-party/p/1");
   await page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true }).click();
   // The browser leaves for /api/login; the stash it wrote first is still there on the other side (same origin).
@@ -63,7 +68,9 @@ test("signed-in non-member sees the list message, not a join link", async ({ pag
 test("expired session clears rights but keeps the draft", async ({ page }) => {
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "chair@example.org" } }));
   let sessionStatus = 200;
-  await page.route("**/api/session", (route) => route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }),
+  );
   await page.goto("/#/birthday-party/p/1");
   await page.getByLabel("Add a comment").fill("keep me");
   sessionStatus = 403;
@@ -77,7 +84,9 @@ test("expired session clears rights but keeps the draft", async ({ page }) => {
 
 test("member of one set sees the list message on another set", async ({ page }) => {
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "member@example.org" } }));
-  await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }),
+  );
   await page.goto("/#/lp-national/p/4");
   await expect(page.getByText("You are not on this committee's list for this document set; ask the chair")).toBeVisible();
 });
@@ -86,7 +95,9 @@ test("tray sign-in stays on the proposal and shows the name", async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "chair@example.org" } }));
   let sessionStatus = 403;
-  await page.route("**/api/session", (route) => route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }),
+  );
   await page.goto("/#/birthday-party/p/1");
   const trayButton = page.locator(".tray").getByRole("button", { name: "Sign in to take part" });
   await expect(trayButton).toBeVisible();
@@ -100,7 +111,9 @@ test("Text sign-in in place opens the selected passage once", async ({ page }) =
   const text = "A quorum of the Executive Committee is one-fourth of its members.";
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "member@example.org" } }));
   let signedIn = false;
-  await page.route("**/api/session", (route) => route.fulfill({ status: signedIn ? 200 : 401, json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: signedIn ? 200 : 401, json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }),
+  );
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, text);
   signedIn = true;
@@ -125,10 +138,12 @@ for (const outcome of ["comment", "changed source", "lost access"] as const) {
       }
     });
     await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: {} }));
-    await page.route("**/api/session", (route) => route.fulfill({
-      status: returning ? 200 : 401,
-      json: { name: "Reader", admin: false, roles: outcome === "lost access" ? {} : { "birthday-party": "alternate" } },
-    }));
+    await page.route("**/api/session", (route) =>
+      route.fulfill({
+        status: returning ? 200 : 401,
+        json: { name: "Reader", admin: false, roles: outcome === "lost access" ? {} : { "birthday-party": "alternate" } },
+      }),
+    );
     await page.route("**/api/login", (route) => {
       returning = true;
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Access</title>" });
@@ -156,7 +171,9 @@ for (const outcome of ["comment", "changed source", "lost access"] as const) {
       expect(sent[0]).toMatchObject({ path: "/api/comment" });
       expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, body });
     } else {
-      await expect(page.getByText(outcome === "lost access" ? /not on this committee's list/ : /Select the passage again/).first()).toBeVisible();
+      await expect(
+        page.getByText(outcome === "lost access" ? /not on this committee's list/ : /Select the passage again/).first(),
+      ).toBeVisible();
       await expect(menu).toHaveCount(0);
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
@@ -180,7 +197,9 @@ test("Combined Amend after Access keeps picked sources, blank and insertion orde
   });
   let signedIn = true;
   await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: {} }));
-  await page.route("**/api/session", (route) => route.fulfill({ status: signedIn ? 200 : 401, json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: signedIn ? 200 : 401, json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }),
+  );
   await page.route("**/api/login", (route) => {
     signedIn = true;
     return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Access</title>" });
@@ -218,4 +237,3 @@ test("Combined Amend after Access keeps picked sources, blank and insertion orde
   await expect(page.getByRole("group", { name: "Selected passage actions" })).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
 });
-

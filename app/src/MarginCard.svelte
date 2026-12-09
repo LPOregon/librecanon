@@ -1,15 +1,27 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { fmtDateTime, fmtRelative } from "./core/format";
-  import type { SnapComment } from "./core/snapshot";
+  import { fmtDateTime, fmtRelative } from "../core/format";
+  import type { SnapComment } from "../core/snapshot";
   import Markdown from "./Markdown.svelte";
 
-  /** A change's card in the margin of the text (#119): what it is, its comments read-only, and a way to show it in place. */
-  let { id, href, title, label, chip, shown, onToggle, combineHref, comments = [], commentHref, children }: {
+  /** A change's card in the margin of the text: what it is, its comments read-only, and a way to show it in place. */
+  let {
+    id,
+    href,
+    title,
+    label,
+    chip,
+    shown,
+    onToggle,
+    combineHref,
+    comments = [],
+    commentHref,
+    children,
+  }: {
     id: string;
     href: string;
     title: string;
-    /** What stands where "#id" does: an idea has no number (#119 S8). */
+    /** What stands where "#id" does: an idea has no number. */
     label?: string;
     chip: Snippet;
     shown: boolean;
@@ -33,23 +45,33 @@
   <p class="acts">
     {#if onToggle}<button type="button" class="btn is-plain" aria-pressed={shown} onclick={onToggle}>Show change</button>{/if}
     {#if combineHref}<a href={combineHref}>Open in Combined</a>{/if}
-    {#if commentHref}<button type="button" class="btn is-plain" aria-expanded={open} aria-controls={panel} onclick={() => { open = !open; }}>{comments.length === 1 ? "1 comment" : `${comments.length} comments`}</button>{/if}
+    {#if commentHref}<button
+        type="button"
+        class="btn is-plain"
+        aria-expanded={open}
+        aria-controls={panel}
+        onclick={() => {
+          open = !open;
+        }}
+      >
+        {comments.length === 1 ? "1 comment" : `${comments.length} comments`}
+      </button>{/if}
   </p>
   {#if commentHref}<div id={panel} hidden={!open}>
-    {#if comments.length === 0}
-      <p class="meta">No comments yet.</p>
-    {:else}
-      {#each comments as c, i (i)}
-        <article class="comment">
-          <header>
-            <span class="name">{c.by}</span>
-            <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
-          </header>
-          {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
-          <Markdown text={c.body} />
-        </article>
-      {/each}
-    {/if}
-    <p><a href={commentHref}>Comment</a></p>
-  </div>{/if}
+      {#if comments.length === 0}
+        <p class="meta">No comments yet.</p>
+      {:else}
+        {#each comments as c, i (i)}
+          <article class="comment">
+            <header>
+              <span class="name">{c.by}</span>
+              <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
+            </header>
+            {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
+            <Markdown text={c.body} />
+          </article>
+        {/each}
+      {/if}
+      <p><a href={commentHref}>Comment</a></p>
+    </div>{/if}
 </div>

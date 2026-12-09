@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fromMarkdown } from "mdast-util-from-markdown";
   import type { Nodes, Parent } from "mdast";
-  import { isExternalHref, isSafeHref } from "./core/markdown";
+  import { isExternalHref, isSafeHref } from "../core/markdown";
 
   // Single Markdown owner (§10, §20): no {@html} anywhere. Raw-HTML nodes and
   // unsafe-scheme links render as inert text; images render alt text only

@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  /** One-tap reasons for a small change (#119 S8): a tap fills the explanation, the person can still edit it. */
+  /** One-tap reasons for a small change: a tap fills the explanation, the person can still edit it. */
   let { pick }: { pick: (reason: string) => void } = $props();
   const REASONS = ["Fixes a typo", "Clarifies the wording", "Corrects a reference"];
 </script>

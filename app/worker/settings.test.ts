@@ -1,8 +1,8 @@
 // POST /api/admin/settings (SPEC §7, §15 Instance configuration, Visibility): admin only, every field validated before anything is
 // written, one statement that also moves data_version, and the organization and branding in the snapshot.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { fingerprint } from "../src/core/members";
-import { redactSnapshot } from "../src/core/redact";
+import { fingerprint } from "../core/members";
+import { redactSnapshot } from "../core/redact";
 import { handleRead } from "./read";
 import { assembleSnapshot } from "./snapshot";
 import { addMember } from "./seedD1";
@@ -40,7 +40,10 @@ statuses:
 template: []
 `;
 const settings = (body: Record<string, unknown>, as = ROOT, d = deps()) => call("/api/admin/settings", body, as, d);
-const row = async () => t.db.prepare("SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings").first<Record<string, unknown>>();
+const row = async () =>
+  t.db
+    .prepare("SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings")
+    .first<Record<string, unknown>>();
 const snapshot = () => assembleSnapshot(t.db, { now: () => NOW });
 
 describe("who may change settings", () => {
@@ -56,7 +59,15 @@ describe("who may change settings", () => {
   it("answers a non-admin with 403 before it reads or validates the body", async () => {
     expect((await settings({ visibility: "nonsense" }, PAT)).status).toBe(403);
     expect((await settings({ visibility: "nonsense" })).status).toBe(400);
-    const post = (as: string) => handleWrite(new Request(`${ORIGIN}/api/admin/settings`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), deps()) as Promise<Response>;
+    const post = (as: string) =>
+      handleWrite(
+        new Request(`${ORIGIN}/api/admin/settings`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as },
+          body: "{nope",
+        }),
+        deps(),
+      ) as Promise<Response>;
     expect((await post(PAT)).status).toBe(403); // not even parsed
     expect((await post(ROOT)).status).toBe(400);
   });
@@ -72,7 +83,12 @@ describe("who may change settings", () => {
 describe("what it changes", () => {
   it("sets each field, keeps the ones not sent, and moves data_version by one", async () => {
     const before = await row();
-    const res = await settings({ easterEggs: false, organization: { name: "Mini Party", short: "MP", url: "https://mini.example.org/about" }, branding: { title: "Mini Rules", accent: "#1a2b3c", logo: "/logo.svg" }, minorityReport: { allowed: false, minSigners: 3, basis: "Bylaws Art. 5" } });
+    const res = await settings({
+      easterEggs: false,
+      organization: { name: "Mini Party", short: "MP", url: "https://mini.example.org/about" },
+      branding: { title: "Mini Rules", accent: "#1a2b3c", logo: "/logo.svg" },
+      minorityReport: { allowed: false, minSigners: 3, basis: "Bylaws Art. 5" },
+    });
     expect(res.status).toBe(201);
     const after = await row();
     expect(after).toEqual({
@@ -83,7 +99,17 @@ describe("what it changes", () => {
       minority_report_json: '{"allowed":false,"minSigners":3,"basis":"Bylaws Art. 5"}',
       data_version: (before!["data_version"] as number) + 1,
     });
-    expect(await json(res)).toMatchObject({ ok: true, dataVersion: after!["data_version"], settings: { visibility: "private", easterEggs: false, organization: { name: "Mini Party" }, branding: { accent: "#1a2b3c" }, minorityReport: { allowed: false, minSigners: 3 } } });
+    expect(await json(res)).toMatchObject({
+      ok: true,
+      dataVersion: after!["data_version"],
+      settings: {
+        visibility: "private",
+        easterEggs: false,
+        organization: { name: "Mini Party" },
+        branding: { accent: "#1a2b3c" },
+        minorityReport: { allowed: false, minSigners: 3 },
+      },
+    });
   });
 
   it("takes an http url, and stores the form a browser would navigate to", async () => {
@@ -95,7 +121,9 @@ describe("what it changes", () => {
     const res = await settings({ organization: { name: "Mini", url: "javascript:alert(1)" } });
     expect([res.status, await json(res)]).toEqual([400, { error: "invalid-settings", problems: ["organization.url is not valid"] }]);
     expect(await json(await settings({ branding: { accent: "red" } }))).toMatchObject({ problems: ["branding.accent is not valid"] });
-    expect(await json(await settings({ minorityReport: { allowed: true, minSigners: 0 } }))).toMatchObject({ problems: ["minorityReport.minSigners is not valid"] });
+    expect(await json(await settings({ minorityReport: { allowed: true, minSigners: 0 } }))).toMatchObject({
+      problems: ["minorityReport.minSigners is not valid"],
+    });
   });
 
   it("changes one field and leaves the others as they were", async () => {
@@ -116,10 +144,20 @@ describe("what it changes", () => {
 
   it("puts organization and branding in the snapshot, only when set, and only the fields it knows", async () => {
     expect(await snapshot()).not.toHaveProperty("branding");
-    await settings({ organization: { name: "Mini Party", short: "MP", url: "https://mini.example.org" }, branding: { title: "Mini Rules", accent: "#1a2b3c", logo: "/logo.svg" } });
-    expect(await snapshot()).toMatchObject({ organization: { name: "Mini Party", short: "MP", url: "https://mini.example.org/" }, branding: { title: "Mini Rules", accent: "#1a2b3c", logo: "/logo.svg" } });
+    await settings({
+      organization: { name: "Mini Party", short: "MP", url: "https://mini.example.org" },
+      branding: { title: "Mini Rules", accent: "#1a2b3c", logo: "/logo.svg" },
+    });
+    expect(await snapshot()).toMatchObject({
+      organization: { name: "Mini Party", short: "MP", url: "https://mini.example.org/" },
+      branding: { title: "Mini Rules", accent: "#1a2b3c", logo: "/logo.svg" },
+    });
     // A column written some other way is served only if it passes the same rules: otherwise not at all.
-    for (const [org, brand] of [['{"name":"Mini","contact":"someone@example.org"}', '{"internal":1}'], ['{"url":"javascript:alert(1)"}', '{"accent":"red;}body{background:url(//x)"}'], ["{}", '{"logo":"https://evil.example/l.svg"}']]) {
+    for (const [org, brand] of [
+      ['{"name":"Mini","contact":"someone@example.org"}', '{"internal":1}'],
+      ['{"url":"javascript:alert(1)"}', '{"accent":"red;}body{background:url(//x)"}'],
+      ["{}", '{"logo":"https://evil.example/l.svg"}'],
+    ]) {
       await t.db.prepare("UPDATE instance_settings SET organization_json = ?, branding_json = ?").bind(org, brand).run();
       const s = await snapshot();
       expect(s).not.toHaveProperty("organization");
@@ -130,7 +168,11 @@ describe("what it changes", () => {
   it("is rebuilt field by field when redacted: a field outside the known ones is not passed on", async () => {
     await settings({ organization: { name: "Mini Party" }, branding: { accent: "#1a2b3c" } });
     const s = await snapshot();
-    const loose = { ...s, organization: { ...s.organization, contact: "someone@example.org" }, branding: { ...s.branding, owner: "x" } } as typeof s;
+    const loose = {
+      ...s,
+      organization: { ...s.organization, contact: "someone@example.org" },
+      branding: { ...s.branding, owner: "x" },
+    } as typeof s;
     expect(redactSnapshot(loose)).toMatchObject({ organization: { name: "Mini Party" }, branding: { accent: "#1a2b3c" } });
     expect(JSON.stringify(redactSnapshot(loose))).not.toMatch(/someone@|owner/);
   });
@@ -138,7 +180,11 @@ describe("what it changes", () => {
   it("is served by GET /api/snapshot, redacted instances included, which keeps them (they name an organization, not a person)", async () => {
     await settings({ visibility: "redacted", confirmOpen: true, organization: { name: "Mini Party" }, branding: { accent: "#1a2b3c" } });
     const res = await handleRead(new Request("https://example.org/api/snapshot"), deps());
-    expect(await json(res!)).toMatchObject({ visibility: "redacted", organization: { name: "Mini Party" }, branding: { accent: "#1a2b3c" } });
+    expect(await json(res!)).toMatchObject({
+      visibility: "redacted",
+      organization: { name: "Mini Party" },
+      branding: { accent: "#1a2b3c" },
+    });
   });
 });
 

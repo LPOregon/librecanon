@@ -26,8 +26,15 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   await expect(page.locator("img")).toHaveCount(0);
 
   for (const [index, pressed, mask] of [
-    [2, true, 7], [0, false, 6], [1, false, 4], [2, false, 0],
-    [0, true, 1], [2, true, 5], [1, true, 7], [2, false, 3], [0, false, 2],
+    [2, true, 7],
+    [0, false, 6],
+    [1, false, 4],
+    [2, false, 0],
+    [0, true, 1],
+    [2, true, 5],
+    [1, true, 7],
+    [2, false, 3],
+    [0, false, 2],
   ] as const) {
     const button = buttons.nth(index);
     await button.focus();
@@ -74,7 +81,7 @@ test.describe("without JavaScript", () => {
   });
 });
 
-// #122: the hosted sample runs the real app on the fixture, read-only, beside the page.
+// The hosted sample runs the real app on the fixture, read-only, beside the page.
 test("the sample opens on Combined, says it is read-only, and a sign-in tap stays put", async ({ page }) => {
   await page.goto("./");
   await page.locator("a.btn.is-primary").click();
@@ -83,7 +90,9 @@ test("the sample opens on Combined, says it is read-only, and a sign-in tap stay
   await expect(banner).toBeVisible();
   await expect(page.locator(".doc ins").first()).toBeVisible();
   const login: string[] = [];
-  page.on("request", (request) => { if (request.url().includes("/api/")) login.push(request.url()); });
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) login.push(request.url());
+  });
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await expect(banner).toBeFocused();
   await expect(page).toHaveURL(/\/demo\/#/);

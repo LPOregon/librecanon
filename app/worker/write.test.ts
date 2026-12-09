@@ -1,6 +1,6 @@
 // The write pipeline and POST /api/comment (SPEC §7, §10): every refusal happens before any write, and a write is one transaction.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { fingerprint } from "../src/core/members";
+import { fingerprint } from "../core/members";
 import type { D1, D1Statement } from "./d1";
 import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
@@ -37,7 +37,8 @@ const post = (path: string, body: unknown, init: Init = {}) => {
   if (init.email !== null) headers["x-email"] = init.email ?? ME;
   return new Request(`${ORIGIN}${path}`, { method: init.method ?? "POST", headers, body: init.raw ?? JSON.stringify(body) });
 };
-const comment = (body: Record<string, unknown> = {}, init: Init = {}) => post("/api/comment", { set: "birthday-party", number: 1, body: "Looks right.", ...body }, init);
+const comment = (body: Record<string, unknown> = {}, init: Init = {}) =>
+  post("/api/comment", { set: "birthday-party", number: 1, body: "Looks right.", ...body }, init);
 const send = (request: Request, d: WriteDeps = deps()) => handleWrite(request, d);
 
 const BASE = "# Bylaws\n\nOne.\n";
@@ -64,15 +65,18 @@ describe("routing and the checks before any work", () => {
       expect(res?.headers.get("allow")).toBe("POST");
     }
   });
-  it.each([[null], ["https://evil.example"], ["null"], ["https://example.org.evil.example"], ["http://example.org"]])("refuses origin %s before it checks who is asking", async (origin) => {
-    await seed();
-    let verified = false;
-    const res = await send(comment({}, { origin }), deps({ verify: async () => ((verified = true), { email: ME }) }));
-    expect(res?.status).toBe(403);
-    expect(await body(res)).toEqual({ error: "bad-origin" });
-    expect(verified).toBe(false);
-    expect(await count("comments")).toBe(0);
-  });
+  it.each([[null], ["https://evil.example"], ["null"], ["https://example.org.evil.example"], ["http://example.org"]])(
+    "refuses origin %s before it checks who is asking",
+    async (origin) => {
+      await seed();
+      let verified = false;
+      const res = await send(comment({}, { origin }), deps({ verify: async () => ((verified = true), { email: ME }) }));
+      expect(res?.status).toBe(403);
+      expect(await body(res)).toEqual({ error: "bad-origin" });
+      expect(verified).toBe(false);
+      expect(await count("comments")).toBe(0);
+    },
+  );
   it("refuses someone who is not signed in, privately", async () => {
     await seed();
     const res = (await send(comment({}, { email: null })))!;
@@ -91,7 +95,12 @@ describe("routing and the checks before any work", () => {
   it("refuses with 500 when the fingerprint key is missing, and 503 when D1 is down, without any SQL", async () => {
     await seed();
     expect((await send(comment(), deps({ fingerprint: () => Promise.reject(new Error("no key")) })))?.status).toBe(500);
-    const broken: D1 = { prepare: () => { throw new Error("secret-sql"); }, batch: () => Promise.reject(new Error("secret-sql")) };
+    const broken: D1 = {
+      prepare: () => {
+        throw new Error("secret-sql");
+      },
+      batch: () => Promise.reject(new Error("secret-sql")),
+    };
     const res = (await send(comment(), deps({ db: broken })))!;
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain("secret-sql");
@@ -131,8 +140,18 @@ describe("the request body", () => {
   it("is read as bytes against a cap, so a spoofed or missing content-length cannot get a large body buffered", async () => {
     await seed();
     const big = JSON.stringify({ set: "birthday-party", number: 1, body: "x".repeat(150_000) });
-    const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close(); } });
-    const request = new Request(`${ORIGIN}/api/comment`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": ME, "content-length": "10" }, body: stream, duplex: "half" } as RequestInit);
+    const stream = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(big));
+        c.close();
+      },
+    });
+    const request = new Request(`${ORIGIN}/api/comment`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, "x-email": ME, "content-length": "10" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
     expect((await send(request))?.status).toBe(413);
     expect(await count("comments")).toBe(0);
   });
@@ -142,18 +161,36 @@ describe("the request body", () => {
   });
   it("must be valid UTF-8 JSON holding an object with only the listed fields", async () => {
     await seed();
-    const bad: Array<[string, BodyInit]> = [["not json", "{nope"], ["array", "[]"], ["null", "null"], ["bad utf-8", new Uint8Array([0x7b, 0x22, 0xff, 0x22, 0x7d])], ["empty", ""]];
+    const bad: Array<[string, BodyInit]> = [
+      ["not json", "{nope"],
+      ["array", "[]"],
+      ["null", "null"],
+      ["bad utf-8", new Uint8Array([0x7b, 0x22, 0xff, 0x22, 0x7d])],
+      ["empty", ""],
+    ];
     for (const [label, raw] of bad) expect((await send(comment({}, { raw })))?.status, label).toBe(400);
     expect((await send(comment({ extra: 1 })))?.status).toBe(400);
-    expect((await send(comment({}, { raw: '{"set":"birthday-party","number":1,"body":"x","__proto__":{"admin":true}}' })))?.status).toBe(400);
+    expect((await send(comment({}, { raw: '{"set":"birthday-party","number":1,"body":"x","__proto__":{"admin":true}}' })))?.status).toBe(
+      400,
+    );
     expect(await count("comments")).toBe(0);
   });
 });
 
 describe("POST /api/comment", () => {
   it.each([
-    [{ set: "BIRTHDAY-PARTY" }], [{ set: 5 }], [{ number: 0 }], [{ number: 1.5 }], [{ number: "1" }], [{ body: "" }], [{ body: "   " }], [{ body: 5 }],
-    [{ body: "x".repeat(20_001) }], [{ quote: "" }], [{ quote: "x".repeat(5_001) }], [{ body: "a\u0000b" }],
+    [{ set: "BIRTHDAY-PARTY" }],
+    [{ set: 5 }],
+    [{ number: 0 }],
+    [{ number: 1.5 }],
+    [{ number: "1" }],
+    [{ body: "" }],
+    [{ body: "   " }],
+    [{ body: 5 }],
+    [{ body: "x".repeat(20_001) }],
+    [{ quote: "" }],
+    [{ quote: "x".repeat(5_001) }],
+    [{ body: "a\u0000b" }],
   ])("refuses the bad request %j", async (over) => {
     await seed();
     expect((await send(comment(over)))?.status).toBe(400);
@@ -187,16 +224,22 @@ describe("POST /api/comment", () => {
   it("stores the comment verbatim under the attested name, bumps data_version, and shows it in the snapshot", async () => {
     await seed();
     const quote = "The seat\nis B.\n\n> already quoted";
-    const text = "> a blockquote line\n\nAnd more, with <angle brackets> & \"quotes\".";
+    const text = '> a blockquote line\n\nAnd more, with <angle brackets> & "quotes".';
     const res = (await send(comment({ body: text, quote })))!;
     expect(res.status).toBe(201);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(await body(res)).toEqual({ ok: true, id: 1, dataVersion: 2 });
     expect(await t.db.prepare("SELECT author_fingerprint, author_name, quote, body, created_at FROM comments").first()).toEqual({
-      author_fingerprint: await fingerprint(ME, KEY), author_name: "Pat Member", quote, body: text, created_at: NOW,
+      author_fingerprint: await fingerprint(ME, KEY),
+      author_name: "Pat Member",
+      quote,
+      body: text,
+      created_at: NOW,
     });
     expect(await version()).toBe(2);
-    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.comments).toEqual([{ id: expect.any(Number), by: "Pat Member", createdAt: NOW, quote, body: text }]);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.comments).toEqual([
+      { id: expect.any(Number), by: "Pat Member", createdAt: NOW, quote, body: text },
+    ]);
   });
 
   it("takes the name from the roster, never from the request", async () => {
@@ -218,7 +261,10 @@ describe("POST /api/comment", () => {
       all: () => st.all(),
       run: () => st.run(),
     });
-    const racing: D1 = { prepare: (sql) => (sql.includes("FROM proposals WHERE number") ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    const racing: D1 = {
+      prepare: (sql) => (sql.includes("FROM proposals WHERE number") ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)),
+      batch: (s) => t.db.batch(s),
+    };
     const res = (await send(comment(), deps({ db: racing })))!;
     expect([404, 409]).toContain(res.status);
     expect(await count("comments")).toBe(0);
@@ -226,11 +272,26 @@ describe("POST /api/comment", () => {
   });
 });
 
-describe("the browser's signed-in identity (#96 W1)", () => {
-  const owner = async (email: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("activity:" + (await fingerprint(email, KEY)))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+describe("the browser's signed-in identity", () => {
+  const owner = async (email: string) =>
+    [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("activity:" + (await fingerprint(email, KEY)))))]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
   const post = async (claimed: string | null, as = ME) => {
     await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Me", roles: { mini: "member" } }).catch(() => undefined);
-    return handleWrite(new Request(`${ORIGIN}/api/comment`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as, ...(claimed !== null && { "x-librecanon-owner": claimed }) }, body: JSON.stringify({}) }), deps()) as Promise<Response>;
+    return handleWrite(
+      new Request(`${ORIGIN}/api/comment`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          "x-email": as,
+          ...(claimed !== null && { "x-librecanon-owner": claimed }),
+        },
+        body: JSON.stringify({}),
+      }),
+      deps(),
+    ) as Promise<Response>;
   };
   it("refuses a write the browser started as someone else (409 identity-changed), before anything is read", async () => {
     const res = await post(await owner("other@example.org"));

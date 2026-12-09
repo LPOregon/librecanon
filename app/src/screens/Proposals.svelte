@@ -1,23 +1,40 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { activityChanged, activityLabel, activityOwner, forgetPrivateActivity, readActivity, unseenItems } from "../core/proposalActivity";
-  import { mayComment, session } from "../core/session";
-  import { watchPassage } from "../core/passageUpdates";
-  import { setUnitWords } from "../core/edit/sections";
-  import { loadSuggestionActivity, SuggestionActivityDenied } from "../core/passageClient";
+  import {
+    activityChanged,
+    activityLabel,
+    activityOwner,
+    forgetPrivateActivity,
+    readActivity,
+    unseenItems,
+  } from "../../core/proposalActivity";
+  import { mayComment, session } from "../../core/session";
+  import { watchPassage } from "../../core/passageUpdates";
+  import { setUnitWords } from "../../core/edit/sections";
+  import { loadSuggestionActivity, SuggestionActivityDenied } from "../../core/passageClient";
   import ProposalActivity from "./ProposalActivity.svelte";
   import UpdateAll from "./UpdateAll.svelte";
   import NewProposal from "./NewProposal.svelte";
   import ReportOrder from "./ReportOrder.svelte";
-  import { conflictMap, conflictPairs, conflictsWith } from "../core/report";
-  import { splitlines } from "../core/merge/merge";
-  import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../core/compute";
-  import { isDecided, placementOf } from "../core/decision";
-  import { hashFor } from "../core/route";
-  import { AWAITING_DECISION, LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../core/state";
-  import { ruleFor } from "../core/minority";
-  import { cycleProposals, cyclesOf, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
-  import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../core/snapshot";
+  import { conflictMap, conflictPairs, conflictsWith } from "../../core/report";
+  import { splitlines } from "../../core/merge/merge";
+  import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
+  import { isDecided, placementOf } from "../../core/decision";
+  import { hashFor } from "../../core/route";
+  import { AWAITING_DECISION, LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../../core/state";
+  import { ruleFor } from "../../core/minority";
+  import {
+    cycleProposals,
+    cyclesOf,
+    dropWithdrawn,
+    isWithdrawn,
+    NO_PACKAGE,
+    packageIds,
+    restrictTo,
+    visibleProposals,
+    type Selection,
+  } from "../../core/select";
+  import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import ChoicePicker, { SEARCHABLE_LIST_SIZE } from "../ChoicePicker.svelte";
   import Icon from "../Icon.svelte";
@@ -32,7 +49,11 @@
     const out: TouchedDoc[] = [];
     for (const doc of set.documents) {
       const edits = p.edits[doc.id] ?? [];
-      const touched = articlesTouched(linesByDoc.get(doc.id) ?? [], edits, subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure));
+      const touched = articlesTouched(
+        linesByDoc.get(doc.id) ?? [],
+        edits,
+        subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure),
+      );
       if (touched.length > 0) out.push({ docId: doc.id, touched });
     }
     return out;
@@ -48,10 +69,14 @@
     for (const doc of set.documents) m.set(doc.id, splitlines(doc.base.text));
     return m;
   });
-  // Filters and search live outside the component, so leaving the list and coming back keeps them (#89).
+  // Filters and search live outside the component, so leaving the list and coming back keeps them.
   const view = $derived($listViews[set.id] ?? LIST_VIEW);
   // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
-  const filter = $derived(["all", "withdrawn", AWAITING_DECISION].includes(view.filter) || set.config.statuses.some((s) => s.id === view.filter) ? view.filter : "all");
+  const filter = $derived(
+    ["all", "withdrawn", AWAITING_DECISION].includes(view.filter) || set.config.statuses.some((s) => s.id === view.filter)
+      ? view.filter
+      : "all",
+  );
   const section = $derived(view.section);
   const show = (patch: Partial<typeof LIST_VIEW>) => {
     if (pending && patch.filter && patch.filter !== AWAITING_DECISION) navigate({ kind: "set", set: set.id, sel }, "replace");
@@ -63,10 +88,11 @@
   const inView = $derived(cycleProposals(set, cycle));
   const ids = $derived(sel.ids);
 
-  // A chip per proposal status, and one for the status an amendment starts in, so undecided amendments are counted too (#116).
+  // A chip per proposal status, and one for the status an amendment starts in, so undecided amendments are counted too.
   const filterStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal") || s.default));
 
-  const pick = (next: string[]) => navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next), ...(pending && { filter: "pending" as const }) }, "replace");
+  const pick = (next: string[]) =>
+    navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next), ...(pending && { filter: "pending" as const }) }, "replace");
   // A shared link naming a withdrawn proposal drops it and cleans the URL in place (SPEC §5); Combined says so in words.
   $effect(() => {
     const { ids: kept, dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
@@ -92,7 +118,7 @@
     for (const p of set.proposals) m.set(p.id, touchedOf(set, linesByDoc, p));
     return m;
   });
-  // Every article a proposal touches, in any of its documents (#88); the first one groups it while no article is chosen.
+  // Every article a proposal touches, in any of its documents; the first one groups it while no article is chosen.
   const keysOf = (p: SnapProposal): string[] => {
     const keys = (docsById.get(p.id) ?? []).flatMap((d) => d.touched.filter((t) => t.article).map((t) => `${d.docId}|${t.article}`));
     return keys.length > 0 ? [...new Set(keys)] : ["—"];
@@ -100,7 +126,11 @@
   const sectionLabel = (key: string): string => {
     if (key === "—") return "No text changes";
     const [docId, token] = key.split("|") as [string, string];
-    const head = (linesByDoc.get(docId) ?? []).find((l) => l.startsWith("## ") && articleToken(l) === token)?.slice(3).replace(/^(\S+ \S+) +[–—-] +/, "$1 · ") ?? token;
+    const head =
+      (linesByDoc.get(docId) ?? [])
+        .find((l) => l.startsWith("## ") && articleToken(l) === token)
+        ?.slice(3)
+        .replace(/^(\S+ \S+) +[–—-] +/, "$1 · ") ?? token;
     const title = set.config.documents.find((d) => d.id === docId)?.title;
     return set.config.documents.length > 1 && title ? `${title} · ${head}` : head;
   };
@@ -111,15 +141,14 @@
   const pairs = $derived(conflictPairs(conflicts));
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-  const filtered = (f: string) => f === AWAITING_DECISION
-    ? inView.filter((p) => p.state === "open" && !isDecided(set, p))
-    : visibleProposals(inView, f);
+  const filtered = (f: string) =>
+    f === AWAITING_DECISION ? inView.filter((p) => p.state === "open" && !isDecided(set, p)) : visibleProposals(inView, f);
   // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
-  const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words (#103)
+  const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
   const countOf = (f: string): number => filtered(f).length;
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
-    const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter (#116)
+    const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter
     if (shown.length > top) parts.push(plural(shown.length - top, "amendment"));
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
@@ -138,9 +167,7 @@
     p.id.toLowerCase().includes(needle) ||
     p.title.toLowerCase().includes(needle) ||
     p.author.toLowerCase().includes(needle);
-  const shown = $derived(
-    filtered(filter).filter((p) => matches(p) && (section === "" || keysOf(p).includes(section))),
-  );
+  const shown = $derived(filtered(filter).filter((p) => matches(p) && (section === "" || keysOf(p).includes(section))));
   const shownIds = $derived(new Set(shown.map((p) => p.id)));
 
   // An amendment nests under its parent only when the parent is shown; otherwise it is a top-level row.
@@ -175,7 +202,7 @@
   });
 
   let owner = $state<string>();
-  // Procedure badges and Select package are the chair's or an admin's tools, as Set report order (#119 Q7); Combined is unchanged.
+  // Procedure badges and Select package are the chair's or an admin's tools, as Set report order; Combined is unchanged.
   const isChair = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
   let privateActivity = $state.raw<{ who: typeof $session; byNumber: Map<number, string[]> }>();
   let privateError = $state(false);
@@ -185,8 +212,12 @@
     const who = $session;
     owner = undefined;
     let alive = true;
-    void activityOwner(who).then((value) => { if (alive && session.get() === who) owner = value; });
-    return () => { alive = false; };
+    void activityOwner(who).then((value) => {
+      if (alive && session.get() === who) owner = value;
+    });
+    return () => {
+      alive = false;
+    };
   });
   const liveRecord = $derived(isWorkerSnapshot($snapshot));
   $effect(() => {
@@ -195,7 +226,10 @@
     const read = (alive = () => mounted) => readPassively(undefined, () => mounted && alive());
     void read().catch(() => {});
     const stop = watchPassage(read);
-    return () => { mounted = false; stop(); };
+    return () => {
+      mounted = false;
+      stop();
+    };
   });
   $effect(() => {
     const who = $session;
@@ -227,9 +261,12 @@
     };
     void read();
     const stop = watchPassage(read);
-    return () => { controller.abort(); stop(); };
+    return () => {
+      controller.abort();
+      stop();
+    };
   });
-  // Back on the list (#89): bring the row the reader left by into view and focus it, by id, so a changed list cannot misplace it.
+  // Back on the list: bring the row the reader left by into view and focus it, by id, so a changed list cannot misplace it.
   onMount(() => {
     const left = listViews.get()[set.id]?.row;
     if (!left) return;
@@ -250,13 +287,18 @@
     void $activityChanged;
     const seen = readActivity(owner, set.id, proposal.number);
     const suggestionIds = privateActivity && privateActivity.who === $session ? privateActivity.byNumber.get(proposal.number) : undefined;
-    const commentIds = proposal.comments.flatMap((comment) => comment.id === undefined ? [] : [comment.id]);
+    const commentIds = proposal.comments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id]));
     const children = set.proposals.filter((p) => p.parentId === proposal.id).map((p) => p.number);
     const wording = proposal.wordingRevision ?? proposal.revision;
     return {
       wording: seen.wording !== undefined && seen.wording < wording ? wording : undefined,
-      comments: activityLabel("comment", proposal.comments.length, commentIds.length === proposal.comments.length ? unseenItems(commentIds, seen.comments).length : 0),
-      suggestions: suggestionIds && activityLabel("wording suggestion", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
+      comments: activityLabel(
+        "comment",
+        proposal.comments.length,
+        commentIds.length === proposal.comments.length ? unseenItems(commentIds, seen.comments).length : 0,
+      ),
+      suggestions:
+        suggestionIds && activityLabel("wording suggestion", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
       amendments: activityLabel("amendment", children.length, unseenItems(children, seen.amendments).length),
     };
   }
@@ -275,7 +317,13 @@
   {@const location = touchedText || (p.behind ? "" : "No changes")}
   {@const blanks = Object.keys(p.blanks)}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
-  {@const behindWord = !p.behind ? "" : p.behind.result === "empty" ? "already in the adopted text" : p.behind.result === "conflict" ? "behind: conflict" : "behind"}
+  {@const behindWord = !p.behind
+    ? ""
+    : p.behind.result === "empty"
+      ? "already in the adopted text"
+      : p.behind.result === "conflict"
+        ? "behind: conflict"
+        : "behind"}
   {@const nConflicts = conflicts.get(p.id)?.length ?? 0}
   {@const conflictWord = nConflicts > 0 ? plural(nConflicts, "conflict") : ""}
   {@const selWord = conflictsWith(conflicts, p.id, ids) ? "conflicts with your selection" : ""}
@@ -298,11 +346,15 @@
           <span title={blanks.map((b) => `[[${b}]]`).join(", ")}>{blankWord}</span>
         {/if}
         {#if p.behind}<BehindBadge short onto={p.behind.onto} result={p.behind.result} />{/if}
-        {#if conflictWord || selWord}<span class="is-conflict"><Icon name="conflict" />{[conflictWord, selWord].filter(Boolean).join(", ")}</span>{/if}
+        {#if conflictWord || selWord}<span class="is-conflict">
+            <Icon name="conflict" />{[conflictWord, selWord].filter(Boolean).join(", ")}
+          </span>{/if}
       </span>
     {/if}
     <span class="meta">
-      {#if p.minorityReport && minorityAllowed}<span class="item">Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a></span>{/if}
+      {#if p.minorityReport && minorityAllowed}<span class="item">
+          Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a>
+        </span>{/if}
       {#if location}<span class="item">{location}</span>{/if}
       <span class="item">{p.author}</span>
       {#if p.state === "closed"}<span class="item">{p.folded ? "folded" : "closed with the cycle"}</span>{/if}
@@ -310,7 +362,9 @@
         <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
       {/if}
       {#if p.alternatives.length > 0}
-        <span class="item">alternative to {#each p.alternatives as a, i (a)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${a}`}>#{a}</a>{/each}</span>
+        <span class="item">
+          alternative to {#each p.alternatives as a, i (a)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${a}`}>#{a}</a>{/each}
+        </span>
       {/if}
       {#if proc.exceptional && isChair}
         <span class="item"><ProcBadge label={proc.label} detail={proc.detail} warn /></span>
@@ -328,17 +382,31 @@
 
   <div class="toolbar">
     {#if cycles.length > 1}
-      <ChoicePicker label="Cycle" searchLabel="Find a cycle" value={cycle} nativeForShortList onChoose={(c) => show({ cycle: c === set.config.cycle ? undefined : c, section: "" })}
-        options={cycles.map((c) => ({ value: c, label: c === set.config.cycle ? `${c} (current)` : c }))} />
+      <ChoicePicker
+        label="Cycle"
+        searchLabel="Find a cycle"
+        value={cycle}
+        nativeForShortList
+        onChoose={(c) => show({ cycle: c === set.config.cycle ? undefined : c, section: "" })}
+        options={cycles.map((c) => ({ value: c, label: c === set.config.cycle ? `${c} (current)` : c }))}
+      />
     {/if}
     {#if filterStatuses.length > SEARCHABLE_LIST_SIZE}
-      <ChoicePicker label="Filter by status" searchLabel="Find a status" value={filter} compact onChoose={(id) => show({ filter: id })}
+      <ChoicePicker
+        label="Filter by status"
+        searchLabel="Find a status"
+        value={filter}
+        compact
+        onChoose={(id) => show({ filter: id })}
         options={[
           { value: "all", label: `All ${countOf("all")}`, pinned: true },
           { value: AWAITING_DECISION, label: `Awaiting decision ${countOf(AWAITING_DECISION)}` },
-          ...filterStatuses.filter((s) => s.id !== "all" && s.id !== "withdrawn").map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
+          ...filterStatuses
+            .filter((s) => s.id !== "all" && s.id !== "withdrawn")
+            .map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
           { value: "withdrawn", label: `Withdrawn ${countOf("withdrawn")}` },
-        ]} />
+        ]}
+      />
     {:else}
       <div class="chips" role="group" aria-label="Filter by status">
         <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
@@ -349,7 +417,8 @@
         </button>
         {#each filterStatuses as s (s.id)}
           <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => toggleFilter(s.id)}>
-            {s.label} {countOf(s.id)}
+            {s.label}
+            {countOf(s.id)}
           </button>
         {/each}
         <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
@@ -358,12 +427,35 @@
       </div>
     {/if}
     <span class="spacer"></span>
-    <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" bind:value={() => view.query, (query) => show({ query })} />
+    <input
+      class="input"
+      type="search"
+      placeholder="Find by title, number or person"
+      aria-label="Find a proposal"
+      bind:value={() => view.query, (query) => show({ query })}
+    />
     <div class="article-filter">
-      <ChoicePicker label={`Filter by ${words.top}`} searchLabel={`Find ${/^[aeiou]/.test(words.top) ? "an" : "a"} ${words.top}`} value={section} compact onChoose={(key) => show({ section: key })}
-        options={[{ value: "", label: `All ${words.top}s`, pinned: true }, ...sections.map((key) => ({ value: key, label: sectionLabel(key) }))]} />
+      <ChoicePicker
+        label={`Filter by ${words.top}`}
+        searchLabel={`Find ${/^[aeiou]/.test(words.top) ? "an" : "a"} ${words.top}`}
+        value={section}
+        compact
+        onChoose={(key) => show({ section: key })}
+        options={[
+          { value: "", label: `All ${words.top}s`, pinned: true },
+          ...sections.map((key) => ({ value: key, label: sectionLabel(key) })),
+        ]}
+      />
     </div>
-    {#if isChair}<button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>{/if}
+    {#if isChair}<button
+        type="button"
+        class="btn"
+        onclick={selectPackage}
+        disabled={!hasPackage}
+        title={hasPackage ? undefined : NO_PACKAGE}
+      >
+        Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}
+      </button>{/if}
     <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
     <NewProposal {set} />
@@ -381,7 +473,17 @@
     </div>
   {/if}
 
-  {#if privateError}<p role="status">Couldn’t load wording suggestion activity. <button type="button" class="btn is-plain" onclick={() => { reloadActivity++; }}>Retry</button></p>{/if}
+  {#if privateError}<p role="status">
+      Couldn’t load wording suggestion activity. <button
+        type="button"
+        class="btn is-plain"
+        onclick={() => {
+          reloadActivity++;
+        }}
+      >
+        Retry
+      </button>
+    </p>{/if}
   {#each groups as g (g.key)}
     <section>
       <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>
@@ -415,7 +517,7 @@
     min-width: 0;
     max-width: 11rem;
   }
-  /* Phone: the article filter and Select package share a row, and the filter's value wraps there rather than being cut off (#90). */
+  /* Phone: the article filter and Select package share a row, and the filter's value wraps there rather than being cut off. */
   @media (width < 48rem) {
     .article-filter {
       flex: 1 1 12rem;

@@ -33,7 +33,7 @@ test("the Proposals toolbar fits without sideways page scroll", async ({ page })
   expect(Math.abs(filter.y - pkg.y)).toBeLessThan(filter.height); // they share a row
 });
 
-// #90: the filter's value is readable without opening it, and no status chip is cut off.
+// The filter's value is readable without opening it, and no status chip is cut off.
 test("the article filter shows its whole value and the status chips wrap", async ({ page }) => {
   await page.goto("/#/birthday-party");
   const filter = page.getByRole("button", { name: /^Filter by article/ });
@@ -42,7 +42,10 @@ test("the article filter shows its whole value and the status chips wrap", async
   await expect(filter).toHaveText("All articles");
   expect(await whole()).toBe(true);
   await filter.click();
-  await page.getByRole("dialog", { name: "Filter by article" }).getByRole("button", { name: "Article XI · Nominating Conventions" }).click();
+  await page
+    .getByRole("dialog", { name: "Filter by article" })
+    .getByRole("button", { name: "Article XI · Nominating Conventions" })
+    .click();
   await expect(filter).toHaveText("Article XI · Nominating Conventions");
   expect(await whole()).toBe(true);
   expect(await fits()).toBe(true);
@@ -77,7 +80,7 @@ test("selecting text by touch alone opens the popover, above the selection", asy
   expect(m.y + m.height).toBeLessThanOrEqual(l.y + 1);
 });
 
-// #114: on a phone Save is in view without scrolling when Suggest wording opens.
+// On a phone Save is in view without scrolling when Suggest wording opens.
 test("Save is in view when the Suggest wording editor opens", async ({ page }) => {
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/text");

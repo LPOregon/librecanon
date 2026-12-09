@@ -1,0 +1,509 @@
+import { cycleCloseOf, type CycleClose } from "./newTerm";
+// The browser's one way to write to the Worker (SPEC.md §7, §10): `POST /api/*` with a JSON body, same origin, the Access session
+// as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
+// repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
+// tells the person to check the record before trying again.
+import { noteVersion } from "./passageUpdates";
+import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
+import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
+import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
+import { session, sessionEpoch } from "./session";
+import { SnapshotRefused } from "./snapshotRefused";
+
+export class WriteUncertain extends Error {
+  constructor() {
+    super("The result could not be confirmed. Check the record before trying again.");
+  }
+}
+
+/** A 5xx the Worker names that is a definite "not done": the request was refused before anything was written. Any other 5xx may have committed. */
+const NOT_DONE = new Set(["access-not-configured"]);
+
+/** A refusal the Worker (or the sign-in in front of it) gave: `error` is its short code (`stale-revision`, `locked`, `forbidden`, …). */
+export type Refusal = { status: number; error: string; problems?: string[] };
+export type Outcome = { ok: true; status: number; data: Record<string, unknown> } | { ok: false; refusal: Refusal };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The Worker refuses the write if Access now names someone else. */
+export const ownerHeader = (owner = session.get()?.activityOwner ?? null): Record<string, string> =>
+  owner ? { "x-librecanon-owner": owner } : {};
+
+/**
+ * POST a JSON body. A 2xx answers `{ ok: true, data }`; a 4xx answers `{ ok: false, refusal }`, and the caller keeps the person's draft.
+ * An unfollowed Access login redirect is a definite refusal. A network failure, an unrecognized 5xx or a non-JSON
+ * response without a refusal status throws `WriteUncertain`.
+ */
+export async function send(
+  path: string,
+  body: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch,
+  owner = session.get()?.activityOwner ?? null,
+): Promise<Outcome> {
+  let response: Response;
+  try {
+    response = await fetchImpl(path, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
+      headers: { "content-type": "application/json", ...ownerHeader(owner) },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new WriteUncertain();
+  }
+  // Writes never redirect at the Worker. An Access login redirect blocked the write before it reached the Worker.
+  if (response.type === "opaqueredirect" || response.status === 401) return { ok: false, refusal: { status: 401, error: "signed-out" } };
+  if (response.status === 503 && (response.headers.get("content-type") ?? "").includes("json")) {
+    const said = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as Record<string, unknown> | null;
+    if (typeof said?.["error"] === "string" && NOT_DONE.has(said["error"]))
+      return { ok: false, refusal: { status: 503, error: said["error"] } };
+  }
+  if (response.status >= 500 || !(response.headers.get("content-type") ?? "").includes("json")) {
+    if (response.status === 403) return { ok: false, refusal: { status: 403, error: "signed-out" } };
+    throw new WriteUncertain();
+  }
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new WriteUncertain();
+  }
+  if (!isObj(data)) throw new WriteUncertain();
+  if (response.ok) return { ok: true, status: response.status, data };
+  const problems = Array.isArray(data["problems"]) ? data["problems"].filter((p): p is string => typeof p === "string") : undefined;
+  return {
+    ok: false,
+    refusal: {
+      status: response.status,
+      error: typeof data["error"] === "string" ? data["error"] : "refused",
+      ...(problems && { problems }),
+    },
+  };
+}
+
+/** One person on the roster (GET /api/members): the id is the only handle the browser holds; role is null for a person with no role in the set (an admin's view), and `founding` marks an unused founding grant (an admin's view too). */
+export type Person = { id: number; name: string; admin: boolean; role: string | null; founding?: boolean };
+/** The sign-in list may be out of step with the committee list since `since`, after `step` (SPEC §10). */
+export type SignInDrift = { since: string; step: string };
+export type Roster =
+  { ok: true; people: Person[]; drift: SignInDrift | null; newTerm?: CycleClose } | { ok: false; refusal: Refusal | null };
+const DRIFT_STEPS: readonly unknown[] = ["remove", "tidy", "held", "missing", "restore"];
+
+/**
+ * GET /api/members?set=<id> (SPEC §10): the set's people, for its chair or an admin; with no set, everyone on the instance, for an admin. A read, so a failure is shown and the screen stays as it
+ * was; it is never a write that might have happened. `refusal` is null when the answer could not be had at all.
+ */
+export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): Promise<Roster> {
+  let response: Response;
+  try {
+    response = await fetchImpl(set ? `/api/members?set=${encodeURIComponent(set)}` : "/api/members", {
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    return { ok: false, refusal: null };
+  }
+  if (response.status === 401 || response.type === "opaqueredirect") return { ok: false, refusal: { status: 401, error: "signed-out" } };
+  const data: unknown = (response.headers.get("content-type") ?? "").includes("json") ? await response.json().catch(() => null) : null;
+  if (!isObj(data)) {
+    const refusal = response.status === 403 ? { status: 403, error: "forbidden" } : null;
+    return { ok: false, refusal };
+  }
+  if (!response.ok)
+    return { ok: false, refusal: { status: response.status, error: typeof data["error"] === "string" ? data["error"] : "refused" } };
+  const list = data["people"];
+  if (!Array.isArray(list)) return { ok: false, refusal: null };
+  const people = list.filter(
+    (p): p is Person =>
+      isObj(p) &&
+      Number.isSafeInteger(p["id"]) &&
+      typeof p["name"] === "string" &&
+      typeof p["admin"] === "boolean" &&
+      (p["role"] === null || typeof p["role"] === "string"),
+  );
+  const d = data["drift"];
+  const drift =
+    isObj(d) && typeof d["since"] === "string" && !Number.isNaN(Date.parse(d["since"])) && DRIFT_STEPS.includes(d["step"])
+      ? { since: d["since"], step: d["step"] as string }
+      : null;
+  const newTerm = cycleCloseOf(data["newTerm"]);
+  return { ok: true, people, drift, ...(newTerm && { newTerm }) };
+}
+
+/**
+ * GET /api/report-rationales (SPEC §5): the committee's view of a proposal's report explanations, pending ones included. Null when this
+ * person may not read it (signed out, no role in the set) or the proposal is gone; throws when the answer could not be had.
+ */
+export async function loadRationales(set: string, number: number, fetchImpl: typeof fetch = fetch): Promise<RationaleView | null> {
+  const response = await fetchImpl(`/api/report-rationales?${new URLSearchParams({ set, number: String(number) })}`, {
+    cache: "no-store",
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json"))
+    throw new Error("Couldn’t read the committee’s report explanations.");
+  const data: unknown = await response.json();
+  if (!isObj(data) || !Array.isArray(data["rationales"]) || !Array.isArray(data["headings"]) || !isObj(data["current"]))
+    throw new Error("Couldn’t read the committee’s report explanations.");
+  noteVersion(Number(data["dataVersion"]));
+  return data as RationaleView;
+}
+
+/** POST /api/proposal/<n>/rationale: a member's explanation for one heading, bound to the decision and revision they saw and the acceptance it replaces. */
+export const submitRationale = (
+  set: string,
+  number: number,
+  view: RationaleView,
+  heading: string,
+  text: string,
+  post = send,
+): Promise<Outcome> =>
+  post(`/api/proposal/${number}/rationale`, {
+    set,
+    decision: Number(view.decision),
+    revision: view.revision,
+    heading,
+    expected: Number(view.current[heading] ?? 0),
+    text,
+  });
+
+/** POST /api/proposal/<n>/rationale/accept: the chair accepts a submission as written, for the decision and revision it was reviewed against. */
+export const acceptRationale = (set: string, number: number, r: RationaleRecord, post = send): Promise<Outcome> =>
+  post(`/api/proposal/${number}/rationale/accept`, { set, id: Number(r.id), decision: Number(r.decision), revision: r.revision });
+
+/**
+ * GET /api/admin/review: the machine-review settings and the instance's visibility, for an admin. Null when signed out or not an
+ * admin (an unfollowed Access redirect included); throws when the answer could not be had.
+ */
+export async function loadReviewConfig(fetchImpl: typeof fetch = fetch): Promise<{ config: ReviewConfig; visibility: Visibility } | null> {
+  const response = await fetchImpl("/api/admin/review", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json"))
+    throw new Error("Couldn’t read the machine review settings.");
+  const data: unknown = await response.json();
+  if (!isObj(data) || !isObj(data["config"]) || typeof data["visibility"] !== "string")
+    throw new Error("Couldn’t read the machine review settings.");
+  return data as { config: ReviewConfig; visibility: Visibility };
+}
+
+export type ConnectionTest =
+  | { ok: true; connected: true; model: string }
+  | { ok: true; connected: false; reason: ReviewFailure; status?: number }
+  | { ok: false; message: string };
+/**
+ * POST /api/admin/review-test {model}: one tiny request to the configured endpoint. A diagnostic, not a change to the record: it
+ * does not go through `saveWrite`, so it never holds the app-wide write lock or reads the snapshot again.
+ */
+export async function testReviewConnection(model: string, fetchImpl: typeof fetch = fetch): Promise<ConnectionTest> {
+  let response: Response;
+  try {
+    response = await fetchImpl("/api/admin/review-test", {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(20_000),
+      headers: { "content-type": "application/json", ...ownerHeader() },
+      body: JSON.stringify({ model }),
+    });
+  } catch {
+    return { ok: false, message: "The test could not be completed. Try again." };
+  }
+  if (response.type === "opaqueredirect" || response.status === 401) return { ok: false, message: WORDS["signed-out"]! };
+  const data: unknown = (response.headers.get("content-type") ?? "").includes("json") ? await response.json().catch(() => null) : null;
+  if (!isObj(data)) return { ok: false, message: "The test could not be completed. Try again." };
+  if (!response.ok)
+    return {
+      ok: false,
+      message: refusalText({ status: response.status, error: typeof data["error"] === "string" ? data["error"] : "refused" }),
+    };
+  if (data["connected"] === true && typeof data["model"] === "string") return { ok: true, connected: true, model: data["model"] };
+  if (data["connected"] === false && isReviewFailure(data["reason"]))
+    return {
+      ok: true,
+      connected: false,
+      reason: data["reason"],
+      ...(Number.isSafeInteger(data["status"]) && { status: data["status"] as number }),
+    };
+  return { ok: false, message: "The test could not be completed. Try again." };
+}
+
+export type ReviewRead = { enabled: boolean; runnable: boolean; review: ReviewView | null; stale: boolean };
+/**
+ * GET /api/review: a proposal's latest machine review. Null when this person may not read it, or signed out, or there is no Worker
+ * (a static build): the panel then shows nothing. Throws when it could not be had.
+ */
+export async function loadReview(set: string, number: number, fetchImpl: typeof fetch = fetch): Promise<ReviewRead | null> {
+  const query = new URLSearchParams({ set, number: String(number) });
+  const response = await fetchImpl(`/api/review?${query}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the machine review.");
+  const data: unknown = await response.json();
+  if (
+    !isObj(data) ||
+    typeof data["enabled"] !== "boolean" ||
+    typeof data["runnable"] !== "boolean" ||
+    typeof data["stale"] !== "boolean" ||
+    (data["review"] !== null && !isObj(data["review"]))
+  )
+    throw new Error("Couldn’t read the machine review.");
+  return data as ReviewRead;
+}
+
+/**
+ * POST /api/review: run a review and wait for it (the Worker allows 90 s). Advice, not a change to the record: it never goes through
+ * `saveWrite`, so it holds no app-wide write lock and reads no snapshot, and the person can keep editing, commenting and deciding meanwhile.
+ */
+export async function requestReview(
+  set: string,
+  number: number,
+  expectedRev: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; review: ReviewView } | { ok: false; message: string; reread?: true }> {
+  const failed = { ok: false as const, message: "The review could not be completed. Reload or try again.", reread: true as const };
+  let response: Response;
+  try {
+    response = await fetchImpl("/api/review", {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(95_000),
+      headers: { "content-type": "application/json", ...ownerHeader() },
+      body: JSON.stringify({ set, number, expectedRev }),
+    });
+  } catch {
+    return failed;
+  }
+  if (response.type === "opaqueredirect" || response.status === 401) return { ok: false, message: "You are signed out. Sign in again." };
+  const data: unknown = (response.headers.get("content-type") ?? "").includes("json") ? await response.json().catch(() => null) : null;
+  if (response.ok && isObj(data) && isObj(data["review"])) return { ok: true, review: data["review"] as ReviewView };
+  if (response.status >= 400 && response.status < 500 && isObj(data) && typeof data["error"] === "string") {
+    if (data["error"] === "review-too-large" && Number.isSafeInteger(data["chars"]) && Number.isSafeInteger(data["max"])) {
+      return {
+        ok: false,
+        message: `Too much text to review at once (${(data["chars"] as number).toLocaleString("en-US")} of ${(data["max"] as number).toLocaleString("en-US")} characters).`,
+      };
+    }
+    return { ok: false, message: refusalText({ status: response.status, error: data["error"] }) };
+  }
+  return failed;
+}
+
+/** What a refusal says to a person, by its code. Unknown codes get the generic line; the code itself is never shown as text from the server. */
+const WORDS: Record<string, string> = {
+  "already-declared": "This proposal is already a minority report.",
+  "bad-target": "That proposal cannot be answered by a minority report.",
+  "not-decided": "The committee has not decided that proposal.",
+  "already-answered": "A minority report already answers this proposal, so it cannot be one itself.",
+  "has-signers": "Others have signed; the declaration stays while their names are on it.",
+  "not-minority-report": "This proposal is not a minority report.",
+  "not-permitted": "Minority reports are not permitted here.",
+  "stale-report": "This minority report changed since you opened it. Reload, read it again, then sign.",
+  "bad-substitute": "An amendment cannot be a minority report: its wording follows the proposal it amends.",
+  "identity-changed": "You are signed in as someone else now. Nothing was saved; reload and check what you were doing.",
+  "in-package": "This proposal is the committee's recommendation. Reconsider that decision before declaring it a minority report.",
+  "stale-revision": "Someone changed this since you opened it. Your text is kept: reload, then apply it again.",
+  "stale-placement": "Someone recorded a change first. Review the history, then try again.",
+  "stale-correction": "Someone recorded a change first. Review the history, then try again.",
+  "stale-decision": "The committee's decision changed since you started this. Review it against the decision that stands now.",
+  "stale-rationale": "Another explanation was accepted first. Review it, then send yours again if it is still needed.",
+  "already-accepted": "That explanation has already been accepted.",
+  "not-recommended": "Report explanations are for a recommendation the committee put in the report.",
+  "stale-voted-revision": "The wording voted on has changed since this was written. Review it against the decision that stands now.",
+  "not-rationale": "That heading is not one the report template designates for the explanation.",
+  "minority-report": "A minority report keeps the words its signers signed.",
+  "not-in-package": "Only a recommendation in the report can be placed. To change whether the committee recommends it, reconsider it.",
+  "nothing-to-correct": "That record has no count to correct.",
+  "count-unchanged": "That is the count already recorded.",
+  "votes-required": "Enter the votes cast: a count with at least one vote, or a roll call with at least one member present.",
+  "stale-base": "The text this was written on has changed. Your text is kept: reload and check it.",
+  "parent-behind": "Its parent is behind the adopted text. Its author, the chair or an admin can update it first.",
+  "confirm-required": "Opening the instance needs your explicit confirmation.",
+  "needs-wording": "Save wording that changes the adopted text before filing.",
+  "already-filed": "This idea has already been filed.",
+  "stale-suggestion": "The target wording changed. Review the suggestion against the current wording.",
+  "suggestion-wording-changed":
+    "Your wording no longer matches the suggestion you reviewed, or no longer changes its document. Reopen the suggestion, or continue without it.",
+  "suggestion-reviewed": "This suggestion has already been reviewed.",
+  "text-unchanged": "The proposed wording is unchanged.",
+  "visibility-changed": "Who can read filed proposals changed. Review the audience before filing.",
+
+  "third-degree":
+    "The app supports two levels of amendment. Amend the proposal or its first-level amendment instead, or ask the chair to record agreed wording.",
+  "amendment-pending":
+    "An amendment to this wording is under consideration. Decide it first; otherwise it would lose the wording it amends.",
+  "amendment-adopted": "An adopted amendment to this proposal has not been folded in yet. Fold it in first, then record the wording.",
+  "manner-required": "Say how it was decided: by consensus, a count of yes and no, a roll call, or without objection.",
+  "note-required": "Say why you are acting on someone else's draft.",
+  "too-deep": "That would be too many levels of amendment.",
+  exists: "That person already has a different role in this set.",
+  self: "You cannot do that to yourself.",
+  "no-roles": "That person holds no role to change.",
+  "already-admin": "That person is already an instance admin, who can import any set.",
+  "set-exists": "A set with that id already exists. Choose another id in config.yml, or ask an admin to replace it.",
+  "not-empty": "This set already has proposals, so only an admin can change it from here.",
+  "not-found": "That could not be found. It may have been removed.",
+  "unknown-alternative": "One of the alternatives named is not in this document set.",
+  "too-large": "That is too large to save.",
+  decided: "It has been decided, so that cannot change.",
+  folded: "It has been folded into its parent.",
+  "out-of-package": "This proposal is no longer in the package.",
+  "not-behind": "It is already up to date.",
+  "rebase-conflict": "Its change overlaps with the current text. Revise the proposal to resolve the conflict.",
+  "already-in-base": "Its change is already in the adopted text.",
+  "tables-invalid": "The list of members is not in a state that is safe to change. Ask an admin.",
+  "sign-in-busy": "Another change to the sign-in list is still running. Try again in a minute.",
+  "no-admin-in-archive": "That backup would leave nobody as an admin, so it was not restored.",
+  "bad-request":
+    "That was not accepted: check what you entered. (For example, text-direction controls and tag characters are invisible and refused.)",
+  "bad-yaml": "That is not valid YAML, or it uses aliases (&name and *name), which are not accepted.",
+  locked: "This is under consideration or decided, so its wording cannot change.",
+  closed: "This proposal is closed.",
+  "parent-closed": "Its parent is closed.",
+  "amendment-locked": "An amendment of it is under consideration.",
+  "not-withdrawn": "It is not withdrawn.",
+  conflict: "Another change landed first. Reload and try again.",
+  "address-in-use": "That address already belongs to someone on the list.",
+  "term-incomplete": "Finish the previous new term (clear its committee's roles) before closing another cycle.",
+  "cycle-report-too-large": "The frozen cycle report is too large to store. The cycle remains open.",
+  "invalid-backup-file": "That file is not a backup, or it is incomplete.",
+  "backup-interrupted": "The backup transfer was interrupted, and the live record was not changed. Try again.",
+  "backup-version-changed": "The records changed during export. Download the backup again.",
+  "restore-busy": "Another backup restore is in progress.",
+  "restore-conflict": "The records changed during restore. Start the restore again.",
+  "restore-expired": "The restore session expired. Start the restore again.",
+  "restore-storage-full": "There is not enough database space for this restore. The live record was not changed.",
+  "term-advanced": "This new term has already moved on. Check the current record.",
+  "archive-changed": "The record changed after the archive was downloaded. Download the cycle archive again before clearing roles.",
+  "rows-changed": "The open proposals changed since this list was read. Check the list again.",
+  "cycle-used":
+    "The cycle cannot be changed this way: filed proposals sit under the current cycle, or that cycle name was used before. To move on, start a new term with an unused name.",
+  "passed-first":
+    "This wording passed a convention once and is up for ratification as it stands. To change it, re-file it as a new first-passage proposal.",
+  "invalid-config": "Some settings were not accepted: check what you entered.",
+  forbidden: "Your role does not allow that.",
+  "not-on-list": "This address is not on the committee's list.",
+  "signed-out": "You are signed out. Sign in again; your text is kept.",
+  "rate-limited": "Too many changes at once. Wait a moment and try again.",
+  "parent-decided": "The wording it amends has been decided. Reconsider that decision first.",
+  "reopen-changed": "The decisions this would reopen changed. Review the updated list, then confirm again.",
+  "open-amendments": "It has open amendments.",
+  "access-not-configured":
+    "Changing the committee's list is not set up on this site: its Cloudflare Access settings are missing. Ask an admin.",
+  "base-unavailable": "The text this was based on can no longer be found.",
+  "review-not-configured": "Machine review is not set up for this site. Ask an admin.",
+  "confirm-third-party": "Confirm that proposal and adopted text may be sent to the review service.",
+  "invalid-settings": "Some settings were not accepted: check what you entered.",
+  "review-running": "A review is already running.",
+  "review-instance-limit": "This site’s hourly review limit is reached.",
+  "review-person-limit": "You have reached your hourly review limit.",
+  stale: "The wording changed; reload and try again.",
+  "review-unconfirmed": "Reviews are paused until an admin confirms the review service.",
+  "review-off": "Machine review is turned off.",
+};
+export const refusalText = (r: Refusal): string => WORDS[r.error] ?? `The change was refused (${r.status}).`;
+
+/** Stale-tab guard (SPEC §15): read `/api/version` before a write and refuse when this page is not the deployed engine and formats. */
+async function ensureFresh(current: () => boolean): Promise<void> {
+  let version;
+  try {
+    version = await loadVersion();
+  } catch (e) {
+    if (current() && e instanceof SnapshotRefused) {
+      // The session ended: reading the record drops it and shows the access-ended screen; the write is never sent. Say "ended"
+      // only when that read confirmed it, never over a record still shown.
+      await refreshSnapshot().catch(() => {});
+      if (accessRefused.get()) throw new Error("Your session has ended. Sign in again to save.");
+    }
+    throw new Error("Couldn't check the current version. Try again.");
+  }
+  if (!version) throw new Error("Couldn't check the current version. Try again.");
+  if (!checkVersion(version)) throw new Error("A newer version of this site is available — reload before saving.");
+}
+
+/** What one browser save came to (SPEC §7, §15). Screens map it to feedback; recovery after `uncertain` or `saved-refresh-failed` only reads the record. */
+type SaveOutcome =
+  | { kind: "preflight-failed"; message: string }
+  | { kind: "refused"; refusal: Refusal }
+  | { kind: "uncertain" }
+  | { kind: "saved"; data: Record<string, unknown> }
+  | { kind: "saved-refresh-failed"; data: Record<string, unknown> };
+
+export type WriteRequest = (post: typeof send, owner: string | null) => Promise<Outcome>;
+
+/**
+ * The one write path: version check (no POST if it fails), one POST, then one snapshot read after a confirmed save.
+ * `onConfirmed` runs once, before the refresh, so a screen can clear its draft before the snapshot changes under it.
+ * Errors from `request` other than `WriteUncertain` (a screen's own preparation) propagate to the caller.
+ * `writeRecovery` is `pending` for the whole span, app-wide, so no screen can start a second write while one is in flight.
+ */
+export async function saveWrite(
+  request: WriteRequest,
+  onConfirmed?: (data: Record<string, unknown>) => void,
+  readPrivate?: () => Promise<unknown>,
+): Promise<SaveOutcome> {
+  // One write at a time, app-wide: a recovery or a write in flight forbids another (the screens disable their controls too).
+  if (writeRecovery.get() !== null)
+    return { kind: "preflight-failed", message: "Wait for the last change to finish, or check the record, before trying again." };
+  writeRecovery.set("pending");
+  const epoch = sessionEpoch();
+  const owner = session.get()?.activityOwner ?? null;
+  // A sign-out while this save waits drops the lock with the session; a late outcome must not free or open anything in the next one.
+  const stale = () => sessionEpoch() !== epoch;
+  // A screen must not act on a late outcome in the next session (notices, navigation, clearing a draft): it is told only that the person signed out.
+  const signedOutMeanwhile: SaveOutcome = {
+    kind: "preflight-failed",
+    message: "You signed out while this was saving. Sign in and check the record before trying again.",
+  };
+  try {
+    await ensureFresh(() => !stale());
+  } catch (e) {
+    if (stale()) return { kind: "preflight-failed", message: "You signed out. Sign in again to save." };
+    writeRecovery.set(null);
+    return { kind: "preflight-failed", message: e instanceof Error ? e.message : "Couldn't check the current version. Try again." };
+  }
+  let out: Outcome;
+  if (stale()) return { kind: "preflight-failed", message: "You signed out. Sign in again to save." };
+  try {
+    out = await request((path, body, fetchImpl) => {
+      if (stale()) return Promise.reject(new Error(signedOutMeanwhile.message));
+      return send(path, body, fetchImpl, owner);
+    }, owner);
+  } catch (e) {
+    if (stale()) return signedOutMeanwhile;
+    if (e instanceof WriteUncertain) {
+      setPrivateRecovery(readPrivate);
+      writeRecovery.set("uncertain");
+      return { kind: "uncertain" };
+    }
+    writeRecovery.set(null);
+    throw e;
+  }
+  if (stale()) return signedOutMeanwhile;
+  if (!out.ok) {
+    writeRecovery.set(null);
+    return { kind: "refused", refusal: out.refusal };
+  }
+  try {
+    onConfirmed?.(out.data);
+  } catch {
+    /* the write is confirmed whatever the screen's callback does */
+  }
+  if (stale()) return signedOutMeanwhile;
+  setPrivateRecovery(readPrivate);
+  try {
+    if (readPrivate) await checkWriteRecord();
+    else await refreshSnapshot();
+  } catch {
+    if (stale()) return signedOutMeanwhile;
+    writeRecovery.set("refresh");
+    return { kind: "saved-refresh-failed", data: out.data };
+  }
+  if (stale()) return signedOutMeanwhile;
+  setPrivateRecovery();
+  writeRecovery.set(null);
+  return { kind: "saved", data: out.data };
+}

@@ -1,11 +1,14 @@
 <script lang="ts">
-  import type { TocEntry } from "./core/outline";
+  import type { TocEntry } from "../core/outline";
 
   let { toc, current = -1, go }: { toc: TocEntry[]; current?: number; go: (line: number) => void } = $props();
 
   const openArticle = $derived(toc.find((a) => a.line === current || a.sections.some((s) => s.line === current))?.line ?? -1);
   // The reader's own toggles hold until the current article changes (then the current one opens again).
-  let toggled = $derived.by(() => { void openArticle; return new Map<number, boolean>(); });
+  let toggled = $derived.by(() => {
+    void openArticle;
+    return new Map<number, boolean>();
+  });
   const isOpen = (line: number) => toggled.get(line) ?? line === openArticle;
 </script>
 
@@ -24,7 +27,11 @@
           <summary><span class="visually-hidden">Sections of {a.text}</span></summary>
           <ol>
             {#each a.sections as s (s.line)}
-              <li><button type="button" aria-current={current === s.line ? "location" : undefined} onclick={() => go(s.line)}>{s.text}</button></li>
+              <li>
+                <button type="button" aria-current={current === s.line ? "location" : undefined} onclick={() => go(s.line)}>
+                  {s.text}
+                </button>
+              </li>
             {/each}
           </ol>
         </details>

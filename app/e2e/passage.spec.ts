@@ -1,8 +1,19 @@
-// The working passage (#43; SPEC §9): borrow proposed changes into the editor's wording, reconcile conflicts, file one motion.
+// The working passage (SPEC §9): borrow proposed changes into the editor's wording, reconcile conflicts, file one motion.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { chooseSection, patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, selectSentence, signIn, openMore, fileNow } from "./helpers";
+import {
+  chooseSection,
+  patchStructuralFixture,
+  birthdayParty,
+  mockWrites,
+  patch,
+  proposal,
+  selectSentence,
+  signIn,
+  openMore,
+  fileNow,
+} from "./helpers";
 
 const CHAIR = { name: "Seed import", roles: { "birthday-party": "chair" } };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
@@ -53,7 +64,9 @@ test("a conflict stays highlighted, reads as the current wording and blocks Save
   await expect(field(dialog)).toHaveValue(has(L247));
   await dialog.getByLabel("Justification").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  const link = dialog.getByText("Before saving:").getByRole("link", { name: "Choose a version at the conflict in Article XI – Nominating Conventions, or reword it." });
+  const link = dialog
+    .getByText("Before saving:")
+    .getByRole("link", { name: "Choose a version at the conflict in Article XI – Nominating Conventions, or reword it." });
   await expect(link).toBeVisible();
   expect(sent).toHaveLength(0);
   await link.click();
@@ -147,14 +160,19 @@ test("selection, choices and typing make no request and leave the hash alone", a
   const dialog = await openPropose(page, L247);
   const hash = await page.evaluate(() => location.hash);
   const requests: string[] = [];
-  page.on("request", (r) => { if (r.url().includes("/api/")) requests.push(r.url()); });
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) requests.push(r.url());
+  });
   await dialog.getByRole("button", { name: "Select all" }).click();
   await dialog.getByRole("button", { name: "Clear" }).click();
   await tick(dialog, "4.3").check();
   await tick(dialog, "4.2").check();
   await dialog.getByRole("radio", { name: "Use #4.3’s wording" }).check();
   await field(dialog).fill("Typed.");
-  await dialog.getByRole("button", { name: /^Go to/ }).first().click();
+  await dialog
+    .getByRole("button", { name: /^Go to/ })
+    .first()
+    .click();
   expect(requests).toEqual([]);
   expect(await page.evaluate(() => location.hash)).toBe(hash);
 });
@@ -174,7 +192,13 @@ test("Amend names the target as included and marks the current side", async ({ p
 
 test("two changes that grow into each other stop Save", async ({ page }) => {
   await patch(page, (json) => {
-    birthdayParty(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "X", number: 111, title: "Wide change", edits: { bylaws: [[152, 162, ["One line."]]] } });
+    birthdayParty(json).proposals.push({
+      ...structuredClone(proposal(json, "7")),
+      id: "X",
+      number: 111,
+      title: "Wide change",
+      edits: { bylaws: [[152, 162, ["One line."]]] },
+    });
   });
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, LINES[154]!);
@@ -201,7 +225,7 @@ test("works at 360 px", async ({ page }) => {
   expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
 });
 
-// ---- the motion review and filing more than once (#43 D9, D11) ----
+// ---- the motion review and filing more than once ----
 const NOTICE = (n: string, how: string) => `Members shall receive ${n} days’ notice by ${how}.`;
 async function noticeSet(page: Page, extra?: (json: any) => void) {
   await patch(page, (json) => {
@@ -284,7 +308,15 @@ test("borrow from two primary amendments and amend their proposal", async ({ pag
     const set = birthdayParty(json);
     const own = proposal(json, "4.2").edits.bylaws;
     const add = (id: string, n: number, parentId: string, depth: number, edits: unknown[]) =>
-      set.proposals.push({ ...structuredClone(proposal(json, "4.2")), id, number: n, title: `Amendment ${id}`, parentId, depth, edits: { bylaws: edits } });
+      set.proposals.push({
+        ...structuredClone(proposal(json, "4.2")),
+        id,
+        number: n,
+        title: `Amendment ${id}`,
+        parentId,
+        depth,
+        edits: { bylaws: edits },
+      });
     add("A1", 121, "4.2", 1, [...own, [246, 246, ["A1 sentence."]]]);
     add("A2", 122, "4.2", 1, [...own, [248, 248, ["A2 sentence."]]]);
     add("A1.1", 123, "A1", 2, [...own, [246, 246, ["A1 sentence."]], [244, 244, ["A1.1 sentence."]]]);
@@ -304,7 +336,7 @@ test("borrow from two primary amendments and amend their proposal", async ({ pag
   expect(text).toContain("A2 sentence.");
 });
 
-// ---- opening from Combined (#43 D5) ----
+// ---- opening from Combined ----
 const L246 = LINES[246]!;
 async function selectIn(page: Page, selector: string) {
   await page.locator(selector).first().waitFor();
@@ -331,7 +363,9 @@ test("Amend from Combined carries the selection and leaves Combined alone", asyn
   await expect(dialog.locator(".editor-selected .conflict")).toHaveAttribute("data-owners", "4.2 4.3");
   const hash = await page.evaluate(() => location.hash);
   const requests: string[] = [];
-  page.on("request", (r) => { if (r.url().includes("/api/")) requests.push(r.url()); });
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) requests.push(r.url());
+  });
   await dialog.getByRole("radio", { name: "Use #4.2’s wording" }).check();
   await field(dialog).fill("Typed over it.");
   await tick(dialog, "4.2").uncheck();
@@ -367,7 +401,11 @@ test("an unpicked borrowed blank blocks Save", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   await dialog.getByLabel("Justification").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  await expect(dialog.getByText("Before saving:").getByRole("link", { name: /The wording uses #4\.1’s blank “Registered members needed to nominate an outside candidate” without a value\. Choose its value under Selected changes, or reword it\./ })).toBeVisible();
+  await expect(
+    dialog.getByText("Before saving:").getByRole("link", {
+      name: /The wording uses #4\.1’s blank “Registered members needed to nominate an outside candidate” without a value\. Choose its value under Selected changes, or reword it\./,
+    }),
+  ).toBeVisible();
   expect(sent).toHaveLength(0);
 });
 
@@ -390,7 +428,7 @@ test("a restored draft from Combined keeps the typing and offers the selection",
   await expect(withSelected(dialog)).toContainText("My own sentence.");
 });
 
-// ---- second review (#43) ----
+// ---- second review ----
 async function twoChanges(page: Page, dialog: ReturnType<Page["getByRole"]>) {
   const before = await field(dialog).inputValue();
   await field(dialog).fill(before.replace(NOTICE("30", "mail"), NOTICE("50", "email")));
@@ -407,7 +445,9 @@ test("a new section filed in a staying save is not filed again", async ({ page }
   await dialog.getByRole("button", { name: "Add a new section here" }).click();
   await dialog.getByLabel("Section heading").fill("Brand new");
   await dialog.getByLabel("Section wording").fill("A whole new rule.");
-  await review(dialog).getByRole("checkbox", { name: /mail.*email/ }).uncheck();
+  await review(dialog)
+    .getByRole("checkbox", { name: /mail.*email/ })
+    .uncheck();
   await dialog.getByLabel("Justification").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
@@ -439,7 +479,10 @@ test("Go to and the Save problem open a collapsed Selected changes", async ({ pa
   await tick(dialog, "4.3").check();
   await dialog.locator("details.editor-selected > summary").click();
   await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording" })).toBeHidden();
-  await dialog.getByRole("button", { name: /^Go to/ }).first().click();
+  await dialog
+    .getByRole("button", { name: /^Go to/ })
+    .first()
+    .click();
   await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording" })).toBeFocused();
 });
 
@@ -473,13 +516,21 @@ test("a reshaped conflict starts open again and says so once", async ({ page }) 
 test("after a staying save the member's own motion is not offered as a source", async ({ page }) => {
   await mockWrites(page);
   await noticeSet(page, (json) => {
-    birthdayParty(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "A", number: 99, title: "Already there", edits: { bylaws: [[155, 156, ["Something else."]]] } });
+    birthdayParty(json).proposals.push({
+      ...structuredClone(proposal(json, "7")),
+      id: "A",
+      number: 99,
+      title: "Already there",
+      edits: { bylaws: [[155, 156, ["Something else."]]] },
+    });
   });
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, NOTICE("30", "mail"));
   await twoChanges(page, dialog);
   await expect(tick(dialog, "A")).toBeVisible();
-  await review(dialog).getByRole("checkbox", { name: /mail.*email/ }).uncheck();
+  await review(dialog)
+    .getByRole("checkbox", { name: /mail.*email/ })
+    .uncheck();
   await dialog.getByLabel("Justification").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(dialog.getByText("Filed as #A.")).toBeVisible();
@@ -492,12 +543,17 @@ test("a reload does not offer a filed change for filing again", async ({ page })
   await signIn(page, CHAIR);
   let dialog = await openPropose(page, NOTICE("30", "mail"));
   await twoChanges(page, dialog);
-  await review(dialog).getByRole("checkbox", { name: /mail.*email/ }).uncheck();
+  await review(dialog)
+    .getByRole("checkbox", { name: /mail.*email/ })
+    .uncheck();
   await dialog.getByLabel("Justification").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(dialog.getByText("Filed as #A.")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Suggest wording" }).waitFor({ state: "hidden", timeout: 500 }).catch(() => {});
+  await page
+    .getByRole("button", { name: "Suggest wording" })
+    .waitFor({ state: "hidden", timeout: 500 })
+    .catch(() => {});
   dialog = await openPropose(page, NOTICE("30", "mail"));
   await expect(review(dialog).getByRole("checkbox", { name: /30.*50/ })).toBeDisabled();
 });
@@ -508,7 +564,9 @@ test("compares the draft with selected proposals while typing", async ({ page })
   const dialog = await openPropose(page, L245);
   const hash = await page.evaluate(() => location.hash);
   const requests: string[] = [];
-  page.on("request", (r) => { if (r.url().includes("/api/")) requests.push(r.url()); });
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) requests.push(r.url());
+  });
   const result = withSelected(dialog);
   await expect(result).toHaveCount(0);
   await tick(dialog, "6").check();
@@ -572,12 +630,20 @@ test("declared alternatives warn once in the passage editor", async ({ page }) =
   await expect(warning).toHaveCount(0);
 });
 
-// ---- shared revisions while a passage is open (#49 Tasks 3-4) ----
+// ---- shared revisions while a passage is open ----
 const OLD6 = "Each nominee for public office must attend";
 const NEW6 = "Every nominee shall appear in person.";
 /** The snapshot as other members change it: the clock decides when this editor next reads it. */
 async function sharedRecord(page: Page) {
-  const live = { target: false, bump: 0, revision: 1, wording: `${OLD6} the convention that nominates them.`, extra: false, withdrawn: false, refuse: false };
+  const live = {
+    target: false,
+    bump: 0,
+    revision: 1,
+    wording: `${OLD6} the convention that nominates them.`,
+    extra: false,
+    withdrawn: false,
+    refuse: false,
+  };
   await page.route("**/data/snapshot.json", async (route) => {
     if (live.refuse) return route.fulfill({ status: 403, json: { error: "forbidden" } });
     const res = await route.fetch();
@@ -587,13 +653,25 @@ async function sharedRecord(page: Page) {
     p6.revision = live.revision;
     p6.edits.bylaws = [[249, 249, [live.wording]]];
     if (live.withdrawn) p6.state = "withdrawn";
-    if (live.target) { const p42 = proposal(json, "4.2"); p42.revision += 1; p42.edits.bylaws[0][2] = ["All who were members for ninety days shall be eligible to vote."]; }
-    if (live.extra) birthdayParty(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "13", number: 113, title: "Observers", edits: { bylaws: [[246, 247, ["Observers may attend."]]] } });
+    if (live.target) {
+      const p42 = proposal(json, "4.2");
+      p42.revision += 1;
+      p42.edits.bylaws[0][2] = ["All who were members for ninety days shall be eligible to vote."];
+    }
+    if (live.extra)
+      birthdayParty(json).proposals.push({
+        ...structuredClone(proposal(json, "7")),
+        id: "13",
+        number: 113,
+        title: "Observers",
+        edits: { bylaws: [[246, 247, ["Observers may attend."]]] },
+      });
     await route.fulfill({ response: res, json });
   });
   return live;
 }
-const caret = (dialog: ReturnType<Page["getByRole"]>) => field(dialog).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]);
+const caret = (dialog: ReturnType<Page["getByRole"]>) =>
+  field(dialog).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]);
 
 test("a shared revision is reviewed before it is used, and typing is never disturbed", async ({ page }) => {
   const live = await sharedRecord(page);
@@ -649,7 +727,7 @@ test("a shared revision is reviewed before it is used, and typing is never distu
   await expect(tick(group, "6")).toBeChecked();
 });
 
-// #56: a draft restored after a reload, with a revision review pending, files exactly the revision the member chose.
+// A draft restored after a reload, with a revision review pending, files exactly the revision the member chose.
 const REV1 = "Each nominee for public office must attend in person.";
 for (const choice of ["keep", "accept"] as const) {
   test(`a restored draft with a pending revision review files the revision kept or accepted (${choice})`, async ({ page }) => {
@@ -700,7 +778,7 @@ for (const choice of ["keep", "accept"] as const) {
   });
 }
 
-test("with several passages open, the revision review names each passage's wording (#56)", async ({ page }) => {
+test("with several passages open, the revision review names each passage's wording", async ({ page }) => {
   const live = await sharedRecord(page);
   await page.clock.install();
   await signIn(page, CHAIR);
@@ -733,14 +811,23 @@ test("a source withdrawn while the passage is open stops contributing and the wo
   const typed = await field(dialog).inputValue();
   Object.assign(live, { bump: 1, withdrawn: true });
   await page.clock.runFor(10_000);
-  await expect(group.getByText("#6 is no longer available (withdrawn, or built on a withdrawn amendment), so it no longer contributes to this passage.")).toBeVisible();
+  await expect(
+    group.getByText(
+      "#6 is no longer available (withdrawn, or built on a withdrawn amendment), so it no longer contributes to this passage.",
+    ),
+  ).toBeVisible();
   await expect(withSelected(dialog)).toHaveCount(0);
   await expect(field(dialog)).toHaveValue(typed);
 });
 
 for (const { endpoint, path, failure, retry } of [
   { endpoint: "/api/passage-ideas", path: "/#/birthday-party/p/1", failure: "Couldn’t load wording suggestions.", retry: "Try again" },
-  { endpoint: "/api/passage-ideas/activity", path: "/#/birthday-party", failure: "Couldn’t load wording suggestion activity.", retry: "Retry" },
+  {
+    endpoint: "/api/passage-ideas/activity",
+    path: "/#/birthday-party",
+    failure: "Couldn’t load wording suggestion activity.",
+    retry: "Retry",
+  },
 ]) {
   test(`an Access redirect on ${endpoint} clears only the affected private suggestion data`, async ({ page }) => {
     const email = "e2e@example.org";
@@ -751,23 +838,34 @@ for (const { endpoint, path, failure, retry } of [
     const draft = JSON.stringify([owner, "birthday-party", 1]);
     const otherDraft = JSON.stringify([owner, "other", 1]);
     const draftsKey = "librecanon:suggestion-drafts";
-    await page.addInitScript(({ marker, other, publicMarker, draft, otherDraft, draftsKey }) => {
-      localStorage.setItem(marker, JSON.stringify({ wording: 1, suggestions: ["seen"] }));
-      localStorage.setItem(other, JSON.stringify({ suggestions: ["other"] }));
-      localStorage.setItem(publicMarker, JSON.stringify({ comments: ["public"] }));
-      sessionStorage.setItem(draftsKey, JSON.stringify({ [draft]: { replacement: "private" }, [otherDraft]: { replacement: "other" } }));
-    }, { marker, other, publicMarker, draft, otherDraft, draftsKey });
+    await page.addInitScript(
+      ({ marker, other, publicMarker, draft, otherDraft, draftsKey }) => {
+        localStorage.setItem(marker, JSON.stringify({ wording: 1, suggestions: ["seen"] }));
+        localStorage.setItem(other, JSON.stringify({ suggestions: ["other"] }));
+        localStorage.setItem(publicMarker, JSON.stringify({ comments: ["public"] }));
+        sessionStorage.setItem(draftsKey, JSON.stringify({ [draft]: { replacement: "private" }, [otherDraft]: { replacement: "other" } }));
+      },
+      { marker, other, publicMarker, draft, otherDraft, draftsKey },
+    );
     await signIn(page, { email });
     let expired = false;
-    await page.route(url => url.pathname === endpoint, route => expired
-      ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
-      : route.abort());
-    const storage = () => page.evaluate(({ marker, other, publicMarker, draftsKey }) => ({
-      marker: JSON.parse(localStorage.getItem(marker) ?? "{}"),
-      other: JSON.parse(localStorage.getItem(other) ?? "{}"),
-      publicMarker: JSON.parse(localStorage.getItem(publicMarker) ?? "{}"),
-      drafts: JSON.parse(sessionStorage.getItem(draftsKey) ?? "{}"),
-    }), { marker, other, publicMarker, draftsKey });
+    await page.route(
+      (url) => url.pathname === endpoint,
+      (route) =>
+        expired
+          ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
+          : route.abort(),
+    );
+    const storage = () =>
+      page.evaluate(
+        ({ marker, other, publicMarker, draftsKey }) => ({
+          marker: JSON.parse(localStorage.getItem(marker) ?? "{}"),
+          other: JSON.parse(localStorage.getItem(other) ?? "{}"),
+          publicMarker: JSON.parse(localStorage.getItem(publicMarker) ?? "{}"),
+          drafts: JSON.parse(sessionStorage.getItem(draftsKey) ?? "{}"),
+        }),
+        { marker, other, publicMarker, draftsKey },
+      );
     await page.goto(path);
     const notice = page.getByRole("status").filter({ hasText: failure });
     await expect(notice).toBeVisible();
@@ -798,17 +896,20 @@ test("a confirmed refusal ends the shared view and keeps the typed wording on th
   live.refuse = true;
   await page.clock.runFor(10_000);
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeVisible();
-  // The editor that held focus is gone: focus starts on the heading, not the page body (#56).
+  // The editor that held focus is gone: focus starts on the heading, not the page body.
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.body.innerText.includes("Each nominee for public office"))).toBe(false);
 });
 
-test("an expired session that Access redirects to its login ends the shared view, not a quiet retry (#73)", async ({ page }) => {
+test("an expired session that Access redirects to its login ends the shared view, not a quiet retry", async ({ page }) => {
   await sharedRecord(page);
   let redirect = false;
   await page.route("**/api/snapshot", (route) =>
-    redirect ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } }) : route.fallback());
+    redirect
+      ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
+      : route.fallback(),
+  );
   await page.clock.install();
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, L245);
@@ -897,7 +998,7 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await expect(dialog.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("region", { name: "Citations to review" })).toBeVisible();
   await tick(dialog, "A").uncheck();
-  // An unchanged number says nothing, so the line is not shown (#116).
+  // An unchanged number says nothing, so the line is not shown.
   await expect(dialog.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText(/→ projected/)).toHaveCount(0);
   await expect(dialog.getByRole("region", { name: "Citations to review" })).toHaveCount(0);
@@ -910,8 +1011,14 @@ test("working passage updates citation warnings when a deleted number is reused"
   const dialog = await openPropose(page, "Dues are annual.");
   const warnings = dialog.getByRole("region", { name: "Citations to review" });
   await tick(dialog, "E").check();
-  await expect(warnings.getByRole("link", { name: "adopted §4", exact: true })).toHaveAttribute("href", "#/birthday-party/text/bylaws?line=3");
-  await expect(warnings.getByRole("link", { name: /adopted Article IV §5/ })).toHaveAttribute("href", "#/birthday-party/text/bylaws?line=5");
+  await expect(warnings.getByRole("link", { name: "adopted §4", exact: true })).toHaveAttribute(
+    "href",
+    "#/birthday-party/text/bylaws?line=3",
+  );
+  await expect(warnings.getByRole("link", { name: /adopted Article IV §5/ })).toHaveAttribute(
+    "href",
+    "#/birthday-party/text/bylaws?line=5",
+  );
   await tick(dialog, "E").uncheck();
   await expect(warnings).toHaveCount(0);
   await tick(dialog, "E").check();

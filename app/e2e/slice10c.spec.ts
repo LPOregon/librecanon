@@ -7,13 +7,16 @@ const menu = (page: import("@playwright/test").Page) => page.locator(".selection
 
 /** Select the contents of the first element matching `selector` and let the menu see it. */
 const selectNode = (page: import("@playwright/test").Page, selector: string) =>
-  page.locator(selector).first().evaluate((el) => {
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    getSelection()!.removeAllRanges();
-    getSelection()!.addRange(r);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
-  });
+  page
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+    });
 
 test("sentences are 0-based data-line spans inside flowing paragraphs", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
@@ -76,7 +79,9 @@ test("text no open proposal touches offers Propose a change and Comment (a passa
   await page.goto("/#/birthday-party/text");
   await expect(async () => {
     await page.evaluate(() => {
-      const head = [...document.querySelectorAll(".sec-head")].find((h) => !h.querySelector(".cards") && h.nextElementSibling?.matches("p[data-para]"))!;
+      const head = [...document.querySelectorAll(".sec-head")].find(
+        (h) => !h.querySelector(".cards") && h.nextElementSibling?.matches("p[data-para]"),
+      )!;
       const line = head.nextElementSibling!.querySelector(".line")!;
       const r = document.createRange();
       r.selectNodeContents(line);
@@ -151,7 +156,9 @@ test("a selection made while signed out comes back as the open editor after the 
   const [start, end] = stash.resume.passage.pick.paras[0];
   expect(end).toBeGreaterThan(start);
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "e2e@example.org" } }));
-  await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }),
+  );
   await page.goto("/");
   const dialog = page.getByRole("region", { name: "Suggest wording" });
   await expect(dialog).toBeVisible();
@@ -171,7 +178,9 @@ test("editing only the title still saves, and a blank typed away is not sent", a
   expect(sent[0]!.body["title"]).toBe("A new title only");
 });
 
-test("on Combined, selecting changed text offers Amend and Comment, and the amendment opens on that proposal's passage", async ({ page }) => {
+test("on Combined, selecting changed text offers Amend and Comment, and the amendment opens on that proposal's passage", async ({
+  page,
+}) => {
   await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/combine?sel=4.2");
@@ -204,7 +213,14 @@ test("Edit opens on the exact changed passage", async ({ page }) => {
   const changed = await page.locator(".doc .hunk ins").first().innerText();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  await expect(dialog.getByLabel("Your wording").first()).toHaveValue(new RegExp(changed.trim().slice(0, 30).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue(
+    new RegExp(
+      changed
+        .trim()
+        .slice(0, 30)
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    ),
+  );
 });
 
 test("New proposal: choose a document and section, add a second document's section, one proposal sends both", async ({ page }) => {

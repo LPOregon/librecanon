@@ -18,10 +18,10 @@
     type DiffPart,
     type Hunk,
     type RedlineMode,
-  } from "./core/redline";
-  import { composedText, conflictText } from "./core/compute";
-  import { tokens, type Segment } from "./core/merge/merge";
-  import { blocksOf, paragraphAt, textBlocks, type TextBlock } from "./core/outline";
+  } from "../core/redline";
+  import { composedText, conflictText } from "../core/compute";
+  import { tokens, type Segment } from "../core/merge/merge";
+  import { blocksOf, paragraphAt, textBlocks, type TextBlock } from "../core/outline";
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
@@ -91,15 +91,20 @@
     return m ? { level: m[1]!.length === 2 ? 2 : 3, text: m[2]! } : null;
   };
 
-  const namesIn = (lines: string[]): string[] =>
-    lines.flatMap((l) => lineParts(l).flatMap((p) => ("blank" in p ? [p.blank] : [])));
+  const namesIn = (lines: string[]): string[] => lines.flatMap((l) => lineParts(l).flatMap((p) => ("blank" in p ? [p.blank] : [])));
 
   /** Base lines to print start here: none of the front matter, and `blocksOf` drops the `# ` title (the screen prints it itself). */
   const body = $derived(bodyStart(base));
   const isBlankRun = (start: number, end: number): boolean => base.slice(start, end).every((l) => l.trim() === "");
 
   /** Every base line of a paragraph to that whole paragraph's `[start, end)`: a base run drawn between two hunks may hold only part of it. */
-  const paraOf = $derived(new Map(textBlocks(base).flatMap((b) => (b.kind === "para" ? b.lines.map((_, k): [number, [number, number]] => [b.start + k, [b.start, b.start + b.lines.length]]) : []))));
+  const paraOf = $derived(
+    new Map(
+      textBlocks(base).flatMap((b) =>
+        b.kind === "para" ? b.lines.map((_, k): [number, [number, number]] => [b.start + k, [b.start, b.start + b.lines.length]]) : [],
+      ),
+    ),
+  );
 
   const gapLabel = (start: number, end: number): string => {
     const n = base.slice(start, end).filter((l) => headingOf(l)).length;
@@ -121,9 +126,17 @@
     if (pos < base.length) out.push({ kind: "base", start: pos, end: base.length });
     if (!visibleRanges) return out;
     return out.flatMap((piece): Piece[] => {
-      if (piece.kind === "hunk") return visibleRanges!.some(([a, b]) => piece.hunk.baseStart === piece.hunk.baseEnd ? a <= piece.hunk.baseStart && piece.hunk.baseStart <= b : a < piece.hunk.baseEnd && b > piece.hunk.baseStart) ? [piece] : [];
+      if (piece.kind === "hunk")
+        return visibleRanges!.some(([a, b]) =>
+          piece.hunk.baseStart === piece.hunk.baseEnd
+            ? a <= piece.hunk.baseStart && piece.hunk.baseStart <= b
+            : a < piece.hunk.baseEnd && b > piece.hunk.baseStart,
+        )
+          ? [piece]
+          : [];
       return visibleRanges!.flatMap(([a, b]) => {
-        const start = Math.max(a, piece.start), end = Math.min(b, piece.end);
+        const start = Math.max(a, piece.start),
+          end = Math.min(b, piece.end);
         return start < end ? [{ kind: "base" as const, start, end }] : [];
       });
     });
@@ -137,13 +150,18 @@
     return base.slice(Math.max(p.start, body), p.end).some((l) => l.trim() !== "" && !l.startsWith("# "));
   };
 
-  /** The article and section headings above a change that starts partway into them, numbered as earlier changes leave them (#96 H1). */
+  /** The article and section headings above a change that starts partway into them, numbered as earlier changes leave them. */
   const contextOf = (h: Hunk): string[] =>
-    proposedHeadingContext(base, segments, h.baseStart).filter((line) => h.baseStart === h.baseEnd || !base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### ")));
+    proposedHeadingContext(base, segments, h.baseStart).filter(
+      (line) =>
+        h.baseStart === h.baseEnd ||
+        (!base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### "))),
+    );
 
   /** Changes only prints them once: not again for the next change under the same ones, nor under an expanded gap that has just shown them. */
   const needsHeadings = (i: number): boolean => {
-    const here = pieces[i], above = pieces[i - 1];
+    const here = pieces[i],
+      above = pieces[i - 1];
     if (here?.kind !== "hunk" || (above?.kind === "base" && isGap(i - 1) && expanded.has(above.start))) return false;
     const before = above?.kind === "hunk" ? above : pieces[i - 2];
     return before?.kind !== "hunk" || contextOf(before.hunk).join("\n") !== contextOf(here.hunk).join("\n");
@@ -179,9 +197,12 @@
     let word = 0;
     return tokens(line).map((token) => ({ token, marked: !token.startsWith(" ") && marked.has(word++) }));
   };
-  const valueFor = (name: string, owners: string[]) => scopedBlanks && scopedPicks
-    ? mergedBlankValue(name, owners, scopedPicks, scopedBlanks)
-    : Object.hasOwn(picks, name) ? picks[name] || undefined : undefined;
+  const valueFor = (name: string, owners: string[]) =>
+    scopedBlanks && scopedPicks
+      ? mergedBlankValue(name, owners, scopedPicks, scopedBlanks)
+      : Object.hasOwn(picks, name)
+        ? picks[name] || undefined
+        : undefined;
   const participants = (s: Extract<Changed, { kind: "conflict" }>) => s.sides.map(({ id }) => named?.[id] ?? `#${id}`);
 </script>
 
@@ -197,21 +218,69 @@
   {/each}
 {/snippet}
 
-{#snippet heading(b: Extract<TextBlock, { kind: "heading" }>, focus: boolean, owners: string[], source: boolean, blankOwners: string[][] | undefined = undefined, suggestionLine: number | undefined = undefined)}
+{#snippet heading(
+  b: Extract<TextBlock, { kind: "heading" }>,
+  focus: boolean,
+  owners: string[],
+  source: boolean,
+  blankOwners: string[][] | undefined = undefined,
+  suggestionLine: number | undefined = undefined,
+)}
   {@const anchor = source && idPrefix ? (plainHeadingIds ? `h-${b.line}` : `${idPrefix}-h-${b.line}`) : undefined}
-  {#if b.level === 2}<h2 id={anchor} data-line={source ? b.line : undefined} data-suggestion-line={suggestionLine} data-line-prefix={3} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h2>
-  {:else}<h3 id={anchor} data-line={source ? b.line : undefined} data-suggestion-line={suggestionLine} data-line-prefix={4} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h3>{/if}
+  {#if b.level === 2}<h2
+      id={anchor}
+      data-line={source ? b.line : undefined}
+      data-suggestion-line={suggestionLine}
+      data-line-prefix={3}
+      data-editor-preview-focus={focus ? "" : undefined}
+    >
+      {@render marks(lineParts(b.text, blankOwners), owners)}
+    </h2>
+  {:else}<h3
+      id={anchor}
+      data-line={source ? b.line : undefined}
+      data-suggestion-line={suggestionLine}
+      data-line-prefix={4}
+      data-editor-preview-focus={focus ? "" : undefined}
+    >
+      {@render marks(lineParts(b.text, blankOwners), owners)}
+    </h3>{/if}
 {/snippet}
 
 <!-- Consecutive sentence lines flow as one <p>, each sentence its own span; a base line carries its 0-based source line (SPEC §4, §9). -->
-{#snippet flow(lines: string[], from: number, to: number, owners: string[], source: boolean, focusLine: number | undefined = undefined, blankOwners: string[][][] | undefined = undefined, suggestionStart: number | undefined = undefined)}
+{#snippet flow(
+  lines: string[],
+  from: number,
+  to: number,
+  owners: string[],
+  source: boolean,
+  focusLine: number | undefined = undefined,
+  blankOwners: string[][][] | undefined = undefined,
+  suggestionStart: number | undefined = undefined,
+)}
   {#each blocksOf(lines, from, to) as b, i (i)}
     {#if b.kind === "heading"}
-      {@render heading(b, focusLine === b.line, owners, source, blankOwners?.[b.line], suggestionStart === undefined ? undefined : suggestionStart + b.line)}
+      {@render heading(
+        b,
+        focusLine === b.line,
+        owners,
+        source,
+        blankOwners?.[b.line],
+        suggestionStart === undefined ? undefined : suggestionStart + b.line,
+      )}
     {:else}
       {@const whole = source ? paraOf.get(b.start) : undefined}
-      <p data-para={whole ? `${whole[0]}-${whole[1]}` : undefined} data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}>
-        {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={source ? b.start + k : undefined} data-suggestion-line={suggestionStart === undefined ? undefined : suggestionStart + b.start + k}>{@render marks(lineParts(l, blankOwners?.[b.start + k]), owners)}</span>{/each}
+      <p
+        data-para={whole ? `${whole[0]}-${whole[1]}` : undefined}
+        data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}
+      >
+        {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span
+            class="line"
+            data-line={source ? b.start + k : undefined}
+            data-suggestion-line={suggestionStart === undefined ? undefined : suggestionStart + b.start + k}
+          >
+            {@render marks(lineParts(l, blankOwners?.[b.start + k]), owners)}
+          </span>{/each}
       </p>
     {/if}
   {/each}
@@ -227,7 +296,13 @@
     if (value && !o.includes(value)) o.unshift(value);
     return o;
   })()}
-  <select class="input blank-pick" aria-label={b?.label ?? name} title={b?.label ?? name} {value} onchange={(e) => scopedBlanks ? onScopedPick?.(id, name, e.currentTarget.value) : onPick?.(name, e.currentTarget.value)}>
+  <select
+    class="input blank-pick"
+    aria-label={b?.label ?? name}
+    title={b?.label ?? name}
+    {value}
+    onchange={(e) => (scopedBlanks ? onScopedPick?.(id, name, e.currentTarget.value) : onPick?.(name, e.currentTarget.value))}
+  >
     <option value="" disabled>Choose an option</option>
     {#each options as c (c)}
       <option value={c}>{c}</option>
@@ -277,7 +352,9 @@
     {#if label !== reason}<p class="meta">{reason}</p>{/if}
     {#each s.ambiguous ?? [] as location (location.line)}
       <p class="text" aria-label="Possible locations in the adopted sentence">
-        {#each possibleWords(base[location.line] ?? "", location.words) as part, i (i)}{#if part.marked}<mark>{part.token}</mark>{:else}{part.token}{/if}{/each}
+        {#each possibleWords(base[location.line] ?? "", location.words) as part, i (i)}{#if part.marked}<mark>
+              {part.token}
+            </mark>{:else}{part.token}{/if}{/each}
       </p>
     {/each}
     {#each s.sides as side (side.id)}
@@ -292,7 +369,13 @@
             {:else}<p class="text">{@render diffParts(b.parts, [side.id])}</p>{/if}
           {/each}
         {:else}<p class="text">{@render diffParts(diffWithBlanks(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
-        {#if onDrop && named?.[side.id] === undefined}<button type="button" class="btn no-print" onclick={() => onDrop(s.sides.map(({ id }) => id).filter((id) => id !== side.id))}>Show only #{side.id}</button>{/if}
+        {#if onDrop && named?.[side.id] === undefined}<button
+            type="button"
+            class="btn no-print"
+            onclick={() => onDrop(s.sides.map(({ id }) => id).filter((id) => id !== side.id))}
+          >
+            Show only #{side.id}
+          </button>{/if}
       </div>
     {/each}
     {#if conflictActions}{@render conflictActions(s)}{/if}
@@ -307,23 +390,55 @@
       {#if line.startsWith("### ")}<h3 class="context-head">{line.slice(4)}</h3>{:else}<h2 class="context-head">{line.slice(3)}</h2>{/if}
     {/each}
   {/if}
-  <div class="hunk" data-composed={h.segments.some((s) => s.kind === "edit" && s.composed) ? "" : undefined} class:conflict-only={h.segments.every((s) => s.kind === "conflict")} id={idPrefix ? `${idPrefix}-${index}` : undefined} data-base-start={h.baseStart} data-base-end={h.baseEnd} data-parent-relative={parentRelative ? "" : undefined} data-owners={hunkIds(h).join(" ")} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
-    {@render note(hunkIds(h), hunkBlanks(h), h.segments.flatMap((s) => s.kind === "edit" && s.composed ? [s.from] : []))}
-    {#if context && context[0] < h.baseStart}<p class="insertion-context">{base.slice(context[0], Math.min(context[1], h.baseStart)).join(" ")}</p>{/if}
+  <div
+    class="hunk"
+    data-composed={h.segments.some((s) => s.kind === "edit" && s.composed) ? "" : undefined}
+    class:conflict-only={h.segments.every((s) => s.kind === "conflict")}
+    id={idPrefix ? `${idPrefix}-${index}` : undefined}
+    data-base-start={h.baseStart}
+    data-base-end={h.baseEnd}
+    data-parent-relative={parentRelative ? "" : undefined}
+    data-owners={hunkIds(h).join(" ")}
+    data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}
+  >
+    {@render note(
+      hunkIds(h),
+      hunkBlanks(h),
+      h.segments.flatMap((s) => (s.kind === "edit" && s.composed ? [s.from] : [])),
+    )}
+    {#if context && context[0] < h.baseStart}<p class="insertion-context">
+        {base.slice(context[0], Math.min(context[1], h.baseStart)).join(" ")}
+      </p>{/if}
     {#if proposed && h.segments.every((s) => s.kind === "edit")}
       {@const passage = insertion ? h.segments.flatMap((s) => s.lines) : proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments)}
-      {@const paragraphStart = insertion ? h.baseStart : paragraphAt(base, h.baseStart)?.[0] ?? h.baseStart}
+      {@const paragraphStart = insertion ? h.baseStart : (paragraphAt(base, h.baseStart)?.[0] ?? h.baseStart)}
       {@const preceding = segments.slice(0, segments.indexOf(h.segments[0]!))}
       {@const safeOffset = preceding.every((segment) => segment.kind !== "edit" || segment.base[1] <= paragraphStart)}
-      {@const offset = preceding.reduce((delta, segment) => segment.kind === "edit" ? delta + segment.lines.length - (segment.base[1] - segment.base[0]) : delta, 0)}
-      {#if passage.some((line) => line.trim())}{@render flow(passage, 0, passage.length, hunkIds(h), false, undefined, undefined, safeOffset ? paragraphStart + offset : undefined)}
-      {:else}<p>Passage removed{base[h.baseStart]?.match(/^#{2,3} (.+)$/)?.[1] ? `: ${base[h.baseStart]!.replace(/^#{2,3} /, "")}` : ""}.</p>{/if}
+      {@const offset = preceding.reduce(
+        (delta, segment) => (segment.kind === "edit" ? delta + segment.lines.length - (segment.base[1] - segment.base[0]) : delta),
+        0,
+      )}
+      {#if passage.some((line) => line.trim())}{@render flow(
+          passage,
+          0,
+          passage.length,
+          hunkIds(h),
+          false,
+          undefined,
+          undefined,
+          safeOffset ? paragraphStart + offset : undefined,
+        )}
+      {:else}<p>
+          Passage removed{base[h.baseStart]?.match(/^#{2,3} (.+)$/)?.[1] ? `: ${base[h.baseStart]!.replace(/^#{2,3} /, "")}` : ""}.
+        </p>{/if}
     {:else}
       {#each h.segments as s, j (s.kind + ":" + j)}
         {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
       {/each}
     {/if}
-    {#if context && context[1] > h.baseStart}<p class="insertion-context">{base.slice(Math.max(context[0], h.baseStart), context[1]).join(" ")}</p>{/if}
+    {#if context && context[1] > h.baseStart}<p class="insertion-context">
+        {base.slice(Math.max(context[0], h.baseStart), context[1]).join(" ")}
+      </p>{/if}
   </div>
 {/snippet}
 
@@ -331,9 +446,17 @@
   {#if mode === "clean"}
     {#each segments as s, i (i)}
       {#if s.kind === "edit"}
-        <div class="changed" data-composed={s.composed ? "" : undefined} data-base-start={s.base[0]} data-base-end={s.base[1]} data-owners={s.from.join(" ")}>{@render flow(s.lines, 0, s.lines.length, s.from, false, undefined, s.blankOwners)}</div>
+        <div
+          class="changed"
+          data-composed={s.composed ? "" : undefined}
+          data-base-start={s.base[0]}
+          data-base-end={s.base[1]}
+          data-owners={s.from.join(" ")}
+        >
+          {@render flow(s.lines, 0, s.lines.length, s.from, false, undefined, s.blankOwners)}
+        </div>
       {:else if s.kind === "conflict"}
-        <!-- One conflict display in every view (#119 S3): an unmarked clean passage would read as the outcome. -->
+        <!-- One conflict display in every view: an unmarked clean passage would read as the outcome. -->
         {@render conflictBlock(s)}
       {:else}
         {@render flow(base, Math.max(s.base[0], body), s.base[1], [], true)}

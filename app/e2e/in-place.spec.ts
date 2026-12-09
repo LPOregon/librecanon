@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockWrites, patch, proposal, selectSentence, signIn, openMore, fileNow } from "./helpers";
 
-// Text's Propose a change opens where the passage sat (#25).
+// Text's Propose a change opens where the passage sat.
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
 const menu = (page: Page) => page.locator(".selection-menu");
@@ -93,13 +93,15 @@ test("no second editor while one is open", async ({ page }) => {
   await selectSentence(page, "A majority of the registered members signed in at the convention is a quorum.");
   await page.waitForTimeout(300);
   await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
-  await region(page).getByRole("region", { name: "Preview of this motion" }).evaluate((el) => {
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    getSelection()!.removeAllRanges();
-    getSelection()!.addRange(r);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
-  });
+  await region(page)
+    .getByRole("region", { name: "Preview of this motion" })
+    .evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+    });
   await page.waitForTimeout(300);
   await expect(menu(page)).toHaveCount(0);
 });
@@ -145,8 +147,12 @@ test("back button keeps the wording draft", async ({ page }) => {
 });
 
 // 4.2 changes bylaws lines 245–248; ADOPTED is line 245 as adopted.
-const ADOPTED = "Every registered member who signs in at the convention may vote on nominations for offices whose districts include the member's home address.";
-for (const [label, state] of [["considering", { locked: true }], ["decided", { locked: true, status: "recommended" }]] as const) {
+const ADOPTED =
+  "Every registered member who signs in at the convention may vote on nominations for offices whose districts include the member's home address.";
+for (const [label, state] of [
+  ["considering", { locked: true }],
+  ["decided", { locked: true, status: "recommended" }],
+] as const) {
   test(`${label} wording is never edited directly; selecting it offers Amend`, async ({ page }) => {
     await patch(page, (json) => Object.assign(proposal(json, "4.2"), state));
     const sent = await mockWrites(page);
@@ -162,13 +168,16 @@ for (const [label, state] of [["considering", { locked: true }], ["decided", { l
     }
     await page.getByText("Redline", { exact: true }).click();
     await expect(async () => {
-      await page.locator(".doc .hunk ins").first().evaluate((el) => {
-        const r = document.createRange();
-        r.selectNodeContents(el);
-        getSelection()!.removeAllRanges();
-        getSelection()!.addRange(r);
-        el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
-      });
+      await page
+        .locator(".doc .hunk ins")
+        .first()
+        .evaluate((el) => {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          getSelection()!.removeAllRanges();
+          getSelection()!.addRange(r);
+          el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+        });
       await openMore(page);
       await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toBeVisible({ timeout: 1000 });
     }).toPass();
@@ -198,23 +207,28 @@ test.describe("390 px", () => {
     await propose.scrollIntoViewIfNeeded();
     const box = (await propose.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(await propose.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
-    })).toBe(true);
+    expect(
+      await propose.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+      }),
+    ).toBe(true);
   });
 });
 
 /** Paste into a field as a browser would: a cancelable paste event carrying both clipboard flavours. */
 const pasteInto = (page: Page, html: string, plain: string) =>
-  field(page).evaluate((el: HTMLTextAreaElement, [h, t]) => {
-    el.focus();
-    el.select();
-    const data = new DataTransfer();
-    data.setData("text/html", h!);
-    data.setData("text/plain", t!);
-    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-  }, [html, plain]);
+  field(page).evaluate(
+    (el: HTMLTextAreaElement, [h, t]) => {
+      el.focus();
+      el.select();
+      const data = new DataTransfer();
+      data.setData("text/html", h!);
+      data.setData("text/plain", t!);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    },
+    [html, plain],
+  );
 
 test("paste is plain text, keeps paragraphs and literal brackets", async ({ page }) => {
   await signIn(page, MEMBER);
@@ -225,7 +239,11 @@ test("paste is plain text, keeps paragraphs and literal brackets", async ({ page
   await expect(region(page).locator("p.help").filter({ hasText: "Pasted as plain text. Check the paragraph breaks." })).toBeVisible();
   await expect(region(page).getByRole("status").filter({ hasText: "Pasted as plain text. Check the paragraph breaks." })).toHaveCount(1);
   // The redline interleaves struck and inserted words: the inserted ones carry the brackets intact.
-  await expect.poll(async () => (await region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins").allTextContents()).join(" ")).toMatch(/\[Zebra\s+clause\]/);
+  await expect
+    .poll(async () =>
+      (await region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins").allTextContents()).join(" "),
+    )
+    .toMatch(/\[Zebra\s+clause\]/);
   await field(page).press("End");
   await field(page).pressSequentially("x");
   await expect(region(page).getByText("Pasted as plain text. Check the paragraph breaks.")).toHaveCount(0); // the note and its announcement
@@ -237,7 +255,9 @@ test("pasted double brackets are named on Save, single brackets go through", asy
   await openOnQuorum(page);
   await pasteInto(page, "", "Dues are [[insert amount]] a year.");
   await region(page).getByRole("button", { name: "Propose", exact: true }).click();
-  await expect(region(page).getByRole("link", { name: "“[[insert amount]]” reads as a blank. Use Make a blank, or write it with single brackets." })).toBeVisible();
+  await expect(
+    region(page).getByRole("link", { name: "“[[insert amount]]” reads as a blank. Use Make a blank, or write it with single brackets." }),
+  ).toBeVisible();
   await expect(field(page)).toBeFocused();
   expect(sent.filter((s) => s.path === "/api/propose")).toHaveLength(0);
   await pasteInto(page, "", "Dues are [insert amount] a year.");
@@ -254,8 +274,14 @@ test("a cut across a heading hides every block it covers; Cancel restores them a
   let ids = { first: "", heading: "", last: "" };
   await expect(async () => {
     ids = await page.evaluate(() => {
-      const head = [...document.querySelectorAll("article.doc > .sec-head")].find((h) => h.previousElementSibling?.matches("p[data-para]") && h.nextElementSibling?.matches("p[data-para]") && !h.querySelector("a, button"))!;
-      const a = head.previousElementSibling!, b = head.nextElementSibling!;
+      const head = [...document.querySelectorAll("article.doc > .sec-head")].find(
+        (h) =>
+          h.previousElementSibling?.matches("p[data-para]") &&
+          h.nextElementSibling?.matches("p[data-para]") &&
+          !h.querySelector("a, button"),
+      )!;
+      const a = head.previousElementSibling!,
+        b = head.nextElementSibling!;
       const r = document.createRange();
       r.setStart(a.querySelector(".line")!.firstChild!, 0);
       r.setEnd(b.querySelector(".line")!.firstChild!, 5);
@@ -316,7 +342,10 @@ test("Skip to content and a new-tab click are not ways out", async ({ page }) =>
   await page.getByRole("link", { name: "Skip to content" }).focus();
   await page.keyboard.press("Enter");
   await expect(region(page).getByText("Discard what you typed?")).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Proposals" }).click({ modifiers: ["ControlOrMeta"] });
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Proposals" })
+    .click({ modifiers: ["ControlOrMeta"] });
   await expect(region(page).getByText("Discard what you typed?")).toHaveCount(0);
 });
 
@@ -329,7 +358,9 @@ test("a document switch while editing in place closes it without flashing a shee
   await field(page).fill("Typed before switching.");
   await page.evaluate(() => {
     (window as any).sawSheet = false;
-    new MutationObserver(() => { if (document.querySelector("dialog section.editor")) (window as any).sawSheet = true; }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    new MutationObserver(() => {
+      if (document.querySelector("dialog section.editor")) (window as any).sawSheet = true;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await page.goto("/#/lp-national/text/special-rules");
   await expect(region(page)).toHaveCount(0);

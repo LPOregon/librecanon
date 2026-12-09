@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { defineConfig } from "vite";
-import { merge, splitlines, statusOf, type MergeResult } from "./src/core/merge/merge";
-import { diffWithBlanks, headingContext } from "./src/core/redline";
-import { validateSetConfig } from "./src/core/setConfig";
+import { merge, splitlines, statusOf, type MergeResult } from "./core/merge/merge";
+import { diffWithBlanks, headingContext } from "./core/redline";
+import { validateSetConfig } from "./core/setConfig";
 
 const site = new URL("./site/", import.meta.url);
 const pageUrl = "https://lporegon.github.io/librecanon/";
@@ -24,10 +24,12 @@ const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "
 const selected = (mask: number, index: number) => Boolean(mask & (1 << index));
 
 function redline(before: string[], after: string[]) {
-  return diffWithBlanks(before, after).map(({ change, tokens }) => {
-    const text = tokens.map((token) => escape("text" in token ? token.text : `[[${token.blank}]]`)).join("");
-    return change === "same" ? text : `<${change}>${text}</${change}>`;
-  }).join("");
+  return diffWithBlanks(before, after)
+    .map(({ change, tokens }) => {
+      const text = tokens.map((token) => escape("text" in token ? token.text : `[[${token.blank}]]`)).join("");
+      return change === "same" ? text : `<${change}>${text}</${change}>`;
+    })
+    .join("");
 }
 
 function renderDemo() {
@@ -62,7 +64,11 @@ function renderDemo() {
     return [id, splitlines(text)];
   });
   const states = Array.from({ length: 1 << sides.length }, (_, mask) =>
-    merge(base, sides.filter((_, index) => selected(mask, index))));
+    merge(
+      base,
+      sides.filter((_, index) => selected(mask, index)),
+    ),
+  );
   if (statusOf(states[combined]!) !== "clean" || statusOf(states[6]!) !== "conflict") {
     throw new Error("Marketing demo requires A+B to combine cleanly and B+C to conflict");
   }
@@ -78,30 +84,56 @@ function renderDemo() {
   }
 
   function renderState(result: MergeResult, mask: number) {
-    const passage = result.segments.map((segment) => {
-      const [from, to] = segment.base;
-      if (segment.kind === "base") {
-        return base.slice(Math.max(from, start), Math.min(to, end)).map((line) => `<p>${escape(line)}</p>`).join("");
-      }
-      const before = base.slice(from, to);
-      if (segment.kind === "edit") return `<p>${redline(before, segment.lines)}</p>`;
-      return `<div class="conflict"><p class="heading">These proposals change the same words in one sentence</p>
-        ${segment.sides.map(({ id, lines }) => `<div class="version"><strong>Proposal #${escape(id)}</strong>
-          <p class="text">${redline(before, lines)}</p></div>`).join("")}</div>`;
-    }).join("");
-    const hint = mask === 7 ? `#${ids[0]} is listed because it changes the same sentence.`
-      : mask & 2 && !(mask & 4) ? `Add #${ids[2]} to see two proposals conflict.` : "";
-    const summary = statusOf(result) === "conflict"
-      ? `Drop proposal #${ids[1]} or #${ids[2]} to combine the rest.`
-      : mask === 0 ? "Current text" : mask === combined ? `Proposals #${ids[0]} and #${ids[1]} combine cleanly` : "Proposed changes";
+    const passage = result.segments
+      .map((segment) => {
+        const [from, to] = segment.base;
+        if (segment.kind === "base") {
+          return base
+            .slice(Math.max(from, start), Math.min(to, end))
+            .map((line) => `<p>${escape(line)}</p>`)
+            .join("");
+        }
+        const before = base.slice(from, to);
+        if (segment.kind === "edit") return `<p>${redline(before, segment.lines)}</p>`;
+        return `<div class="conflict"><p class="heading">These proposals change the same words in one sentence</p>
+        ${segment.sides
+          .map(
+            ({ id, lines }) => `<div class="version"><strong>Proposal #${escape(id)}</strong>
+          <p class="text">${redline(before, lines)}</p></div>`,
+          )
+          .join("")}</div>`;
+      })
+      .join("");
+    const hint =
+      mask === 7
+        ? `#${ids[0]} is listed because it changes the same sentence.`
+        : mask & 2 && !(mask & 4)
+          ? `Add #${ids[2]} to see two proposals conflict.`
+          : "";
+    const summary =
+      statusOf(result) === "conflict"
+        ? `Drop proposal #${ids[1]} or #${ids[2]} to combine the rest.`
+        : mask === 0
+          ? "Current text"
+          : mask === combined
+            ? `Proposals #${ids[0]} and #${ids[1]} combine cleanly`
+            : "Proposed changes";
     return `<div class="demo-state" data-state="${mask}"${mask === combined ? "" : " hidden"}>
       <p class="demo-summary">${summary}</p>${hint ? `<p class="demo-hint">${escape(hint)}</p>` : ""}<div class="passage doc">${passage}</div></div>`;
   }
 
-  const toggles = proposals.map(({ id, title }, i) =>
-    `<button class="btn" type="button" data-toggle="${1 << i}" aria-pressed="${selected(combined, i)}" aria-controls="demo-results"><span class="id">#${escape(id)}</span> ${escape(title)}</button>`).join("");
-  const rows = proposals.map(({ id, title }) =>
-    `<li class="row no-check"><span class="id">#${escape(id)}</span><span class="title">${escape(title)}</span><span class="status ${shown[id]!.chip}">${escape(label(id))}</span></li>`).join("");
+  const toggles = proposals
+    .map(
+      ({ id, title }, i) =>
+        `<button class="btn" type="button" data-toggle="${1 << i}" aria-pressed="${selected(combined, i)}" aria-controls="demo-results"><span class="id">#${escape(id)}</span> ${escape(title)}</button>`,
+    )
+    .join("");
+  const rows = proposals
+    .map(
+      ({ id, title }) =>
+        `<li class="row no-check"><span class="id">#${escape(id)}</span><span class="title">${escape(title)}</span><span class="status ${shown[id]!.chip}">${escape(label(id))}</span></li>`,
+    )
+    .join("");
 
   return {
     "<!-- document -->": escape(doc.title),
@@ -120,14 +152,16 @@ export default defineConfig({
   publicDir: false,
   build: { outDir: "../dist-site", emptyOutDir: true },
   server: { fs: { allow: [fileURLToPath(new URL(".", import.meta.url))] } },
-  plugins: [{
-    name: "librecanon-marketing",
-    transformIndexHtml(html, { filename }) {
-      if (filename !== fileURLToPath(new URL("index.html", site))) return html;
-      return Object.entries(renderDemo()).reduce((result, [key, value]) => result.replaceAll(key, () => value), html);
+  plugins: [
+    {
+      name: "librecanon-marketing",
+      transformIndexHtml(html, { filename }) {
+        if (filename !== fileURLToPath(new URL("index.html", site))) return html;
+        return Object.entries(renderDemo()).reduce((result, [key, value]) => result.replaceAll(key, () => value), html);
+      },
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: "og.png", source: readFileSync(new URL("og.png", site)) });
+      },
     },
-    generateBundle() {
-      this.emitFile({ type: "asset", fileName: "og.png", source: readFileSync(new URL("og.png", site)) });
-    },
-  }],
+  ],
 });

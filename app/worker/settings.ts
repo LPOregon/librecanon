@@ -2,7 +2,7 @@
 // flag in write.ts). Every field sent is validated before anything is written (core/instanceSettings, shared with restore and the snapshot);
 // the update is ONE statement that also moves data_version (the edge cache keys on it), guarded by the caller still being an admin.
 // A field not sent keeps its value.
-import { branding, minorityRule, organization, wrongField } from "../src/core/instanceSettings";
+import { branding, minorityRule, organization, wrongField } from "../core/instanceSettings";
 import { adminGuard, lost, problems } from "./admin";
 import { refuse } from "./read";
 import { commit, created, guard, type Ctx } from "./writeKit";
@@ -35,7 +35,11 @@ export async function settings(ctx: Ctx): Promise<Response> {
     if (typeof body["easterEggs"] !== "boolean") return wrong("easterEggs");
     set("easter_eggs", body["easterEggs"] ? 1 : 0);
   }
-  const objects = [["organization", organization, "organization_json"], ["branding", branding, "branding_json"], ["minorityReport", minorityRule, "minority_report_json"]] as const;
+  const objects = [
+    ["organization", organization, "organization_json"],
+    ["branding", branding, "branding_json"],
+    ["minorityReport", minorityRule, "minority_report_json"],
+  ] as const;
   for (const [key, check, column] of objects) {
     if (body[key] === undefined) continue;
     const ok = check(body[key]);
@@ -49,7 +53,11 @@ export async function settings(ctx: Ctx): Promise<Response> {
   const guards = [adminGuard(db, member.fingerprint)];
   let closingToPrivate = false;
   if (target !== undefined) {
-    const current = ((await db.batch([db.prepare("SELECT visibility FROM instance_settings WHERE id = 1")])) as Array<{ results: Array<Record<string, unknown>> }>)[0]?.results[0]?.["visibility"];
+    const current = (
+      (await db.batch([db.prepare("SELECT visibility FROM instance_settings WHERE id = 1")])) as Array<{
+        results: Array<Record<string, unknown>>;
+      }>
+    )[0]?.results[0]?.["visibility"];
     if (rank(current) < 0) throw new Error("instance_settings row is missing");
     if (rank(target) > rank(current) && body["confirmOpen"] !== true) return refuse(409, "confirm-required");
     guards.push(guard(db, "(SELECT visibility FROM instance_settings WHERE id = 1) = ?", current));
@@ -57,16 +65,26 @@ export async function settings(ctx: Ctx): Promise<Response> {
   }
   const done = await commit(db, [
     ...guards,
-    db.prepare(`UPDATE instance_settings SET ${sets.join(", ")}, data_version = data_version + 1, updated_at = ? WHERE id = 1`).bind(...params, now),
-    // Consent given on an open instance did not cover sending private unpublished work out of Cloudflare (#70, SPEC §15, §20).
+    db
+      .prepare(`UPDATE instance_settings SET ${sets.join(", ")}, data_version = data_version + 1, updated_at = ? WHERE id = 1`)
+      .bind(...params, now),
+    // Consent given on an open instance did not cover sending private unpublished work out of Cloudflare (SPEC §15, §20).
     ...(closingToPrivate ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
-    db.prepare("SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1"),
+    db.prepare(
+      "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
+    ),
   ]);
   if (done.conflict) return lost(db, member.fingerprint);
   const r = done.results[done.results.length - 1]?.results?.[0] ?? {};
   // What the readers will be served: the same validators, so the answer shows the stored values and no more.
   return created({
-    settings: { visibility: r["visibility"], easterEggs: r["easter_eggs"] === 1, organization: organization(parse(r["organization_json"], {})) ?? {}, branding: branding(parse(r["branding_json"], {})) ?? {}, minorityReport: minorityRule(parse(r["minority_report_json"], null)) ?? null },
+    settings: {
+      visibility: r["visibility"],
+      easterEggs: r["easter_eggs"] === 1,
+      organization: organization(parse(r["organization_json"], {})) ?? {},
+      branding: branding(parse(r["branding_json"], {})) ?? {},
+      minorityReport: minorityRule(parse(r["minority_report_json"], null)) ?? null,
+    },
     dataVersion: r["data_version"] ?? null,
   });
 }

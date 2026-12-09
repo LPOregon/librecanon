@@ -1,0 +1,135 @@
+<script lang="ts">
+  // "Add a comment" on a proposal. The draft and an unconfirmed send live in core/state.ts (memory-only, keyed by proposal number) so
+  // they survive this screen's remount on every proposal navigation and never leak onto another proposal. The effect below copies the
+  // stored text in on navigation and when a send confirmed on an earlier mount clears it; typing writes the store from oninput, never
+  // from rendering. The screen shares its `busy` and `error` with the other writes, and asks this form whether it is being typed in.
+  import { untrack } from "svelte";
+  import { markOwnActivity } from "../../core/proposalActivity";
+  import { refusalText, saveWrite } from "../../core/client";
+  import { sessionEpoch, session } from "../../core/session";
+  import { commentRev, getCommentForm, patchCommentForm } from "../../core/state";
+  import type { SnapProposal } from "../../core/snapshot";
+
+  let {
+    setId,
+    proposal,
+    redacted,
+    dialogOpen,
+    blocked,
+    busy = $bindable(),
+    error = $bindable(),
+  }: {
+    setId: string;
+    proposal: SnapProposal;
+    redacted: boolean;
+    /** A dialog is open: it owns the gold button, so Post comment is not gold (DESIGN §3). */
+    dialogOpen: boolean;
+    blocked: boolean;
+    busy: boolean;
+    error: string | null;
+  } = $props();
+
+  let body = $state("");
+  let field: HTMLTextAreaElement | undefined = $state();
+
+  // Mode and pending-refresh are read from the store on every change, so a screen mounted after a send began still sees its outcome.
+  const mode = $derived.by(() => {
+    void $commentRev;
+    return getCommentForm(setId, proposal.number).mode;
+  });
+  const refreshPending = $derived.by(() => {
+    void $commentRev;
+    return getCommentForm(setId, proposal.number).refreshPending;
+  });
+  $effect(() => {
+    void $commentRev;
+    const stored = getCommentForm(setId, proposal.number).body;
+    // Untracked: typing must not re-run this before oninput has stored the new text.
+    untrack(() => {
+      if (body !== stored) body = stored;
+    });
+  });
+
+  /** The person has text in the field, so Post comment is the page's gold button. */
+  export const typing = () => body.trim() !== "";
+  /** A send is unconfirmed, or was saved but could not be read back: the record check returns focus to the field. */
+  export const awaitingRecord = () => mode === "uncertain" || refreshPending;
+  export const focus = () => field?.focus();
+  /** The Comment action: bring the field to the middle of the page and focus it. */
+  export const reveal = () => {
+    field?.scrollIntoView({ block: "center" });
+    field?.focus({ preventScroll: true });
+  };
+
+  async function submit() {
+    const number = proposal.number;
+    const epoch = sessionEpoch();
+    error = null;
+    busy = true;
+    patchCommentForm(setId, number, { mode: "sending", refreshPending: false });
+    // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
+    const posted = body.trim();
+    try {
+      const out = await saveWrite(
+        (post) => post("/api/comment", { set: setId, number, body: posted }),
+        (data) => {
+          if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"]);
+          const form = getCommentForm(setId, number);
+          if (form.body.trim() === posted) form.body = body = "";
+        },
+      );
+      if (epoch !== sessionEpoch()) return;
+      patchCommentForm(setId, number, {
+        mode: out.kind === "uncertain" ? "uncertain" : "idle",
+        refreshPending: out.kind === "saved-refresh-failed",
+      });
+      if (out.kind === "preflight-failed") error = out.message;
+      else if (out.kind === "refused") {
+        error = refusalText(out.refusal);
+        if (out.refusal.error === "signed-out") session.set(null);
+      }
+    } catch (e) {
+      if (epoch !== sessionEpoch()) return;
+      patchCommentForm(setId, number, { mode: "idle" });
+      error = e instanceof Error ? e.message : "Comment failed.";
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div>
+  <label class="field">
+    Add a comment
+    <textarea
+      id="comment-field"
+      aria-describedby="comment-support"
+      bind:this={field}
+      bind:value={body}
+      oninput={(e) => {
+        getCommentForm(setId, proposal.number).body = e.currentTarget.value;
+      }}
+      rows={3}></textarea>
+  </label>
+  <p class="help" id="comment-support">A comment shows support or concern; it is not a proposal and can’t be voted on.</p>
+  <button
+    type="button"
+    class="btn"
+    class:is-primary={!dialogOpen && typing()}
+    disabled={busy || blocked || mode !== "idle" || !body.trim()}
+    onclick={submit}
+  >
+    Post comment
+  </button>
+  <p class="help">
+    Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Names in the change
+    history stay after you leave the committee's list.{#if redacted}
+      Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
+  </p>
+  {#if mode === "uncertain"}
+    <p class="notice" role="alert">The result could not be confirmed. Check the record above before trying again.</p>
+  {/if}
+  {#if refreshPending}
+    <p class="notice" role="status">Your comment was saved, but the page could not refresh.</p>
+  {/if}
+</div>

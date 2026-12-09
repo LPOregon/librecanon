@@ -1,9 +1,23 @@
-import { editionHistory, freezeEdition, nextEditionSlug, type PublicationProblem, type PublishEditionInput } from "../src/core/edition";
+import { editionHistory, freezeEdition, nextEditionSlug, type PublicationProblem, type PublishEditionInput } from "../core/edition";
 import { PROPOSAL_ID } from "./propose";
-import { diffEditions } from "../src/core/report";
+import { diffEditions } from "../core/report";
 import { editionDoc, refuse } from "./read";
 import { assembleSnapshot } from "./snapshot";
-import { SET_ID, bump, byteLength, commit, created, guard, isObj, oneLine, readVersion, roleGuard, roleStill, text, type Ctx } from "./writeKit";
+import {
+  SET_ID,
+  bump,
+  byteLength,
+  commit,
+  created,
+  guard,
+  isObj,
+  oneLine,
+  readVersion,
+  roleGuard,
+  roleStill,
+  text,
+  type Ctx,
+} from "./writeKit";
 
 const CHAIR = ["chair"] as const;
 const SLUG = /^(?:final|(?:draft|supplement)-[1-9]\d{0,8})$/;
@@ -12,15 +26,30 @@ function compositeInput(raw: unknown): PublishEditionInput["composite"] | undefi
   if (!isObj(raw)) return undefined;
   if (raw["included"] === false) {
     const reason = text(raw["reason"], 1_000);
-    return reason && Object.keys(raw).every(k => k === "included" || k === "reason") ? { included: false, reason } : undefined;
+    return reason && Object.keys(raw).every((k) => k === "included" || k === "reason") ? { included: false, reason } : undefined;
   }
-  if (raw["included"] !== true || Object.keys(raw).some(k => !["included", "ids", "blanks", "order"].includes(k))) return undefined;
+  if (raw["included"] !== true || Object.keys(raw).some((k) => !["included", "ids", "blanks", "order"].includes(k))) return undefined;
   const { ids, blanks, order } = raw;
-  if (ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !PROPOSAL_ID.test(id)))) return undefined;
-  if (order !== undefined && (!Array.isArray(order) || order.length !== 2 || order.some(id => typeof id !== "string" || !PROPOSAL_ID.test(id)))) return undefined;
-  if (blanks !== undefined && (!isObj(blanks) || Object.entries(blanks).some(([id, picks]) =>
-    !PROPOSAL_ID.test(id) || !isObj(picks) || Object.values(picks).some(value => typeof value !== "string")))) return undefined;
-  return { included: true, ...(ids !== undefined && { ids: ids as string[] }), ...(order !== undefined && { order: order as [string, string] }), ...(blanks !== undefined && { blanks: blanks as Record<string, Record<string, string>> }) };
+  if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !PROPOSAL_ID.test(id)))) return undefined;
+  if (
+    order !== undefined &&
+    (!Array.isArray(order) || order.length !== 2 || order.some((id) => typeof id !== "string" || !PROPOSAL_ID.test(id)))
+  )
+    return undefined;
+  if (
+    blanks !== undefined &&
+    (!isObj(blanks) ||
+      Object.entries(blanks).some(
+        ([id, picks]) => !PROPOSAL_ID.test(id) || !isObj(picks) || Object.values(picks).some((value) => typeof value !== "string"),
+      ))
+  )
+    return undefined;
+  return {
+    included: true,
+    ...(ids !== undefined && { ids: ids as string[] }),
+    ...(order !== undefined && { order: order as [string, string] }),
+    ...(blanks !== undefined && { blanks: blanks as Record<string, Record<string, string>> }),
+  };
 }
 
 function input(body: Record<string, unknown>): PublishEditionInput | undefined {
@@ -28,12 +57,24 @@ function input(body: Record<string, unknown>): PublishEditionInput | undefined {
   const title = oneLine(body["title"], 250);
   const notes = body["notes"] === undefined || body["notes"] === "" ? undefined : text(body["notes"], 12_000);
   const composite = compositeInput(body["composite"]);
-  if (typeof set !== "string" || !SET_ID.test(set) || typeof expectedRevision !== "number" || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 ||
-    typeof slug !== "string" || !SLUG.test(slug) || !title || !composite ||
+  if (
+    typeof set !== "string" ||
+    !SET_ID.test(set) ||
+    typeof expectedRevision !== "number" ||
+    !Number.isSafeInteger(expectedRevision) ||
+    expectedRevision < 1 ||
+    typeof slug !== "string" ||
+    !SLUG.test(slug) ||
+    !title ||
+    !composite ||
     (designation !== "draft" && designation !== "final" && designation !== "supplement") ||
-    typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-    !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date ||
-    (body["notes"] !== undefined && body["notes"] !== "" && notes === undefined)) return undefined;
+    typeof date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(Date.parse(date)) ||
+    new Date(date).toISOString().slice(0, 10) !== date ||
+    (body["notes"] !== undefined && body["notes"] !== "" && notes === undefined)
+  )
+    return undefined;
   return { set, expectedRevision, slug, title, designation, date, ...(notes !== undefined && { notes }), composite };
 }
 
@@ -53,28 +94,44 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
 
   const snapshot = await assembleSnapshot(db);
   if (snapshot.revision !== expectedRevision) return refuse(409, "stale-preview");
-  const current = snapshot.sets.find(s => s.id === set);
+  const current = snapshot.sets.find((s) => s.id === set);
   if (!current) return refuse(404, "not-found");
   if (slug !== nextEditionSlug(current.editions, designation)) return refuse(409, "edition-sequence");
 
   const frozen = freezeEdition(snapshot, request);
-  if (!frozen.ok) return Response.json({
-    error: "publication-problems", problems: frozen.problems.map(problemText), publicationProblems: frozen.problems,
-  }, { status: 422, headers: { "cache-control": "private, no-store" } });
+  if (!frozen.ok)
+    return Response.json(
+      {
+        error: "publication-problems",
+        problems: frozen.problems.map(problemText),
+        publicationProblems: frozen.problems,
+      },
+      { status: 422, headers: { "cache-control": "private, no-store" } },
+    );
 
   const payload = frozen.payload;
   if (designation === "supplement") {
-    const final = current.editions.find(e => e.designation === "final");
+    const final = current.editions.find((e) => e.designation === "final");
     const previous = editionHistory(current.editions)[0];
     if (!final || !previous) return refuse(409, "edition-sequence");
-    const row = await db.prepare("SELECT * FROM editions WHERE set_id = ? AND slug = ?").bind(set, previous.slug).first<Record<string, unknown>>();
+    const row = await db
+      .prepare("SELECT * FROM editions WHERE set_id = ? AND slug = ?")
+      .bind(set, previous.slug)
+      .first<Record<string, unknown>>();
     if (!row) return refuse(409, "stale-preview");
     const older = editionDoc(row, set, previous.slug);
     const next = { ...payload, set, slug, name: title, designation, publishedBy: member.name, publishedAt: now };
     const diff = diffEditions(older, next);
-    const changed = new Set([...diff.added, ...diff.changed.map(item => item.id)]);
-    const cutChanged = [...diff.cutNew, ...diff.cutChanged].filter(id => !diff.removed.includes(id));
-    payload.supplement = { final: final.slug, previous: previous.slug, changed: payload.proposals.filter(p => changed.has(p.id)).map(p => p.id).concat(diff.removed, cutChanged) };
+    const changed = new Set([...diff.added, ...diff.changed.map((item) => item.id)]);
+    const cutChanged = [...diff.cutNew, ...diff.cutChanged].filter((id) => !diff.removed.includes(id));
+    payload.supplement = {
+      final: final.slug,
+      previous: previous.slug,
+      changed: payload.proposals
+        .filter((p) => changed.has(p.id))
+        .map((p) => p.id)
+        .concat(diff.removed, cutChanged),
+    };
   }
   const serialized = JSON.stringify(payload);
   const fields = [set, slug, title, designation, member.name, now, serialized];
@@ -85,9 +142,15 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
     roleGuard(db, member.fingerprint, set, CHAIR),
     guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND data_version = ?)", expectedRevision),
     guard(db, "NOT EXISTS (SELECT 1 FROM editions WHERE set_id = ? AND slug = ?)", set, slug),
-    db.prepare("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(...fields),
-    bump(db, now), readVersion(db),
+    db
+      .prepare(
+        "INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(...fields),
+    bump(db, now),
+    readVersion(db),
   ]);
-  if (result.conflict) return (await roleStill(db, member.fingerprint, set, CHAIR)) ? refuse(409, "stale-preview") : refuse(403, "forbidden");
+  if (result.conflict)
+    return (await roleStill(db, member.fingerprint, set, CHAIR)) ? refuse(409, "stale-preview") : refuse(403, "forbidden");
   return created({ set, slug, dataVersion: result.results.at(-1)?.results?.[0]?.["dataVersion"] });
 }

@@ -1,13 +1,13 @@
 <script lang="ts">
-  // Machine review (#70; SPEC §8, §9, §20): a proposal's latest advisory review, for the committee only. The reply is model output: plain
+  // Machine review (SPEC §8; §9; §20): a proposal's latest advisory review, for the committee only. The reply is model output: plain
   // text rendered through Markdown.svelte, never acted on. Running a review is not a write to the record, so it takes no app-wide write
   // lock and other actions stay available while it runs. Nothing shows while review is off or to someone who may not read it.
   import { untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
-  import { loadReview, requestReview, type ReviewRead } from "../core/client";
-  import { watchPassage } from "../core/passageUpdates";
-  import { REVIEW_FAILURE } from "../core/review";
-  import { session } from "../core/session";
+  import { loadReview, requestReview, type ReviewRead } from "../../core/client";
+  import { watchPassage } from "../../core/passageUpdates";
+  import { REVIEW_FAILURE } from "../../core/review";
+  import { session } from "../../core/session";
   let { set, number, revision, canRun }: { set: string; number: number; revision: number; canRun: boolean } = $props();
 
   let loaded = $state.raw<ReviewRead | null>(null);
@@ -52,7 +52,11 @@
   const shown = $derived(!!loaded && loaded.enabled);
   const running = $derived(requesting || review?.state === "running");
   const stale = $derived(!!loaded && (loaded.stale || (review !== null && review.revs[String(number)] !== revision)));
-  const label = $derived(review ? `Machine-generated suggestions from ${review.model}, for revision ${review.revs[String(number)] ?? "?"}. They advise only; nothing has been changed.` : "");
+  const label = $derived(
+    review
+      ? `Machine-generated suggestions from ${review.model}, for revision ${review.revs[String(number)] ?? "?"}. They advise only; nothing has been changed.`
+      : "",
+  );
 
   const run = async () => {
     const forSet = set;
@@ -100,8 +104,16 @@
 {/if}
 
 <style>
-  .machine-review > * + * { margin-top: var(--s-3); }
+  .machine-review > * + * {
+    margin-top: var(--s-3);
+  }
   /* Model output can hold long unbroken lines: they wrap, so the page never scrolls sideways at 360 px. */
-  .machine-review :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .machine-review :global(p), .machine-review :global(li) { overflow-wrap: anywhere; }
+  .machine-review :global(pre) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .machine-review :global(p),
+  .machine-review :global(li) {
+    overflow-wrap: anywhere;
+  }
 </style>

@@ -1,19 +1,49 @@
 // The paged export and the staged restore (SPEC §7, Portable backups): admin only, complete, validated over private staging, atomic.
 import { describe, expect, it, vi } from "vitest";
-import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "../src/core/hash";
-import { restoreBackup } from "../src/core/backupTransfer";
+import { fingerprint } from "../core/members";
+import { sha256Hex as sha } from "../core/hash";
+import { restoreBackup } from "../core/backupTransfer";
 import { TABLES } from "./backup";
 import { addComment, addMember } from "./seedD1";
 import { KEY, NOW, afterBatch, json } from "./testkit";
 import { readDrift } from "./signInState";
-import { Archive, build, call, CHAIR, count, deps, dump, exported, find, folder, importSet, listed, PAT, read, restore, ROOT, Row, Rows, rowsOf, seed, snapshot, t, tampered, version } from "./backupKit";
+import {
+  Archive,
+  build,
+  call,
+  CHAIR,
+  count,
+  deps,
+  dump,
+  exported,
+  find,
+  folder,
+  importSet,
+  listed,
+  PAT,
+  read,
+  restore,
+  ROOT,
+  Row,
+  Rows,
+  rowsOf,
+  seed,
+  snapshot,
+  t,
+  tampered,
+  version,
+} from "./backupKit";
 
 describe("the archive's columns", () => {
   it("are every column of every table, so a column added to the schema cannot be left out of a backup", async () => {
-    const columns = async (table: string) => (await t.db.prepare("SELECT name FROM pragma_table_info(?) ORDER BY cid").bind(table).all<{ name: string }>()).results.map((c) => c.name);
+    const columns = async (table: string) =>
+      (await t.db.prepare("SELECT name FROM pragma_table_info(?) ORDER BY cid").bind(table).all<{ name: string }>()).results.map(
+        (c) => c.name,
+      );
     for (const { sql, cols } of Object.values(TABLES)) expect(Object.keys(cols).sort(), sql).toEqual((await columns(sql)).sort());
-    expect((await columns("instance_settings")).filter((c) => c !== "id").sort()).toEqual(Object.keys((await exported())["instanceSettings"] as object).sort());
+    expect((await columns("instance_settings")).filter((c) => c !== "id").sort()).toEqual(
+      Object.keys((await exported())["instanceSettings"] as object).sort(),
+    );
   });
 });
 
@@ -23,7 +53,11 @@ describe("export", () => {
     await t.db.prepare("DELETE FROM status_events WHERE proposal_id = 'A.a1'").run();
     await expect(exported()).rejects.toMatchObject({ refusal: { problems: [expect.stringContaining("history")] } });
 
-    await t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 'Chris Chair', '2026-11-17', 'n')").run();
+    await t.db
+      .prepare(
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 'Chris Chair', '2026-11-17', 'n')",
+      )
+      .run();
     const archive = await exported();
     expect(find(archive, "statusEvents", { proposal_id: "A.a1" })["bound_rev"]).toBeNull();
     expect((await restore(archive)).status).toBe(201);
@@ -32,15 +66,53 @@ describe("export", () => {
   it("is the whole instance", async () => {
     await build();
     const a = await exported();
-    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "passageIdeas", "passageSuggestions", "proposalRevisions", "proposals", "reportRationales", "sets", "statusEvents", "v"]);
+    expect(Object.keys(a).sort()).toEqual([
+      "baseTexts",
+      "comments",
+      "documents",
+      "editions",
+      "exportedAt",
+      "format",
+      "instanceSettings",
+      "memberRoles",
+      "members",
+      "minorityReports",
+      "minoritySigners",
+      "passageIdeas",
+      "passageSuggestions",
+      "proposalRevisions",
+      "proposals",
+      "reportRationales",
+      "sets",
+      "statusEvents",
+      "v",
+    ]);
     expect(a["format"]).toBe("librecanon-backup");
     expect(a["exportedAt"]).toBe(NOW);
     expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1", "D"]);
     expect(rowsOf(a, "baseTexts")).toHaveLength(2); // the old text stays, so the proposals can be rebased after a restore
     expect(rowsOf(a, "statusEvents")).toHaveLength(2);
     expect(find(a, "comments", { proposal_id: "A" })["quote"]).toBe("One.\nTwo.");
-    expect(rowsOf(a, "minorityReports")).toEqual([{ set_id: "mini", proposal_id: "D", for_id: "A", declarer_fingerprint: await fingerprint(PAT, KEY), declarer_name: "Pat Member", created_at: "2026-11-17T00:00:00Z" }]);
-    expect(rowsOf(a, "minoritySigners")).toEqual([{ set_id: "mini", proposal_id: "D", fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", note: "Except the proviso", created_at: "2026-11-17T00:00:00Z" }]);
+    expect(rowsOf(a, "minorityReports")).toEqual([
+      {
+        set_id: "mini",
+        proposal_id: "D",
+        for_id: "A",
+        declarer_fingerprint: await fingerprint(PAT, KEY),
+        declarer_name: "Pat Member",
+        created_at: "2026-11-17T00:00:00Z",
+      },
+    ]);
+    expect(rowsOf(a, "minoritySigners")).toEqual([
+      {
+        set_id: "mini",
+        proposal_id: "D",
+        fingerprint: await fingerprint(PAT, KEY),
+        name: "Pat Member",
+        note: "Except the proviso",
+        created_at: "2026-11-17T00:00:00Z",
+      },
+    ]);
   });
 
   it("holds fingerprints and never an email address", async () => {
@@ -61,7 +133,9 @@ describe("export", () => {
 
   it("refuses a download when the sign-in is gone", async () => {
     await build();
-    await expect(exported(ROOT, deps({ verify: async () => Response.json({ error: "missing" }, { status: 401 }) }))).rejects.toMatchObject({ refusal: { status: 401 } });
+    await expect(exported(ROOT, deps({ verify: async () => Response.json({ error: "missing" }, { status: 401 }) }))).rejects.toMatchObject({
+      refusal: { status: 401 },
+    });
   });
 });
 
@@ -80,7 +154,11 @@ describe("restore", { timeout: 60_000 }, () => {
     // Revision is the cache key: it moves on, past both the archive's and this database's, so no stale copy is ever served for it.
     expect(after.revision).toBe(Number((archive["instanceSettings"] as Record<string, unknown>)["data_version"]) + 1);
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
-    expect(after.sets[0]!.proposals.map((p) => [p.behind?.result, p.locked, p.status])).toEqual([["rebased", true, "discussing"], ["rebased", true, "adopted"], ["rebased", false, "discussing"]]);
+    expect(after.sets[0]!.proposals.map((p) => [p.behind?.result, p.locked, p.status])).toEqual([
+      ["rebased", true, "discussing"],
+      ["rebased", true, "adopted"],
+      ["rebased", false, "discussing"],
+    ]);
     const again = await exported();
     expect({ ...again, exportedAt: 0, instanceSettings: 0 }).toEqual({ ...archive, exportedAt: 0, instanceSettings: 0 });
   });
@@ -99,27 +177,32 @@ describe("restore", { timeout: 60_000 }, () => {
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
   });
 
-  const staged = (archive: unknown) => restoreBackup(
-    new File([JSON.stringify(archive)], "backup.json"), false, new AbortController().signal,
-    (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT),
-  );
+  const staged = (archive: unknown) =>
+    restoreBackup(new File([JSON.stringify(archive)], "backup.json"), false, new AbortController().signal, (input, init) =>
+      call(String(input), JSON.parse(String(init?.body)), ROOT),
+    );
 
   it("takes through staging what it takes whole, across a revision and a history longer than one step", async () => {
     await build();
     const archive = await exported();
     const base = String(find(archive, "documents", { id: "bylaws" })["sha"]);
     const texts = Array.from({ length: 150 }, (_, i) => "Wording " + i);
-    find(archive, "proposalRevisions", { proposal_id: "A", rev: 1 })["changes_json"] = JSON.stringify(texts.map((text) => ({ docId: "bylaws", baseSha: base, text })));
+    find(archive, "proposalRevisions", { proposal_id: "A", rev: 1 })["changes_json"] = JSON.stringify(
+      texts.map((text) => ({ docId: "bylaws", baseSha: base, text })),
+    );
     const amendment = find(archive, "proposalRevisions", { proposal_id: "A.a1", rev: 1 });
     amendment["changes_json"] = JSON.stringify([{ docId: "bylaws", baseSha: await sha(texts.at(-1)!), text: "On top." }]);
     const events = rowsOf(archive, "statusEvents");
     const consider = find(archive, "statusEvents", { proposal_id: "A", event_kind: "consider" });
     const top = Math.max(...events.map((e) => Number(e["id"])));
-    for (let i = 0; i < 140; i++) events.push({ ...consider, id: top + 1 + i, ...(i % 2 ? {} : { event_kind: "return_to_drafting", note: "Released" }) });
+    for (let i = 0; i < 140; i++)
+      events.push({ ...consider, id: top + 1 + i, ...(i % 2 ? {} : { event_kind: "return_to_drafting", note: "Released" }) });
     const whole = await restore(archive);
     expect(whole.status === 201 ? "" : await listed(whole)).toBe("");
     expect(await staged(archive)).toMatchObject({ ok: true });
-    const lock = tampered(archive, (c) => { find(c, "proposals", { id: "A" })["lock_state"] = "draft"; });
+    const lock = tampered(archive, (c) => {
+      find(c, "proposals", { id: "A" })["lock_state"] = "draft";
+    });
     expect(await staged(lock)).toMatchObject({ ok: false, refusal: { problems: [expect.stringContaining("history")] } });
     amendment["changes_json"] = JSON.stringify([{ docId: "bylaws", baseSha: await sha("never written"), text: "On top." }]);
     expect(await staged(archive)).toMatchObject({ ok: false, refusal: { problems: [expect.stringContaining("baseSha")] } });
@@ -137,20 +220,42 @@ describe("restore", { timeout: 60_000 }, () => {
 
   it("restores the instance settings too, not only the sets", async () => {
     await build();
-    await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted', easter_eggs = 0, organization_json = '{\"name\":\"Mini\"}', branding_json = '{\"title\":\"T\"}', minority_report_json = '{\"allowed\":false,\"minSigners\":3}'").run();
+    await t.db
+      .prepare(
+        'UPDATE instance_settings SET visibility = \'redacted\', easter_eggs = 0, organization_json = \'{"name":"Mini"}\', branding_json = \'{"title":"T"}\', minority_report_json = \'{"allowed":false,"minSigners":3}\'',
+      )
+      .run();
     const archive = await exported();
-    await t.db.prepare("UPDATE instance_settings SET visibility = 'private', easter_eggs = 1, organization_json = '{}', branding_json = '{}'").run();
+    await t.db
+      .prepare("UPDATE instance_settings SET visibility = 'private', easter_eggs = 1, organization_json = '{}', branding_json = '{}'")
+      .run();
     expect((await restore({ ...archive, confirmOpen: true })).status).toBe(201); // redacted over private opens the instance: it needs the word
-    const row = (await t.db.prepare("SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json FROM instance_settings").first())!;
-    expect(row).toEqual({ visibility: "redacted", easter_eggs: 0, organization_json: '{"name":"Mini"}', branding_json: '{"title":"T"}', minority_report_json: '{"allowed":false,"minSigners":3}' });
+    const row = (await t.db
+      .prepare("SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json FROM instance_settings")
+      .first())!;
+    expect(row).toEqual({
+      visibility: "redacted",
+      easter_eggs: 0,
+      organization_json: '{"name":"Mini"}',
+      branding_json: '{"title":"T"}',
+      minority_report_json: '{"allowed":false,"minSigners":3}',
+    });
   });
 
-  it("leaves machine review out of the archive, and a restore clears reviews and usage but keeps the review settings (#70)", async () => {
+  it("leaves machine review out of the archive, and a restore clears reviews and usage but keeps the review settings", async () => {
     await build();
     const print = "a".repeat(64);
     await t.db.batch([
-      t.db.prepare("UPDATE review_settings SET enabled = 1, confirmed_host = 'llm.example.com', model = 'gpt-test', instructions = 'Be brief.', mode = 'auto', hourly_limit = 30, person_hourly_limit = 3, window_start = ?, window_count = 4 WHERE id = 1").bind(NOW),
-      t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('mini', 1, 'done', 'r', 'gpt-test', '{}', 'No problems found.', ?, ?, ?)").bind(NOW, NOW, NOW),
+      t.db
+        .prepare(
+          "UPDATE review_settings SET enabled = 1, confirmed_host = 'llm.example.com', model = 'gpt-test', instructions = 'Be brief.', mode = 'auto', hourly_limit = 30, person_hourly_limit = 3, window_start = ?, window_count = 4 WHERE id = 1",
+        )
+        .bind(NOW),
+      t.db
+        .prepare(
+          "INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('mini', 1, 'done', 'r', 'gpt-test', '{}', 'No problems found.', ?, ?, ?)",
+        )
+        .bind(NOW, NOW, NOW),
       t.db.prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 2)").bind(print, NOW),
     ]);
     const archive = await exported();
@@ -161,13 +266,17 @@ describe("restore", { timeout: 60_000 }, () => {
     expect(await count("reviews")).toBe(0);
     expect(await count("review_usage")).toBe(0);
     expect(await t.db.prepare("SELECT * FROM review_settings").first()).toEqual(settings);
-    // Restoring a private archive over an open instance turns review off and clears the confirmed host (#70).
+    // Restoring a private archive over an open instance turns review off and clears the confirmed host.
     await t.db.prepare("UPDATE instance_settings SET visibility = 'public'").run();
     expect((await restore(archive)).status).toBe(201);
-    expect(await t.db.prepare("SELECT enabled, confirmed_host, model FROM review_settings").first()).toEqual({ enabled: 0, confirmed_host: null, model: "gpt-test" });
+    expect(await t.db.prepare("SELECT enabled, confirmed_host, model FROM review_settings").first()).toEqual({
+      enabled: 0,
+      confirmed_host: null,
+      model: "gpt-test",
+    });
   });
 
-  it("leaves the sign-in list's state out of the archive, and a restore marks the list as possibly out of step (#77)", async () => {
+  it("leaves the sign-in list's state out of the archive, and a restore marks the list as possibly out of step", async () => {
     await build();
     await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'x', lease_until = '2000-01-01T00:00:00.000Z' WHERE id = 1").run();
     const archive = await exported();
@@ -181,11 +290,18 @@ describe("restore", { timeout: 60_000 }, () => {
     expect(await readDrift(t.db)).toEqual({ since: new Date(NOW).toISOString(), step: "restore" });
     expect(await t.db.prepare("SELECT lease_holder FROM sign_in_state").first()).toEqual({ lease_holder: null }); // the expired lease was taken and let go
     // A restore replaces the roster under a check that is running: it waits its turn, so the check cannot clear the marker it sets.
-    await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'tidy', lease_until = '2999-01-01T00:00:00.000Z', drift_step = NULL, drift_since = NULL WHERE id = 1").run();
+    await t.db
+      .prepare(
+        "UPDATE sign_in_state SET lease_holder = 'tidy', lease_until = '2999-01-01T00:00:00.000Z', drift_step = NULL, drift_since = NULL WHERE id = 1",
+      )
+      .run();
     const version = await t.db.prepare("SELECT data_version FROM instance_settings").first();
     // The app waits ten seconds between its asks while the check runs: skip the waiting, keep the asking.
     const realTimeout = globalThis.setTimeout;
-    const quick = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => realTimeout(fn, ms === 10_000 ? 0 : ms, ...rest)) as typeof setTimeout);
+    const quick = vi
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) =>
+        realTimeout(fn, ms === 10_000 ? 0 : ms, ...rest)) as typeof setTimeout);
     const busy = await restore(archive, ROOT, withAccess).finally(() => quick.mockRestore());
     expect([busy.status, await busy.json()]).toEqual([409, { error: "sign-in-busy" }]);
     expect(await t.db.prepare("SELECT data_version FROM instance_settings").first()).toEqual(version);
@@ -201,7 +317,11 @@ describe("restore", { timeout: 60_000 }, () => {
       await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(live).run();
       return archive;
     };
-    it.each([["private", "public"], ["private", "redacted"], ["redacted", "public"]])("opening it (%s to %s) needs confirmOpen, and without it changes nothing", async (live, inArchive) => {
+    it.each([
+      ["private", "public"],
+      ["private", "redacted"],
+      ["redacted", "public"],
+    ])("opening it (%s to %s) needs confirmOpen, and without it changes nothing", async (live, inArchive) => {
       const archive = await withVisibility(live, inArchive);
       const before = await dump();
       const res = await restore(archive);
@@ -211,7 +331,11 @@ describe("restore", { timeout: 60_000 }, () => {
       expect((await restore({ ...archive, confirmOpen: true })).status).toBe(201);
       expect((await t.db.prepare("SELECT visibility FROM instance_settings").first<{ visibility: string }>())!.visibility).toBe(inArchive);
     });
-    it.each([["public", "private"], ["public", "redacted"], ["private", "private"]])("closing it or leaving it (%s to %s) needs no confirmation", async (live, inArchive) => {
+    it.each([
+      ["public", "private"],
+      ["public", "redacted"],
+      ["private", "private"],
+    ])("closing it or leaving it (%s to %s) needs no confirmation", async (live, inArchive) => {
       expect((await restore(await withVisibility(live, inArchive))).status).toBe(201);
     });
   });
@@ -235,7 +359,15 @@ describe("restore", { timeout: 60_000 }, () => {
       await build();
       const a = await exported();
       // The roles of the removed member would be left pointing at nobody: take them out so the refusal is the self-lockout, not a dangling key.
-      const archive = tampered(a, (c) => (change(c), (c["memberRoles"] = rowsOf(c, "memberRoles").filter((r) => (c["members"] as Rows).some((m) => m["fingerprint"] === r["fingerprint"])))));
+      const archive = tampered(
+        a,
+        (c) => (
+          change(c),
+          (c["memberRoles"] = rowsOf(c, "memberRoles").filter((r) =>
+            (c["members"] as Rows).some((m) => m["fingerprint"] === r["fingerprint"]),
+          ))
+        ),
+      );
       const before = await dump();
       const res = await restore(archive);
       expect(res.status).toBe(409);
@@ -244,15 +376,17 @@ describe("restore", { timeout: 60_000 }, () => {
     });
   });
 
-
   describe("a request that loses a race", () => {
-    it("with the Access settings, a refused restore lets the lease go and leaves no marker (#77)", async () => {
+    it("with the Access settings, a refused restore lets the lease go and leaves no marker", async () => {
       await build();
       const archive = await exported();
       const raced = afterBatch(t.db, 2, () => t.db.prepare("UPDATE members SET admin = 0 WHERE name = 'Ruth Root'").run());
       const access = { access: () => ({ read: async () => [], write: async () => undefined }) };
       expect((await restore(archive, ROOT, deps({ db: raced, ...access }))).status).toBe(403);
-      expect(await t.db.prepare("SELECT lease_holder, drift_step FROM sign_in_state").first()).toEqual({ lease_holder: null, drift_step: null });
+      expect(await t.db.prepare("SELECT lease_holder, drift_step FROM sign_in_state").first()).toEqual({
+        lease_holder: null,
+        drift_step: null,
+      });
     });
 
     it("an admin demoted after the checks is refused (403) and nothing is written", async () => {
@@ -264,7 +398,6 @@ describe("restore", { timeout: 60_000 }, () => {
       await t.db.prepare("UPDATE members SET admin = 1 WHERE name = 'Ruth Root'").run();
       expect(await dump()).toEqual(before);
     });
-
   });
 });
 

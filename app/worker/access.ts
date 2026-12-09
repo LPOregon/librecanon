@@ -31,13 +31,19 @@ export function cloudflareAccess(env: { token: string; account: string; policy: 
   async function call(method: "GET" | "PUT", body?: unknown): Promise<Record<string, unknown>> {
     let answer: unknown;
     try {
-      const res = await fetcher(url, { method, headers: { authorization: `Bearer ${env.token}`, "content-type": "application/json" }, ...(body !== undefined && { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10_000) });
+      const res = await fetcher(url, {
+        method,
+        headers: { authorization: `Bearer ${env.token}`, "content-type": "application/json" },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!res.ok) throw new AccessError(`access ${method} failed`);
       answer = await res.json();
     } catch {
       throw new AccessError(`access ${method} failed`); // never the cause: it can hold the token or the answer
     }
-    if (!isObj(answer) || answer["success"] !== true || !isObj(answer["result"]) || !Array.isArray(answer["result"]["include"])) throw new AccessError(`access ${method} failed`);
+    if (!isObj(answer) || answer["success"] !== true || !isObj(answer["result"]) || !Array.isArray(answer["result"]["include"]))
+      throw new AccessError(`access ${method} failed`);
     return answer["result"];
   }
 
@@ -48,7 +54,10 @@ export function cloudflareAccess(env: { token: string; account: string; policy: 
     },
     async write(emails) {
       if (!held) throw new AccessError("access write before read");
-      const rules = [...(held["include"] as unknown[]).filter((r) => emailOf(r) === undefined), ...emails.map((email) => ({ email: { email } }))];
+      const rules = [
+        ...(held["include"] as unknown[]).filter((r) => emailOf(r) === undefined),
+        ...emails.map((email) => ({ email: { email } })),
+      ];
       if (rules.length === 0) throw new AccessError("access policy would have no rule"); // a policy needs at least one include rule
       const settings = Object.fromEntries(Object.entries(held).filter(([k]) => !(READ_ONLY as readonly string[]).includes(k)));
       held = await call("PUT", { ...settings, include: rules });

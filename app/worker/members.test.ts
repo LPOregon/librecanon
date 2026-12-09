@@ -1,7 +1,7 @@
 // POST /api/members and the Access policy client (SPEC §10, "The sign-in list follows the tables"): who may change the roster, in what
 // order D1 and the Access policy change, and what is refused.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { fingerprint } from "../src/core/members";
+import { fingerprint } from "../core/members";
 import { AccessError, cloudflareAccess, type AccessClient } from "./access";
 import { REWRITTEN } from "./members";
 import { addComment, addMember, addProposal, addRationale, addStatusEvent } from "./seedD1";
@@ -61,9 +61,25 @@ const withAccess = (over: Parameters<typeof deps>[0] = {}) => deps({ access: () 
 const act = (body: Record<string, unknown>, as = ROOT, d = withAccess()) => call("/api/members", body, as, d);
 
 const count = async (table: string) => (await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
-const rolesOf = async (email: string) => Object.fromEntries((await t.db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(await fp(email)).all<{ set_id: string; role: string }>()).results.map((r) => [r.set_id, r.role]));
-const memberOf = async (email: string) => t.db.prepare("SELECT name, admin FROM members WHERE fingerprint = ?").bind(await fp(email)).first<{ name: string; admin: number }>();
-const dump = async () => ({ members: (await t.db.prepare("SELECT * FROM members ORDER BY fingerprint").all()).results, roles: (await t.db.prepare("SELECT * FROM member_roles ORDER BY fingerprint, set_id").all()).results, version: (await t.db.prepare("SELECT data_version FROM instance_settings").first())!["data_version"] });
+const rolesOf = async (email: string) =>
+  Object.fromEntries(
+    (
+      await t.db
+        .prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?")
+        .bind(await fp(email))
+        .all<{ set_id: string; role: string }>()
+    ).results.map((r) => [r.set_id, r.role]),
+  );
+const memberOf = async (email: string) =>
+  t.db
+    .prepare("SELECT name, admin FROM members WHERE fingerprint = ?")
+    .bind(await fp(email))
+    .first<{ name: string; admin: number }>();
+const dump = async () => ({
+  members: (await t.db.prepare("SELECT * FROM members ORDER BY fingerprint").all()).results,
+  roles: (await t.db.prepare("SELECT * FROM member_roles ORDER BY fingerprint, set_id").all()).results,
+  version: (await t.db.prepare("SELECT data_version FROM instance_settings").first())!["data_version"],
+});
 
 const config = (id: string) => `v: 2
 id: ${id}
@@ -80,7 +96,10 @@ template: []
 beforeEach(async () => {
   await t.reset();
   await addMember(t.db, { fingerprint: await fp(ROOT), name: "Ruth Root", admin: true });
-  for (const id of ["mini", "other"]) expect((await call("/api/admin/import-set", { config: config(id), files: { "bylaws.md": "# Bylaws\n\nOne.\n" } }, ROOT)).status).toBe(201);
+  for (const id of ["mini", "other"])
+    expect((await call("/api/admin/import-set", { config: config(id), files: { "bylaws.md": "# Bylaws\n\nOne.\n" } }, ROOT)).status).toBe(
+      201,
+    );
   await addMember(t.db, { fingerprint: await fp(CHAIR), name: "Chris Chair", roles: { mini: "chair" } });
   await addMember(t.db, { fingerprint: await fp(PAT), name: "Pat Member", roles: { mini: "member" } });
   await addMember(t.db, { fingerprint: await fp(OTHER_CHAIR), name: "Olive Other", roles: { other: "chair" } });
@@ -101,12 +120,16 @@ describe("add", () => {
   it("stores a fingerprint and never the address, and never returns one", async () => {
     const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR);
     expect(await res.clone().text()).not.toContain("example.org");
-    const rows = JSON.stringify([(await t.db.prepare("SELECT * FROM members").all()).results, (await t.db.prepare("SELECT * FROM member_roles").all()).results]);
+    const rows = JSON.stringify([
+      (await t.db.prepare("SELECT * FROM members").all()).results,
+      (await t.db.prepare("SELECT * FROM member_roles").all()).results,
+    ]);
     expect(rows).not.toContain("new.person");
   });
 
   it("lets a chair add an alternate, a non-voting member or a member to their own set, and nothing more", async () => {
-    for (const role of ["alternate", "nonvoting", "member"]) expect((await act({ action: "add", email: `${role}@example.org`, name: `A ${role}`, set: "mini", role }, CHAIR)).status).toBe(201);
+    for (const role of ["alternate", "nonvoting", "member"])
+      expect((await act({ action: "add", email: `${role}@example.org`, name: `A ${role}`, set: "mini", role }, CHAIR)).status).toBe(201);
     const before = await dump();
     access.log = [];
     for (const body of [
@@ -114,7 +137,8 @@ describe("add", () => {
       { action: "add", email: NEW, name: "Nina", admin: true }, // so is the admin flag
       { action: "add", email: NEW, name: "Nina", set: "mini", role: "member", admin: true }, // even beside a role the chair may give
       { action: "add", email: NEW, name: "Nina", set: "other", role: "member" }, // another committee's roster
-    ]) expect((await act(body, CHAIR)).status).toBe(403);
+    ])
+      expect((await act(body, CHAIR)).status).toBe(403);
     expect(await dump()).toEqual(before);
     expect(access.log).toEqual([]); // refused before the policy, not after it
   });
@@ -177,7 +201,9 @@ describe("add", () => {
   });
 
   it("matches the address whatever its case: Access and the fingerprint both fold it", async () => {
-    expect((await act({ action: "add", email: "  New.Person@Example.ORG ", name: "Nina New", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+    expect(
+      (await act({ action: "add", email: "  New.Person@Example.ORG ", name: "Nina New", set: "mini", role: "member" }, CHAIR)).status,
+    ).toBe(201);
     expect(await rolesOf(NEW)).toEqual({ mini: "member" });
     expect(access.emails).toContain(NEW);
   });
@@ -204,19 +230,25 @@ describe("add", () => {
     expect(res.status).toBe(403);
     expect(await memberOf(NEW)).toBeNull();
     expect(access.emails).toContain(NEW); // the one thing left behind: an address too many, which a tidy removes
-    expect(await readDrift(t.db)).toMatchObject({ step: "tidy" }); // and Admin says so until that tidy (#77)
+    expect(await readDrift(t.db)).toMatchObject({ step: "tidy" }); // and Admin says so until that tidy
   });
 
   it("a refused add that found its address already on the policy leaves no marker: nothing changed", async () => {
     access.emails = [...access.emails, NEW];
     const raced = afterBatch(t.db, 2, () => t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(CHAIR_FP).run());
-    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db: raced }))).status).toBe(403);
+    expect(
+      (await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db: raced }))).status,
+    ).toBe(403);
     expect(await readDrift(t.db)).toBeNull();
   });
 
   it("puts an address back that a simultaneous change to the policy overwrote after the commit", async () => {
     const overwritten = () => ((access.emails = access.emails.filter((e) => e !== NEW)), Promise.resolve());
-    const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db: afterBatch(t.db, 3, overwritten) }));
+    const res = await act(
+      { action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" },
+      CHAIR,
+      withAccess({ db: afterBatch(t.db, 3, overwritten) }),
+    );
     expect(res.status).toBe(201);
     expect(access.emails).toContain(NEW);
   });
@@ -244,7 +276,11 @@ describe("add", () => {
 
   it("puts an address back when a simultaneous change both dropped it and put a stale one in its place", async () => {
     const swapped = () => ((access.emails = [...access.emails.filter((e) => e !== NEW), STALE]), Promise.resolve());
-    await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db: afterBatch(t.db, 3, swapped) }));
+    await act(
+      { action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" },
+      CHAIR,
+      withAccess({ db: afterBatch(t.db, 3, swapped) }),
+    );
     expect(access.emails.sort()).toEqual([ROOT, CHAIR, PAT, OTHER_CHAIR, NEW].sort());
   });
 
@@ -255,17 +291,35 @@ describe("add", () => {
   });
 
   it("is refused (400) for an address with an invisible character in it", async () => {
-    for (const email of ["new\u200b.person@example.org", "new\u00ad@example.org", "new\u0000@example.org"]) expect((await act({ action: "add", email, name: "N N", set: "mini", role: "member" }, CHAIR)).status).toBe(400);
+    for (const email of ["new\u200b.person@example.org", "new\u00ad@example.org", "new\u0000@example.org"])
+      expect((await act({ action: "add", email, name: "N N", set: "mini", role: "member" }, CHAIR)).status).toBe(400);
   });
 
   it("is a conflict (409), not a server error, when the set disappears after the checks", async () => {
-    const vanish = () => t.db.batch(["base_texts WHERE set_id", "documents WHERE set_id", "member_roles WHERE set_id", "sets WHERE id"].map((where) => t.db.prepare(`DELETE FROM ${where} = 'other'`)));
-    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "other", role: "member" }, ROOT, withAccess({ db: afterBatch(t.db, 2, vanish) }))).status).toBe(409);
+    const vanish = () =>
+      t.db.batch(
+        ["base_texts WHERE set_id", "documents WHERE set_id", "member_roles WHERE set_id", "sets WHERE id"].map((where) =>
+          t.db.prepare(`DELETE FROM ${where} = 'other'`),
+        ),
+      );
+    expect(
+      (
+        await act(
+          { action: "add", email: NEW, name: "Nina New", set: "other", role: "member" },
+          ROOT,
+          withAccess({ db: afterBatch(t.db, 2, vanish) }),
+        )
+      ).status,
+    ).toBe(409);
   });
 
   it("a person already on the list who is removed after the checks is a conflict (409), not a half-written role", async () => {
     const gone = () => t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(PAT_FP).run();
-    const res = await act({ action: "add", email: PAT, name: "Pat Member", set: "other", role: "member" }, OTHER_CHAIR, withAccess({ db: afterBatch(t.db, 2, gone) }));
+    const res = await act(
+      { action: "add", email: PAT, name: "Pat Member", set: "other", role: "member" },
+      OTHER_CHAIR,
+      withAccess({ db: afterBatch(t.db, 2, gone) }),
+    );
     expect(res.status).toBe(409);
     expect(await rolesOf(PAT)).toEqual({});
   });
@@ -277,8 +331,13 @@ describe("add", () => {
   });
 
   it("the same person added by someone else after the checks is a conflict (409), and their entry stands", async () => {
-    const theirs = () => call("/api/members", { action: "add", email: NEW, name: "First Name", set: "other", role: "member" }, OTHER_CHAIR, withAccess());
-    const res = await act({ action: "add", email: NEW, name: "Second Name", set: "mini", role: "member" }, CHAIR, withAccess({ db: afterBatch(t.db, 2, theirs) }));
+    const theirs = () =>
+      call("/api/members", { action: "add", email: NEW, name: "First Name", set: "other", role: "member" }, OTHER_CHAIR, withAccess());
+    const res = await act(
+      { action: "add", email: NEW, name: "Second Name", set: "mini", role: "member" },
+      CHAIR,
+      withAccess({ db: afterBatch(t.db, 2, theirs) }),
+    );
     expect(res.status).toBe(409);
     expect(await memberOf(NEW)).toEqual({ name: "First Name", admin: 0 });
     expect(await rolesOf(NEW)).toEqual({ other: "member" });
@@ -324,7 +383,10 @@ describe("remove", () => {
   it("refuses a chair acting on another chair before it reaches the transaction", async () => {
     await addMember(t.db, { fingerprint: await fp("chair2@example.org"), name: "Cleo Chair", roles: { mini: "chair" } });
     let reached = false;
-    for (const body of [{ action: "remove", email: "chair2@example.org", set: "mini" }, { action: "set-role", email: "chair2@example.org", set: "mini", role: "member" }]) {
+    for (const body of [
+      { action: "remove", email: "chair2@example.org", set: "mini" },
+      { action: "set-role", email: "chair2@example.org", set: "mini", role: "member" },
+    ]) {
       const watch = afterBatch(t.db, 3, async () => void (reached = true)); // the 3rd batch is the write
       expect((await act(body, CHAIR, withAccess({ db: watch }))).status).toBe(403);
     }
@@ -333,7 +395,22 @@ describe("remove", () => {
 
   it("reports a failure after the tables changed as a failed sign-in step, not as a failed request", async () => {
     const real = t.db;
-    const broken = { prepare: (sql: string) => { const st = real.prepare(sql); return sql.includes("sum(admin)") ? { bind: () => broken.prepare(sql), first: async () => { throw new Error("D1 went away"); }, all: st.all, run: st.run } : st; }, batch: real.batch.bind(real) } as unknown as typeof real;
+    const broken = {
+      prepare: (sql: string) => {
+        const st = real.prepare(sql);
+        return sql.includes("sum(admin)")
+          ? {
+              bind: () => broken.prepare(sql),
+              first: async () => {
+                throw new Error("D1 went away");
+              },
+              all: st.all,
+              run: st.run,
+            }
+          : st;
+      },
+      batch: real.batch.bind(real),
+    } as unknown as typeof real;
     const res = await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, withAccess({ db: broken }));
     expect(res.status).toBe(201);
     expect(await json(res)).toMatchObject({ signIn: { failed: "remove" } });
@@ -355,7 +432,10 @@ describe("remove", () => {
   it("never removes the caller", async () => {
     await act({ action: "add", email: "second@example.org", name: "Sam Second", admin: true });
     const before = await dump();
-    for (const body of [{ action: "remove", email: ROOT }, { action: "remove", email: ROOT, set: "mini" }]) {
+    for (const body of [
+      { action: "remove", email: ROOT },
+      { action: "remove", email: ROOT, set: "mini" },
+    ]) {
       const res = await act(body);
       expect(res.status).toBe(409);
       expect(await json(res)).toEqual({ error: "self" });
@@ -383,7 +463,7 @@ describe("remove", () => {
     expect([res.status, await json(res)]).toMatchObject([201, { signIn: { skipped: true, removed: false } }]);
     expect(await rolesOf(PAT)).toEqual({ other: "member" });
     const ok = await act({ action: "remove", email: PAT, set: "other" }, OTHER_CHAIR);
-    expect((await json(ok))).not.toMatchObject({ signIn: { skipped: true } });
+    expect(await json(ok)).not.toMatchObject({ signIn: { skipped: true } });
   });
 
   it("refuses a person who is not on the list (404)", async () => {
@@ -409,7 +489,8 @@ describe("remove", () => {
   });
 
   it("is a conflict (409), and nothing is removed, when the person gains a role elsewhere after the checks: the entry would take it with it", async () => {
-    const gains = () => t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(PAT_FP).run();
+    const gains = () =>
+      t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(PAT_FP).run();
     const res = await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, withAccess({ db: afterBatch(t.db, 2, gains) }));
     expect(res.status).toBe(409);
     expect(await rolesOf(PAT)).toEqual({ mini: "member", other: "member" });
@@ -458,9 +539,12 @@ describe("set-role and set-admin", () => {
     expect((await act({ action: "set-role", email: NEW, set: "mini", role: "member" })).status).toBe(404);
   });
 
-  describe("a first role in a set, for someone already on the roster (#36)", () => {
+  describe("a first role in a set, for someone already on the roster", () => {
     it("lets an admin give any role, chair included, in any set, with no policy call", async () => {
-      for (const [role, set] of [["member", "other"], ["chair", "mini"]] as const) {
+      for (const [role, set] of [
+        ["member", "other"],
+        ["chair", "mini"],
+      ] as const) {
         expect((await act({ action: "set-role", email: ROOT, set, role })).status).toBe(201);
         expect((await rolesOf(ROOT))[set]).toBe(role);
       }
@@ -469,7 +553,10 @@ describe("set-role and set-admin", () => {
 
     it("is the admin's alone: a chair gets the same 404 as for a stranger, so ids cannot be probed, and nothing is written", async () => {
       const before = await dump();
-      const id = (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).first<{ id: number }>())!.id;
+      const id = (await t.db
+        .prepare("SELECT id FROM members WHERE fingerprint = ?")
+        .bind(await fp(OTHER_CHAIR))
+        .first<{ id: number }>())!.id;
       for (const body of [{ id }, { email: OTHER_CHAIR }, { email: ROOT }, { id: 99999 }, { email: NEW }]) {
         expect([(await act({ action: "set-role", set: "mini", role: "member", ...body }, CHAIR)).status, "mini"]).toEqual([404, "mini"]);
       }
@@ -480,40 +567,72 @@ describe("set-role and set-admin", () => {
     });
 
     it("is a conflict (409) when the person gained a role in that set after the checks, and keeps that role", async () => {
-      const gain = () => t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'chair')").bind(PAT_FP).run();
-      const res = await act({ action: "set-role", email: PAT, set: "other", role: "member" }, ROOT, withAccess({ db: afterBatch(t.db, 2, gain) }));
+      const gain = () =>
+        t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'chair')").bind(PAT_FP).run();
+      const res = await act(
+        { action: "set-role", email: PAT, set: "other", role: "member" },
+        ROOT,
+        withAccess({ db: afterBatch(t.db, 2, gain) }),
+      );
       expect(res.status).toBe(409);
       expect((await rolesOf(PAT))["other"]).toBe("chair");
     });
 
     it("is a conflict (409) when the person was removed and added back (a new id) after the checks", async () => {
-      const id = (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).first<{ id: number }>())!.id;
+      const id = (await t.db
+        .prepare("SELECT id FROM members WHERE fingerprint = ?")
+        .bind(await fp(OTHER_CHAIR))
+        .first<{ id: number }>())!.id;
       const reuse = async () => {
-        await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).run();
-        await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).run();
+        await t.db
+          .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+          .bind(await fp(OTHER_CHAIR))
+          .run();
+        await t.db
+          .prepare("DELETE FROM members WHERE fingerprint = ?")
+          .bind(await fp(OTHER_CHAIR))
+          .run();
         await addMember(t.db, { fingerprint: await fp(OTHER_CHAIR), name: "Olive Again" });
       };
-      expect((await act({ action: "set-role", id, set: "mini", role: "member" }, ROOT, withAccess({ db: afterBatch(t.db, 2, reuse) }))).status).toBe(409);
+      expect(
+        (await act({ action: "set-role", id, set: "mini", role: "member" }, ROOT, withAccess({ db: afterBatch(t.db, 2, reuse) }))).status,
+      ).toBe(409);
       expect(await rolesOf(OTHER_CHAIR)).toEqual({});
     });
 
     it("an admin demoted after the checks cannot give a role (403)", async () => {
-      const raced = afterBatch(t.db, 2, async () => void (await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fp(ROOT)).run()));
-      expect((await act({ action: "set-role", email: PAT, set: "other", role: "member" }, ROOT, withAccess({ db: raced }))).status).toBe(403);
+      const raced = afterBatch(
+        t.db,
+        2,
+        async () =>
+          void (await t.db
+            .prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?")
+            .bind(await fp(ROOT))
+            .run()),
+      );
+      expect((await act({ action: "set-role", email: PAT, set: "other", role: "member" }, ROOT, withAccess({ db: raced }))).status).toBe(
+        403,
+      );
       expect((await rolesOf(PAT))["other"]).toBeUndefined();
     });
   });
 
   it("is a conflict (409) when the role changed after the checks", async () => {
     const promote = () => t.db.prepare("UPDATE member_roles SET role = 'chair' WHERE fingerprint = ?").bind(PAT_FP).run();
-    const res = await act({ action: "set-role", email: PAT, set: "mini", role: "alternate" }, CHAIR, withAccess({ db: afterBatch(t.db, 2, promote) }));
+    const res = await act(
+      { action: "set-role", email: PAT, set: "mini", role: "alternate" },
+      CHAIR,
+      withAccess({ db: afterBatch(t.db, 2, promote) }),
+    );
     expect(res.status).toBe(409);
     expect(await rolesOf(PAT)).toEqual({ mini: "chair" });
   });
 
   it("a chair demoted after the checks cannot change a role (403)", async () => {
     const raced = afterBatch(t.db, 2, () => t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(CHAIR_FP).run());
-    expect((await act({ action: "set-role", email: PAT, set: "mini", role: "alternate" }, CHAIR, withAccess({ db: raced }))).status).toBe(403);
+    expect((await act({ action: "set-role", email: PAT, set: "mini", role: "alternate" }, CHAIR, withAccess({ db: raced }))).status).toBe(
+      403,
+    );
     expect(await rolesOf(PAT)).toEqual({ mini: "member" });
   });
 
@@ -600,7 +719,9 @@ describe("the sign-in list is tidied after a change, and on demand", () => {
 
   it("counts the half against what is left once the removed address is out", async () => {
     access.emails = [ROOT, CHAIR, PAT, OTHER_CHAIR, "a1@example.org", "a2@example.org", "a3@example.org", "a4@example.org"];
-    expect(await json(await act({ action: "remove", email: PAT, set: "mini" }, CHAIR))).toMatchObject({ signIn: { removed: true, tidied: 0, held: 4 } }); // 4 of the 7 left
+    expect(await json(await act({ action: "remove", email: PAT, set: "mini" }, CHAIR))).toMatchObject({
+      signIn: { removed: true, tidied: 0, held: 4 },
+    }); // 4 of the 7 left
   });
 
   it("never runs on tables it cannot trust: no admin in them", async () => {
@@ -621,9 +742,13 @@ describe("the sign-in list is tidied after a change, and on demand", () => {
     expect(access.emails).toContain(STALE);
   });
 
-  it("writes nothing when the caller is demoted while the policy is being read (#96 O5)", async () => {
+  it("writes nothing when the caller is demoted while the policy is being read", async () => {
     access.emails.push(STALE);
-    const demote = async () => void (await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?").bind(await fp(CHAIR)).run());
+    const demote = async () =>
+      void (await t.db
+        .prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?")
+        .bind(await fp(CHAIR))
+        .run());
     access.gate = { then: (resolve: () => void) => void demote().then(resolve) } as unknown as Promise<void>;
     const res = await act({ action: "tidy" }, CHAIR);
     expect(res.status).toBe(403);
@@ -631,10 +756,16 @@ describe("the sign-in list is tidied after a change, and on demand", () => {
     expect(access.emails).toContain(STALE);
   });
 
-  it("takes the sign-in lease at the time it is taken, not at the start of the request (#96 R1)", async () => {
+  it("takes the sign-in lease at the time it is taken, not at the start of the request", async () => {
     const ticks = ["2026-12-05T10:00:00.000Z", "2026-12-05T10:00:30.000Z"];
     let held: unknown;
-    access.gate = { then: (resolve: () => void) => void t.db.prepare("SELECT lease_until FROM sign_in_state").first().then((r) => ((held = r?.["lease_until"]), resolve())) } as unknown as Promise<void>;
+    access.gate = {
+      then: (resolve: () => void) =>
+        void t.db
+          .prepare("SELECT lease_until FROM sign_in_state")
+          .first()
+          .then((r) => ((held = r?.["lease_until"]), resolve())),
+    } as unknown as Promise<void>;
     expect((await act({ action: "tidy" }, CHAIR, withAccess({ now: () => ticks.shift() ?? "2026-12-05T10:00:30.000Z" }))).status).toBe(201);
     expect(held).toBe("2026-12-05T10:01:30.000Z");
   });
@@ -664,7 +795,11 @@ describe("unmatched: roster rows whose address is not on the sign-in list", () =
     await addMember(t.db, { fingerprint: await fp(QUINN), name: "Quinn Other", roles: { other: "member" } });
     access.emails = [ROOT, CHAIR, OTHER_CHAIR];
   });
-  const idOf = async (email: string) => (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(email)).first<{ id: number }>())!.id;
+  const idOf = async (email: string) =>
+    (await t.db
+      .prepare("SELECT id FROM members WHERE fingerprint = ?")
+      .bind(await fp(email))
+      .first<{ id: number }>())!.id;
 
   it("lists a roster row whose address is not on the policy, by id and name only", async () => {
     const res = await act({ action: "unmatched" });
@@ -679,7 +814,9 @@ describe("unmatched: roster rows whose address is not on the sign-in list", () =
   });
 
   it("a chair sees only rows that hold a role in their set", async () => {
-    expect(names(await json(await act({ action: "unmatched", set: "mini" }, CHAIR)))).toEqual([{ id: await idOf(PAT), name: "Pat Member" }]);
+    expect(names(await json(await act({ action: "unmatched", set: "mini" }, CHAIR)))).toEqual([
+      { id: await idOf(PAT), name: "Pat Member" },
+    ]);
   });
 
   it("refuses a chair for a set they do not chair, and a chair who names no set (403), before any read", async () => {
@@ -702,13 +839,33 @@ describe("unmatched: roster rows whose address is not on the sign-in list", () =
   });
 
   it("refuses an admin demoted after the rows are read (403)", async () => {
-    const demoted = withAccess({ db: afterRead((sql) => sql.includes("ORDER BY id"), async () => { await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fp(ROOT)).run(); }) });
+    const demoted = withAccess({
+      db: afterRead(
+        (sql) => sql.includes("ORDER BY id"),
+        async () => {
+          await t.db
+            .prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?")
+            .bind(await fp(ROOT))
+            .run();
+        },
+      ),
+    });
     expect((await act({ action: "unmatched" }, ROOT, demoted)).status).toBe(403);
     expect(access.log).toEqual(["read"]);
   });
 
   it("refuses a chair unseated after the rows are read (403)", async () => {
-    const unseated = withAccess({ db: afterRead((sql) => sql.includes("JOIN member_roles"), async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(CHAIR)).run(); }) });
+    const unseated = withAccess({
+      db: afterRead(
+        (sql) => sql.includes("JOIN member_roles"),
+        async () => {
+          await t.db
+            .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+            .bind(await fp(CHAIR))
+            .run();
+        },
+      ),
+    });
     expect((await act({ action: "unmatched", set: "mini" }, CHAIR, unseated)).status).toBe(403);
     expect(access.log).toEqual(["read"]);
   });
@@ -730,11 +887,29 @@ describe("unmatched: roster rows whose address is not on the sign-in list", () =
 });
 
 describe("the Cloudflare Access client", () => {
-  const POLICY = { id: "p1", connection_rules: { ssh: { usernames: ["a"] } }, name: "Committee", decision: "allow", include: [{ email: { email: "a@example.org" } }, { email_domain: { domain: "example.org" } }, { email: { email: "b@example.org" } }], exclude: [], require: [], session_duration: "24h", reusable: true, app_count: 1, created_at: "x", updated_at: "y" };
+  const POLICY = {
+    id: "p1",
+    connection_rules: { ssh: { usernames: ["a"] } },
+    name: "Committee",
+    decision: "allow",
+    include: [{ email: { email: "a@example.org" } }, { email_domain: { domain: "example.org" } }, { email: { email: "b@example.org" } }],
+    exclude: [],
+    require: [],
+    session_duration: "24h",
+    reusable: true,
+    app_count: 1,
+    created_at: "x",
+    updated_at: "y",
+  };
   const stub = (responses: Array<{ status?: number; body: unknown }>) => {
     const calls: Array<{ url: string; method: string; auth: string | null; body: unknown }> = [];
     const fetcher = (async (url: string, init: RequestInit) => {
-      calls.push({ url, method: init.method ?? "GET", auth: new Headers(init.headers).get("authorization"), body: init.body ? JSON.parse(String(init.body)) : undefined });
+      calls.push({
+        url,
+        method: init.method ?? "GET",
+        auth: new Headers(init.headers).get("authorization"),
+        body: init.body ? JSON.parse(String(init.body)) : undefined,
+      });
       const r = responses.shift()!;
       return new Response(JSON.stringify(r.body), { status: r.status ?? 200, headers: { "content-type": "application/json" } });
     }) as unknown as typeof fetch;
@@ -745,7 +920,14 @@ describe("the Cloudflare Access client", () => {
   it("reads the addresses of the policy's email rules, with the token in a header", async () => {
     const { fetcher, calls } = stub([{ body: { success: true, result: POLICY } }]);
     expect(await cloudflareAccess(env, fetcher).read()).toEqual(["a@example.org", "b@example.org"]);
-    expect(calls).toEqual([{ url: "https://api.cloudflare.com/client/v4/accounts/acct1/access/policies/pol1", method: "GET", auth: "Bearer secret-token-value", body: undefined }]);
+    expect(calls).toEqual([
+      {
+        url: "https://api.cloudflare.com/client/v4/accounts/acct1/access/policies/pol1",
+        method: "GET",
+        auth: "Bearer secret-token-value",
+        body: undefined,
+      },
+    ]);
   });
 
   it("writes the same policy back with only its email rules replaced: other rules and settings are kept", async () => {
@@ -755,7 +937,15 @@ describe("the Cloudflare Access client", () => {
     await client.write(["b@example.org", "c@example.org"]);
     expect(calls[1]).toMatchObject({ method: "PUT", url: calls[0]!.url });
     // Every setting goes back (including one this code has never heard of); only what Cloudflare owns does not.
-    expect(calls[1]!.body).toEqual({ connection_rules: { ssh: { usernames: ["a"] } }, name: "Committee", decision: "allow", include: [{ email_domain: { domain: "example.org" } }, { email: { email: "b@example.org" } }, { email: { email: "c@example.org" } }], exclude: [], require: [], session_duration: "24h" });
+    expect(calls[1]!.body).toEqual({
+      connection_rules: { ssh: { usernames: ["a"] } },
+      name: "Committee",
+      decision: "allow",
+      include: [{ email_domain: { domain: "example.org" } }, { email: { email: "b@example.org" } }, { email: { email: "c@example.org" } }],
+      exclude: [],
+      require: [],
+      session_duration: "24h",
+    });
   });
 
   it("refuses to write before it has read, and to write a policy with no include rule at all", async () => {
@@ -775,7 +965,9 @@ describe("the Cloudflare Access client", () => {
     ["a result that is not a policy", { body: { success: true, result: "x" } }],
   ])("fails with an error that carries nothing of the answer or the token on %s", async (_, response) => {
     const { fetcher } = stub([response]);
-    const error = await cloudflareAccess(env, fetcher).read().catch((e: unknown) => e);
+    const error = await cloudflareAccess(env, fetcher)
+      .read()
+      .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AccessError);
     expect(String((error as Error).message)).not.toMatch(/secret|nope|bad/);
   });
@@ -784,15 +976,18 @@ describe("the Cloudflare Access client", () => {
     const failing = (async () => {
       throw new Error("connect ECONNREFUSED with secret-token-value");
     }) as unknown as typeof fetch;
-    const error = await cloudflareAccess(env, failing).read().catch((e: unknown) => e);
+    const error = await cloudflareAccess(env, failing)
+      .read()
+      .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AccessError);
     expect(String((error as Error).message)).not.toContain("secret");
   });
 });
 
-describe("one change to the sign-in list at a time (#77)", () => {
+describe("one change to the sign-in list at a time", () => {
   const NEW2 = "second.person@example.org";
-  const holdLease = () => t.db.prepare("UPDATE sign_in_state SET lease_holder = 'elsewhere', lease_until = '2999-01-01T00:00:00.000Z' WHERE id = 1").run();
+  const holdLease = () =>
+    t.db.prepare("UPDATE sign_in_state SET lease_holder = 'elsewhere', lease_until = '2999-01-01T00:00:00.000Z' WHERE id = 1").run();
   const within = <T>(p: Promise<T>, ms = 2000) => Promise.race([p, new Promise<"timed out">((r) => setTimeout(() => r("timed out"), ms))]);
 
   it("an add that overlaps another is refused before anything is written, and the first one lands", async () => {
@@ -829,7 +1024,10 @@ describe("one change to the sign-in list at a time (#77)", () => {
   });
 
   it("a remove that leaves the person on the list still rewrites the policy, so it waits its turn and writes nothing", async () => {
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fp(PAT)).run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')")
+      .bind(await fp(PAT))
+      .run();
     await holdLease();
     const before = await dump();
     const res = await act({ action: "remove", email: PAT, set: "mini" }, CHAIR);
@@ -849,7 +1047,10 @@ describe("one change to the sign-in list at a time (#77)", () => {
   it("a removal by id or from the whole instance, refused as busy, leaves the tables unchanged", async () => {
     await holdLease();
     const before = await dump();
-    const id = (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(PAT)).first<{ id: number }>())!.id;
+    const id = (await t.db
+      .prepare("SELECT id FROM members WHERE fingerprint = ?")
+      .bind(await fp(PAT))
+      .first<{ id: number }>())!.id;
     expect((await act({ action: "remove", id, set: "mini" }, CHAIR)).status).toBe(409);
     expect((await act({ action: "remove", email: PAT })).status).toBe(409);
     expect(await dump()).toEqual(before);
@@ -858,12 +1059,23 @@ describe("one change to the sign-in list at a time (#77)", () => {
   it("a lease left by a Worker that died is taken once its time is up, and let go after", async () => {
     await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'dead', lease_until = '2000-01-01T00:00:00.000Z' WHERE id = 1").run();
     expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
-    expect(await t.db.prepare("SELECT lease_holder, lease_until FROM sign_in_state").first()).toEqual({ lease_holder: null, lease_until: null });
+    expect(await t.db.prepare("SELECT lease_holder, lease_until FROM sign_in_state").first()).toEqual({
+      lease_holder: null,
+      lease_until: null,
+    });
   });
 
   it("a lease that cannot be let go does not turn a saved change into a failure: its time runs out", async () => {
-    const wrap = (st: ReturnType<typeof t.db.prepare>): ReturnType<typeof t.db.prepare> => ({ bind: (...v) => wrap(st.bind(...v)), first: () => st.first(), all: () => st.all(), run: () => Promise.reject(new Error("d1 down")) });
-    const db = { prepare: (sql: string) => (sql.includes("lease_holder = NULL") ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)), batch: (st: Parameters<typeof t.db.batch>[0]) => t.db.batch(st) };
+    const wrap = (st: ReturnType<typeof t.db.prepare>): ReturnType<typeof t.db.prepare> => ({
+      bind: (...v) => wrap(st.bind(...v)),
+      first: () => st.first(),
+      all: () => st.all(),
+      run: () => Promise.reject(new Error("d1 down")),
+    });
+    const db = {
+      prepare: (sql: string) => (sql.includes("lease_holder = NULL") ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)),
+      batch: (st: Parameters<typeof t.db.batch>[0]) => t.db.batch(st),
+    };
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db }));
     expect(res.status).toBe(201);
@@ -889,8 +1101,15 @@ describe("one change to the sign-in list at a time (#77)", () => {
   it("the lease is let go after an unexpected error", async () => {
     // The third batch is the add's commit (sign-in lookup, the handler's reads, then the commit): D1 fails inside the lease.
     let batches = 0;
-    const failing = { prepare: (sql: string) => t.db.prepare(sql), batch: (st: Parameters<typeof t.db.batch>[0]) => (++batches === 3 ? Promise.reject(new Error("d1 down")) : t.db.batch(st)) };
-    const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db: failing })).catch(() => "threw");
+    const failing = {
+      prepare: (sql: string) => t.db.prepare(sql),
+      batch: (st: Parameters<typeof t.db.batch>[0]) => (++batches === 3 ? Promise.reject(new Error("d1 down")) : t.db.batch(st)),
+    };
+    const res = await act(
+      { action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" },
+      CHAIR,
+      withAccess({ db: failing }),
+    ).catch(() => "threw");
     expect(res === "threw" || (res as Response).status >= 500).toBe(true);
     expect(await memberOf(NEW)).toBeNull();
     expect(access.log).toContain("read"); // the failure came inside the lease, after the policy was read
@@ -901,18 +1120,35 @@ describe("one change to the sign-in list at a time (#77)", () => {
   it("a change that never touches the policy takes no lease", async () => {
     await holdLease();
     expect((await act({ action: "set-role", email: PAT, set: "mini", role: "alternate" }, CHAIR)).status).toBe(201);
-    expect((await act({ action: "rename", id: (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(PAT)).first<{ id: number }>())!.id, name: "Pat Renamed" }, CHAIR)).status).toBe(201);
+    expect(
+      (
+        await act(
+          {
+            action: "rename",
+            id: (await t.db
+              .prepare("SELECT id FROM members WHERE fingerprint = ?")
+              .bind(await fp(PAT))
+              .first<{ id: number }>())!.id,
+            name: "Pat Renamed",
+          },
+          CHAIR,
+        )
+      ).status,
+    ).toBe(201);
     expect((await act({ action: "unmatched", set: "mini" }, CHAIR)).status).toBe(201);
   });
 
   it("with no Access settings, a remove that leaves the person on the list takes no lease", async () => {
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fp(PAT)).run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')")
+      .bind(await fp(PAT))
+      .run();
     await holdLease();
     expect((await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, deps())).status).toBe(201);
   });
 });
 
-describe("the sign-in list's out-of-step marker (#77)", () => {
+describe("the sign-in list's out-of-step marker", () => {
   const marker = () => readDrift(t.db);
   const noAddressOrPrint = async () => {
     const row = JSON.stringify(await t.db.prepare("SELECT * FROM sign_in_state").first());
@@ -981,7 +1217,10 @@ describe("the sign-in list's out-of-step marker (#77)", () => {
       run: () => (sql.includes("drift_") ? Promise.reject(new Error("d1 down")) : st.run()),
     });
     // Only the marker's statements are wrapped: a wrapped statement cannot go into batch().
-    const db = { prepare: (sql: string) => (sql.includes("drift_") ? wrap(t.db.prepare(sql), sql) : t.db.prepare(sql)), batch: (st: Parameters<typeof t.db.batch>[0]) => t.db.batch(st) };
+    const db = {
+      prepare: (sql: string) => (sql.includes("drift_") ? wrap(t.db.prepare(sql), sql) : t.db.prepare(sql)),
+      batch: (st: Parameters<typeof t.db.batch>[0]) => t.db.batch(st),
+    };
     access.emails = access.emails.filter((e) => e !== PAT);
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const tidyRes = await act({ action: "tidy" }, ROOT, withAccess({ db }));
@@ -1001,7 +1240,10 @@ describe("the sign-in list's out-of-step marker (#77)", () => {
   });
 
   it("is never written when the Access settings are not there", async () => {
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fp(PAT)).run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')")
+      .bind(await fp(PAT))
+      .run();
     expect((await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, deps())).status).toBe(201);
     expect(await marker()).toBeNull();
   });
@@ -1018,8 +1260,14 @@ describe("clear-set", () => {
   });
 
   it("clears only the set's roles before editing Access, under its lease", async () => {
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair'), (?, 'mini', 'member')").bind(await fp(ROOT), await fp(OTHER_CHAIR)).run();
-    await t.db.prepare("UPDATE members SET admin = 1 WHERE fingerprint = ?").bind(await fp(CHAIR)).run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair'), (?, 'mini', 'member')")
+      .bind(await fp(ROOT), await fp(OTHER_CHAIR))
+      .run();
+    await t.db
+      .prepare("UPDATE members SET admin = 1 WHERE fingerprint = ?")
+      .bind(await fp(CHAIR))
+      .run();
     const write = access.write.bind(access);
     access.write = async (emails) => {
       expect(await count("member_roles")).toBe(1);
@@ -1046,12 +1294,19 @@ describe("clear-set", () => {
 
   it("retires a pending receipt by identity, including a standalone reset after a rename", async () => {
     const id = "11111111-1111-4111-8111-111111111111";
-    await t.db.prepare("UPDATE sets SET new_term_json = ?, config_json = json_set(config_json, '$.cycle', 'Renamed') WHERE id = 'mini'")
-      .bind(JSON.stringify({ id, cycle: "2027", cleared: false })).run();
+    await t.db
+      .prepare("UPDATE sets SET new_term_json = ?, config_json = json_set(config_json, '$.cycle', 'Renamed') WHERE id = 'mini'")
+      .bind(JSON.stringify({ id, cycle: "2027", cleared: false }))
+      .run();
     expect((await act(clear)).status).toBe(201);
-    expect(await t.db.prepare("SELECT json_extract(new_term_json, '$.cleared') AS cleared FROM sets WHERE id = 'mini'").first()).toEqual({ cleared: 1 });
+    expect(await t.db.prepare("SELECT json_extract(new_term_json, '$.cleared') AS cleared FROM sets WHERE id = 'mini'").first()).toEqual({
+      cleared: 1,
+    });
     await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', '2027') WHERE id = 'mini'").run();
-    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair')").bind(await fp(OTHER_CHAIR)).run();
+    await t.db
+      .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair')")
+      .bind(await fp(OTHER_CHAIR))
+      .run();
     const before = await dump();
     access.log.length = 0;
     const replay = await act({ ...clear, expectedDataVersion: before.version, transition: id });
@@ -1086,11 +1341,16 @@ describe("clear-set", () => {
   });
 });
 
-describe("re-address and reveal: one person, a new address (#31)", () => {
+describe("re-address and reveal: one person, a new address", () => {
   const NEWER = "pat.new@example.org";
   const SECOND = "second@example.org";
-  const idOf = async (email: string) => (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(email)).first<{ id: number }>())!.id;
-  const readd = async (who: string, to: string, as = ROOT, d = withAccess()) => act({ action: "re-address", id: await idOf(who), email: to }, as, d);
+  const idOf = async (email: string) =>
+    (await t.db
+      .prepare("SELECT id FROM members WHERE fingerprint = ?")
+      .bind(await fp(email))
+      .first<{ id: number }>())!.id;
+  const readd = async (who: string, to: string, as = ROOT, d = withAccess()) =>
+    act({ action: "re-address", id: await idOf(who), email: to }, as, d);
   const reveal = async (who: string, as = ROOT, d = withAccess()) => act({ action: "reveal", id: await idOf(who) }, as, d);
   const KEYED_ONE = new Set(["minority_signers.fingerprint", "review_usage.fingerprint"]);
   const counts = async (email: string) => ({ roles: await rolesOf(email), member: await memberOf(email) });
@@ -1121,7 +1381,9 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
     });
 
     it("answers 404 for an id that is on no one, to an admin and to a chair", async () => {
-      for (const as of [ROOT, CHAIR]) for (const action of ["re-address", "reveal"]) expect((await act({ action, id: 9999, ...(action === "re-address" && { email: NEWER }) }, as)).status).toBe(404);
+      for (const as of [ROOT, CHAIR])
+        for (const action of ["re-address", "reveal"])
+          expect((await act({ action, id: 9999, ...(action === "re-address" && { email: NEWER }) }, as)).status).toBe(404);
     });
 
     it("refuses an admin re-addressing themselves (409), who may still reveal their own", async () => {
@@ -1141,7 +1403,15 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
   describe("bodies", () => {
     it("takes exactly an id and an address (re-address) or an id (reveal)", async () => {
       const id = await idOf(PAT);
-      for (const body of [{ action: "re-address", id }, { action: "re-address", email: NEWER }, { action: "re-address", id, email: NEWER, name: "x" }, { action: "re-address", id, email: "not an address" }, { action: "reveal" }, { action: "reveal", id, email: NEWER }, { action: "reveal", id: "1" }])
+      for (const body of [
+        { action: "re-address", id },
+        { action: "re-address", email: NEWER },
+        { action: "re-address", id, email: NEWER, name: "x" },
+        { action: "re-address", id, email: "not an address" },
+        { action: "reveal" },
+        { action: "reveal", id, email: NEWER },
+        { action: "reveal", id: "1" },
+      ])
         expect((await act(body)).status).toBe(400);
     });
   });
@@ -1161,10 +1431,21 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
     });
 
     it("keeps every role, the admin flag and a founding grant, and bumps data_version once", async () => {
-      await addMember(t.db, { fingerprint: await fp(SECOND), name: "Sam Second", admin: true, founding: "", roles: { mini: "alternate", other: "member" } });
+      await addMember(t.db, {
+        fingerprint: await fp(SECOND),
+        name: "Sam Second",
+        admin: true,
+        founding: "",
+        roles: { mini: "alternate", other: "member" },
+      });
       const version = (await dump()).version as number;
       expect((await readd(SECOND, NEWER)).status).toBe(201);
-      expect(await t.db.prepare("SELECT name, admin, founding FROM members WHERE fingerprint = ?").bind(await fp(NEWER)).first()).toEqual({ name: "Sam Second", admin: 1, founding: "" });
+      expect(
+        await t.db
+          .prepare("SELECT name, admin, founding FROM members WHERE fingerprint = ?")
+          .bind(await fp(NEWER))
+          .first(),
+      ).toEqual({ name: "Sam Second", admin: 1, founding: "" });
       expect(await rolesOf(NEWER)).toEqual({ mini: "alternate", other: "member" });
       expect((await dump()).version).toBe(version + 1);
     });
@@ -1191,20 +1472,42 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
       const old = await fp(PAT);
       const next = await fp(NEWER);
       await addProposal(t.db, { id: "p1", number: 1, set: "mini", changes: { bylaws: "# Bylaws\n\nUno.\n" } });
-      await addProposal(t.db, { id: "m1", number: 2, set: "mini", changes: { bylaws: "# Bylaws\n\nUno.\n" }, minorityReport: { for: "p1", declaredBy: "Pat Member", signers: [{ name: "Pat Member" }, { name: "Former Member", note: "kept" }] } });
+      await addProposal(t.db, {
+        id: "m1",
+        number: 2,
+        set: "mini",
+        changes: { bylaws: "# Bylaws\n\nUno.\n" },
+        minorityReport: { for: "p1", declaredBy: "Pat Member", signers: [{ name: "Pat Member" }, { name: "Former Member", note: "kept" }] },
+      });
       await addComment(t.db, { set: "mini", proposal: "p1", body: "Hello" });
       await addStatusEvent(t.db, { set: "mini", proposal: "p1", status: "proposed" });
       const event = (await t.db.prepare("SELECT id FROM status_events").first<{ id: number }>())!.id;
-      await addRationale(t.db, { set: "mini", proposal: "p1", decision: event, heading: "Why", text: "Because", acceptedBy: "Chair Person" });
-      await t.db.prepare("INSERT INTO passage_suggestions (suggestion_id, set_id, proposal_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_fingerprint, author_name, created_at) VALUES ('s1', 'mini', 'p1', 1, 'bylaws', 'x', 0, 1, 'a', 'b', ?, 'Pat Member', '2026-11-16')").bind(old).run();
+      await addRationale(t.db, {
+        set: "mini",
+        proposal: "p1",
+        decision: event,
+        heading: "Why",
+        text: "Because",
+        acceptedBy: "Chair Person",
+      });
+      await t.db
+        .prepare(
+          "INSERT INTO passage_suggestions (suggestion_id, set_id, proposal_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_fingerprint, author_name, created_at) VALUES ('s1', 'mini', 'p1', 1, 'bylaws', 'x', 0, 1, 'a', 'b', ?, 'Pat Member', '2026-11-16')",
+        )
+        .bind(old)
+        .run();
       // Every column but the two keyed ones is set to the old fingerprint; the keyed ones carry a former member's rows under the new one.
       for (const c of REWRITTEN) {
         const [table, column] = c.split(".") as [string, string];
-        if (c !== "minority_signers.fingerprint" && c !== "review_usage.fingerprint") await t.db.prepare(`UPDATE ${table} SET ${column} = ?`).bind(old).run();
+        if (c !== "minority_signers.fingerprint" && c !== "review_usage.fingerprint")
+          await t.db.prepare(`UPDATE ${table} SET ${column} = ?`).bind(old).run();
       }
       await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Pat Member'").bind(old).run();
       await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Former Member'").bind(next).run();
-      await t.db.prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, '2026-12-08T09', 2), (?, '2026-12-08T09', 3)").bind(old, next).run();
+      await t.db
+        .prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, '2026-12-08T09', 2), (?, '2026-12-08T09', 3)")
+        .bind(old, next)
+        .run();
       const n = async (c: string, print: string) => {
         const [table, column] = c.split(".") as [string, string];
         return (await t.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`).bind(print).first<{ n: number }>())!.n;
@@ -1217,14 +1520,31 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
         // The two keyed tables hold one row per person, so the new address's own row stands in for the old one's.
         expect([c, await n(c, next)]).toEqual([c, KEYED_ONE.has(c) ? 1 : before[c]]);
       }
-      expect((await t.db.prepare("SELECT count FROM review_usage WHERE fingerprint = ? AND window_start = '2026-12-08T09'").bind(next).first<{ count: number }>())!.count).toBe(5); // one person, one counter for the hour
-      expect((await t.db.prepare("SELECT note FROM minority_signers WHERE fingerprint = ? AND name = 'Former Member'").bind(next).first<{ note: string }>())!.note).toBe("kept");
+      expect(
+        (await t.db
+          .prepare("SELECT count FROM review_usage WHERE fingerprint = ? AND window_start = '2026-12-08T09'")
+          .bind(next)
+          .first<{ count: number }>())!.count,
+      ).toBe(5); // one person, one counter for the hour
+      expect(
+        (await t.db
+          .prepare("SELECT note FROM minority_signers WHERE fingerprint = ? AND name = 'Former Member'")
+          .bind(next)
+          .first<{ note: string }>())!.note,
+      ).toBe("kept");
     });
 
     it("rewrites every column that holds a fingerprint (a new one cannot be missed)", async () => {
       const found: string[] = [];
-      for (const { name } of (await t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all<{ name: string }>()).results)
-        for (const c of (await t.db.prepare(`SELECT name FROM pragma_table_info('${name}') WHERE name = 'fingerprint' OR name LIKE '%\\_fingerprint' ESCAPE '\\'`).all<{ name: string }>()).results) found.push(`${name}.${c.name}`);
+      for (const { name } of (
+        await t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all<{ name: string }>()
+      ).results)
+        for (const c of (
+          await t.db
+            .prepare(`SELECT name FROM pragma_table_info('${name}') WHERE name = 'fingerprint' OR name LIKE '%\\_fingerprint' ESCAPE '\\'`)
+            .all<{ name: string }>()
+        ).results)
+          found.push(`${name}.${c.name}`);
       expect(found.filter((f) => !f.startsWith("members.") && !f.startsWith("member_roles.")).sort()).toEqual([...REWRITTEN].sort());
     });
 
@@ -1269,7 +1589,14 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
 
     describe("a change between the checks and the write", () => {
       it("the new address given to someone else after the read is refused (409 address-in-use): the row is as it was, the policy marker says tidy", async () => {
-        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await addMember(t.db, { fingerprint: await fp(NEWER), name: "Newt", roles: { mini: "member" } }); }) });
+        const raced = withAccess({
+          db: afterRead(
+            (sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?",
+            async () => {
+              await addMember(t.db, { fingerprint: await fp(NEWER), name: "Newt", roles: { mini: "member" } });
+            },
+          ),
+        });
         const res = await readd(PAT, NEWER, ROOT, raced);
         expect(res.status).toBe(409);
         expect(await json(res)).toMatchObject({ error: "address-in-use" });
@@ -1278,7 +1605,18 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
       });
 
       it("the row removed and added again after the read is a conflict (409): nothing moves", async () => {
-        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fp(PAT)).run(); await addMember(t.db, { fingerprint: await fp(PAT), name: "Pat Again", roles: { mini: "member" } }); }) });
+        const raced = withAccess({
+          db: afterRead(
+            (sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?",
+            async () => {
+              await t.db
+                .prepare("DELETE FROM members WHERE fingerprint = ?")
+                .bind(await fp(PAT))
+                .run();
+              await addMember(t.db, { fingerprint: await fp(PAT), name: "Pat Again", roles: { mini: "member" } });
+            },
+          ),
+        });
         expect((await readd(PAT, NEWER, ROOT, raced)).status).toBe(409);
         expect(await memberOf(NEWER)).toBeNull();
         expect((await memberOf(PAT))?.name).toBe("Pat Again");
@@ -1290,19 +1628,49 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
         ["the admin flag set", "UPDATE members SET admin = 1 WHERE fingerprint = ?"],
         ["a founding grant made", "UPDATE members SET founding = '' WHERE fingerprint = ?"],
       ])("%s after the read is a conflict (409): nothing moves", async (_, sql) => {
-        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare(sql).bind(await fp(PAT)).run(); }) });
+        const raced = withAccess({
+          db: afterRead(
+            (sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?",
+            async () => {
+              await t.db
+                .prepare(sql)
+                .bind(await fp(PAT))
+                .run();
+            },
+          ),
+        });
         expect((await readd(PAT, NEWER, ROOT, raced)).status).toBe(409);
         expect(await memberOf(NEWER)).toBeNull();
       });
 
       it("a role removed after the read leaves the row nothing for a chair to act on (403): nothing moves", async () => {
-        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(PAT)).run(); }) });
+        const raced = withAccess({
+          db: afterRead(
+            (sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?",
+            async () => {
+              await t.db
+                .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+                .bind(await fp(PAT))
+                .run();
+            },
+          ),
+        });
         expect((await readd(PAT, NEWER, CHAIR, raced)).status).toBe(403);
         expect(await memberOf(NEWER)).toBeNull();
       });
 
       it("a chair unseated after the read is refused (403): nothing moves, the policy marker says tidy", async () => {
-        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(CHAIR)).run(); }) });
+        const raced = withAccess({
+          db: afterRead(
+            (sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?",
+            async () => {
+              await t.db
+                .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+                .bind(await fp(CHAIR))
+                .run();
+            },
+          ),
+        });
         expect((await readd(PAT, NEWER, CHAIR, raced)).status).toBe(403);
         expect(await memberOf(NEWER)).toBeNull();
         expect((await readDrift(t.db))?.step).toBe("tidy");
@@ -1341,7 +1709,12 @@ describe("re-address and reveal: one person, a new address (#31)", () => {
     });
 
     it("refuses a caller who loses the right after the policy was read (403), without the address", async () => {
-      access.gate = (async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(CHAIR)).run(); })(); // lands while the policy is being read
+      access.gate = (async () => {
+        await t.db
+          .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+          .bind(await fp(CHAIR))
+          .run();
+      })(); // lands while the policy is being read
       const res = await reveal(PAT, CHAIR);
       expect(res.status).toBe(403);
       expect(await res.text()).not.toContain("example.org");

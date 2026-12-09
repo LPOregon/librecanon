@@ -1,12 +1,10 @@
-// POST /api/admin/import-set and POST /api/admin/seed (SPEC §7, §12, §15): admin-only, atomic, and the same proposals as the Python reference.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+// POST /api/admin/import-set and POST /api/admin/seed (SPEC §7, §12, §15): admin-only, atomic, and the same proposals as the golden fixtures.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { Edit } from "../src/core/merge/difflib";
-import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "../src/core/hash";
+import type { Edit } from "../core/merge/difflib";
+import { fingerprint } from "../core/members";
+import { sha256Hex as sha } from "../core/hash";
 import { assembleSnapshot } from "./snapshot";
 import { addMember, addSet } from "./seedD1";
 import { KEY, ORIGIN, afterBatch, json, writeKit } from "./testkit";
@@ -20,10 +18,19 @@ beforeAll(async () => {
 afterAll(() => t.dispose());
 beforeEach(async () => {
   await t.reset();
-  for (const [email, name, admin] of [[ROOT, "Ruth Root", true], [PAT, "Pat Member", false], [CHAIR, "Chris Chair", false]] as const) await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, admin });
+  for (const [email, name, admin] of [
+    [ROOT, "Ruth Root", true],
+    [PAT, "Pat Member", false],
+    [CHAIR, "Chris Chair", false],
+  ] as const)
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, admin });
 });
 /** Chris holds the chair of `mini`: a chair is not an admin. */
-const makeChair = async () => void (await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair')").bind(await fingerprint(CHAIR, KEY)).run());
+const makeChair = async () =>
+  void (await t.db
+    .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair')")
+    .bind(await fingerprint(CHAIR, KEY))
+    .run());
 const { call, deps } = writeKit(() => t.db);
 
 const ROOT = "root@example.org";
@@ -43,7 +50,11 @@ const seed = (text: string, as = ROOT, d = deps()) => call("/api/admin/seed", { 
 const afterReads = (action: () => Promise<unknown>) => afterBatch(t.db, 2, action);
 /** The problems a refusal lists, one per line. */
 const listed = async (res: Response) => ((await json(res))["problems"] as string[]).join("\n");
-const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
+const one = async <T>(sql: string, ...v: unknown[]) =>
+  (await t.db
+    .prepare(sql)
+    .bind(...v)
+    .first<T>())!;
 const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
 const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
 
@@ -79,25 +90,52 @@ proposals:
 
 describe("import-set", () => {
   it("imports past the legacy heap limit without dropping historical texts", async () => {
-    await t.db.prepare("UPDATE members SET founding = '' WHERE fingerprint = ?").bind(await fingerprint(CHAIR, KEY)).run();
+    await t.db
+      .prepare("UPDATE members SET founding = '' WHERE fingerprint = ?")
+      .bind(await fingerprint(CHAIR, KEY))
+      .run();
     const revision = (i: number) => TEXT + "x".repeat(950_000) + i;
     const replace = (i: number) => importSet(mini({ files: { "bylaws.md": revision(i) } }), CHAIR);
     for (let i = 0; i < 10; i++) expect((await replace(i)).status).toBe(201);
     expect((await seed(SEED, CHAIR)).status).toBe(201);
-    expect((await call("/api/admin/import-document", {
-      set: "mini", doc: "bylaws", expectedSha: await sha(revision(9)), text: revision(10),
-    }, ROOT)).status).toBe(201);
+    expect(
+      (
+        await call(
+          "/api/admin/import-document",
+          {
+            set: "mini",
+            doc: "bylaws",
+            expectedSha: await sha(revision(9)),
+            text: revision(10),
+          },
+          ROOT,
+        )
+      ).status,
+    ).toBe(201);
     expect(await count("base_texts")).toBe(11);
     expect(await count("proposals")).toBe(2);
   }, 60_000);
   it("creates the set from the real fixtures: config, documents, their hashes, and the old text key", async () => {
     for (const dir of ["lp-national", "birthday-party"]) expect((await importSet(files(dir))).status).toBe(201);
-    expect((await t.db.prepare("SELECT id FROM sets ORDER BY sort_order").all<{ id: string }>()).results.map((r) => r.id)).toEqual(["lp-national", "birthday-party"]);
-    const docs = (await t.db.prepare("SELECT set_id, id, title, text, sha, source, adopted FROM documents ORDER BY set_id, sort_order").all<Record<string, string>>()).results;
-    expect(docs.map((d) => `${d["set_id"]}/${d["id"]}`)).toEqual(["birthday-party/bylaws", "lp-national/bylaws", "lp-national/special-rules"]);
+    expect((await t.db.prepare("SELECT id FROM sets ORDER BY sort_order").all<{ id: string }>()).results.map((r) => r.id)).toEqual([
+      "lp-national",
+      "birthday-party",
+    ]);
+    const docs = (
+      await t.db
+        .prepare("SELECT set_id, id, title, text, sha, source, adopted FROM documents ORDER BY set_id, sort_order")
+        .all<Record<string, string>>()
+    ).results;
+    expect(docs.map((d) => `${d["set_id"]}/${d["id"]}`)).toEqual([
+      "birthday-party/bylaws",
+      "lp-national/bylaws",
+      "lp-national/special-rules",
+    ]);
     for (const d of docs) {
       expect(d["sha"]).toBe(await sha(d["text"]!));
-      expect(await one("SELECT 1 AS ok FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?", d["set_id"], d["id"], d["sha"])).toEqual({ ok: 1 });
+      expect(
+        await one("SELECT 1 AS ok FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?", d["set_id"], d["id"], d["sha"]),
+      ).toEqual({ ok: 1 });
     }
     expect(docs[0]).toMatchObject({ title: "The Birthday Party Bylaws", adopted: "2025-09-20 (Pellmont State Convention)" });
     expect(docs[0]!["text"]).toBe(read("texts/birthday-party/bylaws.md"));
@@ -107,7 +145,12 @@ describe("import-set", () => {
     const before = await version();
     const birthdayParty = files("birthday-party");
     const res = await importSet({ ...birthdayParty, config: `${birthdayParty.config}\ntypo_key: x\n` });
-    expect(await json(res)).toMatchObject({ ok: true, set: "birthday-party", ignored: ["typo_key"], documents: [{ id: "bylaws", changed: true }] });
+    expect(await json(res)).toMatchObject({
+      ok: true,
+      set: "birthday-party",
+      ignored: ["typo_key"],
+      documents: [{ id: "bylaws", changed: true }],
+    });
     expect(await version()).toBe(before + 1);
     expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json)).not.toHaveProperty("typo_key");
   });
@@ -146,6 +189,7 @@ describe("import-set", () => {
 
   it.each([
     ["version 1", MINI.replace("v: 2", "v: 1"), /v must be 2/],
+    ["a version newer than the engine reads", MINI.replace("v: 2", "v: 3"), /v must be 2/],
     ["a decided flag that is text", MINI.replace("decided: true", 'decided: "true"'), /decided must be true or false/],
     ["no default for amendments", MINI.replace("default: true }\n  - { id: adopted", "}\n  - { id: adopted"), /default for amendment/],
     ["a status named twice", MINI.replace("id: adopted", "id: pending"), /duplicate status id/],
@@ -160,7 +204,9 @@ describe("import-set", () => {
 
   it("refuses a missing document file, an unlisted one, and text that breaks the blank-line rules", async () => {
     expect(await listed(await importSet(mini({ files: {} })))).toMatch(/no file uploaded as bylaws\.md/);
-    expect(await listed(await importSet(mini({ files: { "bylaws.md": TEXT, "extra.md": "x\n" } })))).toMatch(/extra\.md: uploaded but no document lists it/);
+    expect(await listed(await importSet(mini({ files: { "bylaws.md": TEXT, "extra.md": "x\n" } })))).toMatch(
+      /extra\.md: uploaded but no document lists it/,
+    );
     expect(await listed(await importSet(mini({ files: { "bylaws.md": "# T\n\n\nTwo blank lines above.\n" } })))).toMatch(/two blank lines/);
     expect(await listed(await importSet(mini({ files: { "bylaws.md": "# T\r\nCRLF.\n" } })))).toMatch(/line break/);
     expect(await count("sets")).toBe(0);
@@ -179,21 +225,34 @@ describe("import-set", () => {
     const snapshot = await assembleSnapshot(t.db);
     // Written on the old text and the change is elsewhere: rebased onto the new one.
     expect(snapshot.sets[0]!.proposals.map((p) => p.behind?.result)).toEqual(["rebased", "rebased"]);
-    expect((await json(await importSet(mini({ files: { "bylaws.md": next } }))))["documents"]).toEqual([{ id: "bylaws", changed: false, sha: await sha(next) }]);
+    expect((await json(await importSet(mini({ files: { "bylaws.md": next } }))))["documents"]).toEqual([
+      { id: "bylaws", changed: false, sha: await sha(next) },
+    ]);
   });
 
   it("refuses a config that drops a status a proposal uses, or a document the set holds, and changes nothing", async () => {
     expect((await importSet(mini())).status).toBe(201);
     expect((await seed(SEED)).status).toBe(201);
     const before = await version();
-    const dropped = await importSet(mini({ config: MINI.replace("  - { id: pending, label: Pending, applies_to: [amendment], default: true }\n", "").replace("[amendment], decided", "[amendment], default: true, decided") }));
+    const dropped = await importSet(
+      mini({
+        config: MINI.replace("  - { id: pending, label: Pending, applies_to: [amendment], default: true }\n", "").replace(
+          "[amendment], decided",
+          "[amendment], default: true, decided",
+        ),
+      }),
+    );
     expect(dropped.status).toBe(400);
     expect(await listed(dropped)).toMatch(/status pending is still used/);
-    const second = await importSet(mini({ config: MINI.replace("{ id: bylaws, file: bylaws.md, title: Mini Bylaws }", "{ id: rules, file: rules.md, title: Rules }"), files: { "rules.md": "# Rules\n" } }));
+    const second = await importSet(
+      mini({
+        config: MINI.replace("{ id: bylaws, file: bylaws.md, title: Mini Bylaws }", "{ id: rules, file: rules.md, title: Rules }"),
+        files: { "rules.md": "# Rules\n" },
+      }),
+    );
     expect(await listed(second)).toMatch(/bylaws: document is in the set but not in this config/);
     expect(await version()).toBe(before);
   });
-
 
   it("an admin demoted after the checks is refused (403) and nothing is written", async () => {
     const raced = afterReads(() => t.db.prepare("UPDATE members SET admin = 0 WHERE name = 'Ruth Root'").run());
@@ -203,30 +262,46 @@ describe("import-set", () => {
 
   it("a decision recorded after the checks, with a status the config drops, is a conflict (409) and the config is kept", async () => {
     expect((await importSet(mini())).status).toBe(201);
-    const dropping = MINI.replace("  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }\n", "");
+    const dropping = MINI.replace(
+      "  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }\n",
+      "",
+    );
     // A proposal and its revision go in together: the key between them is deferred.
     const record = () =>
       t.db.batch([
-        t.db.prepare("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'X', 1, '2027', 'Pat', 'adopted', 1, 'n', 'n')"),
-        t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'X', 1, 'Pat', 'seed', 'X', '[]', '{}', '[]', '[]', 'n')"),
+        t.db.prepare(
+          "INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'X', 1, '2027', 'Pat', 'adopted', 1, 'n', 'n')",
+        ),
+        t.db.prepare(
+          "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'X', 1, 'Pat', 'seed', 'X', '[]', '{}', '[]', '[]', 'n')",
+        ),
       ]);
     const res = await call("/api/admin/import-set", mini({ config: dropping }), ROOT, deps({ db: afterReads(record) }));
     expect(res.status).toBe(409);
     expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).statuses).toHaveLength(3);
   });
 
-  it("refuses a config that uses YAML aliases with a short answer: a few bytes of them expand to megabytes (#96 Y1)", async () => {
-    const laugh = ['a: &a ["x", "x", "x", "x", "x", "x", "x", "x", "x", "x"]', "b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]", "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]", "d: [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]"].join("\n");
+  it("refuses a config that uses YAML aliases with a short answer: a few bytes of them expand to megabytes", async () => {
+    const laugh = [
+      'a: &a ["x", "x", "x", "x", "x", "x", "x", "x", "x", "x"]',
+      "b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]",
+      "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]",
+      "d: [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]",
+    ].join("\n");
     const res = await importSet(mini({ config: `${MINI}${laugh}\n` }));
     expect([res.status, (await res.text()).length < 1000]).toEqual([400, true]);
     expect(await count("sets")).toBe(0);
   });
 
-  it("refuses a config whose cycle slug a past cycle of the set already has (409 cycle-used) and keeps the stored config (#87)", async () => {
+  it("refuses a config whose cycle slug a past cycle of the set already has (409 cycle-used) and keeps the stored config", async () => {
     expect((await importSet(mini())).status).toBe(201);
     await t.db.batch([
-      t.db.prepare("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'X', 1, '2026', 'Pat', 'discussing', 1, 'n', 'n')"),
-      t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'X', 1, 'Pat', 'seed', 'X', '[]', '{}', '[]', '[]', 'n')"),
+      t.db.prepare(
+        "INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'X', 1, '2026', 'Pat', 'discussing', 1, 'n', 'n')",
+      ),
+      t.db.prepare(
+        "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'X', 1, 'Pat', 'seed', 'X', '[]', '{}', '[]', '[]', 'n')",
+      ),
     ]);
     const before = (await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json;
     const res = await importSet(mini({ config: MINI.replace('cycle: "2027"', 'cycle: "2026"') }));
@@ -235,15 +310,30 @@ describe("import-set", () => {
     expect((await importSet(mini({ config: MINI.replace('cycle: "2027"', 'cycle: "2028"') }))).status).toBe(201);
   });
 
-  it("refuses a config that changes the cycle while a filed proposal sits under the held one (409 cycle-used) (#87)", async () => {
+  it("refuses a config that changes the cycle while a filed proposal sits under the held one (409 cycle-used)", async () => {
     expect((await importSet(mini())).status).toBe(201);
-    await t.db.batch([t.db.prepare("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'Y', 2, '2027', 'Pat', 'discussing', 1, 'n', 'n')"), t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'Y', 1, 'Pat', 'seed', 'Y', '[]', '{}', '[]', '[]', 'n')")]);
+    await t.db.batch([
+      t.db.prepare(
+        "INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'Y', 2, '2027', 'Pat', 'discussing', 1, 'n', 'n')",
+      ),
+      t.db.prepare(
+        "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'Y', 1, 'Pat', 'seed', 'Y', '[]', '{}', '[]', '[]', 'n')",
+      ),
+    ]);
     const res = await importSet(mini({ config: MINI.replace('cycle: "2027"', 'cycle: "2207"') }));
     expect([res.status, (await json(res))["error"]]).toEqual([409, "cycle-used"]);
   });
 
   it("answers a non-admin with 403 even when the body is not JSON: nothing is read or parsed for them", async () => {
-    const post = (as: string) => handleWrite(new Request(`${ORIGIN}/api/admin/import-set`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), deps()) as Promise<Response>;
+    const post = (as: string) =>
+      handleWrite(
+        new Request(`${ORIGIN}/api/admin/import-set`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as },
+          body: "{nope",
+        }),
+        deps(),
+      ) as Promise<Response>;
     expect((await post(PAT)).status).toBe(403);
     expect((await post(ROOT)).status).toBe(400);
   });
@@ -254,7 +344,9 @@ describe("import-set", () => {
       await seed(SEED);
       // The chair recorded `adopted` on the amendment: the status and the lock it derives to are stored with it.
       await t.db.batch([
-        t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', 'n')"),
+        t.db.prepare(
+          "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', 'n')",
+        ),
         t.db.prepare("UPDATE proposals SET status_id = 'adopted', lock_state = 'decided' WHERE set_id = 'mini' AND id = 'A.a1'"),
       ]);
     };
@@ -263,39 +355,74 @@ describe("import-set", () => {
       const res = await importSet(mini({ config: MINI.replace("decided: true, ", "") }));
       expect(res.status).toBe(400);
       expect(await listed(res)).toMatch(/#2: adopted\/decided would read as adopted\/draft/);
-      expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).statuses[2]).toHaveProperty("decided", true);
+      expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).statuses[2]).toHaveProperty(
+        "decided",
+        true,
+      );
     });
     it("refuses to move the default of a kind while an item still sits in the old one", async () => {
       await importSet(mini());
       await seed(SEED);
-      const moved = MINI.replace("{ id: pending, label: Pending, applies_to: [amendment], default: true }", "{ id: pending, label: Pending, applies_to: [amendment] }").replace("applies_to: [amendment], decided: true", "applies_to: [amendment], default: true, decided: true");
+      const moved = MINI.replace(
+        "{ id: pending, label: Pending, applies_to: [amendment], default: true }",
+        "{ id: pending, label: Pending, applies_to: [amendment] }",
+      ).replace("applies_to: [amendment], decided: true", "applies_to: [amendment], default: true, decided: true");
       expect((await importSet(mini({ config: moved }))).status).toBe(400);
     });
     it("takes a change of wording, and a document replaced, as they are", async () => {
       await decide();
-      expect((await importSet(mini({ config: MINI.replace("label: Adopted", "label: Carried"), files: { "bylaws.md": TEXT.replace("Three.", "Drei.") } }))).status).toBe(201);
+      expect(
+        (
+          await importSet(
+            mini({ config: MINI.replace("label: Adopted", "label: Carried"), files: { "bylaws.md": TEXT.replace("Three.", "Drei.") } }),
+          )
+        ).status,
+      ).toBe(201);
     });
   });
 
   it("a status event recorded after the checks is a conflict (409), whatever the config does with it", async () => {
     await importSet(mini());
     await seed(SEED);
-    const record = () => t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', 'n')").run();
-    const res = await call("/api/admin/import-set", mini({ config: MINI.replace("label: Adopted", "label: Carried") }), ROOT, deps({ db: afterReads(record) }));
+    const record = () =>
+      t.db
+        .prepare(
+          "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', 'n')",
+        )
+        .run();
+    const res = await call(
+      "/api/admin/import-set",
+      mini({ config: MINI.replace("label: Adopted", "label: Carried") }),
+      ROOT,
+      deps({ db: afterReads(record) }),
+    );
     expect(res.status).toBe(409);
-    expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).statuses[2]).toHaveProperty("label", "Adopted");
+    expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).statuses[2]).toHaveProperty(
+      "label",
+      "Adopted",
+    );
   });
 
   it("another import landing after the checks is a conflict (409): neither overwrites the other unseen", async () => {
     await importSet(mini());
     const theirs = MINI.replace("Mini Committee", "Theirs");
-    const res = await call("/api/admin/import-set", mini({ config: MINI.replace("Mini Committee", "Ours") }), ROOT, deps({ db: afterReads(() => importSet(mini({ config: theirs }))) }));
+    const res = await call(
+      "/api/admin/import-set",
+      mini({ config: MINI.replace("Mini Committee", "Ours") }),
+      ROOT,
+      deps({ db: afterReads(() => importSet(mini({ config: theirs }))) }),
+    );
     expect(res.status).toBe(409);
     expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).name).toBe("Theirs");
   });
 
   it("the same set created by another import after the checks is a conflict (409)", async () => {
-    const res = await call("/api/admin/import-set", mini(), ROOT, deps({ db: afterReads(() => importSet(mini({ config: MINI.replace("Mini Committee", "Theirs") }))) }));
+    const res = await call(
+      "/api/admin/import-set",
+      mini(),
+      ROOT,
+      deps({ db: afterReads(() => importSet(mini({ config: MINI.replace("Mini Committee", "Theirs") }))) }),
+    );
     expect(res.status).toBe(409);
     expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).name).toBe("Theirs");
   });
@@ -316,11 +443,20 @@ describe("import-set", () => {
   });
 });
 
-describe("import-document (#15 New term)", () => {
+describe("import-document", () => {
   const NEW = "# Mini Bylaws\n\nUno.\nTwo.\nThree.\n";
   const importDoc = (body: Record<string, unknown>, as = ROOT, d = deps()) => call("/api/admin/import-document", body, as, d);
-  const body = async (over: Record<string, unknown> = {}) => ({ set: "mini", doc: "bylaws", expectedSha: await sha(TEXT), text: NEW, ...over });
-  const stored = () => one<{ text: string; sha: string; adopted: string | null; source: string | null }>("SELECT text, sha, adopted, source FROM documents WHERE set_id = 'mini' AND id = 'bylaws'");
+  const body = async (over: Record<string, unknown> = {}) => ({
+    set: "mini",
+    doc: "bylaws",
+    expectedSha: await sha(TEXT),
+    text: NEW,
+    ...over,
+  });
+  const stored = () =>
+    one<{ text: string; sha: string; adopted: string | null; source: string | null }>(
+      "SELECT text, sha, adopted, source FROM documents WHERE set_id = 'mini' AND id = 'bylaws'",
+    );
   beforeEach(async () => {
     expect((await importSet(mini())).status).toBe(201);
     await makeChair();
@@ -337,7 +473,15 @@ describe("import-document (#15 New term)", () => {
   });
 
   it("refuses a non-admin before reading the body: a malformed one is still 403", async () => {
-    const post = (as: string) => handleWrite(new Request(`${ORIGIN}/api/admin/import-document`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), deps()) as Promise<Response>;
+    const post = (as: string) =>
+      handleWrite(
+        new Request(`${ORIGIN}/api/admin/import-document`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as },
+          body: "{nope",
+        }),
+        deps(),
+      ) as Promise<Response>;
     expect((await post(PAT)).status).toBe(403);
     expect((await post(CHAIR)).status).toBe(403);
     expect((await post(ROOT)).status).toBe(400);
@@ -373,7 +517,8 @@ describe("import-document (#15 New term)", () => {
     const list = (refusal["problems"] as string[]).join("\n");
     expect(list).toMatch(/starts with a blank line/);
     expect(list).toMatch(/two blank lines/);
-    for (const bad of ["", "a\rb\n", "---\n- not a mapping\n---\nOne.\n"]) expect((await importDoc(await body({ text: bad }))).status).toBe(400);
+    for (const bad of ["", "a\rb\n", "---\n- not a mapping\n---\nOne.\n"])
+      expect((await importDoc(await body({ text: bad }))).status).toBe(400);
     const long = await importDoc(await body({ text: `---\nadopted: "${"x".repeat(501)}"\n---\n${NEW}` }));
     expect(long.status).toBe(400);
     expect(((await json(long))["problems"] as string[]).join("\n")).toMatch(/front matter adopted is longer than 500 characters/);
@@ -393,8 +538,16 @@ describe("import-document (#15 New term)", () => {
     const res = await importDoc(await body({ text }));
     expect(res.status).toBe(201);
     expect(await json(res)).toMatchObject({ set: "mini", doc: "bylaws", sha: await sha(text), changed: true, dataVersion: before + 1 });
-    expect(await stored()).toEqual({ text, sha: await sha(text), adopted: "2027-05-01 (Convention)", source: "https://example.org/bylaws.pdf" });
-    for (const s of [TEXT, text]) expect(await one("SELECT 1 AS ok FROM base_texts WHERE set_id = 'mini' AND doc_id = 'bylaws' AND sha = ?", await sha(s))).toEqual({ ok: 1 });
+    expect(await stored()).toEqual({
+      text,
+      sha: await sha(text),
+      adopted: "2027-05-01 (Convention)",
+      source: "https://example.org/bylaws.pdf",
+    });
+    for (const s of [TEXT, text])
+      expect(await one("SELECT 1 AS ok FROM base_texts WHERE set_id = 'mini' AND doc_id = 'bylaws' AND sha = ?", await sha(s))).toEqual({
+        ok: 1,
+      });
     expect(await version()).toBe(before + 1);
   });
 
@@ -407,9 +560,12 @@ describe("import-document (#15 New term)", () => {
   });
 });
 
-describe("config-only import (#24)", () => {
+describe("config-only import", () => {
   const stored = async () => (await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json;
-  const doc = () => one<{ text: string; sha: string; title: string; kind: string | null; source: string | null; adopted: string | null }>("SELECT text, sha, title, kind, source, adopted FROM documents");
+  const doc = () =>
+    one<{ text: string; sha: string; title: string; kind: string | null; source: string | null; adopted: string | null }>(
+      "SELECT text, sha, title, kind, source, adopted FROM documents",
+    );
 
   it("with the same documents keeps the stored texts and updates titles, kinds and rules", async () => {
     const withFront = `---\nsource: The Source\nadopted: 2026-01-01\n---\n${TEXT}`;
@@ -417,7 +573,10 @@ describe("config-only import (#24)", () => {
     const before = await doc();
     const bases = await count("base_texts");
     const v = await version();
-    const config = MINI.replace("title: Mini Bylaws", "title: Renamed Bylaws, kind: Bylaws").replace("kind: Bylaws }", "kind: Bylaws, default_rule: { label: Two thirds } }");
+    const config = MINI.replace("title: Mini Bylaws", "title: Renamed Bylaws, kind: Bylaws").replace(
+      "kind: Bylaws }",
+      "kind: Bylaws, default_rule: { label: Two thirds } }",
+    );
     const res = await importSet({ config, files: {} });
     expect(res.status).toBe(201);
     expect(await json(res)).toMatchObject({ documents: [{ id: "bylaws", sha: before.sha, changed: false }] });
@@ -437,10 +596,20 @@ describe("config-only import (#24)", () => {
   it("that adds or drops a document, or changes a file name, is refused (400 invalid-set) naming it, and nothing is written", async () => {
     expect((await importSet(mini())).status).toBe(201);
     const before = [await stored(), await doc(), await version()];
-    const added = MINI.replace("  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n", "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n  - { id: rules, file: rules.md, title: Rules }\n");
-    const dropped = MINI.replace("  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n", "  - { id: rules, file: rules.md, title: Rules }\n");
+    const added = MINI.replace(
+      "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n",
+      "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n  - { id: rules, file: rules.md, title: Rules }\n",
+    );
+    const dropped = MINI.replace(
+      "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n",
+      "  - { id: rules, file: rules.md, title: Rules }\n",
+    );
     const renamed = MINI.replace("file: bylaws.md", "file: renamed.md");
-    for (const [config, why] of [[added, /rules: .*needs its file/], [dropped, /bylaws: document is in the set but not in this config/], [renamed, /bylaws: file is renamed\.md.*bylaws\.md/]] as const) {
+    for (const [config, why] of [
+      [added, /rules: .*needs its file/],
+      [dropped, /bylaws: document is in the set but not in this config/],
+      [renamed, /bylaws: file is renamed\.md.*bylaws\.md/],
+    ] as const) {
       const res = await importSet({ config, files: {} });
       expect([res.status, (await json(res.clone()))["error"]]).toEqual([400, "invalid-set"]);
       expect(await listed(res)).toMatch(why);
@@ -456,7 +625,12 @@ describe("config-only import (#24)", () => {
   it("a text replaced by another import after the checks is a conflict (409): the stale stored text never overwrites it", async () => {
     expect((await importSet(mini())).status).toBe(201);
     const replace = () => t.db.prepare("UPDATE documents SET text = 'Newer text.\n', sha = 'newer'").run();
-    const res = await call("/api/admin/import-set", { config: MINI.replace("title: Mini Bylaws", "title: Other"), files: {} }, ROOT, deps({ db: afterReads(replace) }));
+    const res = await call(
+      "/api/admin/import-set",
+      { config: MINI.replace("title: Mini Bylaws", "title: Other"), files: {} },
+      ROOT,
+      deps({ db: afterReads(replace) }),
+    );
     expect(res.status).toBe(409);
     expect((await doc()).text).toBe("Newer text.\n");
   });
@@ -501,9 +675,18 @@ describe("seed", () => {
   it("a seed declares a minority report for another proposal of the seed, with no declarer and no signers", async () => {
     await importSet(mini());
     expect((await seed(SEED + B + '    minority_report: { for: "A" }\n')).status).toBe(201);
-    expect(await one("SELECT proposal_id, for_id, declarer_fingerprint, declarer_name FROM minority_reports")).toEqual({ proposal_id: "B", for_id: "A", declarer_fingerprint: null, declarer_name: null });
+    expect(await one("SELECT proposal_id, for_id, declarer_fingerprint, declarer_name FROM minority_reports")).toEqual({
+      proposal_id: "B",
+      for_id: "A",
+      declarer_fingerprint: null,
+      declarer_name: null,
+    });
     expect(await count("minority_signers")).toBe(0);
-    expect((await assembleSnapshot(t.db)).sets[0]?.proposals.find((p) => p.id === "B")?.minorityReport).toEqual({ for: "A", declaredAt: expect.any(String), signers: [] });
+    expect((await assembleSnapshot(t.db)).sets[0]?.proposals.find((p) => p.id === "B")?.minorityReport).toEqual({
+      for: "A",
+      declaredAt: expect.any(String),
+      signers: [],
+    });
   });
 
   it("refuses minority reports that answer each other or chain", async () => {
@@ -514,7 +697,13 @@ describe("seed", () => {
     edits:
       - { find: "Two.", replace: "Deux." }
 `;
-    const mutual = SEED.replace('      - { find: "One.", replace: "Uno." }\n', '      - { find: "One.", replace: "Uno." }\n    minority_report: { for: "B" }\n') + B + '    minority_report: { for: "A" }\n';
+    const mutual =
+      SEED.replace(
+        '      - { find: "One.", replace: "Uno." }\n',
+        '      - { find: "One.", replace: "Uno." }\n    minority_report: { for: "B" }\n',
+      ) +
+      B +
+      '    minority_report: { for: "A" }\n';
     const chain = SEED + B + '    minority_report: { for: "A" }\n' + C + '    minority_report: { for: "B" }\n';
     for (const text of [mutual, chain]) {
       const res = await seed(text);
@@ -543,7 +732,10 @@ describe("seed", () => {
   });
 
   it("refuses a minority_report seeded in a package status, and writes nothing", async () => {
-    const packed = MINI.replace('{ id: discussing, label: Discussing, applies_to: [proposal], default: true }', '{ id: discussing, label: Discussing, applies_to: [proposal], default: true, in_package: true }');
+    const packed = MINI.replace(
+      "{ id: discussing, label: Discussing, applies_to: [proposal], default: true }",
+      "{ id: discussing, label: Discussing, applies_to: [proposal], default: true, in_package: true }",
+    );
     await importSet({ config: packed, files: { "bylaws.md": TEXT } });
     const res = await seed(SEED + B + '    minority_report: { for: "A" }\n');
     expect(res.status).toBe(400);
@@ -555,18 +747,62 @@ describe("seed", () => {
     await importSet(mini());
     const before = await version();
     const res = await seed(SEED);
-    expect(await json(res)).toMatchObject({ ok: true, set: "mini", proposals: [{ id: "A", number: 1 }, { id: "A.a1", number: 2 }], skipped: [], dataVersion: before + 1 });
+    expect(await json(res)).toMatchObject({
+      ok: true,
+      set: "mini",
+      proposals: [
+        { id: "A", number: 1 },
+        { id: "A.a1", number: 2 },
+      ],
+      skipped: [],
+      dataVersion: before + 1,
+    });
     const parentText = TEXT.replace("One.", "Uno.");
-    const rows = (await t.db.prepare("SELECT id, parent_id, status_id, state, lock_state, current_rev, cycle, proposer_name, proposer_fingerprint FROM proposals ORDER BY number").all<Record<string, unknown>>()).results;
+    const rows = (
+      await t.db
+        .prepare(
+          "SELECT id, parent_id, status_id, state, lock_state, current_rev, cycle, proposer_name, proposer_fingerprint FROM proposals ORDER BY number",
+        )
+        .all<Record<string, unknown>>()
+    ).results;
     expect(rows).toEqual([
-      { id: "A", parent_id: null, status_id: "discussing", state: "open", lock_state: "draft", current_rev: 1, cycle: "2027", proposer_name: "Seed import", proposer_fingerprint: null },
-      { id: "A.a1", parent_id: "A", status_id: "pending", state: "open", lock_state: "draft", current_rev: 1, cycle: "2027", proposer_name: "Seed import", proposer_fingerprint: null },
+      {
+        id: "A",
+        parent_id: null,
+        status_id: "discussing",
+        state: "open",
+        lock_state: "draft",
+        current_rev: 1,
+        cycle: "2027",
+        proposer_name: "Seed import",
+        proposer_fingerprint: null,
+      },
+      {
+        id: "A.a1",
+        parent_id: "A",
+        status_id: "pending",
+        state: "open",
+        lock_state: "draft",
+        current_rev: 1,
+        cycle: "2027",
+        proposer_name: "Seed import",
+        proposer_fingerprint: null,
+      },
     ]);
-    const revs = (await t.db.prepare("SELECT proposal_id, reason, editor_name, sections_json, changes_json FROM proposal_revisions ORDER BY proposal_id").all<Record<string, string>>()).results;
-    expect(revs.map((r) => [r["proposal_id"], r["reason"], r["editor_name"]])).toEqual([["A", "seed", "Ruth Root"], ["A.a1", "seed", "Ruth Root"]]);
+    const revs = (
+      await t.db
+        .prepare("SELECT proposal_id, reason, editor_name, sections_json, changes_json FROM proposal_revisions ORDER BY proposal_id")
+        .all<Record<string, string>>()
+    ).results;
+    expect(revs.map((r) => [r["proposal_id"], r["reason"], r["editor_name"]])).toEqual([
+      ["A", "seed", "Ruth Root"],
+      ["A.a1", "seed", "Ruth Root"],
+    ]);
     expect(JSON.parse(revs[0]!["sections_json"]!)).toEqual([{ heading: "Justification", text: "Because." }]);
     expect(JSON.parse(revs[0]!["changes_json"]!)).toEqual([{ docId: "bylaws", baseSha: await sha(TEXT), text: parentText }]);
-    expect(JSON.parse(revs[1]!["changes_json"]!)).toEqual([{ docId: "bylaws", baseSha: await sha(parentText), text: parentText.replace("Two.", "Zwei.") }]);
+    expect(JSON.parse(revs[1]!["changes_json"]!)).toEqual([
+      { docId: "bylaws", baseSha: await sha(parentText), text: parentText.replace("Two.", "Zwei.") },
+    ]);
     // The assembler reads it as current: nothing is behind, and the amendment's edits are against the adopted text.
     const [a, amendment] = (await assembleSnapshot(t.db)).sets[0]!.proposals;
     expect([a!.behind, amendment!.behind, amendment!.depth]).toEqual([undefined, undefined, 1]);
@@ -585,12 +821,20 @@ describe("seed", () => {
     ["a find that occurs twice", SEED.replace('"One."', '"."'), /find occurs \d+ times, not once/],
     ["a find that does not occur", SEED.replace('"One."', '"Nine."'), /find occurs 0 times/],
     ["an edit that changes nothing", SEED.replace('replace: "Uno."', 'replace: "One."'), /edits change nothing/],
-    ["an edit that leaves two blank lines", SEED.replace('{ find: "One.", replace: "Uno." }', '{ find: "One.\\n", replace: "One.\\n\\n\\n" }'), /two blank lines/],
+    [
+      "an edit that leaves two blank lines",
+      SEED.replace('{ find: "One.", replace: "Uno." }', '{ find: "One.\\n", replace: "One.\\n\\n\\n" }'),
+      /two blank lines/,
+    ],
     ["an amendment whose parent is later", SEED.replace('parent: "A"', 'parent: "Z"'), /parent must be the id of a proposal earlier/],
     ["a key it does not know", SEED.replace("title: Change one", "title: Change one\n    color: red"), /unknown key "color"/],
     ["an id that is not quoted text", SEED.replace('id: "A"\n', "id: 4.0\n"), /id must be a quoted string/],
     ["an id used twice", SEED.replace('id: "A.a1"', 'id: "A"').replace('    parent: "A"\n', ""), /id is used twice/],
-    ["alternatives that name each other one way only", SEED.replace("title: Change one\n", 'title: Change one\n    alternatives: ["A.a1"]\n'), /does not name #A back/],
+    [
+      "alternatives that name each other one way only",
+      SEED.replace("title: Change one\n", 'title: Change one\n    alternatives: ["A.a1"]\n'),
+      /does not name #A back/,
+    ],
   ])("refuses %s, and writes none of the proposals", async (_, text, why) => {
     await importSet(mini());
     const res = await seed(text);
@@ -632,20 +876,27 @@ describe("seed", () => {
     await importSet(mini({ config: MINI.replace(/template:\n.*\n/s, "") }));
     const res = await seed(SEED.replace("    justification: Because.\n", ""));
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
-    expect(JSON.parse((await one<{ s: string }>("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = 'A'")).s)).toEqual([]);
+    expect(JSON.parse((await one<{ s: string }>("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = 'A'")).s)).toEqual(
+      [],
+    );
   });
 
   it("takes a replacement literally: `$&` and `$1` are text, not patterns", async () => {
     await importSet(mini());
     const res = await seed(SEED.replace('replace: "Uno."', () => 'replace: "Uno $& $1 $$ end."'));
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
-    const [change] = JSON.parse((await one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE proposal_id = 'A'")).c) as Array<{ text: string }>;
+    const [change] = JSON.parse(
+      (await one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE proposal_id = 'A'")).c,
+    ) as Array<{ text: string }>;
     expect(change!.text).toContain("Uno $& $1 $$ end.");
   });
 
   it("an amendment that touches a document its parent changed and one it did not: each is based on the right text", async () => {
     const two = {
-      config: MINI.replace("  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }", "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n  - { id: rules, file: rules.md, title: Rules }"),
+      config: MINI.replace(
+        "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }",
+        "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n  - { id: rules, file: rules.md, title: Rules }",
+      ),
       files: { "bylaws.md": TEXT, "rules.md": "# Rules\n\nAlpha.\nBeta.\n" },
     };
     expect((await importSet(two)).status).toBe(201);
@@ -665,7 +916,9 @@ proposals:
     const res = await seed(text);
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
     const parent = TEXT.replace("One.", "Uno.");
-    const changes = JSON.parse((await one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE proposal_id = 'A.a1'")).c) as Array<{ docId: string; baseSha: string; text: string }>;
+    const changes = JSON.parse(
+      (await one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE proposal_id = 'A.a1'")).c,
+    ) as Array<{ docId: string; baseSha: string; text: string }>;
     expect(changes).toEqual([
       { docId: "bylaws", baseSha: await sha(parent), text: parent.replace("Two.", "Zwei.") },
       { docId: "rules", baseSha: await sha("# Rules\n\nAlpha.\nBeta.\n"), text: "# Rules\n\nAlpha.\nGamma.\n" },
@@ -674,15 +927,20 @@ proposals:
   });
 
   it("reads a template heading as a name, never as a property of the proposal or of Object", async () => {
-    const config = MINI.replace("{ heading: Justification, role: rationale, required: true }", "{ heading: Justification, role: rationale, required: true }\n  - { heading: Constructor }\n  - { heading: Title }");
+    const config = MINI.replace(
+      "{ heading: Justification, role: rationale, required: true }",
+      "{ heading: Justification, role: rationale, required: true }\n  - { heading: Constructor }\n  - { heading: Title }",
+    );
     await importSet(mini({ config }));
     const res = await seed(SEED);
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
     // The title is not also the body of a section headed "Title", and nothing is made of `constructor`.
-    expect(JSON.parse((await one<{ s: string }>("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = 'A'")).s)).toEqual([{ heading: "Justification", text: "Because." }]);
+    expect(JSON.parse((await one<{ s: string }>("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = 'A'")).s)).toEqual([
+      { heading: "Justification", text: "Because." },
+    ]);
   });
 
-  it("an empty `doc:` means the only document, as in tools/check_seed.py", async () => {
+  it("an empty `doc:` means the only document, as in the seed fixtures", async () => {
     await importSet(mini());
     expect((await seed(SEED.replace("{ find:", '{ doc: "", find:'))).status).toBe(201);
   });
@@ -695,7 +953,10 @@ proposals:
 
   it("counts the changed text of one revision in bytes: an amendment that carries both documents is over the cap although the file is under it", async () => {
     const two = {
-      config: MINI.replace("  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }", "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n  - { id: rules, file: rules.md, title: Rules }"),
+      config: MINI.replace(
+        "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }",
+        "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n  - { id: rules, file: rules.md, title: Rules }",
+      ),
       files: { "bylaws.md": TEXT, "rules.md": `# Rules\n\n${"Alpha.\n".repeat(20_000)}` },
     };
     expect((await importSet(two)).status).toBe(201);
@@ -726,29 +987,36 @@ proposals:
   });
 });
 
-type Oracle = { sets: Array<{ id: string; proposals: Array<{ id: string; title: string; alternatives: string[]; blanks: unknown; body: unknown; edits: Record<string, Edit[]> }> }> };
+type Oracle = {
+  sets: Array<{
+    id: string;
+    proposals: Array<{ id: string; title: string; alternatives: string[]; blanks: unknown; body: unknown; edits: Record<string, Edit[]> }>;
+  }>;
+};
 
 describe("the seed files of the repository", () => {
-  /** The Python reference's own build of both seed sets (`tools/build_snapshot_local.py`), made fresh here: an independent oracle, never the fixture this Worker wrote. */
-  const oracleFromPython = (): Oracle => {
-    const dir = mkdtempSync(join(tmpdir(), "librecanon-oracle-"));
-    try {
-      const out = join(dir, "snapshot.json");
-      execFileSync("uv", ["run", "tools/build_snapshot_local.py", "seed/birthday-party-2027.yml", "texts/birthday-party", "seed/lp-national-2026-test.yml", "texts/lp-national", "--out", out], { cwd: root, stdio: "pipe" });
-      return JSON.parse(readFileSync(out, "utf8")) as Oracle;
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-  it("import the same proposals as tools/build_snapshot_local.py: 18 and 6, numbered in turn, with the same edits", async () => {
-    const oracle = oracleFromPython();
-    for (const [dir, file] of [["birthday-party", "seed/birthday-party-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
+  /** The golden result of importing each seed (`fixtures/<set>/seed-import.json`), frozen from the retired Python build; `npm run fixtures` rewrites it. */
+  const golden = (): Oracle => ({
+    sets: ["birthday-party-2027", "lp-national-2026"].map((dir) => JSON.parse(read(`fixtures/${dir}/seed-import.json`))),
+  });
+  it("import the proposals the golden files hold: 18 and 6, numbered in turn, with the same edits", async () => {
+    const oracle = golden();
+    for (const [dir, file] of [
+      ["birthday-party", "seed/birthday-party-2027.yml"],
+      ["lp-national", "seed/lp-national-2026-test.yml"],
+    ] as const) {
       expect((await importSet(files(dir))).status).toBe(201);
       const res = await seed(read(file));
       expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
     }
     expect(await count("proposals")).toBe(24);
-    expect((await t.db.prepare("SELECT set_id, count(*) AS n, min(number) AS lo, max(number) AS hi FROM proposals GROUP BY set_id ORDER BY lo").all<Record<string, unknown>>()).results).toEqual([
+    expect(
+      (
+        await t.db
+          .prepare("SELECT set_id, count(*) AS n, min(number) AS lo, max(number) AS hi FROM proposals GROUP BY set_id ORDER BY lo")
+          .all<Record<string, unknown>>()
+      ).results,
+    ).toEqual([
       { set_id: "birthday-party", n: 18, lo: 1, hi: 18 },
       { set_id: "lp-national", n: 6, lo: 19, hi: 24 },
     ]);
@@ -760,18 +1028,29 @@ describe("the seed files of the repository", () => {
         const q = mine.proposals.find((x) => x.id === p.id)!;
         expect(q.behind, `${set.id}#${p.id}`).toBeUndefined();
         expect(q.edits, `${set.id}#${p.id} edits`).toEqual(p.edits);
-        expect([q.title, q.alternatives, q.blanks, q.body], `${set.id}#${p.id} fields`).toEqual([p.title, p.alternatives, p.blanks, p.body]);
+        expect([q.title, q.alternatives, q.blanks, q.body], `${set.id}#${p.id} fields`).toEqual([
+          p.title,
+          p.alternatives,
+          p.blanks,
+          p.body,
+        ]);
       }
     }
     // The national proposals that touch both documents carry both in one revision.
-    const docs = (id: string) => one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE set_id = 'lp-national' AND proposal_id = ?", id).then((r) => (JSON.parse(r.c) as Array<{ docId: string }>).map((c) => c.docId));
+    const docs = (id: string) =>
+      one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE set_id = 'lp-national' AND proposal_id = ?", id).then(
+        (r) => (JSON.parse(r.c) as Array<{ docId: string }>).map((c) => c.docId),
+      );
     expect(await docs("4")).toEqual(["bylaws", "special-rules"]);
     expect(await docs("8")).toEqual(["bylaws", "special-rules"]);
-  }, 60_000); // a cold `uv` resolving pyyaml can take longer than the default 5 s
+  });
 
   it("another set's proposals can be seeded after the first (the numbers are the instance's, not the set's)", async () => {
     await addSet(t.db, "other");
     expect((await importSet(mini())).status).toBe(201);
-    expect((await json(await seed(SEED)))["proposals"]).toEqual([{ id: "A", number: 1 }, { id: "A.a1", number: 2 }]);
+    expect((await json(await seed(SEED)))["proposals"]).toEqual([
+      { id: "A", number: 1 },
+      { id: "A.a1", number: 2 },
+    ]);
   });
 });

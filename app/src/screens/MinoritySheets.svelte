@@ -1,0 +1,157 @@
+<script lang="ts">
+  // Minority reports (SPEC §5; RONR 51:64-71): declare this proposal for a decided one, or sign it with an optional note of what you do
+  // not agree with. The screen opens a sheet by name and reads `isOpen()` for its one-gold-button rule (DESIGN §3).
+  import type { WriteRequest } from "../../core/client";
+  import { standingDecision } from "../../core/decision";
+  import { fmtDate } from "../../core/format";
+  import { declarable } from "../../core/minority";
+  import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
+  import ChoicePicker from "../ChoicePicker.svelte";
+  import Sheet from "../Sheet.svelte";
+
+  let {
+    set,
+    proposal,
+    redacted,
+    mySignature,
+    signable,
+    act,
+    busy,
+    blocked,
+  }: {
+    set: SetSnapshot;
+    proposal: SnapProposal;
+    redacted: boolean;
+    /** The signature the signed-in person already has on this report, if any. */
+    mySignature: { note?: string } | undefined;
+    /** The set's rule allows a report here and one is declared. */
+    signable: boolean;
+    act: (label: string, request: WriteRequest) => Promise<boolean>;
+    busy: boolean;
+    blocked: boolean;
+  } = $props();
+
+  let declareOpen = $state(false);
+  let signOpen = $state(false);
+  let mrFor = $state("");
+  let mrSeen = $state.raw<SnapProposal>();
+  let mrNote = $state("");
+
+  export const isOpen = () => declareOpen || signOpen;
+
+  const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
+  const forChoices = $derived(declarable(set, proposal));
+  const decisionChoices = $derived(
+    forChoices.map((choice) => {
+      const date = standingDecision(set, choice)?.date;
+      return {
+        value: choice.id,
+        label: `#${choice.id} ${choice.title}`,
+        detail: [statusDef(choice.status)?.label, date && fmtDate(date), choice.author].filter(Boolean).join(" · "),
+      };
+    }),
+  );
+  // What the person read when they opened the form: a change underneath means they must read again.
+  const mrChanged = $derived(
+    !mrSeen ||
+      mrSeen.number !== proposal.number ||
+      mrSeen.revision !== proposal.revision ||
+      mrSeen.minorityReport?.for !== proposal.minorityReport?.for,
+  );
+
+  export const openDeclare = () => {
+    mrSeen = proposal;
+    mrFor = forChoices[0]?.id ?? "";
+    mrNote = "";
+    declareOpen = true;
+  };
+  export const openSign = () => {
+    mrSeen = proposal;
+    mrNote = mySignature?.note ?? "";
+    signOpen = true;
+  };
+
+  const submit = (action: "declare" | "sign") => {
+    const seen = mrSeen;
+    const target = action === "declare" ? mrFor : seen?.minorityReport?.for;
+    if (mrChanged || !seen || !target) return;
+    const note = mrNote.trim();
+    declareOpen = signOpen = false;
+    void act(action === "declare" ? `Declared the minority report for #${target}.` : "Signed.", (post) =>
+      post(`/api/proposal/${seen.number}/minority-report`, { set: set.id, action, for: target, rev: seen.revision, ...(note && { note }) }),
+    );
+  };
+</script>
+
+<Sheet bind:open={declareOpen} title="Declare #{proposal.id} a minority report" footer={declareFooter}>
+  {#if mrChanged}<p class="notice" role="status">The wording changed. Close this form and read the proposal again.</p>{/if}
+  <p>
+    A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on another
+    proposal. You sign it first; others may add their names.
+  </p>
+  <div class="fields">
+    <ChoicePicker
+      label="The committee's decision on"
+      searchLabel="Find a proposal"
+      value={mrFor}
+      options={decisionChoices}
+      placeholder="Choose a decision"
+      onChoose={(id) => (mrFor = id)}
+    />
+    <label class="field">
+      What you do not agree with in this report (optional) <input
+        class="input"
+        maxlength="500"
+        value={mrNote}
+        oninput={(e) => (mrNote = e.currentTarget.value)}
+      />
+    </label>
+    {#if redacted}<p class="help">
+        Names are hidden from the public on this site, but a name or email address you type here stays visible.
+      </p>{/if}
+  </div>
+</Sheet>
+{#snippet declareFooter()}
+  <button type="button" class="btn is-plain" onclick={() => (declareOpen = false)}>Cancel</button>
+  <button
+    type="button"
+    class="btn is-primary"
+    disabled={busy ||
+      blocked ||
+      mrChanged ||
+      statusDef(proposal.status)?.in_package === true ||
+      !forChoices.some((choice) => choice.id === mrFor)}
+    onclick={() => submit("declare")}
+  >
+    Declare
+  </button>
+{/snippet}
+<Sheet
+  bind:open={signOpen}
+  title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${mrSeen?.minorityReport?.for ?? ""}`}
+  footer={signFooter}
+>
+  {#if mrChanged}<p class="notice" role="status">The report changed. Close this form and read it again.</p>{/if}
+  <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with.</p>
+  {#if redacted}<p class="help">
+      Names are hidden on this site, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note
+      with what you write below, or removes it if you leave this empty.
+    </p>{/if}
+  <label class="field">
+    What you do not agree with (optional) <input
+      class="input"
+      maxlength="500"
+      value={mrNote}
+      oninput={(e) => (mrNote = e.currentTarget.value)}
+    />
+  </label>
+  {#if redacted}<p class="help">
+      Names are hidden from the public on this site, but a name or email address you type here stays visible.
+    </p>{/if}
+</Sheet>
+{#snippet signFooter()}
+  <button type="button" class="btn is-plain" onclick={() => (signOpen = false)}>Cancel</button>
+  <button type="button" class="btn is-primary" disabled={busy || blocked || mrChanged || !signable} onclick={() => submit("sign")}>
+    {mySignature !== undefined ? "Save" : "Sign"}
+  </button>
+{/snippet}

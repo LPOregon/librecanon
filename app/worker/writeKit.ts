@@ -8,9 +8,9 @@ export type WriteDeps = ReadDeps & {
   limit?(key: string): Promise<boolean>;
   /** The Access policy editor (SPEC §10), made per request; absent when the Cloudflare settings are not set. */
   access?(): AccessClient;
-  /** The machine-review endpoint's fetch (#70); `fetch` in production, a stub in tests. */
+  /** The machine-review endpoint's fetch; `fetch` in production, a stub in tests. */
   outbound?: typeof fetch;
-  /** Work that may finish after the response (`ctx.waitUntil`): an automatic machine review (#70). Absent in tests unless given. */
+  /** Work that may finish after the response (`ctx.waitUntil`): an automatic machine review. Absent in tests unless given. */
   background?(work: Promise<unknown>): void;
 };
 /** `founding`: the founding-chair grant (SPEC §10), as stored: null none, "" pending, else the set it founded. */
@@ -23,12 +23,37 @@ export async function memberOf(db: D1, print: string): Promise<Member | undefine
     db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(print),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const m = row?.results[0];
-  return m ? { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, founding: m["founding"] === null ? null : String(m["founding"]), roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) } : undefined;
+  return m
+    ? {
+        fingerprint: print,
+        name: String(m["name"]),
+        admin: m["admin"] === 1,
+        founding: m["founding"] === null ? null : String(m["founding"]),
+        roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])),
+      }
+    : undefined;
 }
-export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string; route?: string; queries?: () => number };
+export type Ctx = {
+  deps: WriteDeps;
+  db: D1;
+  member: Member;
+  body: Record<string, unknown>;
+  now: string;
+  route?: string;
+  queries?: () => number;
+};
 /** `admin`: only an admin may call the route, or whoever `founder` lets through on a founding grant (its handler decides what). Others are refused before the body is read. */
 /** `unmetered`: an admin's calls are not counted against the per-person limit, for the repeated steps of a backup transfer (SPEC §10). */
-export type Route = { label: string; path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; unmetered?: boolean; founder?: (member: Member) => boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
+export type Route = {
+  label: string;
+  path: RegExp;
+  keys: readonly string[];
+  maxBytes: number;
+  admin?: boolean;
+  unmetered?: boolean;
+  founder?: (member: Member) => boolean;
+  run(ctx: Ctx, params: string[]): Promise<Response>;
+};
 
 export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */
@@ -36,22 +61,32 @@ export const MAY = {
   comment: ["alternate", "nonvoting", "member", "chair"],
   propose: ["member", "chair"],
 } as const;
-export const mayDo = (member: Member, set: string, action: keyof typeof MAY): boolean => (MAY[action] as readonly string[]).includes(member.roles[set] ?? "");
+export const mayDo = (member: Member, set: string, action: keyof typeof MAY): boolean =>
+  (MAY[action] as readonly string[]).includes(member.roles[set] ?? "");
 
-export const created = (body: Record<string, unknown>): Response => new Response(JSON.stringify({ ok: true, ...body }), { status: 201, headers: { "content-type": "application/json", "cache-control": "private, no-store" } });
+export const created = (body: Record<string, unknown>): Response =>
+  new Response(JSON.stringify({ ok: true, ...body }), {
+    status: 201,
+    headers: { "content-type": "application/json", "cache-control": "private, no-store" },
+  });
 
 /** A statement that fails the whole batch when `condition` is not true. */
 export const guard = (db: D1, condition: string, ...params: unknown[]): D1Statement =>
   db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE abs(-9223372036854775808) END AS ok`).bind(...params);
-/** Inside `EXISTS (SELECT 1 FROM proposals WHERE …)`: the proposal is not a declared minority report, whose wording its signers signed (SPEC §5, #96 U2). */
-export const NOT_DECLARED = "NOT EXISTS (SELECT 1 FROM minority_reports WHERE minority_reports.set_id = proposals.set_id AND minority_reports.proposal_id = proposals.id)";
+/** Inside `EXISTS (SELECT 1 FROM proposals WHERE …)`: the proposal is not a declared minority report, whose wording its signers signed (SPEC §5). */
+export const NOT_DECLARED =
+  "NOT EXISTS (SELECT 1 FROM minority_reports WHERE minority_reports.set_id = proposals.set_id AND minority_reports.proposal_id = proposals.id)";
 /** True when the proposal is a declared minority report: every write to its wording is refused `409 minority-report`. */
 export const isDeclared = async (db: D1, set: string, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 AS ok FROM minority_reports WHERE set_id = ? AND proposal_id = ?").bind(set, id).first()) !== null;
 /** The time now, for what must be timed from when it happens and not from the start of the request (a lease). */
-export const clockOf = (ctx: Ctx): (() => string) => () => ctx.deps.now?.() ?? new Date().toISOString();
+export const clockOf =
+  (ctx: Ctx): (() => string) =>
+  () =>
+    ctx.deps.now?.() ?? new Date().toISOString();
 /** Every write raises data_version: it keys the edge cache and the snapshot's revision (SPEC §7). */
-export const bump = (db: D1, now: string): D1Statement => db.prepare("UPDATE instance_settings SET data_version = data_version + 1, updated_at = ? WHERE id = 1").bind(now);
+export const bump = (db: D1, now: string): D1Statement =>
+  db.prepare("UPDATE instance_settings SET data_version = data_version + 1, updated_at = ? WHERE id = 1").bind(now);
 export const readVersion = (db: D1): D1Statement => db.prepare("SELECT data_version AS dataVersion FROM instance_settings WHERE id = 1");
 
 type BatchResult = { meta?: { last_row_id?: number; changes?: number }; results?: Array<Record<string, unknown>> };
@@ -95,18 +130,34 @@ export function meteredDb(db: D1, onQuery: (queries: number) => void): D1 {
 export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
 
 /** Text a member sends: stored verbatim, so only its size, emptiness, NUL and hidden characters (`HIDDEN`) are checked. */
-export const text = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\u0000") && !HIDDEN.test(v) ? v : undefined);
+export const text = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\u0000") && !HIDDEN.test(v) ? v : undefined;
 /** Every character the merge's `splitlines` treats as a line break, other than the newline itself. Text holding one would hash and merge as different texts. */
 export const LINE_BREAKS = /[\r\v\f\u001c-\u001e\u0085\u2028\u2029]/;
-/** Text-direction overrides and isolates (they can make wording read differently from what it says) and tag characters (invisible): refused in wording, never stored (SPEC §20, #96 E3). The England, Scotland and Wales flag emoji are made of tags: the price of refusing them. */
+/** Text-direction overrides and isolates (they can make wording read differently from what it says) and tag characters (invisible): refused in wording, never stored (SPEC §20). The England, Scotland and Wales flag emoji are made of tags: the price of refusing them. */
 export const HIDDEN = /[\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/u;
 /** One non-empty line: no line break of any kind or NUL, at most `max` characters. */
-export const oneLine = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\n") && !v.includes("\u0000") && !LINE_BREAKS.test(v) && !HIDDEN.test(v) ? v : undefined);
+export const oneLine = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" &&
+  v.trim() !== "" &&
+  v.length <= max &&
+  !v.includes("\n") &&
+  !v.includes("\u0000") &&
+  !LINE_BREAKS.test(v) &&
+  !HIDDEN.test(v)
+    ? v
+    : undefined;
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Fails the batch unless the caller still holds one of `roles` in `set`: membership and role are re-asserted inside the transaction. */
 export const roleGuard = (db: D1, fingerprint: string, set: string, roles: readonly string[]): D1Statement =>
-  guard(db, `EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role IN (${roles.map(() => "?").join(", ")}))`, fingerprint, set, ...roles);
+  guard(
+    db,
+    `EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role IN (${roles.map(() => "?").join(", ")}))`,
+    fingerprint,
+    set,
+    ...roles,
+  );
 
 /** "Admin, or the chair of `set`" as a condition with its parameters: asserted in a batch (`guard`) and asked again by `holds` after a failed one. */
 export const adminOrChair = (fingerprint: string, set: string): [string, unknown[]] => [
@@ -119,7 +170,13 @@ export const adminOrAnyChair: (fingerprint: string) => [string, unknown[]] = (fi
   [fingerprint, fingerprint],
 ];
 /** Does a condition from this file (`[sql, params]`) hold now? */
-export const holds = async (db: D1, [sql, params]: [string, unknown[]]): Promise<boolean> => (await db.prepare(`SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END AS ok`).bind(...params).first<{ ok: number }>())?.ok === 1;
+export const holds = async (db: D1, [sql, params]: [string, unknown[]]): Promise<boolean> =>
+  (
+    await db
+      .prepare(`SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END AS ok`)
+      .bind(...params)
+      .first<{ ok: number }>()
+  )?.ok === 1;
 
 /** After a failed batch: does the caller still hold one of `roles`? (Removal or demotion during the request is a 403, not a conflict.) */
 export async function roleStill(db: D1, fingerprint: string, set: string, roles: readonly string[]): Promise<boolean> {

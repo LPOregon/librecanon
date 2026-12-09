@@ -4,8 +4,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { fingerprint } from "../src/core/members";
-import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
+import { fingerprint } from "../core/members";
+import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../core/snapshot";
 import { assembleSnapshot } from "./snapshot";
 import { addMember } from "./seedD1";
 import { KEY, NOW, writeKit } from "./testkit";
@@ -34,7 +34,10 @@ const upload = (dir: string) => {
 it("writes public/data/snapshot.json and version.json from both seed sets", async () => {
   const { call } = writeKit(() => t.db);
   // Order fixes the proposal numbers: the fictional set's come first, as the tests and specs expect.
-  for (const [dir, seed] of [["birthday-party", "seed/birthday-party-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
+  for (const [dir, seed] of [
+    ["birthday-party", "seed/birthday-party-2027.yml"],
+    ["lp-national", "seed/lp-national-2026-test.yml"],
+  ] as const) {
     expect((await call("/api/admin/import-set", upload(dir), ADMIN)).status, `import ${dir}`).toBe(201);
     const res = await call("/api/admin/seed", { seed: read(seed) }, ADMIN);
     expect(res.status, `seed ${seed}: ${await res.clone().text()}`).toBe(201);

@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import { mockWrites, patch, proposal, signIn } from "./helpers";
 
 test("a stale tab shows the reload message when focus returns", async ({ page }) => {
-  await page.route("**/data/version.json", (route) => route.fulfill({ json: { engine: "new-engine", formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } } }));
+  await page.route("**/data/version.json", (route) =>
+    route.fulfill({ json: { engine: "new-engine", formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } } }),
+  );
   await page.goto("/#/birthday-party");
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -14,7 +16,9 @@ test("a stale tab refuses to write and keeps what was typed", async ({ page }) =
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/p/1");
   await page.getByLabel("Add a comment").fill("Keep me.");
-  await page.route("**/data/version.json", (route) => route.fulfill({ json: { engine: "new-engine", formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } } }));
+  await page.route("**/data/version.json", (route) =>
+    route.fulfill({ json: { engine: "new-engine", formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } } }),
+  );
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByRole("alert")).toContainText("newer version");
   await expect(page.getByLabel("Add a comment")).toHaveValue("Keep me.");
@@ -54,7 +58,9 @@ test("an alternate cannot amend or set a status, but can comment", async ({ page
 test("an unconfirmed comment keeps its draft, is not sent again, and is not confirmed by matching its text", async ({ page }) => {
   await signIn(page, { name: "Alex", roles: { "birthday-party": "alternate" } });
   const sent = await mockWrites(page, [{ path: "/api/comment", status: 503, json: { error: "unavailable" } }]);
-  await patch(page, (json) => { proposal(json, "1").comments = [{ by: "Alex", createdAt: "2026-11-15T20:00:00Z", body: "Same words." }]; });
+  await patch(page, (json) => {
+    proposal(json, "1").comments = [{ by: "Alex", createdAt: "2026-11-15T20:00:00Z", body: "Same words." }];
+  });
   await page.goto("/#/birthday-party/p/1");
   await page.getByLabel("Add a comment").fill("Same words.");
   await page.getByRole("button", { name: "Post comment" }).click();

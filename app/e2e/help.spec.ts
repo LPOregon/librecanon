@@ -54,7 +54,9 @@ test("the editor has its own Help, in place and in the sheet, and closing Help l
 
 test("on a site that hides names, the editor and comment form say typed names stay visible", async ({ page }) => {
   await signIn(page, MEMBER);
-  await patch(page, (json) => { json.visibility = "redacted"; });
+  await patch(page, (json) => {
+    json.visibility = "redacted";
+  });
   await page.goto("/#/birthday-party/p/2");
   await expect(page.getByText(/Names are hidden from the public on this site/).first()).toBeVisible();
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
@@ -73,7 +75,9 @@ test("Close returns focus to the Help button, and leaving the screen closes Help
 
   await button.click();
   await expect(help).toBeVisible();
-  await page.evaluate(() => { window.location.hash = "#/birthday-party/reports"; });
+  await page.evaluate(() => {
+    window.location.hash = "#/birthday-party/reports";
+  });
   await expect(help).toBeHidden();
   await button.click();
   await expect(help.getByRole("heading", { name: "Reports", exact: true, level: 3 })).toBeVisible();

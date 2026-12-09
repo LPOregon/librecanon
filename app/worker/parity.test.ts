@@ -1,11 +1,11 @@
-// The assembler against the Python reference (tools/check_seed.py, SPEC §13 "Snapshot parity"): D1 in, the rebase results out.
+// The assembler against the golden rebase fixtures (fixtures/birthday-party-2027/rebase.json, SPEC §13 "Snapshot parity"): D1 in, the rebase results out.
 // The edits of both seed sets are checked where they are imported, in admin.test.ts.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { editsOf, type Edit } from "../src/core/merge/difflib";
-import { splitlines } from "../src/core/merge/merge";
+import { editsOf, type Edit } from "../core/merge/difflib";
+import { splitlines } from "../core/merge/merge";
 import { addProposal, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
@@ -34,9 +34,11 @@ describe("rebase scenarios of fixtures/birthday-party-2027", () => {
   const fixtures = resolve(root, "fixtures/birthday-party-2027");
   const scenarios = JSON.parse(readFileSync(resolve(fixtures, "rebase.json"), "utf8")) as Scenario[];
   const seeded = load(read("seed/birthday-party-2027.yml")) as { rebases: Array<{ id: string; parent?: string }> };
-  const text = (id: string, doc: string, name: "old" | "new" | "proposal") => readFileSync(resolve(fixtures, "rebase", id, doc, `${name}.md`), "utf8");
+  const text = (id: string, doc: string, name: "old" | "new" | "proposal") =>
+    readFileSync(resolve(fixtures, "rebase", id, doc, `${name}.md`), "utf8");
 
-  it("covers the six scenarios of the seed", () => expect(scenarios.map((s) => s.id).sort()).toEqual(seeded.rebases.map((r) => r.id).sort()));
+  it("covers the six scenarios of the seed", () =>
+    expect(scenarios.map((s) => s.id).sort()).toEqual(seeded.rebases.map((r) => r.id).sort()));
 
   it.each(scenarios.map((s) => [s.id, s] as const))("%s", async (id, scenario) => {
     const stacked = seeded.rebases.find((r) => r.id === id)?.parent !== undefined;
@@ -47,7 +49,12 @@ describe("rebase scenarios of fixtures/birthday-party-2027", () => {
     if (stacked) {
       const old = Object.fromEntries(docs.map((d) => [d, text(id, d, "old")]));
       await addProposal(t.db, { id: "P", number: 1, changes: old });
-      await addProposal(t.db, { id: "P.a1", number: 2, parent: "P", changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "proposal")])) });
+      await addProposal(t.db, {
+        id: "P.a1",
+        number: 2,
+        parent: "P",
+        changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "proposal")])),
+      });
       await addProposal(t.db, { id: "P", number: 1, rev: 2, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "new")])) });
     } else {
       await addProposal(t.db, { id: "P", number: 1, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "proposal")])) });
@@ -66,14 +73,28 @@ describe("rebase scenarios of fixtures/birthday-party-2027", () => {
     await addSet(t.db);
     for (const d of docs) await setDocument(t.db, "birthday-party", d, adopted[d] ?? "");
     await addProposal(t.db, { id: "P", number: 1, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "old")])) });
-    await addProposal(t.db, { id: "P.a1", number: 2, parent: "P", changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "proposal")])) });
+    await addProposal(t.db, {
+      id: "P.a1",
+      number: 2,
+      parent: "P",
+      changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "proposal")])),
+    });
     await addProposal(t.db, { id: "P", number: 1, rev: 2, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "new")])) });
     const [parent, child] = (await assembleSnapshot(t.db)).sets[0]?.proposals ?? [];
-    expect(parent?.edits).toEqual(Object.fromEntries(docs.map((d) => [d, editsOf(splitlines(adopted[d] ?? ""), splitlines(text(id, d, "new")))])));
+    expect(parent?.edits).toEqual(
+      Object.fromEntries(docs.map((d) => [d, editsOf(splitlines(adopted[d] ?? ""), splitlines(text(id, d, "new")))])),
+    );
     expect(child?.behind?.result).toBe(scenario.result);
     // The reference's rebase edits are against the parent's new text; applied to it they give the child's effective text.
     expect(child?.edits).toEqual(
-      Object.fromEntries(docs.map((d) => [d, scenario.documents[d]?.result === "conflict" ? [] : editsOf(splitlines(adopted[d] ?? ""), splitlines(applyEdits(text(id, d, "new"), scenario.documents[d]?.edits ?? [])))])),
+      Object.fromEntries(
+        docs.map((d) => [
+          d,
+          scenario.documents[d]?.result === "conflict"
+            ? []
+            : editsOf(splitlines(adopted[d] ?? ""), splitlines(applyEdits(text(id, d, "new"), scenario.documents[d]?.edits ?? []))),
+        ]),
+      ),
     );
   });
 });

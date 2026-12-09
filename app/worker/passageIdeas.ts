@@ -1,7 +1,16 @@
-import { deriveState, type Lock, type StatusConfig } from "../src/core/deriveState";
-import { nextLetter } from "../src/core/ids";
-import { splitlines } from "../src/core/merge/merge";
-import { IDEA_ID, type IdeaDetail, type IdeaReply, type IdeaSummary, type PassageRange, type SuggestionRange, type PassageRecord, type WordingSuggestion } from "../src/core/passageIdeas";
+import { deriveState, type Lock, type StatusConfig } from "../core/deriveState";
+import { nextLetter } from "../core/ids";
+import { splitlines } from "../core/merge/merge";
+import {
+  IDEA_ID,
+  type IdeaDetail,
+  type IdeaReply,
+  type IdeaSummary,
+  type PassageRange,
+  type SuggestionRange,
+  type PassageRecord,
+  type WordingSuggestion,
+} from "../core/passageIdeas";
 import type { D1, D1Statement } from "./d1";
 import { alternativesRefusal, baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Draft } from "./propose";
 import { privately, refuse, type ReadDeps } from "./read";
@@ -17,9 +26,19 @@ const json = (data: unknown) => Response.json(data, { headers: { "cache-control"
 export function parseRange(value: unknown): PassageRange | undefined {
   if (!isObj(value) || Object.keys(value).length !== 4) return undefined;
   const { docId, sha, start, end } = value;
-  if (typeof docId !== "string" || !SET_ID.test(docId) || typeof sha !== "string" || !HEX_SHA.test(sha)
-      || typeof start !== "number" || !Number.isSafeInteger(start) || start < 0
-      || typeof end !== "number" || !Number.isSafeInteger(end) || end <= start) return undefined;
+  if (
+    typeof docId !== "string" ||
+    !SET_ID.test(docId) ||
+    typeof sha !== "string" ||
+    !HEX_SHA.test(sha) ||
+    typeof start !== "number" ||
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    typeof end !== "number" ||
+    !Number.isSafeInteger(end) ||
+    end <= start
+  )
+    return undefined;
   return { docId, sha, start, end };
 }
 
@@ -28,18 +47,30 @@ export function parseSuggestionRange(value: unknown): SuggestionRange | undefine
   if (Object.keys(value).length === 4) return parseRange(value);
   const { startColumn, endColumn, ...lines } = value;
   const range = parseRange(lines);
-  if (!range || typeof startColumn !== "number" || typeof endColumn !== "number"
-      || !Number.isSafeInteger(startColumn) || !Number.isSafeInteger(endColumn)
-      || startColumn < 0 || endColumn < 0) return undefined;
+  if (
+    !range ||
+    typeof startColumn !== "number" ||
+    typeof endColumn !== "number" ||
+    !Number.isSafeInteger(startColumn) ||
+    !Number.isSafeInteger(endColumn) ||
+    startColumn < 0 ||
+    endColumn < 0
+  )
+    return undefined;
   return { ...range, startColumn, endColumn };
 }
 
 export function suggestionRangeOf(row: {
-  doc_id: string; source_sha: string; start_line: number; end_line: number;
-  start_column: number | null; end_column: number | null;
+  doc_id: string;
+  source_sha: string;
+  start_line: number;
+  end_line: number;
+  start_column: number | null;
+  end_column: number | null;
 }): SuggestionRange {
   const range = { docId: row.doc_id, sha: row.source_sha, start: row.start_line, end: row.end_line };
-  return row.start_column === null || row.end_column === null ? range
+  return row.start_column === null || row.end_column === null
+    ? range
     : { ...range, startColumn: row.start_column, endColumn: row.end_column };
 }
 
@@ -51,24 +82,66 @@ export function excerptOf(source: string, { start, end }: PassageRange): string 
 }
 
 type RevisionRow = {
-  rev: number; title: string; editor_name: string; created_at: string; reason: string;
-  changes_json: string; sections_json: string; blanks_json: string; alternatives_json: string;
-  condition_text: string | null; origin_text: string | null; report_number: string | null;
+  rev: number;
+  title: string;
+  editor_name: string;
+  created_at: string;
+  reason: string;
+  changes_json: string;
+  sections_json: string;
+  blanks_json: string;
+  alternatives_json: string;
+  condition_text: string | null;
+  origin_text: string | null;
+  report_number: string | null;
 };
 export type PassageTarget = RevisionRow & {
-  id: string; number: number | null; current_rev: number; pending_event: number | null; filed_rev: number | null; parent_id: string | null;
-  proposer_name: string; proposer_fingerprint: string | null; state: string; lock_state: Lock; passed_first: string | null; declared: number;
-  idea_id: string | null; doc_id: string; base_sha: string; start_line: number; end_line: number;
-  question: string; resolved_by: string | null; resolved_at: string | null;
+  id: string;
+  number: number | null;
+  current_rev: number;
+  pending_event: number | null;
+  filed_rev: number | null;
+  parent_id: string | null;
+  proposer_name: string;
+  proposer_fingerprint: string | null;
+  state: string;
+  lock_state: Lock;
+  passed_first: string | null;
+  declared: number;
+  idea_id: string | null;
+  doc_id: string;
+  base_sha: string;
+  start_line: number;
+  end_line: number;
+  question: string;
+  resolved_by: string | null;
+  resolved_at: string | null;
 };
 type SuggestionRow = {
-  suggestion_id: string; source_rev: number; doc_id: string; source_sha: string; start_line: number; end_line: number;
-  start_column: number | null; end_column: number | null;
-  excerpt: string; replacement: string; author_name: string; created_at: string; reviewed_by: string | null;
-  reviewed_at: string | null; applied_rev: number | null; offered_id: string | null; applied_reason?: string | null;
+  suggestion_id: string;
+  source_rev: number;
+  doc_id: string;
+  source_sha: string;
+  start_line: number;
+  end_line: number;
+  start_column: number | null;
+  end_column: number | null;
+  excerpt: string;
+  replacement: string;
+  author_name: string;
+  created_at: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  applied_rev: number | null;
+  offered_id: string | null;
+  applied_reason?: string | null;
 };
-type SummaryRow = Pick<PassageTarget, "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"> & { idea_id: string; earlier_text?: string | null; changes_json?: string };
-const PENDING_EVENT = "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
+type SummaryRow = Pick<
+  PassageTarget,
+  "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"
+> & { idea_id: string; earlier_text?: string | null; changes_json?: string };
+const PENDING_EVENT =
+  "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
 const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, pe.id AS pending_event, r.*, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.resolved_by, i.resolved_at
   FROM proposals p
   LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
@@ -77,11 +150,14 @@ const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent
     AND r.rev = CASE WHEN p.lock_state = 'considering' THEN COALESCE(prior.bound_rev, pe.bound_rev) ELSE p.current_rev END
   LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id`;
 
-const SUGGESTIONS = "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, start_column, end_column, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
+const SUGGESTIONS =
+  "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, start_column, end_column, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
 
 export function storedDraft(row: RevisionRow): Draft {
   return {
-    title: row.title, sections: (JSON.parse(row.sections_json) as Draft["sections"]).map(({ heading, text }) => ({ heading, text })), blanks: JSON.parse(row.blanks_json),
+    title: row.title,
+    sections: (JSON.parse(row.sections_json) as Draft["sections"]).map(({ heading, text }) => ({ heading, text })),
+    blanks: JSON.parse(row.blanks_json),
     alternatives: JSON.parse(row.alternatives_json),
     ...(row.condition_text !== null && { condition: row.condition_text }),
     changes: (JSON.parse(row.changes_json) as Draft["changes"]).map(({ docId, baseSha, text }) => ({ docId, baseSha, text })),
@@ -89,8 +165,11 @@ export function storedDraft(row: RevisionRow): Draft {
 }
 
 /** Who accepts or dismisses a proposal's suggestions (SPEC §9): its author; the set's chair only where it has none, as on an import. */
-export const reviewsSuggestions = (target: Pick<PassageTarget, "proposer_fingerprint">, fingerprint: string, role: string | null | undefined): boolean =>
-  target.proposer_fingerprint === null ? role === "chair" : target.proposer_fingerprint === fingerprint;
+export const reviewsSuggestions = (
+  target: Pick<PassageTarget, "proposer_fingerprint">,
+  fingerprint: string,
+  role: string | null | undefined,
+): boolean => (target.proposer_fingerprint === null ? role === "chair" : target.proposer_fingerprint === fingerprint);
 
 export function targetOf(db: D1, set: string, selector: string | number): Promise<PassageTarget | null> {
   const key = typeof selector === "number" ? "p.number" : "i.idea_id";
@@ -104,12 +183,20 @@ function anchorOf(row: Pick<SummaryRow, "doc_id" | "base_sha" | "start_line" | "
 function summary(row: SummaryRow): IdeaSummary {
   const anchor = anchorOf(row);
   // Only the list read passes changes_json: an unfiled idea's wording for this document (SPEC §20).
-  const wording = row.number === null && row.changes_json
-    ? (JSON.parse(row.changes_json) as Draft["changes"]).filter((c) => c.docId === row.doc_id).map(({ docId, baseSha, text }) => ({ docId, baseSha, text })) : [];
+  const wording =
+    row.number === null && row.changes_json
+      ? (JSON.parse(row.changes_json) as Draft["changes"])
+          .filter((c) => c.docId === row.doc_id)
+          .map(({ docId, baseSha, text }) => ({ docId, baseSha, text }))
+      : [];
   const earlierExcerpt = row.earlier_text ? excerptOf(row.earlier_text, anchor) : undefined;
   return {
-    ideaId: row.idea_id, title: row.title, author: row.proposer_name, anchor,
-    resolvedAt: row.resolved_at, filed: row.number === null ? null : { id: row.id, number: row.number },
+    ideaId: row.idea_id,
+    title: row.title,
+    author: row.proposer_name,
+    anchor,
+    resolvedAt: row.resolved_at,
+    filed: row.number === null ? null : { id: row.id, number: row.number },
     ...(earlierExcerpt && { earlierExcerpt }),
     ...(wording.length && { changes: wording }),
   };
@@ -117,11 +204,25 @@ function summary(row: SummaryRow): IdeaSummary {
 
 function viewSuggestion(row: SuggestionRow): WordingSuggestion {
   return {
-    suggestionId: row.suggestion_id, sourceRev: row.source_rev, author: row.author_name, at: row.created_at,
+    suggestionId: row.suggestion_id,
+    sourceRev: row.source_rev,
+    author: row.author_name,
+    at: row.created_at,
     range: suggestionRangeOf(row),
-    excerpt: row.excerpt, replacement: row.replacement, reviewedBy: row.reviewed_by, reviewedAt: row.reviewed_at,
-    appliedRev: row.applied_rev, offeredId: row.offered_id,
-    disposition: row.applied_rev !== null ? (row.applied_reason === "agree" ? "recorded" : "accepted") : row.reviewed_at !== null ? "dismissed" : "open",
+    excerpt: row.excerpt,
+    replacement: row.replacement,
+    reviewedBy: row.reviewed_by,
+    reviewedAt: row.reviewed_at,
+    appliedRev: row.applied_rev,
+    offeredId: row.offered_id,
+    disposition:
+      row.applied_rev !== null
+        ? row.applied_reason === "agree"
+          ? "recorded"
+          : "accepted"
+        : row.reviewed_at !== null
+          ? "dismissed"
+          : "open",
   };
 }
 
@@ -131,9 +232,16 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
   const params = new URL(request.url).searchParams;
   const set = params.get("set");
   const [doc, idea, number] = ["doc", "idea", "number"].map((key) => params.get(key));
-  if (!set || !SET_ID.test(set) || [...params].length !== 2
-      || [doc, idea, number].filter((value) => value != null).length !== 1
-      || (doc != null && !SET_ID.test(doc)) || (idea != null && !IDEA_ID.test(idea)) || (number != null && !NUMBER.test(number))) return bad();
+  if (
+    !set ||
+    !SET_ID.test(set) ||
+    [...params].length !== 2 ||
+    [doc, idea, number].filter((value) => value != null).length !== 1 ||
+    (doc != null && !SET_ID.test(doc)) ||
+    (idea != null && !IDEA_ID.test(idea)) ||
+    (number != null && !NUMBER.test(number))
+  )
+    return bad();
   const print = await deps.fingerprint(who.email).catch(() => null);
   if (!print) return refuse(500, "not-configured");
   const { db } = deps;
@@ -148,12 +256,16 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     if (doc != null) {
       const [ctx, result] = (await db.batch([
         signed,
-        db.prepare(`SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json
+        db
+          .prepare(
+            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json
           FROM passage_ideas i JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id
           JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
           JOIN documents d ON d.set_id = i.set_id AND d.id = i.doc_id
           LEFT JOIN base_texts b ON b.set_id = i.set_id AND b.doc_id = i.doc_id AND b.sha = i.base_sha AND b.sha <> d.sha
-          WHERE p.set_id = ?2 AND i.doc_id = ?3 AND ${access} ORDER BY p.updated_at DESC, i.idea_id`).bind(print, set, doc),
+          WHERE p.set_id = ?2 AND i.doc_id = ?3 AND ${access} ORDER BY p.updated_at DESC, i.idea_id`,
+          )
+          .bind(print, set, doc),
       ])) as { results: unknown[] }[];
       const auth = ctx?.results[0] as { role: string | null; dataVersion: number } | undefined;
       if (!auth?.role) return refuse(403, "forbidden");
@@ -163,10 +275,22 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     const [ctx, item, history, internalReplies, suggestions, excerpt] = (await db.batch([
       signed,
       db.prepare(`${TARGET_ROWS} WHERE ${filter}`).bind(print, set, selector),
-      db.prepare(`SELECT * FROM proposal_revisions WHERE set_id = ?2 AND proposal_id = ${scope} AND EXISTS (SELECT 1 FROM passage_ideas WHERE set_id = ?2 AND proposal_id = proposal_revisions.proposal_id) ORDER BY rev`).bind(print, set, selector),
-      db.prepare(`SELECT reply_id AS replyId, author_name AS author, body, created_at AS at FROM comments WHERE set_id = ?2 AND proposal_id = ${scope} AND committee_only = 1 ORDER BY id`).bind(print, set, selector),
+      db
+        .prepare(
+          `SELECT * FROM proposal_revisions WHERE set_id = ?2 AND proposal_id = ${scope} AND EXISTS (SELECT 1 FROM passage_ideas WHERE set_id = ?2 AND proposal_id = proposal_revisions.proposal_id) ORDER BY rev`,
+        )
+        .bind(print, set, selector),
+      db
+        .prepare(
+          `SELECT reply_id AS replyId, author_name AS author, body, created_at AS at FROM comments WHERE set_id = ?2 AND proposal_id = ${scope} AND committee_only = 1 ORDER BY id`,
+        )
+        .bind(print, set, selector),
       db.prepare(`${SUGGESTIONS} WHERE set_id = ?2 AND proposal_id = ${scope} ORDER BY rowid`).bind(print, set, selector),
-      db.prepare(`SELECT b.text FROM passage_ideas i JOIN base_texts b ON b.set_id = i.set_id AND b.doc_id = i.doc_id AND b.sha = i.base_sha WHERE i.set_id = ?2 AND i.proposal_id = ${scope}`).bind(print, set, selector),
+      db
+        .prepare(
+          `SELECT b.text FROM passage_ideas i JOIN base_texts b ON b.set_id = i.set_id AND b.doc_id = i.doc_id AND b.sha = i.base_sha WHERE i.set_id = ?2 AND i.proposal_id = ${scope}`,
+        )
+        .bind(print, set, selector),
     ])) as { results: Record<string, unknown>[] }[];
     const auth = ctx?.results[0] as { role: string | null; dataVersion: number } | undefined;
     if (!auth?.role) return refuse(403, "forbidden");
@@ -177,27 +301,50 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     if (row.idea_id !== null) {
       const original = excerptOf(String(excerpt?.results[0]?.["text"] ?? ""), anchorOf(row));
       if (original === undefined) return refuse(503, "unavailable");
-      const revisions = (history?.results as unknown as RevisionRow[]).map((r) => ({ revision: r.rev, editor: r.editor_name, reason: r.reason, at: r.created_at, draft: storedDraft(r) }));
+      const revisions = (history?.results as unknown as RevisionRow[]).map((r) => ({
+        revision: r.rev,
+        editor: r.editor_name,
+        reason: r.reason,
+        at: r.created_at,
+        draft: storedDraft(r),
+      }));
       const latest = revisions.at(-1);
       if (!latest) return refuse(503, "unavailable");
       ideaDetail = {
-        ...summary({ ...row, idea_id: row.idea_id, title: latest.draft.title }), question: row.question,
-        excerpt: original, revision: row.current_rev, resolvedBy: row.resolved_by, draft: latest.draft, revisions,
+        ...summary({ ...row, idea_id: row.idea_id, title: latest.draft.title }),
+        question: row.question,
+        excerpt: original,
+        revision: row.current_rev,
+        resolvedBy: row.resolved_by,
+        draft: latest.draft,
+        revisions,
       };
     }
     const canDismiss = canDraft && reviewsSuggestions(row, print, auth.role) && row.lock_state === "draft" && row.state === "open";
     const result: PassageRecord = {
-      dataVersion: auth.dataVersion, idea: ideaDetail, revision: row.rev, currentRevision: row.current_rev, lock: row.lock_state,
+      dataVersion: auth.dataVersion,
+      idea: ideaDetail,
+      revision: row.rev,
+      currentRevision: row.current_rev,
+      lock: row.lock_state,
       ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
       // A passed-first item's wording stays as the convention passed it, and a declared minority report's as its signers signed it (SPEC §5): no edit and no suggestion to accept.
       canEdit: canDismiss && row.passed_first === null && row.declared === 0,
       canDismiss,
       // Filing is the author's or the set's chair's (SPEC §9), not the chair-only-when-authorless rule of editing.
-      canFile: canDraft && row.idea_id !== null && row.number === null && row.state === "open" && row.lock_state === "draft" && row.passed_first === null && row.declared === 0
-        && (row.proposer_fingerprint === print || auth.role === "chair"),
+      canFile:
+        canDraft &&
+        row.idea_id !== null &&
+        row.number === null &&
+        row.state === "open" &&
+        row.lock_state === "draft" &&
+        row.passed_first === null &&
+        row.declared === 0 &&
+        (row.proposer_fingerprint === print || auth.role === "chair"),
       canResolve: row.idea_id !== null && (row.proposer_fingerprint === print || auth.role === "chair"),
       canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null,
-      replies: internalReplies?.results as unknown as IdeaReply[], suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
+      replies: internalReplies?.results as unknown as IdeaReply[],
+      suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
     };
     return json(result);
   } catch {
@@ -218,20 +365,41 @@ async function setInfo(db: D1, set: string) {
   return { raw: row.config_json, cycle: config.cycle ?? "", status: deriveState([], config.statuses, "proposal").status };
 }
 
-const configGuard = (db: D1, set: string, raw: string) => guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, raw);
-const docGuard = (db: D1, set: string, range: PassageRange) => guard(db,
-  "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, range.docId, range.sha);
+const configGuard = (db: D1, set: string, raw: string) =>
+  guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, raw);
+const docGuard = (db: D1, set: string, range: PassageRange) =>
+  guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, range.docId, range.sha);
 
-export const targetGuard = (db: D1, set: string, row: PassageTarget) => guard(db,
-  `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.current_rev = ? AND p.state = ? AND p.lock_state = ? AND p.proposer_fingerprint IS ? AND p.passed_first IS ? AND (p.lock_state <> 'considering' OR ${PENDING_EVENT} = ?))`,
-  set, row.id, row.current_rev, row.state, row.lock_state, row.proposer_fingerprint, row.passed_first, row.pending_event);
+export const targetGuard = (db: D1, set: string, row: PassageTarget) =>
+  guard(
+    db,
+    `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.current_rev = ? AND p.state = ? AND p.lock_state = ? AND p.proposer_fingerprint IS ? AND p.passed_first IS ? AND (p.lock_state <> 'considering' OR ${PENDING_EVENT} = ?))`,
+    set,
+    row.id,
+    row.current_rev,
+    row.state,
+    row.lock_state,
+    row.proposer_fingerprint,
+    row.passed_first,
+    row.pending_event,
+  );
 
 /** A committee-only write: unless `patch` says otherwise, it changes nothing the snapshot shows. */
-export async function finishWrite(ctx: Ctx, set: string, may: keyof typeof MAY, statements: D1Statement[], data: Record<string, unknown>, patch: Patch = revisionOnly(ctx)): Promise<Response> {
-  const out = await commitStored(ctx, [
-    roleGuard(ctx.db, ctx.member.fingerprint, set, MAY[may]), ...statements, bump(ctx.db, ctx.now), readVersion(ctx.db),
-  ], patch);
-  if (out.conflict) return await roleStill(ctx.db, ctx.member.fingerprint, set, MAY[may]) ? refuse(409, "conflict") : refuse(403, "forbidden");
+export async function finishWrite(
+  ctx: Ctx,
+  set: string,
+  may: keyof typeof MAY,
+  statements: D1Statement[],
+  data: Record<string, unknown>,
+  patch: Patch = revisionOnly(ctx),
+): Promise<Response> {
+  const out = await commitStored(
+    ctx,
+    [roleGuard(ctx.db, ctx.member.fingerprint, set, MAY[may]), ...statements, bump(ctx.db, ctx.now), readVersion(ctx.db)],
+    patch,
+  );
+  if (out.conflict)
+    return (await roleStill(ctx.db, ctx.member.fingerprint, set, MAY[may])) ? refuse(409, "conflict") : refuse(403, "forbidden");
   return created({ ...data, dataVersion: out.results.at(-1)?.results?.[0]?.["dataVersion"] });
 }
 
@@ -243,10 +411,23 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   const title = oneLine(body["title"], 120);
   const question = body["question"] === undefined ? "" : text(body["question"], 20_000);
   const anchor = parseRange(body["anchor"]);
-  // Wording may stand in for the question: "Suggest wording" saves the change alone (#119 S8).
-  const wording = body["draft"] === undefined ? undefined : isObj(body["draft"]) && Object.keys(body["draft"]).every((k) => k === "sections" || k === "changes") ? parseDraft({ ...body["draft"], title }, false) : undefined;
-  if (typeof ideaId !== "string" || !IDEA_ID.test(ideaId) || !title || question === undefined || !anchor
-      || (body["draft"] !== undefined && !wording) || (!question && !wording)) return bad();
+  // Wording may stand in for the question: "Suggest wording" saves the change alone.
+  const wording =
+    body["draft"] === undefined
+      ? undefined
+      : isObj(body["draft"]) && Object.keys(body["draft"]).every((k) => k === "sections" || k === "changes")
+        ? parseDraft({ ...body["draft"], title }, false)
+        : undefined;
+  if (
+    typeof ideaId !== "string" ||
+    !IDEA_ID.test(ideaId) ||
+    !title ||
+    question === undefined ||
+    !anchor ||
+    (body["draft"] !== undefined && !wording) ||
+    (!question && !wording)
+  )
+    return bad();
   const previous = await targetOf(db, set, ideaId);
   const lookup = previous
     ? db.prepare("SELECT text FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?")
@@ -255,10 +436,18 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   if (!source) return refuse(409, "stale-base");
   if (excerptOf(source.text, anchor) === undefined) return bad();
   if (previous) {
-    const original = await db.prepare("SELECT * FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = 1").bind(set, previous.id).first<RevisionRow>();
-    return previous.proposer_fingerprint === member.fingerprint && original?.title === title && previous.question === question
-      && JSON.stringify(anchorOf(previous)) === JSON.stringify(anchor)
-      && original && sameWording(storedDraft(original), wording) ? created({ ideaId, revision: 1 }) : refuse(409, "conflict");
+    const original = await db
+      .prepare("SELECT * FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = 1")
+      .bind(set, previous.id)
+      .first<RevisionRow>();
+    return previous.proposer_fingerprint === member.fingerprint &&
+      original?.title === title &&
+      previous.question === question &&
+      JSON.stringify(anchorOf(previous)) === JSON.stringify(anchor) &&
+      original &&
+      sameWording(storedDraft(original), wording)
+      ? created({ ideaId, revision: 1 })
+      : refuse(409, "conflict");
   }
   const config = await setInfo(db, set);
   if (!config) return refuse(404, "not-found");
@@ -267,15 +456,37 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   const refusal = wording && bases ? baseRefusal(wording.changes, bases) : null;
   if (refusal) return refusal;
   // Wording equal to the base would draw an Idea card that shows nothing.
-  if (wording && bases && wording.changes.every((c) => splitlines(c.text).join("\n") === splitlines(bases.text.get(c.docId) ?? "").join("\n"))) return refuse(409, "needs-wording");
-  return finishWrite(ctx, set, "propose", [
-    docGuard(db, set, anchor), configGuard(db, set, config.raw), ...(wording && bases ? baseGuards(db, set, wording.changes, bases) : []),
-    db.prepare("INSERT INTO proposals (set_id, id, number, filed_rev, cycle, proposer_fingerprint, proposer_name, status_id, current_rev, created_at, updated_at) VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, 1, ?, ?)")
-      .bind(set, id, config.cycle, member.fingerprint, member.name, config.status, now, now),
-    revisionRow(db, set, id, 1, "create", ctx, wording ?? { title, sections: [], blanks: {}, alternatives: [], changes: [] }, { origin: null, report: null }),
-    db.prepare("INSERT INTO passage_ideas (idea_id, set_id, proposal_id, doc_id, base_sha, start_line, end_line, question) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(ideaId, set, id, anchor.docId, anchor.sha, anchor.start, anchor.end, question),
-  ], { ideaId, revision: 1 });
+  if (
+    wording &&
+    bases &&
+    wording.changes.every((c) => splitlines(c.text).join("\n") === splitlines(bases.text.get(c.docId) ?? "").join("\n"))
+  )
+    return refuse(409, "needs-wording");
+  return finishWrite(
+    ctx,
+    set,
+    "propose",
+    [
+      docGuard(db, set, anchor),
+      configGuard(db, set, config.raw),
+      ...(wording && bases ? baseGuards(db, set, wording.changes, bases) : []),
+      db
+        .prepare(
+          "INSERT INTO proposals (set_id, id, number, filed_rev, cycle, proposer_fingerprint, proposer_name, status_id, current_rev, created_at, updated_at) VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, 1, ?, ?)",
+        )
+        .bind(set, id, config.cycle, member.fingerprint, member.name, config.status, now, now),
+      revisionRow(db, set, id, 1, "create", ctx, wording ?? { title, sections: [], blanks: {}, alternatives: [], changes: [] }, {
+        origin: null,
+        report: null,
+      }),
+      db
+        .prepare(
+          "INSERT INTO passage_ideas (idea_id, set_id, proposal_id, doc_id, base_sha, start_line, end_line, question) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(ideaId, set, id, anchor.docId, anchor.sha, anchor.start, anchor.end, question),
+    ],
+    { ideaId, revision: 1 },
+  );
 }
 
 /** A resent capture is the same request only when its wording is the stored first revision's. */
@@ -304,14 +515,21 @@ export async function editIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
   if (!draft) return bad();
   const { db, now } = ctx;
   const bases = await chainBases(db, set, null);
-  const refusal = baseRefusal(draft.changes, bases) ?? await alternativesRefusal(db, set, draft.alternatives);
+  const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives));
   if (refusal) return refusal;
   const revision = row.rev + 1;
-  return finishWrite(ctx, set, "propose", [
-    targetGuard(db, set, row), ...baseGuards(db, set, draft.changes, bases),
-    revisionRow(db, set, row.id, revision, "edit", ctx, draft, { origin: null, report: null }),
-    db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(revision, now, set, row.id),
-  ], { ideaId, revision });
+  return finishWrite(
+    ctx,
+    set,
+    "propose",
+    [
+      targetGuard(db, set, row),
+      ...baseGuards(db, set, draft.changes, bases),
+      revisionRow(db, set, row.id, revision, "edit", ctx, draft, { origin: null, report: null }),
+      db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(revision, now, set, row.id),
+    ],
+    { ideaId, revision },
+  );
 }
 
 export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> {
@@ -319,8 +537,10 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
   const visibility = body["expectedVisibility"];
   if (visibility !== "private" && visibility !== "public" && visibility !== "redacted") return bad();
   // Filing is the author's or the set's chair's (SPEC §9); the fields asked at filing replace the saved title and sections.
-  const given = body["title"] === undefined && body["sections"] === undefined ? null
-    : parseDraft({ title: body["title"], sections: body["sections"] ?? [], changes: [] }, true);
+  const given =
+    body["title"] === undefined && body["sections"] === undefined
+      ? null
+      : parseDraft({ title: body["title"], sections: body["sections"] ?? [], changes: [] }, true);
   if (given === undefined || (body["title"] === undefined) !== (body["sections"] === undefined)) return bad();
   for (let attempt = 0; attempt < 12; attempt++) {
     const target = await editableIdea(ctx, ideaId!, true);
@@ -328,15 +548,20 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
     const { set, row, expectedRev, author } = target;
     // A resend only when the filed revision is this caller's own with the same title and sections: the author and the chair can race, and the loser must not be told theirs landed.
     if (row.number !== null) {
-      const filed = await db.prepare("SELECT * FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?").bind(set, row.id, row.filed_rev).first<RevisionRow & { editor_fingerprint: string | null }>();
-      return row.filed_rev === expectedRev + 1 && filed?.editor_fingerprint === member.fingerprint
-        && (!given || (filed.title === given.title && JSON.stringify(storedDraft(filed).sections) === JSON.stringify(given.sections)))
-        ? created({ ideaId, id: row.id, number: row.number, revision: row.filed_rev }) : refuse(409, "already-filed");
+      const filed = await db
+        .prepare("SELECT * FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?")
+        .bind(set, row.id, row.filed_rev)
+        .first<RevisionRow & { editor_fingerprint: string | null }>();
+      return row.filed_rev === expectedRev + 1 &&
+        filed?.editor_fingerprint === member.fingerprint &&
+        (!given || (filed.title === given.title && JSON.stringify(storedDraft(filed).sections) === JSON.stringify(given.sections)))
+        ? created({ ideaId, id: row.id, number: row.number, revision: row.filed_rev })
+        : refuse(409, "already-filed");
     }
     if (row.rev !== expectedRev) return refuse(409, "stale-revision");
     const draft = { ...storedDraft(row), ...(given && { title: given.title, sections: given.sections }) };
     const bases = await chainBases(db, set, null, true);
-    const refusal = baseRefusal(draft.changes, bases) ?? await alternativesRefusal(db, set, draft.alternatives);
+    const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives));
     if (refusal) return refusal;
     const changes = draft.changes.filter((c) => splitlines(c.text).join("\n") !== splitlines(bases.text.get(c.docId) ?? "").join("\n"));
     if (changes.length === 0) return refuse(409, "needs-wording");
@@ -347,21 +572,42 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
     const used = await db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ id: string }>();
     const id = nextLetter(used.results.map((r) => r.id));
     const revision = row.rev + 1;
-    const out = await commitStored(ctx, [
-      roleGuard(db, member.fingerprint, set, author ? MAY.propose : ["chair"]), targetGuard(db, set, row), configGuard(db, set, config.raw),
-      guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", visibility),
-      ...baseGuards(db, set, draft.changes, bases),
-      db.prepare("UPDATE proposals SET id = ?, number = (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), filed_rev = ?, current_rev = ?, cycle = ?, status_id = ?, updated_at = ? WHERE set_id = ? AND id = ?")
-        .bind(id, revision, revision, config.cycle, config.status, now, set, row.id),
-      revisionRow(db, set, id, revision, "file", ctx, draft, { origin: null, report: null }),
-      bump(db, now), db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id), readVersion(db),
-    ], filingPatch(ctx, { set, id, parent: null, rev: revision, cycle: config.cycle, status: config.status, proposer: row.proposer_name, origin: null, draft }));
+    const out = await commitStored(
+      ctx,
+      [
+        roleGuard(db, member.fingerprint, set, author ? MAY.propose : ["chair"]),
+        targetGuard(db, set, row),
+        configGuard(db, set, config.raw),
+        guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", visibility),
+        ...baseGuards(db, set, draft.changes, bases),
+        db
+          .prepare(
+            "UPDATE proposals SET id = ?, number = (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), filed_rev = ?, current_rev = ?, cycle = ?, status_id = ?, updated_at = ? WHERE set_id = ? AND id = ?",
+          )
+          .bind(id, revision, revision, config.cycle, config.status, now, set, row.id),
+        revisionRow(db, set, id, revision, "file", ctx, draft, { origin: null, report: null }),
+        bump(db, now),
+        db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
+        readVersion(db),
+      ],
+      filingPatch(ctx, {
+        set,
+        id,
+        parent: null,
+        rev: revision,
+        cycle: config.cycle,
+        status: config.status,
+        proposer: row.proposer_name,
+        origin: null,
+        draft,
+      }),
+    );
     if (!out.conflict) {
       const number = out.results.at(-2)?.results?.[0]?.["number"];
       scheduleAutoReview(ctx, set, Number(number), revision);
       return created({ ideaId, id, number, revision, dataVersion: out.results.at(-1)?.results?.[0]?.["dataVersion"] });
     }
-    if (!await roleStill(db, member.fingerprint, set, author ? MAY.propose : ["chair"])) return refuse(403, "forbidden");
+    if (!(await roleStill(db, member.fingerprint, set, author ? MAY.propose : ["chair"]))) return refuse(403, "forbidden");
   }
   return refuse(409, "conflict");
 }
@@ -375,14 +621,26 @@ export async function replyToIdea(ctx: Ctx, [ideaId]: string[]): Promise<Respons
   if (!IDEA_ID.test(ideaId!) || typeof replyId !== "string" || !IDEA_ID.test(replyId) || !message) return bad();
   const target = await targetOf(db, set, ideaId!);
   if (!target) return refuse(404, "not-found");
-  const existing = await db.prepare("SELECT body, author_fingerprint FROM comments WHERE set_id = ? AND proposal_id = ? AND reply_id = ?").bind(set, target.id, replyId).first<{ body: string; author_fingerprint: string }>();
-  if (existing) return existing.body === message && existing.author_fingerprint === member.fingerprint
-    ? created({ replyId }) : refuse(409, "conflict");
-  return finishWrite(ctx, set, "comment", [
-    guard(db, "EXISTS (SELECT 1 FROM passage_ideas WHERE idea_id = ? AND set_id = ? AND proposal_id = ?)", ideaId, set, target.id),
-    db.prepare("INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, body, committee_only, reply_id, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)")
-      .bind(set, target.id, member.fingerprint, member.name, message, replyId, now),
-  ], { replyId });
+  const existing = await db
+    .prepare("SELECT body, author_fingerprint FROM comments WHERE set_id = ? AND proposal_id = ? AND reply_id = ?")
+    .bind(set, target.id, replyId)
+    .first<{ body: string; author_fingerprint: string }>();
+  if (existing)
+    return existing.body === message && existing.author_fingerprint === member.fingerprint ? created({ replyId }) : refuse(409, "conflict");
+  return finishWrite(
+    ctx,
+    set,
+    "comment",
+    [
+      guard(db, "EXISTS (SELECT 1 FROM passage_ideas WHERE idea_id = ? AND set_id = ? AND proposal_id = ?)", ideaId, set, target.id),
+      db
+        .prepare(
+          "INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, body, committee_only, reply_id, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+        )
+        .bind(set, target.id, member.fingerprint, member.name, message, replyId, now),
+    ],
+    { replyId },
+  );
 }
 
 export async function resolveIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> {
@@ -395,14 +653,27 @@ export async function resolveIdea(ctx: Ctx, [ideaId]: string[]): Promise<Respons
   if (!target) return refuse(404, "not-found");
   if (target.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
   if (resolved === (target.resolved_at !== null)) return created({ ideaId, resolved });
-  const authority = target.proposer_fingerprint === member.fingerprint
-    ? targetGuard(db, set, target) : roleGuard(db, member.fingerprint, set, ["chair"]);
-  return finishWrite(ctx, set, "comment", [
-    authority,
-    guard(db, "EXISTS (SELECT 1 FROM passage_ideas WHERE idea_id = ? AND set_id = ? AND resolved_at IS ?)", ideaId, set, target.resolved_at),
-    db.prepare("UPDATE passage_ideas SET resolved_at = ?, resolved_by = ? WHERE idea_id = ? AND set_id = ?")
-      .bind(resolved ? now : null, resolved ? member.name : null, ideaId, set),
-  ], { ideaId, resolved });
+  const authority =
+    target.proposer_fingerprint === member.fingerprint ? targetGuard(db, set, target) : roleGuard(db, member.fingerprint, set, ["chair"]);
+  return finishWrite(
+    ctx,
+    set,
+    "comment",
+    [
+      authority,
+      guard(
+        db,
+        "EXISTS (SELECT 1 FROM passage_ideas WHERE idea_id = ? AND set_id = ? AND resolved_at IS ?)",
+        ideaId,
+        set,
+        target.resolved_at,
+      ),
+      db
+        .prepare("UPDATE passage_ideas SET resolved_at = ?, resolved_by = ? WHERE idea_id = ? AND set_id = ?")
+        .bind(resolved ? now : null, resolved ? member.name : null, ideaId, set),
+    ],
+    { ideaId, resolved },
+  );
 }
 
 export async function readSuggestionActivity(request: Request, deps: ReadDeps): Promise<Response> {
@@ -411,7 +682,8 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
   const params = new URL(request.url).searchParams;
   const set = params.get("set");
   const numbers = (params.get("numbers") ?? "").split(",");
-  if (!set || !SET_ID.test(set) || [...params].length !== 2 || numbers.length > 50 || !numbers.every((number) => NUMBER.test(number))) return bad();
+  if (!set || !SET_ID.test(set) || [...params].length !== 2 || numbers.length > 50 || !numbers.every((number) => NUMBER.test(number)))
+    return bad();
   const fingerprint = await deps.fingerprint(who.email).catch(() => null);
   if (!fingerprint) return refuse(500, "not-configured");
   const db = deps.db;
@@ -419,9 +691,12 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
   try {
     const [role, activity] = (await db.batch([
       db.prepare(`SELECT ${permitted} AS allowed`).bind(fingerprint, set),
-      db.prepare(`SELECT p.number, s.suggestion_id AS suggestionId FROM passage_suggestions s
+      db
+        .prepare(
+          `SELECT p.number, s.suggestion_id AS suggestionId FROM passage_suggestions s
         JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id
-        WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`)
+        WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`,
+        )
         .bind(fingerprint, set, ...numbers.map(Number)),
     ])) as { results: Record<string, unknown>[] }[];
     if (!role?.results?.[0]?.["allowed"]) return refuse(403, "forbidden");

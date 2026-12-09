@@ -3,10 +3,27 @@
 // the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
-import { sha256Hex } from "../src/core/hash";
-import { isSafeName } from "../src/core/members";
+import { sha256Hex } from "../core/hash";
+import { isSafeName } from "../core/members";
 import { privately, refuse } from "./read";
-import { MAY, memberOf, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, meteredDb, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
+import {
+  MAY,
+  memberOf,
+  created,
+  guard,
+  bump,
+  readVersion,
+  roleGuard,
+  roleStill,
+  SET_ID,
+  mayDo,
+  meteredDb,
+  text,
+  type Ctx,
+  type Member,
+  type Route,
+  type WriteDeps,
+} from "./writeKit";
 import { commentPatch, commitStored } from "./stored";
 import { importDocument, importSet, seed, mayFoundImport, mayFoundSeed } from "./admin";
 import { stageStart, stageChunk, stageSeal, stageCancel, stageValidate, stageFinish, MAX_CHUNK_BYTES } from "./backupStage";
@@ -72,70 +89,345 @@ async function comment(ctx: Ctx): Promise<Response> {
   const number = body["number"];
   const text_ = text(body["body"], 20_000);
   const quote = body["quote"] === undefined ? undefined : text(body["quote"], 5_000);
-  if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(number) || (number as number) < 1 || !text_ || (body["quote"] !== undefined && quote === undefined)) return refuse(400, "bad-request");
+  if (
+    typeof set !== "string" ||
+    !SET_ID.test(set) ||
+    !Number.isSafeInteger(number) ||
+    (number as number) < 1 ||
+    !text_ ||
+    (body["quote"] !== undefined && quote === undefined)
+  )
+    return refuse(400, "bad-request");
   if (!mayDo(member, set, "comment")) return refuse(403, "forbidden");
 
   // The role is for the set in the request, so the proposal must belong to that set (and a missing one looks the same).
   const proposal = await db.prepare("SELECT id FROM proposals WHERE number = ? AND set_id = ?").bind(number, set).first<{ id: string }>();
   if (!proposal) return refuse(404, "not-found");
-  const done = await commitStored(ctx, [
-    roleGuard(db, member.fingerprint, set, MAY.comment),
-    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ?)", set, proposal.id),
-    db.prepare("INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, quote, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(set, proposal.id, member.fingerprint, member.name, quote ?? null, text_, now),
-    bump(db, now),
-    readVersion(db),
-  ], commentPatch(ctx, set, proposal.id));
-  if (done.conflict) return (await roleStill(db, member.fingerprint, set, MAY.comment)) ? refuse(404, "not-found") : refuse(403, "forbidden");
+  const done = await commitStored(
+    ctx,
+    [
+      roleGuard(db, member.fingerprint, set, MAY.comment),
+      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ?)", set, proposal.id),
+      db
+        .prepare(
+          "INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, quote, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(set, proposal.id, member.fingerprint, member.name, quote ?? null, text_, now),
+      bump(db, now),
+      readVersion(db),
+    ],
+    commentPatch(ctx, set, proposal.id),
+  );
+  if (done.conflict)
+    return (await roleStill(db, member.fingerprint, set, MAY.comment)) ? refuse(404, "not-found") : refuse(403, "forbidden");
   // results[2] is the comment insert (after the two guards); [4] is the version read.
   return created({ id: done.results[2]?.meta?.last_row_id ?? null, dataVersion: done.results[4]?.results?.[0]?.["dataVersion"] ?? null });
 }
 
 const DRAFT = ["set", "title", "sections", "blanks", "alternatives", "condition", "changes"] as const;
 const ROUTES: Route[] = [
-  { label: "editions", path: /^\/api\/editions$/, keys: ["set", "expectedRevision", "slug", "title", "designation", "date", "notes", "composite"], maxBytes: 60_000, run: publishEdition },
-  { label: "idea", path: /^\/api\/passage-ideas$/, keys: ["set", "ideaId", "anchor", "title", "question", "draft"], maxBytes: 1_300_000, run: captureIdea },
-  { label: "idea-edit", path: /^\/api\/passage-ideas\/([^/]+)\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: editIdea },
-  { label: "idea-file", path: /^\/api\/passage-ideas\/([^/]+)\/file$/, keys: ["set", "expectedRev", "expectedVisibility", "title", "sections"], maxBytes: 130_000, run: fileIdea },
-  { label: "idea-reply", path: /^\/api\/passage-ideas\/([^/]+)\/reply$/, keys: ["set", "replyId", "body"], maxBytes: 130_000, run: replyToIdea },
-  { label: "idea-resolve", path: /^\/api\/passage-ideas\/([^/]+)\/resolve$/, keys: ["set", "resolved"], maxBytes: 10_000, run: resolveIdea },
-  { label: "suggest", path: /^\/api\/wording-suggestions$/, keys: ["set", "target", "suggestionId", "sourceRev", "range", "replacement"], maxBytes: 130_000, run: suggestWording },
-  { label: "suggestion-review", path: /^\/api\/wording-suggestions\/([^/]+)\/review$/, keys: ["set", "expectedRev", "action", "reviewedRange"], maxBytes: 10_000, run: reviewSuggestion },
+  {
+    label: "editions",
+    path: /^\/api\/editions$/,
+    keys: ["set", "expectedRevision", "slug", "title", "designation", "date", "notes", "composite"],
+    maxBytes: 60_000,
+    run: publishEdition,
+  },
+  {
+    label: "idea",
+    path: /^\/api\/passage-ideas$/,
+    keys: ["set", "ideaId", "anchor", "title", "question", "draft"],
+    maxBytes: 1_300_000,
+    run: captureIdea,
+  },
+  {
+    label: "idea-edit",
+    path: /^\/api\/passage-ideas\/([^/]+)\/edit$/,
+    keys: [...DRAFT, "expectedRev"],
+    maxBytes: 1_300_000,
+    run: editIdea,
+  },
+  {
+    label: "idea-file",
+    path: /^\/api\/passage-ideas\/([^/]+)\/file$/,
+    keys: ["set", "expectedRev", "expectedVisibility", "title", "sections"],
+    maxBytes: 130_000,
+    run: fileIdea,
+  },
+  {
+    label: "idea-reply",
+    path: /^\/api\/passage-ideas\/([^/]+)\/reply$/,
+    keys: ["set", "replyId", "body"],
+    maxBytes: 130_000,
+    run: replyToIdea,
+  },
+  {
+    label: "idea-resolve",
+    path: /^\/api\/passage-ideas\/([^/]+)\/resolve$/,
+    keys: ["set", "resolved"],
+    maxBytes: 10_000,
+    run: resolveIdea,
+  },
+  {
+    label: "suggest",
+    path: /^\/api\/wording-suggestions$/,
+    keys: ["set", "target", "suggestionId", "sourceRev", "range", "replacement"],
+    maxBytes: 130_000,
+    run: suggestWording,
+  },
+  {
+    label: "suggestion-review",
+    path: /^\/api\/wording-suggestions\/([^/]+)\/review$/,
+    keys: ["set", "expectedRev", "action", "reviewedRange"],
+    maxBytes: 10_000,
+    run: reviewSuggestion,
+  },
   { label: "comment", path: /^\/api\/comment$/, keys: ["set", "number", "quote", "body"], maxBytes: 100_000, run: comment },
-  { label: "propose", path: /^\/api\/propose$/, keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom"], maxBytes: 1_300_000, run: propose },
+  {
+    label: "propose",
+    path: /^\/api\/propose$/,
+    keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom"],
+    maxBytes: 1_300_000,
+    run: propose,
+  },
   { label: "edit", path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
-  { label: "agree", path: /^\/api\/proposal\/([1-9]\d{0,9})\/agree$/, keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "suggestionId"], maxBytes: 1_300_000, run: agree },
-  { label: "placement", path: /^\/api\/proposal\/([1-9]\d{0,9})\/placement$/, keys: ["set", "decision", "expectedRev", "expected", "question", "placement", "carried", "date", "ballot", "note", "tally", "roll", "withoutObjection", "consensus"], maxBytes: 50_000, run: placement },
-  { label: "correction", path: /^\/api\/proposal\/([1-9]\d{0,9})\/correction$/, keys: ["set", "corrects", "expected", "tally", "roll", "reason", "source", "date"], maxBytes: 50_000, run: correction },
-  { label: "rationale", path: /^\/api\/proposal\/([1-9]\d{0,9})\/rationale$/, keys: ["set", "decision", "revision", "heading", "expected", "text"], maxBytes: 50_000, run: submitRationale },
-  { label: "rationale-accept", path: /^\/api\/proposal\/([1-9]\d{0,9})\/rationale\/accept$/, keys: ["set", "id", "decision", "revision"], maxBytes: 10_000, run: acceptRationale },
-  { label: "withdraw", path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/, keys: ["set", "expectedRev", "action", "note"], maxBytes: 10_000, run: withdraw },
-  { label: "rebase", path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev", "scope", "expectedId"], maxBytes: 10_000, run: rebase },
+  {
+    label: "agree",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/agree$/,
+    keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "suggestionId"],
+    maxBytes: 1_300_000,
+    run: agree,
+  },
+  {
+    label: "placement",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/placement$/,
+    keys: [
+      "set",
+      "decision",
+      "expectedRev",
+      "expected",
+      "question",
+      "placement",
+      "carried",
+      "date",
+      "ballot",
+      "note",
+      "tally",
+      "roll",
+      "withoutObjection",
+      "consensus",
+    ],
+    maxBytes: 50_000,
+    run: placement,
+  },
+  {
+    label: "correction",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/correction$/,
+    keys: ["set", "corrects", "expected", "tally", "roll", "reason", "source", "date"],
+    maxBytes: 50_000,
+    run: correction,
+  },
+  {
+    label: "rationale",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/rationale$/,
+    keys: ["set", "decision", "revision", "heading", "expected", "text"],
+    maxBytes: 50_000,
+    run: submitRationale,
+  },
+  {
+    label: "rationale-accept",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/rationale\/accept$/,
+    keys: ["set", "id", "decision", "revision"],
+    maxBytes: 10_000,
+    run: acceptRationale,
+  },
+  {
+    label: "withdraw",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/,
+    keys: ["set", "expectedRev", "action", "note"],
+    maxBytes: 10_000,
+    run: withdraw,
+  },
+  {
+    label: "rebase",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/,
+    keys: ["set", "expectedRev", "scope", "expectedId"],
+    maxBytes: 10_000,
+    run: rebase,
+  },
   { label: "fold", path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },
-  { label: "status", path: /^\/api\/status$/, keys: ["set", "number", "event", "status", "note", "ballot", "date", "tally", "roll", "withoutObjection", "consensus", "asAmended", "expectedRev", "reconsidersEventId", "reopens"], maxBytes: 50_000, run: status },
+  {
+    label: "status",
+    path: /^\/api\/status$/,
+    keys: [
+      "set",
+      "number",
+      "event",
+      "status",
+      "note",
+      "ballot",
+      "date",
+      "tally",
+      "roll",
+      "withoutObjection",
+      "consensus",
+      "asAmended",
+      "expectedRev",
+      "reconsidersEventId",
+      "reopens",
+    ],
+    maxBytes: 50_000,
+    run: status,
+  },
   // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.
-  { label: "admin-import-document", path: /^\/api\/admin\/import-document$/, keys: ["set", "doc", "expectedSha", "text"], maxBytes: 1_100_000, admin: true, run: importDocument },
-  { label: "admin-import-set", path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, founder: mayFoundImport, run: importSet },
-  { label: "admin-committee-settings", path: /^\/api\/admin\/committee-settings$/, keys: ["set", "expected", "cycle", "convention", "committee_rules"], maxBytes: 20_000, admin: true, run: committeeSettings },
-  { label: "admin-new-term", path: /^\/api\/admin\/new-term$/, keys: ["set", "expectedDataVersion", "expected", "cycle", "convention", "committee_rules", "rows"], maxBytes: 200_000, admin: true, run: newTerm },
+  {
+    label: "admin-import-document",
+    path: /^\/api\/admin\/import-document$/,
+    keys: ["set", "doc", "expectedSha", "text"],
+    maxBytes: 1_100_000,
+    admin: true,
+    run: importDocument,
+  },
+  {
+    label: "admin-import-set",
+    path: /^\/api\/admin\/import-set$/,
+    keys: ["config", "files"],
+    maxBytes: 5_000_000,
+    admin: true,
+    founder: mayFoundImport,
+    run: importSet,
+  },
+  {
+    label: "admin-committee-settings",
+    path: /^\/api\/admin\/committee-settings$/,
+    keys: ["set", "expected", "cycle", "convention", "committee_rules"],
+    maxBytes: 20_000,
+    admin: true,
+    run: committeeSettings,
+  },
+  {
+    label: "admin-new-term",
+    path: /^\/api\/admin\/new-term$/,
+    keys: ["set", "expectedDataVersion", "expected", "cycle", "convention", "committee_rules", "rows"],
+    maxBytes: 200_000,
+    admin: true,
+    run: newTerm,
+  },
   { label: "admin-seed", path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, founder: mayFoundSeed, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
-  { label: "members", path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "founding", "confirm", "expectedDataVersion", "transition"], maxBytes: 10_000, run: members },
-  { label: "minority-report", path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "rev", "note"], maxBytes: 10_000, run: minorityReport },
+  {
+    label: "members",
+    path: /^\/api\/members$/,
+    keys: ["action", "email", "id", "name", "set", "role", "admin", "founding", "confirm", "expectedDataVersion", "transition"],
+    maxBytes: 10_000,
+    run: members,
+  },
+  {
+    label: "minority-report",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/,
+    keys: ["set", "action", "for", "rev", "note"],
+    maxBytes: 10_000,
+    run: minorityReport,
+  },
   { label: "report-order", path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
-  // Members and chairs of the proposal's set: the handler checks the role (#70).
+  // Members and chairs of the proposal's set: the handler checks the role.
   { label: "review", path: /^\/api\/review$/, keys: ["set", "number", "expectedRev"], maxBytes: 2_000, run: postReview },
   { label: "admin-review-test", path: /^\/api\/admin\/review-test$/, keys: ["model"], maxBytes: 2_000, admin: true, run: testReview },
-  { label: "admin-review-settings", path: /^\/api\/admin\/review-settings$/, keys: ["enabled", "model", "instructions", "mode", "hourlyLimit", "personHourlyLimit", "confirmThirdParty", "confirmHost", "confirmVisibility"], maxBytes: 20_000, admin: true, run: saveReviewSettings },
-  { label: "admin-settings", path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
+  {
+    label: "admin-review-settings",
+    path: /^\/api\/admin\/review-settings$/,
+    keys: [
+      "enabled",
+      "model",
+      "instructions",
+      "mode",
+      "hourlyLimit",
+      "personHourlyLimit",
+      "confirmThirdParty",
+      "confirmHost",
+      "confirmVisibility",
+    ],
+    maxBytes: 20_000,
+    admin: true,
+    run: saveReviewSettings,
+  },
+  {
+    label: "admin-settings",
+    path: /^\/api\/admin\/settings$/,
+    keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"],
+    maxBytes: 10_000,
+    admin: true,
+    run: settings,
+  },
   { label: "admin-export-start", path: /^\/api\/admin\/export\/start$/, keys: [], maxBytes: 1024, admin: true, run: exportStart },
-  { label: "admin-export-page", path: /^\/api\/admin\/export\/page$/, keys: ["version", "table", "after"], maxBytes: 1024, admin: true, unmetered: true, run: exportPage },
-  { label: "admin-export-end", path: /^\/api\/admin\/export\/end$/, keys: ["version"], maxBytes: 1024, admin: true, unmetered: true, run: exportEnd },
-  { label: "admin-restore-start", path: /^\/api\/admin\/restore\/start$/, keys: ["requestId"], maxBytes: 1024, admin: true, run: stageStart },
-  { label: "admin-restore-chunk", path: /^\/api\/admin\/restore\/chunk$/, keys: ["session", "seq", "items"], maxBytes: MAX_CHUNK_BYTES, admin: true, unmetered: true, run: stageChunk },
-  { label: "admin-restore-seal", path: /^\/api\/admin\/restore\/seal$/, keys: ["session", "nextSeq"], maxBytes: 1024, admin: true, run: stageSeal },
-  { label: "admin-restore-cancel", path: /^\/api\/admin\/restore\/cancel$/, keys: ["session"], maxBytes: 1024, admin: true, run: stageCancel },
-  { label: "admin-restore-validate", path: /^\/api\/admin\/restore\/validate$/, keys: ["session"], maxBytes: 1024, admin: true, unmetered: true, run: stageValidate },
-  { label: "admin-restore-finish", path: /^\/api\/admin\/restore\/finish$/, keys: ["session", "confirmOpen"], maxBytes: 1024, admin: true, run: stageFinish },
+  {
+    label: "admin-export-page",
+    path: /^\/api\/admin\/export\/page$/,
+    keys: ["version", "table", "after"],
+    maxBytes: 1024,
+    admin: true,
+    unmetered: true,
+    run: exportPage,
+  },
+  {
+    label: "admin-export-end",
+    path: /^\/api\/admin\/export\/end$/,
+    keys: ["version"],
+    maxBytes: 1024,
+    admin: true,
+    unmetered: true,
+    run: exportEnd,
+  },
+  {
+    label: "admin-restore-start",
+    path: /^\/api\/admin\/restore\/start$/,
+    keys: ["requestId"],
+    maxBytes: 1024,
+    admin: true,
+    run: stageStart,
+  },
+  {
+    label: "admin-restore-chunk",
+    path: /^\/api\/admin\/restore\/chunk$/,
+    keys: ["session", "seq", "items"],
+    maxBytes: MAX_CHUNK_BYTES,
+    admin: true,
+    unmetered: true,
+    run: stageChunk,
+  },
+  {
+    label: "admin-restore-seal",
+    path: /^\/api\/admin\/restore\/seal$/,
+    keys: ["session", "nextSeq"],
+    maxBytes: 1024,
+    admin: true,
+    run: stageSeal,
+  },
+  {
+    label: "admin-restore-cancel",
+    path: /^\/api\/admin\/restore\/cancel$/,
+    keys: ["session"],
+    maxBytes: 1024,
+    admin: true,
+    run: stageCancel,
+  },
+  {
+    label: "admin-restore-validate",
+    path: /^\/api\/admin\/restore\/validate$/,
+    keys: ["session"],
+    maxBytes: 1024,
+    admin: true,
+    unmetered: true,
+    run: stageValidate,
+  },
+  {
+    label: "admin-restore-finish",
+    path: /^\/api\/admin\/restore\/finish$/,
+    keys: ["session", "confirmOpen"],
+    maxBytes: 1024,
+    admin: true,
+    run: stageFinish,
+  },
 ];
 
 /** The response for a write route, or null for any other path. */
@@ -151,7 +443,8 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   if (request.method !== "POST") return refuse(405, "method-not-allowed", { allow: "POST" });
   // Refuse requests from other origins, including sibling subdomains, before checking credentials.
   const site = request.headers.get("sec-fetch-site");
-  if (request.headers.get("origin") !== url.origin || (site !== null && site !== "same-origin" && site !== "none")) return refuse(403, "bad-origin");
+  if (request.headers.get("origin") !== url.origin || (site !== null && site !== "same-origin" && site !== "none"))
+    return refuse(403, "bad-origin");
 
   const who = await deps.verify(request);
   if (who instanceof Response) return privately(who);
@@ -161,11 +454,13 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   } catch {
     return refuse(500, "not-configured");
   }
-  // The browser names who it began the save as (#96 W1): Access may now name someone else (shared cookie), and the record must not be theirs.
+  // The browser names who it began the save as: Access may now name someone else (shared cookie), and the record must not be theirs.
   const began = request.headers.get("x-librecanon-owner");
   if (began !== null && began !== (await sha256Hex("activity:" + print))) return refuse(409, "identity-changed");
   let usedQueries = 0;
-  const db = meteredDb(deps.db, (n) => { usedQueries += n; });
+  const db = meteredDb(deps.db, (n) => {
+    usedQueries += n;
+  });
   let member: Member | undefined;
   try {
     member = await memberOf(db, print);
@@ -193,7 +488,10 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   const body = await readJson(request, route.keys, route.maxBytes);
   if (body instanceof Response) return body;
   try {
-    return await route.run({ deps, db, member, body, now: deps.now?.() ?? new Date().toISOString(), route: route.label, queries: () => usedQueries }, params);
+    return await route.run(
+      { deps, db, member, body, now: deps.now?.() ?? new Date().toISOString(), route: route.label, queries: () => usedQueries },
+      params,
+    );
   } catch {
     console.error("write: failed"); // the step only: an error here can hold SQL
     return refuse(503, "unavailable");

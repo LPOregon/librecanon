@@ -4,7 +4,7 @@
 # its members.
 #
 # Each edit is a literal find/replace; `find` must occur exactly once in the proposal's base
-# text (main, or the parent proposal's text when `parent` is set). tools/check_seed.py
+# text (main, or the parent proposal's text when `parent` is set). the seed import
 # verifies that.
 
 set: birthday-party

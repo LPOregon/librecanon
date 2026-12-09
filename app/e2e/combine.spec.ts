@@ -7,14 +7,17 @@ test("sharing a Combined passage lands a fresh reader on that change", async ({ 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
   const hunk = page.locator(".doc [data-composed]");
-  await hunk.locator("ins").last().evaluate(el => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const selection = getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-  });
+  await hunk
+    .locator("ins")
+    .last()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
   await openMore(page);
   await page.getByRole("button", { name: "Share this passage" }).click();
   const link = await page.evaluate(() => navigator.clipboard.readText());
@@ -33,7 +36,10 @@ test("sharing a Combined passage lands a fresh reader on that change", async ({ 
 test("Combined Markdown starts with the illustration notice and omits adopted metadata", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2");
   await page.getByRole("button", { name: "Export", exact: true }).click();
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Markdown", exact: true }).click()]);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Markdown", exact: true }).click(),
+  ]);
   const wording = await readFile((await download.path())!, "utf8");
   expect(wording).toMatch(/^Selections and blank choices are an unofficial what-if illustration\./);
   expect(wording).not.toMatch(/^(adopted|source):/m);
@@ -52,13 +58,17 @@ test("disjoint edits to one sentence combine with both sources and a review note
   await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("radio", { name: "Clean" }).check({ force: true });
-  await expect(page.locator(".doc [data-composed]")).toContainText("Every member who was registered forty-five days prior to the convention and signs in may vote on nominations for every office.");
+  await expect(page.locator(".doc [data-composed]")).toContainText(
+    "Every member who was registered forty-five days prior to the convention and signs in may vote on nominations for every office.",
+  );
 });
 
 test("a delivery change combines with the notice-period change", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.2,4.4");
   await page.getByRole("radio", { name: "Clean" }).check({ force: true });
-  await expect(page.locator(".doc [data-composed]")).toContainText("to all sustaining members by email at least forty-five days before the convention");
+  await expect(page.locator(".doc [data-composed]")).toContainText(
+    "to all sustaining members by email at least forty-five days before the convention",
+  );
 });
 
 test("composed blanks keep separate picks in Redline and Clean", async ({ page }) => {
@@ -88,11 +98,19 @@ test("deletion versus rewrite names its reason", async ({ page }) => {
 });
 
 // #2 and #6 are made to insert after the same line, which selection order alone breaks.
-const tie = (page: Page) => patch(page, (json) => { proposal(json, "6").edits = { bylaws: [[156, 156, ["Another sentence."]]] }; });
+const tie = (page: Page) =>
+  patch(page, (json) => {
+    proposal(json, "6").edits = { bylaws: [[156, 156, ["Another sentence."]]] };
+  });
 
 test("a soft conflict is explained in plain words; plain text before a heading block has no swap", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2,3,4.2,6,7,8,9");
-  await expect(page.getByText(/Changes #2 and #9 both add text after the same line of The Birthday Party Bylaws; #2 comes first\./).filter({ visible: true }).first()).toBeVisible();
+  await expect(
+    page
+      .getByText(/Changes #2 and #9 both add text after the same line of The Birthday Party Bylaws; #2 comes first\./)
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: /Swap order|Restore order/ })).toHaveCount(0);
 });
 
@@ -118,7 +136,12 @@ test("a single-document set shows no per-document procedure badge", async ({ pag
 test("blank pick fills the clean view", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.1");
   await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
-  await expect(page.getByRole("combobox", { name: /Registered members needed/ }).locator("option").first()).toHaveText("Choose an option");
+  await expect(
+    page
+      .getByRole("combobox", { name: /Registered members needed/ })
+      .locator("option")
+      .first(),
+  ).toHaveText("Choose an option");
   await page.getByRole("combobox", { name: /Registered members needed/ }).selectOption("10");
   await expect(page).toHaveURL(/blank\.4\.1\.X=10/);
 });
@@ -131,11 +154,14 @@ test("conflict block versions and drop", async ({ page }) => {
   await expect(block.locator("del").first()).toBeVisible();
   await expect(block.locator("ins").first()).toBeVisible();
   await expect(block.locator(".version").nth(1).locator("ins", { hasText: "sixty" })).toBeVisible();
-  await page.getByRole("button", { name: /^Show only #/ }).first().click();
+  await page
+    .getByRole("button", { name: /^Show only #/ })
+    .first()
+    .click();
   await expect(page).toHaveURL(/sel=(4\.2|4\.3)$/);
 });
 
-test("redline names deleted and inserted wording for screen readers, not for copy and paste (#69)", async ({ page }) => {
+test("redline names deleted and inserted wording for screen readers, not for copy and paste", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
   const version = page.locator(".doc .conflict .version").nth(1);
   await expect(version.locator("ins").first()).toBeVisible();
@@ -151,7 +177,11 @@ test("redline names deleted and inserted wording for screen readers, not for cop
   });
   expect(copied).toContain("sixty");
   expect(copied).not.toMatch(/Deleted:|Inserted:/);
-  const before = (tag: string) => version.locator(tag).first().evaluate((el) => getComputedStyle(el, "::before"));
+  const before = (tag: string) =>
+    version
+      .locator(tag)
+      .first()
+      .evaluate((el) => getComputedStyle(el, "::before"));
   expect((await before("ins")).clipPath).toBe("inset(50%)");
   // A leading space, so a reader that joins runs hears "thirty Inserted:", not "thirtyInserted:".
   expect((await before("del")).content).toBe('" Deleted: "');
@@ -217,7 +247,9 @@ test("changes under the same headings print them once, and Contents stays in Cha
   expect(headings.length).toBeGreaterThan(0);
   expect(headings.filter((h, i) => h === headings[i - 1])).toEqual([]);
   expect(await page.locator(".doc h2.context-head").count()).toBeLessThan(await page.locator(".doc .hunk").count());
-  await rail(page).getByRole("button", { name: /^Article XI\b/ }).click();
+  await rail(page)
+    .getByRole("button", { name: /^Article XI\b/ })
+    .click();
   await expect(page.locator(".doc .hunk:focus")).toHaveCount(1);
   await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
   await expect(page.locator(".doc .context-head").first()).toBeInViewport();
@@ -274,7 +306,9 @@ test("a proposal that conflicts with newer text is left out and flagged", async 
   });
   await page.goto("/#/birthday-party/combine?sel=2,7");
   await expect(page.getByText(/Left out of the combination/).filter({ visible: true })).toContainText("#7");
-  const row = rail(page).getByRole("listitem").filter({ has: page.getByRole("checkbox", { name: "Select #7", exact: true }) });
+  const row = rail(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("checkbox", { name: "Select #7", exact: true }) });
   await expect(row.locator(".chip.is-warn")).toHaveText("Behind: conflict");
 });
 
@@ -391,8 +425,14 @@ test("Clean view and print identify the unresolved passage and the illustration 
 test("multiple conflicts name the first document when it has no heading", async ({ page }) => {
   await patch(page, (json) => {
     const set = birthdayParty(json);
-    set.documents = [{ id: "bylaws", base: { sha: "a", text: "# First\nOld.\n" } }, { id: "second", base: { sha: "b", text: "# Second\nOld.\n" } }];
-    set.config.documents = [{ id: "bylaws", file: "a.md", title: "First" }, { id: "second", file: "b.md", title: "Second" }];
+    set.documents = [
+      { id: "bylaws", base: { sha: "a", text: "# First\nOld.\n" } },
+      { id: "second", base: { sha: "b", text: "# Second\nOld.\n" } },
+    ];
+    set.config.documents = [
+      { id: "bylaws", file: "a.md", title: "First" },
+      { id: "second", file: "b.md", title: "Second" },
+    ];
     proposal(json, "2").edits = { bylaws: [[1, 2, ["A."]]], second: [[1, 2, ["A."]]] };
     proposal(json, "3").edits = { bylaws: [[1, 2, ["B."]]], second: [[1, 2, ["B."]]] };
   });
@@ -530,15 +570,18 @@ test("Combined selection passes exact captured rule text to editor", async ({ pa
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/combine?sel=2");
   await page.getByRole("radio", { name: "Redline" }).check({ force: true });
-  const quoted = await page.locator(".doc p").first().evaluate(el => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const selection = getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-    return selection.toString();
-  });
+  const quoted = await page
+    .locator(".doc p")
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      return selection.toString();
+    });
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(quoted);
 });
@@ -600,8 +643,14 @@ test("proposal picks remain independent across documents, and the Notice keeps r
     a.status = "recommended";
     a.locked = true;
     a.blanks = { X: { label: "Choice A", candidates: ["10", "11"] } };
-    a.statusHistory = [{ id: "1", status: "recommended", boundRev: a.revision,
-      wording: { boundRev: a.revision, baseShas: { bylaws: "a" }, blanks: a.blanks, edits: "current" } }];
+    a.statusHistory = [
+      {
+        id: "1",
+        status: "recommended",
+        boundRev: a.revision,
+        wording: { boundRev: a.revision, baseShas: { bylaws: "a" }, blanks: a.blanks, edits: "current" },
+      },
+    ];
     b.blanks = { X: { label: "Choice B", candidates: ["20", "21"] } };
     a.edits = { bylaws: [[2, 3, ["A [[X]]"]]] };
     b.edits = { second: [[2, 3, ["B [[X]]"]]] };
@@ -631,7 +680,10 @@ test("proposal picks remain independent across documents, and the Notice keeps r
   await expect(notice.getByRole("combobox")).toHaveCount(0);
   await expect(notice).not.toContainText("picked:");
   // The reader's picks are still there when they go back to Combined.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: /^Combined/ })
+    .click();
   await page.getByRole("group", { name: "View" }).getByText("Clean", { exact: true }).click();
   await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("A 10");
 });
@@ -687,9 +739,11 @@ test("contents focus an unchanged heading below the toolbar, on desktop and on a
   const heading = page.locator(".doc").getByRole("heading", { name });
   const expectLanding = async () => {
     await expect(heading).toBeFocused();
-    await expect.poll(() => heading.evaluate((el) =>
-      el.getBoundingClientRect().top - document.querySelector(".sticky-tools")!.getBoundingClientRect().bottom,
-    )).toBeGreaterThanOrEqual(0);
+    await expect
+      .poll(() =>
+        heading.evaluate((el) => el.getBoundingClientRect().top - document.querySelector(".sticky-tools")!.getBoundingClientRect().bottom),
+      )
+      .toBeGreaterThanOrEqual(0);
   };
   await rail(page).getByRole("button", { name }).click();
   await expectLanding();
@@ -706,16 +760,22 @@ test("contents focus an unchanged heading below the toolbar, on desktop and on a
 test("contents reveal an omitted heading in Changes only and focus a renamed heading’s change", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=3");
   await page.getByText("Changes only", { exact: true }).click();
-  await rail(page).getByRole("button", { name: /^Article XI\b/ }).click();
+  await rail(page)
+    .getByRole("button", { name: /^Article XI\b/ })
+    .click();
   await expect(page.locator(".doc .hunk").filter({ hasText: "Procedures" })).toBeFocused();
   await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
 
-  await rail(page).getByRole("button", { name: /^Article II\b/ }).click();
+  await rail(page)
+    .getByRole("button", { name: /^Article II\b/ })
+    .click();
   await expect(page.locator(".doc").getByRole("heading", { name: /^Article II\b/ })).toBeFocused();
   await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
 
   await page.getByText("Clean", { exact: true }).click();
-  await rail(page).getByRole("button", { name: /^Article XI\b/ }).click();
+  await rail(page)
+    .getByRole("button", { name: /^Article XI\b/ })
+    .click();
   await expect(page.locator(".doc").getByRole("heading", { name: /Nominating Procedures/ })).toBeFocused();
   await expect(page.getByRole("radio", { name: "Clean" })).toBeChecked();
 });

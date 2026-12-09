@@ -1,10 +1,22 @@
-// Machine review panels (#70; SPEC §8, §9, §20) against the static build, with /api/review answered here.
+// Machine review panels (SPEC §8; §9; §20) against the static build, with /api/review answered here.
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { birthdayParty, mockWrites, patch, signIn } from "./helpers";
 
-const done = (over: Record<string, unknown> = {}) => ({ state: "done", model: "gpt-test", revs: { "1": 1 }, text: "No problems found.", reason: null, startedAt: "2026-11-29T10:00:00.000Z", finishedAt: "2026-11-29T10:00:05.000Z", ...over });
+const done = (over: Record<string, unknown> = {}) => ({
+  state: "done",
+  model: "gpt-test",
+  revs: { "1": 1 },
+  text: "No problems found.",
+  reason: null,
+  startedAt: "2026-11-29T10:00:00.000Z",
+  finishedAt: "2026-11-29T10:00:05.000Z",
+  ...over,
+});
 /** Answer GET /api/review with `read` (a status and body, or a function of the request's number). */
-async function serveRead(page: Page, read: { status?: number; json: unknown } | ((number: string | null) => { status?: number; json: unknown })) {
+async function serveRead(
+  page: Page,
+  read: { status?: number; json: unknown } | ((number: string | null) => { status?: number; json: unknown }),
+) {
   await page.route("**/api/review?**", (route: Route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const number = new URL(route.request().url()).searchParams.get("number");
@@ -62,14 +74,19 @@ test("a member runs a review: the button says so while it runs, other actions st
   await page.getByLabel("Add a comment").fill("Still typing while it runs.");
   await expect(page.getByRole("button", { name: "Post comment" })).toBeEnabled();
   // A snapshot refresh moving the proposal to revision 2 while the review is in flight keeps the panel mounted and marks the rev-1 result stale.
-  await patch(page, (json) => { json.revision += 1; birthdayParty(json).proposals.find((p: { number: number }) => p.number === 1).revision = 2; });
+  await patch(page, (json) => {
+    json.revision += 1;
+    birthdayParty(json).proposals.find((p: { number: number }) => p.number === 1).revision = 2;
+  });
   const refreshed = page.waitForResponse("**/data/snapshot.json");
   await page.getByRole("button", { name: "Post comment" }).click();
   await refreshed;
   await expect(panel(page).getByRole("button", { name: "Reviewing…" })).toBeDisabled();
   run.release({ json: { ok: true, review: done({ text: "1. **Line 4** cites a section that does not exist." }) } });
   await expect(panel(page).getByRole("button", { name: "Review again" })).toBeEnabled();
-  await expect(panel(page).getByText("Machine-generated suggestions from gpt-test, for revision 1. They advise only; nothing has been changed.")).toBeVisible();
+  await expect(
+    panel(page).getByText("Machine-generated suggestions from gpt-test, for revision 1. They advise only; nothing has been changed."),
+  ).toBeVisible();
   await expect(panel(page).getByText("The wording has changed since this review.")).toBeVisible();
   await expect(panel(page).locator("strong")).toHaveText("Line 4");
 });
@@ -83,7 +100,9 @@ test("an alternate reads a review and has no button", async ({ page }) => {
 });
 
 test("a withdrawn proposal has no panel", async ({ page }) => {
-  await patch(page, (json) => { birthdayParty(json).proposals.find((p: { number: number }) => p.number === 1).state = "withdrawn"; });
+  await patch(page, (json) => {
+    birthdayParty(json).proposals.find((p: { number: number }) => p.number === 1).state = "withdrawn";
+  });
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await serveRead(page, { json: { enabled: true, runnable: true, review: done(), stale: false } });
   await page.goto("/#/birthday-party/p/1");
@@ -93,7 +112,8 @@ test("a withdrawn proposal has no panel", async ({ page }) => {
 
 test("an untrusted reply renders as text: no script, no image, no unsafe link", async ({ page }) => {
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
-  const reply = "# A heading\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[click](javascript:alert(1)) and [ok](https://example.org)";
+  const reply =
+    "# A heading\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[click](javascript:alert(1)) and [ok](https://example.org)";
   await serveRead(page, { json: { enabled: true, runnable: true, review: done({ text: reply }), stale: false } });
   let dialogs = 0;
   page.on("dialog", (d) => (dialogs++, void d.dismiss()));
@@ -102,13 +122,26 @@ test("an untrusted reply renders as text: no script, no image, no unsafe link", 
   await expect(panel(page).locator("script, img")).toHaveCount(0);
   await expect(panel(page).locator("h3")).toHaveText("A heading"); // under the panel's h2, never a second h1
   await expect(panel(page).locator("h1, h2:not(#machine-review-1)")).toHaveCount(0);
-  for (const href of await panel(page).locator("a").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""))) expect(href).not.toMatch(/^javascript:/i);
+  for (const href of await panel(page)
+    .locator("a")
+    .evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? "")))
+    expect(href).not.toMatch(/^javascript:/i);
   expect(dialogs).toBe(0);
 });
 
 test("a stale review says the wording changed; a failed one says why and offers to run again", async ({ page }) => {
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
-  await serveRead(page, (number) => ({ json: number === "1" ? { enabled: true, runnable: true, review: done(), stale: true } : { enabled: true, runnable: true, review: done({ state: "failed", text: null, reason: "timeout", revs: { "2": 1 } }), stale: false } }));
+  await serveRead(page, (number) => ({
+    json:
+      number === "1"
+        ? { enabled: true, runnable: true, review: done(), stale: true }
+        : {
+            enabled: true,
+            runnable: true,
+            review: done({ state: "failed", text: null, reason: "timeout", revs: { "2": 1 } }),
+            stale: false,
+          },
+  }));
   await page.goto("/#/birthday-party/p/1");
   await expect(panel(page).getByText("The wording has changed since this review.")).toBeVisible();
   await page.goto("/#/birthday-party/p/1a");

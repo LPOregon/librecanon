@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+import {
+  editionCutLines,
+  editionDecisionLines,
+  editionDecisions,
+  editionOutput,
+  editionPlacementLabelOf,
+  editionPlacementLines,
+} from "./editionOutput";
+import type { Correction, EditionDoc, FrozenProposal, PlacementEntry, StatusEntry } from "./snapshot";
+
+const roll = (votes: string) => votes.split(" ").map((v, i) => ({ member: `M${i + 1}`, vote: v as "yes" | "no" }));
+const fix = (id: string, tally: Correction["tally"], extra: Partial<Correction> = {}): Correction => ({
+  id,
+  tally,
+  reason: `Reason ${id}`,
+  source: `Minutes ${id}`,
+  by: "Chair",
+  date: "2026-03-05",
+  recordedAt: "2026-03-05T10:00:00Z",
+  ...extra,
+});
+const decided = (extra: Partial<StatusEntry> = {}): StatusEntry => ({
+  id: "1",
+  status: "recommended",
+  date: "2026-03-01",
+  by: "Chair",
+  tally: { yes: 7, no: 2, abstain: 0 },
+  ...extra,
+});
+const owner = (statusHistory: StatusEntry[], decisionId: string, placementHistory: PlacementEntry[] = []) =>
+  ({ statusHistory, decisionId, status: "recommended", statusLabel: "Recommended", placementHistory }) as Pick<
+    FrozenProposal,
+    "statusHistory" | "decisionId" | "status" | "statusLabel" | "placementHistory"
+  >;
+const vote = (id: string, decision: string, extra: Partial<PlacementEntry> = {}): PlacementEntry => ({
+  id,
+  decision,
+  question: "Move it?",
+  placement: "cut",
+  carried: true,
+  boundRev: 1,
+  by: "Chair",
+  tally: { yes: 3, no: 2, abstain: 0 },
+  ...extra,
+});
+
+describe("an edition's vote history (SPEC §5, §18)", () => {
+  it("prints a vote never corrected as before", () => {
+    const e = decided({ roll: roll("yes no") });
+    expect(editionDecisionLines(owner([e], "1"), e)).toEqual([
+      "Standing decision · Recommended · 7–2–0 · 2026-03-01 · Chair",
+      "Roll call: M1: yes, M2: no",
+    ]);
+  });
+
+  it("leads with the count and roll that stand, keeps the ones first recorded, and says what each correction changed", () => {
+    const e = decided({
+      tally: { yes: 2, no: 1, abstain: 0 },
+      roll: roll("yes yes no"),
+      corrections: [
+        fix("2", { yes: 1, no: 2, abstain: 0 }, { roll: roll("yes no no") }),
+        fix(
+          "3",
+          { yes: 1, no: 1, abstain: 0 },
+          {
+            roll: [
+              { member: "M1", vote: "yes" },
+              { member: "M3", vote: "no" },
+            ],
+          },
+        ),
+      ],
+    });
+    expect(editionDecisionLines(owner([e], "1"), e)).toEqual([
+      "Standing decision · Recommended · 1–1–0 · corrected, first recorded 2–1–0 · 2026-03-01 · Chair",
+      "Roll call as corrected: M1: yes, M3: no",
+      "Roll call as first recorded: M1: yes, M2: yes, M3: no",
+      "Count corrected from 2–1–0 to 1–2–0 · Reason 2 · source Minutes 2 · 2026-03-05 · Chair",
+      "Roll call corrected: M2: yes → no",
+      "Count corrected from 1–2–0 to 1–1–0 · Reason 3 · source Minutes 3 · 2026-03-05 · Chair · this count stands",
+      "Roll call corrected: M2: no → not listed",
+    ]);
+  });
+
+  it("prints counts only when the edition is redacted (no rolls), keeping as amended after the counts", () => {
+    const e = decided({
+      asAmended: true,
+      by: "Committee member",
+      corrections: [fix("2", { yes: 6, no: 3, abstain: 0 }, { by: "Committee member" })],
+    });
+    expect(editionDecisionLines(owner([e], "1"), e)).toEqual([
+      "Standing decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0 · as amended · 2026-03-01 · Committee member",
+      "Count corrected from 7–2–0 to 6–3–0 · Reason 2 · source Minutes 2 · 2026-03-05 · Committee member · this count stands",
+    ]);
+  });
+
+  it("says which placement vote applies to the recommendation that stands", () => {
+    const old = decided();
+    const reopen: StatusEntry = { id: "3", status: "discussing", by: "Chair", reconsiders: "1" };
+    const standing = decided({ id: "4", date: "2026-04-01", tally: { yes: 8, no: 1, abstain: 0 } });
+    const votes = [
+      vote("2", "1"),
+      vote("5", "4", { placement: "reserve" }),
+      vote("6", "4", { placement: "primary", carried: false }),
+      vote("7", "4", { placement: "primary" }),
+    ];
+    const p = owner([old, reopen, standing], "4", votes);
+    expect(votes.map((v) => editionPlacementLabelOf(p, v))).toEqual([
+      "Placement vote on a reconsidered decision of 2026-03-01 (7–2–0), no longer applies",
+      "Placement vote, replaced by a later placement vote",
+      "Placement vote",
+      "Placement vote in effect",
+    ]);
+    expect(editionPlacementLines(votes[0]!, editionPlacementLabelOf(p, votes[0]!))).toEqual([
+      "Placement vote on a reconsidered decision of 2026-03-01 (7–2–0), no longer applies · Move it? · removed from the report · carried · 3–2–0 · Chair",
+    ]);
+  });
+
+  it("prints the appendix's decision and the vote that removed it with their first counts and corrections", () => {
+    const decision = decided({ corrections: [fix("2", { yes: 6, no: 3, abstain: 0 })] });
+    const removal = vote("3", "1", {
+      roll: roll("yes yes no"),
+      tally: { yes: 2, no: 1, abstain: 0 },
+      corrections: [fix("4", { yes: 1, no: 2, abstain: 0 }, { roll: roll("yes no no") })],
+    });
+    expect(editionCutLines({ id: "7", title: "T", number: 7, statusLabel: "Recommended", decision, vote: removal })).toEqual([
+      "Standing decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0 · 2026-03-01 · Chair",
+      "Count corrected from 7–2–0 to 6–3–0 · Reason 2 · source Minutes 2 · 2026-03-05 · Chair · this count stands",
+      "Placement vote in effect · Move it? · removed from the report · carried · 1–2–0 · corrected, first recorded 2–1–0 · Chair",
+      "Roll call as corrected: M1: yes, M2: no, M3: no",
+      "Roll call as first recorded: M1: yes, M2: yes, M3: no",
+      "Count corrected from 2–1–0 to 1–2–0 · Reason 4 · source Minutes 4 · 2026-03-05 · Chair · this count stands",
+      "Roll call corrected: M2: yes → no",
+    ]);
+  });
+
+  it("names a roll first recorded with a correction once, says when a correction drops the roll or keeps the count", () => {
+    const added = decided({
+      tally: { yes: 2, no: 0, abstain: 0 },
+      corrections: [fix("2", { yes: 1, no: 1, abstain: 0 }, { roll: roll("yes no") })],
+    });
+    expect(editionDecisionLines(owner([added], "1"), added)).toEqual([
+      "Standing decision · Recommended · 1–1–0 · corrected, first recorded 2–0–0 · 2026-03-01 · Chair",
+      "Roll call as corrected: M1: yes, M2: no",
+      "Count corrected from 2–0–0 to 1–1–0 · Reason 2 · source Minutes 2 · 2026-03-05 · Chair · this count stands",
+      "Roll call first recorded with this correction (shown as corrected)",
+    ]);
+    const swapped = decided({
+      tally: { yes: 1, no: 1, abstain: 0 },
+      roll: roll("yes no"),
+      corrections: [
+        fix("2", { yes: 1, no: 1, abstain: 0 }, { roll: roll("no yes") }),
+        fix("3", { yes: 0, no: 2, abstain: 0 }),
+        fix("4", { yes: 1, no: 1, abstain: 0 }, { roll: roll("yes no") }),
+      ],
+    });
+    expect(editionDecisionLines(owner([swapped], "1"), swapped)).toEqual([
+      "Standing decision · Recommended · 1–1–0 · corrected · 2026-03-01 · Chair",
+      "Roll call as first recorded and as corrected: M1: yes, M2: no",
+      "Correction kept the count at 1–1–0 · Reason 2 · source Minutes 2 · 2026-03-05 · Chair",
+      "Roll call corrected: M1: yes → no, M2: no → yes",
+      "Count corrected from 1–1–0 to 0–2–0 · Reason 3 · source Minutes 3 · 2026-03-05 · Chair",
+      "Roll call not recorded with this correction",
+      "Count corrected from 0–2–0 to 1–1–0 · Reason 4 · source Minutes 4 · 2026-03-05 · Chair · this count stands",
+      "Roll call first recorded with this correction (shown as corrected)",
+    ]);
+  });
+
+  it("takes the count from a roll recorded without a tally, corrected or not", () => {
+    const e = decided({ tally: undefined, roll: roll("yes yes no"), corrections: [fix("2", { yes: 1, no: 2, abstain: 0 })] });
+    expect(editionDecisionLines(owner([e], "1"), e)[0]).toBe(
+      "Standing decision · Recommended · 1–2–0 · corrected, first recorded 2–1–0 · 2026-03-01 · Chair",
+    );
+    const plain = decided({ tally: undefined, roll: roll("yes yes no") });
+    expect(editionDecisionLines(owner([plain], "1"), plain)[0]).toBe("Standing decision · Recommended · 2–1–0 · 2026-03-01 · Chair");
+  });
+
+  it("does not say a failed vote on a replaced decision no longer applies, and lists the decision it targeted", () => {
+    const old = decided({ wording: undefined });
+    const standing = decided({ id: "4", date: "2026-04-01" });
+    const failed = vote("2", "1", { carried: false });
+    const p = { ...owner([old, standing], "4", [failed]), body: [], edits: {} } as unknown as FrozenProposal;
+    expect(editionPlacementLabelOf(p, failed)).toBe("Placement vote on an earlier decision of 2026-03-01 (7–2–0)");
+    expect(editionDecisions(p).map((e) => e.id)).toEqual(["1", "4"]);
+  });
+});
+
+describe("an edition's Markdown download", () => {
+  const composite = {
+    name: "Report <img src=x onerror=1>",
+    slug: "draft-1",
+    designation: "draft",
+    organization: "Org",
+    committee: "Cttee",
+    cycle: "2026",
+    date: "2026-03-01",
+    documents: [{ id: "d", title: "Doc" }],
+    composite: { included: true, ids: ["1"] },
+    compositeTexts: { d: "Pay <script>x</script> dues." },
+  } as unknown as EditionDoc;
+  it("doubles backslashes before a `<`, so a typed `\\<` cannot cancel the escape", () => {
+    const c = { ...composite, compositeTexts: { d: "A \\<b>x\\\\<i>" } } as unknown as EditionDoc;
+    const md = editionOutput(c, "composite", true);
+    expect(md).toContain("A \\\\\\<b>x");
+    expect(md).toContain("\\\\\\\\\\<i>");
+  });
+  it("carries no raw HTML in Markdown and leaves plain text alone", () => {
+    const md = editionOutput(composite, "composite", true);
+    expect(md).not.toMatch(/(^|[^\\])</);
+    expect(md).toContain("Pay \\<script>x\\</script> dues.");
+    expect(editionOutput(composite, "composite", false)).toContain("<script>");
+  });
+});

@@ -1,7 +1,7 @@
 // POST /api/proposal/<n>/fold (SPEC §5, Fold in): the chair folds an adopted amendment into its parent proposal as a new 'fold' revision, never into adopted text.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "../src/core/hash";
+import { fingerprint } from "../core/members";
+import { sha256Hex as sha } from "../core/hash";
 import { addMember, addSet, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
@@ -32,24 +32,62 @@ const seed = async () => {
   await addSet(t.db, "birthday-party", { cycle: "2027", statuses: STATUSES });
   await setDocument(t.db, "birthday-party", "bylaws", BASE);
   await setDocument(t.db, "birthday-party", "rules", RULES);
-  for (const [email, name, role] of [[PAT, "Pat Member", "member"], [LEE, "Lee Member", "member"], [CHAIR, "Chris Chair", "chair"], [ALT, "Alex Alternate", "alternate"]] as const) {
+  for (const [email, name, role] of [
+    [PAT, "Pat Member", "member"],
+    [LEE, "Lee Member", "member"],
+    [CHAIR, "Chris Chair", "chair"],
+    [ALT, "Alex Alternate", "alternate"],
+  ] as const) {
     await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { "birthday-party": role } });
   }
 };
 type C = { doc: string; baseSha: string; text: string };
 const change = async (doc: string, text: string, base: string): Promise<C> => ({ doc, baseSha: await sha(base), text });
 const propose = (changes: C[], over: Record<string, unknown> = {}, as = PAT) =>
-  call("/api/propose", { set: "birthday-party", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes, ...over }, as);
-const edit = (n: number, changes: C[], expectedRev = 1) => call(`/api/proposal/${n}/edit`, { set: "birthday-party", expectedRev, title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes }, PAT);
-// A decision says how it was decided (#37): these tests are about folding, so each is by consent.
-const record = (n: number, over: Record<string, unknown>, as = CHAIR) => call("/api/status", { set: "birthday-party", number: n, event: "status", ...(over["expectedRev"] !== undefined && !("tally" in over || "roll" in over || "withoutObjection" in over) && { withoutObjection: true }), ...over }, as);
-const fold = (n: number, over: Record<string, unknown> = {}, as = CHAIR, d?: WriteDeps) => call(`/api/proposal/${n}/fold`, { set: "birthday-party", expectedRev: 1, ...over }, as, d);
-const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
+  call(
+    "/api/propose",
+    { set: "birthday-party", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes, ...over },
+    as,
+  );
+const edit = (n: number, changes: C[], expectedRev = 1) =>
+  call(
+    `/api/proposal/${n}/edit`,
+    { set: "birthday-party", expectedRev, title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes },
+    PAT,
+  );
+// A decision says how it was decided: these tests are about folding, so each is by consent.
+const record = (n: number, over: Record<string, unknown>, as = CHAIR) =>
+  call(
+    "/api/status",
+    {
+      set: "birthday-party",
+      number: n,
+      event: "status",
+      ...(over["expectedRev"] !== undefined &&
+        !("tally" in over || "roll" in over || "withoutObjection" in over) && { withoutObjection: true }),
+      ...over,
+    },
+    as,
+  );
+const fold = (n: number, over: Record<string, unknown> = {}, as = CHAIR, d?: WriteDeps) =>
+  call(`/api/proposal/${n}/fold`, { set: "birthday-party", expectedRev: 1, ...over }, as, d);
+const one = async <T>(sql: string, ...v: unknown[]) =>
+  (await t.db
+    .prepare(sql)
+    .bind(...v)
+    .first<T>())!;
 const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
-const rev = (id: string, r: number) => one<Record<string, string>>("SELECT * FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = ? AND rev = ?", id, r);
-const changesOf = async (id: string, r: number) => JSON.parse((await rev(id, r))["changes_json"]!) as Array<{ docId: string; baseSha: string; text: string }>;
-const prop = (id: string) => one<Record<string, unknown>>("SELECT status_id, state, lock_state, current_rev FROM proposals WHERE set_id = 'birthday-party' AND id = ?", id);
-const setState = (id: string, col: string, v: string) => t.db.prepare(`UPDATE proposals SET ${col} = ? WHERE set_id = 'birthday-party' AND id = ?`).bind(v, id).run();
+const rev = (id: string, r: number) =>
+  one<Record<string, string>>("SELECT * FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = ? AND rev = ?", id, r);
+const changesOf = async (id: string, r: number) =>
+  JSON.parse((await rev(id, r))["changes_json"]!) as Array<{ docId: string; baseSha: string; text: string }>;
+const prop = (id: string) =>
+  one<Record<string, unknown>>(
+    "SELECT status_id, state, lock_state, current_rev FROM proposals WHERE set_id = 'birthday-party' AND id = ?",
+    id,
+  );
+const setState = (id: string, col: string, v: string) =>
+  t.db.prepare(`UPDATE proposals SET ${col} = ? WHERE set_id = 'birthday-party' AND id = ?`).bind(v, id).run();
 
 const PARENT = BASE.replace("One.", "Uno.");
 const CHILD = PARENT.replace("Two.", "Zwei.");
@@ -70,11 +108,24 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect(res.status).toBe(201);
     expect(await json(res)).toEqual({ ok: true, id: "A.a1", number: 2, parent: "A", revision: 2, dataVersion: 5 });
     expect(await changesOf("A", 2)).toEqual([{ docId: "bylaws", baseSha: await sha(BASE), text: CHILD }]); // still written on the adopted text it started from
-    expect(await rev("A", 2)).toMatchObject({ reason: "fold", editor_name: "Chris Chair", title: "Move it", created_at: "2026-11-17T09:00:00Z" });
+    expect(await rev("A", 2)).toMatchObject({
+      reason: "fold",
+      editor_name: "Chris Chair",
+      title: "Move it",
+      created_at: "2026-11-17T09:00:00Z",
+    });
     expect(await rev("A", 1)).toEqual(before);
     expect(await prop("A")).toMatchObject({ current_rev: 2, state: "open", lock_state: "draft" });
     expect(await prop("A.a1")).toMatchObject({ state: "folded", status_id: "adopted", lock_state: "decided" });
-    expect(await one("SELECT event_kind, status_id, recorder_name, recorded_date, note FROM status_events WHERE event_kind = 'fold'")).toEqual({ event_kind: "fold", status_id: "adopted", recorder_name: "Chris Chair", recorded_date: "2026-11-17", note: "Folded into A, revision 2" });
+    expect(
+      await one("SELECT event_kind, status_id, recorder_name, recorded_date, note FROM status_events WHERE event_kind = 'fold'"),
+    ).toEqual({
+      event_kind: "fold",
+      status_id: "adopted",
+      recorder_name: "Chris Chair",
+      recorded_date: "2026-11-17",
+      note: "Folded into A, revision 2",
+    });
     expect(await one("SELECT sha FROM documents WHERE id = 'bylaws'")).toEqual(adoptedBefore);
   });
 
@@ -94,9 +145,11 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect(await count("proposal_revisions")).toBe(2);
   });
 
-  it("refuses to fold into a declared minority report: its signers signed these words (#96 U2)", async () => {
+  it("refuses to fold into a declared minority report: its signers signed these words", async () => {
     await stack();
-    await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'A.a1', 'n')").run();
+    await t.db
+      .prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'A.a1', 'n')")
+      .run();
     expect(await json(await fold(2))).toEqual({ error: "minority-report" });
     expect(await count("proposal_revisions")).toBe(2);
   });
@@ -113,7 +166,11 @@ describe("POST /api/proposal/<n>/fold", () => {
 
   it("refuses when the set's statuses stop enabling fold between its check and its commit, and lets another settings change through", async () => {
     await stack();
-    const config = async (statuses: unknown) => void (await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'birthday-party'").bind(JSON.stringify({ cycle: "2027", name: "Renamed", statuses })).run());
+    const config = async (statuses: unknown) =>
+      void (await t.db
+        .prepare("UPDATE sets SET config_json = ? WHERE id = 'birthday-party'")
+        .bind(JSON.stringify({ cycle: "2027", name: "Renamed", statuses }))
+        .run());
     const READ = (sql: string) => sql.startsWith("SELECT config_json FROM sets");
     const out = STATUSES.map((x) => (x.id === "adopted" ? { ...x, enables_fold: false } : x));
     const res = await fold(2, {}, CHAIR, deps({ db: afterRead(READ, () => config(out)) }));
@@ -194,7 +251,12 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect((await fold(2, { set: "other" }, "elsewhere@example.org")).status).toBe(404);
   });
 
-  it.each([["no expectedRev", { expectedRev: undefined }], ["a zero revision", { expectedRev: 0 }], ["a bad set", { set: "BIRTHDAY-PARTY" }], ["an unknown field", { into: "B" }]])("refuses %s with 400", async (_l, over) => {
+  it.each([
+    ["no expectedRev", { expectedRev: undefined }],
+    ["a zero revision", { expectedRev: 0 }],
+    ["a bad set", { set: "BIRTHDAY-PARTY" }],
+    ["an unknown field", { into: "B" }],
+  ])("refuses %s with 400", async (_l, over) => {
     await stack();
     expect((await fold(2, over as Record<string, unknown>)).status).toBe(400);
     expect(await count("proposal_revisions")).toBe(2);
@@ -207,7 +269,14 @@ describe("fold races", () => {
 
   it("refuses a chair who was demoted between the check and the commit with 403", async () => {
     await stack();
-    const racing = afterRead(LAST_READ, async () => void (await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?").bind(await fingerprint(CHAIR, KEY)).run()));
+    const racing = afterRead(
+      LAST_READ,
+      async () =>
+        void (await t.db
+          .prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?")
+          .bind(await fingerprint(CHAIR, KEY))
+          .run()),
+    );
     expect((await fold(2, {}, CHAIR, deps({ db: racing }))).status).toBe(403);
     expect(await count("proposal_revisions")).toBe(2);
   });
@@ -225,7 +294,15 @@ describe("fold races", () => {
     await stack();
     const racing = afterRead(LAST_READ, async () => {
       const e = await one<{ id: number }>("SELECT id FROM status_events WHERE status_id = 'adopted'");
-      expect((await call("/api/status", { set: "birthday-party", number: 2, event: "status", reconsidersEventId: e.id, note: "Motion to reconsider carried" }, CHAIR)).status).toBe(201);
+      expect(
+        (
+          await call(
+            "/api/status",
+            { set: "birthday-party", number: 2, event: "status", reconsidersEventId: e.id, note: "Motion to reconsider carried" },
+            CHAIR,
+          )
+        ).status,
+      ).toBe(201);
     });
     expect(await json(await fold(2, {}, CHAIR, deps({ db: racing })))).toEqual({ error: "not-adopted" });
     expect(await prop("A.a1")).toMatchObject({ state: "open", status_id: "pending" });
@@ -234,7 +311,10 @@ describe("fold races", () => {
 
   it("refuses when an amendment to the amendment was proposed between the check and the commit", async () => {
     await stack();
-    const racing = afterRead(LAST_READ, async () => void (await propose([await change("bylaws", CHILD.replace("Three.", "Drei."), CHILD)], { parent: 2 }, PAT)));
+    const racing = afterRead(
+      LAST_READ,
+      async () => void (await propose([await change("bylaws", CHILD.replace("Three.", "Drei."), CHILD)], { parent: 2 }, PAT)),
+    );
     expect(await json(await fold(2, {}, CHAIR, deps({ db: racing })))).toEqual({ error: "open-amendments" });
     expect(await prop("A.a1")).toMatchObject({ state: "open" });
   });

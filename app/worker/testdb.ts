@@ -26,7 +26,11 @@ export async function openTestDb(): Promise<TestDb> {
   const db = proxy.env.DB;
   const reset = async (): Promise<void> => {
     // Children were created after their parents, so dropping newest-first never trips a foreign key.
-    const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY rowid DESC").all<{ name: string }>();
+    const { results } = await db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY rowid DESC",
+      )
+      .all<{ name: string }>();
     if (results.length) await db.batch(results.map((r) => db.prepare(`DROP TABLE "${r.name}"`)));
     await db.batch(statements(readFileSync(SCHEMA, "utf8")).map((s) => db.prepare(s)));
   };

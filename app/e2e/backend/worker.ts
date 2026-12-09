@@ -11,9 +11,8 @@ const policy = createWorker((url, init) => {
 
 export default {
   fetch(...[request, env, ctx]: Parameters<typeof policy.fetch>) {
-    const access = request.headers.get("x-e2e-policy") === "on"
-      ? { CF_ACCESS_TOKEN: "e2e", CF_ACCOUNT_ID: "e2e", CF_ACCESS_POLICY_ID: "e2e" }
-      : {};
+    const access =
+      request.headers.get("x-e2e-policy") === "on" ? { CF_ACCESS_TOKEN: "e2e", CF_ACCOUNT_ID: "e2e", CF_ACCESS_POLICY_ID: "e2e" } : {};
     return policy.fetch(request, { ...env, ...access }, ctx);
   },
 };

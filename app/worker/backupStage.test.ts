@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { downloadBackup, restoreBackup } from "../src/core/backupTransfer";
+import { downloadBackup, restoreBackup } from "../core/backupTransfer";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { BACKUP_FIELDS, BACKUP_TABLES, type ArchiveItem } from "../src/core/backupFile";
-import { fingerprint } from "../src/core/members";
+import { BACKUP_FIELDS, BACKUP_TABLES, type ArchiveItem } from "../core/backupFile";
+import { fingerprint } from "../core/members";
 import { addMember, addProposal, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
@@ -11,7 +11,9 @@ import { createWorker } from "./index";
 import { MAX_CHUNK_BYTES } from "./backupStage";
 
 let t: TestDb;
-beforeAll(async () => { t = await openTestDb(); });
+beforeAll(async () => {
+  t = await openTestDb();
+});
 afterAll(() => t.dispose());
 const ROOT = "root@example.org";
 const ANOTHER = "other@example.org";
@@ -24,8 +26,7 @@ beforeEach(async () => {
   }
 });
 const { call, deps, archive: exportArchive } = writeKit(() => t.db);
-const transfer = (step: string, data: Record<string, unknown>, as = ROOT) =>
-  call("/api/admin/restore/" + step, data, as);
+const transfer = (step: string, data: Record<string, unknown>, as = ROOT) => call("/api/admin/restore/" + step, data, as);
 
 it("acknowledges only identical retries and keeps unfinished staging private", async () => {
   const before = await exportArchive(ROOT);
@@ -35,7 +36,7 @@ it("acknowledges only identical retries and keeps unfinished staging private", a
   expect((await transfer("start", { requestId: OTHER_ID }, ANOTHER)).status).toBe(409);
   const items = [
     { kind: "start", table: "members" },
-    ...((before.members as unknown[]).map((row) => ({ kind: "row", table: "members", row }))),
+    ...(before.members as unknown[]).map((row) => ({ kind: "row", table: "members", row })),
     { kind: "end", table: "members" },
   ];
   const req = { session: ID, seq: 0, items };
@@ -94,53 +95,76 @@ it("leaves live rows intact on a late constraint failure and finishes a valid up
   expect(await json(repeat)).toEqual(await json(first));
 });
 
-it.each(["comments", "revisions"])("round-trips a gzip backup over 10 MB of %s", async (heavy) => {
-  const set = "birthday-party";
-  const versionedConfig = readFileSync(new URL("../../texts/birthday-party/config.yml", import.meta.url), "utf8");
-  expect((await call("/api/admin/import-set", { config: versionedConfig, files: { "bylaws.md": "One.\nTwo.\n" } }, ROOT)).status).toBe(201);
-  const adopted = "One.\nTwo.\n" + (heavy === "revisions" ? "a".repeat(850_000) : "");
-  const sha = await setDocument(t.db, set, "bylaws", adopted);
-  await addProposal(t.db, { id: "A", number: 1, status: "discussing", changes: { bylaws: adopted + "!" } });
-  const revisions = heavy === "revisions" ? 12 : 1;
-  for (let rev = 2; rev <= revisions; rev++) {
-    await addProposal(t.db, { id: "A", number: 1, rev, status: "discussing", changes: { bylaws: adopted + rev } });
-  }
-  await addMember(t.db, { fingerprint: await fingerprint("pat@example.org", KEY), name: "Pat Member", roles: { [set]: "member" } });
-  const ideaId = "fc61504e-d3b0-4fbb-9854-a942a88d939c";
-  expect((await call("/api/passage-ideas", {
-    set, ideaId, title: "A question", question: "Change the wording?", anchor: { sha, docId: "bylaws", start: 1, end: 2 },
-  })).status).toBe(201);
-  if (heavy === "comments") {
-    await t.db.prepare(
-      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 510) "
-      + "INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) "
-      + "SELECT ?, 'A', 'Pat Member', ?, '2026-12-05' FROM n",
-    ).bind(set, "é".repeat(10_000)).run();
-  }
-  expect((await call("/api/passage-ideas/" + ideaId + "/reply", {
-    set, replyId: "208dd2be-843f-4ed7-b171-fd0bd89baa34", body: "A committee-only reply",
-  })).status).toBe(201);
-  const comment = await call("/api/comment", { set, number: 1, body: "A comment above the legacy backup limit" });
-  expect(comment.status).toBe(201);
-  const fetchImpl: typeof fetch = (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT);
-  const signal = new AbortController().signal;
-  const file = await downloadBackup(signal, fetchImpl);
-  const expanded = gunzipSync(Buffer.from(await file.arrayBuffer()));
-  expect(expanded.length).toBeGreaterThan(10_000_000);
-  const expected = JSON.parse(expanded.toString());
-  expect(expected.comments).toHaveLength(heavy === "comments" ? 512 : 2);
-  expect(expected.comments).toContainEqual(expect.objectContaining({ committee_only: 1, body: "A committee-only reply" }));
-  expect(expected.proposalRevisions).toHaveLength(revisions + 1);
-  const installed = await restoreBackup(new File([file], "instance.json.gz"), false, signal, fetchImpl);
-  expect(installed).toMatchObject({ ok: true, data: { dataVersion: expected.instanceSettings.data_version + 1 } });
-  const restored = await downloadBackup(signal, fetchImpl);
-  const actual = JSON.parse(gunzipSync(Buffer.from(await restored.arrayBuffer())).toString());
-  const compareProposals = (rows: { id: string }[]) => [...rows].sort((a, b) => a.id.localeCompare(b.id));
-  for (const table of BACKUP_TABLES) {
-    if (table === "proposals") expect(compareProposals(actual[table])).toEqual(compareProposals(expected[table]));
-    else expect(actual[table], table).toEqual(expected[table]);
-  }
-}, 120_000);
+it.each(["comments", "revisions"])(
+  "round-trips a gzip backup over 10 MB of %s",
+  async (heavy) => {
+    const set = "birthday-party";
+    const versionedConfig = readFileSync(new URL("../../texts/birthday-party/config.yml", import.meta.url), "utf8");
+    expect((await call("/api/admin/import-set", { config: versionedConfig, files: { "bylaws.md": "One.\nTwo.\n" } }, ROOT)).status).toBe(
+      201,
+    );
+    const adopted = "One.\nTwo.\n" + (heavy === "revisions" ? "a".repeat(850_000) : "");
+    const sha = await setDocument(t.db, set, "bylaws", adopted);
+    await addProposal(t.db, { id: "A", number: 1, status: "discussing", changes: { bylaws: adopted + "!" } });
+    const revisions = heavy === "revisions" ? 12 : 1;
+    for (let rev = 2; rev <= revisions; rev++) {
+      await addProposal(t.db, { id: "A", number: 1, rev, status: "discussing", changes: { bylaws: adopted + rev } });
+    }
+    await addMember(t.db, { fingerprint: await fingerprint("pat@example.org", KEY), name: "Pat Member", roles: { [set]: "member" } });
+    const ideaId = "fc61504e-d3b0-4fbb-9854-a942a88d939c";
+    expect(
+      (
+        await call("/api/passage-ideas", {
+          set,
+          ideaId,
+          title: "A question",
+          question: "Change the wording?",
+          anchor: { sha, docId: "bylaws", start: 1, end: 2 },
+        })
+      ).status,
+    ).toBe(201);
+    if (heavy === "comments") {
+      await t.db
+        .prepare(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 510) " +
+            "INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) " +
+            "SELECT ?, 'A', 'Pat Member', ?, '2026-12-05' FROM n",
+        )
+        .bind(set, "é".repeat(10_000))
+        .run();
+    }
+    expect(
+      (
+        await call("/api/passage-ideas/" + ideaId + "/reply", {
+          set,
+          replyId: "208dd2be-843f-4ed7-b171-fd0bd89baa34",
+          body: "A committee-only reply",
+        })
+      ).status,
+    ).toBe(201);
+    const comment = await call("/api/comment", { set, number: 1, body: "A comment above the legacy backup limit" });
+    expect(comment.status).toBe(201);
+    const fetchImpl: typeof fetch = (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT);
+    const signal = new AbortController().signal;
+    const file = await downloadBackup(signal, fetchImpl);
+    const expanded = gunzipSync(Buffer.from(await file.arrayBuffer()));
+    expect(expanded.length).toBeGreaterThan(10_000_000);
+    const expected = JSON.parse(expanded.toString());
+    expect(expected.comments).toHaveLength(heavy === "comments" ? 512 : 2);
+    expect(expected.comments).toContainEqual(expect.objectContaining({ committee_only: 1, body: "A committee-only reply" }));
+    expect(expected.proposalRevisions).toHaveLength(revisions + 1);
+    const installed = await restoreBackup(new File([file], "instance.json.gz"), false, signal, fetchImpl);
+    expect(installed).toMatchObject({ ok: true, data: { dataVersion: expected.instanceSettings.data_version + 1 } });
+    const restored = await downloadBackup(signal, fetchImpl);
+    const actual = JSON.parse(gunzipSync(Buffer.from(await restored.arrayBuffer())).toString());
+    const compareProposals = (rows: { id: string }[]) => [...rows].sort((a, b) => a.id.localeCompare(b.id));
+    for (const table of BACKUP_TABLES) {
+      if (table === "proposals") expect(compareProposals(actual[table])).toEqual(compareProposals(expected[table]));
+      else expect(actual[table], table).toEqual(expected[table]);
+    }
+  },
+  120_000,
+);
 
 it("preserves a competing live write and lets another admin reclaim expired staging", async () => {
   const before = await exportArchive(ROOT);
@@ -158,36 +182,46 @@ it("preserves a competing live write and lets another admin reclaim expired stag
 });
 
 it.each(["D1_ERROR: database or disk is full: SQLITE_FULL", "D1_ERROR: Exceeded maximum DB size."])(
-  "reports a full database (%s) without advancing the upload or changing live rows", async (message) => {
-  const before = await exportArchive(ROOT);
-  expect((await transfer("start", { requestId: ID })).status).toBe(200);
-  let batches = 0;
-  // The chunk's batches are the sign-in lookup, the stage read, then the write.
-  const failing = true;
-  const failingDb = {
-    prepare: t.db.prepare.bind(t.db),
-    async batch(statements: Parameters<TestDb["db"]["batch"]>[0]) {
-      if (failing && ++batches === 3) throw new Error(message);
-      return t.db.batch(statements);
-    },
-  };
-  const req = { session: ID, seq: 0, items: [{ kind: "start", table: "members" }] };
-  const failed = await call("/api/admin/restore/chunk", req, ROOT, deps({ db: failingDb }));
-  expect(failed.status).toBe(507);
-  expect(await json(failed)).toEqual({ error: "restore-storage-full" });
-  expect(await exportArchive(ROOT)).toEqual(before);
-  expect(await json(await transfer("chunk", req))).toEqual({ nextSeq: 1 });
-});
+  "reports a full database (%s) without advancing the upload or changing live rows",
+  async (message) => {
+    const before = await exportArchive(ROOT);
+    expect((await transfer("start", { requestId: ID })).status).toBe(200);
+    let batches = 0;
+    // The chunk's batches are the sign-in lookup, the stage read, then the write.
+    const failing = true;
+    const failingDb = {
+      prepare: t.db.prepare.bind(t.db),
+      async batch(statements: Parameters<TestDb["db"]["batch"]>[0]) {
+        if (failing && ++batches === 3) throw new Error(message);
+        return t.db.batch(statements);
+      },
+    };
+    const req = { session: ID, seq: 0, items: [{ kind: "start", table: "members" }] };
+    const failed = await call("/api/admin/restore/chunk", req, ROOT, deps({ db: failingDb }));
+    expect(failed.status).toBe(507);
+    expect(await json(failed)).toEqual({ error: "restore-storage-full" });
+    expect(await exportArchive(ROOT)).toEqual(before);
+    expect(await json(await transfer("chunk", req))).toEqual({ nextSeq: 1 });
+  },
+);
 
-const tablesNamed = async (prefix: string) => (await t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?")
-  .bind(prefix + "%").all<{ name: string }>()).results.map((row) => row.name);
+const tablesNamed = async (prefix: string) =>
+  (
+    await t.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?")
+      .bind(prefix + "%")
+      .all<{ name: string }>()
+  ).results.map((row) => row.name);
 
 it("lets a new restore replace the same admin's unfinished one, or one whose starter is no longer an admin", async () => {
   expect((await transfer("start", { requestId: ID })).status).toBe(200);
   expect((await transfer("start", { requestId: OTHER_ID })).status).toBe(200);
   expect(await json(await transfer("validate", { session: ID }))).toEqual({ error: "restore-expired" });
   expect((await transfer("start", { requestId: ID }, ANOTHER)).status).toBe(409);
-  await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fingerprint(ROOT, KEY)).run();
+  await t.db
+    .prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?")
+    .bind(await fingerprint(ROOT, KEY))
+    .run();
   expect((await transfer("start", { requestId: ID }, ANOTHER)).status).toBe(200);
 });
 
@@ -200,8 +234,7 @@ it("acknowledges both of two overlapping copies of a step", async () => {
     for (const row of before[table] as Record<string, unknown>[]) items.push({ kind: "row", table, row });
     items.push({ kind: "end", table });
   }
-  const twice = async (step: string, data: Record<string, unknown>) =>
-    Promise.all([transfer(step, data), transfer(step, data)]);
+  const twice = async (step: string, data: Record<string, unknown>) => Promise.all([transfer(step, data), transfer(step, data)]);
   for (const response of await twice("chunk", { session: ID, seq: 0, items })) expect(await json(response)).toEqual({ nextSeq: 1 });
   for (const response of await twice("seal", { session: ID, nextSeq: 1 })) expect(response.status).toBe(200);
   for (let done = false, i = 0; !done && i < 100; i++) {
@@ -216,7 +249,11 @@ it("names the table when staged rows break a database rule", async () => {
   const before = await exportArchive(ROOT);
   expect((await transfer("start", { requestId: ID })).status).toBe(200);
   const row = (before.members as Record<string, unknown>[])[0]!;
-  const items = [{ kind: "start", table: "members" }, { kind: "row", table: "members", row }, { kind: "row", table: "members", row }];
+  const items = [
+    { kind: "start", table: "members" },
+    { kind: "row", table: "members", row },
+    { kind: "row", table: "members", row },
+  ];
   const response = await transfer("chunk", { session: ID, seq: 0, items });
   expect(response.status).toBe(400);
   const body = await json(response);
@@ -234,10 +271,13 @@ it("rebuilds staging tables left by an earlier shape, and drops expired private 
   expect(await t.db.prepare("SELECT count(*) AS n FROM backup_restore_stage").first<{ n: number }>()).toEqual({ n: 0 });
 });
 
-it("drops an abandoned expired upload on the daily schedule, with no further backup request (#96 P5-1)", async () => {
+it("drops an abandoned expired upload on the daily schedule, with no further backup request", async () => {
   await upload(await exportArchive(ROOT));
   const worker = createWorker();
-  await t.db.prepare("UPDATE backup_restore_stage SET expires = ?").bind(Date.now() + 3_600_000).run(); // the test clock is fixed in the past
+  await t.db
+    .prepare("UPDATE backup_restore_stage SET expires = ?")
+    .bind(Date.now() + 3_600_000)
+    .run(); // the test clock is fixed in the past
   await worker.scheduled({}, { DB: t.db } as Parameters<ReturnType<typeof createWorker>["scheduled"]>[1]);
   expect(await t.db.prepare("SELECT count(*) AS n FROM backup_restore_stage").first<{ n: number }>()).toEqual({ n: 1 }); // still live: left alone
   await t.db.prepare("UPDATE backup_restore_stage SET expires = 0").run();

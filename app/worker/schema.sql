@@ -8,9 +8,9 @@ CREATE TABLE instance_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public', 'redacted')),
   easter_eggs INTEGER NOT NULL DEFAULT 1 CHECK (easter_eggs IN (0, 1)),
-  organization_json TEXT NOT NULL DEFAULT '{}',
-  branding_json TEXT NOT NULL DEFAULT '{}',
-  minority_report_json TEXT NOT NULL DEFAULT '{"allowed":true,"minSigners":1}',
+  organization_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(organization_json)),
+  branding_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(branding_json)),
+  minority_report_json TEXT NOT NULL DEFAULT '{"allowed":true,"minSigners":1}' CHECK (json_valid(minority_report_json)),
   data_version INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL
 ) STRICT;
@@ -22,8 +22,8 @@ CREATE TABLE sets (
   -- The names the routes can serve: lower-case letters, digits and hyphens, not starting with a hyphen.
   id TEXT PRIMARY KEY CHECK (length(id) > 0 AND id NOT GLOB '*[^a-z0-9-]*' AND id GLOB '[a-z0-9]*'),
   sort_order INTEGER NOT NULL,
-  config_json TEXT NOT NULL,
-  new_term_json TEXT, -- Latest rollover receipt, frozen report, and handover inputs (admin export).
+  config_json TEXT NOT NULL CHECK (json_valid(config_json)),
+  new_term_json TEXT CHECK (new_term_json IS NULL OR json_valid(new_term_json)), -- Latest rollover receipt, frozen report, and handover inputs (admin export).
   updated_at TEXT NOT NULL
 ) STRICT;
 
@@ -35,8 +35,8 @@ CREATE TABLE documents (
   kind TEXT,
   source TEXT,
   adopted TEXT,
-  amendment_rules_json TEXT NOT NULL,
-  default_rule_json TEXT,
+  amendment_rules_json TEXT NOT NULL CHECK (json_valid(amendment_rules_json)),
+  default_rule_json TEXT CHECK (default_rule_json IS NULL OR json_valid(default_rule_json)),
   text TEXT NOT NULL,
   sha TEXT NOT NULL,
   PRIMARY KEY (set_id, id)
@@ -124,13 +124,13 @@ CREATE TABLE proposal_revisions (
   editor_name TEXT NOT NULL,
   reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree')),
   title TEXT NOT NULL,
-  sections_json TEXT NOT NULL,
-  blanks_json TEXT NOT NULL,
-  alternatives_json TEXT NOT NULL,
+  sections_json TEXT NOT NULL CHECK (json_valid(sections_json)),
+  blanks_json TEXT NOT NULL CHECK (json_valid(blanks_json)),
+  alternatives_json TEXT NOT NULL CHECK (json_valid(alternatives_json)),
   condition_text TEXT,
   origin_text TEXT,
   report_number TEXT,
-  changes_json TEXT NOT NULL,
+  changes_json TEXT NOT NULL CHECK (json_valid(changes_json)),
   created_at TEXT NOT NULL,
   PRIMARY KEY (set_id, proposal_id, rev),
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id) ON UPDATE CASCADE
@@ -215,8 +215,8 @@ CREATE TABLE status_events (
   recorded_date TEXT,
   note TEXT,
   ballot TEXT,
-  tally_json TEXT,
-  roll_json TEXT,
+  tally_json TEXT CHECK (tally_json IS NULL OR json_valid(tally_json)),
+  roll_json TEXT CHECK (roll_json IS NULL OR json_valid(roll_json)),
   without_objection INTEGER NOT NULL DEFAULT 0 CHECK (without_objection IN (0, 1)),
   consensus INTEGER NOT NULL DEFAULT 0 CHECK (consensus IN (0, 1)),
   as_amended INTEGER NOT NULL DEFAULT 0 CHECK (as_amended IN (0, 1)),
@@ -250,7 +250,7 @@ CREATE TABLE status_events (
 
 CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);
 
--- A report rationale supplied after the vote (SPEC §5, #65): a member's text for one rationale heading of a standing recommendation,
+-- A report rationale supplied after the vote (SPEC §5): a member's text for one rationale heading of a standing recommendation,
 -- bound to that decision and the revision it voted. The text never changes. The set's chair accepts one for the Report; a correction
 -- names the acceptance it replaces (`previous_accepted_id`), so only one correction to an acceptance can win. Pending, superseded and
 -- stale are worked out from these columns, never stored. Unaccepted rows are committee-only (§20).
@@ -313,11 +313,11 @@ CREATE TABLE editions (
   designation TEXT NOT NULL CHECK (designation IN ('draft', 'final', 'supplement')),
   published_by_name TEXT NOT NULL,
   published_at TEXT NOT NULL,
-  snapshot_json TEXT NOT NULL,
+  snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),
   PRIMARY KEY (set_id, slug)
 ) STRICT;
 
--- Machine review (SPEC §7, §15, §20; #70). The endpoint and key are Cloudflare settings (REVIEW_BASE_URL, REVIEW_API_KEY), never stored here.
+-- Machine review (SPEC §7, §15, §20). The endpoint and key are Cloudflare settings (REVIEW_BASE_URL, REVIEW_API_KEY), never stored here.
 -- Not in the admin archive; a restore leaves this row as it is.
 CREATE TABLE review_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -342,13 +342,13 @@ CREATE TABLE reviews (
   state TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
   run_id TEXT NOT NULL,
   model TEXT NOT NULL,
-  revs_json TEXT NOT NULL,
+  revs_json TEXT NOT NULL CHECK (json_valid(revs_json)),
   text TEXT,
   started_at TEXT NOT NULL,
   deadline_at TEXT NOT NULL,
   finished_at TEXT,
   -- While an automatic run holds the row: the finished review it replaces, restored if the run fails or is abandoned (JSON of the columns above).
-  kept_json TEXT,
+  kept_json TEXT CHECK (kept_json IS NULL OR json_valid(kept_json)),
   PRIMARY KEY (set_id, number),
   CHECK (kept_json IS NULL OR state = 'running'),
   CHECK ((state = 'running') = (finished_at IS NULL)),
@@ -363,7 +363,7 @@ CREATE TABLE review_usage (
   count INTEGER NOT NULL CHECK (count >= 1)
 ) STRICT;
 
--- The stored snapshot (SPEC §7, §10, §20; #97). All three tables are derived from the ones above and can be dropped at any time: they are
+-- The stored snapshot (SPEC §7, §10, §20). All three tables are derived from the ones above and can be dropped at any time: they are
 -- never archived, and a restore clears them. The body is the private (unredacted) snapshot, served only while `revision` equals
 -- instance_settings.data_version, `visibility` its visibility and `engine` the running build. A write that patches it does so in its own
 -- batch; any other write leaves it behind, and the next read rebuilds it.
@@ -390,7 +390,7 @@ CREATE TABLE snapshot_edits (
   proposal_id TEXT NOT NULL,
   rev INTEGER NOT NULL,
   doc_id TEXT NOT NULL,
-  edits_json TEXT NOT NULL,
+  edits_json TEXT NOT NULL CHECK (json_valid(edits_json)),
   eol INTEGER NOT NULL CHECK (eol IN (0, 1)),
   PRIMARY KEY (set_id, proposal_id, rev, doc_id),
   FOREIGN KEY (set_id, proposal_id, rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE ON DELETE CASCADE

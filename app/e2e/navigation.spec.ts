@@ -1,5 +1,5 @@
-// Moving between screens: the list is as it was left (#89), a new screen opens at its top (#110) with its heading focused (#91),
-// and the bar holds enlarged text (#95).
+// Moving between screens: the list is as it was left, a new screen opens at its top with its heading focused,
+// and the bar holds enlarged text.
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
@@ -9,8 +9,18 @@ const navLink = (page: Page, name: string) => page.getByRole("navigation", { nam
 const backLink = (page: Page) => page.getByRole("link", { name: "← Proposals" });
 const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
 const returns = [
-  { by: "browser Back", go: async (page: Page) => { await page.goBack(); } },
-  { by: "the return link", go: async (page: Page) => { await backLink(page).click(); } },
+  {
+    by: "browser Back",
+    go: async (page: Page) => {
+      await page.goBack();
+    },
+  },
+  {
+    by: "the return link",
+    go: async (page: Page) => {
+      await backLink(page).click();
+    },
+  },
 ];
 
 for (const { by, go } of returns) {
@@ -42,7 +52,10 @@ for (const { by, go } of returns) {
       await page.goto("/#/birthday-party");
       const filter = page.getByRole("button", { name: /^Filter by article/ });
       await filter.click();
-      await page.getByRole("dialog", { name: "Filter by article" }).getByRole("button", { name: "Article XI · Nominating Conventions" }).click();
+      await page
+        .getByRole("dialog", { name: "Filter by article" })
+        .getByRole("button", { name: "Article XI · Nominating Conventions" })
+        .click();
       await expect(page.locator("li.row")).not.toHaveCount(18);
       const rows = await page.locator("li.row").count();
       await title(page, "4.0").click();
@@ -75,7 +88,11 @@ test("the first load takes no focus; each screen reached afterwards focuses its 
   await expect(page.getByRole("heading", { level: 1, name: "The Birthday Party Bylaws" })).toBeFocused();
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => !!document.activeElement?.closest("main"))).toBe(true);
-  for (const [name, heading] of [["Reports", "Reports"], ["Combined", "Combined text"], ["Proposals", "The Birthday Party"]] as const) {
+  for (const [name, heading] of [
+    ["Reports", "Reports"],
+    ["Combined", "Combined text"],
+    ["Proposals", "The Birthday Party"],
+  ] as const) {
     await navLink(page, name).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeFocused();
@@ -88,18 +105,24 @@ test("the first load takes no focus; each screen reached afterwards focuses its 
 test("a link to a line keeps its own focus", async ({ page }) => {
   await page.goto("/#/birthday-party");
   await expect(h1(page)).toBeVisible();
-  await page.evaluate(() => { window.location.hash = "#/birthday-party/text?line=40"; });
+  await page.evaluate(() => {
+    window.location.hash = "#/birthday-party/text?line=40";
+  });
   await expect(page.locator("#h-40")).toBeFocused();
 });
 
 for (const signedIn of [false, true]) {
   for (const size of [16, 32]) {
-    test(`${signedIn ? "signed in" : "signed out"}, root text ${size}px: no sideways scroll, and Theme and Help are reachable`, async ({ page }) => {
+    test(`${signedIn ? "signed in" : "signed out"}, root text ${size}px: no sideways scroll, and Theme and Help are reachable`, async ({
+      page,
+    }) => {
       if (signedIn) await signIn(page, { admin: true });
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.goto("/#/birthday-party/p/8");
       await expect(h1(page)).toBeVisible();
-      await page.evaluate((px) => { document.documentElement.style.fontSize = `${px}px`; }, size);
+      await page.evaluate((px) => {
+        document.documentElement.style.fontSize = `${px}px`;
+      }, size);
       const banner = page.getByRole("banner");
       const menu = banner.getByRole("button", { name: signedIn ? /Open account menu/ : "Theme" });
       for (const control of [menu, banner.getByRole("button", { name: "Help", exact: true })]) {
@@ -109,12 +132,20 @@ for (const signedIn of [false, true]) {
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       // Sticky headings and jumps follow a bar that has wrapped.
-      await expect.poll(() => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-h")) - document.querySelector<HTMLElement>(".app-bar")!.offsetHeight)).toBe(0);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-h")) -
+              document.querySelector<HTMLElement>(".app-bar")!.offsetHeight,
+          ),
+        )
+        .toBe(0);
     });
   }
 }
 
-// #118: at 200% text these screens used to scroll sideways on narrow windows. The Text screen is tested below with a real browser text size: its rail breakpoint is in rem, which the style.fontSize stand-in cannot move (#124).
+// At 200% text these screens used to scroll sideways on narrow windows. The Text screen is tested below with a real browser text size: its rail breakpoint is in rem, which the style.fontSize stand-in cannot move.
 for (const [name, width, hash, admin] of [
   ["the set picker", 360, "/#/", false],
   ["the proposal list", 390, "/#/birthday-party/proposals", false],
@@ -127,12 +158,16 @@ for (const [name, width, hash, admin] of [
     await page.setViewportSize({ width, height: 800 });
     await page.goto(hash);
     await expect(h1(page).first()).toBeVisible();
-    await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(0);
   });
 }
 
-// #124: the stand-in above leaves the rem breakpoint at 768px, so the Text screen needs the browser's own default text size.
+// The stand-in above leaves the rem breakpoint at 768px, so the Text screen needs the browser's own default text size.
 test("Text screen at the browser's own 200% text size moves the rail into the sheet and has no sideways scroll", async ({ baseURL }) => {
   const browser = await chromium.launch({ args: ["--blink-settings=defaultFontSize=32"] });
   try {

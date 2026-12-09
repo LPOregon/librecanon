@@ -1,7 +1,7 @@
 // The deployed Worker's read boundary, end to end: a real Access-style JWT, a real local D1 (SPEC §7, §10).
-import { sha256Hex } from "../src/core/hash";
+import { sha256Hex } from "../core/hash";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { fingerprint } from "../src/core/members";
+import { fingerprint } from "../core/members";
 import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import worker from "./index";
 import { openTestDb, type TestDb } from "./testdb";
@@ -12,7 +12,11 @@ const issuer = "https://index-test.cloudflareaccess.com";
 const audience = "test-audience";
 const key = "fingerprint-key";
 const now = "2026-11-17T00:00:00Z";
-const b64 = (s: string | Uint8Array) => btoa(typeof s === "string" ? s : String.fromCharCode(...s)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64 = (s: string | Uint8Array) =>
+  btoa(typeof s === "string" ? s : String.fromCharCode(...s))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 
 let t: TestDb;
 let signing: CryptoKey;
@@ -20,19 +24,38 @@ let jwk: JsonWebKey;
 const assets = vi.fn<(request: Request) => Promise<Response>>();
 const certs = vi.fn<() => Promise<Response>>();
 
-const env = (over: Record<string, unknown> = {}) => ({ DB: t.db, TEAM_DOMAIN: issuer, POLICY_AUD: audience, FINGERPRINT_KEY: key, ASSETS: { fetch: assets }, ...over });
+const env = (over: Record<string, unknown> = {}) => ({
+  DB: t.db,
+  TEAM_DOMAIN: issuer,
+  POLICY_AUD: audience,
+  FINGERPRINT_KEY: key,
+  ASSETS: { fetch: assets },
+  ...over,
+});
 const sign = async (claims: Record<string, unknown> = {}, privateKey = signing, kid = "test") => {
   const exp = Math.floor(Date.now() / 1000) + 600;
   const body = `${b64(JSON.stringify({ alg: "RS256", kid }))}.${b64(JSON.stringify({ iss: issuer, aud: [audience], exp, email: "member@example.org", sub: "member", ...claims }))}`;
   return `${body}.${b64(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(body))))}`;
 };
-const request = (path: string, token?: string, init: RequestInit = {}) => new Request(`https://example.org${path}`, { ...init, headers: { ...(token ? { "cf-access-jwt-assertion": token } : {}), ...(init.headers ?? {}) } });
-const join = async (email = "member@example.org") => t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat Member', ?)").bind(await fingerprint(email, key), now).run();
+const request = (path: string, token?: string, init: RequestInit = {}) =>
+  new Request(`https://example.org${path}`, {
+    ...init,
+    headers: { ...(token ? { "cf-access-jwt-assertion": token } : {}), ...(init.headers ?? {}) },
+  });
+const join = async (email = "member@example.org") =>
+  t.db
+    .prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat Member', ?)")
+    .bind(await fingerprint(email, key), now)
+    .run();
 const setVisibility = (v: string) => t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(v).run();
 
 beforeAll(async () => {
   t = await openTestDb();
-  const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const pair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
   signing = pair.privateKey;
   jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "test" } as JsonWebKey;
   vi.stubGlobal("fetch", certs);
@@ -44,14 +67,21 @@ beforeEach(async () => {
   assets.mockReset().mockImplementation(async (req) =>
     req.headers.has("if-none-match")
       ? new Response(null, { status: 304, headers: { etag: '"v1"', "cache-control": "public" } })
-      : new Response(req.method === "HEAD" ? null : "record", { status: 200, headers: { etag: '"v1"', "content-type": "application/json", "cache-control": "public", "cdn-cache-control": "max-age=999" } }),
+      : new Response(req.method === "HEAD" ? null : "record", {
+          status: 200,
+          headers: { etag: '"v1"', "content-type": "application/json", "cache-control": "public", "cdn-cache-control": "max-age=999" },
+        }),
   );
 });
 
 describe("/api/snapshot behind the sign-in", () => {
   it("refuses missing, forged, expired and wrong-audience tokens, privately and without naming anyone", async () => {
     await join();
-    const other = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+    const other = await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    );
     for (const token of [undefined, await sign({}, other.privateKey), await sign({ exp: 1 }), await sign({ aud: ["wrong"] })]) {
       const res = await worker.fetch(request("/api/snapshot", token), env());
       expect(res.status).toBe(401);
@@ -90,13 +120,21 @@ describe("/api/snapshot behind the sign-in", () => {
     await join();
     certs.mockRejectedValue(new Error("network"));
     // A fresh isolate has no cached keys; use a team domain this test file has not used.
-    const res = await worker.fetch(request("/api/snapshot", await sign({ iss: "https://other.cloudflareaccess.com" })), env({ TEAM_DOMAIN: "https://other.cloudflareaccess.com" }));
+    const res = await worker.fetch(
+      request("/api/snapshot", await sign({ iss: "https://other.cloudflareaccess.com" })),
+      env({ TEAM_DOMAIN: "https://other.cloudflareaccess.com" }),
+    );
     expect(res.status).toBe(503);
   });
 
   it("refuses with 503, and no SQL, when D1 is unavailable", async () => {
     await join();
-    const broken = { prepare: () => { throw new Error("secret-sql"); }, batch: () => Promise.reject(new Error("secret-sql")) };
+    const broken = {
+      prepare: () => {
+        throw new Error("secret-sql");
+      },
+      batch: () => Promise.reject(new Error("secret-sql")),
+    };
     const res = await worker.fetch(request("/api/snapshot", await sign()), env({ DB: broken }));
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain("secret-sql");
@@ -149,27 +187,58 @@ describe("framing", () => {
   });
 });
 
-describe("a removed person (#77, #75)", () => {
+describe("a removed person", () => {
   it("is refused everywhere a member is let in, on every visibility and every host", async () => {
     await addSet(t.db);
     await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\nOne.\n");
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
-    await addMember(t.db, { fingerprint: await fingerprint("member@example.org", key), name: "Pat Member", roles: { "birthday-party": "member" } });
-    await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint("member@example.org", key)).run(); // removed through the tables
+    await addMember(t.db, {
+      fingerprint: await fingerprint("member@example.org", key),
+      name: "Pat Member",
+      roles: { "birthday-party": "member" },
+    });
+    await t.db
+      .prepare("DELETE FROM members WHERE fingerprint = ?")
+      .bind(await fingerprint("member@example.org", key))
+      .run(); // removed through the tables
     const token = await sign();
-    const committee = ["/api/session", "/api/members?set=birthday-party", "/api/passage-ideas?set=birthday-party&doc=bylaws", "/api/passage-ideas/activity?set=birthday-party&numbers=1", "/api/report-rationales?set=birthday-party&number=1", "/api/review?set=birthday-party&number=1", "/api/admin/review"];
+    const committee = [
+      "/api/session",
+      "/api/members?set=birthday-party",
+      "/api/passage-ideas?set=birthday-party&doc=bylaws",
+      "/api/passage-ideas/activity?set=birthday-party&numbers=1",
+      "/api/report-rationales?set=birthday-party&number=1",
+      "/api/review?set=birthday-party&number=1",
+      "/api/admin/review",
+    ];
     for (const host of ["https://librecanon-x.workers.dev", "https://bylaws.example.org"]) {
       for (const visibility of ["private", "public", "redacted"]) {
         await setVisibility(visibility);
-        const at = (path: string, init: RequestInit = {}, withToken = true) => worker.fetch(new Request(`${host}${path}`, { ...init, headers: { ...(withToken ? { "cf-access-jwt-assertion": token } : {}), ...(init.headers ?? {}) } }), env());
+        const at = (path: string, init: RequestInit = {}, withToken = true) =>
+          worker.fetch(
+            new Request(`${host}${path}`, {
+              ...init,
+              headers: { ...(withToken ? { "cf-access-jwt-assertion": token } : {}), ...(init.headers ?? {}) },
+            }),
+            env(),
+          );
         for (const path of committee) expect([visibility, host, path, (await at(path)).status]).toEqual([visibility, host, path, 403]);
-        const write = await at("/api/comment", { method: "POST", headers: { "content-type": "application/json", origin: host }, body: JSON.stringify({ set: "birthday-party", number: 1, body: "hi" }) });
+        const write = await at("/api/comment", {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: host },
+          body: JSON.stringify({ set: "birthday-party", number: 1, body: "hi" }),
+        });
         expect([visibility, host, "write", write.status]).toEqual([visibility, host, "write", 403]);
         const snapshot = await at("/api/snapshot");
         if (visibility === "private") expect([host, snapshot.status]).toEqual([host, 403]);
         else {
           const body = async (r: Response) => ({ ...((await r.json()) as Record<string, unknown>), generatedAt: "" }); // the build time differs
-          expect([visibility, host, snapshot.status, await body(snapshot)]).toEqual([visibility, host, 200, await body(await at("/api/snapshot", {}, false))]);
+          expect([visibility, host, snapshot.status, await body(snapshot)]).toEqual([
+            visibility,
+            host,
+            200,
+            await body(await at("/api/snapshot", {}, false)),
+          ]);
         }
       }
     }
@@ -217,14 +286,21 @@ describe("writes behind the sign-in", () => {
     await addMember(t.db, { fingerprint: await fingerprint("member@example.org", key), roles: { "birthday-party": "member" } });
   };
   const comment = async (token?: string, init: { origin?: string } = {}) =>
-    worker.fetch(request("/api/comment", token, { method: "POST", headers: { "content-type": "application/json", origin: init.origin ?? "https://example.org" }, body: JSON.stringify({ set: "birthday-party", number: 1, body: "Hello" }) }), env());
+    worker.fetch(
+      request("/api/comment", token, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: init.origin ?? "https://example.org" },
+        body: JSON.stringify({ set: "birthday-party", number: 1, body: "Hello" }),
+      }),
+      env(),
+    );
 
   it("records a comment from a member, in D1, under their roster name", async () => {
     await seed();
     const res = await comment(await sign());
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ ok: true, dataVersion: 2 });
-    expect((await t.db.prepare("SELECT author_name, body FROM comments").first())).toEqual({ author_name: "Pat Member", body: "Hello" });
+    expect(await t.db.prepare("SELECT author_name, body FROM comments").first()).toEqual({ author_name: "Pat Member", body: "Hello" });
   });
 
   it("refuses without a valid token, from another origin, and from someone not on the list, writing nothing", async () => {
@@ -233,13 +309,20 @@ describe("writes behind the sign-in", () => {
     expect((await comment(await sign({ aud: ["wrong"] }))).status).toBe(401);
     expect((await comment(await sign(), { origin: "https://evil.example" })).status).toBe(403);
     expect((await comment(await sign({ email: "other@example.org" }))).status).toBe(403);
-    expect((await t.db.prepare("SELECT count(*) AS n FROM comments").first())).toEqual({ n: 0 });
+    expect(await t.db.prepare("SELECT count(*) AS n FROM comments").first()).toEqual({ n: 0 });
   });
 
   it("applies the write limit binding when the instance has one", async () => {
     await seed();
     const limit = vi.fn(async () => ({ success: false }));
-    const res = await worker.fetch(request("/api/comment", await sign(), { method: "POST", headers: { "content-type": "application/json", origin: "https://example.org" }, body: JSON.stringify({ set: "birthday-party", number: 1, body: "Hello" }) }), env({ WRITE_LIMIT: { limit } }));
+    const res = await worker.fetch(
+      request("/api/comment", await sign(), {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "https://example.org" },
+        body: JSON.stringify({ set: "birthday-party", number: 1, body: "Hello" }),
+      }),
+      env({ WRITE_LIMIT: { limit } }),
+    );
     expect(res.status).toBe(429);
     expect(limit).toHaveBeenCalledWith({ key: await fingerprint("member@example.org", key) });
   });
@@ -251,7 +334,12 @@ describe("sign-in routes", () => {
     const token = await sign();
     expect((await worker.fetch(request("/api/whoami", token), env())).status).toBe(200);
     const session = await worker.fetch(request("/api/session", token), env());
-    expect(await session.json()).toEqual({ name: "Pat Member", admin: false, roles: {}, activityOwner: await sha256Hex("activity:" + await fingerprint("member@example.org", key)) });
+    expect(await session.json()).toEqual({
+      name: "Pat Member",
+      admin: false,
+      roles: {},
+      activityOwner: await sha256Hex("activity:" + (await fingerprint("member@example.org", key))),
+    });
     const login = await worker.fetch(request("/api/login", token), env());
     expect(login.status).toBe(303);
     expect(login.headers.get("location")).toBe("/");
@@ -270,7 +358,14 @@ describe("sign-in routes", () => {
   });
 
   it("refuse a write route's bad token the same way, privately", async () => {
-    const res = await worker.fetch(request("/api/comment", "x.y.z", { method: "POST", headers: { origin: "https://example.org", "content-type": "application/json" }, body: "{}" }), env());
+    const res = await worker.fetch(
+      request("/api/comment", "x.y.z", {
+        method: "POST",
+        headers: { origin: "https://example.org", "content-type": "application/json" },
+        body: "{}",
+      }),
+      env(),
+    );
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("content-type")).toContain("application/json");
@@ -295,12 +390,18 @@ describe("everything else", () => {
 
 describe("refreshing the Access signing keys", () => {
   // The key cache is per isolate and per team domain, so each test names a domain no other test has used.
-  const keyPair = () => crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const keyPair = () =>
+    crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    );
   const slow = (body: () => Response) => async () => {
     await new Promise((resolve) => setTimeout(resolve, 20)); // long enough for every concurrent request to reach the fetch
     return body();
   };
-  const asMember = async (domain: string, privateKey = signing, kid = "test") => worker.fetch(request("/api/version", await sign({ iss: domain }, privateKey, kid)), env({ TEAM_DOMAIN: domain }));
+  const asMember = async (domain: string, privateKey = signing, kid = "test") =>
+    worker.fetch(request("/api/version", await sign({ iss: domain }, privateKey, kid)), env({ TEAM_DOMAIN: domain }));
 
   it("fetches the keys once for requests that arrive together on a cold isolate", async () => {
     await join();
@@ -327,7 +428,10 @@ describe("refreshing the Access signing keys", () => {
     const domain = "https://stuck.cloudflareaccess.com";
     const real = globalThis.setTimeout;
     // The wait is five seconds in production; here it is thirty milliseconds.
-    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => real(fn, ms === 5_000 ? 30 : ms, ...rest)) as typeof setTimeout);
+    const timer = vi
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) =>
+        real(fn, ms === 5_000 ? 30 : ms, ...rest)) as typeof setTimeout);
     try {
       certs.mockImplementationOnce(() => new Promise<Response>(() => undefined)); // the first request's fetch: never answered
       void asMember(domain); // owns the fetch, and is never answered either

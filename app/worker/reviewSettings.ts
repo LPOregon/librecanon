@@ -1,7 +1,7 @@
-// Machine review settings (#70; SPEC §15 Instance configuration, §20). The endpoint and key are Cloudflare settings (REVIEW_BASE_URL,
+// Machine review settings (SPEC §15 Instance configuration; §20). The endpoint and key are Cloudflare settings (REVIEW_BASE_URL,
 // REVIEW_API_KEY): sending committee text to a new provider takes Cloudflare-account access, never an admin sign-in alone. D1 holds only
 // on/off, the host the admin confirmed, the model, instructions, mode and the hourly limits. No read or answer here ever holds the key.
-import { MAX_INSTRUCTIONS, type ReviewConfig } from "../src/core/review";
+import { MAX_INSTRUCTIONS, type ReviewConfig } from "../core/review";
 import { adminGuard, lost, problems } from "./admin";
 import { privately, refuse, type ReadDeps } from "./read";
 import { commit, created, guard, memberOf, type Ctx, type Member } from "./writeKit";
@@ -30,7 +30,8 @@ export function endpoint(baseUrl: unknown, key: unknown): ReviewEndpoint | undef
 /** The host reviews would be sent to, or null when Cloudflare has no endpoint. */
 export const endpointHost = (deps: ReadDeps): string | null => (deps.review ? new URL(deps.review.baseUrl).host : null);
 
-const SELECT = "SELECT enabled, confirmed_host, model, instructions, mode, hourly_limit, person_hourly_limit FROM review_settings WHERE id = 1";
+const SELECT =
+  "SELECT enabled, confirmed_host, model, instructions, mode, hourly_limit, person_hourly_limit FROM review_settings WHERE id = 1";
 const configOf = (r: Record<string, unknown> | undefined, deps: ReadDeps): ReviewConfig => {
   if (!r) throw new Error("review_settings row is missing");
   const host = endpointHost(deps);
@@ -68,9 +69,16 @@ export async function adminReviewRead(request: Request, deps: ReadDeps): Promise
   if (!member.admin) return refuse(403, "forbidden");
   try {
     // The admin right is read again with the settings: a demotion after the check above must not still return them.
-    const [settings, instance, still] = (await deps.db.batch([deps.db.prepare(SELECT), deps.db.prepare("SELECT visibility FROM instance_settings WHERE id = 1"), deps.db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ? AND admin = 1").bind(print)])) as Array<{ results: Array<Record<string, unknown>> }>;
+    const [settings, instance, still] = (await deps.db.batch([
+      deps.db.prepare(SELECT),
+      deps.db.prepare("SELECT visibility FROM instance_settings WHERE id = 1"),
+      deps.db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ? AND admin = 1").bind(print),
+    ])) as Array<{ results: Array<Record<string, unknown>> }>;
     if (!still?.results.length) return refuse(403, "forbidden");
-    return new Response(JSON.stringify({ config: configOf(settings?.results[0], deps), visibility: instance?.results[0]?.["visibility"] }), { headers: PRIVATE });
+    return new Response(
+      JSON.stringify({ config: configOf(settings?.results[0], deps), visibility: instance?.results[0]?.["visibility"] }),
+      { headers: PRIVATE },
+    );
   } catch {
     console.error("read: review settings unavailable");
     return refuse(503, "unavailable");
@@ -105,7 +113,11 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
   }
   const instructions = body["instructions"];
   if (instructions !== undefined) {
-    if (instructions !== null && (typeof instructions !== "string" || instructions.length > MAX_INSTRUCTIONS || instructions.includes("\u0000"))) return wrong("instructions");
+    if (
+      instructions !== null &&
+      (typeof instructions !== "string" || instructions.length > MAX_INSTRUCTIONS || instructions.includes("\u0000"))
+    )
+      return wrong("instructions");
     set("instructions", instructions === null || instructions.trim() === "" ? null : instructions);
   }
   if (body["mode"] !== undefined) {
@@ -125,7 +137,10 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
   if (body["confirmVisibility"] !== undefined && typeof body["confirmVisibility"] !== "string") return wrong("confirmVisibility");
   if (sets.length === 0 && body["confirmThirdParty"] !== true) return wrong("body");
 
-  const [settingsRow, instanceRow] = (await db.batch([db.prepare("SELECT enabled, confirmed_host, model FROM review_settings WHERE id = 1"), db.prepare("SELECT visibility FROM instance_settings WHERE id = 1")])) as Array<{ results: Array<Record<string, unknown>> }>;
+  const [settingsRow, instanceRow] = (await db.batch([
+    db.prepare("SELECT enabled, confirmed_host, model FROM review_settings WHERE id = 1"),
+    db.prepare("SELECT visibility FROM instance_settings WHERE id = 1"),
+  ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const current = settingsRow?.results[0];
   const visibility = instanceRow?.results[0]?.["visibility"];
   if (!current || typeof visibility !== "string") throw new Error("settings rows are missing");
@@ -135,7 +150,8 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
     const host = endpointHost(deps);
     if (host === null) return refuse(409, "review-not-configured");
     if (current["enabled"] !== 1 || current["confirmed_host"] !== host) {
-      if (body["confirmThirdParty"] !== true || body["confirmHost"] !== host || body["confirmVisibility"] !== visibility) return refuse(409, "confirm-third-party");
+      if (body["confirmThirdParty"] !== true || body["confirmHost"] !== host || body["confirmVisibility"] !== visibility)
+        return refuse(409, "confirm-third-party");
       set("confirmed_host", host);
       // The visibility the warning was given for still holds when the batch runs.
       guards.push(guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", visibility));
@@ -148,7 +164,13 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
   // No data_version bump: nothing here is in the snapshot. The guard holds the write to the state the confirmation was judged against.
   const done = await commit(db, [
     ...guards,
-    guard(db, "EXISTS (SELECT 1 FROM review_settings WHERE id = 1 AND enabled = ? AND confirmed_host IS ? AND model IS ?)", current["enabled"], current["confirmed_host"], current["model"]),
+    guard(
+      db,
+      "EXISTS (SELECT 1 FROM review_settings WHERE id = 1 AND enabled = ? AND confirmed_host IS ? AND model IS ?)",
+      current["enabled"],
+      current["confirmed_host"],
+      current["model"],
+    ),
     db.prepare(`UPDATE review_settings SET ${sets.join(", ")} WHERE id = 1`).bind(...params),
     db.prepare(SELECT),
   ]);

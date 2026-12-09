@@ -1,0 +1,320 @@
+import { describe, expect, it } from "vitest";
+import {
+  boundWording,
+  countOf,
+  droppedByReopening,
+  guidanceOf,
+  mannerText,
+  placedInPackage,
+  placementOf,
+  rollTally,
+  stageOf,
+  standingDecision,
+} from "./decision";
+import type { Correction, PlacementEntry, SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
+
+const statuses = [
+  { id: "discussing", label: "Discussing", applies_to: ["proposal"] },
+  { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true },
+  { id: "noted", label: "Noted", applies_to: ["proposal"], decided: true },
+];
+const set = (extra: Record<string, unknown> = {}): SetSnapshot =>
+  ({
+    id: "birthday-party",
+    config: {
+      v: 2,
+      id: "birthday-party",
+      name: "TBP",
+      short: "birthday-party",
+      cycle: "2027",
+      statuses,
+      template: [],
+      documents: [],
+      ...extra,
+    },
+    documents: [],
+    proposals: [],
+    editions: [],
+  }) as unknown as SetSnapshot;
+const entry = (over: Partial<StatusEntry> = {}): StatusEntry => ({ id: "1", status: "recommended", ...over });
+const prop = (over: Partial<SnapProposal> = {}): SnapProposal =>
+  ({ id: "A", status: "discussing", locked: false, statusHistory: [], ...over }) as unknown as SnapProposal;
+
+describe("stageOf", () => {
+  it("says a draft may still be revised", () => {
+    expect(stageOf(set(), prop())).toMatchObject({ kind: "draft", text: "Open: the author may still revise", entry: null });
+  });
+  it("says a locked proposal cannot be edited by its author", () => {
+    expect(stageOf(set(), prop({ locked: true })).text).toBe(
+      "Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment",
+    );
+  });
+  it("names the decision and its tally", () => {
+    const e = entry({ tally: { yes: 7, no: 2, abstain: 0 } });
+    expect(stageOf(set(), prop({ status: "recommended", locked: true, statusHistory: [e] }))).toEqual({
+      kind: "decided",
+      text: "Recommended 7–2–0",
+      entry: e,
+    });
+  });
+  it("names a decision with no count without breaking", () => {
+    expect(stageOf(set(), prop({ status: "recommended", locked: true, statusHistory: [entry()] })).text).toBe("Recommended");
+  });
+});
+
+describe("stageOf for a withdrawn or closed proposal", () => {
+  it("says withdrawn, not that the author may still revise", () => {
+    expect(stageOf(set(), prop({ state: "withdrawn" })).text).toBe("Withdrawn");
+  });
+  it("says closed with the cycle", () => {
+    expect(stageOf(set(), prop({ state: "closed" })).text).toBe("Closed with the cycle");
+    expect(stageOf(set(), prop({ state: "closed", folded: true, parentId: "5" })).text).toBe("Folded into #5");
+  });
+});
+
+describe("mannerText", () => {
+  it("joins without objection and as amended", () => {
+    expect(mannerText(entry({ withoutObjection: true, asAmended: true }))).toBe("without objection · as amended");
+  });
+  it("says a reported consensus in words, ahead of everything but as amended", () => {
+    expect(mannerText(entry({ consensus: true }))).toBe("by consensus");
+    expect(mannerText(entry({ consensus: true, asAmended: true }))).toBe("by consensus · as amended");
+  });
+  it("is the tally alone when nothing else is recorded", () => {
+    expect(mannerText(entry({ tally: { yes: 7, no: 2, abstain: 0 } }))).toBe("7–2–0");
+  });
+  it("is empty for no count", () => {
+    expect(mannerText(entry())).toBe("");
+  });
+});
+
+describe("standingDecision", () => {
+  it("is the latest decided entry when the proposal stands decided", () => {
+    const e = entry({ id: "1" });
+    expect(standingDecision(set(), prop({ status: "recommended", locked: true, statusHistory: [e] }))).toBe(e);
+  });
+  it("is null once a later entry reconsiders it", () => {
+    const history = [entry({ id: "1" }), { id: "2", status: "recommended", reconsiders: "1" } as StatusEntry];
+    expect(standingDecision(set(), prop({ status: "discussing", locked: false, statusHistory: history }))).toBeNull();
+  });
+  it("is the later decision when a reconsidered one was decided again", () => {
+    const later = entry({ id: "3" });
+    const history = [entry({ id: "1" }), { id: "2", status: "recommended", reconsiders: "1" } as StatusEntry, later];
+    expect(standingDecision(set(), prop({ status: "recommended", locked: true, statusHistory: history }))).toBe(later);
+  });
+  it("is null when every decided entry was reconsidered, even if the stored status is still decided", () => {
+    const history = [entry({ id: "1" }), { id: "2", status: "recommended", reconsiders: "1" } as StatusEntry];
+    expect(standingDecision(set(), prop({ status: "recommended", locked: true, statusHistory: history }))).toBeNull();
+  });
+  it("is null when the proposal is not decided", () => {
+    expect(standingDecision(set(), prop({ locked: true }))).toBeNull();
+  });
+});
+
+describe("rollTally", () => {
+  it("counts yes, no and abstain, and not absent", () => {
+    expect(
+      rollTally([
+        { member: "a", vote: "yes" },
+        { member: "b", vote: "no" },
+        { member: "c", vote: "absent" },
+        { member: "d", vote: "yes" },
+      ]),
+    ).toEqual({ yes: 2, no: 1, abstain: 0 });
+  });
+  it("is 0–0–0 when everyone is absent", () => {
+    expect(rollTally([{ member: "a", vote: "absent" }])).toEqual({ yes: 0, no: 0, abstain: 0 });
+  });
+});
+
+describe("guidanceOf", () => {
+  it("shows the Robert's Rules default, labelled, for an unconfigured rule and a configured one whole", () => {
+    const quorum = { label: "Majority of members", basis: "Bylaws Art. IV" };
+    expect(guidanceOf(set({ committee_rules: { quorum } }))).toEqual([
+      {
+        title: "Committee recommendation",
+        isDefault: true,
+        rule: expect.objectContaining({ basis: "Robert's Rules default, if your bylaws adopt it" }),
+      },
+      { title: "Committee quorum", rule: quorum },
+    ]);
+  });
+  it("is two Robert's Rules defaults, never the organization's, with no committee_rules", () => {
+    expect(guidanceOf(set()).map((g) => g.rule?.basis)).toEqual([
+      "Robert's Rules default, if your bylaws adopt it",
+      "Robert's Rules default, if your bylaws adopt it",
+    ]);
+  });
+});
+
+describe("boundWording", () => {
+  const withDocs = (baseTexts?: Record<string, string>): SetSnapshot =>
+    ({ ...set(), documents: [{ id: "d", base: { sha: "now", text: "one\ntwo\n" } }], ...(baseTexts && { baseTexts }) }) as SetSnapshot;
+  const wording = (edits: Wording["edits"], blanks: Wording["blanks"] = {}): Wording => ({
+    boundRev: 1,
+    baseShas: { d: "now" },
+    blanks,
+    edits,
+  });
+  const cur = prop({ edits: { d: [[1, 2, ["TWO"]]] }, blanks: { now: { label: "Current", candidates: ["x"] } } });
+
+  it("says unrecorded when nothing was bound", () => {
+    expect(boundWording(withDocs(), cur, {})).toEqual({ kind: "unrecorded" });
+  });
+  it("says unavailable for a binding with no wording or null edits", () => {
+    expect(boundWording(withDocs(), cur, { boundRev: 1 })).toEqual({ kind: "unavailable" });
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording(null) })).toEqual({ kind: "unavailable" });
+  });
+  it('uses the current edits and the bound blanks for "current"', () => {
+    const blanks = { b: { label: "Bound", candidates: ["y"] } };
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording("current", blanks) })).toEqual({
+      kind: "shown",
+      blanks,
+      docs: [{ docId: "d", base: ["one", "two"], edits: [[1, 2, ["TWO"]]] }],
+    });
+  });
+  it("reads a bound base from the current document or from baseTexts", () => {
+    const edits = [[0, 1, ["ONE"]]] as Array<[number, number, string[]]>;
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording({ d: { baseSha: "now", edits } }) })).toMatchObject({
+      docs: [{ base: ["one", "two"], edits }],
+    });
+    expect(
+      boundWording(withDocs({ old: "a\nb\n" }), cur, { boundRev: 1, wording: wording({ d: { baseSha: "old", edits } }) }),
+    ).toMatchObject({ docs: [{ base: ["a", "b"], edits }] });
+  });
+  it("is unavailable when the base is in neither place", () => {
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording({ d: { baseSha: "gone", edits: [[0, 1, []]] } }) })).toEqual({
+      kind: "unavailable",
+    });
+  });
+  it("still shows a document the set no longer has, from baseTexts, or says unavailable", () => {
+    const edits = [[0, 1, ["X"]]] as Array<[number, number, string[]]>;
+    const w = wording({ gone: { baseSha: "old", edits } });
+    expect(boundWording(withDocs({ old: "a\nb\n" }), cur, { boundRev: 1, wording: w })).toMatchObject({
+      kind: "shown",
+      docs: [{ docId: "gone", base: ["a", "b"], edits }],
+    });
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: w })).toEqual({ kind: "unavailable" });
+  });
+  it("leaves out a document whose bound edits are empty", () => {
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording({ d: { baseSha: "now", edits: [] } }) })).toMatchObject({
+      kind: "shown",
+      docs: [],
+    });
+  });
+});
+
+describe("corrected counts", () => {
+  const fix = (id: string, yes: number): Correction => ({
+    id,
+    tally: { yes, no: 3, abstain: 1 },
+    reason: "Miscopied",
+    source: "Minutes",
+    by: "Chair",
+    date: "2026-11-14",
+    recordedAt: "2026-11-15T00:00:00Z",
+  });
+  it("takes the latest of two corrections, and says the count was corrected", () => {
+    const e = entry({ tally: { yes: 9, no: 2, abstain: 1 }, corrections: [fix("7", 7), fix("8", 8)] });
+    expect(countOf(e)).toEqual({ tally: { yes: 8, no: 3, abstain: 1 }, corrected: true });
+    expect(mannerText(e)).toBe("8–3–1 · corrected");
+  });
+  it("keeps the recorded count when nothing was corrected", () => {
+    expect(countOf(entry({ tally: { yes: 9, no: 2, abstain: 1 } }))).toEqual({ tally: { yes: 9, no: 2, abstain: 1 }, corrected: false });
+    expect(mannerText(entry({ tally: { yes: 9, no: 2, abstain: 1 } }))).toBe("9–2–1");
+  });
+});
+
+describe("placementOf", () => {
+  const vote = (id: string, placement: PlacementEntry["placement"], carried: boolean, decision = "1"): PlacementEntry => ({
+    id,
+    decision,
+    question: "Q",
+    placement,
+    carried,
+    boundRev: 1,
+    by: "Chair",
+  });
+  const decided = (placementHistory: PlacementEntry[], statusHistory: StatusEntry[] = [entry()]) =>
+    prop({ status: "recommended", locked: true, statusHistory, placementHistory });
+  it("is the main report when no placement vote carried", () => {
+    expect(placementOf(set(), decided([]))).toEqual({ placement: "primary", vote: null });
+    expect(placementOf(set(), decided([vote("2", "cut", false)]))).toEqual({ placement: "primary", vote: null });
+  });
+  it("follows the last carried vote", () => {
+    expect(placementOf(set(), decided([vote("2", "cut", true)]))?.placement).toBe("cut");
+    const back = vote("3", "primary", true);
+    expect(placementOf(set(), decided([vote("2", "reserve", true), back]))).toEqual({ placement: "primary", vote: back });
+  });
+  it("ignores a vote on a decision that was reconsidered", () => {
+    const history = [entry(), entry({ id: "2", reconsiders: "1" }), entry({ id: "3" })];
+    expect(placementOf(set(), decided([vote("4", "cut", true, "1")], history))).toEqual({ placement: "primary", vote: null });
+  });
+  it("is null for an amendment, an undecided item and a decision outside the package", () => {
+    expect(placementOf(set(), prop({ parentId: "P", status: "recommended", locked: true, statusHistory: [entry()] }))).toBeNull();
+    expect(placementOf(set(), prop())).toBeNull();
+    expect(placementOf(set(), prop({ status: "noted", locked: true, statusHistory: [entry({ status: "noted" })] }))).toBeNull();
+  });
+  it("names the placement in the stage line", () => {
+    expect(stageOf(set(), decided([vote("2", "reserve", true)])).text).toBe("Recommended · if time permits");
+    expect(stageOf(set(), decided([vote("2", "cut", true)])).text).toBe("Recommended · removed from report");
+  });
+  it("takes an amendment out of the package with an ancestor that was cut", () => {
+    const parent = { ...decided([vote("2", "cut", true)]), id: "P" } as SnapProposal;
+    const child = prop({ id: "P.a1", parentId: "P", status: "recommended", locked: true, statusHistory: [entry()] });
+    const s = { ...set(), proposals: [parent, child] } as SetSnapshot;
+    expect(placedInPackage(s, parent)).toBe(false);
+    expect(placedInPackage(s, child)).toBe(false);
+  });
+});
+
+describe("droppedByReopening", () => {
+  const vote = (placement: PlacementEntry["placement"], carried = true, decision = "1"): PlacementEntry => ({
+    id: "9",
+    decision,
+    question: "Q",
+    placement,
+    carried,
+    boundRev: 1,
+    by: "Chair",
+  });
+  const rationale = (decision = "1") => ({
+    id: "r",
+    heading: "Why",
+    text: "T",
+    decision,
+    revision: 1,
+    acceptedBy: "Chair",
+    acceptedAt: "2026-11-20",
+  });
+  const decided = (over: Partial<SnapProposal> = {}) => prop({ status: "recommended", locked: true, statusHistory: [entry()], ...over });
+
+  it("is nothing for an undecided item, or a decision with nothing attached", () => {
+    expect(droppedByReopening(set(), prop())).toEqual([]);
+    expect(droppedByReopening(set(), decided())).toEqual([]);
+  });
+  it("names a carried placement vote, accepted explanations and open minority reports on the standing decision", () => {
+    const p = decided({ placementHistory: [vote("cut")], rationales: [rationale(), rationale()] });
+    const s = {
+      ...set(),
+      proposals: [
+        p,
+        prop({ id: "B", state: "open", minorityReport: { for: "A", declaredAt: "x", signers: [] } }),
+        prop({ id: "C", state: "withdrawn", minorityReport: { for: "A", declaredAt: "x", signers: [] } }),
+      ],
+    } as SetSnapshot;
+    expect(droppedByReopening(s, p)).toEqual([
+      "its placement vote (removed from the report)",
+      "2 accepted report explanations",
+      "the minority report #B, which will answer a reconsidered decision",
+    ]);
+  });
+  it("ignores a vote that did not carry and anything attached to an earlier decision", () => {
+    expect(
+      droppedByReopening(
+        set(),
+        decided({ placementHistory: [vote("cut", false), vote("reserve", true, "0")], rationales: [rationale("0")] }),
+      ),
+    ).toEqual([]);
+  });
+});

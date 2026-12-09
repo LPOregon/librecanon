@@ -2,8 +2,18 @@ import { expect, test } from "@playwright/test";
 import { birthdayParty, patch, signIn, fileNow } from "./helpers";
 
 const proposalPath = "/#/birthday-party/p/4.2";
-const discussion = { dataVersion: 1, idea: null, revision: 1, currentRevision: 1, lock: "draft",
-  canEdit: false, canDismiss: false, canResolve: false, canSuggest: true, replies: [] };
+const discussion = {
+  dataVersion: 1,
+  idea: null,
+  revision: 1,
+  currentRevision: 1,
+  lock: "draft",
+  canEdit: false,
+  canDismiss: false,
+  canResolve: false,
+  canSuggest: true,
+  replies: [],
+};
 
 test("opening the editor selects the second occurrence of a highlighted phrase inside its paragraph", async ({ page }) => {
   await signIn(page);
@@ -33,10 +43,14 @@ test("opening the editor selects the second occurrence of a highlighted phrase i
   const field = page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording");
   await expect(field).toBeFocused();
   await expect(field).toHaveValue(new RegExp(repeated.replace(".", "\\.")));
-  await expect.poll(() => field.evaluate((el: HTMLTextAreaElement) => ({
-    index: el.selectionStart - el.value.lastIndexOf("one-fourth"),
-    selection: el.value.slice(el.selectionStart, el.selectionEnd),
-  }))).toEqual({ index: 0, selection: phrase });
+  await expect
+    .poll(() =>
+      field.evaluate((el: HTMLTextAreaElement) => ({
+        index: el.selectionStart - el.value.lastIndexOf("one-fourth"),
+        selection: el.value.slice(el.selectionStart, el.selectionEnd),
+      })),
+    )
+    .toEqual({ index: 0, selection: phrase });
 });
 
 test("a phone can save a suggestion without scrolling and can Amend before or after saving", async ({ page }) => {

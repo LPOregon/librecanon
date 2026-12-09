@@ -1,6 +1,6 @@
 // Test-only: the request helpers and the race wrapper the write-endpoint tests share (see propose.test.ts for the original).
-import { openBackupDownload, restoreBackup } from "../src/core/backupTransfer";
-import { fingerprint } from "../src/core/members";
+import { openBackupDownload, restoreBackup } from "../core/backupTransfer";
+import { fingerprint } from "../core/members";
 import type { D1, D1Statement } from "./d1";
 import { handleWrite, type WriteDeps } from "./write";
 
@@ -17,7 +17,14 @@ export function writeKit(getDb: () => D1) {
     ...over,
   });
   const call = (path: string, body: Record<string, unknown>, as = "pat@example.org", d: WriteDeps = deps()) =>
-    handleWrite(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: JSON.stringify(body) }), d) as Promise<Response>;
+    handleWrite(
+      new Request(`${ORIGIN}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as },
+        body: JSON.stringify(body),
+      }),
+      d,
+    ) as Promise<Response>;
   /** A D1 that, right after the first standalone read matching `match`, runs `action` once: a write landing between a check and its commit. A wrapped statement cannot go into batch(). */
   const afterRead = (match: string | ((sql: string) => boolean), action: () => Promise<unknown>): D1 => {
     const db = getDb();
@@ -41,7 +48,9 @@ export function writeKit(getDb: () => D1) {
   };
   /** The paged backup the app uses, folded into one archive object. */
   const archive = async (as = "pat@example.org", d: WriteDeps = deps()): Promise<Record<string, unknown>> => {
-    const download = await openBackupDownload(new AbortController().signal, (input, init) => call(String(input), JSON.parse(String(init?.body)), as, d));
+    const download = await openBackupDownload(new AbortController().signal, (input, init) =>
+      call(String(input), JSON.parse(String(init?.body)), as, d),
+    );
     const out: Record<string, unknown> = {};
     let table = "";
     for await (const item of download.items) {
@@ -54,8 +63,16 @@ export function writeKit(getDb: () => D1) {
   };
   /** Restores `body` through the staged flow and answers like one request: 201 when it took, else the refusal's status with its `error` and `problems`. */
   const restore = async (body: unknown, as = "pat@example.org", d: WriteDeps = deps(), confirmOpen = false): Promise<Response> => {
-    const outcome = await restoreBackup(new File([JSON.stringify(body)], "backup.json"), confirmOpen, new AbortController().signal, (input, init) => call(String(input), JSON.parse(String(init?.body)), as, d), null);
-    return outcome.ok ? Response.json(outcome.data, { status: outcome.status }) : Response.json({ error: outcome.refusal.error, problems: outcome.refusal.problems }, { status: outcome.refusal.status });
+    const outcome = await restoreBackup(
+      new File([JSON.stringify(body)], "backup.json"),
+      confirmOpen,
+      new AbortController().signal,
+      (input, init) => call(String(input), JSON.parse(String(init?.body)), as, d),
+      null,
+    );
+    return outcome.ok
+      ? Response.json(outcome.data, { status: outcome.status })
+      : Response.json({ error: outcome.refusal.error, problems: outcome.refusal.problems }, { status: outcome.refusal.status });
   };
   return { deps, call, afterRead, archive, restore };
 }
@@ -78,10 +95,14 @@ export const fakeCache = () => {
   const store = new Map<string, { body: string; headers: Headers }>();
   const log = { matches: 0, puts: 0 };
   return {
-    store, log,
+    store,
+    log,
     cache: {
       match: async (key: string) => (log.matches++, store.has(key) ? new Response(store.get(key)!.body) : undefined),
-      put: async (key: string, res: Response) => (log.puts++, void store.set(key, { body: await res.text(), headers: new Headers(res.headers) })),
+      put: async (key: string, res: Response) => (
+        log.puts++,
+        void store.set(key, { body: await res.text(), headers: new Headers(res.headers) })
+      ),
     },
   };
 };

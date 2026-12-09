@@ -1,11 +1,11 @@
-// The stored snapshot (SPEC §7; #97): every patched route leaves a body equal to a fresh assembly of the same data; every other write leaves
+// The stored snapshot (SPEC §7): every patched route leaves a body equal to a fresh assembly of the same data; every other write leaves
 // it stale for the next read to rebuild; and no write ever depends on it.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { sha256Hex as sha } from "../src/core/hash";
-import { fingerprint } from "../src/core/members";
-import { redactSnapshot } from "../src/core/redact";
-import type { Snapshot } from "../src/core/snapshot";
-import { splitlines } from "../src/core/merge/merge";
+import { sha256Hex as sha } from "../core/hash";
+import { fingerprint } from "../core/members";
+import { redactSnapshot } from "../core/redact";
+import type { Snapshot } from "../core/snapshot";
+import { splitlines } from "../core/merge/merge";
 import type { D1 } from "./d1";
 import { chainBases } from "./propose";
 import { handleRead, type ReadDeps } from "./read";
@@ -52,19 +52,39 @@ const HOUSE = "# House\n\nRule.\n";
 const doc = (id: string) => ({ id, file: `${id}.md`, title: id, amendment_rules: [] });
 const seed = async () => {
   // The first set in order holds no proposal, so a proposal's path in the body is not in set 0.
-  await addSet(t.db, "other", { statuses: [{ id: "discussing", label: "Discussing", applies_to: ["proposal", "amendment"], default: true }], documents: [doc("house")] }, 0);
-  await addSet(t.db, SET, { statuses: STATUSES, template: [{ heading: "Justification", role: "rationale" }], documents: [doc("bylaws"), doc("rules")] }, 1);
+  await addSet(
+    t.db,
+    "other",
+    {
+      statuses: [{ id: "discussing", label: "Discussing", applies_to: ["proposal", "amendment"], default: true }],
+      documents: [doc("house")],
+    },
+    0,
+  );
+  await addSet(
+    t.db,
+    SET,
+    { statuses: STATUSES, template: [{ heading: "Justification", role: "rationale" }], documents: [doc("bylaws"), doc("rules")] },
+    1,
+  );
   await setDocument(t.db, "other", "house", HOUSE);
   await setDocument(t.db, SET, "bylaws", BASE);
   await setDocument(t.db, SET, "rules", RULES);
   for (const [email, name, roles, admin] of [
-    [PAT, "Pat Member", { [SET]: "member", other: "member" }, false], [LEE, "Lee Member", { [SET]: "member" }, false], [CHAIR, "Chris Chair", { [SET]: "chair" }, false], [ADMIN, "Ada Admin", {}, true],
-  ] as const) await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles, admin });
+    [PAT, "Pat Member", { [SET]: "member", other: "member" }, false],
+    [LEE, "Lee Member", { [SET]: "member" }, false],
+    [CHAIR, "Chris Chair", { [SET]: "chair" }, false],
+    [ADMIN, "Ada Admin", {}, true],
+  ] as const)
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles, admin });
 };
 
 const readDeps = (over: Partial<ReadDeps> = {}): ReadDeps => ({ ...deps(), ...over });
 const read = async (over: Partial<ReadDeps> = {}, as: string | null = PAT, headers: Record<string, string> = {}) =>
-  (await handleRead(new Request(`${ORIGIN}/api/snapshot`, { headers: { ...(as && { "x-email": as }), ...headers } }), readDeps({ ...over, ...(as === null && { verify: async () => new Response(null, { status: 401 }) }) })))!;
+  (await handleRead(
+    new Request(`${ORIGIN}/api/snapshot`, { headers: { ...(as && { "x-email": as }), ...headers } }),
+    readDeps({ ...over, ...(as === null && { verify: async () => new Response(null, { status: 401 }) }) }),
+  ))!;
 const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
 const held = () => t.db.prepare("SELECT revision, body FROM snapshot_body").first<{ revision: number; body: string }>();
 const fresh = async (now: string) => JSON.parse(JSON.stringify(await assembleSnapshot(t.db, { now: () => now }))) as Snapshot;
@@ -101,10 +121,22 @@ const prime = async () => {
   await expectCurrent();
 };
 
-const proposal = async (number: number) => (await t.db.prepare("SELECT id, parent_id, state, lock_state, status_id, current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(SET, number).first<{ id: string; parent_id: string | null; state: string; lock_state: string; status_id: string; current_rev: number }>())!;
+const proposal = async (number: number) =>
+  (await t.db
+    .prepare("SELECT id, parent_id, state, lock_state, status_id, current_rev FROM proposals WHERE set_id = ? AND number = ?")
+    .bind(SET, number)
+    .first<{ id: string; parent_id: string | null; state: string; lock_state: string; status_id: string; current_rev: number }>())!;
 /** The text each document is currently written on below `parent`, and its hash; the proposal's own where it changes the document. */
 const textsFor = (parent: string | null) => chainBases(t.db, SET, parent, true);
-const own = async (id: string) => JSON.parse((await t.db.prepare("SELECT r.changes_json AS c FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.id = ?").bind(SET, id).first<{ c: string }>())!.c) as Array<{ docId: string; baseSha: string; text: string }>;
+const own = async (id: string) =>
+  JSON.parse(
+    (await t.db
+      .prepare(
+        "SELECT r.changes_json AS c FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.id = ?",
+      )
+      .bind(SET, id)
+      .first<{ c: string }>())!.c,
+  ) as Array<{ docId: string; baseSha: string; text: string }>;
 
 type Edits = Partial<Record<"bylaws" | "rules", (text: string) => string>>;
 /** Changes for `edits` written on what an amendment of `parent` (or a proposal) has to be written on. */
@@ -118,7 +150,16 @@ const say = (from: string, to: string) => (text: string) => {
 };
 const draftBody = (title: string) => ({ set: SET, title, sections: [{ heading: "Justification", text: "Because." }] });
 const propose = async (edits: Edits, parent?: number, over: Record<string, unknown> = {}) =>
-  call("/api/propose", { ...draftBody("Move it"), changes: await changes(parent === undefined ? null : (await proposal(parent)).id, edits), ...(parent !== undefined && { parent }), ...over }, PAT);
+  call(
+    "/api/propose",
+    {
+      ...draftBody("Move it"),
+      changes: await changes(parent === undefined ? null : (await proposal(parent)).id, edits),
+      ...(parent !== undefined && { parent }),
+      ...over,
+    },
+    PAT,
+  );
 /** An edit of #n written on the current base: `edits` apply to its own wording where it has one. */
 const edit = async (number: number, edits: Edits, over: Record<string, unknown> = {}) => {
   const p = await proposal(number);
@@ -132,29 +173,58 @@ const edit = async (number: number, edits: Edits, over: Record<string, unknown> 
   });
   return call(`/api/proposal/${number}/edit`, { ...draftBody("Move it"), expectedRev: p.current_rev, changes: next, ...over }, PAT);
 };
-const status = (number: number, over: Record<string, unknown>, as = CHAIR, d?: WriteDeps) => call("/api/status", { set: SET, number, ...over }, as, d);
-const consider = async (n: number, over: Record<string, unknown> = {}) => status(n, { event: "consider", expectedRev: (await proposal(n)).current_rev, ...over });
+const status = (number: number, over: Record<string, unknown>, as = CHAIR, d?: WriteDeps) =>
+  call("/api/status", { set: SET, number, ...over }, as, d);
+const consider = async (n: number, over: Record<string, unknown> = {}) =>
+  status(n, { event: "consider", expectedRev: (await proposal(n)).current_rev, ...over });
 const release = (n: number) => status(n, { event: "return_to_drafting", note: "Sent back" });
-const decide = async (n: number, to: string, over: Record<string, unknown> = {}) => status(n, { event: "status", status: to, expectedRev: (await proposal(n)).current_rev, tally: { yes: 5, no: 1, abstain: 0 }, ...over });
-const standing = async (number: number) => (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE set_id = ? AND proposal_id = ? AND event_kind = 'status'").bind(SET, (await proposal(number)).id).first<{ id: number }>())!.id;
-const comment = (number: number, over: Record<string, unknown> = {}, d?: WriteDeps) => call("/api/comment", { set: SET, number, body: "Said so.", ...over }, LEE, d);
+const decide = async (n: number, to: string, over: Record<string, unknown> = {}) =>
+  status(n, { event: "status", status: to, expectedRev: (await proposal(n)).current_rev, tally: { yes: 5, no: 1, abstain: 0 }, ...over });
+const standing = async (number: number) =>
+  (await t.db
+    .prepare("SELECT MAX(id) AS id FROM status_events WHERE set_id = ? AND proposal_id = ? AND event_kind = 'status'")
+    .bind(SET, (await proposal(number)).id)
+    .first<{ id: number }>())!.id;
+const comment = (number: number, over: Record<string, unknown> = {}, d?: WriteDeps) =>
+  call("/api/comment", { set: SET, number, body: "Said so.", ...over }, LEE, d);
 const agree = async (n: number, edits: Edits, over: Record<string, unknown> = {}) => {
   const p = await proposal(n);
   const bases = await textsFor(p.parent_id);
   const mine = await own(p.id);
-  const next = mine.map((c) => ({ doc: c.docId, baseSha: bases.expected.get(c.docId)!, text: (edits[c.docId as "bylaws" | "rules"] ?? ((s: string) => s))(c.text) }));
+  const next = mine.map((c) => ({
+    doc: c.docId,
+    baseSha: bases.expected.get(c.docId)!,
+    text: (edits[c.docId as "bylaws" | "rules"] ?? ((s: string) => s))(c.text),
+  }));
   return call(`/api/proposal/${n}/agree`, { set: SET, expectedRev: p.current_rev, changes: next, ...over }, CHAIR);
 };
 const IDEA = "0f0b6b1e-3b7a-4f43-9d0c-1a2b3c4d5e6f";
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const capture = async (ideaId = IDEA) => call("/api/passage-ideas", { set: SET, ideaId, anchor: { docId: "bylaws", sha: await sha(BASE), start: 4, end: 5 }, title: "An idea", question: "Why one?" }, PAT);
+const capture = async (ideaId = IDEA) =>
+  call(
+    "/api/passage-ideas",
+    { set: SET, ideaId, anchor: { docId: "bylaws", sha: await sha(BASE), start: 4, end: 5 }, title: "An idea", question: "Why one?" },
+    PAT,
+  );
 /** A suggestion on line `One.`'s place in #n's own wording of the bylaws. */
 const suggest = async (number: number, suggestionId: string, replacement: string) => {
   const p = await proposal(number);
   const text = (await own(p.id)).find((c) => c.docId === "bylaws")?.text ?? (await textsFor(p.parent_id)).text.get("bylaws")!;
-  return call("/api/wording-suggestions", { set: SET, target: { number }, suggestionId, sourceRev: p.current_rev, range: { docId: "bylaws", sha: await sha(text), start: 4, end: 5 }, replacement }, LEE);
+  return call(
+    "/api/wording-suggestions",
+    {
+      set: SET,
+      target: { number },
+      suggestionId,
+      sourceRev: p.current_rev,
+      range: { docId: "bylaws", sha: await sha(text), start: 4, end: 5 },
+      replacement,
+    },
+    LEE,
+  );
 };
-const review = async (number: number, suggestionId: string, action: "accept" | "dismiss") => call(`/api/wording-suggestions/${suggestionId}/review`, { set: SET, expectedRev: (await proposal(number)).current_rev, action }, PAT);
+const review = async (number: number, suggestionId: string, action: "accept" | "dismiss") =>
+  call(`/api/wording-suggestions/${suggestionId}/review`, { set: SET, expectedRev: (await proposal(number)).current_rev, action }, PAT);
 /** A write no patch covers, done as the bulk writers do: the data and the version move, the body does not. */
 const adopt = async (text: string, doc = "bylaws") => {
   await setDocument(t.db, SET, doc, text);
@@ -179,14 +249,31 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
   it("filing: a proposal, amendments two deep, and each amendment's stored edit list", async () => {
     await patched(() => propose({ rules: say("Beta.", "Bravo.") }));
     await patched(() => propose({ bylaws: say("Two.", "Dos.") }, 1));
-    await patched(() => propose({ bylaws: say("Three.", "Tres."), rules: say("Alpha.", "Alfa.") }, 3, { condition: "If #1 passes", alternatives: ["B"] }));
+    await patched(() =>
+      propose({ bylaws: say("Three.", "Tres."), rules: say("Alpha.", "Alfa.") }, 3, { condition: "If #1 passes", alternatives: ["B"] }),
+    );
     const lists = await t.db.prepare("SELECT proposal_id, rev, doc_id FROM snapshot_edits ORDER BY proposal_id, doc_id").all();
-    expect(lists.results).toEqual([{ proposal_id: "A.a1", rev: 1, doc_id: "bylaws" }, { proposal_id: "A.a1.a1", rev: 1, doc_id: "bylaws" }, { proposal_id: "A.a1.a1", rev: 1, doc_id: "rules" }]);
+    expect(lists.results).toEqual([
+      { proposal_id: "A.a1", rev: 1, doc_id: "bylaws" },
+      { proposal_id: "A.a1.a1", rev: 1, doc_id: "bylaws" },
+      { proposal_id: "A.a1.a1", rev: 1, doc_id: "rules" },
+    ]);
     await patched(() => comment(4));
   });
 
   it("filing in the first set, which had no proposal and so no path", async () => {
-    await patched(async () => call("/api/propose", { set: "other", title: "First", sections: [], changes: [{ doc: "house", baseSha: await sha(HOUSE), text: HOUSE.replace("Rule.", "A rule.") }] }, PAT));
+    await patched(async () =>
+      call(
+        "/api/propose",
+        {
+          set: "other",
+          title: "First",
+          sections: [],
+          changes: [{ doc: "house", baseSha: await sha(HOUSE), text: HOUSE.replace("Rule.", "A rule.") }],
+        },
+        PAT,
+      ),
+    );
     await patched(async () => call("/api/comment", { set: "other", number: 2, body: "Here." }, PAT));
   });
 
@@ -203,12 +290,29 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await prime();
     const bylaws = (await textsFor("B")).text.get("bylaws")!;
     const baseSha = await sha(bylaws);
-    await patched(() => call("/api/propose", { ...draftBody("Offered"), parent: 3, suggestionOffer: { suggestionId: uuid(1), expectedRev: 2, range: { docId: "bylaws", sha: baseSha, start: 4, end: 5 } }, changes: [{ doc: "bylaws", baseSha, text: bylaws.replace("One.", "Won.") }] }, PAT));
+    await patched(() =>
+      call(
+        "/api/propose",
+        {
+          ...draftBody("Offered"),
+          parent: 3,
+          suggestionOffer: { suggestionId: uuid(1), expectedRev: 2, range: { docId: "bylaws", sha: baseSha, start: 4, end: 5 } },
+          changes: [{ doc: "bylaws", baseSha, text: bylaws.replace("One.", "Won.") }],
+        },
+        PAT,
+      ),
+    );
   });
 
   it("filing an idea, and the committee-only writes before it, which change nothing the snapshot shows", async () => {
     await patched(() => capture());
-    await patched(async () => call(`/api/passage-ideas/${IDEA}/edit`, { ...draftBody("Idea wording"), expectedRev: 1, changes: await changes(null, { bylaws: say("One.", "Ein.") }) }, PAT));
+    await patched(async () =>
+      call(
+        `/api/passage-ideas/${IDEA}/edit`,
+        { ...draftBody("Idea wording"), expectedRev: 1, changes: await changes(null, { bylaws: say("One.", "Ein.") }) },
+        PAT,
+      ),
+    );
     await patched(() => call(`/api/passage-ideas/${IDEA}/reply`, { set: SET, replyId: uuid(2), body: "A committee reply" }, LEE));
     await patched(() => call(`/api/passage-ideas/${IDEA}/resolve`, { set: SET, resolved: true }, PAT));
     await patched(() => suggest(1, uuid(3), "Another."));
@@ -237,8 +341,25 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
 
   it("a decision, a placement vote, and reconsideration", async () => {
     await patched(() => consider(1));
-    await patched(() => decide(1, "recommended", { roll: [{ member: "Pat Member", vote: "yes" }], tally: undefined, note: "Carried", ballot: "B-1" }));
-    await patched(async () => call("/api/proposal/1/placement", { set: SET, decision: await standing(1), expectedRev: 1, expected: 0, question: "If time permits?", placement: "reserve", carried: true, consensus: true }, CHAIR));
+    await patched(() =>
+      decide(1, "recommended", { roll: [{ member: "Pat Member", vote: "yes" }], tally: undefined, note: "Carried", ballot: "B-1" }),
+    );
+    await patched(async () =>
+      call(
+        "/api/proposal/1/placement",
+        {
+          set: SET,
+          decision: await standing(1),
+          expectedRev: 1,
+          expected: 0,
+          question: "If time permits?",
+          placement: "reserve",
+          carried: true,
+          consensus: true,
+        },
+        CHAIR,
+      ),
+    );
     await patched(async () => status(1, { event: "status", reconsidersEventId: await standing(1), note: "Reopened" }));
   });
 
@@ -248,7 +369,11 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await prime();
     await patched(() => decide(2, "adopted"));
     expect((await expectCurrent()).sets[1]!.baseTexts).toBeDefined();
-    await patched(() => consider(3, { note: "The committee agreed", reopens: [] }).then(async (r) => (r.status === 201 ? r : consider(3, { note: "The committee agreed", reopens: [await standing(2)] }))));
+    await patched(() =>
+      consider(3, { note: "The committee agreed", reopens: [] }).then(async (r) =>
+        r.status === 201 ? r : consider(3, { note: "The committee agreed", reopens: [await standing(2)] }),
+      ),
+    );
   });
 
   it("a decision on a proposal that is behind binds its wording against the earlier adopted text", async () => {
@@ -268,7 +393,7 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await prime();
     await patched(() => edit(1, { bylaws: (s) => say("Three.", "Drei.")(say("Seven.", "Siete.")(s)), rules: say("Delta.", "Echo.") }));
     const behind = (await expectCurrent()).sets[1]!.proposals.map((p) => p.behind?.result);
-    // #5's rules edit sits on the current adopted text, which #2 now changes elsewhere: #5 rebases (#100).
+    // #5's rules edit sits on the current adopted text, which #2 now changes elsewhere: #5 rebases.
     expect(behind).toEqual([undefined, "rebased", "conflict", "empty", "rebased"]);
     // The wording back as it was: every amendment current again.
     await patched(() => edit(1, { bylaws: (s) => say("Drei.", "Three.")(say("Siete.", "Seven.")(s)), rules: say("Echo.", "Delta.") }));
@@ -282,7 +407,9 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
   it("a title-only edit of an amendment keeps its stored edit list for the new revision", async () => {
     await patched(() => propose({ bylaws: say("Two.", "Dos.") }, 1)); // #2
     await patched(() => edit(2, {}, { title: "Renamed" }));
-    const lists = await t.db.prepare("SELECT rev, edits_json FROM snapshot_edits WHERE proposal_id = 'A.a1' ORDER BY rev").all<{ rev: number; edits_json: string }>();
+    const lists = await t.db
+      .prepare("SELECT rev, edits_json FROM snapshot_edits WHERE proposal_id = 'A.a1' ORDER BY rev")
+      .all<{ rev: number; edits_json: string }>();
     expect(lists.results.map((r) => r.rev)).toEqual([1, 2]);
     expect(lists.results[1]!.edits_json).toBe(lists.results[0]!.edits_json);
   });
@@ -290,7 +417,13 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
   it("a wording edit patches amendments that have no stored list yet, and stores theirs", async () => {
     const parent = (await own("A"))[0]!.text;
     await addProposal(t.db, { set: SET, id: "A.a1", number: 2, parent: "A", changes: { bylaws: parent.replace("Two.", "Dos.") } });
-    await addProposal(t.db, { set: SET, id: "A.a1.a1", number: 3, parent: "A.a1", changes: { bylaws: parent.replace("Two.", "Dos.").replace("Six.", "Seis.") } });
+    await addProposal(t.db, {
+      set: SET,
+      id: "A.a1.a1",
+      number: 3,
+      parent: "A.a1",
+      changes: { bylaws: parent.replace("Two.", "Dos.").replace("Six.", "Seis.") },
+    });
     await prime();
     await patched(() => edit(1, { bylaws: say("Eight.", "Ocho.") }));
     expect((await t.db.prepare("SELECT count(*) AS n FROM snapshot_edits").first<{ n: number }>())!.n).toBe(2);
@@ -317,7 +450,17 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await prime();
     await patched(() => agree(1, { bylaws: say("Ein.", "Eine.") }));
     const bases = await textsFor("A");
-    await patched(async () => call("/api/proposal/2/agree", { set: SET, expectedRev: 1, changes: [{ doc: "bylaws", baseSha: bases.expected.get("bylaws")!, text: bases.text.get("bylaws")!.replace("Two.", "Deux.") }] }, CHAIR));
+    await patched(async () =>
+      call(
+        "/api/proposal/2/agree",
+        {
+          set: SET,
+          expectedRev: 1,
+          changes: [{ doc: "bylaws", baseSha: bases.expected.get("bylaws")!, text: bases.text.get("bylaws")!.replace("Two.", "Deux.") }],
+        },
+        CHAIR,
+      ),
+    );
   });
 
   it("a rationale submitted after the vote changes nothing shown; one accepted is rebuilt, and a later status on that item is left to the rebuild", async () => {
@@ -325,7 +468,13 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await ok(await decide(1, "recommended"));
     await prime();
     const decision = await standing(1);
-    const sent = await patched(() => call("/api/proposal/1/rationale", { set: SET, decision, revision: 1, heading: "Justification", expected: 0, text: "Why it carried." }, LEE));
+    const sent = await patched(() =>
+      call(
+        "/api/proposal/1/rationale",
+        { set: SET, decision, revision: 1, heading: "Justification", expected: 0, text: "Why it carried." },
+        LEE,
+      ),
+    );
     await ok(await call("/api/proposal/1/rationale/accept", { set: SET, id: sent["id"], decision, revision: 1 }, CHAIR));
     await rebuild();
     await ok(await status(1, { event: "status", reconsidersEventId: decision, note: "Again" }));
@@ -363,7 +512,8 @@ describe("every other write leaves the body behind, and the next read rebuilds i
     await ok(await comment(1));
     const res = await restore(archive, ADMIN);
     await ok(res);
-    for (const table of ["snapshot_body", "snapshot_paths", "snapshot_edits"]) expect((await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n, table).toBe(0);
+    for (const table of ["snapshot_body", "snapshot_paths", "snapshot_edits"])
+      expect((await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n, table).toBe(0);
     expect((await read()).status).toBe(200);
     expect((await expectCurrent()).sets[1]!.proposals[0]!.comments).toEqual([]);
   });
@@ -379,7 +529,11 @@ describe("a write never depends on the stored body", () => {
 
   /** A database whose patch statements fail when the batch runs: the whole batch rolls back. */
   const broken = (): WriteDeps => {
-    const db: D1 = { prepare: (sql) => t.db.prepare(sql.startsWith("UPDATE snapshot_body") ? sql.replace("UPDATE snapshot_body", "UPDATE snapshot_gone") : sql), batch: (s) => t.db.batch(s) };
+    const db: D1 = {
+      prepare: (sql) =>
+        t.db.prepare(sql.startsWith("UPDATE snapshot_body") ? sql.replace("UPDATE snapshot_body", "UPDATE snapshot_gone") : sql),
+      batch: (s) => t.db.batch(s),
+    };
     return deps({ db });
   };
   const nothing = async () => {};
@@ -392,24 +546,122 @@ describe("a write never depends on the stored body", () => {
   const captured = async () => void (await ok(await capture()));
   const edited = async () => {
     await captured();
-    await ok(await call(`/api/passage-ideas/${IDEA}/edit`, { ...draftBody("Idea wording"), expectedRev: 1, changes: await changes(null, { bylaws: say("One.", "Ein.") }) }, PAT));
+    await ok(
+      await call(
+        `/api/passage-ideas/${IDEA}/edit`,
+        { ...draftBody("Idea wording"), expectedRev: 1, changes: await changes(null, { bylaws: say("One.", "Ein.") }) },
+        PAT,
+      ),
+    );
   };
-  const to = (path: string, body: () => Promise<Record<string, unknown>> | Record<string, unknown>, as = PAT) => async () => call(path, await body(), as, broken());
+  const to =
+    (path: string, body: () => Promise<Record<string, unknown>> | Record<string, unknown>, as = PAT) =>
+    async () =>
+      call(path, await body(), as, broken());
   const routes: Array<[string, () => Promise<void>, () => Promise<Response>]> = [
     ["a comment", nothing, () => comment(1, {}, broken())],
     ["a status", nothing, () => status(1, { event: "status", status: "discussing" }, CHAIR, broken())],
-    ["a placement vote", decided, to("/api/proposal/1/placement", async () => ({ set: SET, decision: await standing(1), expectedRev: 1, expected: 0, question: "Reserve?", placement: "reserve", carried: true, consensus: true }), CHAIR)],
-    ["filing", nothing, to("/api/propose", async () => ({ ...draftBody("New"), changes: await changes(null, { rules: say("Beta.", "Bravo.") }) }))],
-    ["an edit", nothing, to("/api/proposal/1/edit", async () => ({ ...draftBody("Edited"), expectedRev: 1, changes: [{ doc: "bylaws", baseSha: await sha(BASE), text: BASE.replace("One.", "Eins.") }] }))],
-    ["agreed wording", considered, to("/api/proposal/1/agree", async () => ({ set: SET, expectedRev: 1, changes: [{ doc: "bylaws", baseSha: await sha(BASE), text: BASE.replace("One.", "Un.") }] }), CHAIR)],
-    ["an accepted suggestion", suggested, to(`/api/wording-suggestions/${uuid(7)}/review`, () => ({ set: SET, expectedRev: 1, action: "accept" }))],
-    ["a dismissed suggestion", suggested, to(`/api/wording-suggestions/${uuid(7)}/review`, () => ({ set: SET, expectedRev: 1, action: "dismiss" }))],
-    ["a suggestion", nothing, to("/api/wording-suggestions", async () => ({ set: SET, target: { number: 1 }, suggestionId: uuid(8), sourceRev: 1, range: { docId: "bylaws", sha: await sha((await own("A"))[0]!.text), start: 4, end: 5 }, replacement: "Un." }), LEE)],
-    ["a captured idea", nothing, to("/api/passage-ideas", async () => ({ set: SET, ideaId: IDEA, anchor: { docId: "bylaws", sha: await sha(BASE), start: 4, end: 5 }, title: "An idea", question: "Why?" }))],
+    [
+      "a placement vote",
+      decided,
+      to(
+        "/api/proposal/1/placement",
+        async () => ({
+          set: SET,
+          decision: await standing(1),
+          expectedRev: 1,
+          expected: 0,
+          question: "Reserve?",
+          placement: "reserve",
+          carried: true,
+          consensus: true,
+        }),
+        CHAIR,
+      ),
+    ],
+    [
+      "filing",
+      nothing,
+      to("/api/propose", async () => ({ ...draftBody("New"), changes: await changes(null, { rules: say("Beta.", "Bravo.") }) })),
+    ],
+    [
+      "an edit",
+      nothing,
+      to("/api/proposal/1/edit", async () => ({
+        ...draftBody("Edited"),
+        expectedRev: 1,
+        changes: [{ doc: "bylaws", baseSha: await sha(BASE), text: BASE.replace("One.", "Eins.") }],
+      })),
+    ],
+    [
+      "agreed wording",
+      considered,
+      to(
+        "/api/proposal/1/agree",
+        async () => ({
+          set: SET,
+          expectedRev: 1,
+          changes: [{ doc: "bylaws", baseSha: await sha(BASE), text: BASE.replace("One.", "Un.") }],
+        }),
+        CHAIR,
+      ),
+    ],
+    [
+      "an accepted suggestion",
+      suggested,
+      to(`/api/wording-suggestions/${uuid(7)}/review`, () => ({ set: SET, expectedRev: 1, action: "accept" })),
+    ],
+    [
+      "a dismissed suggestion",
+      suggested,
+      to(`/api/wording-suggestions/${uuid(7)}/review`, () => ({ set: SET, expectedRev: 1, action: "dismiss" })),
+    ],
+    [
+      "a suggestion",
+      nothing,
+      to(
+        "/api/wording-suggestions",
+        async () => ({
+          set: SET,
+          target: { number: 1 },
+          suggestionId: uuid(8),
+          sourceRev: 1,
+          range: { docId: "bylaws", sha: await sha((await own("A"))[0]!.text), start: 4, end: 5 },
+          replacement: "Un.",
+        }),
+        LEE,
+      ),
+    ],
+    [
+      "a captured idea",
+      nothing,
+      to("/api/passage-ideas", async () => ({
+        set: SET,
+        ideaId: IDEA,
+        anchor: { docId: "bylaws", sha: await sha(BASE), start: 4, end: 5 },
+        title: "An idea",
+        question: "Why?",
+      })),
+    ],
     ["a reply to an idea", captured, to(`/api/passage-ideas/${IDEA}/reply`, () => ({ set: SET, replyId: uuid(9), body: "A reply" }), LEE)],
     ["resolving an idea", captured, to(`/api/passage-ideas/${IDEA}/resolve`, () => ({ set: SET, resolved: true }))],
     ["filing an idea", edited, to(`/api/passage-ideas/${IDEA}/file`, () => ({ set: SET, expectedRev: 2, expectedVisibility: "private" }))],
-    ["a submitted rationale", decided, to("/api/proposal/1/rationale", async () => ({ set: SET, decision: await standing(1), revision: 1, heading: "Justification", expected: 0, text: "Why it carried." }), LEE)],
+    [
+      "a submitted rationale",
+      decided,
+      to(
+        "/api/proposal/1/rationale",
+        async () => ({
+          set: SET,
+          decision: await standing(1),
+          revision: 1,
+          heading: "Justification",
+          expected: 0,
+          text: "Why it carried.",
+        }),
+        LEE,
+      ),
+    ],
   ];
   it.each(routes)("%s is saved when the patch fails, and the next read rebuilds", async (_, before, write) => {
     await before();
@@ -424,7 +676,11 @@ describe("a write never depends on the stored body", () => {
   });
 
   it("is saved when preparing the patch fails", async () => {
-    const db: D1 = { prepare: (sql) => (sql.startsWith("SELECT b.revision FROM snapshot_body") ? t.db.prepare("SELECT * FROM snapshot_gone") : t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    const db: D1 = {
+      prepare: (sql) =>
+        sql.startsWith("SELECT b.revision FROM snapshot_body") ? t.db.prepare("SELECT * FROM snapshot_gone") : t.db.prepare(sql),
+      batch: (s) => t.db.batch(s),
+    };
     await ok(await status(1, { event: "status", status: "discussing" }, CHAIR, deps({ db })));
     expect(logged.join()).toContain("write: snapshot patch declined");
     await rebuild();
@@ -432,11 +688,14 @@ describe("a write never depends on the stored body", () => {
 
   it("does not repeat a write whose outcome is unknown", async () => {
     let batches = 0;
-    const db: D1 = { prepare: (sql) => t.db.prepare(sql), batch: async (s) => {
-      const out = await t.db.batch(s);
-      if (++batches === 2) throw new Error("Network connection lost");
-      return out;
-    } };
+    const db: D1 = {
+      prepare: (sql) => t.db.prepare(sql),
+      batch: async (s) => {
+        const out = await t.db.batch(s);
+        if (++batches === 2) throw new Error("Network connection lost");
+        return out;
+      },
+    };
     const res = await comment(1, {}, deps({ db }));
     expect(res.status).toBe(503);
     expect((await t.db.prepare("SELECT count(*) AS n FROM comments").first<{ n: number }>())!.n).toBe(1);
@@ -462,49 +721,77 @@ describe("a write never depends on the stored body", () => {
   });
 
   it("two edits of one revision: one wins, and the body is the winner's", async () => {
-    const send = async (to: string) => call("/api/proposal/1/edit", { ...draftBody(to), expectedRev: 1, changes: [{ doc: "bylaws", baseSha: await sha(BASE), text: BASE.replace("One.", `${to}.`) }] }, PAT);
+    const send = async (to: string) =>
+      call(
+        "/api/proposal/1/edit",
+        { ...draftBody(to), expectedRev: 1, changes: [{ doc: "bylaws", baseSha: await sha(BASE), text: BASE.replace("One.", `${to}.`) }] },
+        PAT,
+      );
     const both = await Promise.all([send("Left"), send("Right")]);
     expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
     await expectCurrent();
   });
 
-  it.each([false, true])("a restore landing while a patch is being prepared is not patched over (a read stores the restored record first: %s)", async (readFirst) => {
-    await addMember(t.db, { fingerprint: await fingerprint("two@example.org", KEY), name: "Second Admin", roles: {}, admin: true });
-    const archive = await exportArchive(ADMIN);
-    await ok(await comment(1));
-    await expectCurrent();
-    let armed = false;
-    let fired = false;
-    const db: D1 = { prepare: (sql) => ((armed ||= sql.startsWith("WITH RECURSIVE a(id, depth)")), t.db.prepare(sql)), batch: async (s) => {
-      const out = await t.db.batch(s);
-      if (armed && !fired) {
-        fired = true;
-        await ok(await restore(archive, ADMIN));
-        if (readFirst) await read();
-      }
-      return out;
-    } };
-    await ok(await call("/api/propose", { ...draftBody("Raced"), changes: await changes(null, { rules: say("Beta.", "Bravo.") }) }, PAT, deps({ db })));
-    expect(fired).toBe(true);
-    if (readFirst) await expectStale();
-    else expect(await held()).toBeNull();
-    expect((await read()).status).toBe(200);
-    expect((await expectCurrent()).sets[1]!.proposals.at(-1)!.title).toBe("Raced");
-  });
+  it.each([false, true])(
+    "a restore landing while a patch is being prepared is not patched over (a read stores the restored record first: %s)",
+    async (readFirst) => {
+      await addMember(t.db, { fingerprint: await fingerprint("two@example.org", KEY), name: "Second Admin", roles: {}, admin: true });
+      const archive = await exportArchive(ADMIN);
+      await ok(await comment(1));
+      await expectCurrent();
+      let armed = false;
+      let fired = false;
+      const db: D1 = {
+        prepare: (sql) => ((armed ||= sql.startsWith("WITH RECURSIVE a(id, depth)")), t.db.prepare(sql)),
+        batch: async (s) => {
+          const out = await t.db.batch(s);
+          if (armed && !fired) {
+            fired = true;
+            await ok(await restore(archive, ADMIN));
+            if (readFirst) await read();
+          }
+          return out;
+        },
+      };
+      await ok(
+        await call(
+          "/api/propose",
+          { ...draftBody("Raced"), changes: await changes(null, { rules: say("Beta.", "Bravo.") }) },
+          PAT,
+          deps({ db }),
+        ),
+      );
+      expect(fired).toBe(true);
+      if (readFirst) await expectStale();
+      else expect(await held()).toBeNull();
+      expect((await read()).status).toBe(200);
+      expect((await expectCurrent()).sets[1]!.proposals.at(-1)!.title).toBe("Raced");
+    },
+  );
 
   it("a write landing while a patch is being prepared leaves the body behind rather than wrong", async () => {
     let armed = false;
     let fired = false;
-    const db: D1 = { prepare: (sql) => ((armed ||= sql.startsWith("WITH RECURSIVE a(id, depth)")), t.db.prepare(sql)), batch: async (s) => {
-      const out = await t.db.batch(s);
-      // The patch's reads, the ancestors among them, have just run: another member comments before the commit.
-      if (armed && !fired) {
-        fired = true;
-        await ok(await comment(1));
-      }
-      return out;
-    } };
-    await ok(await call("/api/propose", { ...draftBody("Raced"), changes: await changes(null, { rules: say("Beta.", "Bravo.") }) }, PAT, deps({ db })));
+    const db: D1 = {
+      prepare: (sql) => ((armed ||= sql.startsWith("WITH RECURSIVE a(id, depth)")), t.db.prepare(sql)),
+      batch: async (s) => {
+        const out = await t.db.batch(s);
+        // The patch's reads, the ancestors among them, have just run: another member comments before the commit.
+        if (armed && !fired) {
+          fired = true;
+          await ok(await comment(1));
+        }
+        return out;
+      },
+    };
+    await ok(
+      await call(
+        "/api/propose",
+        { ...draftBody("Raced"), changes: await changes(null, { rules: say("Beta.", "Bravo.") }) },
+        PAT,
+        deps({ db }),
+      ),
+    );
     expect(fired).toBe(true);
     await rebuild();
   });
@@ -512,12 +799,23 @@ describe("a write never depends on the stored body", () => {
 
 describe("the patch keeps within the request's queries (Workers Free allows 50, a batch counting as one)", () => {
   beforeEach(seed);
-  const ctxAfter = (queries: number): Ctx => ({ deps: deps(), db: t.db, member: { fingerprint: "", name: "", admin: false, founding: null, roles: {} }, body: {}, now: NOW, route: "status", queries: () => queries });
-  const write = (ctx: Ctx, patch: Patch) => commitStored(ctx, [t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1")], patch);
-  const reads = (ctx: Ctx, n: number): Patch => async () => {
-    for (let i = 0; i < n; i++) await ctx.db.prepare("SELECT 1").first();
-    return [];
-  };
+  const ctxAfter = (queries: number): Ctx => ({
+    deps: deps(),
+    db: t.db,
+    member: { fingerprint: "", name: "", admin: false, founding: null, roles: {} },
+    body: {},
+    now: NOW,
+    route: "status",
+    queries: () => queries,
+  });
+  const write = (ctx: Ctx, patch: Patch) =>
+    commitStored(ctx, [t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1")], patch);
+  const reads =
+    (ctx: Ctx, n: number): Patch =>
+    async () => {
+      for (let i = 0; i < n; i++) await ctx.db.prepare("SELECT 1").first();
+      return [];
+    };
 
   it("declines a patch that needs more than are left, and saves the write", async () => {
     const ctx = ctxAfter(30);
@@ -564,7 +862,10 @@ describe("reading the stored body", () => {
   });
   const counting = () => {
     const n = { builds: 0 };
-    const db: D1 = { prepare: (sql) => (sql.includes("config_json FROM sets ORDER BY") && n.builds++, t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    const db: D1 = {
+      prepare: (sql) => (sql.includes("config_json FROM sets ORDER BY") && n.builds++, t.db.prepare(sql)),
+      batch: (s) => t.db.batch(s),
+    };
     return { db, n };
   };
 
@@ -580,7 +881,9 @@ describe("reading the stored body", () => {
 
   it("is rewritten by one reader only: a second that assembled the same version changes neither it nor its paths", async () => {
     await read();
-    const row = (await t.db.prepare("SELECT engine, revision, visibility, body FROM snapshot_body").first<{ engine: string; revision: number; visibility: "private"; body: string }>())!;
+    const row = (await t.db
+      .prepare("SELECT engine, revision, visibility, body FROM snapshot_body")
+      .first<{ engine: string; revision: number; visibility: "private"; body: string }>())!;
     await t.db.prepare("UPDATE snapshot_paths SET path = 'kept'").run();
     const paths = async () => (await t.db.prepare("SELECT path FROM snapshot_paths").all<{ path: string }>()).results.map((r) => r.path);
     await storeSnapshot(t.db, row.engine, row.body, row.revision, row.visibility);
@@ -593,8 +896,14 @@ describe("reading the stored body", () => {
   it("refuses a removed member who still holds the current validator", async () => {
     const tag = (await read()).headers.get("etag")!;
     expect((await read({}, PAT, { "if-none-match": tag })).status).toBe(304);
-    await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
-    await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
+    await t.db
+      .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+      .bind(await fingerprint(PAT, KEY))
+      .run();
+    await t.db
+      .prepare("DELETE FROM members WHERE fingerprint = ?")
+      .bind(await fingerprint(PAT, KEY))
+      .run();
     expect((await read({}, PAT, { "if-none-match": tag })).status).toBe(403);
     expect((await read({}, PAT)).status).toBe(403);
   });
@@ -622,53 +931,72 @@ describe("reading the stored body", () => {
 
   const LATER = "2026-11-17T03:00:00Z";
   const request = (method: "GET" | "HEAD", who: string | null, over: Partial<ReadDeps>, headers: Record<string, string> = {}) =>
-    handleRead(new Request(`${ORIGIN}/api/snapshot`, { method, headers: { ...(who && { "x-email": who }), ...headers } }), readDeps({ now: () => LATER, ...(who === null && { verify: async () => new Response(null, { status: 401 }) }), ...over })) as Promise<Response>;
-  const visibility = (v: string) => t.db.prepare("UPDATE instance_settings SET visibility = ?, data_version = data_version + 1").bind(v).run();
+    handleRead(
+      new Request(`${ORIGIN}/api/snapshot`, { method, headers: { ...(who && { "x-email": who }), ...headers } }),
+      readDeps({ now: () => LATER, ...(who === null && { verify: async () => new Response(null, { status: 401 }) }), ...over }),
+    ) as Promise<Response>;
+  const visibility = (v: string) =>
+    t.db.prepare("UPDATE instance_settings SET visibility = ?, data_version = data_version + 1").bind(v).run();
 
-  it.each(["private", "public", "redacted"] as const)("answers GET, HEAD and conditional reads of a %s instance from the stored body, signed in or not", async (v) => {
-    await visibility(v);
-    await read();
-    const full = await fresh(LATER);
-    const expected = JSON.parse(JSON.stringify(v === "redacted" ? redactSnapshot(full) : full)) as Snapshot;
-    const { db, n } = counting();
-    for (const who of [PAT, null]) {
-      const got = await request("GET", who, { db });
-      const head = await request("HEAD", who, { db });
-      expect(await head.text()).toBe("");
-      if (v === "private" && who === null) {
-        const tag = (await request("GET", PAT, { db })).headers.get("etag")!;
-        expect([got.status, head.status, (await request("GET", null, { db }, { "if-none-match": tag })).status]).toEqual([401, 401, 401]);
-        continue;
+  it.each(["private", "public", "redacted"] as const)(
+    "answers GET, HEAD and conditional reads of a %s instance from the stored body, signed in or not",
+    async (v) => {
+      await visibility(v);
+      await read();
+      const full = await fresh(LATER);
+      const expected = JSON.parse(JSON.stringify(v === "redacted" ? redactSnapshot(full) : full)) as Snapshot;
+      const { db, n } = counting();
+      for (const who of [PAT, null]) {
+        const got = await request("GET", who, { db });
+        const head = await request("HEAD", who, { db });
+        expect(await head.text()).toBe("");
+        if (v === "private" && who === null) {
+          const tag = (await request("GET", PAT, { db })).headers.get("etag")!;
+          expect([got.status, head.status, (await request("GET", null, { db }, { "if-none-match": tag })).status]).toEqual([401, 401, 401]);
+          continue;
+        }
+        expect([got.status, head.status]).toEqual([200, 200]);
+        expect(await got.json()).toEqual(expected);
+        expect(got.headers.get("cache-control")).toBe(v === "private" ? "private, no-store" : "no-cache");
+        const tag = got.headers.get("etag")!;
+        expect(head.headers.get("etag")).toBe(tag);
+        const again = await request("GET", who, { db }, { "if-none-match": tag });
+        expect([again.status, await again.text()]).toEqual([304, ""]);
       }
-      expect([got.status, head.status]).toEqual([200, 200]);
-      expect(await got.json()).toEqual(expected);
-      expect(got.headers.get("cache-control")).toBe(v === "private" ? "private, no-store" : "no-cache");
-      const tag = got.headers.get("etag")!;
-      expect(head.headers.get("etag")).toBe(tag);
-      const again = await request("GET", who, { db }, { "if-none-match": tag });
-      expect([again.status, await again.text()]).toEqual([304, ""]);
-    }
-    expect(n.builds).toBe(0);
-  });
+      expect(n.builds).toBe(0);
+    },
+  );
 
-  it.each(["public", "redacted"] as const)("files what it serves from the stored body of a %s instance in the edge cache with the edge's own headers", async (v) => {
-    await visibility(v);
-    await read();
-    const c = fakeCache();
-    const { db, n } = counting();
-    const res = await request("GET", null, { db, cache: c.cache });
-    const [kept] = [...c.store.values()];
-    expect(n.builds).toBe(0);
-    expect(kept!.body).toBe(await res.text());
-    expect(kept!.headers.get("cache-control")).toMatch(/^public, s-maxage=\d+$/);
-    expect(kept!.headers.get("etag")).toBe(res.headers.get("etag"));
-    expect(kept!.body.includes("Pat Member")).toBe(v === "public");
-  });
+  it.each(["public", "redacted"] as const)(
+    "files what it serves from the stored body of a %s instance in the edge cache with the edge's own headers",
+    async (v) => {
+      await visibility(v);
+      await read();
+      const c = fakeCache();
+      const { db, n } = counting();
+      const res = await request("GET", null, { db, cache: c.cache });
+      const [kept] = [...c.store.values()];
+      expect(n.builds).toBe(0);
+      expect(kept!.body).toBe(await res.text());
+      expect(kept!.headers.get("cache-control")).toMatch(/^public, s-maxage=\d+$/);
+      expect(kept!.headers.get("etag")).toBe(res.headers.get("etag"));
+      expect(kept!.body.includes("Pat Member")).toBe(v === "public");
+    },
+  );
 
   it("never opens on a stored public body for an unknown visibility or without settings", async () => {
     await visibility("public");
     await read();
-    const unknown: D1 = { prepare: (sql) => t.db.prepare(sql.replace("SELECT data_version, visibility FROM instance_settings", "SELECT data_version, 'secret' AS visibility FROM instance_settings")), batch: (s) => t.db.batch(s) };
+    const unknown: D1 = {
+      prepare: (sql) =>
+        t.db.prepare(
+          sql.replace(
+            "SELECT data_version, visibility FROM instance_settings",
+            "SELECT data_version, 'secret' AS visibility FROM instance_settings",
+          ),
+        ),
+      batch: (s) => t.db.batch(s),
+    };
     expect((await request("GET", null, { db: unknown })).status).toBe(401);
     await t.db.prepare("DELETE FROM instance_settings").run();
     for (const who of [PAT, null]) expect((await request("GET", who, {})).status).toBe(503);
@@ -684,16 +1012,23 @@ describe("reading the stored body", () => {
     expect((await expectCurrent()).visibility).toBe("private");
   });
 
-  it.each(["with", "without"])("refuses an anonymous read the instance closes under, %s a version bump, though a public body is stored", async (bump) => {
-    await visibility("public");
-    await read({}, null);
-    const c = fakeCache();
-    const db = afterRead("SELECT data_version, visibility FROM instance_settings", () => t.db.prepare(`UPDATE instance_settings SET visibility = 'private'${bump === "with" ? ", data_version = data_version + 1" : ""}`).run());
-    const res = await request("GET", null, { db, cache: c.cache });
-    expect(res.status).toBe(503);
-    expect(await res.text()).not.toContain("Pat Member");
-    expect(c.log.puts).toBe(0);
-  });
+  it.each(["with", "without"])(
+    "refuses an anonymous read the instance closes under, %s a version bump, though a public body is stored",
+    async (bump) => {
+      await visibility("public");
+      await read({}, null);
+      const c = fakeCache();
+      const db = afterRead("SELECT data_version, visibility FROM instance_settings", () =>
+        t.db
+          .prepare(`UPDATE instance_settings SET visibility = 'private'${bump === "with" ? ", data_version = data_version + 1" : ""}`)
+          .run(),
+      );
+      const res = await request("GET", null, { db, cache: c.cache });
+      expect(res.status).toBe(503);
+      expect(await res.text()).not.toContain("Pat Member");
+      expect(c.log.puts).toBe(0);
+    },
+  );
 
   it("neither stores nor serves a body while the engine version is unset", async () => {
     await read({ engine: "0.0.0-local" });
@@ -729,142 +1064,271 @@ describe("reading the stored body", () => {
 // A seeded walk over the writes of a meeting and the writes around them: after every patched write the body must equal the assembler.
 describe("a random sequence of writes", () => {
   const rng = (seedValue: number) => () => (seedValue = (seedValue * 48271) % 2147483647) / 2147483647;
-  it.each([1, 2, 3, 4])("stays equal to the assembler after every write (seed %i)", async (start) => {
-    await seed();
-    await ok(await propose({ bylaws: say("One.", "Uno.") }));
-    await prime();
-    const next = rng(start * 7919);
-    const pick = <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
-    let counter = 100;
-    /** Changes one sentence, adds one or drops one; the document's headings and blank lines stay. */
-    const mutate = (text: string) => {
-      const lines = splitlines(text);
-      const sentences = lines.map((l, i) => (l && !l.startsWith("#") ? i : -1)).filter((i) => i >= 0);
-      const at = pick(sentences);
-      const kind = next();
-      if (kind < 0.15) lines.splice(at + 1, 0, `New ${counter++}.`);
-      else if (kind < 0.25 && sentences.length > 3) lines.splice(at, 1);
-      else lines[at] = kind < 0.4 ? pick(["One.", "Two.", "Three."]) : `Sentence ${counter++}.`;
-      return lines.join("\n") + "\n";
-    };
-    const someEdits = (): Edits => (next() < 0.7 ? { bylaws: mutate } : next() < 0.5 ? { rules: mutate } : { bylaws: mutate, rules: mutate });
-    const done: Record<string, number> = {};
-    let suggestion = 1;
-    for (let step = 0; step < 90; step++) {
-      const all = (await t.db.prepare("SELECT number, id, parent_id, state, lock_state, current_rev FROM proposals WHERE set_id = ? AND number IS NOT NULL ORDER BY number").bind(SET).all<{ number: number; id: string; parent_id: string | null; state: string; lock_state: string; current_rev: number }>()).results;
-      const p = pick(all);
-      const depth = (x: { parent_id: string | null }): number => (x.parent_id === null ? 0 : 1 + depth(all.find((q) => q.id === x.parent_id)!));
-      const op = pick(["comment", "comment", "propose", "amend", "amend", "amend", "edit", "edit", "edit", "edit", "title", "status", "consider", "consider", "release", "decide", "decide", "reconsider", "placement", "agree", "suggest", "offer", "offer", "rationale", "rationale", "elsewhere", "emptied", "idea", "adopt", "withdraw", "fold", "update"]);
-      let from = logged.length;
-      const declined = () => logged.slice(from).some((m) => m.endsWith("PatchDeclined: accepted rationale)"));
-      let res: Response | undefined;
-      let patch = true;
-      if (op === "comment") res = await comment(p.number, next() < 0.5 ? { quote: "q" } : {});
-      else if (op === "propose" && all.length < 14) res = await propose(someEdits(), undefined, next() < 0.4 ? { condition: `If #${p.number} passes`, alternatives: [p.id] } : {});
-      else if (op === "amend" && all.length < 14 && depth(p) < 2) res = await propose(someEdits(), p.number);
-      else if (op === "edit") res = await edit(p.number, someEdits());
-      else if (op === "title") res = await edit(p.number, {}, { title: `Title ${counter++}` });
-      else if (op === "status") res = await status(p.number, { event: "status", status: p.parent_id ? "pending" : "discussing" });
-      else if (op === "consider") res = await consider(p.number, next() < 0.5 ? { note: "Agreed" } : {});
-      else if (op === "release") res = await release(p.number);
-      else if (op === "decide") res = await decide(p.number, p.parent_id ? "adopted" : pick(["recommended", "rejected"]));
-      else if (op === "reconsider") res = await status(p.number, { event: "status", reconsidersEventId: (await standing(p.number)) ?? 1, note: "Again" });
-      else if (op === "placement") {
-        const latest = (await t.db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM status_events WHERE target_event_id = ? AND event_kind = 'placement'").bind((await standing(p.number)) ?? 0).first<{ id: number }>())!.id;
-        res = await call(`/api/proposal/${p.number}/placement`, { set: SET, decision: (await standing(p.number)) ?? 1, expectedRev: p.current_rev, expected: latest, question: "Reserve?", placement: pick(["reserve", "primary", "cut"]), carried: next() < 0.7, consensus: true }, CHAIR);
-      } else if (op === "agree" && (await own(p.id)).length) res = await agree(p.number, { bylaws: mutate, rules: mutate });
-      else if (op === "suggest") {
-        const id = uuid(1000 + suggestion++);
-        const sent = await suggest(p.number, id, `Suggested ${counter++}.`).catch(() => undefined);
-        if (sent?.status === 201) {
+  it.each([1, 2, 3, 4])(
+    "stays equal to the assembler after every write (seed %i)",
+    async (start) => {
+      await seed();
+      await ok(await propose({ bylaws: say("One.", "Uno.") }));
+      await prime();
+      const next = rng(start * 7919);
+      const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+      let counter = 100;
+      /** Changes one sentence, adds one or drops one; the document's headings and blank lines stay. */
+      const mutate = (text: string) => {
+        const lines = splitlines(text);
+        const sentences = lines.map((l, i) => (l && !l.startsWith("#") ? i : -1)).filter((i) => i >= 0);
+        const at = pick(sentences);
+        const kind = next();
+        if (kind < 0.15) lines.splice(at + 1, 0, `New ${counter++}.`);
+        else if (kind < 0.25 && sentences.length > 3) lines.splice(at, 1);
+        else lines[at] = kind < 0.4 ? pick(["One.", "Two.", "Three."]) : `Sentence ${counter++}.`;
+        return lines.join("\n") + "\n";
+      };
+      const someEdits = (): Edits =>
+        next() < 0.7 ? { bylaws: mutate } : next() < 0.5 ? { rules: mutate } : { bylaws: mutate, rules: mutate };
+      const done: Record<string, number> = {};
+      let suggestion = 1;
+      for (let step = 0; step < 90; step++) {
+        const all = (
+          await t.db
+            .prepare(
+              "SELECT number, id, parent_id, state, lock_state, current_rev FROM proposals WHERE set_id = ? AND number IS NOT NULL ORDER BY number",
+            )
+            .bind(SET)
+            .all<{ number: number; id: string; parent_id: string | null; state: string; lock_state: string; current_rev: number }>()
+        ).results;
+        const p = pick(all);
+        const depth = (x: { parent_id: string | null }): number =>
+          x.parent_id === null ? 0 : 1 + depth(all.find((q) => q.id === x.parent_id)!);
+        const op = pick([
+          "comment",
+          "comment",
+          "propose",
+          "amend",
+          "amend",
+          "amend",
+          "edit",
+          "edit",
+          "edit",
+          "edit",
+          "title",
+          "status",
+          "consider",
+          "consider",
+          "release",
+          "decide",
+          "decide",
+          "reconsider",
+          "placement",
+          "agree",
+          "suggest",
+          "offer",
+          "offer",
+          "rationale",
+          "rationale",
+          "elsewhere",
+          "emptied",
+          "idea",
+          "adopt",
+          "withdraw",
+          "fold",
+          "update",
+        ]);
+        let from = logged.length;
+        const declined = () => logged.slice(from).some((m) => m.endsWith("PatchDeclined: accepted rationale)"));
+        let res: Response | undefined;
+        let patch = true;
+        if (op === "comment") res = await comment(p.number, next() < 0.5 ? { quote: "q" } : {});
+        else if (op === "propose" && all.length < 14)
+          res = await propose(someEdits(), undefined, next() < 0.4 ? { condition: `If #${p.number} passes`, alternatives: [p.id] } : {});
+        else if (op === "amend" && all.length < 14 && depth(p) < 2) res = await propose(someEdits(), p.number);
+        else if (op === "edit") res = await edit(p.number, someEdits());
+        else if (op === "title") res = await edit(p.number, {}, { title: `Title ${counter++}` });
+        else if (op === "status") res = await status(p.number, { event: "status", status: p.parent_id ? "pending" : "discussing" });
+        else if (op === "consider") res = await consider(p.number, next() < 0.5 ? { note: "Agreed" } : {});
+        else if (op === "release") res = await release(p.number);
+        else if (op === "decide") res = await decide(p.number, p.parent_id ? "adopted" : pick(["recommended", "rejected"]));
+        else if (op === "reconsider")
+          res = await status(p.number, { event: "status", reconsidersEventId: (await standing(p.number)) ?? 1, note: "Again" });
+        else if (op === "placement") {
+          const latest = (await t.db
+            .prepare("SELECT COALESCE(MAX(id), 0) AS id FROM status_events WHERE target_event_id = ? AND event_kind = 'placement'")
+            .bind((await standing(p.number)) ?? 0)
+            .first<{ id: number }>())!.id;
+          res = await call(
+            `/api/proposal/${p.number}/placement`,
+            {
+              set: SET,
+              decision: (await standing(p.number)) ?? 1,
+              expectedRev: p.current_rev,
+              expected: latest,
+              question: "Reserve?",
+              placement: pick(["reserve", "primary", "cut"]),
+              carried: next() < 0.7,
+              consensus: true,
+            },
+            CHAIR,
+          );
+        } else if (op === "agree" && (await own(p.id)).length) res = await agree(p.number, { bylaws: mutate, rules: mutate });
+        else if (op === "suggest") {
+          const id = uuid(1000 + suggestion++);
+          const sent = await suggest(p.number, id, `Suggested ${counter++}.`).catch(() => undefined);
+          if (sent?.status === 201) {
+            await expectCurrent();
+            res = await review(p.number, id, next() < 0.7 ? "accept" : "dismiss");
+          }
+        } else if (op === "offer" && p.state === "open" && all.length < 14 && depth(p) < 2) {
+          // A suggestion on wording under consideration, offered as an amendment of it.
+          if (p.lock_state !== "considering" && (await consider(p.number)).status !== 201) continue;
+          await (declined() ? rebuild() : expectCurrent());
+          from = logged.length;
+          const mine = (await own(p.id)).find((c) => c.docId === "bylaws")?.text;
+          const wording = mine ?? (await textsFor(p.id)).text.get("bylaws")!;
+          const lines = splitlines(wording);
+          const at = pick(lines.map((l, i) => (l && !l.startsWith("#") ? i : -1)).filter((i) => i >= 0));
+          const id = uuid(3000 + suggestion++);
+          const baseSha = await sha(wording);
+          const range = { docId: "bylaws", sha: baseSha, start: at, end: at + 1 };
+          const words = `Offered ${counter++}.`;
+          const sent = await call(
+            "/api/wording-suggestions",
+            {
+              set: SET,
+              target: { number: p.number },
+              suggestionId: id,
+              sourceRev: (await proposal(p.number)).current_rev,
+              range,
+              replacement: words,
+            },
+            LEE,
+          );
+          if (sent.status !== 201) continue;
           await expectCurrent();
-          res = await review(p.number, id, next() < 0.7 ? "accept" : "dismiss");
-        }
-      } else if (op === "offer" && p.state === "open" && all.length < 14 && depth(p) < 2) {
-        // A suggestion on wording under consideration, offered as an amendment of it.
-        if (p.lock_state !== "considering" && (await consider(p.number)).status !== 201) continue;
-        await (declined() ? rebuild() : expectCurrent());
-        from = logged.length;
-        const mine = (await own(p.id)).find((c) => c.docId === "bylaws")?.text;
-        const wording = mine ?? (await textsFor(p.id)).text.get("bylaws")!;
-        const lines = splitlines(wording);
-        const at = pick(lines.map((l, i) => (l && !l.startsWith("#") ? i : -1)).filter((i) => i >= 0));
-        const id = uuid(3000 + suggestion++);
-        const baseSha = await sha(wording);
-        const range = { docId: "bylaws", sha: baseSha, start: at, end: at + 1 };
-        const words = `Offered ${counter++}.`;
-        const sent = await call("/api/wording-suggestions", { set: SET, target: { number: p.number }, suggestionId: id, sourceRev: (await proposal(p.number)).current_rev, range, replacement: words }, LEE);
-        if (sent.status !== 201) continue;
-        await expectCurrent();
-        lines[at] = words;
-        res = await call("/api/propose", { ...draftBody("Offered"), parent: p.number, suggestionOffer: { suggestionId: id, expectedRev: (await proposal(p.number)).current_rev, range }, changes: [{ doc: "bylaws", baseSha, text: lines.join("\n") + "\n" }] }, PAT);
-      } else if (op === "rationale") {
-        // Submitted after a vote (committee-only), then accepted (not patched); a later status on that item declines its patch.
-        const decided = all.find((q) => q.parent_id === null && q.state === "open" && q.lock_state === "decided");
-        if (!decided) continue;
-        const decision = await standing(decided.number);
-        const voted = (await t.db.prepare("SELECT bound_rev FROM status_events WHERE id = ?").bind(decision).first<{ bound_rev: number }>())!.bound_rev;
-        const latest = (await t.db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM report_rationales WHERE decision_id = ? AND accepted_at IS NOT NULL").bind(decision).first<{ id: number }>())!.id;
-        const sent = await call(`/api/proposal/${decided.number}/rationale`, { set: SET, decision, revision: voted, heading: "Justification", expected: latest, text: `Because ${counter++}.` }, LEE);
-        if (sent.status !== 201) continue;
-        await expectCurrent();
-        patch = false;
-        res = await call(`/api/proposal/${decided.number}/rationale/accept`, { set: SET, id: (await json(sent))["id"], decision, revision: voted }, CHAIR);
-        if (res.status === 201 && next() < 0.7) {
+          lines[at] = words;
+          res = await call(
+            "/api/propose",
+            {
+              ...draftBody("Offered"),
+              parent: p.number,
+              suggestionOffer: { suggestionId: id, expectedRev: (await proposal(p.number)).current_rev, range },
+              changes: [{ doc: "bylaws", baseSha, text: lines.join("\n") + "\n" }],
+            },
+            PAT,
+          );
+        } else if (op === "rationale") {
+          // Submitted after a vote (committee-only), then accepted (not patched); a later status on that item declines its patch.
+          const decided = all.find((q) => q.parent_id === null && q.state === "open" && q.lock_state === "decided");
+          if (!decided) continue;
+          const decision = await standing(decided.number);
+          const voted = (await t.db
+            .prepare("SELECT bound_rev FROM status_events WHERE id = ?")
+            .bind(decision)
+            .first<{ bound_rev: number }>())!.bound_rev;
+          const latest = (await t.db
+            .prepare("SELECT COALESCE(MAX(id), 0) AS id FROM report_rationales WHERE decision_id = ? AND accepted_at IS NOT NULL")
+            .bind(decision)
+            .first<{ id: number }>())!.id;
+          const sent = await call(
+            `/api/proposal/${decided.number}/rationale`,
+            { set: SET, decision, revision: voted, heading: "Justification", expected: latest, text: `Because ${counter++}.` },
+            LEE,
+          );
+          if (sent.status !== 201) continue;
+          await expectCurrent();
+          patch = false;
+          res = await call(
+            `/api/proposal/${decided.number}/rationale/accept`,
+            { set: SET, id: (await json(sent))["id"], decision, revision: voted },
+            CHAIR,
+          );
+          if (res.status === 201 && next() < 0.7) {
+            await rebuild();
+            done[op] = (done[op] ?? 0) + 1;
+            res = await status(decided.number, { event: "status", reconsidersEventId: decision, note: "With reasons given" });
+            patch = true;
+          }
+        } else if (op === "elsewhere") {
+          const there = await t.db
+            .prepare("SELECT number FROM proposals WHERE set_id = 'other' ORDER BY number DESC")
+            .first<{ number: number }>();
+          res =
+            there && next() < 0.5
+              ? await call("/api/comment", { set: "other", number: there.number, body: "There." }, PAT)
+              : await call(
+                  "/api/propose",
+                  {
+                    set: "other",
+                    title: "House",
+                    sections: [],
+                    changes: [{ doc: "house", baseSha: await sha(HOUSE), text: HOUSE.replace("Rule.", `Rule ${counter++}.`) }],
+                  },
+                  PAT,
+                );
+        } else if (op === "emptied" && p.parent_id !== null && next() < 0.3) {
+          // Reachable only by restore or hand edit: an amendment that changes nothing of its own.
+          await t.db
+            .prepare("UPDATE proposal_revisions SET changes_json = '[]' WHERE set_id = ? AND proposal_id = ? AND rev = ?")
+            .bind(SET, p.id, p.current_rev)
+            .run();
+          await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
           await rebuild();
           done[op] = (done[op] ?? 0) + 1;
-          res = await status(decided.number, { event: "status", reconsidersEventId: decision, note: "With reasons given" });
-          patch = true;
+        } else if (op === "idea") {
+          const id = uuid(2000 + suggestion++);
+          const adopted = (await textsFor(null)).text.get("bylaws")!;
+          res = await call(
+            "/api/passage-ideas",
+            { set: SET, ideaId: id, anchor: { docId: "bylaws", sha: await sha(adopted), start: 4, end: 5 }, title: "Idea", question: "?" },
+            PAT,
+          );
+          if (res.status === 201 && all.length < 14) {
+            await expectCurrent();
+            await patched(async () =>
+              call(
+                `/api/passage-ideas/${id}/edit`,
+                { ...draftBody("Idea"), expectedRev: 1, changes: await changes(null, { bylaws: mutate }) },
+                PAT,
+              ),
+            );
+            res = await call(`/api/passage-ideas/${id}/file`, { set: SET, expectedRev: 2, expectedVisibility: "private" }, PAT);
+          }
+        } else if (op === "adopt" && next() < 0.4) {
+          await adopt(mutate((await textsFor(null)).text.get("bylaws")!));
+          await rebuild();
+          done[op] = (done[op] ?? 0) + 1;
+        } else if (op === "withdraw") {
+          patch = false;
+          res = await call(
+            `/api/proposal/${p.number}/withdraw`,
+            { set: SET, expectedRev: p.current_rev, action: p.state === "withdrawn" ? "restore" : "withdraw", note: "n" },
+            CHAIR,
+          );
+        } else if (op === "fold") {
+          patch = false;
+          res = await call(`/api/proposal/${p.number}/fold`, { set: SET, expectedRev: p.current_rev }, CHAIR);
+        } else if (op === "update") {
+          patch = false;
+          res = await call(`/api/proposal/${p.number}/rebase`, { set: SET, expectedRev: p.current_rev }, CHAIR);
         }
-      } else if (op === "elsewhere") {
-        const there = await t.db.prepare("SELECT number FROM proposals WHERE set_id = 'other' ORDER BY number DESC").first<{ number: number }>();
-        res = there && next() < 0.5
-          ? await call("/api/comment", { set: "other", number: there.number, body: "There." }, PAT)
-          : await call("/api/propose", { set: "other", title: "House", sections: [], changes: [{ doc: "house", baseSha: await sha(HOUSE), text: HOUSE.replace("Rule.", `Rule ${counter++}.`) }] }, PAT);
-      } else if (op === "emptied" && p.parent_id !== null && next() < 0.3) {
-        // Reachable only by restore or hand edit: an amendment that changes nothing of its own.
-        await t.db.prepare("UPDATE proposal_revisions SET changes_json = '[]' WHERE set_id = ? AND proposal_id = ? AND rev = ?").bind(SET, p.id, p.current_rev).run();
-        await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
-        await rebuild();
-        done[op] = (done[op] ?? 0) + 1;
-      } else if (op === "idea") {
-        const id = uuid(2000 + suggestion++);
-        const adopted = (await textsFor(null)).text.get("bylaws")!;
-        res = await call("/api/passage-ideas", { set: SET, ideaId: id, anchor: { docId: "bylaws", sha: await sha(adopted), start: 4, end: 5 }, title: "Idea", question: "?" }, PAT);
-        if (res.status === 201 && all.length < 14) {
+        if (!res) continue;
+        if (res.status !== 201) {
+          expect(res.status, `${op} ${await res.clone().text()}`).toBeLessThan(500);
           await expectCurrent();
-          await patched(async () => call(`/api/passage-ideas/${id}/edit`, { ...draftBody("Idea"), expectedRev: 1, changes: await changes(null, { bylaws: mutate }) }, PAT));
-          res = await call(`/api/passage-ideas/${id}/file`, { set: SET, expectedRev: 2, expectedVisibility: "private" }, PAT);
+          continue;
         }
-      } else if (op === "adopt" && next() < 0.4) {
-        await adopt(mutate((await textsFor(null)).text.get("bylaws")!));
-        await rebuild();
         done[op] = (done[op] ?? 0) + 1;
-      } else if (op === "withdraw") {
-        patch = false;
-        res = await call(`/api/proposal/${p.number}/withdraw`, { set: SET, expectedRev: p.current_rev, action: p.state === "withdrawn" ? "restore" : "withdraw", note: "n" }, CHAIR);
-      } else if (op === "fold") {
-        patch = false;
-        res = await call(`/api/proposal/${p.number}/fold`, { set: SET, expectedRev: p.current_rev }, CHAIR);
-      } else if (op === "update") {
-        patch = false;
-        res = await call(`/api/proposal/${p.number}/rebase`, { set: SET, expectedRev: p.current_rev }, CHAIR);
+        if (patch && !declined()) {
+          expect((await held())!.revision, `step ${step}: ${op} on #${p.number} was not patched; ${logged.join(" | ")}`).toBe(
+            await version(),
+          );
+          await expectCurrent().catch((e: unknown) => {
+            throw new Error(`step ${step}: ${op} on #${p.number}: ${e instanceof Error ? e.message : String(e)}`);
+          });
+        } else await rebuild();
       }
-      if (!res) continue;
-      if (res.status !== 201) {
-        expect(res.status, `${op} ${await res.clone().text()}`).toBeLessThan(500);
-        await expectCurrent();
-        continue;
-      }
-      done[op] = (done[op] ?? 0) + 1;
-      if (patch && !declined()) {
-        expect((await held())!.revision, `step ${step}: ${op} on #${p.number} was not patched; ${logged.join(" | ")}`).toBe(await version());
-        await expectCurrent().catch((e: unknown) => {
-          throw new Error(`step ${step}: ${op} on #${p.number}: ${e instanceof Error ? e.message : String(e)}`);
-        });
-      } else await rebuild();
-    }
-    // The walk is only a check if the writes it exists for happened.
-    for (const op of ["comment", "amend", "edit"]) expect(done[op], `${op} in ${JSON.stringify(done)}`).toBeGreaterThan(0);
-  }, 60_000);
+      // The walk is only a check if the writes it exists for happened.
+      for (const op of ["comment", "amend", "edit"]) expect(done[op], `${op} in ${JSON.stringify(done)}`).toBeGreaterThan(0);
+    },
+    60_000,
+  );
 });

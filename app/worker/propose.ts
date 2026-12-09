@@ -1,18 +1,35 @@
 // POST /api/propose and POST /api/proposal/<number>/edit (SPEC.md §5, §9). Each is one transaction. What a writer relied on
 // (the revision it saw, the text it was written on) is re-checked INSIDE that transaction by guards, so a write that lost a
 // race fails whole and changes nothing; the checks made beforehand only choose which refusal to explain it with.
-import { MAX_AMENDMENT_DEPTH } from "../src/core/edit/draft";
-import { deriveState, type StatusConfig } from "../src/core/deriveState";
-import { nextAmendment, nextLetter } from "../src/core/ids";
-import { inputProblems } from "../src/core/merge/blank-lines";
-import { splitlines } from "../src/core/merge/merge";
+import { MAX_AMENDMENT_DEPTH } from "../core/edit/draft";
+import { deriveState, type StatusConfig } from "../core/deriveState";
+import { nextAmendment, nextLetter } from "../core/ids";
+import { inputProblems } from "../core/merge/blank-lines";
+import { splitlines } from "../core/merge/merge";
 import type { D1, D1Statement } from "./d1";
-import { sha256Hex } from "../src/core/hash";
+import { sha256Hex } from "../core/hash";
 import { refuse } from "./read";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
 import { commitStored, filingPatch, wordingPatch } from "./stored";
-import { HIDDEN, LINE_BREAKS, MAY, bump, byteLength, created, guard, isDeclared, NOT_DECLARED, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import {
+  HIDDEN,
+  LINE_BREAKS,
+  MAY,
+  bump,
+  byteLength,
+  created,
+  guard,
+  isDeclared,
+  NOT_DECLARED,
+  isObj,
+  mayDo,
+  readVersion,
+  roleGuard,
+  roleStill,
+  SET_ID,
+  type Ctx,
+} from "./writeKit";
 
 const MAX_TITLE = 120;
 const MAX_SECTIONS = 10;
@@ -32,12 +49,23 @@ export const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
 export const MAX_CHAIN = 10; // ancestors an amendment may have: generated ids grow with depth, and a parent chain is read in one query
 
 export type Change = { docId: string; baseSha: string; text: string };
-export type Draft = { title: string; sections: Array<{ heading: string; text: string }>; blanks: Record<string, { label: string; candidates: string[] }>; alternatives: string[]; condition?: string; changes: Change[] };
+export type Draft = {
+  title: string;
+  sections: Array<{ heading: string; text: string }>;
+  blanks: Record<string, { label: string; candidates: string[] }>;
+  alternatives: string[];
+  condition?: string;
+  changes: Change[];
+};
 
 const noNul = (v: string) => !v.includes("\u0000");
 /** One non-empty line. */
-const line = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() !== "" && !/[\r\n]/.test(v) && noNul(v) && !HIDDEN.test(v) ? v : undefined);
-const block = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) && !HIDDEN.test(v) ? v : undefined);
+const line = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() !== "" && !/[\r\n]/.test(v) && noNul(v) && !HIDDEN.test(v)
+    ? v
+    : undefined;
+const block = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) && !HIDDEN.test(v) ? v : undefined;
 
 /** A proposal's blanks (SPEC §5): `{ name: { label, candidates } }`, or undefined when malformed. Shared with the seed importer. */
 export function parseBlanks(v: unknown): Draft["blanks"] | undefined {
@@ -49,7 +77,8 @@ export function parseBlanks(v: unknown): Draft["blanks"] | undefined {
     if (!BLANK_NAME.test(name) || !isObj(entry) || Object.keys(entry).length !== 2 || !Array.isArray(entry["candidates"])) return undefined;
     const label = line(entry["label"], MAX_LABEL);
     const candidates = entry["candidates"].map((c) => line(c, MAX_CANDIDATE));
-    if (label === undefined || candidates.length < 1 || candidates.length > MAX_CANDIDATES || candidates.some((c) => c === undefined)) return undefined;
+    if (label === undefined || candidates.length < 1 || candidates.length > MAX_CANDIDATES || candidates.some((c) => c === undefined))
+      return undefined;
     Object.defineProperty(blanks, name, { value: { label, candidates: candidates as string[] }, enumerable: true });
   }
   return blanks;
@@ -71,7 +100,12 @@ export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false
   if (!blanks) return undefined;
   let alternatives: string[] = [];
   if (b["alternatives"] !== undefined) {
-    if (!Array.isArray(b["alternatives"]) || b["alternatives"].length > MAX_ALTERNATIVES || !b["alternatives"].every((a) => typeof a === "string" && PROPOSAL_ID.test(a))) return undefined;
+    if (
+      !Array.isArray(b["alternatives"]) ||
+      b["alternatives"].length > MAX_ALTERNATIVES ||
+      !b["alternatives"].every((a) => typeof a === "string" && PROPOSAL_ID.test(a))
+    )
+      return undefined;
     alternatives = [...new Set(b["alternatives"] as string[])];
   }
   const condition = b["condition"] === undefined ? undefined : line(b["condition"], MAX_CONDITION);
@@ -84,7 +118,18 @@ export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false
     const docId = c["doc"];
     const baseSha = c["baseSha"];
     const text = c["text"];
-    if (typeof docId !== "string" || !SET_ID.test(docId) || typeof baseSha !== "string" || !SHA.test(baseSha) || typeof text !== "string" || text.trim() === "" || LINE_BREAKS.test(text) || HIDDEN.test(text) || !noNul(text)) return undefined;
+    if (
+      typeof docId !== "string" ||
+      !SET_ID.test(docId) ||
+      typeof baseSha !== "string" ||
+      !SHA.test(baseSha) ||
+      typeof text !== "string" ||
+      text.trim() === "" ||
+      LINE_BREAKS.test(text) ||
+      HIDDEN.test(text) ||
+      !noNul(text)
+    )
+      return undefined;
     // One sentence per line and the blank-line rules (SPEC §4): text that would break the merge is refused here.
     if (inputProblems(splitlines(text)).length) return undefined;
     size += byteLength(text);
@@ -135,7 +180,15 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
       if (withText) text.set(c.docId, c.text);
     }
   }
-  return { expected, adopted: new Set(docs.map((d) => d.id)), chain, fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))), ancestorBases: new Map([...fromAdopted].filter(([doc]) => covered.has(doc))), behind, text };
+  return {
+    expected,
+    adopted: new Set(docs.map((d) => d.id)),
+    chain,
+    fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))),
+    ancestorBases: new Map([...fromAdopted].filter(([doc]) => covered.has(doc))),
+    behind,
+    text,
+  };
 }
 
 /** The refusal for a draft that is not written on the current base, or null. */
@@ -154,22 +207,58 @@ export function baseGuards(db: D1, set: string, changes: Change[], bases: Bases,
     if (sha !== undefined) adopted.set(docId, sha);
   }
   return [
-    ...bases.chain.map((a) => guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, a.id, a.rev)),
-    ...Array.from(adopted, ([doc, sha]) => guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, doc, sha)),
+    ...bases.chain.map((a) =>
+      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, a.id, a.rev),
+    ),
+    ...Array.from(adopted, ([doc, sha]) =>
+      guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, doc, sha),
+    ),
   ];
 }
 
 export async function alternativesRefusal(db: D1, set: string, ids: string[], self?: string): Promise<Response | null> {
   if (!ids.length) return null;
   if (self !== undefined && ids.includes(self)) return refuse(400, "unknown-alternative");
-  const found = (await db.prepare(`SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL AND id IN (${ids.map(() => "?").join(",")})`).bind(set, ...ids).all<{ id: string }>()).results;
+  const found = (
+    await db
+      .prepare(`SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL AND id IN (${ids.map(() => "?").join(",")})`)
+      .bind(set, ...ids)
+      .all<{ id: string }>()
+  ).results;
   return found.length === ids.length ? null : refuse(400, "unknown-alternative");
 }
 
-export const revisionRow = (db: D1, set: string, id: string, rev: number, reason: string, ctx: Ctx, d: Draft, carried: { origin: string | null; report: string | null }): D1Statement =>
+export const revisionRow = (
+  db: D1,
+  set: string,
+  id: string,
+  rev: number,
+  reason: string,
+  ctx: Ctx,
+  d: Draft,
+  carried: { origin: string | null; report: string | null },
+): D1Statement =>
   db
-    .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(set, id, rev, ctx.member.fingerprint, ctx.member.name, reason, d.title, JSON.stringify(d.sections), JSON.stringify(d.blanks), JSON.stringify(d.alternatives), d.condition ?? null, carried.origin, carried.report, JSON.stringify(d.changes), ctx.now);
+    .prepare(
+      "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(
+      set,
+      id,
+      rev,
+      ctx.member.fingerprint,
+      ctx.member.name,
+      reason,
+      d.title,
+      JSON.stringify(d.sections),
+      JSON.stringify(d.blanks),
+      JSON.stringify(d.alternatives),
+      d.condition ?? null,
+      carried.origin,
+      carried.report,
+      JSON.stringify(d.changes),
+      ctx.now,
+    );
 
 const bad = () => refuse(400, "bad-request");
 
@@ -184,8 +273,21 @@ export async function propose(ctx: Ctx): Promise<Response> {
   const parentNumber = body["parent"];
   const refiledFrom = body["refiledFrom"];
   const draft = parseDraft(body);
-  if (typeof set !== "string" || !SET_ID.test(set) || !draft || (parentNumber !== undefined && (!Number.isSafeInteger(parentNumber) || (parentNumber as number) < 1))) return bad();
-  if (refiledFrom !== undefined && (!Number.isSafeInteger(refiledFrom) || (refiledFrom as number) < 1 || parentNumber !== undefined || body["suggestionOffer"] !== undefined)) return bad();
+  if (
+    typeof set !== "string" ||
+    !SET_ID.test(set) ||
+    !draft ||
+    (parentNumber !== undefined && (!Number.isSafeInteger(parentNumber) || (parentNumber as number) < 1))
+  )
+    return bad();
+  if (
+    refiledFrom !== undefined &&
+    (!Number.isSafeInteger(refiledFrom) ||
+      (refiledFrom as number) < 1 ||
+      parentNumber !== undefined ||
+      body["suggestionOffer"] !== undefined)
+  )
+    return bad();
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
 
   // Each round of simultaneous proposers lets one take the next letter; the rest look again. A committee is small.
@@ -194,20 +296,39 @@ export async function propose(ctx: Ctx): Promise<Response> {
     if (offer instanceof Response) return offer;
     const setRow = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
     if (!setRow) return refuse(404, "not-found");
-    const parent = parentNumber === undefined ? null : await db.prepare("SELECT id, state, passed_first FROM proposals WHERE set_id = ? AND number = ?").bind(set, parentNumber).first<{ id: string; state: string; passed_first: string | null }>();
+    const parent =
+      parentNumber === undefined
+        ? null
+        : await db
+            .prepare("SELECT id, state, passed_first FROM proposals WHERE set_id = ? AND number = ?")
+            .bind(set, parentNumber)
+            .first<{ id: string; state: string; passed_first: string | null }>();
     if (parentNumber !== undefined && !parent) return refuse(404, "not-found");
     // Wording a convention passed once is ratified as it is: an amendment would make it a new first passage (SPEC §5, R13).
     if (parent && parent.passed_first !== null) return refuse(409, "passed-first");
-    const source = refiledFrom === undefined ? null : await db.prepare("SELECT id, passed_first FROM proposals WHERE set_id = ? AND number = ?").bind(set, refiledFrom).first<{ id: string; passed_first: string | null }>();
+    const source =
+      refiledFrom === undefined
+        ? null
+        : await db
+            .prepare("SELECT id, passed_first FROM proposals WHERE set_id = ? AND number = ?")
+            .bind(set, refiledFrom)
+            .first<{ id: string; passed_first: string | null }>();
     if (refiledFrom !== undefined && !source) return refuse(404, "not-found");
     if (source && source.passed_first === null) return bad(); // only a passed-first proposal is re-filed
     const bases = await chainBases(db, set, parent?.id ?? null);
     // The app supports two levels of amendment (a product limit). The chain holds the parent and its ancestors, so a new amendment's degree is its length.
     // MAX_CHAIN stays as a data-size backstop behind it.
-    const refusal = (bases.chain.length > MAX_AMENDMENT_DEPTH ? refuse(400, "third-degree") : null) ?? (bases.chain.length >= MAX_CHAIN ? refuse(400, "too-deep") : null) ?? (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ?? (offer ? null : baseRefusal(draft.changes, bases)) ?? (await alternativesRefusal(db, set, draft.alternatives));
+    const refusal =
+      (bases.chain.length > MAX_AMENDMENT_DEPTH ? refuse(400, "third-degree") : null) ??
+      (bases.chain.length >= MAX_CHAIN ? refuse(400, "too-deep") : null) ??
+      (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ??
+      (offer ? null : baseRefusal(draft.changes, bases)) ??
+      (await alternativesRefusal(db, set, draft.alternatives));
     if (refusal) return refusal;
 
-    const used = (await db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ id: string }>()).results.map((r) => r.id);
+    const used = (
+      await db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ id: string }>()
+    ).results.map((r) => r.id);
     const id = parent ? nextAmendment(parent.id, used) : nextLetter(used);
     let status: string;
     let cycle: string;
@@ -219,22 +340,38 @@ export async function propose(ctx: Ctx): Promise<Response> {
       return refuse(500, "bad-config"); // a set with no default status for this kind cannot take a new item
     }
     const origin = source ? `Re-filed from #${refiledFrom as number} (${source.id})` : null;
-    const done = await commitStored(ctx, [
-      roleGuard(db, member.fingerprint, set, MAY.propose),
-      guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.cycle') IS json_extract(?, '$.cycle') AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, setRow.config_json, setRow.config_json), // the cycle and default status it is filed under: a term close lands first, or this looks again
-      ...(offer?.guards ?? []),
-      ...(offer ? [] : baseGuards(db, set, draft.changes, bases)),
-      ...(parent ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL)", set, parent.id)] : []),
-      ...(source ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NOT NULL)", set, source.id)] : []),
-      db
-        .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?)")
-        .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now),
-      revisionRow(db, set, id, 1, "create", ctx, draft, { origin, report: null }),
-      ...(offer ? [offer.link(id)] : []),
-      bump(db, now),
-      db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
-      readVersion(db),
-    ], filingPatch(ctx, { set, id, parent: parent?.id ?? null, rev: 1, cycle, status, proposer: member.name, origin, draft }));
+    const done = await commitStored(
+      ctx,
+      [
+        roleGuard(db, member.fingerprint, set, MAY.propose),
+        guard(
+          db,
+          "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.cycle') IS json_extract(?, '$.cycle') AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))",
+          set,
+          setRow.config_json,
+          setRow.config_json,
+        ), // the cycle and default status it is filed under: a term close lands first, or this looks again
+        ...(offer?.guards ?? []),
+        ...(offer ? [] : baseGuards(db, set, draft.changes, bases)),
+        ...(parent
+          ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL)", set, parent.id)]
+          : []),
+        ...(source
+          ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NOT NULL)", set, source.id)]
+          : []),
+        db
+          .prepare(
+            "INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?)",
+          )
+          .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now),
+        revisionRow(db, set, id, 1, "create", ctx, draft, { origin, report: null }),
+        ...(offer ? [offer.link(id)] : []),
+        bump(db, now),
+        db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
+        readVersion(db),
+      ],
+      filingPatch(ctx, { set, id, parent: parent?.id ?? null, rev: 1, cycle, status, proposer: member.name, origin, draft }),
+    );
     if (done.conflict) {
       // Removed or demoted during the request: refused. Otherwise someone else took the letter or number, or the base moved: look again.
       if (!(await roleStill(db, member.fingerprint, set, MAY.propose))) return refuse(403, "forbidden");
@@ -254,13 +391,26 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const set = body["set"];
   const expectedRev = body["expectedRev"];
   const draft = parseDraft(body);
-  if (typeof set !== "string" || !SET_ID.test(set) || !draft || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1) return bad();
+  if (typeof set !== "string" || !SET_ID.test(set) || !draft || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1)
+    return bad();
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
 
-  type Row = { id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number; passed_first: string | null; origin_text: string | null; report_number: string | null };
+  type Row = {
+    id: string;
+    parent_id: string | null;
+    proposer_fingerprint: string | null;
+    state: string;
+    lock_state: string;
+    current_rev: number;
+    passed_first: string | null;
+    origin_text: string | null;
+    report_number: string | null;
+  };
   const check = async (): Promise<Response | { row: Row; bases: Bases }> => {
     const row = await db
-      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.origin_text, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .prepare(
+        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.origin_text, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
+      )
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
@@ -280,15 +430,26 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const { row, bases } = first;
   const rev = row.current_rev + 1;
   const roles = MAY.propose;
-  const done = await commitStored(ctx, [
-    roleGuard(db, member.fingerprint, set, roles),
-    guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL AND proposer_fingerprint IS ? AND ${NOT_DECLARED})`, set, row.id, row.current_rev, row.proposer_fingerprint), // the author the right was judged on
-    ...baseGuards(db, set, draft.changes, bases),
-    revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
-    db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),
-    bump(db, now),
-    readVersion(db),
-  ], wordingPatch(ctx, set, row.id, draft));
+  const done = await commitStored(
+    ctx,
+    [
+      roleGuard(db, member.fingerprint, set, roles),
+      guard(
+        db,
+        `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL AND proposer_fingerprint IS ? AND ${NOT_DECLARED})`,
+        set,
+        row.id,
+        row.current_rev,
+        row.proposer_fingerprint,
+      ), // the author the right was judged on
+      ...baseGuards(db, set, draft.changes, bases),
+      revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
+      db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),
+      bump(db, now),
+      readVersion(db),
+    ],
+    wordingPatch(ctx, set, row.id, draft),
+  );
   if (done.conflict) {
     // Lost a race: say why, from what is there now.
     if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
@@ -296,5 +457,10 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     return again instanceof Response ? again : refuse(409, "conflict");
   }
   scheduleAutoReview(ctx, set, Number(numberText), rev);
-  return created({ id: row.id, number: Number(numberText), revision: rev, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] });
+  return created({
+    id: row.id,
+    number: Number(numberText),
+    revision: rev,
+    dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"],
+  });
 }
