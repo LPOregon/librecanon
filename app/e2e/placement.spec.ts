@@ -169,6 +169,23 @@ test("a placement vote refused because the decision it was opened on was replace
   expect(sent[1]!.body).toMatchObject({ decision: 912, expected: 0 });
 });
 
+test("the page's gold button gives way while the placement or correction sheet is open", async ({ page }) => {
+  await signIn(page);
+  await recommend(page);
+  await page.goto("/#/birthday-party/p/2");
+  const pageGold = page.locator(".btn.is-primary:visible:not(dialog *)");
+  await expect(pageGold).toHaveCount(1);
+  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  const placement = page.getByRole("dialog", { name: "Record a placement vote" });
+  await expect(placement).toBeVisible();
+  await expect(pageGold).toHaveCount(0);
+  await placement.getByRole("button", { name: "Cancel" }).click();
+  await expect(pageGold).toHaveCount(1);
+  await page.getByRole("button", { name: /^Correct the count: Recommended/ }).click();
+  await expect(page.getByRole("dialog", { name: "Correct the count" })).toBeVisible();
+  await expect(pageGold).toHaveCount(0);
+});
+
 test("Correct the count starts from the count as recorded", async ({ page }) => {
   await signIn(page);
   await recommend(page);

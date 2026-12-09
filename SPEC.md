@@ -1177,7 +1177,7 @@ type ConsiderationEntry = {
 
 One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty-three `STRICT` tables with
 `FOREIGN KEY` enforcement enabled. Every `*_json` column carries `CHECK (json_valid(...))` (a nullable one allows NULL), so a
-writer or restore cannot store text no reader can parse; `snapshot_body.body` is a chunk of one document, not a column.
+writer or restore cannot store text no reader can parse; `snapshot_body.body` (not named `*_json`) carries the same check.
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
    `easter_eggs` (`1 | 0`), `organization_json` (name, short

@@ -238,6 +238,14 @@ describe("schema.sql", () => {
       await rejects(run("UPDATE instance_settings SET organization_json = '{\"name\":'"));
       await rejects(proposal("A", 1).then(() => run("UPDATE proposal_revisions SET changes_json = '[}'")));
     });
+    it("refuses a stored snapshot body that is not JSON", async () => {
+      const put = (body: string) =>
+        run(`INSERT OR REPLACE INTO snapshot_body (id, engine, revision, visibility, body) VALUES (1, 'e', 1, 'private', '${body}')`);
+      await put("{}");
+      await run("UPDATE snapshot_body SET body = json_set(body, '$.revision', 2)"); // the patch path stays valid
+      await rejects(put("{"));
+      await rejects(put(""));
+    });
     it("covers every *_json column in the schema", async () => {
       const { results } = await t.db
         .prepare(

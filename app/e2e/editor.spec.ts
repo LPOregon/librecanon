@@ -713,6 +713,34 @@ test("an amendment with no title gets one, and Make a blank asks what is chosen 
   expect(sent[0]!.body["title"]).toBe("Amendment to #4.2: Article XI");
 });
 
+test("the blank card adds and removes options, starts over when opened again, and Cancel returns to the wording", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  const wording = dialog.getByLabel("Your wording").first();
+  await wording.fill("Pay a fee of X dollars.");
+  await wording.evaluate((el: HTMLTextAreaElement) => {
+    el.focus();
+    el.setSelectionRange(13, 14);
+  });
+  await dialog.getByRole("button", { name: "Make a blank" }).click();
+  const card = dialog.getByRole("group", { name: "Make a blank" });
+  await card.getByLabel("What is being chosen?").fill("The fee");
+  await card.getByRole("button", { name: "Add an option" }).click();
+  await card.getByLabel("Option 3").fill("Third");
+  await card.getByRole("button", { name: "Remove option 2" }).click();
+  await expect(card.getByLabel("Option 2")).toHaveValue("Third");
+  await expect(card.getByLabel("Option 3")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Make a blank" }).click();
+  await expect(card.getByLabel("What is being chosen?")).toHaveValue("");
+  await expect(card.getByLabel("Option 1")).toHaveValue("X");
+  await expect(card.getByLabel("Option 2")).toHaveValue("");
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(wording).toBeFocused();
+});
+
 test("a blank with no option is explained on Save, in its opened disclosure, before anything is sent", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);

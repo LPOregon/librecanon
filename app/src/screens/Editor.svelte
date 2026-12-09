@@ -72,6 +72,7 @@
   import Sheet from "../Sheet.svelte";
   import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
+  import EditorBlankCard from "./EditorBlankCard.svelte";
   import { projectNumbering, proposalLocations, provisionAt } from "../../core/structuralNumbering";
   import { capitalize, placesOf, setUnitWords, unitWords } from "../../core/edit/sections";
   import CitationWarnings from "./CitationWarnings.svelte";
@@ -100,7 +101,6 @@
   import {
     amendmentTitle,
     blankNamesIn,
-    checkBlank,
     credit,
     defaultTitle,
     headingText,
@@ -897,14 +897,14 @@
     field.setSelectionRange(start, end);
     return true;
   }
-  let card = $state<{ passage: number; start: number; end: number; label: string; options: string[]; error: string } | null>(null);
+  let card = $state<{ passage: number; start: number; end: number; options: string[] } | null>(null);
   const openCard = async () => {
     const target = (cursor && passages.find((p) => p.key === cursor!.passage)) ?? passages.find((p) => p.kind === "wording") ?? passages[0];
     if (!target) return;
     const text = shown(target);
     const at = cursor && cursor.passage === target.key ? cursor : { passage: target.key, start: text.length, end: text.length };
     const selected = text.slice(at.start, at.end).trim();
-    card = { passage: target.key, start: at.start, end: at.end, label: "", options: selected ? [selected, ""] : [""], error: "" };
+    card = { passage: target.key, start: at.start, end: at.end, options: selected ? [selected, ""] : [""] };
     await tick();
     focusId(`${uid}-card-label`);
   };
@@ -917,14 +917,8 @@
         ...set.documents.flatMap((d) => blankNamesIn(working(d.id))),
       ]),
     );
-  const confirmCard = () => {
+  const confirmCard = ({ label, options }: { label: string; options: string[] }) => {
     if (!card) return;
-    const checked = checkBlank(card);
-    if ("error" in checked) {
-      card.error = checked.error;
-      return;
-    }
-    const { label, options } = checked;
     const target = passages.find((p) => p.key === card!.passage);
     if (!target) {
       card = null;
@@ -1657,49 +1651,20 @@
     </div>
   {/if}
   {#if card}
-    <div class="editor-card" role="group" aria-label="Make a blank">
-      <label class="field" for={`${uid}-card-label`}>
-        What is being chosen?
-        <input
-          id={`${uid}-card-label`}
-          value={card.label}
-          oninput={(e) => (card!.label = e.currentTarget.value)}
-          placeholder="For example, the fee"
-        />
-      </label>
-      <fieldset class="field">
-        <legend>Options for the convention</legend>
-        {#each card.options as o, i (i)}
-          <span class="editor-actions">
-            <input aria-label={`Option ${i + 1}`} value={o} oninput={(e) => (card!.options[i] = e.currentTarget.value)} />
-            {#if card.options.length > 1}<button
-                class="btn is-plain"
-                type="button"
-                onclick={() => (card!.options = card!.options.filter((_, j) => j !== i))}
-              >
-                Remove option {i + 1}
-              </button>{/if}
-          </span>
-        {/each}
-        <button class="btn is-plain" type="button" onclick={() => card!.options.push("")}>Add an option</button>
-      </fieldset>
-      {#if card.error}<p class="help" role="alert">{card.error}</p>{/if}
-      <div class="editor-actions">
-        <button class="btn" type="button" onclick={confirmCard}>Insert blank</button>
-        <button
-          class="btn is-plain"
-          type="button"
-          onclick={() => {
-            const at = card?.passage;
-            card = null;
-            const t = passages.find((p) => p.key === at);
-            void tick().then(() => t && focusId(`${uid}-p${t.key}${t.kind === "section" ? "-text" : ""}`));
-          }}
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
+    <!-- Opening the card again starts a fresh draft, as it always did. -->
+    {#key card}
+      <EditorBlankCard
+        id={uid}
+        options={card.options}
+        onInsert={confirmCard}
+        onCancel={() => {
+          const at = card?.passage;
+          card = null;
+          const t = passages.find((p) => p.key === at);
+          void tick().then(() => t && focusId(`${uid}-p${t.key}${t.kind === "section" ? "-text" : ""}`));
+        }}
+      />
+    {/key}
   {/if}
   {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
   <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />

@@ -453,8 +453,9 @@
     );
   };
 
-  /** True while any of the sheets the screen lists as a dialog is open (the placement and count-correction sheets are not in that list). */
-  export const isOpen = () => statusOpen || decisionOpen || foldOpen || reconsiderOpen || considerOpen || withdrawOpen || releaseOpen;
+  /** True while any sheet this component owns is open (the screen reads it for its one gold button). */
+  export const isOpen = () =>
+    statusOpen || decisionOpen || foldOpen || reconsiderOpen || considerOpen || withdrawOpen || releaseOpen || placeOpen || correctOpen;
   export const openWithdraw = (action: "withdraw" | "restore") => {
     wdAction = action;
     wdNote = "";

@@ -372,7 +372,7 @@ CREATE TABLE snapshot_body (
   engine TEXT NOT NULL,
   revision INTEGER NOT NULL,
   visibility TEXT NOT NULL,
-  body TEXT NOT NULL
+  body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
 -- Where each filed proposal sits in that body (a JSON path), rewritten with it.
