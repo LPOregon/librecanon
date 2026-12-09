@@ -405,7 +405,7 @@ export async function finishWrite(
 
 export async function captureIdea(ctx: Ctx): Promise<Response> {
   const { db, body, now, member } = ctx;
-  const set = writeSet(ctx, "propose");
+  const set = writeSet(ctx, "comment");
   if (set instanceof Response) return set;
   const { ideaId } = body;
   const title = oneLine(body["title"], 120);
@@ -465,7 +465,7 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   return finishWrite(
     ctx,
     set,
-    "propose",
+    "comment",
     [
       docGuard(db, set, anchor),
       configGuard(db, set, config.raw),
@@ -572,6 +572,19 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
     const used = await db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ id: string }>();
     const id = nextLetter(used.results.map((r) => r.id));
     const revision = row.rev + 1;
+    // An alternate or non-voting member may leave an idea but cannot edit or file a proposal, so when the chair files it the chair owns the proposal.
+    const ownerRole =
+      author || row.proposer_fingerprint === null
+        ? "member"
+        : ((
+            await db
+              .prepare("SELECT role FROM member_roles WHERE fingerprint = ? AND set_id = ?")
+              .bind(row.proposer_fingerprint, set)
+              .first<{ role: string }>()
+          )?.role ?? "");
+    const owner = (MAY.propose as readonly string[]).includes(ownerRole)
+      ? { print: row.proposer_fingerprint, name: row.proposer_name }
+      : { print: member.fingerprint, name: member.name };
     const out = await commitStored(
       ctx,
       [
@@ -582,9 +595,9 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
         ...baseGuards(db, set, draft.changes, bases),
         db
           .prepare(
-            "UPDATE proposals SET id = ?, number = (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), filed_rev = ?, current_rev = ?, cycle = ?, status_id = ?, updated_at = ? WHERE set_id = ? AND id = ?",
+            "UPDATE proposals SET id = ?, number = (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), filed_rev = ?, current_rev = ?, cycle = ?, status_id = ?, updated_at = ?, proposer_fingerprint = ?, proposer_name = ? WHERE set_id = ? AND id = ?",
           )
-          .bind(id, revision, revision, config.cycle, config.status, now, set, row.id),
+          .bind(id, revision, revision, config.cycle, config.status, now, owner.print, owner.name, set, row.id),
         revisionRow(db, set, id, revision, "file", ctx, draft, { origin: null, report: null }),
         bump(db, now),
         db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
@@ -597,7 +610,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
         rev: revision,
         cycle: config.cycle,
         status: config.status,
-        proposer: row.proposer_name,
+        proposer: owner.name,
         origin: null,
         draft,
       }),

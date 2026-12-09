@@ -119,7 +119,7 @@
   <h3 id="admin-committee" tabindex="-1">Committee settings</h3>
   <p class="help">
     {#if ctx.isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it
-      does not set the rule.{:else}Only an admin can change these.{/if}
+      does not set the rule.{:else}Only an admin can change these; ask one if they need to change.{/if}
   </p>
   <div class="fields" oninput={ctx.unmark} onchange={ctx.unmark}>
     <label class="field">

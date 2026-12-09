@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, proposal, signIn, openMore } from "./helpers";
 
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
-const AUTHOR = "Seed import";
+const AUTHOR = "Wren Ashby";
 
 test("open one, see the proposed wording", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
@@ -918,6 +918,21 @@ test("the header shows when it was revised, its condition and its origin", async
   await expect(head).toContainText("Revised 12 Nov 2026");
   await expect(head).toContainText("condition: If the budget passes");
   await expect(head).toContainText("origin: 2024 report, p. 3");
+});
+
+test("an undecided open proposal names the next step while the convention is ahead, and nothing after it", async ({ page }) => {
+  await patch(page, (json) => {
+    birthdayParty(json).config.convention = { name: "the 2099 convention", date: "2099-05-01" };
+  });
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(page.getByText("Next: the committee decides, then it can go to the 2099 convention on 1 May 2099.")).toBeVisible();
+  await patch(page, (json) => {
+    birthdayParty(json).config.convention = { name: "the 2001 convention", date: "2001-05-01" };
+  });
+  await page.goto("/#/birthday-party/p/4.1");
+  await page.reload();
+  await expect(page.locator(".head")).toBeVisible();
+  await expect(page.getByText(/^Next:/)).toHaveCount(0);
 });
 
 const decisionButton = (page: Page) => stageZone(page).getByRole("button", { name: "Record the committee's decision", exact: true });

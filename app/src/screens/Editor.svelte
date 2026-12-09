@@ -30,9 +30,10 @@
   import { onMount, tick, untrack } from "svelte";
   import type { Action } from "svelte/action";
   import { recoveryFocus } from "../recoveryFocus";
+  import Toast from "../Toast.svelte";
   import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
   import { hashFor } from "../../core/route";
-  import { ensureWorkerSession, mayPropose, session } from "../../core/session";
+  import { ensureWorkerSession, mayComment, mayPropose, session } from "../../core/session";
   import { checkWriteRecord, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
   import { editsOf } from "../../core/merge/difflib";
@@ -171,7 +172,17 @@
       openedUndecided &&
       !liveSet.proposals.find((p) => p.id === proposal?.id)?.minorityReport,
   );
-  const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
+  let capturing = $state(untrack(() => open.capture !== undefined));
+  // A capture only saves an idea, which anyone who reads and comments may do (SPEC §10); filing it as a proposal needs the proposing roles.
+  const mayWrite = $derived(
+    agreeing
+      ? canRecord
+      : proposal && !open.idea
+        ? $session !== null
+        : open.capture && capturing
+          ? mayComment($session, set.id)
+          : mayPropose($session, set.id),
+  );
   const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
   const uid = $props.id();
 
@@ -564,7 +575,6 @@
   );
 
   let title = $state(untrack(() => proposal?.title ?? open.capture?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))));
-  let capturing = $state(untrack(() => open.capture !== undefined));
   let sections = $state<Section[]>(
     untrack(() => {
       const saved = proposal?.body ?? [];
@@ -595,6 +605,7 @@
   let after = $state<{ goTo?: string } | null>(null);
   /** The motion this editor last filed while staying open (SPEC §9 Working passage). */
   let filedNote = $state<{ id: string; href: string } | null>(null);
+  let toaster: Toast | undefined = $state();
   let recoverBtn: HTMLButtonElement | undefined = $state();
   let saveBtn: HTMLButtonElement | undefined = $state();
   // When a recovery appears its button takes focus: the control that was just clicked is now disabled.
@@ -1106,6 +1117,7 @@
       submitted = false;
       error = null;
       filedNote = { id: filedId, href: hashFor({ kind: "proposal", set: set.id, id: filedId }) };
+      toaster?.show(`Filed as #${filedId}`);
       return true;
     };
     try {
@@ -1196,7 +1208,7 @@
       : capturing
         ? "Suggest wording"
         : open.idea
-          ? "Develop wording"
+          ? "Write the wording"
           : proposal
             ? `Edit #${proposal.id}`
             : parent
@@ -1206,9 +1218,10 @@
   // In place the app around the editor is not inert as it is under the sheet: start in the wording, and a link out asks first, as Cancel does.
   onMount(() => {
     const first = ordered[0];
-    if (inPlace || open.passages.some((p) => p.highlight))
+    if (inPlace || open.capture || open.passages.some((p) => p.highlight))
       void tick().then(() => {
-        if (!focusHighlight() && inPlace && first) focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
+        if (!focusHighlight() && (inPlace || open.capture) && first)
+          focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
       });
     if (!inPlace) return;
     // shortcut: the back button is not guarded; the typed wording survives as the draft. Add a route guard if members lose titles this way.
@@ -1266,7 +1279,7 @@
             blocked ||
             after !== null ||
             owing.length > 0 ||
-            (capturing && !title.trim()) ||
+            (open.capture && !title.trim()) ||
             !mayWrite ||
             stale ||
             !!warnThird ||
@@ -1666,6 +1679,7 @@
       />
     {/key}
   {/if}
+  <Toast bind:this={toaster} top silent />
   {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
   <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />
 {/snippet}
@@ -1739,28 +1753,32 @@
     </fieldset>
   {/if}
   {#if !agreeing}
-    <label class="field">Title<input maxlength={120} value={title} oninput={(e) => (title = e.currentTarget.value)} /></label>
-    {#if capturing}
+    <label class="field">
+      Title<input id={`${uid}-title-input`} maxlength={120} value={title} oninput={(e) => (title = e.currentTarget.value)} />
+    </label>
+    {#if capturing && mayPropose($session, set.id)}
       <button
         class="btn is-plain"
         type="button"
         onclick={() => {
           capturing = false;
-          void tick().then(() =>
-            document
-              .getElementById(
-                missingFields.length
+          // The idea was titled from the heading above; a proposal is named by its writer.
+          if (title === open.capture?.title) title = "";
+          requestAnimationFrame(() =>
+            focusId(
+              !title.trim()
+                ? `${uid}-title-input`
+                : missingFields.length
                   ? `${uid}-section-${sections.findIndex((x) => isRequired(x.heading) && !x.text.trim())}`
                   : `${uid}-p${wordingPassages[0]?.key}`,
-              )
-              ?.focus(),
+            ),
           );
         }}
       >
         File as a proposal now
       </button>
     {:else}
-      {#if missingFields.length}<p class="help">{open.capture ? "Add" : "Before publication, add"} {missingFields.join(", ")}.</p>{/if}
+      {#if missingFields.length && !open.capture}<p class="help">Before publication, add {missingFields.join(", ")}.</p>{/if}
       {#if open.capture}<ReasonChips
           pick={(reason) => {
             const i = sections.findIndex((x) => isRequired(x.heading));

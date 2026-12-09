@@ -22,6 +22,7 @@ const route = "/api/passage-ideas";
 const pat = "pat@example.org";
 const lee = "lee@example.org";
 const alex = "alex@example.org";
+const nina = "nina@example.org";
 const anchor = () => ({ docId: "bylaws", sha, start: 3, end: 4 });
 const capture = (over: Record<string, unknown> = {}) =>
   call(route, { set: "birthday-party", ideaId: IDEA, anchor: anchor(), title: "Timing", question: "Should the deadline change?", ...over });
@@ -68,6 +69,7 @@ beforeEach(async () => {
     [pat, "Pat Member", { "birthday-party": "member" }, true],
     [lee, "Lee Peer", { "birthday-party": "member" }, false],
     [alex, "Alex Alternate", { "birthday-party": "alternate" }, false],
+    [nina, "Nina Nonvoting", { "birthday-party": "nonvoting" }, false],
     ["outsider@example.org", "Other Chair", { other: "chair" }, false],
     ["admin@example.org", "Admin Only", {}, true],
   ] as const) {
@@ -324,6 +326,46 @@ it("lets the set's chair file a member's idea; the author stays the proposer and
     .prepare("SELECT editor_name FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = 'A' ORDER BY rev DESC LIMIT 1")
     .first();
   expect(editor).toEqual({ editor_name: "Chris Chair" });
+});
+
+it("makes the chair the proposer when filing an alternate's idea, since an alternate cannot edit a proposal", async () => {
+  await withChair();
+  expect(
+    (await call(route, { set: "birthday-party", anchor: anchor(), title: "Timing", ideaId: IDEA, draft: worded(with45()) }, alex)).status,
+  ).toBe(201);
+  expect(
+    (await call(`${route}/${IDEA}/file`, { set: "birthday-party", expectedRev: 1, expectedVisibility: "private" }, chairAddr)).status,
+  ).toBe(201);
+  expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toMatchObject([{ id: "A", author: "Chris Chair" }]);
+});
+
+// SPEC §10: people who read and comment (alternate, non-voting) may put a question or a suggested wording on a passage, as at a meeting.
+// Developing the wording, filing and amending stay with members and the chair.
+it("lets an alternate and a non-voting member capture a question and a wording suggestion on a passage", async () => {
+  const body = { set: "birthday-party", anchor: anchor(), title: "Timing" };
+  for (const [who, n] of [
+    [alex, 0],
+    [nina, 1],
+  ] as const) {
+    const ideaId = n === 0 ? IDEA : REPLY;
+    expect((await call(route, { ...body, ideaId, question: "Why thirty?" }, who)).status).toBe(201);
+    const wording = REPLY.replace(/b$/, n === 0 ? "e" : "f");
+    expect((await call(route, { ...body, ideaId: wording, draft: worded(with45()) }, who)).status).toBe(201);
+  }
+  expect((await call(route, { ...body, ideaId: FIRST, question: "Why thirty?" }, "outsider@example.org")).status).toBe(403);
+});
+
+it("keeps developing, filing and editing a passage idea with its author or chair when the author only comments", async () => {
+  await withChair();
+  expect(
+    (await call(route, { set: "birthday-party", ideaId: IDEA, anchor: anchor(), title: "Timing", question: "Why thirty?" }, nina)).status,
+  ).toBe(201);
+  const seen = (await json(await get(`idea=${IDEA}`, nina))) as { canEdit: boolean; canFile: boolean; canResolve: boolean };
+  expect(seen).toMatchObject({ canEdit: false, canFile: false, canResolve: true });
+  expect((await call(`${route}/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, ...draft(with45()) }, nina)).status).toBe(403);
+  expect((await fileWith({}, nina)).status).toBe(403);
+  expect((await call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId: REPLY, body: "Thanks." }, nina)).status).toBe(201);
+  expect((await t.db.prepare("SELECT COUNT(*) AS count FROM proposals WHERE number IS NOT NULL").first())?.["count"]).toBe(0);
 });
 
 it("refuses filing by a member who is not the author, a chair of another set, and an alternate", async () => {

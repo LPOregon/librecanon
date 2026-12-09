@@ -167,7 +167,7 @@ test("a selection made while signed out comes back as the open editor after the 
 
 test("editing only the title still saves, and a blank typed away is not sent", async ({ page }) => {
   const sent = await mockWrites(page);
-  await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+  await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
@@ -207,7 +207,7 @@ test("on Combined, selecting changed text offers Amend and Comment, and the amen
 });
 
 test("Edit opens on the exact changed passage", async ({ page }) => {
-  await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+  await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/p/4.2");
   await page.getByText("Redline", { exact: true }).click();
   const changed = await page.locator(".doc .hunk ins").first().innerText();

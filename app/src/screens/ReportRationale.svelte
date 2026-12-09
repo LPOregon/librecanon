@@ -4,7 +4,7 @@
   // chair can accept one as written. The voted wording never changes here; a change of substance goes through the decision path.
   import Markdown from "../Markdown.svelte";
   import { acceptRationale, loadRationales, refusalText, saveWrite, submitRationale, type WriteRequest } from "../../core/client";
-  import { fmtDate, fmtDateTime } from "../../core/format";
+  import { fmtDateTime, fmtLocalDate } from "../../core/format";
   import { appliedRationales, reportBody } from "../../core/report";
   import { mayComment, session } from "../../core/session";
   import type { RationaleRecord, RationaleState, RationaleView, SetSnapshot, SnapProposal } from "../../core/snapshot";
@@ -145,7 +145,7 @@
       {@const used = applied.find((r) => r.heading === heading)}
       {@const mine = byHeading(heading)}
       <h3>{heading}</h3>
-      {#if used}<p class="meta">Accepted after the vote by {used.acceptedBy} · {fmtDate(used.acceptedAt)}</p>{/if}
+      {#if used}<p class="meta">Accepted after the vote by {used.acceptedBy} · {fmtLocalDate(used.acceptedAt)}</p>{/if}
       {#if used}
         <div class="argument"><Markdown text={used.text} /></div>
       {:else if textFor(heading)}
@@ -160,12 +160,12 @@
               <article class="comment">
                 <header>
                   <span class="name">{r.submittedBy}</span>
-                  <time datetime={r.submittedAt} title={fmtDateTime(r.submittedAt)}>{fmtDate(r.submittedAt)}</time>
+                  <time datetime={r.submittedAt} title={fmtDateTime(r.submittedAt)}>{fmtLocalDate(r.submittedAt)}</time>
                 </header>
                 <Markdown text={r.text} />
                 <p class="meta">
                   {STATE[r.state]} · for revision {r.revision}{r.acceptedBy ? ` · accepted by ${r.acceptedBy}` : ""}{r.acceptedAt
-                    ? ` · ${fmtDate(r.acceptedAt)}`
+                    ? ` · ${fmtLocalDate(r.acceptedAt)}`
                     : ""}
                 </p>
                 {#if view?.canAccept && r.state === "pending"}
@@ -210,7 +210,7 @@
             <article class="comment">
               <header>
                 <span class="name">{r.submittedBy}</span>
-                <time datetime={r.submittedAt} title={fmtDateTime(r.submittedAt)}>{fmtDate(r.submittedAt)}</time>
+                <time datetime={r.submittedAt} title={fmtDateTime(r.submittedAt)}>{fmtLocalDate(r.submittedAt)}</time>
               </header>
               <Markdown text={r.text} />
               <p class="meta">{r.heading} · {STATE[r.state]}</p>

@@ -13,6 +13,7 @@ source_doc: "Fictional fixture, written for LibreCanon's tests"
 proposals:
   - id: "1"
     title: Executive Committee seats for registered members only
+    proposer: Wren Ashby
     edits:
       - find: "Executive Committee members must be sustaining members, and none may be registered to vote as a member of any other party."
         replace: "Executive Committee members must be both sustaining members and registered members."
@@ -22,6 +23,7 @@ proposals:
 
   - id: "1a"
     title: District representative eligibility clarified
+    proposer: Wren Ashby
     edits:
       - find: "at least five sustaining members from it"
         replace: "at least five eligible members from it"
@@ -36,6 +38,7 @@ proposals:
 
   - id: "1b"
     title: Waiting period change for convention district caucuses
+    proposer: Imogen Vale
     edits:
       - find: "for the district in the Party's records thirty days prior to the convention."
         replace: "for the district in the Party's records forty-five days prior to the convention."
@@ -48,6 +51,7 @@ proposals:
 
   - id: "1c"
     title: National convention delegates must be registered members of the Party
+    proposer: Tobias Marsh
     edits:
       - find: "(c) free of any voter registration naming a different party."
         replace: "(c) registered members of the Party."
@@ -60,6 +64,7 @@ proposals:
 
   - id: "2"
     title: Circulate minutes within two weeks
+    proposer: Wren Ashby
     edits:
       - find: "A quorum of the Executive Committee is one-fourth of its members."
         replace: |-
@@ -69,6 +74,7 @@ proposals:
 
   - id: "3"
     title: Let members petition for a nominating convention
+    proposer: Rowan Tull
     edits:
       - find: "## Article XI – Nominating Conventions"
         replace: "## Article XI – Nominating Procedures"
@@ -81,6 +87,7 @@ proposals:
 
   - id: "4.0"
     title: Let every attending member vote on all nominations, statewide and district
+    proposer: Wren Ashby
     alternatives: ["4.1"]
     edits:
       - find: "may vote on nominations for offices whose districts include the member's home address."
@@ -91,11 +98,10 @@ proposals:
     problems: >-
       Without a waiting period, a voter who changes registration the week before the convention can
       vote on every nomination.
-    notes: >-
-      Kept as a fixture: the parent of the rebase scenarios and the declared alternative of #4.1.
 
   - id: "4.1"
     title: Raised quorum for other-party nominees
+    proposer: Tobias Marsh
     alternatives: ["4.0"]
     edits:
       - find: "A majority of the registered members signed in at the convention is a quorum."
@@ -114,6 +120,7 @@ proposals:
 
   - id: "4.2"
     title: Waiting period for voting members
+    proposer: Wren Ashby
     edits:
       - find: "Every registered member who signs in at the convention"
         replace: "Every member who was registered forty-five days prior to the convention and signs in"
@@ -128,6 +135,7 @@ proposals:
 
   - id: "4.3"
     title: Sixty-day convention notice
+    proposer: Rowan Tull
     edits:
       - find: "at least thirty days"
         replace: "at least sixty days"
@@ -135,6 +143,7 @@ proposals:
 
   - id: "4.4"
     title: Electronic convention notice
+    proposer: Imogen Vale
     edits:
       - find: "to all sustaining members by mail"
         replace: "to all sustaining members by email"
@@ -142,6 +151,7 @@ proposals:
 
   - id: "5"
     title: Nominees must be registered members, with a waiting period
+    proposer: Tobias Marsh
     alternatives: ["5-alt"]
     edits:
       - find: "The nominee for a public office is the registered member with the most votes, provided that member has a majority."
@@ -157,6 +167,7 @@ proposals:
 
   - id: "5-alt"
     title: Permit fusion nominees from other parties only when no registered member runs
+    proposer: Rowan Tull
     alternatives: ["5"]
     edits:
       - find: "Failing that, a sustaining member who has a majority"
@@ -171,6 +182,7 @@ proposals:
 
   - id: "6"
     title: Nominees must attend their nominating convention
+    proposer: Imogen Vale
     edits:
       - find: "A majority of the registered members signed in at the convention is a quorum."
         replace: |-
@@ -185,6 +197,7 @@ proposals:
 
   - id: "7"
     title: Send meeting notices to the whole membership
+    proposer: Wren Ashby
     edits:
       - find: "to every member of the Executive Committee."
         replace: "to every member of the Party."
@@ -227,6 +240,7 @@ proposals:
 
   - id: "9"
     title: Vacate seats after repeated absences
+    proposer: Rowan Tull
     edits:
       - find: "## Article VIII – Finances"
         replace: |-
@@ -245,6 +259,7 @@ proposals:
 
   - id: "3a"
     title: Convene before the filing deadline
+    proposer: Imogen Vale
     edits:
       - find: "as candidates for public office."
         replace: "as candidates for public office, at least thirty days before the state filing deadline."

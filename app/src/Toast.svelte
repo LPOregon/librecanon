@@ -2,7 +2,7 @@
   import { onDestroy } from "svelte";
 
   /** The words are already announced where they are written: the toast is for the eye only. */
-  let { silent = false }: { silent?: boolean } = $props();
+  let { silent = false, top = false }: { silent?: boolean; top?: boolean } = $props();
 
   const SHOW_MS = 6000; // DESIGN §7: one line, 6 s
   let text = $state("");
@@ -20,5 +20,5 @@
 
 <!-- The live region exists before its text does, so screen readers announce the change. -->
 <div role={silent ? undefined : "status"} aria-live={silent ? undefined : "polite"} aria-hidden={silent || undefined}>
-  {#if text}<div class="toast">{text}</div>{/if}
+  {#if text}<div class="toast" class:is-top={top}>{text}</div>{/if}
 </div>

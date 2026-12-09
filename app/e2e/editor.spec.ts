@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chooseSection, failSnapshot, birthdayParty, mockWrites, patch, proposal, signIn, selectSentence, fileNow } from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
-const AUTHOR = "Seed import";
+const AUTHOR = "Wren Ashby";
 const CHAIR = { name: AUTHOR, roles: { "birthday-party": "chair" } };
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 
@@ -76,14 +76,15 @@ test("filing from Text asks for the required fields first, with one-tap reasons"
   await page.getByRole("button", { name: "Suggest wording" }).click();
   await page.getByRole("button", { name: "File as a proposal now" }).click();
   const dialog = page.getByRole("region", { name: "Propose a change" });
+  await expect(dialog.getByLabel("Title")).toBeFocused();
   await expect(dialog.getByLabel("Justification")).toBeVisible();
-  await expect(dialog.getByText("Add Justification.")).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await dialog
     .getByLabel(/^Your wording/)
     .first()
     .fill("A quorum of the Executive Committee is one-third of its members.");
   await expect(dialog.getByRole("button", { name: "Propose", exact: true })).toBeDisabled();
+  await dialog.getByLabel("Title").fill("One-third quorum");
   await dialog.getByRole("button", { name: "Fixes a typo" }).click();
   await expect(dialog.getByLabel("Justification")).toHaveValue("Fixes a typo.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
@@ -583,11 +584,12 @@ test("someone not signed in who selects wording is sent to sign in, not to a dea
   await expect.poll(() => login).toBe(1);
 });
 
-test("an alternate is not offered a way to propose", async ({ page }) => {
+test("an alternate may suggest wording but is not offered a way to file it", async ({ page }) => {
   await signIn(page, { name: "Alt", roles: { "birthday-party": "alternate" } });
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await expect(page.getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await expect(page.getByRole("button", { name: "File as a proposal now" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign in to suggest wording" })).toHaveCount(0);
 });
 

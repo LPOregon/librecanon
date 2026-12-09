@@ -15,7 +15,7 @@ import {
   fileNow,
 } from "./helpers";
 
-const CHAIR = { name: "Seed import", roles: { "birthday-party": "chair" } };
+const CHAIR = { name: "Wren Ashby", roles: { "birthday-party": "chair" } };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
 const LINES: string[] = birthdayParty(snap).documents[0].base.text.split("\n");
 const L245 = LINES[245]!;
@@ -279,6 +279,7 @@ test("50 days’ notice: reword the conflict, file timing alone, then email alon
   await expect(field(dialog)).toHaveValue(has(NOTICE("50", "email")));
   await expect(dialog.getByLabel("Justification")).toHaveValue("");
   // Email alone, against the adopted text: "30 days" stays.
+  await dialog.getByLabel("Title").fill("Delivery by email");
   await dialog.getByLabel("Justification").fill("Delivery.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(2);
@@ -767,8 +768,8 @@ for (const choice of ["keep", "accept"] as const) {
     await dialog.getByRole("button", { name: "Propose", exact: true }).click();
     await expect.poll(() => sent.length).toBe(1);
     const body = sent[0]!.body;
-    // No title was typed: Suggest wording on Text names the idea after the nearest heading above the passage, and filing keeps it.
-    expect(body["title"]).toBe("Article XI – Nominating Conventions");
+    // Filing from an idea asks for a title; fileNow typed one.
+    expect(body["title"]).toBe("Filed from the text");
     const text = body["changes"][0].text as string;
     expect(text).toContain(chosen);
     expect(text).not.toContain(other);

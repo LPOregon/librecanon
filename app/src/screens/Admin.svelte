@@ -16,7 +16,7 @@
   } from "../../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../../core/review";
   import { ROLE_WORDS, ROLES, roleWords } from "../../core/members";
-  import { fmtDate } from "../../core/format";
+  import { fmtLocalDate } from "../../core/format";
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
   import AdminBackup from "./AdminBackup.svelte";
@@ -664,8 +664,9 @@
     {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
     {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
     {#if drift}<p class="notice">
-        The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtDate(drift.since)}. {drift.step ===
-        "held"
+        The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtLocalDate(
+          drift.since,
+        )}. {drift.step === "held"
           ? "An admin must choose Check sign-in list and confirm the large removal."
           : isAdmin
             ? "Choose Check sign-in list."

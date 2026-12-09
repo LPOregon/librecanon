@@ -173,6 +173,8 @@ export async function fileNow(page: Page) {
   await page.getByRole("button", { name: "File as a proposal now" }).click();
   const chip = page.getByRole("button", { name: "Fixes a typo" });
   if (await chip.count()) await chip.click();
+  // Filing from an idea asks for a title: the heading it was saved under is not carried over.
+  await page.getByRole("region", { name: "Propose a change" }).getByLabel("Title").fill("Filed from the text");
   await page
     .getByRole("region", { name: "Propose a change" })
     .getByLabel(/^Your wording/)

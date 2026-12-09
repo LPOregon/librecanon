@@ -30,6 +30,7 @@
     suggest?: (docId: string, range: Range) => PopoverAction | undefined;
     resolve: (pick: SelectionHit, comparison?: PassageResume["comparison"]) => PopoverAction[];
   } = $props();
+  const hintId = (label: string) => `selection-hint-${label.replace(/\W+/g, "-")}`;
   let menu: HTMLDivElement = $state()!;
   let actions = $state<PopoverAction[]>([]);
   let more = $state(false);
@@ -285,7 +286,16 @@
     if (e.newState === "closed") quote = "";
   }}
 >
-  {#each lead as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}
+  {#each lead as a (a.label)}
+    <button
+      type="button"
+      aria-label={"hint" in a ? a.label : undefined}
+      aria-describedby={"hint" in a ? hintId(a.label) : undefined}
+      onclick={() => runAction(a)}
+    >
+      <span>{a.label}</span>{#if "hint" in a}<span class="help" id={hintId(a.label)}>{a.hint}</span>{/if}
+    </button>
+  {/each}
   {#if rest.length > 0}
     <button
       type="button"
@@ -299,9 +309,19 @@
       More
     </button>
     {#if more}<div id="more-actions">
-        {#each rest as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}
+        {#each rest as a (a.label)}
+          <button
+            type="button"
+            aria-label={"hint" in a ? a.label : undefined}
+            aria-describedby={"hint" in a ? hintId(a.label) : undefined}
+            onclick={() => runAction(a)}
+          >
+            <span>{a.label}</span>{#if "hint" in a}<span class="help" id={hintId(a.label)}>{a.hint}</span>{/if}
+          </button>
+        {/each}
       </div>{/if}
   {/if}
+  {#if !lead.some((a) => "signIn" in a)}<p class="meta">Your selection stays until you clear it.</p>{/if}
 </div>
 
 {#if notice}<p class="meta" role="status">{notice}</p>{/if}

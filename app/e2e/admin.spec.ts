@@ -594,7 +594,7 @@ test("a chair sees Committee only, and the committee settings read-only with a l
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Committee", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance", exact: true })).toHaveCount(0);
-  await expect(page.getByText("Only an admin can change these.")).toBeVisible();
+  await expect(page.getByText("Only an admin can change these; ask one if they need to change.")).toBeVisible();
   await expect(page.getByLabel("Cycle", { exact: true })).not.toBeEditable();
   await expect(page.getByLabel("Cycle", { exact: true })).toBeEnabled(); // read-only, not disabled: it stays readable and reachable by keyboard
   await expect(page.getByRole("button", { name: "Save committee settings" })).toHaveCount(0);

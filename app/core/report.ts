@@ -36,7 +36,10 @@ export function moveId(order: string[], id: string, by: -1 | 1): string[] {
 /** Hard conflicts between open proposals, optionally limited to pairs involving one proposal. */
 export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, string[]> {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
-  const open = set.proposals.filter((p) => p.state === "open" && !isWithdrawn(p));
+  // A top-level proposal the committee decided against (decided, not in the package; an amendment is never settled this way, since an adopted one joins the package with its parent) no longer clashes with the rest; its own page still lists what it would have.
+  const settled = (p: SnapProposal) =>
+    p.parentId === undefined && isDecided(set, p) && set.config.statuses.find((x) => x.id === p.status)?.in_package !== true;
+  const open = set.proposals.filter((p) => p.state === "open" && !isWithdrawn(p) && (p.id === proposalId || !settled(p)));
   const map = new Map<string, string[]>(open.map((p) => [p.id, []]));
   const pair = (a: string, b: string) => {
     if (isAncestor(byId, a, b) || isAncestor(byId, b, a)) return;
@@ -78,6 +81,16 @@ export function packageList(set: SetSnapshot): SnapProposal[] {
   const under = (t: SnapProposal) => kids.filter((k) => top(k).id === t.id);
   const placed = new Set(tops.flatMap((t) => under(t).map((k) => k.id)));
   return [...tops.flatMap((t) => [t, ...under(t)]), ...kids.filter((k) => !placed.has(k.id))];
+}
+
+/** Open top-level proposals the committee decided and left out of the package (not recommended), in report order: the Report closes with them, title and result only. */
+export function notRecommended(set: SetSnapshot): Array<{ p: SnapProposal; label: string; date?: string }> {
+  return reportList(set)
+    .filter((p) => isDecided(set, p) && set.config.statuses.find((x) => x.id === p.status)?.in_package !== true)
+    .map((p) => {
+      const date = standingDecision(set, p)?.date;
+      return { p, label: set.config.statuses.find((x) => x.id === p.status)?.label ?? p.status, ...(date && { date }) };
+    });
 }
 
 /** The second part's heading when a package holds items to ratify as well as new ones (SPEC §5, R12). */

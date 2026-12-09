@@ -16,6 +16,7 @@ import {
   conflictPairs,
   conflictsWith,
   moveId,
+  notRecommended,
   packageEntries,
   packageList,
   reportBody,
@@ -134,6 +135,35 @@ describe("conflict counts", () => {
     expect(map.get("a")).not.toContain("kid");
     expect(map.has("w")).toBe(false);
     expect(map.get("far")).toEqual([]);
+  });
+  it("leaves out a decided proposal that is not in the package, but still lists it on its own page", () => {
+    const decided = withProposals(s, [
+      mk(s, "a", 1, "A"),
+      mk(s, "b", 2, "B", { status: "not-recommended", locked: true } as Partial<SnapProposal>),
+    ]);
+    expect(conflictMap(decided).has("b")).toBe(false);
+    expect(conflictMap(decided).get("a")).toEqual([]);
+    expect(conflictMap(decided, "b").get("b")).toEqual(["a"]);
+  });
+  it("keeps an adopted amendment in conflict detection, since it joins the package with its parent", () => {
+    const withKid = withProposals(s, [
+      recommend(mk(s, "a", 1, "A")),
+      recommend(mk(s, "b", 2, "B")),
+      { ...mk(s, "kid", 3, "K", { parentId: "a" }), status: "adopted", locked: true } as SnapProposal,
+    ]);
+    expect(conflictMap(withKid).get("kid")).toContain("b");
+  });
+  it("lists the decided proposals left out of the package, in report order, with the result and its date", () => {
+    const decided = withProposals(s, [
+      mk(s, "a", 1, "A"),
+      {
+        ...mk(s, "b", 2, "B"),
+        ...recommend(mk(s, "b", 2, "B"), "not-recommended"),
+        statusHistory: [{ id: "1", status: "not-recommended", date: "2026-11-09" }],
+      },
+      recommend(mk(s, "c", 3, "C")),
+    ]);
+    expect(notRecommended(decided).map((x) => [x.p.id, x.label, x.date])).toEqual([["b", "Not recommended", "2026-11-09"]]);
   });
   it("runs over the largest fixture well inside a second (O(n²) merges; ~15 open proposals)", () => {
     const t = performance.now();

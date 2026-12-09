@@ -38,7 +38,9 @@ test("the interim report links to pending proposals and live prints keep the edi
   await patch(page, pack);
   await page.goto("/#/birthday-party/reports");
   await expect(page.getByText(/index of proposals and amendments/i)).toBeVisible();
-  await expect(page.getByText("Proposals outside the package are left out of the Report.")).toBeVisible();
+  await expect(
+    page.getByText("Proposals outside the package are left out of the Report, except for a closing list of those not recommended."),
+  ).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeHidden();
   await expect(page.getByText(/Live draft from the current record/)).toBeVisible();
@@ -47,6 +49,35 @@ test("the interim report links to pending proposals and live prints keep the edi
   await page.emulateMedia({ media: "screen" });
   await page.getByRole("link", { name: "pending proposals" }).click();
   await expect(page.getByRole("button", { name: /^Awaiting decision\b/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the Report closes with the proposals the committee did not recommend, by number, title and result only", async ({ page }) => {
+  await patch(page, (json) => {
+    pack(json);
+    const p = proposal(json, "3");
+    Object.assign(p, {
+      status: "not-recommended",
+      locked: true,
+      statusHistory: [{ id: "9", status: "not-recommended", date: "2026-03-03", by: "Chair", tally: { yes: 1, no: 9, abstain: 0 } }],
+    });
+  });
+  await page.goto("/#/birthday-party/reports");
+  const closing = page.getByRole("region", { name: "Not recommended" });
+  await expect(closing.getByRole("listitem")).toHaveCount(1);
+  await expect(closing).toContainText(/^Not recommended\s*#3 — .+ · 3 Mar 2026$/);
+});
+
+test("the closing Not recommended list shows even when nothing is in the package", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "3"), {
+      status: "not-recommended",
+      locked: true,
+      statusHistory: [{ id: "9", status: "not-recommended", date: "2026-03-03", by: "Chair", tally: { yes: 1, no: 9, abstain: 0 } }],
+    });
+  });
+  await page.goto("/#/birthday-party/reports");
+  await expect(page.getByText("Nothing is in the committee’s package yet.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Not recommended" }).getByRole("link", { name: /^#3 — / })).toBeVisible();
 });
 
 test("a pure insertion has its unchanged paragraph in Proposed wording, Redline and Report", async ({ page }) => {

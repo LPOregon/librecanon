@@ -1209,6 +1209,14 @@ dialog.sheet > .body {
   text-align: left;
   cursor: pointer;
 }
+/* An action with a one-line hint stacks it under the label. */
+.menu > button:has(.help) {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  padding-block: var(--s-2);
+}
 .menu > :is(a, button:not(:disabled)):hover {
   background: var(--surface);
 }
@@ -1239,10 +1247,17 @@ dialog.sheet > .body {
     opacity var(--d-2) var(--ease),
     translate var(--d-2) var(--ease);
 }
+/* Inside a sheet or editor the bottom edge is the footer: the toast sits at the top, where the writer is looking. */
+.toast.is-top {
+  inset-block: var(--s-5) auto;
+}
 @starting-style {
   .toast {
     opacity: 0;
     translate: -50% 0.5rem;
+  }
+  .toast.is-top {
+    translate: -50% -0.5rem;
   }
 }
 

@@ -628,8 +628,7 @@
   {#if form}
     {#if proposalLabel && !form.suggestion}<p class="meta">Proposal {proposalLabel}</p>{/if}
     <p class="help">
-      Visible only to people with a role in {set.config.name}.{#if !form.suggestion}
-        {proposalLabel
+      Visible only to people with a role in {set.config.name}.{#if !form.suggestion}{" "}{proposalLabel
           ? "Saving a suggestion does not change the proposal or file an amendment."
           : "Saving a suggestion does not file a proposal or amendment."}{/if}
     </p>
