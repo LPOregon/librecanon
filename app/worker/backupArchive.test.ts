@@ -36,10 +36,8 @@ describe("restore", { timeout: 60_000 }, () => {
       expect(await dump()).toEqual(before);
     };
     let a: Archive;
-    beforeEach(async () => {
-      await build();
-      a = await exported();
-    });
+    const built = async () => (await build(), exported());
+    beforeEach(async () => void (a = await t.fixture(built)));
 
     it("must name its format and version", async () => {
       await refused(
