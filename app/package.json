@@ -21,7 +21,8 @@
     "e2e:site": "playwright test -c playwright.site.config.ts",
     "preview": "vite preview",
     "e2e": "playwright test",
-    "e2e:backend": "playwright test -c playwright.backend.config.ts"
+    "e2e:backend": "playwright test -c playwright.backend.config.ts",
+    "e2e:lived-in": "playwright test -c playwright.lived-in.config.ts"
   },
   "dependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

@@ -1,5 +1,6 @@
 // Starts the real Worker for the backend e2e: a fresh local D1 (nothing remote, nothing persisted outside .e2e-state), the schema, one
 // admin, and `wrangler dev` serving the built app from dist/. Access is the stub in access-stub.mjs. Run `npm run build` first.
+// With `--lived-in` the database instead gets fixtures/lived-in.sql (a round of real use, admin included) and only crawl.spec.ts runs against it (playwright.lived-in.config.ts).
 import { execFileSync, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -10,16 +11,13 @@ const wrangler = (...args) => execFileSync("npx", ["wrangler", ...args], { stdio
 
 rmSync(STATE, { recursive: true, force: true });
 wrangler("d1", "execute", "librecanon", "--local", "--persist-to", STATE, "--file", "worker/schema.sql");
-wrangler(
-  "d1",
-  "execute",
-  "librecanon",
-  "--local",
-  "--persist-to",
-  STATE,
-  "--command",
-  `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'E2E Admin', 1, '2026-11-18T00:00:00Z')`,
-);
+const data = process.argv.includes("--lived-in")
+  ? ["--file", "../fixtures/lived-in.sql"]
+  : [
+      "--command",
+      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'E2E Admin', 1, '2026-11-18T00:00:00Z')`,
+    ];
+wrangler("d1", "execute", "librecanon", "--local", "--persist-to", STATE, ...data);
 
 const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 spawn(

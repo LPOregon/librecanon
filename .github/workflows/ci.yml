@@ -140,6 +140,8 @@ jobs:
       - run: npm --prefix app run build
       - run: npm --prefix app exec playwright install --with-deps chromium
       - run: npm --prefix app run e2e:backend
+      # The invariant crawl on the lived-in fixture; its known defects are declared test.fail against #144.
+      - run: npm --prefix app run e2e:lived-in
       - name: Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
