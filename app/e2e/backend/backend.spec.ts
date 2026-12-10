@@ -323,6 +323,7 @@ test("a decision without objection is recorded by the Worker with no count", asy
   await page.goto("/#/birthday-party/p/2");
   await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
+  await dialog.getByLabel("Status").selectOption("recommended"); // no status is preselected
   await dialog.getByText("Without objection", { exact: true }).click();
   await dialog.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("status")).toContainText("Decision recorded.");
@@ -388,7 +389,7 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await expect(page.locator(".timeline").first()).toContainText("Adopted");
 });
 
-test("a chair renames and re-roles a person from the roster without typing an email; a member cannot read the roster", async ({
+test("a chair renames and re-roles a person from the roster without typing an email; a member reads only names and roles", async ({
   page,
   request,
 }) => {
@@ -401,11 +402,17 @@ test("a chair renames and re-roles a person from the roster without typing an em
     `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'birthday-party', 'chair'), ('${fingerprint(RAVI)}', 'birthday-party', 'member')`,
   );
 
-  // The roster is the chair's (or an admin's): a member is refused by the Worker, and nothing in it is an address or a fingerprint.
+  // The full roster is the chair's (or an admin's): a member gets only names and roles, and nothing in either is an address or a fingerprint.
   const asMember = await request.get("/api/members?set=birthday-party", {
     headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) },
   });
-  expect(asMember.status()).toBe(403);
+  expect(asMember.status()).toBe(200);
+  const reduced = (await asMember.json()) as { people: Array<Record<string, unknown>> };
+  expect(Object.keys(reduced)).toEqual(["people"]);
+  expect(reduced.people).toContainEqual({ name: "Ravi Roster", role: "member" });
+  for (const person of reduced.people) expect(Object.keys(person).sort()).toEqual(["name", "role"]);
+  for (const secret of [RAVI, CHAIR_EMAIL, fingerprint(RAVI), fingerprint(CHAIR_EMAIL)])
+    expect(JSON.stringify(reduced)).not.toContain(secret);
   const asChair = await request.get("/api/members?set=birthday-party", {
     headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR_EMAIL) },
   });
@@ -828,6 +835,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     expect(await peer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await author.reload();
     await author.getByRole("button", { name: "Accept suggestion" }).first().click();
+    await author.getByRole("button", { name: "Accept and change the wording" }).click();
     await expect(author.getByText("Accepted by Idea Author in revision 3", { exact: false })).toBeVisible();
     const review = author.getByRole("button", { name: "Review against current wording" });
     await expect(review).toHaveCount(1);
@@ -1339,7 +1347,7 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   await decision.getByRole("group", { name: "How it was decided" }).getByText("Count", { exact: true }).click();
   await decision.getByLabel(/^Yes\b/).fill("9");
   await decision.getByLabel(/^No\b/).fill("2");
-  await decision.getByLabel(/^Abstain\b/).fill("1");
+  await decision.getByLabel(/^Abstentions\b/).fill("1");
   await decision.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("status")).toContainText("Decision recorded.");
 
@@ -1360,7 +1368,7 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   const correct = page.getByRole("dialog", { name: "Correct the count" });
   await correct.getByLabel(/^Yes\b/).fill("8");
   await correct.getByLabel(/^No\b/).fill("3");
-  await correct.getByLabel(/^Abstain\b/).fill("1");
+  await correct.getByLabel(/^Abstentions\b/).fill("1");
   await correct.getByLabel("Reason").fill("Miscopied from the minutes");
   await correct.getByLabel(/^Source/).fill("Minutes p. 2");
   await correct.getByRole("button", { name: "Correct the count" }).click();

@@ -2,6 +2,8 @@
   import { tuck } from "../tuck";
   import { numberedSegments, proposalLocations } from "../../core/structuralNumbering";
   import CitationWarnings from "./CitationWarnings.svelte";
+  import LinkField from "../LinkField.svelte";
+  import { copyLink } from "../copyLink";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onMount, tick, untrack } from "svelte";
   import {
@@ -122,6 +124,8 @@
       .join(", "),
   );
   const combined = $derived(combineSet(set, mergeIds, cur.order));
+  /** Section numbers cannot be projected through an unresolved conflict, so citations are not checked then: say so rather than show no warnings. */
+  const citationsPaused = $derived(Object.values(combined.numbering).some((n) => n.cleanLines === null));
   const altWarnings = $derived(combined.warnings.filter((w) => w.startsWith("Declared alternatives")));
 
   const blanks = $derived(Object.fromEntries(mergeIds.map((id) => [id, byId.get(id)?.blanks ?? {}])));
@@ -213,9 +217,6 @@
 
   // Summary line.
   const nConflicts = $derived(docs.reduce((n, d) => n + d.result.segments.filter((s) => s.kind === "conflict").length, 0));
-  const deltaText = $derived(
-    delta === null ? "" : `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} ${Math.abs(delta) === 1 ? "word" : "words"}`,
-  );
   const stateText = $derived(
     mergeIds.length === 0 ? "Nothing combined" : combined.status === "clean-ordered" ? "Combined in automatic order" : "Combined cleanly",
   );
@@ -483,7 +484,15 @@
       toaster?.show(failed);
     }
   };
-  const share = () => copy(window.location.href, "Link copied", "Couldn’t copy the link");
+  /** The link, shown in a field to copy by hand when the clipboard refused it. */
+  let manualLink = $state("");
+  const copyUrl = async (url: string) => {
+    if (await copyLink(url)) {
+      manualLink = "";
+      toaster?.show("Link copied");
+    } else manualLink = url;
+  };
+  const share = () => copyUrl(window.location.href);
   const passageActions = (pick: SelectionHit) => {
     const actions = selectionActions({
       set,
@@ -509,7 +518,7 @@
         label: "Share this passage",
         run: () => {
           const hash = hashFor({ kind: "combine", set: set.id, sel: cur, passage: { doc, line: at } });
-          void copy(new URL(hash, window.location.href).href, "Link copied", "Couldn’t copy the link");
+          void copyUrl(new URL(hash, window.location.href).href);
         },
         more: true,
       });
@@ -566,10 +575,21 @@
   {#each altWarnings as w, i (i)}
     <p class="notice">{w}</p>
   {/each}
+  {#if citationsPaused}
+    <p class="notice">
+      Citations to sections that renumber are not checked while a conflict is unresolved. Drop one of the clashing proposals to check them.
+    </p>
+  {/if}
 {/snippet}
 
 {#snippet railBody()}
-  {@const hasFoot = !!rule.primary || effIds.length > 0 || withdrawnNote.length > 0 || conflictedIds.length > 0 || altWarnings.length > 0}
+  {@const hasFoot =
+    !!rule.primary ||
+    effIds.length > 0 ||
+    withdrawnNote.length > 0 ||
+    conflictedIds.length > 0 ||
+    altWarnings.length > 0 ||
+    citationsPaused}
   <div class="rail-body">
     <div class="rail-list">
       {#if effIds.length > 0}
@@ -626,10 +646,7 @@
 
 {#snippet summaryLine()}
   <div class="summary-line">
-    {#if delta !== null}
-      <span class="chip" title="Change in word count against the current text">{deltaText}</span>
-      {#if eggs && !present && delta < 0}<Porcupine onReceipt={freeLunch} />{/if}
-    {/if}
+    {#if eggs && !present && delta !== null && delta < 0}<Porcupine onReceipt={freeLunch} />{/if}
     {#if nConflicts > 0}
       <button type="button" class="btn is-plain" onclick={toFirstConflict}>
         {nConflicts === 1 ? `Jump to conflict in ${conflictName}` : `${nConflicts} conflicts · Jump to first in ${conflictName}`}
@@ -672,7 +689,9 @@
   <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={copyText}>
     Copy as plain text
   </button>
-  <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => window.print()}>Print</button>
+  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={() => window.print()}>
+    Print
+  </button>
   <a href={hashFor({ kind: "reports", set: set.id, illustration: { ...cur, ids: mergeCandidates, present: false } })}>Illustrated report</a>
 {/snippet}
 
@@ -735,6 +754,7 @@
   {/if}
   <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
   <p class="meta">{illustrationNotice}</p>
+  {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}
   {#if !present && conflictedIds.length > 0}<p class="notice print-warning">{staleNote}</p>{/if}
 
   {#if present}

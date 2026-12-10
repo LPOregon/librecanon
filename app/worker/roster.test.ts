@@ -127,10 +127,10 @@ describe("GET /api/members", () => {
     await t.db.prepare("UPDATE update_status SET notice = NULL WHERE id = 1").run();
     expect((await json(await read("/api/members", ROOT)))["update"]).toBeNull();
     await t.db.prepare("UPDATE update_status SET notice = 'failing' WHERE id = 1").run();
-    // Not a member's, an alternate's, another set's chair's or a stranger's read, and never the public snapshot.
+    // Not in a member's or an alternate's reduced roster, nor another set's chair's or a stranger's read, and never the public snapshot.
     for (const as of [PAT, ALT, OTHER_CHAIR, "stranger@example.org"]) {
       const res = await read("/api/members?set=mini", as);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe([PAT, ALT].includes(as) ? 200 : 403);
       expect(await res.text()).not.toContain("update");
     }
     const res = await read("/api/snapshot", ROOT);
@@ -174,11 +174,40 @@ describe("GET /api/members", () => {
     expect((await read("/api/members?set=mini", OTHER_CHAIR)).status).toBe(403);
   });
 
-  it("refuses members, alternates and the signed-in stranger, whatever the visibility", async () => {
+  it("gives a member, an alternate and a non-voting member of the set its names and roles only, whatever the visibility", async () => {
+    await addMember(t.db, { fingerprint: await fp("nv@example.org"), name: "Nia Nonvoting", roles: { mini: "nonvoting" } });
+    await t.db.prepare("UPDATE sign_in_state SET drift_step = 'missing', drift_since = '2026-11-01T00:00:00.000Z' WHERE id = 1").run();
+    await t.db
+      .prepare("INSERT INTO update_status (id, notice, version, at) VALUES (1, 'failing', 'v1.2.0', '2026-12-08T04:00:00.000Z')")
+      .run();
+    const expected = [
+      { name: "Alex Alternate", role: "alternate" },
+      { name: "Chris Chair", role: "chair" },
+      { name: "Nia Nonvoting", role: "nonvoting" },
+      { name: "Pat Member", role: "member" },
+    ];
     for (const visibility of ["private", "redacted", "public"]) {
       await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
-      expect((await read("/api/members?set=mini", PAT)).status).toBe(403);
-      expect((await read("/api/members?set=mini", ALT)).status).toBe(403);
+      for (const as of [PAT, ALT, "nv@example.org"]) {
+        const res = await read("/api/members?set=mini", as);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("cache-control")).toBe("private, no-store");
+        const text = await res.clone().text();
+        // Exactly the people with a role in the set (not Ruth Root, who has none), as name and role: no id, admin flag, grant, drift or update.
+        expect(JSON.parse(text)).toEqual({ people: expected });
+        expect(text).not.toContain("@");
+        expect(text).not.toMatch(/[0-9a-f]{64}/);
+      }
+    }
+  });
+
+  it("refuses the reduced roster to a person with no role in that set, to a stranger, without a set, and signed out", async () => {
+    for (const visibility of ["private", "redacted", "public"]) {
+      await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
+      expect((await read("/api/members?set=other", PAT)).status).toBe(403); // a role in another set only
+      expect((await read("/api/members?set=mini", OTHER_CHAIR)).status).toBe(403);
+      expect((await read("/api/members", PAT)).status).toBe(403); // no instance-wide list
+      expect((await read("/api/members?set=constructor", PAT)).status).toBe(403); // not an inherited key
       expect((await read("/api/members?set=mini", "stranger@example.org")).status).toBe(403);
       expect((await read("/api/members?set=mini")).status).toBe(401);
     }
@@ -219,6 +248,16 @@ describe("GET /api/members", () => {
           .run()),
     );
     expect((await readWith("/api/members?set=mini", CHAIR, removed)).status).toBe(403);
+    // A member removed from the set between the check and the read gets nothing, not the reduced roster.
+    const gone = before(
+      t.db,
+      async () =>
+        void (await t.db
+          .prepare("DELETE FROM member_roles WHERE fingerprint = ?")
+          .bind(await fp(PAT))
+          .run()),
+    );
+    expect((await readWith("/api/members?set=mini", PAT, gone)).status).toBe(403);
   });
 
   it("lists everyone to an admin who names no set, with no roles, on an empty instance too", async () => {

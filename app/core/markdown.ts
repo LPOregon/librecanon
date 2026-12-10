@@ -17,3 +17,6 @@ export function isSafeHref(href: string | undefined): boolean {
 
 /** Markdown that is downloaded and may be opened elsewhere: each `<` is escaped, so member prose cannot introduce raw HTML. Backslashes before it are doubled, so `\<` cannot turn the escape into a literal backslash. */
 export const withoutRawHtml = (text: string): string => text.replace(/(\\*)</g, "$1$1\\<");
+
+/** Lines a member pasted with typographic bullets (•, ◦, ▪, ‣) read as Markdown list items, one per line, as "- " lines do. */
+export const typedBullets = (text: string): string => text.replace(/^([ \t]*)[•◦▪‣][ \t]*/gmu, "$1- ");

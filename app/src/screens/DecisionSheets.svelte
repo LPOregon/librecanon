@@ -5,6 +5,7 @@
   import { tick, untrack } from "svelte";
   import { loadRoster, refusalText, type Person, type WriteRequest } from "../../core/client";
   import { countOf, guidanceOf, rollTally, standingDecision, type Guidance } from "../../core/decision";
+  import { conflictMap } from "../../core/report";
   import { ownParent } from "../../core/edit/draft";
   import { hashFor } from "../../core/route";
   import { session } from "../../core/session";
@@ -60,6 +61,10 @@
   /** Today's date as the person's own calendar has it (the Worker accepts a day ahead of UTC for this). */
   const today = () => new Date().toLocaleDateString("en-CA");
   let relNote = $state("");
+  let holdTo = $state("");
+  let altPicked = $state<string[]>([]);
+  let altOpen = $state(false);
+  let holdNote = $state("");
   // The decision sheet (SPEC §5): the manner of the vote, whether it was as amended, and the roll call from the roster.
   type Vote = "yes" | "no" | "abstain" | "absent";
   // Empty until chosen: the record holds how the committee actually decided, so nothing is preselected (SPEC §5).
@@ -246,15 +251,39 @@
     recTarget = Number(standing?.id ?? 0);
     reconsiderOpen = true;
   };
+  export const openAlternatives = () => {
+    altPicked = [...proposal.alternatives];
+    altOpen = true;
+  };
+  const submitAlternatives = (proposal: SnapProposal) => {
+    altOpen = false;
+    void act("Competing versions saved.", (post) =>
+      post(`/api/proposal/${proposal.number}/alternatives`, { set: set.id, expectedRev: proposal.revision, alternatives: altPicked }),
+    );
+  };
+  export const openHoldOver = () => {
+    holdTo = "";
+    holdNote = "";
+    holdOpen = true;
+  };
   export const openRelease = () => {
     relNote = "";
     releaseOpen = true;
   };
   let statusOpen = $state(false);
+  // Open proposals this one clashes with: the decision is not blocked, but the chair should know (read only while the sheet is open: it merges pairs).
+  const clashes = $derived(
+    decisionOpen
+      ? (conflictMap(set, proposal.id).get(proposal.id) ?? [])
+          .map((id) => set.proposals.find((q) => q.id === id))
+          .filter((q) => q !== undefined)
+      : [],
+  );
   let withdrawOpen = $state(false);
   let wdAction = $state<"withdraw" | "restore">("withdraw");
   let wdNote = $state(""); // why someone other than the author acts on their draft
   let releaseOpen = $state(false);
+  let holdOpen = $state(false);
   // Folding rewrites the parent's wording, so it asks first and shows what moves (SPEC §5). Opened from the amendment or from the decision sheet.
   let foldOpen = $state(false);
   let foldId = $state("");
@@ -298,7 +327,7 @@
   const submitFold = async (child: SnapProposal) => {
     foldOpen = false;
     const ok = await act(`Folded into #${child.parentId}.`, (post) =>
-      post(`/api/proposal/${child.number}/fold`, { set: set.id, expectedRev: child.revision }),
+      post(`/api/proposal/${child.number}/fold`, { set: set.id, expectedRev: child.revision, date: today() }),
     );
     if (!decisionOpen) return;
     if (ok) stAmended = true;
@@ -389,6 +418,7 @@
         number: clicked.number,
         event: "consider",
         expectedRev: clicked.revision,
+        date: today(),
         ...(note !== undefined && { note }),
         reopens,
       }),
@@ -418,6 +448,7 @@
         number: proposal.number,
         event: "status",
         reconsidersEventId: target,
+        date: today(),
         note: recNote.trim(),
         reopens,
       }),
@@ -451,13 +482,30 @@
   const submitRelease = (proposal: { number: number }) => {
     releaseOpen = false;
     void act("Returned to drafting.", (post) =>
-      post("/api/status", { set: set.id, number: proposal.number, event: "return_to_drafting", note: relNote.trim() }),
+      post("/api/status", { set: set.id, number: proposal.number, event: "return_to_drafting", date: today(), note: relNote.trim() }),
+    );
+  };
+
+  const submitHoldOver = (proposal: { number: number }) => {
+    holdOpen = false;
+    void act("Held over.", (post) =>
+      post(`/api/proposal/${proposal.number}/hold-over`, { set: set.id, to: holdTo, note: holdNote.trim(), date: today() }),
     );
   };
 
   /** True while any sheet this component owns is open (the screen reads it for its one gold button). */
   export const isOpen = () =>
-    statusOpen || decisionOpen || foldOpen || reconsiderOpen || considerOpen || withdrawOpen || releaseOpen || placeOpen || correctOpen;
+    statusOpen ||
+    decisionOpen ||
+    foldOpen ||
+    reconsiderOpen ||
+    considerOpen ||
+    withdrawOpen ||
+    releaseOpen ||
+    holdOpen ||
+    altOpen ||
+    placeOpen ||
+    correctOpen;
   export const openWithdraw = (action: "withdraw" | "restore") => {
     wdAction = action;
     wdNote = "";
@@ -495,7 +543,7 @@
       oninput={(e) => (stBallot = e.currentTarget.value)}
     />
     <span class="help" id="rec-ballot-help" aria-hidden="true">
-      Only for a vote taken outside a meeting, such as an email ballot's number.
+      A number or name that identifies a vote taken outside a meeting, such as an email ballot's number.
     </span>
   </label>
 {/snippet}
@@ -515,6 +563,7 @@
     </p>
     {@render countFields()}
   {:else if manner === "roll"}
+    <p class="help">A roll call records each member's vote by name. Leave anyone who was not there as Absent.</p>
     {#each rollPeople as person (person.id)}
       <label class="field">
         {person.name}
@@ -537,7 +586,7 @@
 {#snippet countFields()}
   <div class="trio" oninput={() => (countTouched = true)}>
     <label class="field">
-      Yes <input
+      Yes votes <input
         class="input"
         id="count-yes"
         value={stYes}
@@ -549,7 +598,7 @@
       />{#if countErr.yes}<span class="error" id="count-yes-error" aria-hidden="true">{countErr.yes}</span>{/if}
     </label>
     <label class="field">
-      No <input
+      No votes <input
         class="input"
         id="count-no"
         value={stNo}
@@ -561,7 +610,7 @@
       />{#if countErr.no}<span class="error" id="count-no-error" aria-hidden="true">{countErr.no}</span>{/if}
     </label>
     <label class="field">
-      Abstain <input
+      Abstentions <input
         class="input"
         id="count-abs"
         value={stAbs}
@@ -585,6 +634,10 @@
       nativeForShortList
       onChoose={(id) => (stId = id)}
     />
+    <p class="help">
+      Any member can set a status. It shows to the whole committee with your name in this proposal's history, and any member can change it
+      again.
+    </p>
     {@render recordFields("Date")}
     {@render countFields()}
   </div>
@@ -602,18 +655,26 @@
 {/snippet}
 <Sheet bind:open={decisionOpen} title="Record the committee's decision" footer={decisionFooter}>
   <div class="fields">
+    {#if clashes.length}<p class="notice" role="status">
+        #{proposal.id} conflicts with {clashes.map((q) => `#${q.id} ${q.title}`).join("; ")}: both change the same words. You can still
+        record this decision.
+      </p>{/if}
     {#each guidance.filter((g) => !g.isDefault) as g (g.title)}{@render guide(g)}{/each}
     {#if defaults.length}
       <details>
         <summary class="meta">
           Robert's Rules {defaults.length > 1 ? "defaults" : "default"}: {defaults.map((g) => g.title.toLowerCase()).join(" and ")}
         </summary>
+        <p class="help">
+          Shown because this committee has no rule of its own. Robert's Rules of Order is a standard book of meeting procedure; follow it
+          only if your bylaws adopt it.
+        </p>
         {#each defaults as g (g.title)}{@render guide(g)}{/each}
       </details>
     {/if}
     <p class="help">
-      The outcome is the one you record. A count does not decide it, and does not show that there was a quorum. Count the vote on the
-      question as put: yes is for the question as put, whichever way it is worded.
+      The outcome is the one you record. A count does not decide it, and does not show that there was a quorum. Count the vote on the motion
+      as it was put to the members: yes is for that motion, whichever way it is worded.
     </p>
     {#if foldError}<p class="notice" role="alert">{foldError}</p>{/if}
     <p class="meta" role="status">{foldNote}</p>
@@ -680,7 +741,7 @@
           }}
         /> As amended
       </span><span class="help" id="rec-amended-help" aria-hidden="true">
-        Ticked when the committee adopted it with amendments folded in.
+        Tick when the committee decided on the proposal with its amendments folded in, not as first written.
       </span>
     </label>
     {#if amendedUnconfirmed}
@@ -773,11 +834,20 @@
 <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
   <div class="fields">
     <p class="help">
-      Record the motion as put and its count as cast. Yes is for the motion, which may be to remove the item. State the result; it is not
+      A placement vote is a vote on where a recommended item sits in the report: the main report, the if-time-permits list, or out. Type the
+      motion as the members voted on it and its count. Yes is for the motion, which may be to remove the item. State the result; it is not
       worked out from the count.
     </p>
     <label class="field">
-      Question as put <input class="input" maxlength="500" value={placeQuestion} oninput={(e) => (placeQuestion = e.currentTarget.value)} />
+      Question as put <input
+        class="input"
+        maxlength="500"
+        value={placeQuestion}
+        aria-describedby="place-question-help"
+        oninput={(e) => (placeQuestion = e.currentTarget.value)}
+      /><span class="help" id="place-question-help" aria-hidden="true">
+        The motion in the words the members voted on, such as “Move #2 to the reserve list”.
+      </span>
     </label>
     <p class="meta" aria-hidden="true">If it carried, the item goes to</p>
     <Seg
@@ -935,7 +1005,8 @@
   </button>
 {/snippet}
 <Sheet bind:open={withdrawOpen} title="{wdAction === 'restore' ? 'Restore' : 'Withdraw'} #{proposal.id}?" footer={withdrawFooter}>
-  {#if wdAction === "withdraw"}<p>It stays in the record, marked withdrawn, and its amendments go with it.</p>{/if}
+  {#if wdAction === "withdraw"}<p>It stays in the record, marked withdrawn, and its amendments go with it.</p>
+  {:else}<p>It returns to the list with the status and wording it had when it was withdrawn. Its history shows both steps.</p>{/if}
   {#if !isAuthor}
     <p class="help">Say why you are acting on someone else's draft.</p>
     <label class="field">
@@ -958,6 +1029,7 @@
           set: set.id,
           action: wdAction,
           expectedRev: proposal.revision,
+          date: today(),
           ...(wdNote.trim() && { note: wdNote.trim() }),
         }),
       );
@@ -982,4 +1054,55 @@
   <button type="button" class="btn is-primary" disabled={busy || blocked || !relNote.trim()} onclick={() => submitRelease(proposal)}>
     Return to drafting
   </button>
+{/snippet}
+
+<Sheet bind:open={holdOpen} title="Hold #{proposal.id} over?" footer={holdFooter}>
+  <p>The committee puts it off without deciding it. It stays open, and its history and the list show the date.</p>
+  <label class="field">
+    Held over to <input class="input" type="date" min={today()} value={holdTo} oninput={(e) => (holdTo = e.currentTarget.value)} />
+  </label>
+  <label class="field">
+    Why <input
+      class="input"
+      maxlength="500"
+      value={holdNote}
+      oninput={(e) => (holdNote = e.currentTarget.value)}
+      placeholder="Out of time at the meeting"
+    />
+  </label>
+</Sheet>
+{#snippet holdFooter()}
+  <button type="button" class="btn is-plain" onclick={() => (holdOpen = false)}>Cancel</button>
+  <button
+    type="button"
+    class="btn is-primary"
+    disabled={busy || blocked || !holdNote.trim() || !holdTo || holdTo < today()}
+    onclick={() => submitHoldOver(proposal)}
+  >
+    Hold over
+  </button>
+{/snippet}
+
+<Sheet bind:open={altOpen} title="Competing versions of #{proposal.id}" footer={altFooter}>
+  <p>
+    A competing version is a separate proposal the committee chooses between, one or the other. Amending changes a proposal's wording
+    instead.
+  </p>
+  {#each set.proposals.filter((x) => x.id !== proposal.id && !x.parentId && (x.state === "open" || altPicked.includes(x.id))) as x (x.id)}
+    <label class="field">
+      <span>
+        <input
+          type="checkbox"
+          checked={altPicked.includes(x.id)}
+          onchange={(e) => (altPicked = e.currentTarget.checked ? [...altPicked, x.id] : altPicked.filter((a) => a !== x.id))}
+        />
+        #{x.id}
+        {x.title}
+      </span>
+    </label>
+  {/each}
+</Sheet>
+{#snippet altFooter()}
+  <button type="button" class="btn is-plain" onclick={() => (altOpen = false)}>Cancel</button>
+  <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitAlternatives(proposal)}>Save</button>
 {/snippet}

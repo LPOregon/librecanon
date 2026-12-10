@@ -287,7 +287,7 @@
    "body": [
     {
      "heading": "Notes",
-     "text": "Synthetic test case: overlaps #4.2 on the same words."
+     "text": "Changes the same words as #4.2, so the two cannot both pass as written."
     }
    ],
    "edits": {
@@ -310,7 +310,7 @@
    "body": [
     {
      "heading": "Notes",
-     "text": "Synthetic test case: composes with #4.2 in one sentence."
+     "text": "Changes a different part of the same sentence as #4.2, so both can pass together."
     }
    ],
    "edits": {

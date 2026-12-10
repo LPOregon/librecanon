@@ -43,6 +43,10 @@ const prop = (over: Partial<SnapProposal> = {}): SnapProposal =>
 describe("stageOf", () => {
   it("says a draft may still be revised", () => {
     expect(stageOf(set(), prop())).toMatchObject({ kind: "draft", text: "Open: the author may still revise", entry: null });
+    // peg.md #F: a declared minority report is frozen, so the stage does not invite the author to revise it.
+    expect(stageOf(set(), prop({ minorityReport: { for: "A", declaredAt: "2026-11-01", signers: [] } })).text).not.toContain(
+      "may still revise",
+    );
   });
   it("says a locked proposal cannot be edited by its author", () => {
     expect(stageOf(set(), prop({ locked: true })).text).toBe(

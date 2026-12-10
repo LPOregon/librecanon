@@ -12,6 +12,10 @@
     proposedPassage,
     proposedHunks,
     proposedHeadingContext,
+    separated,
+    contentStart,
+    removedHeadingOf,
+    renumberedFrom,
     type BlankDef,
     type BlankPart,
     type Changed,
@@ -151,12 +155,15 @@
   };
 
   /** The article and section headings above a change that starts partway into them, numbered as earlier changes leave them. */
-  const contextOf = (h: Hunk): string[] =>
-    proposedHeadingContext(base, segments, h.baseStart).filter(
+  const contextOf = (h: Hunk): string[] => {
+    // A heading that only renumbers is identified by "Renumbered (was …)" beneath it, not by the article and section it already belongs to.
+    if (renumberedFrom(base, h).length) return [];
+    const start = contentStart(base, h);
+    return proposedHeadingContext(base, segments, start).filter(
       (line) =>
-        h.baseStart === h.baseEnd ||
-        (!base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### "))),
+        h.baseStart === h.baseEnd || (!base[start]?.startsWith("## ") && !(base[start]?.startsWith("### ") && line.startsWith("### "))),
     );
+  };
 
   /** Changes only prints them once: not again for the next change under the same ones, nor under an expanded gap that has just shown them. */
   const needsHeadings = (i: number): boolean => {
@@ -203,7 +210,8 @@
       : Object.hasOwn(picks, name)
         ? picks[name] || undefined
         : undefined;
-  const participants = (s: Extract<Changed, { kind: "conflict" }>) => s.sides.map(({ id }) => named?.[id] ?? `#${id}`);
+  const participants = (s: Extract<Changed, { kind: "conflict" }>) =>
+    s.sides.filter(({ id }) => !s.clash || s.clash.includes(id)).map(({ id }) => named?.[id] ?? `#${id}`);
 </script>
 
 {#snippet marks(parts: BlankPart[], owners: string[] = [])}
@@ -329,7 +337,7 @@
 {/snippet}
 
 {#snippet diffParts(parts: DiffPart[], owners: string[])}
-  {#each parts as p, i (i)}
+  {#each separated(parts) as p, i (i)}
     {#if p.change === "ins"}<ins>{@render marks(p.tokens, owners)}</ins>
     {:else if p.change === "del"}<del>{@render marks(p.tokens, [])}</del>
     {:else}{@render marks(p.tokens, owners)}{/if}
@@ -413,6 +421,7 @@
         {base.slice(context[0], Math.min(context[1], h.baseStart)).join(" ")}
       </p>{/if}
     {#if proposed && h.segments.every((s) => s.kind === "edit")}
+      {@const removedHeading = removedHeadingOf(base, h)}
       {@const passage = insertion ? h.segments.flatMap((s) => s.lines) : proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments)}
       {@const paragraphStart = insertion ? h.baseStart : (paragraphAt(base, h.baseStart)?.[0] ?? h.baseStart)}
       {@const preceding = segments.slice(0, segments.indexOf(h.segments[0]!))}
@@ -432,8 +441,10 @@
           safeOffset ? paragraphStart + offset : undefined,
         )}
       {:else}<p>
-          Passage removed{base[h.baseStart]?.match(/^#{2,3} (.+)$/)?.[1] ? `: ${base[h.baseStart]!.replace(/^#{2,3} /, "")}` : ""}.
+          Passage removed{removedHeading ? `: ${removedHeading}` : ""}.
         </p>{/if}
+      {@const was = renumberedFrom(base, h)}
+      {#if was.length}<p class="meta">Renumbered (was {was.join("; ")}).</p>{/if}
     {:else}
       {#each h.segments as s, j (s.kind + ":" + j)}
         {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
@@ -472,6 +483,19 @@
       {:else if isGap(i)}
         {#if expanded.has(piece.start) || (focusBaseLine !== undefined && piece.start <= focusBaseLine && focusBaseLine < piece.end)}
           {@render flow(base, Math.max(piece.start, body), piece.end, [], true)}
+          {#if expanded.has(piece.start)}
+            <button
+              type="button"
+              class="gap gap-hide btn is-plain"
+              onclick={() => {
+                const next = new Set(expanded);
+                next.delete(piece.start);
+                expanded = next;
+              }}
+            >
+              · Hide {gapLabel(Math.max(piece.start, body), piece.end)} ·
+            </button>
+          {/if}
         {:else}
           <button type="button" class="gap btn is-plain" onclick={() => (expanded = new Set(expanded).add(piece.start))}>
             · {gapLabel(Math.max(piece.start, body), piece.end)} ·

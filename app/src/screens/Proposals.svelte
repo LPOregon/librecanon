@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { flushSync, onMount, tick } from "svelte";
   import {
     activityChanged,
     activityLabel,
@@ -7,6 +7,7 @@
     forgetPrivateActivity,
     readActivity,
     unseenItems,
+    updatedSince,
   } from "../../core/proposalActivity";
   import { mayComment, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
@@ -22,7 +23,9 @@
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { isDecided, placementOf } from "../../core/decision";
   import { hashFor } from "../../core/route";
-  import { fmtDate, upcomingConvention } from "../../core/format";
+  import { fmtDate, fmtLocalDate, recordHeader, upcomingConvention } from "../../core/format";
+  import { installPageRules } from "../print";
+  import Markdown from "../Markdown.svelte";
   import { AWAITING_DECISION, LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../../core/state";
   import { ruleFor } from "../../core/minority";
   import {
@@ -37,6 +40,7 @@
     type Selection,
   } from "../../core/select";
   import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../../core/snapshot";
+  import { listChanges } from "../listChanges";
   import BehindBadge from "../BehindBadge.svelte";
   import ChoicePicker, { SEARCHABLE_LIST_SIZE } from "../ChoicePicker.svelte";
   import Redline from "../Redline.svelte";
@@ -175,6 +179,8 @@
   });
   const me = $derived($session);
   const unsent = $derived(unsentDrafts(Object.keys(localStorage), me?.activityOwner, set.id));
+  // The name of the tab the drafts are reopened from, as the navigation shows it.
+  const textTab = $derived((set.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
   const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
   const countOf = (f: string): number => filtered(f).length;
   // "Awaiting decision" is the open, undecided proposals; when a status chip already lists exactly those (all of them still in the first status), the two read as the same filter.
@@ -209,6 +215,16 @@
     const top = shown.filter((p) => !p.parentId).length;
     const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter
     if (shown.length > top) parts.push(plural(shown.length - top, "amendment"));
+    // A filter that is still on says so, with the "All" chip's count, so "0 proposals" never contradicts "All 26".
+    if (filter !== "all") {
+      const name =
+        filter === AWAITING_DECISION
+          ? "Awaiting decision"
+          : filter === "withdrawn"
+            ? "Withdrawn"
+            : set.config.statuses.find((s) => s.id === filter)?.label;
+      parts.push(`${name} only (${countOf("all")} in all)`);
+    }
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
       const n = countOf(s.id);
@@ -217,8 +233,15 @@
     const removed = scoped.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
     if (removed > 0) parts.push(`${removed} removed from report`);
     if (pairs > 0) parts.push(plural(pairs, "conflict"));
+    if (updatedCount > 0) parts.push(`${updatedCount} updated since your last visit`);
     return parts.join(" · ");
   });
+  /** Proposals this browser opened before whose revision, status or comment count has changed since (SPEC §10). */
+  const isUpdated = (p: SnapProposal) => {
+    void $activityChanged;
+    return updatedSince(readActivity(owner, set.id, p.number), p);
+  };
+  const updatedCount = $derived(scoped.filter(isUpdated).length);
 
   const shown = $derived(filtered(filter));
   const shownIds = $derived(new Set(shown.map((p) => p.id)));
@@ -273,11 +296,22 @@
       alive = false;
     };
   });
+  let listNote = $state("");
   const liveRecord = $derived(isWorkerSnapshot($snapshot));
   $effect(() => {
     if (!liveRecord) return;
     let mounted = true;
-    const read = (alive = () => mounted) => readPassively(undefined, () => mounted && alive());
+    const read = async (alive = () => mounted) => {
+      const before = snapshot.get()?.sets.find((x) => x.id === set.id);
+      const result = await readPassively(undefined, () => mounted && alive());
+      // A refresh that moved the list says what moved, so a reorder is never silent.
+      if (result === "updated" && mounted)
+        listNote = listChanges(
+          before,
+          snapshot.get()?.sets.find((x) => x.id === set.id),
+        );
+      return result;
+    };
     void read().catch(() => {});
     const stop = watchPassage(read);
     return () => {
@@ -358,6 +392,22 @@
   }
 
   const checked = $derived(new Set(ids));
+  // Print is the reading packet: the ticked proposals if any are ticked, else the whole list as filtered; each section in document order.
+  const packet = $derived.by(() => {
+    if (ids.length === 0) return groups.map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
+    const byKey = new Map<string, SnapProposal[]>();
+    for (const p of set.proposals) if (checked.has(p.id)) byKey.set(keysOf(p)[0]!, [...(byKey.get(keysOf(p)[0]!) ?? []), p]);
+    return [...byKey].sort(([a], [b]) => sections.indexOf(a) - sections.indexOf(b)).map(([key, items]) => ({ key, items }));
+  });
+  const packetCount = $derived(packet.reduce((n, g) => n + g.items.length, 0));
+  let printedAt = $state(new Date());
+  $effect(() =>
+    installPageRules(
+      ["packet"],
+      recordHeader($snapshot?.organization?.name, set.config),
+      `Reading packet · Record revision ${$snapshot?.revision ?? ""}`,
+    ),
+  );
   const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel }));
 </script>
 
@@ -391,6 +441,7 @@
     <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
     <div class="proposal-row-content">
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
+      {#if isUpdated(p)}<span class="chip" title="Changed since you last opened it in this browser">Updated</span>{/if}
       <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
     </div>
     <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
@@ -412,6 +463,11 @@
       {#if location}<span class="item">{location}</span>{/if}
       <span class="item">{p.author}</span>
       {#if p.state === "closed"}<span class="item">{p.folded ? "folded" : "closed with the cycle"}</span>{/if}
+      {#if p.state === "open" && !isDecided(set, p) && p.stateHistory.at(-1)?.event === "held-over" && p.stateHistory.at(-1)?.to}
+        {@const to = p.stateHistory.at(-1)?.to ?? ""}
+        <!-- Past the date (local, as the sheet's date picker reads it), the hold is history. -->
+        <span class="item">{to < new Date().toLocaleDateString("en-CA") ? "Was held" : "Held"} over to {fmtDate(to)}</span>
+      {/if}
       {#if p.parentId}
         <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
       {/if}
@@ -428,13 +484,32 @@
   </li>
 {/snippet}
 
+<svelte:window
+  onbeforeprint={() =>
+    flushSync(() => {
+      printedAt = new Date();
+    })}
+/>
+
 <main>
   <div class="head">
     <h1>{set.config.name}</h1>
     <p class="meta">{summary}</p>
     {#if convention}<p class="meta">{convention}</p>{/if}
+    <p class="meta print-only">
+      Reading packet: {ids.length > 0
+        ? `the ${plural(packetCount, "proposal")} you selected`
+        : `every proposal in this list (${plural(packetCount, "proposal")})`}, each with its wording and reasons · Printed {fmtLocalDate(
+        printedAt.toISOString(),
+      )}
+    </p>
+    {#if listNote}<p class="notice is-info" role="status">
+        <span>List updated: {listNote}.</span>
+        <button type="button" class="btn is-plain" onclick={() => (listNote = "")}>Dismiss</button>
+      </p>{/if}
     {#if unsent > 0}<p class="meta">
-        You have {plural(unsent, "unsent draft")} of wording in this browser. Open the Text to carry on.
+        You have {plural(unsent, "unsent draft")} of wording in this browser. Select the same passage again in {textTab}, or Edit or Amend
+        the same proposal again, to carry on.
       </p>{/if}
   </div>
 
@@ -492,7 +567,7 @@
     <input
       class="input"
       type="search"
-      placeholder="Find by title, number, person or wording"
+      placeholder="Title, number, person or wording"
       aria-label="Find a proposal"
       bind:value={() => view.query, (query) => show({ query })}
     />
@@ -525,8 +600,19 @@
     <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
     <NewProposal {set} />
-    {#if shown.length > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>{/if}
+    {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
+        Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
+      </button>{/if}
   </div>
+
+  {#if view.query !== "" || section !== ""}
+    <p class="no-print" role="status">
+      Narrowed to {[view.query !== "" ? `a search for “${view.query}”` : "", section !== "" ? sectionShort(section) : ""]
+        .filter(Boolean)
+        .join(" in ")}; the status counts above follow it.
+      <button type="button" class="btn is-plain" onclick={() => show({ query: "", section: "" })}>Show everything</button>
+    </p>
+  {/if}
 
   {#if shown.length === 0}
     <div class="empty">
@@ -569,11 +655,11 @@
     </section>
   {/each}
 
-  <!-- What Print puts on paper: the listed proposals as filtered, each with its author and its redline. shortcut: always rendered (hidden on screen), so a Ctrl+P prints it too; render on beforeprint if a very long list gets slow. -->
-  {#each groups as g (g.key)}
+  <!-- What Print puts on paper: the reading packet (`packet`), each proposal with its author, its redline and its reasons. shortcut: always rendered (hidden on screen), so a Ctrl+P prints it too; render on beforeprint if a very long list gets slow. -->
+  {#each packet as g (g.key)}
     <section class="print-only">
       <h2>{sectionLabel(g.key)}</h2>
-      {#each g.rows as { p } (p.id)}
+      {#each g.items as p (p.id)}
         <article>
           <h3>#{p.id} — {p.title}</h3>
           <p>
@@ -593,6 +679,10 @@
             />
           {:else}
             <p>No wording is shown for this proposal.</p>
+          {/each}
+          {#each p.body.filter((part) => part.text.trim() !== "") as part (part.heading)}
+            <h4>{part.heading}</h4>
+            <Markdown text={part.text} minHeading={5} />
           {/each}
         </article>
       {/each}
@@ -614,11 +704,39 @@
       display: none;
     }
   }
+  @media print {
+    main {
+      page: packet;
+    }
+    /* A heading, a proposal's author line or a section title never ends a page with its text on the next. */
+    :is(h2, h3, h4) {
+      break-after: avoid;
+    }
+    article > h3 + p {
+      break-after: avoid;
+    }
+  }
   .head {
     margin-bottom: var(--s-6);
   }
   .head > .meta {
     margin: var(--s-2) 0 0;
+  }
+  /* Filters on a row of their own; the search, the article filter and the actions follow, so a wrap never splits a group. The search takes the free width and shows its whole hint. */
+  .toolbar > .chips {
+    flex: 1 1 100%;
+  }
+  .toolbar > .input {
+    text-overflow: ellipsis;
+  }
+  @media (width >= 48rem) {
+    .toolbar > .spacer {
+      display: none;
+    }
+    .toolbar > .input {
+      flex: 1 1 18rem;
+      max-width: 28rem;
+    }
   }
   /* The search field takes the toolbar's free width; the article filter stays its natural size. */
   .article-filter {

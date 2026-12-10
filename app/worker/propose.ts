@@ -98,16 +98,8 @@ export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false
   }
   const blanks = b["blanks"] === undefined ? {} : parseBlanks(b["blanks"]);
   if (!blanks) return undefined;
-  let alternatives: string[] = [];
-  if (b["alternatives"] !== undefined) {
-    if (
-      !Array.isArray(b["alternatives"]) ||
-      b["alternatives"].length > MAX_ALTERNATIVES ||
-      !b["alternatives"].every((a) => typeof a === "string" && PROPOSAL_ID.test(a))
-    )
-      return undefined;
-    alternatives = [...new Set(b["alternatives"] as string[])];
-  }
+  const alternatives = b["alternatives"] === undefined ? [] : parseAlternatives(b["alternatives"]);
+  if (!alternatives) return undefined;
   const condition = b["condition"] === undefined ? undefined : line(b["condition"], MAX_CONDITION);
   if (b["condition"] !== undefined && condition === undefined) return undefined;
   if (!Array.isArray(b["changes"]) || (!allowEmptyChanges && b["changes"].length < 1) || b["changes"].length > MAX_DOCS) return undefined;
@@ -215,6 +207,12 @@ export function baseGuards(db: D1, set: string, changes: Change[], bases: Bases,
     ),
   ];
 }
+
+/** A list of proposal ids, each once; undefined when malformed. */
+export const parseAlternatives = (v: unknown): string[] | undefined =>
+  Array.isArray(v) && v.length <= MAX_ALTERNATIVES && v.every((a) => typeof a === "string" && PROPOSAL_ID.test(a))
+    ? [...new Set(v as string[])]
+    : undefined;
 
 export async function alternativesRefusal(db: D1, set: string, ids: string[], self?: string): Promise<Response | null> {
   if (!ids.length) return null;

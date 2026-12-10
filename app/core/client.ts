@@ -148,6 +148,32 @@ export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): 
   return { ok: true, people, drift, ...(newTerm && { newTerm }), ...(update && { update }) };
 }
 
+/** One person with a role in a set, as anyone holding a role there reads them (SPEC §10): a name and a role token, nothing else. */
+export type CommitteePerson = { name: string; role: string };
+/**
+ * GET /api/members?set=<id> as the People page and Help read it: the people holding a role in the set, from either the chair's full roster or the
+ * reduced one. Null when it could not be read or was refused (no role in the set, signed out).
+ */
+export async function loadCommittee(set: string, fetchImpl: typeof fetch = fetch): Promise<CommitteePerson[] | null> {
+  try {
+    const response = await fetchImpl(`/api/members?set=${encodeURIComponent(set)}`, {
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) return null;
+    const data: unknown = await response.json();
+    const list = isObj(data) && Array.isArray(data["people"]) ? (data["people"] as unknown[]) : null;
+    return (
+      list
+        ?.filter((p): p is CommitteePerson => isObj(p) && typeof p["name"] === "string" && typeof p["role"] === "string")
+        .map(({ name, role }) => ({ name, role })) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
  * GET /api/report-rationales (SPEC §5): the committee's view of a proposal's report explanations, pending ones included. Null when this
  * person may not read it (signed out, no role in the set) or the proposal is gone; throws when the answer could not be had.
@@ -314,13 +340,15 @@ const WORDS: Record<string, string> = {
   "has-signers": "Others have signed; the declaration stays while their names are on it.",
   "not-minority-report": "This proposal is not a minority report.",
   "not-permitted": "Minority reports are not permitted here.",
-  "stale-report": "This minority report changed since you opened it. Reload, read it again, then sign.",
+  "stale-report":
+    "This minority report or your note on it changed since you opened it (perhaps in another tab). Reload, read it again, then sign.",
   "bad-substitute": "An amendment cannot be a minority report: its wording follows the proposal it amends.",
   "identity-changed": "You are signed in as someone else now. Nothing was saved; reload and check what you were doing.",
   "in-package": "This proposal is the committee's recommendation. Reconsider that decision before declaring it a minority report.",
   "stale-revision": "Someone changed this since you opened it. Your text is kept: reload, then apply it again.",
   "stale-placement": "Someone recorded a change first. Review the history, then try again.",
   "stale-correction": "Someone recorded a change first. Review the history, then try again.",
+  "status-changed": "This proposal's status changed since you opened it. Review the status that stands now, then hold it over again.",
   "stale-decision": "The committee's decision changed since you started this. Review it against the decision that stands now.",
   "stale-rationale": "Another explanation was accepted first. Review it, then send yours again if it is still needed.",
   "already-accepted": "That explanation has already been accepted.",

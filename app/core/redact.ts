@@ -121,6 +121,7 @@ const state = (e: StateEvent): StateEvent => ({
   by: ANONYMOUS,
   date: e.date,
   ...(e.note !== undefined && { note: e.note }),
+  ...(e.to !== undefined && { to: e.to }),
 });
 
 const comment = (c: SnapComment): SnapComment => ({
@@ -129,6 +130,8 @@ const comment = (c: SnapComment): SnapComment => ({
   createdAt: c.createdAt,
   ...(c.quote !== undefined && { quote: c.quote }),
   body: c.body,
+  ...(c.replyTo !== undefined && { replyTo: c.replyTo }),
+  ...(c.withdrawnAt !== undefined && { withdrawnAt: c.withdrawnAt }),
 });
 
 // A signer's note is free prose, kept as a comment body is (SPEC §20); every name goes.

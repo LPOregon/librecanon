@@ -653,8 +653,9 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
 }
 
 /**
- * GET /api/members?set=<id> (SPEC §10, Roster by member id; §20): who is in a set, for the set's chair or an admin and no one else, whatever the
- * visibility. A person is `{ id, name, admin, role }`: the id is the only handle the browser gets (never a fingerprint or an address), and an
+ * GET /api/members?set=<id> (SPEC §10, Roster by member id; §20): who is in a set, for the set's chair or an admin, whatever the visibility.
+ * Anyone else holding a role in that set gets the reduced roster, `{ people: [{ name, role }] }` of the people with a role in it and nothing
+ * more. A person is `{ id, name, admin, role }`: the id is the only handle the browser gets (never a fingerprint or an address), and an
  * admin also sees the people with no role in the set (`role: null`) and, as `founding: true`, who holds an unused founding grant. With no
  * `set` an admin gets everyone on the instance, every role null. It also carries `drift` (the sign-in list's marker) and `update` (the
  * updater's notice, or null). Always private and uncached, and not part of the snapshot.
@@ -670,7 +671,8 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   }
   if (!member) return refuse(403, "not-on-list");
   const set = new URL(request.url).searchParams.get("set");
-  if (!member.admin && !(set !== null && member.roles[set] === "chair")) return refuse(403, "forbidden");
+  // A role in the named set reads at least the reduced roster; only an admin reads without a set.
+  if (!member.admin && !(set !== null && Object.hasOwn(member.roles, set))) return refuse(403, "forbidden");
   if (set !== null && !SET_ID.test(set)) return refuse(400, "bad-request");
   // No set: the instance's list, which only an admin reaches (above). No set has the empty id, so it matches no receipt and no role.
   const id = set ?? "";
@@ -697,8 +699,18 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
     const now = still?.results[0];
     const admin = now?.["admin"] === 1;
-    if (!admin && !(set !== null && now?.["role"] === "chair")) return refuse(403, "forbidden");
+    if (!admin && !(set !== null && typeof now?.["role"] === "string")) return refuse(403, "forbidden");
     if (set !== null && !row?.results.length) return refuse(404, "not-found");
+    // Not the chair or an admin: names and roles of the set's people only (no id, admin flag, grant, drift or update).
+    if (!admin && now?.["role"] !== "chair")
+      return new Response(
+        JSON.stringify({
+          people: (people?.results ?? [])
+            .filter((p) => p["role"] !== null)
+            .map((p) => ({ name: String(p["name"]), role: String(p["role"]) })),
+        }),
+        { headers: PRIVATE },
+      );
     const stored = row?.results[0]?.["receipt"];
     const newTerm = admin && typeof stored === "string" ? cycleCloseOf(JSON.parse(stored)) : undefined;
     const list = (people?.results ?? [])
@@ -762,7 +774,7 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
 
 /**
  * (The wording-changed test below is the same as `WORDING_REV` in worker/snapshot.ts; change them together.)
- * `GET /api/proposal-wording?revisions=1`: the formal revisions of a proposal whose wording changed, newest last (SPEC §5): number, when, who. Same readers and same
+ * `GET /api/proposal-wording?revisions=1`: the formal revisions of a proposal whose wording changed, newest last (SPEC §5): number, when, who, and how (`reason`). Same readers and same
  * `rev >= filed_rev` boundary as the wording read above; a revision before filing is the committee's working record (§20). On a redacted
  * instance no one is named.
  */
@@ -773,7 +785,7 @@ async function readRevisions(params: URLSearchParams, deps: ReadDeps, allowed: A
   try {
     const rows = await deps.db
       .prepare(
-        `SELECT r.rev, r.editor_name, r.created_at FROM proposal_revisions r
+        `SELECT r.rev, r.editor_name, r.created_at, r.reason FROM proposal_revisions r
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
       LEFT JOIN proposal_revisions prior ON prior.set_id = r.set_id AND prior.proposal_id = r.proposal_id AND prior.rev = r.rev - 1
       WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
@@ -781,12 +793,14 @@ async function readRevisions(params: URLSearchParams, deps: ReadDeps, allowed: A
       AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`,
       )
       .bind(set, number, allowed.dataVersion)
-      .all<{ rev: number; editor_name: string; created_at: string }>();
+      .all<{ rev: number; editor_name: string; created_at: string; reason: string }>();
     if (!rows.results?.length) return refuse(404, "not-found");
     // Members are anonymised too on a redacted instance, as the snapshot does (§20).
     const hidden = allowed.visibility === "redacted";
     return new Response(
-      JSON.stringify(rows.results.map((row) => ({ rev: row.rev, by: hidden ? ANONYMOUS : row.editor_name, date: row.created_at }))),
+      JSON.stringify(
+        rows.results.map((row) => ({ rev: row.rev, by: hidden ? ANONYMOUS : row.editor_name, date: row.created_at, reason: row.reason })),
+      ),
       { headers: PRIVATE },
     );
   } catch {

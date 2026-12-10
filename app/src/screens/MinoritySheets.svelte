@@ -36,6 +36,7 @@
   let mrFor = $state("");
   let mrSeen = $state.raw<SnapProposal>();
   let mrNote = $state("");
+  let seenNote: string | null = null;
 
   export const isOpen = () => declareOpen || signOpen;
 
@@ -68,6 +69,7 @@
   export const openSign = () => {
     mrSeen = proposal;
     mrNote = mySignature?.note ?? "";
+    seenNote = mySignature?.note ?? null;
     signOpen = true;
   };
 
@@ -78,7 +80,15 @@
     const note = mrNote.trim();
     declareOpen = signOpen = false;
     void act(action === "declare" ? `Declared the minority report for #${target}.` : "Signed.", (post) =>
-      post(`/api/proposal/${seen.number}/minority-report`, { set: set.id, action, for: target, rev: seen.revision, ...(note && { note }) }),
+      post(`/api/proposal/${seen.number}/minority-report`, {
+        set: set.id,
+        action,
+        for: target,
+        rev: seen.revision,
+        ...(note && { note }),
+        // The note as read when the form opened: one changed meanwhile (another tab) is refused, not overwritten.
+        ...(action === "sign" && { was: seenNote }),
+      }),
     );
   };
 </script>
@@ -87,8 +97,10 @@
   {#if mrChanged}<p class="notice" role="status">The wording changed. Close this form and read the proposal again.</p>{/if}
   <p>
     A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on another
-    proposal. You sign it first; others may add their names.
+    proposal. You sign it first; others may add their names. Its own text, written like any proposal, is the dissent statement. Only you can
+    remove the declaration, and only while no one else has signed.
   </p>
+  <p class="help">The list holds the decided proposals, by number, that are open and are not minority reports themselves.</p>
   <div class="fields">
     <ChoicePicker
       label="The committee's decision on"

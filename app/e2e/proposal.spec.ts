@@ -24,9 +24,9 @@ test("both conflicting proposals link to their combination", async ({ page }) =>
     proposal(json, "3").edits = { bylaws: [[line, line + 1, ["We call this body the Third Party."]]] };
   });
   await page.goto("/#/birthday-party/p/2");
-  await expect(page.getByRole("link", { name: "Conflicts with #3" })).toHaveAttribute("href", "#/birthday-party/combine?sel=2,3");
+  await expect(page.getByRole("link", { name: "Conflicts with #3" })).toHaveAttribute("href", "#/birthday-party/combine?sel=2,3&glance=1");
   await page.goto("/#/birthday-party/p/3");
-  await expect(page.getByRole("link", { name: "Conflicts with #2" })).toHaveAttribute("href", "#/birthday-party/combine?sel=3,2");
+  await expect(page.getByRole("link", { name: "Conflicts with #2" })).toHaveAttribute("href", "#/birthday-party/combine?sel=3,2&glance=1");
 });
 
 test("suggest wording opens the affected proposal passage", async ({ page }) => {
@@ -37,6 +37,7 @@ test("suggest wording opens the affected proposal passage", async ({ page }) => 
         dataVersion: 1,
         idea: null,
         revision: 1,
+        wordingFrom: 1,
         currentRevision: 1,
         lock: "draft",
         canEdit: false,
@@ -114,6 +115,9 @@ test("a corrected proposal lists its revisions and opens the wording between two
   await page.getByRole("button", { name: "Show every revision" }).click();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Revision 1 · filed")).toBeVisible();
+  await expect(page.getByText("Revision 3 · wording edited")).toBeVisible();
+  await expect(page.getByText("18 Nov 2026, 18:00 UTC")).toBeVisible();
+  await expect(page.getByText("one that changed only the title or the written sections is not listed here")).toBeVisible();
   await page.getByRole("button", { name: "View wording changes, revision 3" }).click();
   await expect(page.getByRole("dialog", { name: "Wording changes · revisions 1 to 3" })).toBeVisible();
 });
@@ -163,16 +167,17 @@ test("changed passage is one paragraph, struck before added", async ({ page }) =
   const para = page.locator(".doc .hunk p", { has: page.locator("del") }).first();
   await expect(para.locator("del", { hasText: "registered" })).toHaveCount(1);
   await expect(para.locator("ins", { hasText: "forty-five" })).toHaveCount(1);
-  // Where struck and added text meet, the struck text comes first.
+  // Where struck and added text meet, the struck text comes first, a space apart (so copied text is not "fourthree").
   const meet = await para.evaluate((p) => {
-    const next = (el: Element) => {
+    const next = (el: Element, space: boolean) => {
       let n = el.nextSibling;
-      while (n && (n.nodeType === Node.COMMENT_NODE || (n.nodeType === Node.TEXT_NODE && !n.textContent))) n = n.nextSibling;
+      const skip = (t: string) => (space ? t === " " || !t : !t);
+      while (n && (n.nodeType === Node.COMMENT_NODE || (n.nodeType === Node.TEXT_NODE && skip(n.textContent ?? "")))) n = n.nextSibling;
       return n instanceof HTMLElement ? n.tagName : "";
     };
     return {
-      delThenIns: [...p.querySelectorAll("del")].filter((d) => next(d) === "INS").length,
-      insThenDel: [...p.querySelectorAll("ins")].filter((i) => next(i) === "DEL").length,
+      delThenIns: [...p.querySelectorAll("del")].filter((d) => next(d, true) === "INS").length,
+      insThenDel: [...p.querySelectorAll("ins")].filter((i) => next(i, false) === "DEL").length,
     };
   });
   expect(meet.delThenIns).toBeGreaterThan(0);
@@ -366,7 +371,12 @@ test("withdraw asks first", async ({ page }) => {
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/proposal/9/withdraw");
   // The revision the person was looking at, so a change that landed meanwhile is a 409, not a silent withdrawal.
-  expect(sent[0]!.body).toEqual({ set: "birthday-party", action: "withdraw", expectedRev: 1 });
+  expect(sent[0]!.body).toEqual({
+    set: "birthday-party",
+    action: "withdraw",
+    expectedRev: 1,
+    date: new Date().toLocaleDateString("en-CA"),
+  });
 });
 
 test("record the committee's decision from the sheet", async ({ page }) => {
@@ -472,7 +482,7 @@ test("the status sheet starts from the current status each time it opens", async
   await page.goto("/#/birthday-party/p/4.2");
   const open = () => aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
-  const fields = [/^Note \(optional\)/, /^Ballot reference \(optional\)/, /^Yes\b/, /^No\b/, /^Abstain\b/] as const;
+  const fields = [/^Note \(optional\)/, /^Ballot reference \(optional\)/, /^Yes\b/, /^No\b/, /^Abstentions\b/] as const;
   const today = new Date().toLocaleDateString("en-CA");
   await open();
   const initial = await dlg.getByLabel("Status").inputValue();
@@ -588,6 +598,7 @@ test("Mark under consideration with nothing decided above sends at once, with no
     event: "consider",
     expectedRev: expect.any(Number),
     reopens: [],
+    date: new Date().toLocaleDateString("en-CA"),
   });
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -1096,6 +1107,7 @@ test("the chair reconsiders the standing decision with a note, and only then", a
     reconsidersEventId: 41,
     note: "Motion to reconsider carried.",
     reopens: [],
+    date: new Date().toLocaleDateString("en-CA"),
   });
 });
 
@@ -1167,6 +1179,7 @@ test("marking a new amendment under consideration below a decided proposal asks 
     expectedRev: expect.any(Number),
     note: "Agreed to take it up.",
     reopens: [41],
+    date: new Date().toLocaleDateString("en-CA"),
   });
 });
 
@@ -1296,7 +1309,7 @@ test("a count in which nobody voted is not a decision; only abstentions are", as
   await dlg.getByLabel(/^No\b/).fill("0");
   await expect(dlg.getByRole("alert")).toContainText("No votes are counted.");
   await expect(record).toBeDisabled();
-  await dlg.getByLabel(/^Abstain\b/).fill("3");
+  await dlg.getByLabel(/^Abstentions\b/).fill("3");
   await expect(dlg.getByRole("alert")).toHaveCount(0);
   await expect(record).toBeEnabled();
 });

@@ -20,7 +20,8 @@
   import { selectionActions } from "../popoverActions";
   import type { Seed } from "../../core/edit/selection";
   import { unitWords } from "../../core/edit/sections";
-  import type { IdeaSummary } from "../../core/passageIdeas";
+  import { applySuggestion } from "../../core/edit/suggestionTarget";
+  import { quoteWithin, type IdeaSummary } from "../../core/passageIdeas";
   import { loadPassages, savePassage } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
   import { checkWriteRecord, navigate, snapshot, writeRecovery } from "../../core/state";
@@ -33,6 +34,8 @@
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
+  import LinkField from "../LinkField.svelte";
+  import { copyLink } from "../copyLink";
 
   let { set, doc, line, sel }: { set: SetSnapshot; doc?: string; line?: number; sel: Selection } = $props();
   const porcupineVisit = Math.random() < 0.25;
@@ -55,8 +58,15 @@
   const openEdits = $derived(editsOf(openHere.filter((p) => !p.parentId && !isDecided(set, p))));
   let ideas = $state.raw<IdeaSummary[]>([]);
   let showResolved = $state(false);
-  const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt));
   const currentSha = $derived(set.documents.find((d) => d.id === cur.id)?.base.sha);
+  /** An idea with only a wording suggestion on the current text draws that change, as an idea with wording does. */
+  const withSuggestion = (i: IdeaSummary): IdeaSummary => {
+    if (i.changes?.length || !i.suggestion || !currentSha || i.suggestion.range.sha !== currentSha || i.suggestion.range.docId !== cur.id)
+      return i;
+    const text = applySuggestion(cur.base.text, i.suggestion.range, i.suggestion.replacement)?.nextText;
+    return text === undefined ? i : { ...i, changes: [{ docId: cur.id, baseSha: currentSha, text }] };
+  };
+  const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt).map(withSuggestion));
   // Ideas shown in place stay local to this view: no URL, no Combined. A card is drawn for a question (no toggle) or for wording on the current text.
   let shownIdeas = $state<string[]>([]);
   /** An unfiled idea whose wording is on the current text, or an unfiled question (no wording) on this document. A filed idea is a proposal and stays a link. */
@@ -131,6 +141,17 @@
     const standing = amends.filter((id) => !tops.includes(byId.get(id)!.parentId!));
     return [...tops, ...standing].map((id) => ({ p: byId.get(id)!, amendedBy: amends.filter((a) => byId.get(a)!.parentId === id) }));
   };
+  // The Proposals list's "Awaiting decision" chip counts these same proposals (open, not decided, amendments included), so the two agree;
+  // when other documents have some too, the count says how many of the whole it is.
+  const awaiting = $derived(set.proposals.filter((p) => p.state === "open" && !isDecided(set, p)));
+  const here = $derived(awaiting.filter((p) => (p.edits[cur.id] ?? []).length > 0).length);
+  const awaitingLead = $derived.by(() => {
+    const all = awaiting.length;
+    const noun = (n: number) =>
+      all > 1 && awaiting.some((p) => p.parentId) ? "proposals and amendments" : n === 1 ? "proposal" : "proposals";
+    const count = here === all ? `${here} ${noun(here)}` : `${here} of the ${all} ${noun(all)}`;
+    return `${count} awaiting decision ${here === 1 ? "changes" : "change"} this document.`;
+  });
   const statusLine = $derived.by(() => {
     const n = openEdits.length;
     // A quiet reminder that selecting text is how a comment or a wording suggestion starts, for everyone who may comment.
@@ -140,10 +161,10 @@
     const hint = mayComment($session, set.id)
       ? `${mayPropose($session, set.id) ? "" : " You can read and comment."} Select text to comment or suggest wording.`
       : "";
-    if (n === 0) return `No proposals awaiting decision change this document.${hint}`;
+    if (here === 0) return `No proposals awaiting decision change this document.${hint}`;
+    const lead = awaitingLead;
+    if (n < 2) return `${lead}${cards}${hint}`;
     const status = statusOf(mergeEdits(base, openEdits));
-    const lead = n === 1 ? "1 proposal awaiting decision changes this document." : `${n} proposals awaiting decision change this document.`;
-    if (n === 1) return `${lead}${cards}${hint}`;
     if (status === "conflict") return `${lead} Some of them change the same text.${cards}${hint}`;
     if (status === "clean-ordered") return `${lead} They combine in automatic order.${cards}${hint}`;
     return `${lead} They combine cleanly.${cards}${hint}`;
@@ -163,8 +184,10 @@
   const closeEditor = async () => {
     const first = cut ? blocks.find((b) => spanOf(b)[1] > cut.start) : undefined;
     edit = null;
-    if (!first) return;
     await tick();
+    // Read the drafts again once the editor is gone: a Discard deletes its draft as it closes, after `edit` already changed.
+    draftsRead++;
+    if (!first) return;
     const target =
       first.kind === "heading"
         ? document.getElementById(`h-${first.line}`)
@@ -220,6 +243,7 @@
   });
 
   let ask = $state<Seed | null>(null);
+  let askQuote = $state<string | undefined>();
   let captureOpen = $state(false);
   let captureId = $state("");
   let captureTitle = $state("");
@@ -227,6 +251,15 @@
   let captureMessage = $state("");
   let refetch = $state(0);
   let toaster: { show: (text: string) => void } | undefined = $state();
+  /** The section whose link the clipboard refused, and the link, to copy by hand. */
+  let manualLink = $state<{ line: number; url: string } | null>(null);
+  async function copySectionLink(line: number) {
+    const url = new URL(hashFor({ kind: "text", set: set.id, doc: cur.id, line }), window.location.href).href;
+    if (await copyLink(url)) {
+      manualLink = null;
+      toaster?.show("Link copied");
+    } else manualLink = { line, url };
+  }
   /** "Suggest wording": the editor opens to save an idea, titled from the heading above. */
   function ideaAt(seed: Seed) {
     if (!seed.baseSha) return;
@@ -250,6 +283,10 @@
   function askAt(seed: Seed) {
     if (!seed.baseSha || seed.start >= seed.end) return;
     ask = seed;
+    // The words selected are what the thread quotes (SPEC §9); a longer selection than the Worker takes falls back to the passage.
+    const words = seed.highlight?.text.trim();
+    // A selection the source passage does not hold (rendered text the Worker cannot match) falls back to it too, as the Worker would refuse it.
+    askQuote = words && words.length <= 5_000 && quoteWithin(words, base.slice(seed.start, seed.end).join("\n")) ? words : undefined;
     captureId = crypto.randomUUID();
     // The nearest heading above the passage names it; the person can retitle.
     captureTitle =
@@ -274,6 +311,7 @@
         ideaId: id,
         title: captureTitle,
         question,
+        ...(askQuote && { quote: askQuote }),
         anchor: { docId: ask.docId, sha: ask.baseSha, start: ask.start, end: ask.end },
       },
       async () => {
@@ -335,7 +373,8 @@
   });
 
   // localStorage is not reactive: closing the editor (`edit`) is when a draft is kept or sent.
-  const unsent = $derived(edit ? 0 : unsentDrafts(Object.keys(localStorage), $session?.activityOwner, set.id));
+  let draftsRead = $state(0);
+  const unsent = $derived(edit ? 0 : (void draftsRead, unsentDrafts(Object.keys(localStorage), $session?.activityOwner, set.id)));
   // Where the page was before a Contents jump, so one button can return there (the address bar holds no scroll position).
   let cameFrom = $state<number | null>(null);
   const goBack = () => {
@@ -436,6 +475,10 @@
 {/snippet}
 
 {#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
+  <button type="button" class="btn is-plain no-print" aria-label={`Copy link to ${b.text}`} onclick={() => void copySectionLink(b.line)}>
+    Copy link
+  </button>
+  {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
   {#if mayComment($session, set.id)}
     <button
       type="button"
@@ -605,8 +648,8 @@
         <p class="meta no-print">This is the adopted text. Open proposals appear with the part of the text they change.</p>
         <p class="meta no-print">{statusLine}</p>
         {#if unsent > 0 && !edit}<p class="meta no-print">
-            You have {unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`} of wording in this browser. Select the passage again, or open
-            the proposal, to carry on.
+            You have {unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`} of wording in this browser. Select the same passage again,
+            or Edit or Amend the same proposal again, to carry on.
           </p>{/if}
         {#if !edit}<div class="new-proposal no-print"><NewProposal {set} docId={cur.id} /></div>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}

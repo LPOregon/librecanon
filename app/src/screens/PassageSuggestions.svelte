@@ -16,6 +16,7 @@
   import Sheet from "../Sheet.svelte";
   import PassageFinder from "./PassageFinder.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
+  import { showCard } from "../showCard";
 
   type Bounds = { start: number; end: number; startColumn?: number; endColumn?: number };
   type Highlight = { query?: string; docId: string; revision: number; source: string; origin: HTMLElement; bounds?: Bounds };
@@ -63,6 +64,9 @@
   let replacement = $state("");
   let removal = $state(false);
   let message = $state("");
+  /** The suggestion whose Accept is waiting for the person to confirm it. */
+  let confirmAccept = $state<string | null>(null);
+  let confirmWithdraw = $state<string | null>(null);
   let success = $state("");
   let source = $state("");
   let query = $state("");
@@ -93,6 +97,8 @@
           .at(-1)?.text
       : undefined,
   );
+  // Written on the wording that stands: only related alternatives (`relate` revisions) may have come since (SPEC §5).
+  const onWording = (s: WordingSuggestion) => s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
   const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
   const showSubmit = $derived(!!selected && !choosing && !updating && !stale);
   const showAmend = $derived(!!form && !form.suggestion && !!onAmend);
@@ -169,6 +175,9 @@
     void tick().then(() => document.getElementById(`wording-${id}`)?.focus());
   });
 
+  /** Bring the saved suggestion's card into view, marked until focus leaves it. */
+  const showSaved = () => showCard(`wording-${savedId}`);
+
   export function ready() {
     return !restoring && !updating && !$writeRecovery;
   }
@@ -231,7 +240,7 @@
       .filter((place) => place.line <= start)
       .at(-1)?.text;
     const doc = set.config.documents.find((entry) => entry.id === suggestion.range.docId);
-    const current = suggestion.sourceRev === record.revision && (await sha256Hex(wording)) === suggestion.range.sha;
+    const current = onWording(suggestion) && (await sha256Hex(wording)) === suggestion.range.sha;
     shownPassage = {
       heading: [doc?.title, current ? heading : undefined].filter(Boolean).join(" · "),
       before: current
@@ -334,7 +343,7 @@
     opened = true;
     if (bounds ?? (!suggestion && !document ? defaultSpan : undefined)) {
       await choose((bounds ?? defaultSpan)!, false);
-    } else if (suggestion && suggestion.sourceRev === record.revision && (await sha256Hex(source)) === suggestion.range.sha) {
+    } else if (suggestion && onWording(suggestion) && (await sha256Hex(source)) === suggestion.range.sha) {
       await choose(suggestion.range, false);
     }
   }
@@ -383,6 +392,25 @@
     find();
     if (before && original && applySuggestion(source, before, "")?.excerpt === original && previousSource === source)
       await choose(before, true);
+  }
+
+  /** The author takes back their own open suggestion (SPEC §9): closed, text kept, marked withdrawn. */
+  async function withdraw(suggestion: WordingSuggestion) {
+    const result = await saveWrite(
+      (post) => post(`/api/wording-suggestions/${suggestion.suggestionId}/withdraw`, { set: set.id }),
+      undefined,
+      read,
+    );
+    message =
+      result.kind === "refused"
+        ? refusalText(result.refusal)
+        : result.kind === "uncertain"
+          ? "Check the record before trying again."
+          : result.kind === "saved-refresh-failed"
+            ? "Withdrawn, but the page could not refresh. Reload to see it."
+            : result.kind === "preflight-failed"
+              ? result.message
+              : "Suggestion withdrawn.";
   }
 
   async function review(suggestion: WordingSuggestion, action: "accept" | "dismiss", revision: number, range?: SuggestionRange) {
@@ -481,9 +509,7 @@
   {#if success}<p role="status">{success}</p>{/if}
   {#if savedId && onAmend}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={onAmend}>Amend</button>{/if}
   {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
-    <button type="button" class="btn is-plain" onclick={() => document.getElementById(`wording-${savedId}`)?.focus()}>
-      View saved suggestion
-    </button>
+    <button type="button" class="btn is-plain" onclick={showSaved}> View saved suggestion </button>
   {/if}
   {#if record.canSuggest}
     <button
@@ -492,7 +518,14 @@
       disabled={!ready()}
       onclick={(event) => {
         if (!draft || !origin?.isConnected) origin = event.currentTarget;
-        void open();
+        // Suggesting again starts from the person's own open suggestion on this revision, not the original words (a new one is saved).
+        const own = draft
+          ? undefined
+          : record.suggestions.findLast((s) => s.mine && s.disposition === "open" && !s.offeredId && onWording(s));
+        if (!own) return void open();
+        void open(undefined, false, false, own.range.docId, own.range).then(() => {
+          if (form && !form.suggestion && selected) replacement = own.replacement;
+        });
       }}
     >
       {draft ? "Resume suggestion draft" : "Suggest wording"}
@@ -511,22 +544,68 @@
           · Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "dismissed"}
           · Dismissed by {suggestion.reviewedBy}
+        {:else if suggestion.disposition === "withdrawn"}
+          · Withdrawn by author
+        {:else}
+          · Awaiting pickup by a member or the chair
         {/if}
       </p>
       {#if suggestion.range.startColumn !== undefined}{@render phraseDifference(suggestion.excerpt, suggestion.replacement)}
       {:else}{@render difference(suggestion.excerpt, suggestion.replacement)}{/if}
       <button type="button" class="btn is-plain" onclick={() => void viewInPassage(suggestion)}>View in passage</button>
-      {#if suggestion.disposition === "open" && !suggestion.offeredId}
-        {#if record.canEdit}
-          {#if suggestion.sourceRev === record.revision}
+      {#if suggestion.mine && suggestion.disposition === "open" && !suggestion.offeredId}
+        {#if confirmWithdraw === suggestion.suggestionId}
+          <p role="alert">
+            Withdraw this suggestion? It stays in the record, marked withdrawn by author, and can no longer be accepted.
             <button
               type="button"
               class="btn"
               disabled={!!$writeRecovery}
-              onclick={() => void review(suggestion, "accept", record.revision)}
+              onclick={() => {
+                confirmWithdraw = null;
+                void withdraw(suggestion);
+              }}
             >
-              Accept suggestion
+              Withdraw suggestion
             </button>
+            <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
+          </p>
+        {:else}
+          <button
+            type="button"
+            class="btn is-plain"
+            disabled={!!$writeRecovery}
+            onclick={() => (confirmWithdraw = suggestion.suggestionId)}
+          >
+            Withdraw
+          </button>
+        {/if}
+      {/if}
+      {#if suggestion.disposition === "open" && !suggestion.offeredId}
+        {#if record.canEdit}
+          {#if onWording(suggestion)}
+            {#if confirmAccept === suggestion.suggestionId}
+              <!-- There is no undo: a later revision is the way back, so the change is confirmed first. -->
+              <p role="alert">
+                Change the proposal's wording to this suggestion now? It cannot be undone; a new revision can restore the earlier wording.
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={!!$writeRecovery}
+                  onclick={() => {
+                    confirmAccept = null;
+                    void review(suggestion, "accept", record.revision);
+                  }}
+                >
+                  Accept and change the wording
+                </button>
+                <button type="button" class="btn is-plain" onclick={() => (confirmAccept = null)}>Cancel</button>
+              </p>
+            {:else}
+              <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => (confirmAccept = suggestion.suggestionId)}>
+                Accept suggestion
+              </button>
+            {/if}
           {/if}
           <button
             type="button"
@@ -537,7 +616,7 @@
               void open(suggestion);
             }}
           >
-            {suggestion.sourceRev === record.revision ? "Review suggestion" : "Review against current wording"}
+            {onWording(suggestion) ? "Review suggestion" : "Review against current wording"}
           </button>
         {:else if onOffer && record.lock === "considering"}
           <button
@@ -581,11 +660,12 @@
 </section>
 
 {#snippet phraseDifference(before: string, after: string)}
+  {@const parts = diffWordsWithSpace(before, after)}
   <div class="doc">
     <p>
-      {#each diffWordsWithSpace(before, after) as part}
+      {#each parts as part, i (i)}
         {#if part.added}<ins>{part.value}</ins>
-        {:else if part.removed}<del>{part.value}</del>
+        {:else if part.removed}<del>{part.value}</del>{#if parts[i + 1]?.added}{" "}{/if}
         {:else}{part.value}{/if}
       {/each}
     </p>
@@ -720,11 +800,12 @@
           {@const context = splitlines(source).slice(selected.start, selected.end)}
           {@const prefix = context[0]?.slice(0, selected.startColumn)}
           {@const suffix = context.at(-1)?.slice(selected.endColumn)}
+          {@const parts = diffWordsWithSpace(excerpt, replacement)}
           <div class="doc">
             <p>
-              {prefix}{#each diffWordsWithSpace(excerpt, replacement) as part}
+              {prefix}{#each parts as part, i (i)}
                 {#if part.added}<ins>{part.value}</ins>
-                {:else if part.removed}<del>{part.value}</del>
+                {:else if part.removed}<del>{part.value}</del>{#if parts[i + 1]?.added}{" "}{/if}
                 {:else}{part.value}{/if}
               {/each}{suffix}
             </p>
@@ -778,3 +859,10 @@
     </button>
   {/if}
 </Sheet>
+
+<style>
+  .comment:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: var(--s-1);
+  }
+</style>

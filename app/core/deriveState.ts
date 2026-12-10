@@ -13,7 +13,17 @@ export type StatusConfig = {
   [key: string]: unknown;
 };
 export type EventKind =
-  "status" | "consider" | "return_to_drafting" | "agree" | "withdraw" | "restore" | "fold" | "cycle-closed" | "placement" | "correction";
+  | "status"
+  | "consider"
+  | "return_to_drafting"
+  | "agree"
+  | "withdraw"
+  | "restore"
+  | "fold"
+  | "cycle-closed"
+  | "placement"
+  | "correction"
+  | "held-over";
 /** One `status_events` row, reduced to what the derivation reads. */
 export type StateEvent = { id: number; kind: EventKind; status: string; /** `reconsiders_event_id` */ reconsiders: number | null };
 
@@ -77,7 +87,7 @@ export function advanceOrderedState(
       if (lock === "considering") lock = "draft";
     }
     // agree changes the wording under consideration, not the status or lock; withdraw, restore, fold and cycle-closed change the proposal's state,
-    // not its status or lock; a placement moves a decision within the report and a correction fixes a miscopied count, so neither changes either.
+    // not its status or lock; a placement moves a decision within the report and a correction fixes a miscopied count, so neither changes either; held-over only records a date the item was put off to.
   }
   return { status, lock, standing };
 }

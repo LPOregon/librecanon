@@ -4,7 +4,7 @@ import { articlesTouched, shortCite, subUnitOf } from "../compute";
 import { splitlines } from "../merge/merge";
 import type { DocDef, SetSnapshot } from "../snapshot";
 import { projectNumbering, provisionAt } from "../structuralNumbering";
-import { placesOf } from "./sections";
+import { placesOf, unitWords } from "./sections";
 import type { Seed } from "./selection";
 import { LOCAL, type Comparison } from "./workbench";
 
@@ -104,7 +104,7 @@ export const sectionWording = (p: Passage): string => {
   return h ? `${p.seed.section === "article" ? "##" : "###"} ${h}${t ? `\n\n${t}` : ""}` : "";
 };
 
-/** A new proposal's starting title, "Change to Art. V §2", from where its first passage sits in the adopted text. */
+/** A new proposal's starting title, "Change to Art. V §2" ("Strike …", "Add a section near …"), from where its first passage sits in the adopted text. */
 export function defaultTitle(set: Pick<SetSnapshot, "documents" | "config">, seed: Seed | undefined): string {
   const doc = seed && set.documents.find((d) => d.id === seed.docId);
   if (!seed || !doc) return "";
@@ -113,7 +113,11 @@ export function defaultTitle(set: Pick<SetSnapshot, "documents" | "config">, see
     [[seed.start, seed.end, []]],
     subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure),
   );
-  return first ? `Change to ${shortCite(first)}` : "";
+  if (!first) return "";
+  const structure = set.config.documents.find((c) => c.id === doc.id)?.structure;
+  if (seed.strike) return `Strike ${shortCite(first)}`;
+  if (seed.section) return `Add a ${unitWords(structure)[seed.section === "article" ? "top" : "sub"]} near ${shortCite(first)}`;
+  return `Change to ${shortCite(first)}`;
 }
 
 /** "Amendment to #id: <where>": the provision the passage starts in, the heading above it, or the document's title. */

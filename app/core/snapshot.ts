@@ -189,10 +189,26 @@ export type ConsiderationEntry = {
   authorization?: string;
 };
 
-/** A change of the proposal's state, kept apart from its status history (SPEC §5): withdrawing, restoring, folding, closing with the cycle. */
-export type StateEvent = { event: "withdraw" | "restore" | "fold" | "cycle-closed"; by: string; date: string; note?: string };
+/** A change of the proposal's state, kept apart from its status history (SPEC §5): withdrawing, restoring, folding, closing with the cycle;
+ * and holding it over to a later date (`to`), which changes nothing but is recorded with them. */
+export type StateEvent = {
+  event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over";
+  by: string;
+  date: string;
+  note?: string;
+  to?: string;
+};
 
-export type SnapComment = { id?: number; by: string; createdAt: string; quote?: string; body: string };
+/** `replyTo`: the id of the public comment this one answers; `withdrawnAt`: when its author withdrew it, its text kept (SPEC §9). */
+export type SnapComment = {
+  id?: number;
+  by: string;
+  createdAt: string;
+  quote?: string;
+  body: string;
+  replyTo?: number;
+  withdrawnAt?: string;
+};
 
 export type SnapProposal = {
   id: string;

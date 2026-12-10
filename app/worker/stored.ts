@@ -190,7 +190,7 @@ export const commentPatch =
       [
         change(
           ctx.db,
-          "json_set(body, (SELECT path FROM snapshot_paths WHERE set_id = ?1 AND id = ?2) || '.comments', json((SELECT json_group_array(json(c)) FROM (SELECT json_patch(json_object('id', id, 'by', author_name, 'createdAt', created_at, 'body', comments.body), json_object('quote', quote)) AS c FROM comments WHERE set_id = ?1 AND proposal_id = ?2 AND committee_only = 0 ORDER BY created_at, id))))",
+          "json_set(body, (SELECT path FROM snapshot_paths WHERE set_id = ?1 AND id = ?2) || '.comments', json((SELECT json_group_array(json(c)) FROM (SELECT json_patch(json_object('id', id, 'by', author_name, 'createdAt', created_at, 'body', comments.body), json_object('quote', quote, 'replyTo', reply_to, 'withdrawnAt', withdrawn_at)) AS c FROM comments WHERE set_id = ?1 AND proposal_id = ?2 AND committee_only = 0 ORDER BY created_at, id))))",
           set,
           id,
         ),

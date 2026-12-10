@@ -432,3 +432,8 @@ describe("ruleScope", () => {
     expect(ruleScope(set, "d", base, [[0, 1, ["O"]]])).toEqual(["the opening text"]);
   });
 });
+
+it("a strike starting at the blank line above a section names only the section it removes", () => {
+  const base = ["## Article IV", "### Sec. 3. Sustaining", "Text.", "", "### Sec. 4. Emeritus", "Text."];
+  expect(articlesTouched(base, [[3, 6, []]]).map((t) => t.section)).toEqual(["Sec. 4. Emeritus"]);
+});

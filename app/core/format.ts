@@ -45,3 +45,9 @@ export function upcomingConvention(config: Record<string, unknown>): { name: str
   if (!conv?.name || !conv.date || conv.date < new Date().toLocaleDateString("en-CA")) return null;
   return { name: conv.name, date: conv.date };
 }
+
+/** Whose record a printed page or download is: organization, set name and the convention it goes to, each only when known and not repeated. */
+export function recordHeader(organization: string | undefined, config: { name: string } & Record<string, unknown>): string {
+  const conv = upcomingConvention(config);
+  return [...new Set([organization, config.name, conv && `${conv.name}, ${fmtDate(conv.date)}`].filter(Boolean))].join(" · ");
+}

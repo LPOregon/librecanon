@@ -2,11 +2,13 @@
   import PublishEdition from "./PublishEdition.svelte";
   import PublishedEdition from "./PublishedEdition.svelte";
   import { editionHistory, publishableMinority } from "../../core/edition";
+  import { plainLine } from "../../core/outline";
   import { editionDesignation, editionPlacementText } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../../core/compute";
   import { flushSync } from "svelte";
-  import { fmtDate, fmtLocalDate } from "../../core/format";
+  import { fmtDate, fmtLocalDate, recordHeader } from "../../core/format";
+  import { installPageRules } from "../print";
   import { buildInterimRecord, buildInterimReport } from "../../core/interim";
   import { hashFor } from "../../core/route";
   import { mayComment, session } from "../../core/session";
@@ -54,6 +56,10 @@
     canPublish: boolean;
   } = $props();
   const history = $derived(editionHistory(set.editions));
+  // The live draft prints with whose record it is and a page count on every page; a published edition does the same in PublishedEdition.
+  $effect(() =>
+    installPageRules(["draft", "composite"], recordHeader(snapshot.organization?.name, set.config), "Live draft — not a published edition"),
+  );
   let compareOlder = $state("");
   let compareNewer = $state("");
 
@@ -78,6 +84,7 @@
   const entries = $derived(packageEntries(set));
   const declined = $derived(notRecommended(set));
   const noticedIds = $derived(entries.filter(({ wordingProblem }) => !wordingProblem).map(({ p }) => `#${p.id}`));
+  const noticed = $derived(new Set(entries.filter(({ wordingProblem }) => !wordingProblem).map(({ p }) => p.id)));
   const missingFields = $derived(publicationFieldProblems(set));
   // The proposal page's Report explanation offers only rationale headings, and only to a reader with a role: link there when it can fix
   // every missing heading, otherwise to the proposal itself.
@@ -188,10 +195,10 @@
     <p class="insertion-context">{x.insertionContext.join(" ")}</p>
   {:else}
     <p>Current:</p>
-    {#each x.current.length > 0 ? x.current : ["(insertion point)"] as l, k (k)}<p>{l}</p>{/each}
+    {#each x.current.length > 0 ? x.current : ["(insertion point)"] as l, k (k)}<p>{plainLine(l)}</p>{/each}
   {/if}
   <p>Proposed:</p>
-  {#each x.proposed.length > 0 ? x.proposed : ["(deletion)"] as l, k (k)}<p>{l}</p>{/each}
+  {#each x.proposed.length > 0 ? x.proposed : ["(deletion)"] as l, k (k)}<p>{plainLine(l)}</p>{/each}
 {/snippet}
 
 {#snippet ids(group: string[])}{#each group as id, i (id)}{#if i > 0}{i === group.length - 1 ? " and " : ", "}{/if}<a
@@ -346,6 +353,7 @@
     {#if history.length}
       <section class="no-print" aria-label="Published editions">
         <h2>Published editions</h2>
+        <p class="help">Each edition is a fixed, dated copy of the Report and Notice. Later changes go in a new edition.</p>
         <p><a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>Latest edition</a></p>
         <ul>
           {#each history as item (item.slug)}
@@ -441,7 +449,7 @@
             vote on.
           </p>
           <p class="meta">
-            Unofficial composite — not adopted text · {illustration ? "Illustrated selection" : "Recommended package"} · {illustrated.ids
+            Unofficial full text as amended — not adopted text · {illustration ? "Illustrated selection" : "Recommended package"} · {illustrated.ids
               .map((id) => "#" + id)
               .join(", ")}
           </p>
@@ -451,8 +459,8 @@
             {#each withheld.alternatives as group, i (i)}<p>{@render ids(group)} are declared alternatives.</p>{/each}
             {#if withheld.overlaps.length || withheld.alternatives.length}
               <p>
-                Choose an illustration in <a href={combineHref}>Combined</a>, or publish without a Composite: the Report and Notice still
-                carry every recommendation.
+                Choose an illustration in <a href={combineHref}>Combined</a>, or publish without the full text as amended: the Report and
+                Notice still carry every recommendation.
               </p>
             {/if}
             {#each illustrated.documents as d (d.id)}
@@ -526,8 +534,9 @@
           <h2>Notice of proposed amendments</h2>
           {#if noticedIds.length}
             <p>
-              Scope of notice: {noticedIds.join(", ")}. An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the
-              scope of this notice, so any range or alternative the committee wants available on the floor must appear here.
+              Scope of notice (what this notice covers): {noticedIds.join(", ")}. An amendment offered on the floor to a noticed bylaw
+              amendment cannot go beyond what this notice covers, so any range or alternative the committee wants available on the floor
+              must appear here.
             </p>
           {:else}
             <p>No package item has verified wording for notice.</p>
@@ -549,15 +558,20 @@
                 </div>
               {/each}
               {#if procedure}<ProcBadge label={procedure.label} detail={procedure.detail} />{/if}
-              {#if p.alternatives.length > 0}
-                <p>
-                  Alternatives:
-                  {#each p.alternatives as alt, i (alt)}<span>
-                      {#if i > 0},
-                      {/if}<a href={`#/${set.id}/p/${alt}`}>#{alt}</a>
-                    </span>{/each}
-                </p>
-              {/if}
+              {#each publishableMinority(snapshot, set, new Set([p.id])) as q (q.id)}
+                <p class="meta">A minority report, #{q.id}, answers this item. It is printed in the Report, not in this Notice.</p>
+              {/each}
+              {#each [{ lead: "Alternatives in this notice:", ids: p.alternatives.filter( (a) => noticed.has(a) ) }, { lead: "Declared alternatives not in this notice:", ids: p.alternatives.filter((a) => !noticed.has(a)) }] as group (group.lead)}
+                {#if group.ids.length > 0}
+                  <p>
+                    {group.lead}
+                    {#each group.ids as alt, i (alt)}<span>
+                        {#if i > 0},
+                        {/if}<a href={`#/${set.id}/p/${alt}`}>#{alt}</a>
+                      </span>{/each}
+                  </p>
+                {/if}
+              {/each}
               {#each docsOf(passages) as docId (docId)}
                 {@const doc = set.documents.find((d) => d.id === docId)}
                 {@const r = single?.perDoc[docId]}
@@ -601,6 +615,9 @@
     color: var(--ink-2);
   }
   @media print {
+    main {
+      page: draft;
+    }
     main.print-composite {
       page: composite;
     }
@@ -609,7 +626,7 @@
   @page composite {
     margin-top: 16mm;
     @top-center {
-      content: "Unofficial composite — not adopted text";
+      content: "Unofficial full text as amended — not adopted text";
     }
   }
 

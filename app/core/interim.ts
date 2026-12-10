@@ -4,7 +4,7 @@ import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
 import { appliedRationales, docTitle, packageEntries, packageParts, proposalEntry, type PackageEntry } from "./report";
 import { rationaleFor } from "./editionOutput";
-import { fmtLocalDate } from "./format";
+import { fmtLocalDate, recordHeader } from "./format";
 import { cycleProposals, isWithdrawn } from "./select";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
@@ -133,7 +133,10 @@ function proposalDetails(
   }
   if (p.comments.length) lines.push(`${heading} Comments`);
   for (const c of p.comments) {
-    lines.push(`Comment by ${inline(c.by)} — ${dateText(c.createdAt)}`);
+    const reply = c.replyTo === undefined ? undefined : p.comments.find((o) => o.id === c.replyTo);
+    lines.push(
+      `${reply ? `Reply to ${inline(reply.by)}` : "Comment"} by ${inline(c.by)} — ${dateText(c.createdAt)}${c.withdrawnAt ? " (withdrawn by author)" : ""}`,
+    );
     if (c.quote) lines.push("Quoted text:\n\n" + block(c.quote));
     lines.push(block(c.body));
   }
@@ -149,7 +152,7 @@ function proposalDetails(
 
 export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt: Date): string {
   const report = [
-    `# Interim committee record — ${inline(set.config.name)}`,
+    `# Interim record — ${inline(set.config.name)}`,
     "This record is interim and unofficial.",
     `Generated ${fmtLocalDate(generatedAt.toISOString(), true)} from data as of ${inline(fmtLocalDate(snapshot.generatedAt, true))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
     "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
@@ -211,7 +214,10 @@ function proposalRevision(p: SnapProposal) {
 export function buildInterimReport(snapshot: Snapshot, setId: string, generatedAt = new Date()): Uint8Array<ArrayBuffer> {
   const set = snapshot.sets.find((s) => s.id === setId);
   if (!set) throw new Error("The set is missing from the snapshot.");
-  return markdownToDocx(reportMarkdown(snapshot, set, generatedAt));
+  return markdownToDocx(reportMarkdown(snapshot, set, generatedAt), {
+    header: recordHeader(snapshot.organization?.name, set.config),
+    footer: `Interim and unofficial · Record revision ${snapshot.revision}`,
+  });
 }
 
 /** Builds the report and the full snapshot the reader was authorized to load. */

@@ -6,6 +6,7 @@ const discussion = {
   dataVersion: 1,
   idea: null,
   revision: 1,
+  wordingFrom: 1,
   currentRevision: 1,
   lock: "draft",
   canEdit: false,

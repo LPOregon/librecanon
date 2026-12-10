@@ -120,7 +120,7 @@ export function selectionActions(o: {
   const out: PopoverAction[] = [];
   // Comment and Suggest wording on adopted text only save a private idea, so everyone who may comment gets them; a proposal needs a proposer.
   if (mayComment(who, set.id)) {
-    if (o.ask) out.push({ label: "Comment", run: () => o.ask?.(seed) });
+    if (o.ask) out.push({ label: "Comment", run: () => o.ask?.(withHighlight(seed)) });
     if (o.idea)
       out.push({
         label: "Suggest wording",

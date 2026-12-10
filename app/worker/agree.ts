@@ -18,6 +18,7 @@ import {
   readVersion,
   roleGuard,
   roleStill,
+  sameWording,
   SET_ID,
   type Ctx,
 } from "./writeKit";
@@ -90,7 +91,8 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     if (await isDeclared(db, set, row.id)) return refuse(409, "minority-report");
     if (row.passed_first !== null) return refuse(409, "passed-first");
     if (row.lock_state === "decided") return refuse(409, "decided");
-    if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
+    // Only related alternatives since the sheet was opened leave the wording it shows standing (SPEC §5).
+    if (!(await sameWording(db, set, row.id, expectedRev as number, row.current_rev))) return refuse(409, "stale-revision");
     // An amendment under consideration is written on the old wording and could not be brought along.
     if (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first()) return refuse(409, "amendment-pending");
     // The statuses whose adoption enables a fold (SPEC §5), from the set's own configuration, read afresh with each check.

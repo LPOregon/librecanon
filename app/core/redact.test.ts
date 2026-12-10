@@ -69,7 +69,10 @@ const proposal = (over: Partial<SnapProposal> = {}): SnapProposal => ({
   body: [{ heading: "Justification", text: "Because (prose stays)." }],
   edits: { bylaws: [[1, 2, ["New line."]]] },
   behind: { onto: "P", result: "rebased" },
-  comments: [{ by: "S-comment-by", createdAt: "2026-11-10", quote: "quoted (prose stays)", body: "Comment (prose stays)." }],
+  comments: [
+    { by: "S-comment-by", createdAt: "2026-11-10", quote: "quoted (prose stays)", body: "Comment (prose stays)." },
+    { id: 2, by: "S-comment-by", createdAt: "2026-11-11", body: "Reply (prose stays).", replyTo: 1, withdrawnAt: "2026-11-12" },
+  ],
   updatedAt: "2026-11-14",
   ...over,
 });
@@ -163,6 +166,15 @@ describe("redactSnapshot", () => {
     expect(p?.considerationHistory[0]?.by).toBe(ANONYMOUS);
     expect(p?.stateHistory[0]?.by).toBe(ANONYMOUS);
     expect(p?.comments[0]?.by).toBe(ANONYMOUS);
+    // A reply's link and a withdrawal carry no identity, so both stay.
+    expect(p?.comments[1]).toEqual({
+      id: 2,
+      by: ANONYMOUS,
+      createdAt: "2026-11-11",
+      body: "Reply (prose stays).",
+      replyTo: 1,
+      withdrawnAt: "2026-11-12",
+    });
     expect(p?.minorityReport).toEqual({
       for: "B",
       declaredBy: ANONYMOUS,

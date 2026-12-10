@@ -116,7 +116,14 @@ test("a declared report shows its signers with notes, how many more it needs, an
   await page.getByRole("dialog").getByRole("button", { name: "Sign" }).click();
   await expect
     .poll(() => sent.map((s) => s.body))
-    .toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "The date" });
+    .toContainEqual({
+      set: "birthday-party",
+      action: "sign",
+      for: expect.any(String),
+      rev: expect.any(Number),
+      note: "The date",
+      was: null,
+    });
 });
 
 test("a signer sees Withdraw my signature and Change my note, not Sign, and can change the note", async ({ page }) => {
@@ -133,7 +140,7 @@ test("a signer sees Withdraw my signature and Change my note, not Sign, and can 
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect
     .poll(() => sent.map((s) => s.body))
-    .toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "New" });
+    .toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "New", was: "Old" });
   await aside(page).getByRole("button", { name: "Withdraw my signature" }).click();
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "unsign" });
 });

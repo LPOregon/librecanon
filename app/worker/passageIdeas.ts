@@ -9,6 +9,7 @@ import {
   type PassageRange,
   type SuggestionRange,
   type PassageRecord,
+  quoteWithin,
   type WordingSuggestion,
 } from "../core/passageIdeas";
 import type { D1, D1Statement } from "./d1";
@@ -99,6 +100,8 @@ export type PassageTarget = RevisionRow & {
   id: string;
   number: number | null;
   current_rev: number;
+  /** The oldest revision with this one's wording: only `relate` revisions (alternatives) follow it. */
+  wording_from: number;
   pending_event: number | null;
   filed_rev: number | null;
   parent_id: string | null;
@@ -114,6 +117,7 @@ export type PassageTarget = RevisionRow & {
   start_line: number;
   end_line: number;
   question: string;
+  quote: string | null;
   resolved_by: string | null;
   resolved_at: string | null;
 };
@@ -134,15 +138,17 @@ type SuggestionRow = {
   reviewed_at: string | null;
   applied_rev: number | null;
   offered_id: string | null;
+  withdrawn: number;
+  mine: number;
   applied_reason?: string | null;
 };
 type SummaryRow = Pick<
   PassageTarget,
   "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"
-> & { idea_id: string; earlier_text?: string | null; changes_json?: string; reply_count?: number };
+> & { idea_id: string; earlier_text?: string | null; changes_json?: string; reply_count?: number; suggestion_json?: string | null };
 const PENDING_EVENT =
   "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
-const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, pe.id AS pending_event, r.*, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.resolved_by, i.resolved_at
+const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, pe.id AS pending_event, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
   FROM proposals p
   LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
   LEFT JOIN status_events prior ON prior.id = pe.reconsiders_event_id
@@ -151,7 +157,7 @@ const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent
   LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id`;
 
 const SUGGESTIONS =
-  "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, start_column, end_column, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
+  "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, start_column, end_column, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, withdrawn, (author_fingerprint = ?1) AS mine, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
 
 export function storedDraft(row: RevisionRow): Draft {
   return {
@@ -200,7 +206,14 @@ function summary(row: SummaryRow): IdeaSummary {
     ...(row.reply_count && { replyCount: row.reply_count }),
     ...(earlierExcerpt && { earlierExcerpt }),
     ...(wording.length && { changes: wording }),
+    ...(!wording.length && row.suggestion_json && { suggestion: suggestionOf(row.suggestion_json) }),
   };
+}
+
+/** The newest open wording suggestion on an idea with no wording, for its margin card's Show change (list read only, SPEC §20). */
+function suggestionOf(json: string): NonNullable<IdeaSummary["suggestion"]> {
+  const row = JSON.parse(json) as Parameters<typeof suggestionRangeOf>[0] & { replacement: string };
+  return { range: suggestionRangeOf(row), replacement: row.replacement };
 }
 
 function viewSuggestion(row: SuggestionRow): WordingSuggestion {
@@ -216,8 +229,10 @@ function viewSuggestion(row: SuggestionRow): WordingSuggestion {
     reviewedAt: row.reviewed_at,
     appliedRev: row.applied_rev,
     offeredId: row.offered_id,
-    disposition:
-      row.applied_rev !== null
+    ...(row.mine === 1 && { mine: true }),
+    disposition: row.withdrawn
+      ? "withdrawn"
+      : row.applied_rev !== null
         ? row.applied_reason === "agree"
           ? "recorded"
           : "accepted"
@@ -259,7 +274,11 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         signed,
         db
           .prepare(
-            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count
+            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
+            (SELECT json_object('doc_id', s.doc_id, 'source_sha', s.source_sha, 'start_line', s.start_line, 'end_line', s.end_line, 'start_column', s.start_column, 'end_column', s.end_column, 'replacement', s.replacement)
+              FROM passage_suggestions s WHERE s.set_id = p.set_id AND s.proposal_id = p.id AND s.doc_id = i.doc_id AND s.source_rev <= p.current_rev
+              AND NOT EXISTS (SELECT 1 FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev > s.source_rev AND w.rev <= p.current_rev AND w.reason <> 'relate')
+              AND s.reviewed_at IS NULL AND s.applied_rev IS NULL AND s.offered_id IS NULL ORDER BY s.rowid DESC LIMIT 1) AS suggestion_json
           FROM passage_ideas i JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id
           JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
           JOIN documents d ON d.set_id = i.set_id AND d.id = i.doc_id
@@ -315,6 +334,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         ...summary({ ...row, idea_id: row.idea_id, title: latest.draft.title }),
         question: row.question,
         excerpt: original,
+        ...(row.quote !== null && { quote: row.quote }),
         revision: row.current_rev,
         resolvedBy: row.resolved_by,
         draft: latest.draft,
@@ -326,6 +346,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       dataVersion: auth.dataVersion,
       idea: ideaDetail,
       revision: row.rev,
+      wordingFrom: row.wording_from,
       currentRevision: row.current_rev,
       lock: row.lock_state,
       ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
@@ -411,6 +432,7 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   const { ideaId } = body;
   const title = oneLine(body["title"], 120);
   const question = body["question"] === undefined ? "" : text(body["question"], 20_000);
+  const quote = body["quote"] === undefined ? null : (text(body["quote"], 5_000) ?? undefined);
   const anchor = parseRange(body["anchor"]);
   // Wording may stand in for the question: "Suggest wording" saves the change alone.
   const wording =
@@ -424,6 +446,7 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
     !IDEA_ID.test(ideaId) ||
     !title ||
     question === undefined ||
+    quote === undefined ||
     !anchor ||
     (body["draft"] !== undefined && !wording) ||
     (!question && !wording)
@@ -435,7 +458,9 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
     : db.prepare("SELECT text FROM documents WHERE set_id = ? AND id = ? AND sha = ?");
   const source = await lookup.bind(set, anchor.docId, anchor.sha).first<{ text: string }>();
   if (!source) return refuse(409, "stale-base");
-  if (excerptOf(source.text, anchor) === undefined) return bad();
+  const excerpt = excerptOf(source.text, anchor);
+  // A quote stands for words in the passage; one from elsewhere would misquote it in the thread (SPEC §9).
+  if (excerpt === undefined || (quote !== null && !quoteWithin(quote, excerpt))) return bad();
   if (previous) {
     const original = await db
       .prepare("SELECT * FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = 1")
@@ -444,6 +469,7 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
     return previous.proposer_fingerprint === member.fingerprint &&
       original?.title === title &&
       previous.question === question &&
+      previous.quote === quote &&
       JSON.stringify(anchorOf(previous)) === JSON.stringify(anchor) &&
       original &&
       sameWording(storedDraft(original), wording)
@@ -482,9 +508,9 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
       }),
       db
         .prepare(
-          "INSERT INTO passage_ideas (idea_id, set_id, proposal_id, doc_id, base_sha, start_line, end_line, question) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO passage_ideas (idea_id, set_id, proposal_id, doc_id, base_sha, start_line, end_line, question, quote) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(ideaId, set, id, anchor.docId, anchor.sha, anchor.start, anchor.end, question),
+        .bind(ideaId, set, id, anchor.docId, anchor.sha, anchor.start, anchor.end, question, quote),
     ],
     { ideaId, revision: 1 },
   );

@@ -4,7 +4,24 @@
 // or make the withdrawal fail. A recorded decision (adopted or rejected) stays as it is. Withdraw and restore change the
 // proposal's state, never its status or lock.
 import { refuse } from "./read";
-import { MAY, bump, commit, created, guard, mayDo, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { alternativesRefusal, parseAlternatives } from "./propose";
+import { decisionDate, isDate } from "./status";
+import {
+  MAY,
+  NOT_DECLARED,
+  bump,
+  isDeclared,
+  commit,
+  created,
+  guard,
+  mayDo,
+  oneLine,
+  readVersion,
+  roleGuard,
+  roleStill,
+  SET_ID,
+  type Ctx,
+} from "./writeKit";
 
 type Row = {
   id: string;
@@ -42,7 +59,8 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   )
     return refuse(400, "bad-request");
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
-  const date = now.slice(0, 10);
+  const date = decisionDate(body["date"], now);
+  if (date === undefined) return refuse(400, "bad-request");
 
   const check = async (): Promise<Response | Row> => {
     const row = await db
@@ -145,4 +163,120 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   const n = done.results.length;
   const affected = (done.results[n - 2]?.results ?? []).map((r) => String(r["proposal_id"]));
   return created({ id: row.id, number: Number(numberText), affected, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
+}
+
+/**
+ * POST /api/proposal/<number>/hold-over {set, to, note, date?}: the chair records that the committee put an open, undecided
+ * proposal off to a later date (SPEC §5, Held over). It decides nothing: status, lock and state stay as they are.
+ */
+export async function holdOver(ctx: Ctx, [numberText]: string[]): Promise<Response> {
+  const { db, member, body, now } = ctx;
+  const set = body["set"];
+  const to = body["to"];
+  const note = oneLine(body["note"], 500);
+  const date = decisionDate(body["date"], now);
+  if (typeof set !== "string" || !SET_ID.test(set) || !isDate(to) || note === undefined || date === undefined || to < date)
+    return refuse(400, "bad-request");
+  if (member.roles[set] !== "chair") return refuse(403, "forbidden");
+  const check = async (): Promise<Response | Row> => {
+    const row = await db
+      .prepare(
+        "SELECT id, parent_id, proposer_fingerprint, state, lock_state, status_id, current_rev FROM proposals WHERE set_id = ? AND number = ?",
+      )
+      .bind(set, Number(numberText))
+      .first<Row>();
+    if (!row) return refuse(404, "not-found");
+    if (row.state !== "open") return refuse(409, "closed");
+    if (row.lock_state === "decided") return refuse(409, "decided");
+    return row;
+  };
+  const row = await check();
+  if (row instanceof Response) return row;
+  const done = await commit(db, [
+    roleGuard(db, member.fingerprint, set, ["chair"]),
+    guard(
+      db,
+      "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state <> 'decided' AND status_id = ?)",
+      set,
+      row.id,
+      row.status_id,
+    ),
+    db
+      .prepare(
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_fingerprint, recorder_name, recorded_date, note, held_to, created_at) VALUES (?, ?, ?, 'held-over', ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(set, row.id, row.status_id, member.fingerprint, member.name, date, note, to, now),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) {
+    if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
+    const again = await check();
+    if (again instanceof Response) return again;
+    // Another session changed the status this hold was read under: say so rather than a bare conflict.
+    return refuse(409, again.status_id !== row.status_id ? "status-changed" : "conflict");
+  }
+  return created({ id: row.id, number: Number(numberText), dataVersion: done.results.at(-1)?.results?.[0]?.["dataVersion"] });
+}
+
+/**
+ * POST /api/proposal/<number>/alternatives {set, expectedRev, alternatives}: the chair sets or clears which proposals this one is a
+ * competing version of (SPEC §5, Alternatives) on an open, undecided item that is not a declared minority report. A new revision
+ * (reason 'relate') copies the current one with only `alternatives_json` changed, so the wording and its revision history stay as they are.
+ */
+export async function relate(ctx: Ctx, [numberText]: string[]): Promise<Response> {
+  const { db, member, body, now } = ctx;
+  const set = body["set"];
+  const expectedRev = body["expectedRev"];
+  const alternatives = parseAlternatives(body["alternatives"]);
+  if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(expectedRev) || !alternatives)
+    return refuse(400, "bad-request");
+  if (member.roles[set] !== "chair") return refuse(403, "forbidden");
+  const row = await db
+    .prepare(
+      "SELECT p.id, p.state, p.lock_state, p.current_rev, r.alternatives_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
+    )
+    .bind(set, Number(numberText))
+    .first<{ id: string; state: string; lock_state: string; current_rev: number; alternatives_json: string }>();
+  if (!row) return refuse(404, "not-found");
+  if (row.state !== "open") return refuse(409, "closed");
+  if (row.lock_state === "decided") return refuse(409, "decided");
+  if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
+  // The same alternatives again (a resend, or Save with nothing changed) write nothing: no revision, no "Updated" mark.
+  const sorted = (ids: string[]) => JSON.stringify([...ids].sort());
+  if (sorted(alternatives) === sorted(JSON.parse(row.alternatives_json) as string[])) {
+    const version = await readVersion(db).first<{ dataVersion: number }>();
+    return created({ id: row.id, number: Number(numberText), revision: row.current_rev, dataVersion: version?.dataVersion });
+  }
+  const refusal = await alternativesRefusal(db, set, alternatives, row.id);
+  if (refusal) return refusal;
+  const next = row.current_rev + 1;
+  const done = await commit(db, [
+    roleGuard(db, member.fingerprint, set, ["chair"]),
+    guard(
+      db,
+      `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND state = 'open' AND lock_state <> 'decided' AND ${NOT_DECLARED})`,
+      set,
+      row.id,
+      row.current_rev,
+    ),
+    db
+      .prepare(
+        "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) SELECT set_id, proposal_id, ?, ?, ?, 'relate', title, sections_json, blanks_json, ?, condition_text, origin_text, report_number, changes_json, ? FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?",
+      )
+      .bind(next, member.fingerprint, member.name, JSON.stringify(alternatives), now, set, row.id, row.current_rev),
+    db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next, now, set, row.id),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) {
+    if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
+    return refuse(409, (await isDeclared(db, set, row.id)) ? "minority-report" : "conflict");
+  }
+  return created({
+    id: row.id,
+    number: Number(numberText),
+    revision: next,
+    dataVersion: done.results.at(-1)?.results?.[0]?.["dataVersion"],
+  });
 }

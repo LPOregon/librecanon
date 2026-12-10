@@ -647,6 +647,14 @@ describe("POST /api/proposal/<n>/withdraw", () => {
     expect(await count("status_events")).toBe(0);
   });
 
+  it("dates the withdrawal with the day the recorder gives, up to a day ahead of the Worker's UTC day, and refuses any other", async () => {
+    await made();
+    expect((await withdraw(1, { date: "2026-11-16" })).status).toBe(201);
+    expect(await events()).toMatchObject([{ event_kind: "withdraw", recorded_date: "2026-11-16" }]);
+    expect((await withdraw(1, { action: "restore", expectedRev: 1, date: "2026-11-20" })).status).toBe(400);
+    expect((await withdraw(1, { action: "restore", expectedRev: 1, date: "yesterday" })).status).toBe(400);
+  });
+
   it("withdraws an open draft: state changes, status and lock stay, the event names who", async () => {
     await made();
     const res = await withdraw(1);
@@ -931,5 +939,89 @@ describe("POST /api/proposal/<n>/withdraw", () => {
       expect(await json(await restore(1, CHAIR))).toEqual({ error: "note-required" });
       expect((await restore(1, CHAIR, { note: "Author asked to reopen it" })).status).toBe(201);
     });
+  });
+});
+
+describe("POST /api/proposal/<n>/hold-over", () => {
+  const hold = (over: Record<string, unknown> = {}, as = CHAIR, d: WriteDeps = deps()) =>
+    call("/api/proposal/1/hold-over", { set: "birthday-party", to: "2026-12-15", note: "Out of time", ...over }, as, d);
+
+  it("says the status changed (409 status-changed) when another session records one after the read, and writes nothing", async () => {
+    await seed();
+    await propose();
+    const raced = afterRead("SELECT id, parent_id, proposer_fingerprint, state, lock_state, status_id", () =>
+      t.db.prepare("UPDATE proposals SET status_id = 'pending' WHERE number = 1").run(),
+    );
+    expect(await json(await hold({}, CHAIR, deps({ db: raced })))).toEqual({ error: "status-changed" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("records the date it is held over to and changes nothing else; the snapshot lists it with the changes of state", async () => {
+    await seed();
+    await propose();
+    const before = await one("SELECT status_id, state, lock_state, current_rev FROM proposals WHERE number = 1");
+    expect((await hold({ date: "2026-11-16" })).status).toBe(201);
+    expect(await one("SELECT status_id, state, lock_state, current_rev FROM proposals WHERE number = 1")).toEqual(before);
+    const p = (await assembleSnapshot(t.db)).sets[0]!.proposals[0]!;
+    expect(p.stateHistory).toEqual([
+      { event: "held-over", by: expect.any(String), date: "2026-11-16", note: "Out of time", to: "2026-12-15" },
+    ]);
+  });
+
+  it("is the chair's alone, needs a note and a date to hold it to no earlier than the meeting, and refuses a decided or closed item", async () => {
+    await seed();
+    await propose();
+    expect((await hold({}, PAT)).status).toBe(403);
+    for (const over of [{ note: undefined }, { note: " " }, { to: "soon" }, { to: "2026-11-16" }, { to: "2026-02-30" }])
+      expect((await hold(over)).status, JSON.stringify(over)).toBe(400);
+    await lockIt("A", "decided");
+    expect(await json(await hold())).toEqual({ error: "decided" });
+    await t.db.prepare("UPDATE proposals SET state = 'withdrawn', lock_state = 'draft'").run();
+    expect(await json(await hold())).toEqual({ error: "closed" });
+    expect(await count("status_events")).toBe(0);
+  });
+});
+
+describe("POST /api/proposal/<n>/alternatives", () => {
+  const relate = (n: number, alternatives: unknown, expectedRev: number, as = CHAIR) =>
+    call(`/api/proposal/${n}/alternatives`, { set: "birthday-party", expectedRev, alternatives }, as);
+  const snap = async (n: number) => (await assembleSnapshot(t.db)).sets[0]!.proposals.find((p) => p.number === n)!;
+
+  it("lets the chair set and clear the competing-version link as a new revision that keeps the wording", async () => {
+    await seed();
+    await propose();
+    await propose({}, LEE);
+    const before = await snap(2);
+    const res = await relate(2, ["A"], 1);
+    expect(res.status).toBe(201);
+    expect(await snap(2)).toMatchObject({ alternatives: ["A"], revision: 2, wordingRevision: before.wordingRevision, title: before.title });
+    expect((await relate(2, [], 2)).status).toBe(201);
+    expect((await snap(2)).alternatives).toEqual([]);
+  });
+
+  it("writes nothing when the alternatives sent are the ones already recorded", async () => {
+    await seed();
+    await propose();
+    await propose({}, LEE);
+    expect((await relate(2, ["A"], 1)).status).toBe(201);
+    const v = await version();
+    const again = await relate(2, ["A", "A"], 2);
+    expect(again.status).toBe(201);
+    expect(await json(again)).toMatchObject({ revision: 2, dataVersion: v });
+    expect([await count("proposal_revisions"), await version()]).toEqual([3, v]);
+  });
+
+  it("refuses anyone but the chair, a stale revision, an unknown or self link, and a decided item", async () => {
+    await seed();
+    await propose();
+    await propose({}, LEE);
+    expect((await relate(2, ["A"], 1, LEE)).status).toBe(403);
+    expect(await json(await relate(2, ["A"], 9))).toEqual({ error: "stale-revision" });
+    expect((await relate(2, ["ZZ"], 1)).status).toBe(400);
+    expect((await relate(2, "A", 1)).status).toBe(400);
+    expect((await relate(1, ["A"], 1)).status).toBe(400);
+    await lockIt("A", "decided");
+    expect(await json(await relate(1, [], 1))).toEqual({ error: "decided" });
+    expect(await count("proposal_revisions")).toBe(2);
   });
 });

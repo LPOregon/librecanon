@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashFor, landsItself, parseHash, screenOf } from "./route";
+import { hashFor, landsItself, parseHash, screenOf, type Route } from "./route";
 
 describe("parseHash", () => {
   it("fails closed on malformed percent sequences", () => {
@@ -59,6 +59,11 @@ it("round-trips a Combined passage alongside all selection choices", () => {
   expect(landsItself(route)).toBe(true);
   expect(landsItself(parseHash("#/birthday-party/combine?sel=2,4.2"))).toBe(false);
   expect(parseHash("#/birthday-party/combine?sel=2&passage=bylaws:-1")).not.toHaveProperty("passage");
+});
+
+it("`#/<set>/people` is the set's People page, not the Proposals list", () => {
+  expect(parseHash("#/birthday-party/people")).toEqual({ kind: "people", set: "birthday-party" });
+  expect(hashFor({ kind: "people", set: "birthday-party" })).toBe("#/birthday-party/people");
 });
 
 it("`#/admin` is the instance page, and `#/<set>/admin` is still a set's", () => {
@@ -137,4 +142,11 @@ describe("screens", () => {
     }
     for (const hash of ["#/s", "#/s/p/2", "#/s/text", "#/s/reports"]) expect(landsItself(parseHash(hash)), hash).toBe(false);
   });
+});
+
+it("a glance flag rides in the URL only", () => {
+  const route: Route = { kind: "combine", set: "birthday-party", sel: { ids: ["G", "1a"], blanks: {} }, glance: true };
+  expect(hashFor(route)).toBe("#/birthday-party/combine?sel=G,1a&glance=1");
+  expect(parseHash(hashFor(route))).toEqual(route);
+  expect(parseHash("#/birthday-party/combine?sel=G")).not.toHaveProperty("glance");
 });

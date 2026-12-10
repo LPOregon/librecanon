@@ -270,6 +270,67 @@ describe("POST /api/comment", () => {
     expect(await count("comments")).toBe(0);
     expect(await version()).toBe(1);
   });
+
+  it("replies to a public comment on the same proposal only, and the snapshot carries replyTo", async () => {
+    await seed();
+    await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: "# Bylaws\n\nThree.\n" } });
+    const first = (await body(await send(comment())))["id"] as number;
+    expect((await send(comment({ replyTo: 0 })))?.status).toBe(400);
+    expect((await send(comment({ replyTo: "1" })))?.status).toBe(400);
+    expect((await send(comment({ replyTo: 99 })))?.status).toBe(404);
+    expect((await send(comment({ number: 2, replyTo: first })))?.status).toBe(404);
+    expect((await send(comment({ replyTo: first, body: "Agreed." })))?.status).toBe(201);
+    expect(await count("comments")).toBe(2);
+    const shown = (await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.comments;
+    expect(shown[1]).toEqual({ id: expect.any(Number), by: "Pat Member", createdAt: NOW, body: "Agreed.", replyTo: first });
+  });
+
+  it("refuses a reply to a withdrawn comment (404)", async () => {
+    await seed();
+    const first = (await body(await send(comment())))["id"] as number;
+    expect((await send(post("/api/comment/withdraw", { set: "birthday-party", id: first })))?.status).toBe(201);
+    expect((await send(comment({ replyTo: first, body: "Agreed." })))?.status).toBe(404);
+    expect(await count("comments")).toBe(1);
+  });
+});
+
+describe("POST /api/comment/withdraw", () => {
+  const withdraw = (over: Record<string, unknown> = {}, init: Init = {}) =>
+    post("/api/comment/withdraw", { set: "birthday-party", id: 1, ...over }, init);
+  const OTHER = "other@example.org";
+
+  it("lets the author alone withdraw, once, keeping the text in the record", async () => {
+    await seed({ "birthday-party": "alternate" });
+    await addMember(t.db, { fingerprint: await fingerprint(OTHER, KEY), name: "Chair Person", roles: { "birthday-party": "chair" } });
+    expect((await send(comment()))?.status).toBe(201);
+    expect((await send(withdraw({}, { email: OTHER })))?.status).toBe(404); // not even the chair
+    expect((await send(withdraw({ id: 0 })))?.status).toBe(400);
+    expect((await send(withdraw({ body: "edit" })))?.status).toBe(400); // no edit
+    const res = (await send(withdraw()))!;
+    expect(res.status).toBe(201);
+    expect(await body(res)).toEqual({ ok: true, id: 1, dataVersion: 3 });
+    expect((await send(withdraw()))?.status).toBe(404);
+    expect(await t.db.prepare("SELECT body, withdrawn_at FROM comments").first()).toEqual({ body: "Looks right.", withdrawn_at: NOW });
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.comments).toEqual([
+      { id: 1, by: "Pat Member", createdAt: NOW, body: "Looks right.", withdrawnAt: NOW },
+    ]);
+  });
+
+  it("refuses an author who no longer holds a role in the set, and a private reply", async () => {
+    await seed();
+    expect((await send(comment()))?.status).toBe(201);
+    await t.db.prepare("DELETE FROM member_roles").run();
+    expect((await send(withdraw()))?.status).toBe(403);
+    await t.reset();
+    await seed();
+    await t.db
+      .prepare(
+        "INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, body, committee_only, reply_id, created_at) VALUES ('birthday-party', 'A', ?, 'Pat Member', 'x', 1, 'r1', ?)",
+      )
+      .bind(await fingerprint(ME, KEY), NOW)
+      .run();
+    expect((await send(withdraw()))?.status).toBe(404);
+  });
 });
 
 describe("the browser's signed-in identity", () => {

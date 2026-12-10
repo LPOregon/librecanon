@@ -220,6 +220,7 @@ function eventLine(event: BackupRow, labels: Map<string, string>): string {
     reconsiders_event_id: "Reconsiders event",
     target_event_id: "Applies to event",
     question: "Question",
+    held_to: "Held over to",
     ballot: "Ballot or source",
     note: "Note",
   })) {

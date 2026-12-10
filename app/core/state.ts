@@ -33,7 +33,7 @@ let started = false;
 let followed = "";
 
 function accept(next: Route, how: How): void {
-  if (next.kind === "set" || next.kind === "combine")
+  if (next.kind === "set" || (next.kind === "combine" && !next.glance))
     remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
   // A Text route carries the selection when it names one; without `sel` it leaves the remembered one alone.
   else if (next.kind === "text" && next.sel) remembered.set({ ...remembered.get(), [next.set]: next.sel });

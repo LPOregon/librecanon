@@ -4,6 +4,32 @@ export const IDEA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-
 export type PassageRange = { docId: string; sha: string; start: number; end: number };
 export type SuggestionRange = PassageRange & ({ startColumn: number; endColumn: number } | { startColumn?: never; endColumn?: never });
 export type IdeaSelector = { ideaId: string } | { number: number };
+
+/**
+ * What a passage thread quotes (SPEC §9): the words selected, else the anchored passage's first line cut to about 200 characters at a
+ * word. A paragraph is one source line; sentence ends are not sought, since "Sec. 3." and "Art. IV" would read as ones.
+ */
+export function threadQuote(idea: { quote?: string; excerpt: string }): string {
+  if (idea.quote) return idea.quote;
+  const text = idea.excerpt.trim();
+  const line = text.split("\n", 1)[0]!;
+  if (line.length <= 200) return line.length < text.length ? `${line} …` : line;
+  const space = line.lastIndexOf(" ", 200);
+  return `${line.slice(0, space > 100 ? space : 200)} …`;
+}
+/** Text as a reader sees it, for comparing a selection with its Markdown source: link targets, inline markup and spacing dropped. */
+const readable = (text: string): string =>
+  text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^#+\s*/gm, "")
+    .replace(/[*_`~\\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+/** True when the words a person selected (`quote`) are in the anchored passage `excerpt` (SPEC §9), whatever the spacing and inline markup. */
+export const quoteWithin = (quote: string, excerpt: string): boolean => {
+  const words = readable(quote);
+  return words !== "" && readable(excerpt).includes(words);
+};
 type PassageDraft = {
   title: string;
   sections: { heading: string; text: string }[];
@@ -24,11 +50,15 @@ export type IdeaSummary = {
   filed: { id: string; number: number } | null;
   /** The unfiled wording for this document, from the list read only. */
   changes?: { docId: string; baseSha: string; text: string }[];
+  /** An idea with no wording: its newest open wording suggestion, from the list read only, so the card can show the change. */
+  suggestion?: { range: SuggestionRange; replacement: string };
 };
 type IdeaRevision = { revision: number; editor: string; reason: string; at: string; draft: PassageDraft };
 export type IdeaDetail = IdeaSummary & {
   question: string;
   excerpt: string;
+  /** The words the person selected, when they selected some; shown in place of the whole anchored passage. */
+  quote?: string;
   resolvedBy: string | null;
   revision: number;
   draft: PassageDraft;
@@ -44,7 +74,9 @@ export type WordingSuggestion = {
   author: string;
   at: string;
   /** `recorded`: the chair used it in agreed wording (SPEC §9); the author's own accept is `accepted`. */
-  disposition: "open" | "accepted" | "dismissed" | "recorded";
+  disposition: "open" | "accepted" | "dismissed" | "recorded" | "withdrawn";
+  /** The reader wrote it (fingerprint match in the Worker); absent otherwise. */
+  mine?: true;
   reviewedBy: string | null;
   reviewedAt: string | null;
   appliedRev: number | null;
@@ -54,6 +86,8 @@ export type PassageRecord = {
   dataVersion: number;
   idea: IdeaDetail | null;
   revision: number;
+  /** The oldest revision with `revision`'s wording: a suggestion from any revision in between is on the current wording (SPEC §5). */
+  wordingFrom: number;
   currentRevision: number;
   pendingDraft?: PassageDraft;
   lock: Lock;

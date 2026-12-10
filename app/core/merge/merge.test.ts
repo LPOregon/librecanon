@@ -462,3 +462,19 @@ describe("same-sentence merging", () => {
     ).toMatchObject({ lines: [both], blankOwners: [[["A", "B"], ["B"]]] });
   });
 });
+
+describe("naming the clash", () => {
+  const notice = "Notice goes out at least thirty days before the meeting, on paper to every voting member.";
+  it("names only the proposals whose changes collide when another one in the cluster is fine", () => {
+    const [seg] = merge(
+      [notice],
+      [
+        ["4.2", [notice.replace("thirty", "forty-five")]],
+        ["4.3", [notice.replace("thirty", "sixty")]],
+        ["4.4", [notice.replace("on paper", "by email")]],
+      ],
+    ).segments;
+    expect(seg).toMatchObject({ kind: "conflict", reason: "overlap", clash: ["4.2", "4.3"] });
+    expect((seg as { sides: unknown[] }).sides).toHaveLength(3);
+  });
+});

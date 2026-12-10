@@ -433,6 +433,10 @@ label.chip:has(:checked) {
   background: light-dark(var(--paper), var(--surface));
   font: 400 var(--t-body) / 1.4 var(--sans);
 }
+/* A select is as wide as its longest option; a long proposal title must not push a phone sideways. */
+.field select {
+  min-width: 0;
+}
 .field textarea.is-rule {
   font: 400 var(--t-read) / 1.65 var(--serif);
 }
@@ -1134,12 +1138,15 @@ dialog.sheet > header > h2,
 .editor-in-place-head > h3 {
   margin-inline-end: auto;
 }
+/* Positioned so the visually hidden legends and radios inside it belong to the body's scroll, not the dialog's: otherwise focusing one scrolls the whole sheet and pushes the footer buttons out of view. */
 dialog.sheet > .body {
+  position: relative;
   padding: var(--s-5);
   overflow-y: auto;
 }
 dialog.sheet > footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--s-2);
   padding: var(--s-4) var(--s-5);
@@ -1323,6 +1330,11 @@ dialog.sheet > .body {
 .comment {
   max-width: 60ch;
   margin-bottom: var(--s-5);
+}
+/* A card "View saved suggestion" brought into view: marked even after a mouse click, which draws no focus ring. */
+.comment[data-shown] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .comment > header {
   display: flex;
@@ -1939,6 +1951,12 @@ dialog.sheet > .body {
 .editor-footer p {
   color: var(--ink-2);
   margin: 0 0 var(--s-2);
+}
+/* A long refusal scrolls within itself, so it never pushes Cancel and Save off a phone screen. */
+.editor-footer p.notice {
+  color: var(--warn);
+  max-height: 25dvh;
+  overflow-y: auto;
 }
 .editor-footer .editor-actions {
   justify-content: flex-end;

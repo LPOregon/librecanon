@@ -11,6 +11,9 @@ export type TocEntry = { line: number; text: string; sections: { line: number; t
 
 export const HEADING = /^(#{2,3}) (.*)$/;
 
+/** A source line as a reader sees it: a heading without its `##`/`###` markers. */
+export const plainLine = (l: string): string => l.replace(HEADING, "$2");
+
 /**
  * The blocks of `lines[from, to)`: `## `/`### ` lines become headings; each run of other non-blank lines is one flowing paragraph that
  * keeps its source lines (one sentence per line). A list item starts a paragraph of its own, and the sentences the importer split

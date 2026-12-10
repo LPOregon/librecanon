@@ -9,6 +9,7 @@ import type { StatusConfig } from "../core/deriveState";
 import { restage } from "./rebase";
 import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
 import { refuse } from "./read";
+import { decisionDate } from "./status";
 import { bump, commit, created, guard, isDeclared, NOT_DECLARED, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const ATTEMPTS = 5;
@@ -47,7 +48,8 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     return refuse(400, "bad-request");
   // Committee-authorized: the proposer cannot fold an amendment in alone (SPEC §5).
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
-  const date = now.slice(0, 10);
+  const date = decisionDate(body["date"], now);
+  if (date === undefined) return refuse(400, "bad-request");
 
   const check = async (): Promise<
     Response | { row: Amendment; parent: Parent; bases: Bases; own: Change[]; merged: Change[]; configJson: string }

@@ -101,6 +101,13 @@ const pending = async () => {
   expect((await consider(1, 1)).status).toBe(201);
 };
 
+const relateOnly = () =>
+  t.db.batch([
+    t.db.prepare(
+      "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) SELECT set_id, proposal_id, 2, editor_name, 'relate', title, sections_json, blanks_json, '[]', condition_text, origin_text, report_number, changes_json, created_at FROM proposal_revisions WHERE proposal_id = 'A' AND rev = 1",
+    ),
+    t.db.prepare("UPDATE proposals SET current_rev = 2 WHERE id = 'A'"),
+  ]);
 describe("POST /api/proposal/<n>/agree", () => {
   it("appends the agreed wording to an item under consideration, and changes nothing else about the item", async () => {
     await pending();
@@ -283,6 +290,13 @@ describe("POST /api/proposal/<n>/agree", () => {
       await pending();
       expect(await json(await agree(1, { ...(await wording()), expectedRev: 2 }))).toEqual({ error: "stale-revision" });
       expect(await count("proposal_revisions")).toBe(1);
+    });
+
+    it("takes a sheet opened before the chair only related alternatives as current (SPEC §5)", async () => {
+      await pending();
+      await relateOnly();
+      expect((await agree(1, { ...(await wording()), expectedRev: 1 })).status).toBe(201);
+      expect(await count("proposal_revisions")).toBe(3);
     });
 
     it("is refused whole when a decision from another session lands after the check, and the check says why (409 decided)", async () => {
@@ -636,6 +650,14 @@ describe("POST /api/proposal/<n>/agree", () => {
       await t.db.prepare("UPDATE passage_suggestions SET doc_id = 'rules' WHERE suggestion_id = ?").bind(FIRST).run();
       expect(await json(await agree(1, { ...(await wording()), suggestionId: FIRST }))).toEqual({ error: "suggestion-wording-changed" });
       expect(await count("proposal_revisions")).toBe(1);
+    });
+
+    it("accepts a suggestion written before the chair only related alternatives: the wording it was written on still stands", async () => {
+      await draft();
+      expect((await suggest(FIRST, "Zwei.", LEE)).status).toBe(201);
+      await relateOnly();
+      const res = await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 2, action: "accept" }, PAT);
+      expect(res.status).toBe(201);
     });
 
     it("refuses to accept a suggestion on a declared minority report: its signers signed these words", async () => {

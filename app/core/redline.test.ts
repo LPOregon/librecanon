@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   bodyStart,
+  contentStart,
+  removedHeadingOf,
+  renumberedFrom,
   diffWithBlanks,
   sentenceDiff,
   fillMergedBlanks,
@@ -11,6 +14,7 @@ import {
   proposedHeadingContext,
   proposedPassage,
   proposedHunks,
+  separated,
   type DiffPart,
 } from "./redline";
 import type { Segment } from "./merge/merge";
@@ -290,8 +294,52 @@ describe("sentenceDiff", () => {
     expect(text(two, "same")).toBe(" The chair presides here.");
     expect(text(two, "del")).toBe("Dues are due in March.");
   });
+  it("puts a real space between a struck word and the word that replaces it", () => {
+    const flat = (parts: DiffPart[]) => parts.map((p) => p.tokens.map((t) => ("text" in t ? t.text : `[[${t.blank}]]`)).join("")).join("");
+    for (const [old, next, want] of [
+      ["above four thousand dollars", "above three thousand dollars", "above four three thousand dollars"],
+      [
+        "Each officer serves from the close of that convention.",
+        "Each officer serves from the end of that convention.",
+        "Each officer serves from the close end of that convention.",
+      ],
+      ["any other party.", "any other members.", "any other party members."],
+    ] as const)
+      expect(flat(separated(sentenceDiff([old], [next])))).toBe(want);
+  });
   it("keeps a blank marker whole", () => {
     const parts = sentenceDiff(["Dues are [[AMOUNT]] yearly."], ["Each member shall remit [[AMOUNT]] before spring."]);
     expect(parts.flatMap((p) => p.tokens).filter((t) => "blank" in t)).toHaveLength(2);
+  });
+});
+
+describe("a strike that starts at the blank line above its section", () => {
+  const base = [
+    "## Art IV",
+    "### Sec. 3. Sustaining",
+    "Text three.",
+    "",
+    "### Sec. 4. Emeritus",
+    "Text four.",
+    "",
+    "### Sec. 5. Term",
+    "Text five.",
+  ];
+  const strike: Segment = { kind: "edit", base: [3, 7], lines: [], from: ["C"] };
+  const hunk = groupHunks([strike])[0]!;
+  it("belongs to the section it removes, not the one above", () => {
+    expect(contentStart(base, hunk)).toBe(4);
+    expect(removedHeadingOf(base, hunk)).toBe("Sec. 4. Emeritus");
+    expect(proposedHeadingContext(base, [strike], contentStart(base, hunk))).toEqual(["## Art IV", "### Sec. 3. Sustaining"]);
+  });
+  it("names no heading for a change inside a section's body, and keeps an all-blank change where it is", () => {
+    expect(removedHeadingOf(base, groupHunks([{ kind: "edit", base: [5, 6], lines: [], from: ["C"] }])[0]!)).toBeUndefined();
+    expect(contentStart(base, groupHunks([{ kind: "edit", base: [3, 4], lines: [], from: ["C"] }])[0]!)).toBe(3);
+  });
+  it("tells a heading renumbered by the strike what it read before; a struck heading is not a renumber", () => {
+    const renumber = groupHunks([{ kind: "edit", base: [7, 8], lines: ["### Sec. 4. Term"], from: ["C"] }])[0]!;
+    expect(renumberedFrom(base, renumber)).toEqual(["Sec. 5. Term"]);
+    expect(renumberedFrom(base, hunk)).toEqual([]);
+    expect(renumberedFrom(base, groupHunks([{ kind: "edit", base: [4, 5], lines: [], from: ["C"] }])[0]!)).toEqual([]);
   });
 });

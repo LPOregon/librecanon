@@ -1,14 +1,14 @@
 <script lang="ts">
   import { fromMarkdown } from "mdast-util-from-markdown";
   import type { Nodes, Parent } from "mdast";
-  import { isExternalHref, isSafeHref } from "../core/markdown";
+  import { isExternalHref, isSafeHref, typedBullets } from "../core/markdown";
 
   // Single Markdown owner (§10, §20): no {@html} anywhere. Raw-HTML nodes and
   // unsafe-scheme links render as inert text; images render alt text only
   // (no external fetch). Unknown nodes render their children.
   // `minHeading`: the shallowest heading level to render, so text placed under a page's own h2 keeps the heading order (h1 becomes h3).
   let { text, minHeading = 1 }: { text: string; minHeading?: number } = $props();
-  const tree = $derived(fromMarkdown(text));
+  const tree = $derived(fromMarkdown(typedBullets(text)));
 </script>
 
 {#snippet kids(parentNode: Parent)}

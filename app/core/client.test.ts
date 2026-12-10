@@ -15,6 +15,7 @@ import {
   loadRationales,
   loadReview,
   loadReviewConfig,
+  loadCommittee,
   loadRoster,
   refusalText,
   requestReview,
@@ -90,6 +91,22 @@ describe("send", () => {
       ok: false,
       refusal: { status: 401, error: "signed-out" },
     });
+  });
+});
+
+describe("loadCommittee", () => {
+  it("keeps name and role of the people with a role, from the full or the reduced roster, and is null when refused", async () => {
+    const reply = (status: number, body: unknown) =>
+      (async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })) as typeof fetch;
+    const full = {
+      people: [{ id: 1, name: "Chris", admin: true, role: "chair" }, { id: 2, name: "Sam", admin: true, role: null }, "junk"],
+    };
+    expect(await loadCommittee("mini", reply(200, full))).toEqual([{ name: "Chris", role: "chair" }]);
+    expect(await loadCommittee("mini", reply(200, { people: [{ name: "Pat", role: "member" }] }))).toEqual([
+      { name: "Pat", role: "member" },
+    ]);
+    expect(await loadCommittee("mini", reply(403, { error: "forbidden" }))).toBeNull();
+    expect(await loadCommittee("mini", reply(200, { nope: 1 }))).toBeNull();
   });
 });
 

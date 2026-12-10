@@ -34,12 +34,12 @@ import { members } from "./members";
 import { minorityReport, reportOrder } from "./reports";
 import { settings } from "./settings";
 import { propose, edit } from "./propose";
-import { withdraw } from "./lifecycle";
+import { holdOver, relate, withdraw } from "./lifecycle";
 import { publishEdition } from "./editions";
 import { fold } from "./fold";
 import { rebase } from "./rebase";
 import { captureIdea, editIdea, fileIdea, replyToIdea, resolveIdea } from "./passageIdeas";
-import { reviewSuggestion, suggestWording } from "./wordingSuggestions";
+import { reviewSuggestion, suggestWording, withdrawSuggestion } from "./wordingSuggestions";
 import { status } from "./status";
 import { agree } from "./agree";
 import { correction, placement } from "./placement";
@@ -82,20 +82,23 @@ async function readJson(request: Request, keys: readonly string[], maxBytes: num
   return parsed as Record<string, unknown>;
 }
 
-/** POST /api/comment {set, number, quote?, body}: every role may comment, on a proposal of the set named. */
+const positive = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0;
+
+/** POST /api/comment {set, number, quote?, replyTo?, body}: every role may comment, on a proposal of the set named, or reply to one of its public comments. */
 async function comment(ctx: Ctx): Promise<Response> {
   const { db, member, body, now } = ctx;
   const set = body["set"];
   const number = body["number"];
+  const replyTo = body["replyTo"];
   const text_ = text(body["body"], 20_000);
   const quote = body["quote"] === undefined ? undefined : text(body["quote"], 5_000);
   if (
     typeof set !== "string" ||
     !SET_ID.test(set) ||
-    !Number.isSafeInteger(number) ||
-    (number as number) < 1 ||
+    !positive(number) ||
     !text_ ||
-    (body["quote"] !== undefined && quote === undefined)
+    (body["quote"] !== undefined && quote === undefined) ||
+    (replyTo !== undefined && !positive(replyTo))
   )
     return refuse(400, "bad-request");
   if (!mayDo(member, set, "comment")) return refuse(403, "forbidden");
@@ -107,12 +110,21 @@ async function comment(ctx: Ctx): Promise<Response> {
     ctx,
     [
       roleGuard(db, member.fingerprint, set, MAY.comment),
-      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ?)", set, proposal.id),
+      // A reply answers a public comment on this same proposal that its author has not withdrawn; a missing one reads as not-found.
+      replyTo === undefined
+        ? guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ?)", set, proposal.id)
+        : guard(
+            db,
+            "EXISTS (SELECT 1 FROM comments WHERE set_id = ? AND proposal_id = ? AND id = ? AND committee_only = 0 AND withdrawn_at IS NULL)",
+            set,
+            proposal.id,
+            replyTo,
+          ),
       db
         .prepare(
-          "INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, quote, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, quote, body, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(set, proposal.id, member.fingerprint, member.name, quote ?? null, text_, now),
+        .bind(set, proposal.id, member.fingerprint, member.name, quote ?? null, text_, replyTo ?? null, now),
       bump(db, now),
       readVersion(db),
     ],
@@ -122,6 +134,45 @@ async function comment(ctx: Ctx): Promise<Response> {
     return (await roleStill(db, member.fingerprint, set, MAY.comment)) ? refuse(404, "not-found") : refuse(403, "forbidden");
   // results[2] is the comment insert (after the two guards); [4] is the version read.
   return created({ id: done.results[2]?.meta?.last_row_id ?? null, dataVersion: done.results[4]?.results?.[0]?.["dataVersion"] ?? null });
+}
+
+/**
+ * POST /api/comment/withdraw {set, id}: the author alone marks their own public comment withdrawn while they still hold a role in the set.
+ * The text stays in the record and there is no edit (SPEC §9); a second withdraw, or anyone else's, reads as not-found.
+ */
+async function withdrawComment(ctx: Ctx): Promise<Response> {
+  const { db, member, body, now } = ctx;
+  const set = body["set"];
+  const id = body["id"];
+  if (typeof set !== "string" || !SET_ID.test(set) || !positive(id)) return refuse(400, "bad-request");
+  if (!mayDo(member, set, "comment")) return refuse(403, "forbidden");
+  const row = await db
+    .prepare(
+      "SELECT proposal_id FROM comments WHERE id = ? AND set_id = ? AND committee_only = 0 AND author_fingerprint = ? AND withdrawn_at IS NULL",
+    )
+    .bind(id, set, member.fingerprint)
+    .first<{ proposal_id: string }>();
+  if (!row) return refuse(404, "not-found");
+  const done = await commitStored(
+    ctx,
+    [
+      roleGuard(db, member.fingerprint, set, MAY.comment),
+      guard(
+        db,
+        "EXISTS (SELECT 1 FROM comments WHERE id = ? AND set_id = ? AND committee_only = 0 AND author_fingerprint = ? AND withdrawn_at IS NULL)",
+        id,
+        set,
+        member.fingerprint,
+      ),
+      db.prepare("UPDATE comments SET withdrawn_at = ? WHERE id = ?").bind(now, id),
+      bump(db, now),
+      readVersion(db),
+    ],
+    commentPatch(ctx, set, row.proposal_id),
+  );
+  if (done.conflict)
+    return (await roleStill(db, member.fingerprint, set, MAY.comment)) ? refuse(404, "not-found") : refuse(403, "forbidden");
+  return created({ id, dataVersion: done.results[4]?.results?.[0]?.["dataVersion"] ?? null });
 }
 
 const DRAFT = ["set", "title", "sections", "blanks", "alternatives", "condition", "changes"] as const;
@@ -136,7 +187,7 @@ const ROUTES: Route[] = [
   {
     label: "idea",
     path: /^\/api\/passage-ideas$/,
-    keys: ["set", "ideaId", "anchor", "title", "question", "draft"],
+    keys: ["set", "ideaId", "anchor", "title", "question", "quote", "draft"],
     maxBytes: 1_300_000,
     run: captureIdea,
   },
@@ -182,7 +233,15 @@ const ROUTES: Route[] = [
     maxBytes: 10_000,
     run: reviewSuggestion,
   },
-  { label: "comment", path: /^\/api\/comment$/, keys: ["set", "number", "quote", "body"], maxBytes: 100_000, run: comment },
+  {
+    label: "suggestion-withdraw",
+    path: /^\/api\/wording-suggestions\/([^/]+)\/withdraw$/,
+    keys: ["set"],
+    maxBytes: 10_000,
+    run: withdrawSuggestion,
+  },
+  { label: "comment", path: /^\/api\/comment$/, keys: ["set", "number", "quote", "replyTo", "body"], maxBytes: 100_000, run: comment },
+  { label: "comment-withdraw", path: /^\/api\/comment\/withdraw$/, keys: ["set", "id"], maxBytes: 10_000, run: withdrawComment },
   {
     label: "propose",
     path: /^\/api\/propose$/,
@@ -244,9 +303,23 @@ const ROUTES: Route[] = [
   {
     label: "withdraw",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/,
-    keys: ["set", "expectedRev", "action", "note"],
+    keys: ["set", "expectedRev", "action", "note", "date"],
     maxBytes: 10_000,
     run: withdraw,
+  },
+  {
+    label: "hold-over",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/hold-over$/,
+    keys: ["set", "to", "note", "date"],
+    maxBytes: 10_000,
+    run: holdOver,
+  },
+  {
+    label: "alternatives",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/alternatives$/,
+    keys: ["set", "expectedRev", "alternatives"],
+    maxBytes: 10_000,
+    run: relate,
   },
   {
     label: "rebase",
@@ -255,7 +328,7 @@ const ROUTES: Route[] = [
     maxBytes: 10_000,
     run: rebase,
   },
-  { label: "fold", path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },
+  { label: "fold", path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev", "date"], maxBytes: 10_000, run: fold },
   {
     label: "status",
     path: /^\/api\/status$/,
@@ -325,7 +398,7 @@ const ROUTES: Route[] = [
   {
     label: "minority-report",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/,
-    keys: ["set", "action", "for", "rev", "note"],
+    keys: ["set", "action", "for", "rev", "note", "was"],
     maxBytes: 10_000,
     run: minorityReport,
   },

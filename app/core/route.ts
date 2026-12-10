@@ -9,11 +9,14 @@ export type PassageAnchor = { doc: string; line: number };
 export type Route =
   | { kind: "picker" }
   | { kind: "set"; set: string; sel?: Selection; filter?: "pending" }
-  | { kind: "combine"; set: string; sel: Selection; passage?: PassageAnchor }
+  /** `glance`: a selection that lives in this URL only (a "Conflicts with #x" link), so it is not remembered for the other tabs. */
+  | { kind: "combine"; set: string; sel: Selection; passage?: PassageAnchor; glance?: true }
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }
   | { kind: "text"; set: string; doc?: string; line?: number; sel?: Selection }
   | { kind: "admin"; set: string }
+  /** Who holds a role in the set (SPEC §8 People): the reduced roster, for anyone with a role there. */
+  | { kind: "people"; set: string }
   | { kind: "reports"; set: string; illustration?: Selection; edition?: string; complete?: boolean; compare?: [string, string] }
   /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
   | { kind: "instance" };
@@ -85,7 +88,13 @@ export function parseHash(hash: string): Route {
   const arg = path[2];
   if (page === "combine") {
     const at = /^([a-z0-9][a-z0-9-]*):(\d{1,9})$/.exec(new URLSearchParams(query).get("passage") ?? "");
-    return { kind: "combine", set, sel: parseQuery(query), ...(at && { passage: { doc: at[1]!, line: Number(at[2]) } }) };
+    return {
+      kind: "combine",
+      set,
+      sel: parseQuery(query),
+      ...(at && { passage: { doc: at[1]!, line: Number(at[2]) } }),
+      ...(new URLSearchParams(query).get("glance") === "1" && { glance: true as const }),
+    };
   }
   if (page === "idea" && arg !== undefined && IDEA_ID.test(arg) && path.length === 3) return { kind: "idea", set, ideaId: arg };
   if (page === "p" && arg !== undefined) {
@@ -113,6 +122,7 @@ export function parseHash(hash: string): Route {
     };
   }
   if (page === "admin") return { kind: "admin", set };
+  if (page === "people") return { kind: "people", set };
   if (page === "reports") {
     const slug = (value: string | undefined): value is string => value !== undefined && /^[a-z0-9][a-z0-9-]*$/.test(value);
     const older = path[3];
@@ -141,6 +151,7 @@ export function hashFor(route: Route): string {
     return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${parts.length > 0 ? `?${parts.join("&")}` : ""}`;
   }
   if (route.kind === "admin") return `#/${route.set}/admin`;
+  if (route.kind === "people") return `#/${route.set}/people`;
   if (route.kind === "reports") {
     if (route.compare) return `#/${route.set}/reports/compare/${route.compare.join("/")}`;
     if (route.edition) return `#/${route.set}/reports/${route.edition}${route.complete ? "?view=complete" : ""}`;
@@ -150,6 +161,7 @@ export function hashFor(route: Route): string {
   if (route.kind === "instance") return "#/admin";
   const parts = [`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel)];
   if (route.passage) parts.push(`passage=${route.passage.doc}:${route.passage.line}`);
+  if (route.glance) parts.push("glance=1");
   return `#/${route.set}/combine?${parts.join("&")}`;
 }
 

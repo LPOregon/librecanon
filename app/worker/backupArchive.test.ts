@@ -446,7 +446,7 @@ describe("restore", { timeout: 60_000 }, () => {
         /reconsiders_event_id \d+ is no earlier event of the proposal|state, status or lock does not match its history/,
       );
     });
-    it.each([
+    it.each<[string, (c: Archive) => void, RegExp]>([
       [
         "an id no route accepts",
         (c: Archive) => void (find(c, "proposals", { id: "A" })["id"] = "bad id!"),
@@ -492,8 +492,81 @@ describe("restore", { timeout: 60_000 }, () => {
         (c: Archive) => ((c["documents"] = []), (c["baseTexts"] = [])),
         /sets\[1\] does not hold exactly the configured documents/,
       ],
+      [
+        "a reply to no comment",
+        (c: Archive) => void rowsOf(c, "comments").push({ ...find(c, "comments", { proposal_id: "A" }), id: 2, reply_to: 9 }),
+        /comments\[2\]: reply_to 9 is no earlier public comment on the proposal/,
+      ],
+      [
+        "a reply to a comment on another proposal",
+        (c: Archive) =>
+          void rowsOf(c, "comments").push({ ...find(c, "comments", { proposal_id: "A" }), id: 2, proposal_id: "D", reply_to: 1 }),
+        /comments\[2\]: reply_to 1 is no earlier public comment on the proposal/,
+      ],
+      [
+        "a withdrawal at no time",
+        (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["withdrawn_at"] = "yesterday"),
+        /comments\[1\]: withdrawn_at is not the time a public comment was withdrawn/,
+      ],
+      ...(
+        [
+          ["held to no date", { held_to: "soon" }],
+          ["held to before the meeting", { held_to: "2026-11-15" }],
+          ["held over with no note", { note: " " }],
+        ] as const
+      ).map(
+        ([label, over]) =>
+          [
+            `an item ${label}`,
+            (c: Archive) =>
+              void rowsOf(c, "statusEvents").push({
+                ...find(c, "statusEvents", { proposal_id: "A", event_kind: "consider" }),
+                id: 9,
+                event_kind: "held-over",
+                bound_rev: null,
+                note: "Out of time",
+                held_to: "2026-12-01",
+                ...over,
+              }),
+            /statusEvents\[\d+\]: a held-over item names a date no earlier than the meeting, and a note/,
+          ] as [string, (c: Archive) => void, RegExp],
+      ),
     ])("must also hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
+    });
+    it("takes a suggestion withdrawn by its author, and refuses one marked withdrawn by anyone else", async () => {
+      const source = rowsOf(a, "proposalRevisions").find((r) => r["proposal_id"] === "A" && r["rev"] === 1)!;
+      const own = (JSON.parse(String(source["changes_json"])) as { docId: string; text: string }[])[0]!;
+      const sourceSha = await sha(own.text);
+      const withdrawnBy = (reviewer: string) =>
+        tampered(
+          a,
+          (c) =>
+            void rowsOf(c, "passageSuggestions").push({
+              suggestion_id: "6f1c2b9e-1d3a-4c5e-8f7a-0b1c2d3e4f5a",
+              set_id: "mini",
+              proposal_id: "A",
+              source_rev: 1,
+              doc_id: own.docId,
+              source_sha: sourceSha,
+              start_line: 2,
+              end_line: 3,
+              start_column: null,
+              end_column: null,
+              excerpt: own.text.split("\n")[2],
+              replacement: "Un.",
+              author_fingerprint: "a".repeat(64),
+              author_name: "Pat Member",
+              created_at: "2026-11-17T00:00:00Z",
+              reviewed_by: reviewer,
+              reviewed_at: "2026-11-17T01:00:00Z",
+              applied_rev: null,
+              offered_id: null,
+              withdrawn: 1,
+            }),
+        );
+      await refused(withdrawnBy("Chris Chair"), /passageSuggestions\[1\] has invalid target or revision references/);
+      expect((await restore(withdrawnBy("Pat Member"))).status).toBe(201);
     });
     it("is refused as an amendment more than ten deep", async () => {
       const chain = tampered(a, (c) => {

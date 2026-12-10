@@ -134,13 +134,13 @@ test("closed proposals leave the margin and the count", async ({ page }) => {
   await expect(page.getByText(/^17 proposals awaiting decision change this document\./)).toBeVisible();
 });
 
-test("the status line leaves out amendments and decided items; an amendment is named on its proposal's card", async ({ page }) => {
+test("the status line leaves out decided items and counts an amendment as the list does", async ({ page }) => {
   await patch(page, (json) => {
     Object.assign(proposal(json, "7"), { parentId: "2", status: "pending" });
     Object.assign(proposal(json, "9"), { status: "recommended", locked: true });
   });
   await page.goto("/#/birthday-party/text");
-  await expect(page.getByText(/^16 proposals awaiting decision change this document\./)).toBeVisible();
+  await expect(page.getByText(/^17 proposals and amendments awaiting decision change this document\./)).toBeVisible();
   await expect(cardIds(page, "Sec. 5. Meetings")).toHaveText(["#2"]);
   await expect(secHead(page, "Sec. 5. Meetings").locator(".margin-card")).toContainText("Amended by #7");
 });
@@ -215,7 +215,7 @@ test("document switch: a segmented control for two documents", async ({ page }) 
   const sw = page.getByRole("group", { name: "Document" });
   await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party Bylaws" })).toBeVisible();
   await expect(sw.getByRole("radio", { name: "Libertarian Party Bylaws" })).toBeChecked();
-  await expect(page.getByText("2 proposals awaiting decision change this document. They combine cleanly.")).toBeVisible();
+  await expect(page.getByText("2 of the 6 proposals awaiting decision change this document. They combine cleanly.")).toBeVisible();
   await sw.getByText("Convention Special Rules of Order", { exact: true }).click();
   await expect(page).toHaveURL(/#\/lp-national\/text\/special-rules$/);
   await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();

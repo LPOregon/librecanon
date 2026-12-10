@@ -52,7 +52,8 @@ const ACTIONS = ["sign", "unsign", "declare", "undeclare"] as const;
  * POST /api/proposal/<n>/minority-report {set, action, for?, rev?, note?} (SPEC §5, §10, §20; RONR 51:64-71).
  * - `declare {for, rev, note?}`: a member or chair declares proposal <n> the minority report for the decided top-level proposal `for`, and is its first signer.
  * - `undeclare`: the declarer, once no one else's name is on it; their own signature goes with it.
- * - `sign {for, rev, note?}` / `unsign`: the caller's own signature, never a name in the request; `note` is what they do not agree with (51:71), replaced by signing again.
+ * - `sign {for, rev, note?, was?}` / `unsign`: the caller's own signature, never a name in the request; `note` is what they do not agree with (51:71), replaced by signing again.
+ *   `was` is the note as the signer read it (null: none): a note changed since (another tab) is `stale-report`, not overwritten.
  * The report is its signers' own (51:66): no one, the chair included, removes another's name or withdraws a report they did not declare.
  * Allowed after the text is locked. `declare` and `sign` are refused where the effective rule (the set's over the instance's) bars minority reports.
  */
@@ -70,6 +71,9 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   if (note !== undefined && ((action !== "declare" && action !== "sign") || oneLine(note, 500) === undefined))
     return refuse(400, "bad-request");
   const noteText = typeof note === "string" ? note : null;
+  const was = body["was"];
+  if (was !== undefined && ((action !== "sign" && action !== "declare") || (was !== null && oneLine(was, 500) === undefined)))
+    return refuse(400, "bad-request");
   // Before anything about the proposal is read: someone with no part in this set learns nothing about it.
   // Withdrawing your own name needs only a place in the set (a member reduced to alternate can still take it off); anything else needs more.
   const roles: readonly string[] = action === "unsign" ? ROLES : MAY.propose;
@@ -117,6 +121,8 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   let statements: D1Statement[];
   if (action === "declare") {
     if (carries) return refuse(409, "already-declared");
+    // Nothing is declared yet, so no note was there to read: a note the caller saw came from a declaration since withdrawn.
+    if (was !== undefined && was !== null) return refuse(409, "stale-report");
     // A minority report never answers, and is never answered by, another minority report.
     if (proposal["answered"] === 1) return refuse(409, "already-answered");
     if (proposal["state"] !== "open") return refuse(409, "not-open");
@@ -191,6 +197,7 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     const print = member.fingerprint;
     const mine = signed.find((r) => r["fingerprint"] === print);
     if (action === "sign" && (proposal["for_id"] !== forId || proposal["current_rev"] !== seen)) return refuse(409, "stale-report");
+    if (was !== undefined && (mine?.["note"] ?? null) !== was) return refuse(409, "stale-report");
     if (action === "sign" ? mine !== undefined && (mine["note"] ?? null) === noteText : mine === undefined)
       return created({ dataVersion: null }); // already so: nothing to write
     if (action === "sign") {
@@ -209,6 +216,19 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
         forId ?? null,
       ),
       ...(action === "sign" ? [rulesAsRead] : []),
+      // The caller's note still as they read it, when they said what that was.
+      ...(was !== undefined
+        ? [
+            guard(
+              db,
+              "(SELECT note FROM minority_signers WHERE set_id = ? AND proposal_id = ? AND fingerprint = ?) IS ?",
+              set,
+              proposalId,
+              print,
+              was,
+            ),
+          ]
+        : []),
       action === "sign"
         ? db
             .prepare(
@@ -224,7 +244,22 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
     if (action === "declare" || action === "sign") {
       const latest = await proposalQuery.first<Row>();
-      if (!latest || latest["id"] !== proposalId || latest["current_rev"] !== seen || (action === "sign" && latest["for_id"] !== forId)) {
+      const noteNow =
+        was === undefined
+          ? undefined
+          : ((
+              await db
+                .prepare("SELECT note FROM minority_signers WHERE set_id = ? AND proposal_id = ? AND fingerprint = ?")
+                .bind(set, proposalId, member.fingerprint)
+                .first<Row>()
+            )?.["note"] ?? null);
+      if (
+        !latest ||
+        latest["id"] !== proposalId ||
+        latest["current_rev"] !== seen ||
+        (action === "sign" && latest["for_id"] !== forId) ||
+        noteNow !== was
+      ) {
         return refuse(409, "stale-report");
       }
     }

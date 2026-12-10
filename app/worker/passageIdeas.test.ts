@@ -91,6 +91,16 @@ it("captures a question without wording on the second identical line", async () 
   expect(await json(await get("doc=bylaws", pat))).toMatchObject({ ideas: [{ ideaId: IDEA, earlierExcerpt: "Allow 30 days." }] });
 });
 
+it("keeps the words selected as the question's quote, and a resend must carry the same quote", async () => {
+  expect((await capture({ quote: "" })).status).toBe(400);
+  expect((await capture({ quote: "x".repeat(5_001) })).status).toBe(400);
+  expect((await capture({ quote: "60 days" })).status).toBe(400); // not words of the anchored passage
+  expect((await capture({ quote: "30 days" })).status).toBe(201);
+  expect((await capture({ quote: "30 days" })).status).toBe(201);
+  expect((await capture()).status).toBe(409);
+  expect(await detail()).toMatchObject({ idea: { excerpt: "Allow 30 days.", quote: "30 days" } });
+});
+
 const worded = (text: string) => ({ sections: [], changes: [{ doc: "bylaws", baseSha: sha, text }] });
 const with45 = () => BASE.replace(/30 days\.(?=\n$)/, "Allow 45 days.");
 
@@ -194,6 +204,82 @@ it("files the same item and its exact saved wording once", async () => {
   expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toMatchObject([
     { id: "A", revision: 3, author: "Pat Member", edits: { bylaws: [[3, 4, ["Allow 45 days."]]] } },
   ]);
+});
+
+it("lists a question's newest open wording suggestion for its card, and drops it once dismissed", async () => {
+  expect((await capture()).status).toBe(201);
+  const suggest = (suggestionId: string, replacement: string) =>
+    call(
+      "/api/wording-suggestions",
+      { set: "birthday-party", target: { ideaId: IDEA }, suggestionId, sourceRev: 1, range: anchor(), replacement },
+      alex,
+    );
+  expect((await suggest(FIRST, "Allow 50 days.")).status).toBe(201);
+  expect((await suggest(SECOND, "Allow 60 days.")).status).toBe(201);
+  const listed = async () => ((await json(await get("doc=bylaws", alex))) as { ideas: Record<string, unknown>[] }).ideas[0];
+  expect(await listed()).toMatchObject({ suggestion: { range: anchor(), replacement: "Allow 60 days." } });
+  for (const id of [SECOND, FIRST])
+    expect((await call(`/api/wording-suggestions/${id}/review`, { set: "birthday-party", expectedRev: 1, action: "dismiss" })).status).toBe(
+      201,
+    );
+  expect(await listed()).not.toHaveProperty("suggestion");
+});
+
+it("lets the author alone withdraw an open suggestion, once, keeping its text and marking it withdrawn", async () => {
+  expect((await capture()).status).toBe(201);
+  const suggest = (suggestionId: string) =>
+    call(
+      "/api/wording-suggestions",
+      { set: "birthday-party", target: { ideaId: IDEA }, suggestionId, sourceRev: 1, range: anchor(), replacement: "Allow 50 days." },
+      alex,
+    );
+  const withdraw = (id: string, as: string, over: Record<string, unknown> = {}) =>
+    call(`/api/wording-suggestions/${id}/withdraw`, { set: "birthday-party", ...over }, as);
+  expect((await suggest(FIRST)).status).toBe(201);
+  expect((await suggest(SECOND)).status).toBe(201);
+  expect((await withdraw(FIRST, pat)).status).toBe(404); // not even the idea's author
+  expect((await withdraw(FIRST, alex, { replacement: "edit" })).status).toBe(400); // no edit
+  expect((await withdraw("not-a-uuid", alex)).status).toBe(400);
+  expect((await withdraw(FIRST, alex)).status).toBe(201);
+  expect((await withdraw(FIRST, alex)).status).toBe(404);
+  expect(
+    (await call(`/api/wording-suggestions/${SECOND}/review`, { set: "birthday-party", expectedRev: 1, action: "dismiss" })).status,
+  ).toBe(201);
+  expect((await withdraw(SECOND, alex)).status).toBe(409); // already reviewed
+  const asAlex = (await json(await get(`idea=${IDEA}`, alex))) as { suggestions: Record<string, unknown>[] };
+  expect(asAlex.suggestions[0]).toMatchObject({
+    replacement: "Allow 50 days.",
+    disposition: "withdrawn",
+    reviewedBy: "Alex Alternate",
+    mine: true,
+  });
+  expect(asAlex.suggestions[1]).toMatchObject({ disposition: "dismissed", mine: true });
+  const asPat = (await detail()) as { suggestions: Record<string, unknown>[] };
+  expect(asPat.suggestions[0]).not.toHaveProperty("mine");
+  const prints = (await t.db.prepare("SELECT author_fingerprint AS f FROM passage_suggestions").all<{ f: string }>()).results;
+  for (const { f } of prints) expect(JSON.stringify([asPat, asAlex])).not.toContain(f); // no fingerprint leaves the Worker
+});
+
+it("keeps a suggestion on the wording when only alternatives were related since, in the detail, the list and its review", async () => {
+  expect((await capture()).status).toBe(201);
+  const sent = await call(
+    "/api/wording-suggestions",
+    { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range: anchor(), replacement: "Allow 50 days." },
+    alex,
+  );
+  expect(sent.status).toBe(201);
+  // A `relate` revision copies the wording with other alternatives (SPEC §5).
+  await t.db.batch([
+    t.db.prepare(
+      "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) SELECT set_id, proposal_id, 2, editor_name, 'relate', title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at FROM proposal_revisions WHERE rev = 1",
+    ),
+    t.db.prepare("UPDATE proposals SET current_rev = 2"),
+  ]);
+  expect(await detail()).toMatchObject({ revision: 2, wordingFrom: 1, suggestions: [{ suggestionId: FIRST, sourceRev: 1 }] });
+  const list = (await json(await get("doc=bylaws", alex))) as { ideas: Record<string, unknown>[] };
+  expect(list.ideas[0]).toMatchObject({ suggestion: { replacement: "Allow 50 days." } });
+  const accepted = await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 2, action: "accept" });
+  expect(accepted.status, await accepted.clone().text()).toBe(201);
 });
 
 it("keeps and re-reviews two suggestions against one revision", async () => {

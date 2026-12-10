@@ -100,6 +100,13 @@ const stack = async (adopt = true) => {
 };
 
 describe("POST /api/proposal/<n>/fold", () => {
+  it("dates the fold with the day the chair gives, and refuses a date more than a day ahead", async () => {
+    await stack();
+    expect((await fold(2, { date: "2026-11-20" })).status).toBe(400);
+    expect((await fold(2, { date: "2026-11-16" })).status).toBe(201);
+    expect(await one("SELECT recorded_date FROM status_events WHERE event_kind = 'fold'")).toEqual({ recorded_date: "2026-11-16" });
+  });
+
   it("appends the amendment's wording to its parent as a 'fold' revision, closes the amendment as folded, and never touches adopted text", async () => {
     await stack();
     const adoptedBefore = await one("SELECT sha FROM documents WHERE id = 'bylaws'");

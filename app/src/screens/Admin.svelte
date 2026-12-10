@@ -938,6 +938,10 @@
             {@render peopleSection()}
 
             <AdminCommittee bind:this={committeeSection} {set} {ctx} {why} {report} />
+          {:else if $session}
+            <!-- A member, alternate or non-voting member who typed the address: say what the page is for and where the people are. -->
+            <p>This page is for the chair of {set.config.name} and admins. It has nothing for you to change.</p>
+            <p><a href={`#/${set.id}/people`}>See who holds a role in {set.config.name}</a></p>
           {/if}
 
           <section>

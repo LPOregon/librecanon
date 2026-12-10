@@ -27,6 +27,7 @@ import {
   created,
   guard,
   isDeclared,
+  sameWording,
   isObj,
   NOT_DECLARED,
   mayDo,
@@ -54,6 +55,7 @@ type StoredSuggestion = {
   reviewed_at: string | null;
   applied_rev: number | null;
   offered_id: string | null;
+  withdrawn: number;
 };
 const suggestionOf = (ctx: Ctx, set: string, id: string) =>
   ctx.db.prepare("SELECT * FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ?").bind(set, id).first<StoredSuggestion>();
@@ -152,6 +154,39 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
   );
 }
 
+/**
+ * POST /api/wording-suggestions/:id/withdraw {set}: the author alone takes back their own open suggestion while they hold a role in the
+ * set (SPEC §9). It closes like a dismissal, reviewed by the author, and the text stays in the record; no edit. Anyone else's, or a
+ * second withdraw, reads as not-found; a reviewed or offered one as suggestion-reviewed.
+ */
+export async function withdrawSuggestion(ctx: Ctx, [suggestionId]: string[]): Promise<Response> {
+  const { db, member, now, body } = ctx;
+  const set = body["set"];
+  if (typeof set !== "string" || !SET_ID.test(set) || !isUuid(suggestionId)) return bad();
+  if (!mayDo(member, set, "comment")) return refuse(403, "forbidden");
+  const suggestion = await suggestionOf(ctx, set, suggestionId);
+  if (!suggestion || suggestion.author_fingerprint !== member.fingerprint || suggestion.withdrawn) return refuse(404, "not-found");
+  if (suggestion.reviewed_at !== null || suggestion.offered_id !== null) return refuse(409, "suggestion-reviewed");
+  return finishWrite(
+    ctx,
+    set,
+    "comment",
+    [
+      guard(
+        db,
+        "EXISTS (SELECT 1 FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ? AND author_fingerprint = ? AND reviewed_at IS NULL AND offered_id IS NULL)",
+        set,
+        suggestionId,
+        member.fingerprint,
+      ),
+      db
+        .prepare("UPDATE passage_suggestions SET reviewed_by = ?, reviewed_at = ?, withdrawn = 1 WHERE set_id = ? AND suggestion_id = ?")
+        .bind(member.name, now, set, suggestionId),
+    ],
+    { suggestionId },
+  );
+}
+
 export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Promise<Response> {
   const { db, member, now, body } = ctx;
   const { set, action, expectedRev } = body;
@@ -208,7 +243,11 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   // Accepting changes the wording, which a passed-first proposal keeps as the convention passed it (SPEC §5, R13); dismissing does not.
   if (target.passed_first !== null) return refuse(409, "passed-first");
   if (await isDeclared(db, set, target.id)) return refuse(409, "minority-report");
-  if ((reviewedRange && reviewedRange.docId !== suggestion.doc_id) || (!reviewedRange && expectedRev !== suggestion.source_rev))
+  // Relating alternatives leaves the wording as it was (SPEC §5): a suggestion written before it still applies.
+  if (
+    (reviewedRange && reviewedRange.docId !== suggestion.doc_id) ||
+    (!reviewedRange && !(await sameWording(db, set, target.id, suggestion.source_rev, expectedRev)))
+  )
     return stale();
   const range = reviewedRange ?? suggestionRangeOf(suggestion);
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);

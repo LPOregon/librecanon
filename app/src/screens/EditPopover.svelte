@@ -151,9 +151,10 @@
       whole.selectNodeContents(el);
       return range.compareBoundaryPoints(Range.START_TO_END, whole) > 0 && range.compareBoundaryPoints(Range.END_TO_START, whole) < 0;
     };
-    // The "#id title" note of a hunk and a conflict's heading are chrome, not wording: a selection may run across them, and they are
-    // left out of the quote. A link, button or field anywhere else in the selection is not text to quote at all.
-    const chrome = ".note, .conflict .heading, .conflict .id";
+    // The "#id title" note of a hunk, a conflict's heading, the Hide button under expanded text and a heading's own buttons (Copy link) are
+    // chrome, not wording: a selection may run across them, and they are left out of the quote. A link, button or field anywhere else in
+    // the selection is not text to quote at all.
+    const chrome = ".note, .conflict .heading, .conflict .id, .gap-hide, .sec-head > :not(h2, h3)";
     if (
       [...doc.querySelectorAll("a, button, input, textarea, select")].some((el) => covers(el) && !el.closest(chrome) && !el.matches(chrome))
     )

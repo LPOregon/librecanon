@@ -10,6 +10,7 @@ import { BACKUP_PAGE_BYTES, BACKUP_TABLES, MAX_BACKUP_ROW_BYTES } from "../core/
 import { adminGuard } from "./admin";
 import type { D1Statement } from "./d1";
 import { parseBlanks } from "./propose";
+import { isDate } from "./status";
 import { byteLength, guard, isObj, text, type Ctx } from "./writeKit";
 
 export const MAX_ROW = MAX_BACKUP_ROW_BYTES; // bytes: what a D1 row holds
@@ -113,6 +114,7 @@ export const TABLES: Record<string, Table> = {
       start_line: "i",
       end_line: "i",
       question: "t",
+      quote: "t?",
       resolved_by: "t?",
       resolved_at: "t?",
     },
@@ -140,6 +142,7 @@ export const TABLES: Record<string, Table> = {
       reviewed_at: "t?",
       applied_rev: "i?",
       offered_id: "t?",
+      withdrawn: "i",
     },
   },
   minorityReports: {
@@ -165,6 +168,8 @@ export const TABLES: Record<string, Table> = {
       body: "t",
       committee_only: "i",
       reply_id: "t?",
+      reply_to: "i?",
+      withdrawn_at: "t?",
       created_at: "t",
     },
   },
@@ -194,6 +199,7 @@ export const TABLES: Record<string, Table> = {
       placement: "t?",
       carried: "i?",
       question: "t?",
+      held_to: "t?",
       created_at: "t",
     },
   },
@@ -322,6 +328,9 @@ const parsed = (r: Row, k: string): unknown => (r[k] === null ? null : JSON.pars
 export const STATE_OF: Record<string, string> = { withdraw: "withdrawn", restore: "open", fold: "folded", "cycle-closed": "cycle-closed" };
 
 type Bad = (message: string) => void;
+/** An ISO 8601 UTC time as the Worker writes one (`new Date().toISOString()`, seconds optional). */
+const isInstant = (v: unknown): boolean =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(v) && !Number.isNaN(Date.parse(v));
 const named = (where: string, value: unknown, bad: Bad) => isSafeName(value) || bad(`${where} is not a name the roster accepts`);
 
 export function checkBackupEvent(
@@ -391,6 +400,9 @@ export function checkBackupEvent(
     )
       bad(`${where}: a correction corrects a recorded count`);
   }
+  // A held-over item names the later date it was put off to and why (SPEC §5), as the hold-over route requires.
+  if (kind === "held-over" && (!isDate(e["held_to"]) || !isDate(e["recorded_date"]) || e["held_to"] < e["recorded_date"] || blank("note")))
+    bad(`${where}: a held-over item names a date no earlier than the meeting, and a note`);
   const manner = e["tally_json"] !== null || e["roll_json"] !== null || e["without_objection"] === 1 || e["consensus"] === 1;
   if (
     (kind === "placement") !==
@@ -471,7 +483,11 @@ export function checkBackupRationale(
   }
 }
 
-export function checkBackupComment(where: string, c: Row, target: Row | undefined, hasIdea: boolean, bad: Bad): void {
+export function checkBackupComment(where: string, c: Row, target: Row | undefined, hasIdea: boolean, replyOk: boolean, bad: Bad): void {
+  if (c["reply_to"] !== null && (c["committee_only"] !== 0 || !replyOk))
+    bad(`${where}: reply_to ${str(c, "reply_to")} is no earlier public comment on the proposal`);
+  if (c["withdrawn_at"] !== null && (c["committee_only"] !== 0 || !isInstant(c["withdrawn_at"])))
+    bad(`${where}: withdrawn_at is not the time a public comment was withdrawn`);
   if (c["committee_only"] === 1) {
     if (!hasIdea || !IDEA_ID.test(str(c, "reply_id")) || !text(c["body"], 20_000) || c["quote"] !== null)
       bad(`${where}: invalid private reply`);

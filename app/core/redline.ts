@@ -125,6 +125,33 @@ export function groupHunks(segments: Segment[]): Hunk[] {
   return hunks;
 }
 
+/** Where a change's own text starts: a strike often begins at the blank line above the section it removes, and that line belongs to the section above. */
+export function contentStart(base: string[], h: Hunk): number {
+  let n = h.baseStart;
+  while (n < h.baseEnd && !base[n]?.trim()) n++;
+  return n < h.baseEnd ? n : h.baseStart;
+}
+
+const HEADING_LINE = /^#{2,3} /;
+
+/** The first heading a change removes (marker stripped), to name a removed passage by. */
+export const removedHeadingOf = (base: string[], h: Hunk): string | undefined =>
+  base
+    .slice(contentStart(base, h), h.baseEnd)
+    .find((l) => HEADING_LINE.test(l))
+    ?.replace(HEADING_LINE, "");
+
+/** What a change that only renumbers headings read before (marker stripped); empty for any other change. */
+export function renumberedFrom(base: string[], h: Hunk): string[] {
+  const renumbers = (s: Segment) =>
+    s.kind === "edit" &&
+    s.base[1] > s.base[0] &&
+    s.lines.length > 0 &&
+    s.lines.every((l) => HEADING_LINE.test(l)) &&
+    base.slice(...s.base).every((l) => HEADING_LINE.test(l));
+  return h.segments.every(renumbers) ? h.segments.flatMap((s) => base.slice(...s.base).map((l) => l.replace(HEADING_LINE, ""))) : [];
+}
+
 export function proposedHunks(base: string[], segments: Segment[]): Hunk[] {
   const result: Hunk[] = [];
   for (const hunk of groupHunks(segments)) {
@@ -250,6 +277,13 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
   }
   flush();
   return out;
+}
+
+/** Display only (apply after `sentenceDiff`): a struck run followed straight away by an added one gets a real space between them, so copied or read-out text is not "fourthree". */
+export function separated(parts: DiffPart[]): DiffPart[] {
+  return parts.flatMap((p, i) =>
+    p.change === "del" && parts[i + 1]?.change === "ins" ? [p, { change: "same" as const, tokens: [{ text: " " }] }] : [p],
+  );
 }
 
 export type PassageBlock = { level: 0 | 2 | 3; parts: DiffPart[] };

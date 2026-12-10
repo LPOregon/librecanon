@@ -123,7 +123,7 @@ CREATE TABLE proposal_revisions (
   rev INTEGER NOT NULL,
   editor_fingerprint TEXT,
   editor_name TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree')),
+  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree', 'relate')),
   title TEXT NOT NULL,
   sections_json TEXT NOT NULL CHECK (json_valid(sections_json)),
   blanks_json TEXT NOT NULL CHECK (json_valid(blanks_json)),
@@ -146,6 +146,8 @@ CREATE TABLE passage_ideas (
   start_line INTEGER NOT NULL CHECK (start_line >= 0),
   end_line INTEGER NOT NULL CHECK (end_line > start_line),
   question TEXT NOT NULL,
+  -- The words the person selected, quoted on the thread instead of the whole anchored passage (SPEC §9); NULL for a section action.
+  quote TEXT,
   resolved_by TEXT,
   resolved_at TEXT,
   CHECK ((resolved_by IS NULL) = (resolved_at IS NULL)),
@@ -164,8 +166,13 @@ CREATE TABLE comments (
   body TEXT NOT NULL,
   committee_only INTEGER NOT NULL DEFAULT 0 CHECK (committee_only IN (0, 1)),
   reply_id TEXT UNIQUE,
+  -- A public comment answering another public comment on the same proposal (SPEC §9); NULL otherwise.
+  reply_to INTEGER,
+  -- Set once by the author's withdraw; the text stays in the record (SPEC §9).
+  withdrawn_at TEXT,
   created_at TEXT NOT NULL,
   CHECK ((committee_only = 1) = (reply_id IS NOT NULL)),
+  CHECK (committee_only = 0 OR (reply_to IS NULL AND withdrawn_at IS NULL)),
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id) ON UPDATE CASCADE
 ) STRICT;
 
@@ -191,6 +198,8 @@ CREATE TABLE passage_suggestions (
   reviewed_at TEXT,
   applied_rev INTEGER,
   offered_id TEXT,
+  -- The author took it back (SPEC §9): closed like a dismissal, by the author, text kept.
+  withdrawn INTEGER NOT NULL DEFAULT 0 CHECK (withdrawn IN (0, 1)),
   FOREIGN KEY (set_id, proposal_id, source_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE,
   FOREIGN KEY (set_id, proposal_id, applied_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE,
   FOREIGN KEY (set_id, doc_id) REFERENCES documents (set_id, id),
@@ -198,7 +207,8 @@ CREATE TABLE passage_suggestions (
   CHECK ((reviewed_by IS NULL) = (reviewed_at IS NULL)),
   CHECK (applied_rev IS NULL OR (reviewed_by IS NOT NULL AND applied_rev > source_rev)),
   CHECK (offered_id IS NULL OR reviewed_at IS NULL),
-  CHECK ((start_column IS NULL) = (end_column IS NULL))
+  CHECK ((start_column IS NULL) = (end_column IS NULL)),
+  CHECK (withdrawn = 0 OR (reviewed_at IS NOT NULL AND applied_rev IS NULL AND offered_id IS NULL))
 ) STRICT;
 
 CREATE INDEX passage_suggestions_by_proposal ON passage_suggestions (set_id, proposal_id);
@@ -208,7 +218,7 @@ CREATE TABLE status_events (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   status_id TEXT NOT NULL,
-  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction')),
+  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over')),
   bound_rev INTEGER,
   from_rev INTEGER,
   recorder_fingerprint TEXT,
@@ -227,6 +237,8 @@ CREATE TABLE status_events (
   placement TEXT CHECK (placement IS NULL OR placement IN ('primary', 'reserve', 'cut')),
   carried INTEGER CHECK (carried IS NULL OR carried IN (0, 1)),
   question TEXT,
+  -- A held-over item (SPEC §5): the date the committee put it off to; nothing else carries one.
+  held_to TEXT CHECK ((held_to IS NOT NULL) = (event_kind = 'held-over')),
   created_at TEXT NOT NULL,
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
   FOREIGN KEY (set_id, proposal_id, bound_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),

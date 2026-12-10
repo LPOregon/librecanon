@@ -6,6 +6,11 @@ describe("pastedWording", () => {
     expect(pastedWording("A.\r\nB.\rC.")).toBe("A.\n\nB.\n\nC.");
     expect(pastedWording("Members shall vote.\n\n\nThe chair shall count.")).toBe("Members shall vote.\n\nThe chair shall count.");
   });
+  it("keeps each pasted bullet on its own line, glyphs as pasted", () => {
+    expect(pastedWording("Costs:\n• Venue deposit: $1,500\n• Printing\n- Insurance rider")).toBe(
+      "Costs:\n• Venue deposit: $1,500\n• Printing\n- Insurance rider",
+    );
+  });
   it("keeps a short list item on its own line", () => {
     expect(pastedWording("The board may:\n(a) meet;\n(b) adjourn.")).toBe("The board may:\n(a) meet;\n(b) adjourn.");
   });

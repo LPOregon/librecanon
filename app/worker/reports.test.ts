@@ -535,6 +535,12 @@ describe("declaring and withdrawing a minority report", () => {
     expect(await report()).toBeNull();
   });
 
+  it("takes `was` on a declaration: none (null) declares, a note read from a declaration since withdrawn is stale", async () => {
+    expect(await code(await declare(3, "P", PAT, deps(), { was: "Old note" }))).toEqual([409, "stale-report"]);
+    expect(await report()).toBeNull();
+    expect((await declare(3, "P", PAT, deps(), { was: null, note: "New note" })).status).toBe(201);
+  });
+
   it("a declaration racing a reconsideration of the target is refused and writes nothing", async () => {
     const raced = afterBatch(t.db, 2, () => decide("P", "considering"));
     expect((await declare(3, "P", PAT, deps({ db: raced }))).status).toBe(409);
@@ -595,6 +601,26 @@ describe("declaring and withdrawing a minority report", () => {
     const raced = afterBatch(t.db, 2, () => t.db.prepare("UPDATE minority_reports SET for_id = 'P.a1' WHERE proposal_id = 'D'").run());
     expect(await code(await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR, deps({ db: raced })))).toEqual([409, "stale-report"]);
     expect(await signers()).toHaveLength(1);
+  });
+
+  it("changing a note names the note as read (`was`): one changed meanwhile, as from another tab, is refused 409 stale-report and kept", async () => {
+    await declare();
+    const sign = (body: Record<string, unknown>) => post(3, { action: "sign", for: "P", rev: 1, ...body }, CHAIR);
+    expect((await sign({ note: "Tab two", was: null })).status).toBe(201);
+    expect(await code(await sign({ note: "Tab one", was: null }))).toEqual([409, "stale-report"]);
+    expect((await signers()).map((r) => r.note)).toEqual([null, "Tab two"]);
+    expect((await sign({ note: "Tab one", was: "Tab two" })).status).toBe(201);
+    expect((await signers()).map((r) => r.note)).toEqual([null, "Tab one"]);
+    // Changed between the read and the write: the guard refuses it the same way.
+    const raced = afterBatch(t.db, 2, () =>
+      t.db.prepare("UPDATE minority_signers SET note = 'Raced' WHERE proposal_id = 'D' AND note = 'Tab one'").run(),
+    );
+    expect(
+      await code(await post(3, { action: "sign", for: "P", rev: 1, note: "Mine", was: "Tab one" }, CHAIR, deps({ db: raced }))),
+    ).toEqual([409, "stale-report"]);
+    expect((await signers()).map((r) => r.note)).toEqual([null, "Raced"]);
+    for (const was of [5, "a\nb"]) expect((await sign({ was })).status).toBe(400);
+    expect((await post(3, { action: "unsign", was: null }, CHAIR)).status).toBe(400);
   });
 
   it("two members with the same name both sign, as two signatures", async () => {

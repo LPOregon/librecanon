@@ -32,6 +32,8 @@ export type Segment =
       sides: Array<{ id: string; lines: string[] }>;
       reason: ConflictReason;
       ambiguous?: Array<{ line: number; words: number[] }>;
+      /** The proposals whose changes actually collide, when only some of the cluster's do. */
+      clash?: string[];
     };
 
 export type MergeResult = { segments: Segment[]; soft: SoftConflict[] };
@@ -192,6 +194,12 @@ function* anchoredEdits(a: string[], b: string[], anchors: Array<[number, number
 
 type Conflict = Extract<Segment, { kind: "conflict" }>;
 
+/** The colliding proposals when they are fewer than the cluster's, as a conflict field to spread; nothing when all of them collide (the reference results carry no field). */
+const pair = (conflict: Conflict, e: { owners: string[] }, f: { owners: string[] }): { clash?: string[] } => {
+  const clash = [...new Set([...e.owners, ...f.owners])];
+  return clash.length < conflict.sides.length ? { clash } : {};
+};
+
 function compose(base: string[], members: Uniq[], conflict: Conflict, words: boolean): Segment {
   if (members.some(({ i1, i2, rep }) => i1 === i2 || i2 - i1 !== rep.length)) return { ...conflict, reason: "lines" };
   if (!words) return conflict;
@@ -227,10 +235,10 @@ function compose(base: string[], members: Uniq[], conflict: Conflict, words: boo
         if (sameLines(e.owners, f.owners)) continue;
         if (f.i1 <= e.i2 && (e.uncertain.size || f.uncertain.size)) {
           const words = [...new Set([...e.uncertain, ...f.uncertain])].sort((a, b) => a - b);
-          return { ...conflict, reason: "ambiguous", ambiguous: [{ line, words }] };
+          return { ...conflict, reason: "ambiguous", ambiguous: [{ line, words }], ...pair(conflict, e, f) };
         }
-        if (f.i1 < e.i2) return { ...conflict, reason: "overlap" };
-        if (!original.slice(e.i2, f.i1).some(isWord)) return { ...conflict, reason: "adjacent" };
+        if (f.i1 < e.i2) return { ...conflict, reason: "overlap", ...pair(conflict, e, f) };
+        if (!original.slice(e.i2, f.i1).some(isWord)) return { ...conflict, reason: "adjacent", ...pair(conflict, e, f) };
         break; // More distant edits are separated by the same unchanged word.
       }
     }

@@ -43,8 +43,8 @@ const QUERIES = [
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
   `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${REVISED_AT} AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
-  "SELECT id, set_id, proposal_id, author_name, quote, body, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
-  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question FROM status_events ORDER BY id",
+  "SELECT id, set_id, proposal_id, author_name, quote, body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
+  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
   // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
   "SELECT b.set_id, b.doc_id, b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id WHERE b.sha <> d.sha",
@@ -148,6 +148,7 @@ function stateEvent(r: Row): StateEvent {
     by: s(r["recorder_name"]),
     date: when(r),
     ...(r["note"] != null && { note: s(r["note"]) }),
+    ...(r["held_to"] != null && { to: s(r["held_to"]) }),
   };
 }
 
@@ -259,6 +260,8 @@ const commentOf = (c: Row): SnapComment => ({
   createdAt: s(c["created_at"]),
   ...(c["quote"] != null && { quote: s(c["quote"]) }),
   body: s(c["body"]),
+  ...(c["reply_to"] != null && { replyTo: Number(c["reply_to"]) }),
+  ...(c["withdrawn_at"] != null && { withdrawnAt: s(c["withdrawn_at"]) }),
 });
 
 type EntryParts = {
@@ -301,7 +304,9 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
     considerationHistory: entries
       .filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"])))
       .map((e) => considerationEntry(e, parts.wordings?.get(e), parts.fromWordings?.get(e))),
-    stateHistory: entries.filter((e) => ["withdraw", "restore", "fold", "cycle-closed"].includes(s(e["event_kind"]))).map(stateEvent),
+    stateHistory: entries
+      .filter((e) => ["withdraw", "restore", "fold", "cycle-closed", "held-over"].includes(s(e["event_kind"])))
+      .map(stateEvent),
     ...(placements.length > 0 && {
       placementHistory: placements.map((e) => placementEntryOf(e, correctionsOf.get(s(e["id"]))?.map(correctionOf))),
     }),

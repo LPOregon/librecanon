@@ -275,10 +275,7 @@ test("a cut across a heading hides every block it covers; Cancel restores them a
   await expect(async () => {
     ids = await page.evaluate(() => {
       const head = [...document.querySelectorAll("article.doc > .sec-head")].find(
-        (h) =>
-          h.previousElementSibling?.matches("p[data-para]") &&
-          h.nextElementSibling?.matches("p[data-para]") &&
-          !h.querySelector("a, button"),
+        (h) => h.previousElementSibling?.matches("p[data-para]") && h.nextElementSibling?.matches("p[data-para]"),
       )!;
       const a = head.previousElementSibling!,
         b = head.nextElementSibling!;

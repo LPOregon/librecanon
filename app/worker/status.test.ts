@@ -183,6 +183,19 @@ describe("POST /api/status: ordinary statuses", () => {
     expect(await version()).toBe(1);
   });
 
+  it("dates a consideration, reconsideration and release with the day the recorder gives", async () => {
+    await seed();
+    expect(
+      (await call("/api/status", { set: "birthday-party", number: 1, event: "consider", expectedRev: 1, date: "2026-11-16" }, CHAIR))
+        .status,
+    ).toBe(201);
+    expect(await lastEvent()).toMatchObject({ event_kind: "consider", recorded_date: "2026-11-16" });
+    expect(
+      (await call("/api/status", { set: "birthday-party", number: 1, event: "consider", expectedRev: 1, date: "2026-11-30" }, CHAIR))
+        .status,
+    ).toBe(400);
+  });
+
   it("takes the decision date from the recorder, up to a day ahead for time zones", async () => {
     await seed();
     await status(1, { date: "2026-11-10" });
@@ -386,6 +399,18 @@ describe("POST /api/status: a decision", () => {
     expect(await json(await decide())).toEqual({ error: "stale-revision" });
     expect(await count("status_events")).toBe(0);
     expect((await decide({ expectedRev: 2 })).status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ bound_rev: 2 });
+  });
+
+  it("takes a sheet opened before the chair only related alternatives as current, binding the newest revision", async () => {
+    await seed();
+    await t.db.batch([
+      t.db.prepare(
+        "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) SELECT set_id, proposal_id, 2, editor_name, 'relate', title, sections_json, blanks_json, '[]', condition_text, origin_text, report_number, changes_json, created_at FROM proposal_revisions WHERE proposal_id = 'A' AND rev = 1",
+      ),
+      t.db.prepare("UPDATE proposals SET current_rev = 2 WHERE id = 'A'"),
+    ]);
+    expect((await decide({ expectedRev: 1 })).status).toBe(201);
     expect(await lastEvent()).toMatchObject({ bound_rev: 2 });
   });
 

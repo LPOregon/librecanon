@@ -238,8 +238,11 @@ test("gap button collapses and expands unchanged sections", async ({ page }) => 
   await expect(gap).toContainText(/\d+ unchanged sections?|unchanged text/);
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toHaveCount(0);
   await gap.click();
-  await expect(gaps).toHaveCount(2);
+  await expect(gap).toContainText(/^· Hide /); // the expanded run keeps a button that hides it again
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toBeVisible();
+  await gap.click();
+  await expect(gap).not.toContainText("Hide");
+  await expect(page.getByRole("heading", { name: /Article VIII/ })).toHaveCount(0);
 });
 
 test("gap stays expanded when the selection changes", async ({ page }) => {
@@ -354,14 +357,12 @@ test("the view control switches Redline, Clean and Changes only", async ({ page 
   await expect(page.getByRole("group", { name: "Changes", exact: true })).toBeVisible();
 });
 
-test("summary line shows the word change, the state and the porcupine only on a net cut", async ({ page }) => {
+test("summary line shows the state and the porcupine only on a net cut", async ({ page }) => {
   const receipt = page.getByRole("button", { name: "Read the lunch receipt" });
   await page.goto("/#/birthday-party/combine?sel=2");
-  await expect(page.getByText("+19 words", { exact: true })).toBeVisible();
   await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
   await expect(receipt).toHaveCount(0);
   await page.goto("/#/birthday-party/combine?sel=1");
-  await expect(page.getByText("−10 words", { exact: true })).toBeVisible();
   await receipt.click();
   await expect(page.getByRole("status")).toContainText("free lunch");
   await page.goto("/#/birthday-party/combine?sel=1&present=1");
@@ -382,7 +383,7 @@ test("easter_eggs false turns off the porcupine and tanstaafl", async ({ page })
     json.easterEggs = false;
   });
   await page.goto("/#/birthday-party/combine?sel=1");
-  await expect(page.getByText("−10 words", { exact: true })).toBeVisible();
+  await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Read the lunch receipt" })).toHaveCount(0);
   await page.keyboard.type("tanstaafl");
   await expect(page.getByRole("status")).not.toContainText("free lunch");
@@ -607,13 +608,14 @@ for (const mobile of [false, true]) {
     await expect(page.locator(".doc .conflict").getByText("#4.2 and #4.3 change the same words")).toBeVisible();
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Print", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Print", exact: true })).toBeDisabled();
     await menu();
     await page.locator(".doc .conflict").getByRole("button", { name: "Show only #4.2" }).click();
     await menu();
     await expect(reason).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Print", exact: true })).toBeEnabled();
   });
 }
 

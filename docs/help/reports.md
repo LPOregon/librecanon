@@ -1,6 +1,7 @@
 # Reports
 
-Reports holds the committee's official outputs: the live Report and Notice, the interim record and the published editions.
+Reports holds the committee's Report and Notice, the interim record and the published editions.
+The live Report and Notice and the interim record are working copies from the current record; only a published edition is a fixed, dated copy.
 
 ## What happens here, and what happens in meetings
 
@@ -13,10 +14,12 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 ## Words used here
 
 - **Report:** the committee's recommendations to the convention, one entry per proposal in the package, with the reasons the chair accepted for each heading.
-- **Notice:** the advance announcement of the proposed changes, with their wording.
-- **Package:** the proposals the committee has chosen to put in the Report and Notice, in the order it set.
+- **Notice:** the advance announcement of the proposed changes, with their wording. Its *Scope of notice* line lists the proposals it covers: a change offered later from the floor may not go beyond them.
+- **Package:** the list of proposals the committee chose to put in the Report and Notice, in the order it set.
 - **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints under the proposal it answers.
-- **Draft, Final and Supplement:** editions are named Draft 1, Draft 2 and so on, then Final (once); after Final, corrections are published as Supplements.
+- **Edition:** a fixed, dated copy of the Report and Notice, kept as it was when published. Later changes go in a new edition.
+- **Draft, Final and Supplement:** editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something.
+- **Full text as amended:** an unofficial reading of the whole text with the recommended changes made, for reading only; it is not adopted text.
 
 ## The live Report and Notice
 
@@ -30,6 +33,8 @@ The chair or an admin can update the whole package with **Update all in package*
 
 Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip.
 Either is a copy for keeping, not a published edition, and like any downloaded copy it cannot be recalled later.
+The Word document names the organization and any convention still ahead at the top of every page, numbers its pages and opens with a contents list that Word fills in when you open it.
+Printing the live Report, Notice or full text adds the same names and page numbers.
 
 ## Who can read the working record
 

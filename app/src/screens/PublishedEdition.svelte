@@ -3,6 +3,7 @@
   import { diffLines, diffWordsWithSpace } from "diff";
   import Markdown from "../Markdown.svelte";
   import { editionHistory } from "../../core/edition";
+  import { plainLine } from "../../core/outline";
   import { fmtLocalDate } from "../../core/format";
   import {
     rationaleFor,
@@ -168,7 +169,7 @@
       ? [
           p.title,
           ...p.body.map((part) => `${part.heading}\n${part.text}`),
-          ...(p.passages ?? []).map((passage) => [passage.statement, ...passage.proposed].join("\n")),
+          ...(p.passages ?? []).map((passage) => [passage.statement, ...passage.proposed.map(plainLine)].join("\n")),
         ].join("\n\n")
       : "";
 
@@ -196,16 +197,17 @@
         {#if item.insertionContext}<h5>Unchanged context</h5>
           <pre class="insertion-context">{item.insertionContext.join(" ")}</pre>
         {:else}<h5>Current wording</h5>
-          <pre>{item.current.join("\n") || "(insertion point)"}</pre>{/if}
+          <pre>{item.current.map(plainLine).join("\n") || "(insertion point)"}</pre>{/if}
       </div>
       <div>
         <h5>Will read</h5>
-        <pre>{item.proposed.join("\n") || "(deletion)"}</pre>
+        <pre>{item.proposed.map(plainLine).join("\n") || "(deletion)"}</pre>
       </div>
     </div>
     <h5>Proposed amendment</h5>
-    <pre>{#if item.current.length}<del>{item.current.join("\n")}</del
-        >{/if}{#if item.current.length && item.proposed.length}{"\n"}{/if}{#if item.proposed.length}<ins>{item.proposed.join("\n")}</ins
+    <pre>{#if item.current.length}<del>{item.current.map(plainLine).join("\n")}</del
+        >{/if}{#if item.current.length && item.proposed.length}{"\n"}{/if}{#if item.proposed.length}<ins
+          >{item.proposed.map(plainLine).join("\n")}</ins
         >{/if}</pre>
     {#if !notice && item.consequential}<p>{item.consequential}</p>{/if}
   </div>
@@ -413,7 +415,7 @@
       </details>
     {/if}
     {#if view === "composite" && current.composite.included && current.compositeTexts}
-      <h2>Unofficial composite — not adopted text</h2>
+      <h2>Unofficial full text as amended — not adopted text</h2>
       <p>{editionIllustrationText(current.composite)}</p>
       {#each current.documents as d (d.id)}
         {@const badges = new Map(current.compositeBadges?.[d.id]?.map((badge) => [badge.line, badge.ids]))}

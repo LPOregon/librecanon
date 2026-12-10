@@ -12,6 +12,7 @@
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
+  import People from "./screens/People.svelte";
   import PassageIdea from "./screens/PassageIdea.svelte";
   import Reports from "./screens/Reports.svelte";
   import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
@@ -72,7 +73,9 @@
           ? "reports"
           : r.kind === "admin"
             ? "admin"
-            : "proposals",
+            : r.kind === "people"
+              ? "people"
+              : "proposals",
   );
   // The task page "?" opens (SPEC §18); the picker and unknown routes get the Proposals page.
   const helpPage = $derived<HelpPage>(
@@ -149,12 +152,14 @@
               ? "Reports"
               : r.kind === "admin"
                 ? "Admin"
-                : r.kind === "proposal"
-                  ? (() => {
-                      const p = set.proposals.find((x) => x.id === r.id);
-                      return p ? `#${p.id} ${p.title}` : `#${r.id}`;
-                    })()
-                  : "Proposals";
+                : r.kind === "people"
+                  ? "People"
+                  : r.kind === "proposal"
+                    ? (() => {
+                        const p = set.proposals.find((x) => x.id === r.id);
+                        return p ? `#${p.id} ${p.title}` : `#${r.id}`;
+                      })()
+                    : "Proposals";
     document.title = `${page} · ${set.config.name} — LibreCanon`;
   });
   // Roles come from the Worker's `/api/session`; until its first answer nothing role-gated is shown, and a later check keeps the rights held.
@@ -243,6 +248,7 @@
     {:else}
       <span class="meta">No role in {set.config.name}.</span>
     {/if}
+    {#if myRole || $session?.admin}<a href={`#/${set.id}/people`}>People in {set.config.name}</a>{/if}
   {/if}
   {#if !$session?.admin && $session?.founding === ""}<a href="#/admin">Import your document set</a>{/if}
 {/snippet}
@@ -316,7 +322,7 @@
       {#if storedName}<button type="button" onclick={leave}>Sign out</button>{/if}
     </Popover>
   {/if}
-  <Help page={helpPage} />
+  <Help page={helpPage} set={set && $session?.roles[set.id] ? set.id : null} />
 </header>
 <div id="content" tabindex="-1">
   {#if unlisted}
@@ -450,6 +456,8 @@
         />
       {:else if r.kind === "admin"}
         <Admin {set} />
+      {:else if r.kind === "people"}
+        <People {set} />
       {/if}
     {/key}
   {/if}

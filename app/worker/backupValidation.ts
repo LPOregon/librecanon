@@ -181,7 +181,11 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       " p WHERE p.set_id = c.set_id AND p.id = c.proposal_id) AS owner_number," +
       " EXISTS (SELECT 1 FROM " +
       table("passageIdeas") +
-      " i WHERE i.set_id = c.set_id AND i.proposal_id = c.proposal_id) AS has_idea"
+      " i WHERE i.set_id = c.set_id AND i.proposal_id = c.proposal_id) AS has_idea," +
+      // A reply answers an earlier public comment on the same proposal, as the write route requires.
+      " EXISTS (SELECT 1 FROM " +
+      table("comments") +
+      " r WHERE r.set_id = c.set_id AND r.proposal_id = c.proposal_id AND r.id = c.reply_to AND r.committee_only = 0 AND r.id < c.id) AS reply_ok"
     : "";
   const [range, bounds] = pageRange(prefix + "rowid", page);
   const { results } = await db
@@ -218,7 +222,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
   let receipt = cursor.receipt;
   let closedRows = CLOSED_ROWS;
   for (const entry of results) {
-    const { cursor: rowid, owner_number, has_idea, ...row } = entry;
+    const { cursor: rowid, owner_number, has_idea, reply_ok, ...row } = entry;
     const where = name + "[" + rowid + "]";
     if (!shapeOk(where, row, cols, bad)) return result(null);
     if (indexing) {
@@ -240,7 +244,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       continue;
     }
     if (comments) {
-      checkBackupComment(where, row, { number: owner_number }, has_idea === 1, bad);
+      checkBackupComment(where, row, { number: owner_number }, has_idea === 1, reply_ok === 1, bad);
       continue;
     }
 
@@ -538,6 +542,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         (proposal.number === null ? proposal.id !== "~" + row.idea_id : Number(proposal.filed_rev) < 2) ||
         // A wording-only suggestion stores an empty question (passageIdeas.ts: wording may stand in for the question).
         (row.question !== "" ? !text(row.question, 20_000) : !rev || str(rev, "changes_json") === "[]") ||
+        (row.quote !== null && !text(row.quote, 5_000)) ||
         !range ||
         !base ||
         !excerptOf(str(base, "text"), range)
@@ -576,7 +581,9 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
                 applied.created_at === row.reviewed_at &&
                 (owner.proposer_fingerprint === null || applied.editor_fingerprint === owner.proposer_fingerprint)))
           )) ||
-        (row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.reviewed_at !== null))
+        (row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.reviewed_at !== null)) ||
+        // Only its author withdraws a suggestion, and the withdraw route records them as its reviewer (SPEC §9).
+        (row.withdrawn === 1 && row.reviewed_by !== row.author_name)
       ) {
         bad(where + " has invalid target or revision references");
       } else {

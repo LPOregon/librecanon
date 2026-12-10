@@ -72,6 +72,10 @@
       <button type="button" class="btn" disabled={busy || refreshing || $writeRecovery !== null} onclick={run}>
         {scope === "package" ? "Update all in package" : "Update all behind proposals"}
       </button>
+      <p class="help">
+        {scope === "package" ? "The package is the proposals the committee put in the Report and Notice. " : ""}Updating brings the wording
+        of each proposal that is behind the current text up to date.
+      </p>
     {/if}
     <div role="status">
       {#if busy}

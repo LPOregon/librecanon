@@ -102,7 +102,7 @@ test("chips filter, count and clear", async ({ page }) => {
   await page.goto("/#/birthday-party");
   const all = page.getByRole("button", { name: "All 18", exact: true });
   await expect(all).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".head .meta")).toHaveText(/^18 proposals/);
+  await expect(page.locator(".head > h1 + .meta")).toHaveText(/^18 proposals/);
   // A status nobody holds has no chip; the chip for the one everyone holds filters and clears.
   await expect(page.getByRole("button", { name: /^Recommended\b/ })).toHaveCount(0);
   const discussingFirst = page.getByRole("button", { name: "Discussing 18", exact: true });
@@ -219,7 +219,7 @@ test("the article filter lists every article in document order with counts, and 
   // The header follows the article choice.
   await page.getByRole("button", { name: /^Filter by article/ }).click();
   await picker.getByRole("button", { name: /^Article XII · Elections/ }).click();
-  await expect(page.locator(".head .meta")).toHaveText(/^2 proposals\b/);
+  await expect(page.locator(".head > h1 + .meta")).toHaveText(/^2 proposals\b/);
 });
 
 // The header counts what is listed, and an undecided amendment has a chip of its own.
@@ -231,7 +231,7 @@ test("the header count follows the active filter, amendments included", async ({
     );
   });
   await page.goto("/#/birthday-party");
-  const count = page.locator(".head .meta");
+  const count = page.locator(".head > h1 + .meta");
   await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
   await page.getByRole("button", { name: "Discussing 17", exact: true }).click();
   await expect(count).toHaveText(/^17 proposals/);
@@ -431,8 +431,8 @@ test("Proposals says how many conflicts a row has", async ({ page }) => {
   await page.goto("/#/birthday-party");
   await expect(rowOf(page, "2")).toContainText("1 conflict");
   await expect(rowOf(page, "1")).not.toContainText("conflict");
-  await expect(page.locator(".head .meta")).toContainText("1 conflict");
-  await expect(page.locator(".head .meta")).not.toContainText("2 conflicts");
+  await expect(page.locator(".head > h1 + .meta")).toContainText("1 conflict");
+  await expect(page.locator(".head > h1 + .meta")).not.toContainText("2 conflicts");
 });
 
 test("a row that conflicts with the selection says so", async ({ page }) => {
@@ -542,11 +542,11 @@ test("the cycle picker shows the current cycle and, when chosen, an earlier one'
   await expect(cycle).toHaveValue("2029");
   await expect(rowOf(page, "Z")).toBeVisible();
   await expect(rowOf(page, "1")).toHaveCount(0);
-  await expect(page.locator(".head .meta")).toHaveText(/^1 proposal\b/);
+  await expect(page.locator(".head > h1 + .meta")).toHaveText(/^1 proposal\b/);
   await cycle.selectOption("2027");
   await expect(rowOf(page, "Z")).toHaveCount(0);
   await expect(rowOf(page, "1")).toContainText("closed with the cycle");
-  await expect(page.locator(".head .meta")).toHaveText(/^18 proposals\b/);
+  await expect(page.locator(".head > h1 + .meta")).toHaveText(/^18 proposals\b/);
 });
 
 test("the procedure badge and Select package are the chair's: a member sees neither", async ({ page }) => {
@@ -571,6 +571,7 @@ test("Print puts the filtered list on paper with each author and redline", async
   const paper = page.locator("section.print-only").first();
   await expect(paper.locator("article").first().locator("h3")).toBeVisible();
   await expect(paper.locator("article").first().locator("ins, del").first()).toBeVisible();
+  await expect(page.locator("section.print-only").getByRole("heading", { name: "Justification" }).first()).toBeVisible();
   await expect(page.locator("section.no-print").first()).toBeHidden();
   await page.emulateMedia({ media: "screen" });
   await expect(paper).toBeHidden();

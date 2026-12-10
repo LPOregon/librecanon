@@ -139,7 +139,7 @@ proposals:
     edits:
       - find: "at least thirty days"
         replace: "at least sixty days"
-    notes: "Synthetic test case: overlaps #4.2 on the same words."
+    notes: "Changes the same words as #4.2, so the two cannot both pass as written."
 
   - id: "4.4"
     title: Electronic convention notice
@@ -147,7 +147,7 @@ proposals:
     edits:
       - find: "to all sustaining members by mail"
         replace: "to all sustaining members by email"
-    notes: "Synthetic test case: composes with #4.2 in one sentence."
+    notes: "Changes a different part of the same sentence as #4.2, so both can pass together."
 
   - id: "5"
     title: Nominees must be registered members, with a waiting period

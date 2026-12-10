@@ -251,6 +251,8 @@ it("the Word report is a well-formed document with real headings and no raw Mark
     "_rels/.rels",
     "word/_rels/document.xml.rels",
     "word/styles.xml",
+    "word/header1.xml",
+    "word/footer1.xml",
     "word/document.xml",
   ]);
   const doc = files["word/document.xml"]!;
@@ -260,6 +262,35 @@ it("the Word report is a well-formed document with real headings and no raw Mark
   expect(doc).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
   expect(doc).toContain("•\t#3.a1 — Let members petition");
   expect(doc).not.toMatch(/<w:t[^>]*>- /);
+});
+
+it("the Word report names the organization and convention on every page, numbers its pages and lists its headings in a Word contents field", async () => {
+  const snapshot = fixture();
+  snapshot.organization = { name: "The Party & Friends" };
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.config.convention = { name: "Spring Convention", date: "2999-03-12" };
+  const files = extract(buildInterimReport(snapshot, "birthday-party", generatedAt));
+  expect(files["word/header1.xml"]).toContain("The Party &amp; Friends · The Birthday Party · Spring Convention, 12 Mar 2999");
+  const footer = files["word/footer1.xml"]!;
+  expect(footer).toContain("Interim and unofficial · Record revision 42");
+  expect(footer).toContain('w:instr=" PAGE "');
+  expect(footer).toContain('w:instr=" NUMPAGES "');
+  const doc = files["word/document.xml"]!;
+  expect(doc).toContain('<w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/>');
+  expect(doc.match(/TOC \\o "2-3"/g)).toHaveLength(1);
+  expect(doc.match(/w:fldCharType="(begin|end)"/g)).toEqual(['w:fldCharType="begin"', 'w:fldCharType="end"']);
+  // The field is filled with the headings it lists, in order, and sits before the first of them.
+  const listed = [...doc.matchAll(/<w:pStyle w:val="TOC[12]"\/>.*?<w:t xml:space="preserve">([^<]*)<\/w:t>/g)].map((m) => m[1]);
+  expect(listed.slice(0, 2)).toEqual(["Behind the current text", "Approved package"]);
+  expect(doc.indexOf("TOCHeading")).toBeLessThan(doc.indexOf(">Behind the current text<", doc.indexOf('fldCharType="end"')));
+  expect(files["word/styles.xml"]).toContain('w:styleId="TOC1"');
+  expect(files["[Content_Types].xml"]).toContain("/word/footer1.xml");
+});
+
+it("the interim record is titled as a record of what the system showed, not as a committee document", async () => {
+  const report = extract(await buildInterimRecord(fixture(), "birthday-party", origin, generatedAt))["report.md"]!;
+  expect(report).toMatch(/^# Interim record — /);
+  expect(report).toContain("This record is interim and unofficial.");
 });
 
 it("keeps a recommendation removed from the report under other proposals, marks a reserve item, and prints placement votes and corrected counts", async () => {

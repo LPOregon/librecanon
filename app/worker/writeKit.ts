@@ -79,6 +79,19 @@ export const NOT_DECLARED =
 /** True when the proposal is a declared minority report: every write to its wording is refused `409 minority-report`. */
 export const isDeclared = async (db: D1, set: string, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 AS ok FROM minority_reports WHERE set_id = ? AND proposal_id = ?").bind(set, id).first()) !== null;
+/**
+ * True when revision `rev` has the wording of revision `current`: only `relate` revisions (alternatives, SPEC §5) lie between them, so a
+ * suggestion or decision sheet opened on `rev` is not stale.
+ */
+export const sameWording = async (db: D1, set: string, id: string, rev: number, current: number): Promise<boolean> =>
+  rev === current ||
+  (rev < current &&
+    (await db
+      .prepare(
+        "SELECT 1 AS ok FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev > ? AND rev <= ? AND reason <> 'relate' LIMIT 1",
+      )
+      .bind(set, id, rev, current)
+      .first()) === null);
 /** The time now, for what must be timed from when it happens and not from the start of the request (a lease). */
 export const clockOf =
   (ctx: Ctx): (() => string) =>

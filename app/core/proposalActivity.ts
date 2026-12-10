@@ -2,11 +2,14 @@ import { atom } from "nanostores";
 import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDraft";
 import { sha256Hex } from "./hash";
 import { session, whoami, type Session } from "./session";
+import type { SnapProposal } from "./snapshot";
 
 const ACTIVITY_SECTIONS = ["wording", "comments", "suggestions", "amendments"] as const;
 export type ActivitySection = (typeof ACTIVITY_SECTIONS)[number];
 type Item = string | number;
-type Seen = { wording?: number; comments?: Item[]; suggestions?: Item[]; amendments?: Item[] };
+/** What "Updated" compares (SPEC §10): revision, status, comment count and withdrawn-comment count when this browser last opened the proposal. */
+type Visit = [revision: number, status: string, comments: number, withdrawn: number];
+type Seen = { wording?: number; comments?: Item[]; suggestions?: Item[]; amendments?: Item[]; visit?: Visit };
 
 export const ACTIVITY_PREFIX = "librecanon:activity:";
 const owners = new WeakMap<Session, Promise<string | undefined>>();
@@ -69,6 +72,31 @@ export function markActivity(
     activityChanged.set(activityChanged.get() + 1);
   } catch {
     /* Totals stay available with storage disabled. */
+  }
+}
+
+const visitOf = (p: Pick<SnapProposal, "revision" | "status" | "comments">): Visit => [
+  p.revision,
+  p.status,
+  p.comments.length,
+  p.comments.filter((c) => c.withdrawnAt !== undefined).length,
+];
+
+/** True when this browser opened the proposal before and its revision, status or comments (added or withdrawn) changed since; never on a first visit. */
+export function updatedSince(seen: Seen, p: Pick<SnapProposal, "revision" | "status" | "comments">): boolean {
+  return seen.visit !== undefined && JSON.stringify(seen.visit) !== JSON.stringify(visitOf(p));
+}
+
+/** Opening a proposal clears its "Updated" mark: remember what it was as seen. */
+export function markVisit(owner: string | undefined, set: string, p: Pick<SnapProposal, "number" | "revision" | "status" | "comments">) {
+  if (!owner) return;
+  const seen = readActivity(owner, set, p.number);
+  if (seen.visit && !updatedSince(seen, p)) return;
+  try {
+    localStorage.setItem(key(owner, set, p.number), JSON.stringify({ ...seen, visit: visitOf(p) }));
+    activityChanged.set(activityChanged.get() + 1);
+  } catch {
+    /* The mark is a convenience; storage may be disabled. */
   }
 }
 

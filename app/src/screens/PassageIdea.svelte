@@ -5,7 +5,7 @@
   import type { Seed } from "../../core/edit/selection";
   import { loadPassages, savePassage } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
-  import type { IdeaDetail, PassageRecord } from "../../core/passageIdeas";
+  import { threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
   import { missingRequiredHeadings } from "../../core/report";
   import { hashFor } from "../../core/route";
   import { ensureWorkerSession, mayComment, session } from "../../core/session";
@@ -250,7 +250,7 @@
     </div>
     <section aria-label="Passage comment">
       <h2>Comment</h2>
-      <blockquote><Markdown text={idea.excerpt} /></blockquote>
+      <blockquote><Markdown text={threadQuote(idea)} /></blockquote>
       {#if !currentAnchor}<p class="help">This passage is from an earlier adopted text.</p>{/if}
       <Markdown text={idea.question} />
       {#if idea.resolvedBy}<p class="meta">Resolved by {idea.resolvedBy}.</p>{/if}
@@ -287,6 +287,7 @@
         {#if record.canFile && idea.draft.changes.length && !outdatedDraft}
           <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(idea!)}>File proposal</button>
         {/if}
+        {#if !record.canFile && !record.canEdit}<p class="help">Not filed: awaiting pickup by a member or the chair.</p>{/if}
       {/if}
     </section>
     <PassageSuggestions {set} target={{ ideaId }} {record} read={getRecord} {textOf} {defaultSpan} />

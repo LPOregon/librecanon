@@ -6,8 +6,10 @@
     activityOwner,
     markActivity,
     markOwnActivity,
+    markVisit,
     readActivity,
     unseenItems,
+    updatedSince,
     type ActivitySection,
   } from "../../core/proposalActivity";
   import ProposalActivity from "./ProposalActivity.svelte";
@@ -121,6 +123,7 @@
   const focusRecovery = recoveryFocus(untrack(() => $writeRecovery));
   $effect(() => focusRecovery($writeRecovery, recoverBtn, busy));
   let busy = $state(false);
+  let confirmWithdraw = $state<number | null>(null); // the comment whose Withdraw awaits confirmation
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
   const blocked = $derived($writeRecovery !== null);
   const uncertain = $derived($writeRecovery === "uncertain");
@@ -182,6 +185,9 @@
   const eligible = $derived(statuses.eligible);
   const eligibleDecided = $derived(statuses.decided);
   const standing = $derived(p ? standingDecision(set, p) : null);
+  // The decisions a later reconsideration took back, so the history says which rows no longer stand.
+  const takenBack = $derived(new Set((p?.statusHistory ?? []).flatMap((e) => (e.reconsiders === undefined ? [] : [e.reconsiders]))));
+  const decisionDate = (id: string) => p?.statusHistory.find((e) => e.id === id)?.date;
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
   // What happens next for an open top-level proposal the committee has not decided; absent when the committee set no convention date,
@@ -212,6 +218,19 @@
   const minority = $derived(rule?.allowed ? record : null);
   const answeredBy = $derived(p && rule?.allowed ? reportsAgainst(set, p) : []);
   const forChoices = $derived(p ? declarable(set, p) : []);
+  // Declared on either side (SPEC §5), plus a minority report answering this one and the decision a minority report answers.
+  const alternativeIds = $derived(
+    p
+      ? [
+          ...new Set([
+            ...p.alternatives,
+            ...set.proposals.filter((x) => x.alternatives.includes(p.id)).map((x) => x.id),
+            ...answeredBy.map((x) => x.id),
+            ...(minority?.for ? [minority.for.id] : []),
+          ]),
+        ]
+      : [],
+  );
   // shortcut: matches the signed-in name, so a namesake sees the wrong button (the Worker still acts on the real caller); upgrade by serving the caller's own signatures from /api/session.
   const mySignature = $derived(redacted ? undefined : record?.signers.find((s) => s.name === $session?.name));
   const mayUnsign = $derived(!!record && (redacted || mySignature !== undefined));
@@ -334,6 +353,9 @@
       });
     if (isChair && open && proposal.locked && !decided)
       list.push({ label: "Return to drafting", zone: 1, run: () => decisionSheets?.openRelease() });
+    if (isChair && open && !decidedLock) list.push({ label: "Hold over", zone: 1, run: () => decisionSheets?.openHoldOver() });
+    if (isChair && open && !decidedLock && !proposal.minorityReport)
+      list.push({ label: "Competing versions", zone: 1, run: () => decisionSheets?.openAlternatives() });
     if (update) list.push(update);
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open && !ownParent(set, proposal)?.minorityReport) {
       list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => decisionSheets?.askFold(proposal) });
@@ -693,6 +715,12 @@
   // The revisions of the wording since filing, read when asked for (SPEC §5): the snapshot carries only the one readers see.
   let revisions = $state<Array<{ rev: number; reason: string; by: string; date: string }> | "failed" | null>(null);
   const revisionList = $derived(Array.isArray(revisions) ? revisions : []);
+  /** How a listed revision came about, from the stored revision reason. */
+  const REVISION_HOW: Record<string, string> = {
+    edit: "wording edited",
+    fold: "an adopted amendment folded in",
+    agree: "agreed wording recorded by the chair",
+  };
   let loadingRevisions = false;
   // A new wording revision while the page is open makes a loaded list stale.
   $effect(() => {
@@ -731,6 +759,14 @@
     return () => {
       alive = false;
     };
+  });
+
+  // Opening clears the list's "Updated" mark; the page says so once (SPEC §10).
+  let updatedOnOpen = $state<string>();
+  $effect(() => {
+    if (!p || !owner) return;
+    if (updatedSince(readActivity(owner, set.id, p.number), p)) updatedOnOpen = p.id;
+    markVisit(owner, set.id, p);
   });
 
   $effect(() => {
@@ -822,6 +858,7 @@
       <div class="proposal-title">
         <span class="id">#{proposal.id}</span>
         <h1>{proposal.title}</h1>
+        {#if updatedOnOpen === proposal.id}<span class="chip" title="Changed since you last opened it in this browser">Updated</span>{/if}
       </div>
       <p class="meta">
         <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} {withdrawn} placement={chip?.placement} />
@@ -848,13 +885,16 @@
         <p class="meta">
           {#each conflicts as other, i (other)}
             {#if i > 0}{" · "}{/if}
-            <a href={hashFor({ kind: "combine", set: set.id, sel: { ids: [proposal.id, other], blanks: {} } })}>Conflicts with #{other}</a>
+            <a href={hashFor({ kind: "combine", set: set.id, sel: { ids: [proposal.id, other], blanks: {} }, glance: true })}>
+              Conflicts with #{other}
+            </a>
           {/each}
         </p>
       {/if}
       {#if LETTER_ID.test(proposal.id.split(".")[0]!)}<p class="meta">
           #{proposal.id} is a working id: it names this item while the committee works on it, and is not a section or report number.
         </p>{/if}
+      {#if proc.label && proc.detail}<p class="meta">{proc.label}: {proc.detail}</p>{/if}
       {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
       {#if proposal.passedFirst}<p class="meta">
           Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
@@ -970,17 +1010,19 @@
             </ul>
           </section>
         {/if}
-        {#if proposal.alternatives.length > 0}
+        {#if alternativeIds.length > 0}
           <section>
             <h2>Alternatives</h2>
             <ul class="rows">
-              {#each proposal.alternatives as a (a)}
+              {#each alternativeIds as a (a)}
                 {@const ap = set.proposals.find((q) => q.id === a)}
                 {@const ac = ap ? statusChipOf(set, ap) : null}
                 <li class="row no-check">
                   <span class="id">#{a}</span>
                   {#if ap}
                     <a class="title" href={hashFor({ kind: "proposal", set: set.id, id: a })}>{ap.title}</a>
+                    {#if answeredBy.includes(ap)}<span class="meta">Minority report</span>
+                    {:else if minority?.for?.id === a}<span class="meta">The decision this minority report answers</span>{/if}
                     <span class="status">
                       <StatusChip
                         def={ac?.def ?? null}
@@ -1065,17 +1107,65 @@
             <p class="meta">No comments yet.</p>
           {:else}
             {#each proposal.comments as c, i (i)}
+              {@const answered = c.replyTo === undefined ? undefined : proposal.comments.find((o) => o.id === c.replyTo)}
               <article class="comment" id={c.id === undefined ? undefined : `comment-${c.id}`} tabindex="-1">
                 <header>
                   <span class="name">{c.by}</span>
+                  {#if answered}<a class="meta" href={`#comment-${c.replyTo}`}>replying to {answered.by}</a>{/if}
                   <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
                 </header>
-                {#if c.quote}
-                  <blockquote>
-                    <Markdown text={c.quote} />
-                  </blockquote>
+                <!-- A withdrawn comment keeps its text in the record, folded away (SPEC §9). -->
+                {#if c.withdrawnAt}
+                  <details>
+                    <summary class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</summary>
+                    {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
+                    <Markdown text={c.body} />
+                  </details>
+                {:else}
+                  {#if c.quote}
+                    <blockquote>
+                      <Markdown text={c.quote} />
+                    </blockquote>
+                  {/if}
+                  <Markdown text={c.body} />
+                  {#if inCommittee && c.id !== undefined}
+                    {@const id = c.id}
+                    <div class="row no-print">
+                      <button type="button" class="btn is-plain" disabled={busy || blocked} onclick={() => commentForm?.replyTo(c)}>
+                        Reply
+                      </button>
+                      <!-- Comments come in the shared snapshot, which carries no per-viewer flag: own-comment is guessed by attested name, and on a
+                           redacted instance (every author "Committee member") offered to every commenter. The Worker checks the fingerprint (§9). -->
+                      {#if (redacted || c.by === $session?.name) && confirmWithdraw !== id}
+                        <button type="button" class="btn is-plain" disabled={busy || blocked} onclick={() => (confirmWithdraw = id)}>
+                          Withdraw
+                        </button>
+                      {/if}
+                    </div>
+                    {#if confirmWithdraw === id}
+                      <p role="alert" class="no-print">
+                        Withdraw this comment? It stays in the record, marked withdrawn by author, and cannot be edited.
+                        <button
+                          type="button"
+                          class="btn"
+                          disabled={busy || blocked}
+                          onclick={() => {
+                            confirmWithdraw = null;
+                            void act("Comment withdrawn.", (post) => post("/api/comment/withdraw", { set: set.id, id })).then((ok) => {
+                              // Names are not unique and redacted ones are all alike: the Worker's not-found means it is someone else's comment.
+                              if (!ok && lastRefusal === "not-found")
+                                error =
+                                  "Only the person who wrote a comment can withdraw it, and this one is not yours (or it was already withdrawn).";
+                            });
+                          }}
+                        >
+                          Withdraw comment
+                        </button>
+                        <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
+                      </p>
+                    {/if}
+                  {/if}
                 {/if}
-                <Markdown text={c.body} />
               </article>
             {/each}
           {/if}
@@ -1135,6 +1225,17 @@
               decided.
             </p>
           {/if}
+          {#if stage?.kind === "considering" || stage?.kind === "decided" || actions.some((a) => a.id === "decision")}
+            {@const g = guidanceOf(set)[0]}
+            {#if g?.rule}
+              <p class="help">
+                {#if g.isDefault}No threshold configured for this committee.
+                {/if}{g.title}: {g.rule.label}{#if g.rule.basis}{" "}({g.rule.basis}){/if}.
+              </p>
+            {:else}
+              <p class="help">No threshold configured.</p>
+            {/if}
+          {/if}
         </section>
         <section class="zone" aria-label="Take part and read">
           <div class="actions">
@@ -1181,7 +1282,12 @@
             {#each proposal.statusHistory as s, i (i)}
               {@const meta = histMeta(s)}
               <li>
-                <strong>{labelById(s.status)}</strong>{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no, {s.tally.abstain} abstaining{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
+                <strong>
+                  {s.reconsiders === undefined ? labelById(s.status) : "Decision reconsidered"}
+                </strong>{#if s.reconsiders !== undefined}{" · took back the decision"}{#if decisionDate(s.reconsiders)}{" of "}{fmtDate(
+                      decisionDate(s.reconsiders)!,
+                    )}{/if}{/if}{#if takenBack.has(s.id)}{" · reconsidered later"}{/if}{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no,
+                  {s.tally.abstain} abstaining{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
                 />
                 {#if meta.length > 0}<span class="meta">{meta.join(" · ")}</span>{/if}
                 {#if s.note}<br /><span class="meta">{s.note}</span>{/if}
@@ -1300,11 +1406,16 @@
               </button>
             </p>
           {:else}
+            {#if revisionList.some((r, i) => i > 0 && r.rev !== revisionList[i - 1]!.rev + 1)}<p class="meta">
+                Revision numbers count every saved change; one that changed only the title or the written sections is not listed here.
+              </p>{/if}
             <ol class="timeline" aria-labelledby="wording-revisions">
               {#each revisionList as r, i (r.rev)}
                 <li>
-                  <strong>{i === 0 ? `Revision ${r.rev} · filed` : `Revision ${r.rev}`}</strong><br />
-                  <span class="meta">{r.by} · {fmtDate(r.date)}</span>
+                  <strong>
+                    {i === 0 ? `Revision ${r.rev} · filed` : `Revision ${r.rev} · ${REVISION_HOW[r.reason] ?? "wording changed"}`}
+                  </strong><br />
+                  <span class="meta">{r.by} · <time datetime={r.date}>{fmtDateTime(r.date)}</time></span>
                   {#if i > 0}
                     <button
                       type="button"
@@ -1321,11 +1432,11 @@
           {/if}
         {/if}
         {#if proposal.stateHistory.length > 0}
-          <span class="label">Changes of state</span>
+          <span class="label">Changes of state and hold-overs</span>
           <ol class="timeline">
             {#each proposal.stateHistory as e, i (i)}
               <li>
-                <strong>{STATE_WORDS[e.event]}</strong><br />
+                <strong>{STATE_WORDS[e.event]}{e.to ? ` to ${fmtDate(e.to)}` : ""}</strong><br />
                 <span class="meta">{e.by} · {fmtDate(e.date)}</span>
                 {#if e.note}<br /><span class="meta">{e.note}</span>{/if}
               </li>

@@ -75,6 +75,7 @@
   import Chooser from "./Chooser.svelte";
   import EditorBlankCard from "./EditorBlankCard.svelte";
   import { projectNumbering, proposalLocations, provisionAt } from "../../core/structuralNumbering";
+  import { plainLine } from "../../core/outline";
   import { capitalize, placesOf, setUnitWords, unitWords } from "../../core/edit/sections";
   import CitationWarnings from "./CitationWarnings.svelte";
   import EditorSources from "./EditorSources.svelte";
@@ -280,7 +281,7 @@
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
   const persist = (p: Passage) => {
-    if (accepted || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
+    if (accepted || elsewhere || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
     try {
       if (!typedDirtyNow(p)) localStorage.removeItem(p.draft);
       else
@@ -292,7 +293,7 @@
             ...(p.span && { span: p.span }),
             ...(p.filed.length > 0 && { filed: p.filed }),
             // shortcut: Title and sections ride with the first passage's draft, so they are kept once wording is typed; upgrade to a draft of their own if that bites.
-            ...(!proposal && !parent && p.key === passages[0]?.key && { title, body: sections.filter((x) => x.text.trim()) }),
+            ...(!agreeing && p.key === passages[0]?.key && { title, body: sections.filter((x) => x.text.trim()) }),
           }),
         );
     } catch {
@@ -301,6 +302,22 @@
   };
 
   let passages = $state<Passage[]>(untrack(() => open.passages.map(makePassage)));
+  // Two tabs on one draft would overwrite each other's typing and saves. Storage holds only the draft (SPEC §20), so no lock is kept
+  // there: a same-origin channel asks whether another tab has this draft open, and if one answers, this tab is read-only.
+  let elsewhere = $state(false);
+  $effect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const keys = new Set(untrack(() => passages.map((p) => p.draft)));
+    const channel = new BroadcastChannel("librecanon/editor");
+    channel.onmessage = (e: MessageEvent) => {
+      const m = e.data as { type?: unknown; key?: unknown } | null;
+      if (!m || typeof m.key !== "string" || !keys.has(m.key)) return;
+      if (m.type === "open?" && !elsewhere) channel.postMessage({ type: "open", key: m.key });
+      else if (m.type === "open") elsewhere = true;
+    };
+    for (const key of keys) channel.postMessage({ type: "open?", key });
+    return () => channel.close();
+  });
   const suggestionSeedText = untrack(() => new Map(passages.map((p) => [p.seed.docId, p.text])));
   const change = (key: number, patch: Partial<Pick<Passage, "text" | "heading">>) => {
     if (patch.text !== undefined) {
@@ -580,12 +597,15 @@
       ),
   );
 
+  /** A new proposal filed as a competing version of another (SPEC §5, Alternatives); "" for none. */
+  let competing = $state("");
   let title = $state(
-    untrack(() => proposal?.title ?? open.capture?.title ?? restored?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
+    // A restored draft's Title is the person's own typing: it wins over the edited proposal's stored one.
+    untrack(() => restored?.title ?? proposal?.title ?? open.capture?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
   );
   let sections = $state<Section[]>(
     untrack(() => {
-      const saved = proposal?.body ?? restored?.body ?? [];
+      const saved = restored?.body ?? proposal?.body ?? [];
       return [
         ...set.config.template.flatMap(({ heading }) => {
           const matches = saved.filter((section) => section.heading === heading);
@@ -638,7 +658,7 @@
   let keepBtn: HTMLButtonElement | undefined = $state();
   // Cancel, Close and Escape on typed wording ask first: the draft is deleted with the editor (unless a save's result is unknown).
   const beforeClose = (): boolean => {
-    if (accepted || $writeRecovery !== null || !passages.some(typedDirtyNow)) return true;
+    if (accepted || elsewhere || $writeRecovery !== null || !passages.some(typedDirtyNow)) return true;
     confirmDiscard = true;
     void tick().then(() => keepBtn?.focus());
     return false;
@@ -685,7 +705,8 @@
     // it can be shown; if it cannot, the recovery stays and the screen underneath says so.
     const goTo = after?.goTo;
     // Cancel forgets the unsent wording, unless a save's result is still unknown: then it is the only copy.
-    if (!accepted && $writeRecovery === null && (discarded || !passages.some(typedDirtyNow))) passages.forEach(forgetOwn);
+    // The draft another tab has open is that tab's to keep or discard.
+    if (!accepted && !elsewhere && $writeRecovery === null && (discarded || !passages.some(typedDirtyNow))) passages.forEach(forgetOwn);
     onClose();
     if (goTo)
       void refreshSnapshot().then(
@@ -1096,6 +1117,7 @@
         title: name,
         sections: written,
         ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
+        ...(!parent && competing && { alternatives: [competing] }),
         changes: await newChanges(set, parent, edited, working),
       });
     };
@@ -1269,6 +1291,11 @@
           : "Your name and this wording become part of the permanent record."}{#if $snapshot?.visibility === "redacted" && !open.idea && !capturing && (!agreeing || canRecord)}
         Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
     </p>
+    <!-- Beside Save, not at the top of a long sheet: a refusal can arrive seconds after the click, and stays until dismissed or saved again. -->
+    {#if error}<p class="notice" role="alert">
+        <span>{error}</span>
+        <button type="button" class="btn is-plain" onclick={() => (error = null)}>Dismiss</button>
+      </p>{/if}
     <div class="editor-actions">
       <button
         class="btn is-plain"
@@ -1287,8 +1314,9 @@
             blocked ||
             after !== null ||
             owing.length > 0 ||
-            (open.capture && !title.trim()) ||
+            ((open.capture || (!proposal && !parent)) && !title.trim()) ||
             !mayWrite ||
+            elsewhere ||
             stale ||
             !!warnThird ||
             overlaps.length > 0}
@@ -1309,6 +1337,7 @@
     <textarea
       {id}
       value={s.text}
+      readonly={elsewhere}
       aria-invalid={problem ? true : undefined}
       aria-describedby={problem ? `${id}-error` : undefined}
       oninput={(e) => {
@@ -1330,6 +1359,9 @@
   {#if warnThird}<p role="alert">
       The app supports two levels of amendment. Amend the proposal or the amendment this one amends instead, or ask the chair to record
       agreed wording.
+    </p>{/if}
+  {#if elsewhere}<p role="alert">
+      This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.
     </p>{/if}
   {#if stale}<p role="alert">
       {agreeing
@@ -1365,7 +1397,6 @@
       <button type="button" class="btn is-plain" bind:this={keepBtn} onclick={() => (confirmDiscard = false)}>Keep editing</button>
     </p>
   {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
   {#if uncertain}<p>
       <button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Check the record</button> to see
       whether it was saved. Your wording is kept.
@@ -1456,7 +1487,7 @@
             <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map((owner) => "#" + owner).join(", ")})` : ""}</p>
           {/each}
         {/if}
-        {#if v && v.current && !inPlace}<blockquote class="editor-quote">{v.current}</blockquote>{/if}
+        {#if v && v.current && !inPlace}<blockquote class="editor-quote">{v.current.split("\n").map(plainLine).join("\n")}</blockquote>{/if}
         {#if v && against}
           <!-- What the target's wording started from: the adopted text over the lines this passage covers. -->
           <details class="editor-selected editor-adopted">
@@ -1464,7 +1495,10 @@
               Compare with adopted wording{#if many}<span class="visually-hidden"> for change {n + 1}</span>{/if}
             </summary>
             <blockquote class="editor-quote">
-              {wordingOf(splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? ""), v.span[0], v.span[1])}
+              {wordingOf(splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? ""), v.span[0], v.span[1])
+                .split("\n")
+                .map(plainLine)
+                .join("\n")}
             </blockquote>
           </details>
         {/if}
@@ -1555,7 +1589,7 @@
               class="is-rule"
               use:track={p.key}
               value={p.text ?? ""}
-              readonly={card?.passage === p.key}
+              readonly={elsewhere || card?.passage === p.key}
               onpaste={pastePlain}
               aria-required="true"
               aria-invalid={tp ? true : undefined}
@@ -1573,12 +1607,13 @@
               class="is-rule"
               use:track={p.key}
               value={shown(p)}
-              readonly={card?.passage === p.key}
+              readonly={elsewhere || card?.passage === p.key}
               onpaste={pastePlain}
               oninput={(e) => change(p.key, { text: e.currentTarget.value })}
               rows={4}></textarea>
           </label>
           {#if pasteNote === `${uid}-p${p.key}`}<p class="help">{PASTE_NOTE}</p>{/if}
+          {#if p.seed.strike}<p class="help">Leave this empty to remove the passage above.</p>{/if}
           {#if v && p.text !== null && p.from !== v.wording && !agreeing}
             <p role="status" class="help">
               The selected changes now read differently here.
@@ -1660,7 +1695,9 @@
     </button>
     <button class="btn" type="button" disabled={passages.length === 0} onclick={openCard}>Make a blank</button>
   </div>
-  <p class="help">Make a blank turns words in the wording into a choice the convention makes between options.</p>
+  <p class="help">
+    A blank is a gap the convention fills in by choosing between options, such as an amount. Select the words, then choose Make a blank.
+  </p>
   {#if adding}
     <div class="editor-card" id={`${uid}-add`} role="group" aria-label="Add another change">
       <Chooser
@@ -1769,6 +1806,7 @@
       Title<input
         id={`${uid}-title-input`}
         maxlength={120}
+        readonly={elsewhere}
         value={title}
         oninput={(e) => {
           title = e.currentTarget.value;
@@ -1776,6 +1814,20 @@
         }}
       />
     </label>
+    {#if mode === "new" && !open.idea}
+      <label class="field">
+        Competing version of<select class="input" value={competing} onchange={(e) => (competing = e.currentTarget.value)}>
+          <option value="">None: this stands on its own</option>
+          {#each liveSet.proposals.filter((x) => !x.parentId && x.state === "open") as x (x.id)}
+            <option value={x.id}>#{x.id} {x.title}</option>
+          {/each}
+        </select>
+        <span class="help">
+          Amend changes another proposal's wording; a competing version is a separate proposal the committee chooses between, one or the
+          other.
+        </span>
+      </label>
+    {/if}
     {#if capturing && mayPropose($session, set.id)}
       <button
         class="btn is-plain"
@@ -1798,7 +1850,10 @@
         File as a proposal now
       </button>
     {:else}
-      {#if missingFields.length && !open.capture}<p class="help">Before publication, add {missingFields.join(", ")}.</p>{/if}
+      {#if missingFields.length && !open.capture}<p class="help">
+          You can propose now. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this
+          proposal meanwhile.
+        </p>{/if}
       {#if open.capture}<ReasonChips
           pick={(reason) => {
             const i = sections.findIndex((x) => isRequired(x.heading));
@@ -1819,7 +1874,9 @@
   {/if}
   {#if !capturing}<details bind:open={blanksOpen}>
       <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
-      {#if blanks.length === 0}<p class="help">A blank lets the convention choose between options. Use Make a blank in the wording.</p>{/if}
+      {#if blanks.length === 0}<p class="help">
+          A blank is a gap the convention fills in by choosing between options. Select the words and use Make a blank.
+        </p>{/if}
       {#each blanks as b, i (b.name)}
         {@const lp = problemFor(`${uid}-blank-${i}-label`)}
         <fieldset class="field">

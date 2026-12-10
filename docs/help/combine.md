@@ -8,7 +8,7 @@ Combined is a what-if workspace.
 Your selection, its order and your choices for blanks are your own; they change nothing for anyone else and record no decision.
 A combined text is an illustration, not adopted text and not a committee decision.
 
-The committee's official outputs, the Report and the Notice, ignore your selection and are under **Reports**.
+The committee's Report and Notice ignore your selection and are under **Reports**.
 
 When nothing is selected, **Load recommended package** selects the proposals the committee has recommended so far.
 

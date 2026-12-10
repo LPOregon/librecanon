@@ -116,8 +116,10 @@ export function articlesTouched(baseLines: string[], edits: Edit[], unit?: strin
   const out: Touched[] = [];
   const seen = new Set<string>();
   for (const [i1, i2] of edits) {
-    const start = Math.max(0, Math.min(i1, baseLines.length));
+    let start = Math.max(0, Math.min(i1, baseLines.length));
     const end = Math.max(start, Math.min(i2, baseLines.length));
+    // A strike often starts at the blank line above the section it removes; that line belongs to the section above, which is not touched.
+    while (start < end && !baseLines[start]!.trim()) start++;
     let aIdx = -1;
     for (let n = start - 1; n >= 0; n--) {
       if (baseLines[n]!.startsWith("## ")) {
@@ -140,7 +142,8 @@ export function articlesTouched(baseLines: string[], edits: Edit[], unit?: strin
         out.push({ article, section, ...(unit && section && { unit }) });
       }
     };
-    emit();
+    // An edit that begins on a heading is about that heading's section, not the one above it.
+    if (!(start < end && /^#{2,3} /.test(baseLines[start]!))) emit();
     for (let n = start; n < end; n++) {
       const line = baseLines[n]!;
       if (line.startsWith("## ")) {

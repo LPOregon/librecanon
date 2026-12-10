@@ -14,10 +14,12 @@ Recording a count does not show who attended, who was eligible to vote or that a
 The app records exactly the wording that was decided.
 Later edits never carry an earlier decision over to new words, so a changed proposal needs its own decision.
 
-## Amendments, suggestions and comments
+## Amend, Edit, Suggest and alternative
 
-- **Amend** files an amendment to this proposal, with its own wording and its own decision.
+- **Amend** files an amendment to this proposal, with its own wording and its own decision. The amendment shows *amends #N* and joins the proposal's wording only if it is adopted and folded in.
+- **Edit** is for the author to revise their own proposal while it is still *Open*. Once it is under consideration it is locked, and changes go in as amendments.
 - **Suggest wording** on a proposal offers exact replacement wording that the author can take or leave; it files nothing by itself.
+- **Alternative to #N** means a separate proposal that the committee chooses between and #N, one or the other. To file one, start a new proposal in the editor and pick **Competing version of**; it is not made with Amend.
 - **Comments** are part of the permanent record and visible to everyone who can read this committee's proposals.
 
 ## Minority reports and history
@@ -26,6 +28,8 @@ A proposal's history lists its revisions and decisions from the start; it has en
 A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** and pick the decided proposal it answers.
 It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
 Other members can then **Sign** it, and its wording is frozen once declared.
+Only the member who declared it can remove the declaration, and only while no one else has signed it.
+A held-over item is one the committee put off to a later date without deciding it; it stays open, and its history shows the date.
 
 ## The Report explanation
 

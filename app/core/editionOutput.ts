@@ -23,7 +23,7 @@ export type EditionView = "report" | "notice" | "composite" | "supplement";
 export const editionDesignation = (e: Pick<EditionDoc, "slug" | "designation">) =>
   e.designation === "final" ? "Final" : `${e.designation === "draft" ? "Draft" : "Supplement"} ${e.slug.split("-").at(-1)}`;
 export const editionWarning = (e: EditionDoc, view: EditionView) =>
-  [e.designation === "draft" && "DRAFT — not for adoption", view === "composite" && "Unofficial composite — not adopted text"]
+  [e.designation === "draft" && "DRAFT — not for adoption", view === "composite" && "Unofficial full text as amended — not adopted text"]
     .filter(Boolean)
     .join(" · ");
 export const editionIllustrationText = (composite: Extract<EditionDoc["composite"], { included: true }>) => {

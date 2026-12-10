@@ -10,7 +10,7 @@ import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
 import type { D1 } from "./d1";
 import { commitStored, statusPatch, type Recorded } from "./stored";
-import { bump, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { bump, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, sameWording, SET_ID, type Ctx } from "./writeKit";
 
 export type Tally = { yes: number; no: number; abstain: number };
 export type Roll = Array<{ member: string; vote: string }>;
@@ -40,7 +40,7 @@ const EARLIEST = "2000-01-01"; // a decision date before this is a typing slip
 const ATTEMPTS = 5; // each round of simultaneous recorders lets one win; the rest look again. A committee is small.
 const bad = () => refuse(400, "bad-request");
 
-const isDate = (v: unknown): v is string =>
+export const isDate = (v: unknown): v is string =>
   typeof v === "string" &&
   /^\d{4}-\d{2}-\d{2}$/.test(v) &&
   !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) &&
@@ -223,6 +223,8 @@ export async function status(ctx: Ctx): Promise<Response> {
       : null;
     if (!setRow || !row) return refuse(404, "not-found");
     if (row.state !== "open") return refuse(409, "closed");
+    // A sheet opened before the chair only related alternatives still shows the wording that stands (SPEC §5).
+    const current = req.expectedRev !== undefined && (await sameWording(db, set, row.id, req.expectedRev, row.current_rev));
     let statuses: StatusConfig[];
     try {
       statuses = (JSON.parse(setRow.config_json) as { statuses: StatusConfig[] }).statuses;
@@ -252,7 +254,7 @@ export async function status(ctx: Ctx): Promise<Response> {
     }
     // A consideration or a decision binds the wording as written (SPEC §5): refused when the text a document was written on cannot be found.
     let unverified = false;
-    if ((req.event === "consider" || def?.decided === true) && req.expectedRev === row.current_rev) {
+    if ((req.event === "consider" || def?.decided === true) && current) {
       const bases = await chainBases(db, set, row.parent_id);
       const revision = await db
         .prepare("SELECT changes_json FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?")
@@ -381,7 +383,7 @@ export async function status(ctx: Ctx): Promise<Response> {
     };
     if (req.event === "consider") {
       if (derived.lock === "considering") return refuse(409, "locked");
-      if (req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
+      if (!current) return refuse(409, "stale-revision");
       if (unverified) return refuse(409, "base-unavailable");
       // Taking up an amendment below a decided level reopens that decision too, in the same write; the note says how the committee agreed.
       const above = await ancestors();
@@ -405,7 +407,7 @@ export async function status(ctx: Ctx): Promise<Response> {
       return plan({ statusId: target.status_id, reconsiders: target.id, above });
     }
     // A status, ordinary or decided.
-    if (def?.decided === true && req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
+    if (def?.decided === true && !current) return refuse(409, "stale-revision");
     if (amending) return refuse(409, "amendment-pending");
     if (def?.decided === true && unverified) return refuse(409, "base-unavailable");
     return plan({

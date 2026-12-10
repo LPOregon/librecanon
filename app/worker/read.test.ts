@@ -1051,6 +1051,7 @@ describe("GET /api/proposal-wording?revisions=1 (SPEC §5)", () => {
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = (await res.json()) as Array<{ rev: number; by: string }>;
     expect(body.map((r) => r.rev)).toEqual([2, 4]);
+    expect(body.map((r) => (r as { reason?: string }).reason)).toEqual(["edit", "edit"]);
     expect(JSON.stringify(body)).not.toContain("Draft Dana");
     // A revision above the current one is not part of what readers see.
     await t.db.prepare("UPDATE proposals SET current_rev = 3 WHERE id = 'A'").run();

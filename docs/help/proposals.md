@@ -1,6 +1,7 @@
 # Proposals
 
-The Proposals list shows every proposal and amendment in this document set (the app also calls it a *set*), with its status and what it changes.
+The Proposals list shows every proposal and amendment for this document set, with its status and what it changes.
+A document set is the group of documents the committee works on together, such as the bylaws and the standing rules; the app sometimes just says *set*.
 
 ## What happens here, and what happens in meetings
 
@@ -15,9 +16,10 @@ It is not a decision unless the committee made that decision in its own way.
 
 - **Chair:** records what was considered and decided, publishes editions and manages the people in this document set.
 - **Member:** proposes and amends wording, sets statuses and is counted in a vote.
-- **Alternate** and **Non-voting:** read and comment.
+- **Alternate** and **Non-voting:** read and comment, leave ideas and suggested wording for a member or the chair to file, and write the explanation for a recommendation after the vote. They do not vote or propose.
 
 Your role is shown in the account menu at the top right.
+**People** in the account menu lists everyone who holds a role in this set, the chair first.
 If you are signed in but not on the committee's list, ask the chair to add the address you signed in with.
 
 ## What stays on the record
@@ -27,7 +29,21 @@ Names in the change history stay after a person leaves the committee's list, and
 A posted comment cannot be taken back.
 Printed pages, downloaded copies and published editions keep what they held.
 
+## Words on this list
+
+- **Status:** a label for where a proposal stands, such as Discussing or Recommended. *Open* on a proposal's page means its author can still revise it; *Under consideration* means it is locked, and the chair can record agreed wording or a member can propose an amendment.
+- **#5, #A, #4.1:** the proposal's id. A letter such as #A is a working id: a name to use while the committee works, not a section or report number.
+- **amends #N** and **alternative to #N:** see *Amend, Edit, Suggest and alternative* on a proposal's help page.
+- **Exceptional procedure:** a proposal that changes an article the bylaws protect with a stricter vote or a delayed start. Its page says the vote needed and where the bylaws say so.
+
 ## Selecting proposals
 
 Selecting proposals here carries them to **Combined**, where you can see how the text would read with them together.
 A selection is your own what-if; it changes nothing for anyone else and records no decision.
+
+## Printing a reading packet
+
+**Print** puts the proposals on paper, each with its author, its wording shown as a redline and its reasons.
+If you have selected proposals, **Print** prints only those, and the button says how many; otherwise it prints every proposal in the list as filtered.
+The organization and set names are at the top of every page, with page numbers.
+This is for reading before a meeting; the committee's Report and Notice are under **Reports**.

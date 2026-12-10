@@ -883,7 +883,7 @@ test("preserves repeated explanation headings and counts any nonempty required m
   await page.goto("/#/birthday-party/p/4.0");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.0" });
-  await expect(dialog.getByText("Before publication, add Justification.")).toHaveCount(0);
+  await expect(dialog.getByText(/Justification must be added before the report can be published/)).toHaveCount(0);
   await expect(dialog.getByRole("textbox", { name: "Extra", exact: true })).toHaveCount(2);
   await dialog.getByRole("textbox", { name: "Title", exact: true }).fill("Updated title");
   await dialog.getByRole("button", { name: "Save edit" }).click();

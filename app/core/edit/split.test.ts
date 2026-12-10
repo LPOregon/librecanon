@@ -78,6 +78,11 @@ describe("wordingOf", () => {
     expect(w).toBe("Intro sentence.\n(a) First part of a long item. Second part follows.\n(b) Next item.");
     expect(linesOfWording(w)).toEqual(["Intro sentence.", "(a) First part of a long item. Second part follows.", "(b) Next item."]);
   });
+  it("a pasted typographic bullet keeps its own line, like a Markdown one", () => {
+    const lines = linesOfWording("Costs:\n• Venue deposit. It is due in May.\n• Printing");
+    expect(lines).toEqual(["Costs:", "• Venue deposit. It is due in May.", "• Printing"]);
+    expect(wordingOf(lines, 0, lines.length)).toBe("Costs:\n• Venue deposit. It is due in May.\n• Printing");
+  });
   it("consecutive Markdown bullets and table rows stay separate lines and round-trip unchanged", () => {
     const lines = ["Intro.", "- One. Two.", "- Three.", "", "| a | b |", "|---|---|", "| 1 | 2 |", "> Quoted. Twice."];
     const w = wordingOf(lines, 0, lines.length);

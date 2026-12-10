@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtDate, fmtDateTime, fmtRelative } from "./format";
+import { fmtDate, fmtDateTime, fmtRelative, recordHeader } from "./format";
 
 describe("fmtDate", () => {
   it("prints a date-time as day, short month, year", () => {
@@ -47,4 +47,17 @@ describe("fmtRelative", () => {
     expect(fmtRelative(new Date(now + 6 * MIN).toISOString(), now)).toBe(fmtDate(new Date(now + 6 * MIN).toISOString()));
   });
   it("passes unparseable text through", () => expect(fmtRelative("later", now)).toBe("later"));
+});
+
+describe("recordHeader", () => {
+  it("names the organization, the set and a convention still ahead, without repeating a name", () => {
+    const config = { name: "Platform Committee", convention: { name: "Spring Convention", date: "2999-03-12" } };
+    expect(recordHeader("The Party", config)).toBe("The Party · Platform Committee · Spring Convention, 12 Mar 2999");
+    expect(recordHeader("Platform Committee", config)).toBe("Platform Committee · Spring Convention, 12 Mar 2999");
+  });
+  it("leaves out an unset organization and a convention that has passed", () => {
+    expect(recordHeader(undefined, { name: "Platform Committee", convention: { name: "Old", date: "2000-01-01" } })).toBe(
+      "Platform Committee",
+    );
+  });
 });

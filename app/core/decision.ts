@@ -90,6 +90,9 @@ export function placedInPackage(
 export function stageOf(set: SetSnapshot, p: SnapProposal): Stage {
   if (p.state === "withdrawn") return { kind: "withdrawn", text: "Withdrawn", entry: null };
   if (p.state === "closed") return { kind: "closed", text: p.folded ? `Folded into #${p.parentId}` : "Closed with the cycle", entry: null };
+  // A declared minority report's wording is frozen (SPEC §5), so its author cannot revise it.
+  if (!p.locked && p.minorityReport)
+    return { kind: "draft", text: "Open: a minority report, its wording frozen and open to signatures", entry: null };
   if (!p.locked) return { kind: "draft", text: "Open: the author may still revise", entry: null };
   if (!isDecided(set, p))
     return {

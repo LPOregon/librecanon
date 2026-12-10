@@ -247,6 +247,16 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     expect((await expectCurrent()).sets[1]!.proposals[0]!.comments.map((c) => c.body)).toEqual(["Said so.", "Said so.", "From later"]);
   });
 
+  it("a reply and a withdrawn comment", async () => {
+    const { id } = (await patched(() => comment(1))) as { id: number };
+    await patched(() => comment(1, { replyTo: id }));
+    await patched(() => call("/api/comment/withdraw", { set: SET, id }, LEE));
+    const [first, reply] = (await expectCurrent()).sets[1]!.proposals[0]!.comments;
+    expect(first).toMatchObject({ id, body: "Said so.", withdrawnAt: expect.any(String) });
+    expect(reply).toMatchObject({ replyTo: id });
+    expect(reply).not.toHaveProperty("withdrawnAt");
+  });
+
   it("filing: a proposal, amendments two deep, and each amendment's stored edit list", async () => {
     await patched(() => propose({ rules: say("Beta.", "Bravo.") }));
     await patched(() => propose({ bylaws: say("Two.", "Dos.") }, 1));

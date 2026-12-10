@@ -8,7 +8,7 @@
   import { refusalText, saveWrite } from "../../core/client";
   import { sessionEpoch, session } from "../../core/session";
   import { commentRev, getCommentForm, patchCommentForm } from "../../core/state";
-  import type { SnapProposal } from "../../core/snapshot";
+  import type { SnapComment, SnapProposal } from "../../core/snapshot";
 
   let {
     setId,
@@ -31,6 +31,8 @@
 
   let body = $state("");
   let field: HTMLTextAreaElement | undefined = $state();
+  /** The public comment this one answers (SPEC §9), set by a comment's Reply button. */
+  let replying = $state<SnapComment | null>(null);
 
   // Mode and pending-refresh are read from the store on every change, so a screen mounted after a send began still sees its outcome.
   const mode = $derived.by(() => {
@@ -55,6 +57,11 @@
   /** A send is unconfirmed, or was saved but could not be read back: the record check returns focus to the field. */
   export const awaitingRecord = () => mode === "uncertain" || refreshPending;
   export const focus = () => field?.focus();
+  /** A comment's Reply: answer it from this field. */
+  export const replyTo = (c: SnapComment) => {
+    replying = c;
+    reveal();
+  };
   /** The Comment action: bring the field to the middle of the page and focus it. */
   export const reveal = () => {
     field?.scrollIntoView({ block: "center" });
@@ -69,10 +76,12 @@
     patchCommentForm(setId, number, { mode: "sending", refreshPending: false });
     // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
     const posted = body.trim();
+    const answering = replying?.id;
     try {
       const out = await saveWrite(
-        (post) => post("/api/comment", { set: setId, number, body: posted }),
+        (post) => post("/api/comment", { set: setId, number, body: posted, ...(answering !== undefined && { replyTo: answering }) }),
         (data) => {
+          if (replying?.id === answering) replying = null;
           if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"]);
           const form = getCommentForm(setId, number);
           if (form.body.trim() === posted) form.body = body = "";
@@ -99,8 +108,14 @@
 </script>
 
 <div>
+  {#if replying}
+    <p class="meta">
+      Replying to {replying.by}
+      <button type="button" class="btn is-plain" onclick={() => (replying = null)}>Cancel reply</button>
+    </p>
+  {/if}
   <label class="field">
-    Add a comment
+    {replying ? "Your reply" : "Add a comment"}
     <textarea
       id="comment-field"
       aria-describedby="comment-support"
@@ -119,7 +134,7 @@
     disabled={busy || blocked || mode !== "idle" || !body.trim()}
     onclick={submit}
   >
-    Post comment
+    {replying ? "Post reply" : "Post comment"}
   </button>
   <p class="help">
     Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Names in the change

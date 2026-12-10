@@ -67,6 +67,7 @@ export const STATE_WORDS: Record<StateEvent["event"], string> = {
   restore: "Restored",
   fold: "Folded into its parent",
   "cycle-closed": "Closed with the cycle",
+  "held-over": "Held over",
 };
 
 /** The title of a document in the set, or its id when the set does not list it. */

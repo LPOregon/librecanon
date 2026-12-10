@@ -111,7 +111,10 @@
       void confirm();
     }}
   >
-    <p class="help">Draft editions can follow one another. Final is published once; after it, corrections go out as Supplements.</p>
+    <p class="help">
+      An edition is a fixed, dated copy of the Report and Notice. Draft editions can follow one another. Final is published once; after it,
+      a Supplement adds or corrects something.
+    </p>
     <label>
       Designation
       <select bind:value={designation}>
@@ -136,6 +139,7 @@
         <p>{preview.payload.composite.reason} Publication will include Report and Notice.</p>
       {/if}
       <h3>Package in report order</h3>
+      <p class="meta">The proposals the committee put in the Report and Notice.</p>
       <ol>
         {#each preview.payload.proposals as p (p.id)}<li>
             #{p.id}

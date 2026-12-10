@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isExternalHref, isSafeHref, withoutRawHtml } from "./markdown";
+import { isExternalHref, isSafeHref, typedBullets, withoutRawHtml } from "./markdown";
 
 it("rejects normalized network paths and unsafe schemes", () => {
   for (const href of ["//evil.example", String.raw`/\evil.example`, String.raw`\\evil.example`, "  /\t/evil.example "]) {
@@ -14,4 +14,10 @@ it("rejects normalized network paths and unsafe schemes", () => {
 it("escapes each < so downloaded Markdown carries no raw HTML, and changes nothing else", () => {
   expect(withoutRawHtml("a <img src=x onerror=1> b <b>c</b>")).toBe("a \\<img src=x onerror=1> b \\<b>c\\</b>");
   expect(withoutRawHtml("## Sec. 1\n- one & two > three")).toBe("## Sec. 1\n- one & two > three");
+});
+
+it("reads pasted typographic bullets as list items, and leaves a bullet inside a line alone", () => {
+  expect(typedBullets("I see:\n• Venue: $1,500\n  ◦ Printing\n- Insurance\na • b")).toBe(
+    "I see:\n- Venue: $1,500\n  - Printing\n- Insurance\na • b",
+  );
 });

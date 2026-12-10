@@ -12,8 +12,8 @@ export function isShortItem(line: string): boolean {
   return ITEM.test(line) && line.length < 200;
 }
 
-/** Markdown block lines that stand alone in a Markdown source: list bullets, table rows, quotes (the importer keeps each whole). */
-export const MD_BLOCK = /^([-*+] |\||> ?)/;
+/** Markdown block lines that stand alone in a Markdown source: list bullets (typographic ones as pasted too), table rows, quotes (the importer keeps each whole). */
+export const MD_BLOCK = /^([-*+•◦▪‣] |\||> ?)/u;
 
 /** Lines that are never joined into a flowing paragraph nor re-split: headings, Markdown block lines and short list items. */
 const isStandalone = (line: string): boolean => HEADING_LINE.test(line) || MD_BLOCK.test(line) || isShortItem(line);
