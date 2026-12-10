@@ -851,6 +851,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await expect(filing.getByRole("button", { name: "File proposal" })).toBeDisabled();
     await filing.getByRole("button", { name: "Clarifies the wording" }).click();
     await expect(filing.getByLabel("Problem")).toHaveValue("Clarifies the wording.");
+    await expect(filing.getByRole("button", { name: "File proposal" })).toBeDisabled();
+    await filing.getByLabel("Title").fill("Notice timing");
     await filing.getByRole("button", { name: "File proposal" }).click();
     await filing.getByRole("button", { name: "Check the record" }).click();
     await expect(author.getByRole("link", { name: /Open proposal/ })).toBeVisible();
