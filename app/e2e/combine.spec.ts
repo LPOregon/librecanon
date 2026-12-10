@@ -39,6 +39,8 @@ test("Select all picks every listed proposal at once, and Clear selection emptie
   await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeChecked();
   await expect(rail(page).getByRole("checkbox", { name: "Select #9", exact: true })).toBeChecked();
   await expect(rail(page).getByRole("button", { name: "Select all", exact: true })).toHaveCount(0);
+  await expect(rail(page).getByText("Citations to sections that renumber are not checked")).toBeVisible();
+  expect((await rail(page).locator(".rail-list").boundingBox())!.height).toBeGreaterThan(200); // the foot's notices once squeezed the list to nothing
   await rail(page).getByRole("button", { name: "Clear selection" }).click();
   await expect(rail(page).getByRole("checkbox", { name: "Select #4.0", exact: true })).not.toBeChecked();
 });

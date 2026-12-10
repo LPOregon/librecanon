@@ -872,6 +872,11 @@ label.chip:has(:checked) {
   padding-top: var(--s-3);
   border-top: 1px solid var(--line);
 }
+/* In the rail the foot scrolls within itself: with every proposal selected its notices once took the whole rail and squeezed the list to nothing. */
+.rail .rail-foot {
+  max-height: 40dvh;
+  overflow-y: auto;
+}
 .rail-body .label {
   display: flex;
   justify-content: space-between;
