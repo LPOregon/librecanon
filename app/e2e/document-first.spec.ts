@@ -245,7 +245,7 @@ test("a saved idea shows as an Idea card; Show change redlines it with no URL ch
   await page.goto("/#/birthday-party/text");
   const idea = page.locator(".margin-card", { hasText: "Quorum idea" });
   await expect(idea).toBeVisible();
-  await expect(idea.getByText("Only people with a role in")).toBeVisible();
+  await expect(idea.getByText("Visible only to people with a role in")).toBeVisible();
   const url = page.url();
   await idea.getByRole("button", { name: "Show change" }).click();
   await expect(idea.getByRole("button", { name: "Show change" })).toHaveAttribute("aria-pressed", "true");

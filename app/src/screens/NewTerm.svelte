@@ -523,6 +523,9 @@
   </li>
   <li>
     <h4>Download the cycle archive</h4>
+    {#if !closed}<p class="help">
+        A complete copy of the finished cycle for the organization's records. It opens once the cycle is closed.
+      </p>{/if}
     {#if closed}
       <p class="help">The archive includes the outgoing roster, names and unpublished work. Keep it private and outside Cloudflare.</p>
       {#if phase === "closed"}
@@ -536,6 +539,10 @@
   </li>
   <li>
     <h4>Clear the committee's roles</h4>
+    <p class="help">
+      Ends every role in this set so the incoming committee can be named. People keep their sign-in address on the list until you check it
+      below. Do the archive first: this cannot be undone.
+    </p>
     {#if closed && phase === "archived"}
       <div class="actions">
         <button class="btn is-danger" disabled={busy || blocked} onclick={() => (clearOpen = true)}>Clear this committee's roles…</button>
@@ -547,9 +554,12 @@
   </li>
   <li>
     <h4>Check for a newer release</h4>
+    <p class="help">
+      Releases fix bugs and improve the app. If a newer one exists, update this site to it before the new committee starts, so the software
+      does not change in the middle of a term.
+    </p>
     {#if closed && phase === "cleared"}
       <p>Running release: <code>{ENGINE_VERSION}</code></p>
-      <p class="help">If a newer release exists, update this site to it before the new committee starts.</p>
       {#if engineChecked}
         <p>Done: release checked.</p>
       {:else}
@@ -559,6 +569,9 @@
   </li>
   <li>
     <h4>Re-confirm rules and assign the incoming chair</h4>
+    <p class="help">
+      The rules below carry over from the last term. Read each one and its basis, then name the chair who will run the new committee.
+    </p>
     {#if closed && engineChecked}
       <dl>
         {#if minority}

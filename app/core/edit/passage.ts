@@ -29,7 +29,15 @@ export type Passage = {
   draft: string;
 };
 
-export type SavedDraft = { heading?: string; text: string; span?: [number, number]; filed: Filed[] };
+export type SavedDraft = {
+  heading?: string;
+  text: string;
+  span?: [number, number];
+  filed: Filed[];
+  /** The proposal's Title and written sections (Justification and the like) beside the wording, so a reload gives back the whole draft. */
+  title?: string;
+  body?: Array<{ heading: string; text: string }>;
+};
 
 /** The draft stored under `key`, or null when there is none or it is not one. `lines` is the length of the text it was written on. */
 export const readDraft = (key: string, lines: number, storage: Pick<Storage, "getItem">): SavedDraft | null => {
@@ -40,7 +48,15 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
     if (!v || typeof v !== "object") return null;
     const span = (v as { span?: unknown }).span;
     const filed = (v as { filed?: unknown }).filed;
+    const title = (v as { title?: unknown }).title;
+    const body = (v as { body?: unknown }).body;
     return {
+      ...(typeof title === "string" && { title }),
+      ...(Array.isArray(body) && {
+        body: body.flatMap((b) =>
+          b && typeof b.heading === "string" && typeof b.text === "string" ? [{ heading: b.heading, text: b.text }] : [],
+        ),
+      }),
       heading: String((v as { heading?: unknown }).heading ?? ""),
       text: String((v as { text?: unknown }).text ?? ""),
       // A span that does not fit the text it was written on is not trusted: the passage falls back to its own lines.

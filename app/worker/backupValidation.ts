@@ -520,13 +520,24 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       if (owner && missing) bad(where + " has a baseSha absent from the adopted texts and ancestor revisions");
     } else if (name === "passageIdeas") {
       const range = parseRange({ docId: row.doc_id, sha: row.base_sha, start: row.start_line, end: row.end_line });
-      const [proposal, base] = await related([proposalStmt, baseStmt(row.doc_id, row.base_sha, "text")]);
+      const [proposal, base, rev] = await related([
+        proposalStmt,
+        baseStmt(row.doc_id, row.base_sha, "text"),
+        // Only read to check a wording-only idea; the live API refuses one with neither a question nor a change.
+        select(
+          "proposalRevisions",
+          "set_id = ? AND proposal_id = ? AND rev = (SELECT current_rev FROM proposals WHERE set_id = ? AND id = ?)",
+          [set, proposalId, set, proposalId],
+          "changes_json",
+        ),
+      ]);
       if (
         !proposal ||
         proposal.parent_id !== null ||
         !IDEA_ID.test(str(row, "idea_id")) ||
         (proposal.number === null ? proposal.id !== "~" + row.idea_id : Number(proposal.filed_rev) < 2) ||
-        !text(row.question, 20_000) ||
+        // A wording-only suggestion stores an empty question (passageIdeas.ts: wording may stand in for the question).
+        (row.question !== "" ? !text(row.question, 20_000) : !rev || str(rev, "changes_json") === "[]") ||
         !range ||
         !base ||
         !excerptOf(str(base, "text"), range)

@@ -1193,7 +1193,8 @@ dialog.sheet > .body {
   color: var(--ink);
   box-shadow: var(--shadow);
 }
-.menu > :is(a, button) {
+.menu > :is(a, button),
+.menu > #more-actions > button {
   display: flex;
   align-items: center;
   gap: var(--s-2);
@@ -1210,17 +1211,20 @@ dialog.sheet > .body {
   cursor: pointer;
 }
 /* An action with a one-line hint stacks it under the label. */
-.menu > button:has(.help) {
+.menu > button:has(.help),
+.menu > #more-actions > button:has(.help) {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 0;
   padding-block: var(--s-2);
 }
-.menu > :is(a, button:not(:disabled)):hover {
+.menu > :is(a, button:not(:disabled)):hover,
+.menu > #more-actions > button:not(:disabled):hover {
   background: var(--surface);
 }
-.menu > button:disabled {
+.menu > button:disabled,
+.menu > #more-actions > button:disabled {
   color: var(--ink-2);
   opacity: 0.55;
   cursor: default;
@@ -1398,6 +1402,18 @@ dialog.sheet > .body {
   .sel-btn {
     display: none;
   }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sel-btn {
+    transition: translate var(--d-2) var(--ease);
+  }
+}
+.sel-btn.is-tucked {
+  translate: -150% 0;
+}
+/* A button reached by keyboard is never left off-screen. */
+.sel-btn.is-tucked:focus-visible {
+  translate: none;
 }
 
 /* ---- Proposal page ---- */
@@ -1970,7 +1986,8 @@ dialog.sheet > .body {
   translate: none;
 }
 @media (width < 48rem) {
-  .selection-menu > button {
+  .selection-menu > button,
+  .selection-menu > #more-actions > button {
     min-height: 44px;
   }
 }

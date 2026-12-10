@@ -125,3 +125,12 @@ const legacyDraft = (k: string): boolean => {
 /** True when sign-out clears this draft key: the person's own, or an unattributed one from before owner keying. Another person's drafts stay for their return. */
 export const signoutClears = (k: string, mine: string | null): boolean =>
   k.startsWith(DRAFT_PREFIX) && (mine === null ? legacyDraft(k) : k.startsWith(mine) || legacyDraft(k));
+
+/** How many drafts of this set hold unsent wording of this person's in this browser: one per document, target, mode and line range, whatever text it was written on (counted by key; the text is never read). */
+export function unsentDrafts(keys: Iterable<string>, owner: string | undefined, set: string): number {
+  const mine = ownedDraftPrefix(owner);
+  if (mine === null) return 0;
+  const seen = new Set<string>();
+  for (const k of keys) if (k.startsWith(`${mine}${set}/`)) seen.add(k.slice(0, k.lastIndexOf("/")));
+  return seen.size;
+}

@@ -10,10 +10,18 @@ Publishing an edition makes a fixed, dated copy of the Report and Notice. It doe
 The checks before publishing confirm that the record is complete and consistent.
 They do not certify quorum, voting eligibility, whether something may be raised on the floor or whether the notice meets the organization's requirements.
 
+## Words used here
+
+- **Report:** the committee's recommendations to the convention, one entry per proposal in the package, with the reasons the chair accepted for each heading.
+- **Notice:** the advance announcement of the proposed changes, with their wording.
+- **Package:** the proposals the committee has chosen to put in the Report and Notice, in the order it set.
+- **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints under the proposal it answers.
+- **Draft, Final and Supplement:** editions are named Draft 1, Draft 2 and so on, then Final (once); after Final, corrections are published as Supplements.
+
 ## The live Report and Notice
 
 These are drafts from the current record, not a published edition.
-They use only wording that is up to date with the current text.
+They use only wording that is up to date with the current text. Each entry shows the voted wording, the reasons accepted for it, and any minority report that answers it.
 The chair or an admin can update the whole package with **Update all in package**.
 
 **Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal; for anyone on the committee's list it opens at the proposal's **Report explanation**, where text for the missing heading can be proposed after the vote.

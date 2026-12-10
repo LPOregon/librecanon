@@ -378,6 +378,9 @@
           </button>{/if}
       </div>
     {/each}
+    {#if onDrop}<p class="meta no-print">
+        These proposals cannot both be adopted as written. Pick the one to read on its own, or ask a proposer to amend theirs.
+      </p>{/if}
     {#if conflictActions}{@render conflictActions(s)}{/if}
   </div>
 {/snippet}

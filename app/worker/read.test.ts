@@ -1032,6 +1032,50 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
   });
 });
 
+describe("GET /api/proposal-wording?revisions=1 (SPEC §5)", () => {
+  const q = "/api/proposal-wording?revisions=1&set=birthday-party&number=1";
+  const seed = async () => {
+    await addSet(t.db);
+    await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\nOne.\n");
+    await addProposal(t.db, { id: "A", number: 1, editor: "Draft Dana", changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, editor: "Edie Editor", changes: { bylaws: "# Bylaws\n\nThree.\n" } });
+    await addProposal(t.db, { id: "A", number: 1, rev: 3, editor: "Edie Editor", changes: { bylaws: "# Bylaws\n\nThree.\n" } }); // explanation only
+    await addProposal(t.db, { id: "A", number: 1, rev: 4, editor: "Edie Editor", changes: { bylaws: "# Bylaws\n\nFour.\n" } });
+    await t.db.prepare("UPDATE proposals SET filed_rev = 2 WHERE id = 'A'").run();
+  };
+  it("lists the wording revisions from filing on, never the draft ones, never cached", async () => {
+    await seed();
+    await setVisibility("public");
+    const res = (await handleRead(get(q), deps()))!;
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const body = (await res.json()) as Array<{ rev: number; by: string }>;
+    expect(body.map((r) => r.rev)).toEqual([2, 4]);
+    expect(JSON.stringify(body)).not.toContain("Draft Dana");
+    // A revision above the current one is not part of what readers see.
+    await t.db.prepare("UPDATE proposals SET current_rev = 3 WHERE id = 'A'").run();
+    expect(((await (await handleRead(get(q), deps()))!.json()) as Array<{ rev: number }>).map((r) => r.rev)).toEqual([2]);
+  });
+  it("names no one to an anonymous reader of a redacted instance, and needs a listed member on a private one", async () => {
+    await seed();
+    await setVisibility("redacted");
+    const anon = (await (await handleRead(get(q), deps()))!.json()) as Array<{ by: string }>;
+    expect(anon.map((r) => r.by)).toEqual(["Committee member", "Committee member"]);
+    await setVisibility("private");
+    expect((await handleRead(get(q), deps()))!.status).toBe(401);
+    await join();
+    const member = (await (await handleRead(get(q, ME), deps()))!.json()) as Array<{ by: string }>;
+    expect(member.map((r) => r.by)).toEqual(["Edie Editor", "Edie Editor"]);
+  });
+  it("refuses a malformed question with 400 and an unknown proposal with 404", async () => {
+    await seed();
+    await setVisibility("public");
+    for (const bad of ["set=birthday-party&number=0", "set=birthday-party&number=x", "number=1"])
+      expect((await handleRead(get(`/api/proposal-wording?revisions=1&${bad}`), deps()))!.status, bad).toBe(400);
+    expect((await handleRead(get("/api/proposal-wording?revisions=1&set=birthday-party&number=9"), deps()))!.status).toBe(404);
+  });
+});
+
 describe("gate", () => {
   it("lets anyone through where the instance is open for that path", async () => {
     await setVisibility("public");

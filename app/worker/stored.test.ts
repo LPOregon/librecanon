@@ -30,6 +30,7 @@ beforeEach(async () => {
   logged = [];
   vi.spyOn(console, "log").mockImplementation((m: string) => void logged.push(m));
   vi.spyOn(console, "error").mockImplementation((m: string) => void logged.push(m));
+  vi.spyOn(console, "warn").mockImplementation((m: string) => void logged.push(m));
 });
 afterEach(() => vi.restoreAllMocks());
 

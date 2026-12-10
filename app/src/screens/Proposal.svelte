@@ -27,6 +27,7 @@
   import { loadRoster, refusalText, saveWrite, type WriteRequest, type Person } from "../../core/client";
   import type { SnapProposal } from "../../core/snapshot";
   import { refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../../core/state";
+  import { numberedSegments, projectNumbering } from "../../core/structuralNumbering";
   import { articlesTouched, procedureFor, statusChipOf, subUnitOf } from "../../core/compute";
   import { conflictMap } from "../../core/report";
   import {
@@ -53,7 +54,7 @@
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
   import { ensureWorkerSession, mayComment, mayPropose, session, sessionEpoch } from "../../core/session";
-  import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative } from "../../core/format";
+  import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, upcomingConvention } from "../../core/format";
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
   import { textBlocks } from "../../core/outline";
@@ -149,15 +150,18 @@
       .filter((d) => (p.edits[d.id] ?? []).length > 0)
       .map((d) => {
         const base = splitlines(d.base.text);
-        const result = mergeEdits(base, [[p.id, [...(p.edits[d.id] ?? [])]]]);
         return {
           def: d,
           base,
-          result,
+          result: mergeEdits(base, [[p.id, [...(p.edits[d.id] ?? [])]]]),
           touched: articlesTouched(base, [...(p.edits[d.id] ?? [])], subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure)),
         };
       });
   });
+  // A new section shows the number it will take, as in Combined and Reports. Only the display is numbered: the line indices
+  // that a selection maps back to (suggestFromRange) are those of the raw merge.
+  const numbered = (d: (typeof docs)[number]) =>
+    numberedSegments(d.result.segments, projectNumbering(d.base, set.config.documents.find((c) => c.id === d.def.id)?.structure, d.result));
   const displayDocs = $derived.by(() => {
     const parent = p && ownParent(set, p);
     return !p || !parent || comparison === "current" ? docs : againstParentOf(set, p, parent);
@@ -183,9 +187,8 @@
   // What happens next for an open top-level proposal the committee has not decided; absent when the committee set no convention date,
   // or the date has passed (SPEC §8).
   const nextStep = $derived.by(() => {
-    const conv = set.config["convention"] as { name?: string; date?: string } | undefined;
-    if (!p || p.state !== "open" || p.parentId || withdrawn || !conv?.name || !conv.date || isDecided(set, p)) return "";
-    if (conv.date < new Date().toISOString().slice(0, 10)) return "";
+    const conv = upcomingConvention(set.config);
+    if (!p || p.state !== "open" || p.parentId || withdrawn || !conv || isDecided(set, p)) return "";
     return `Next: the committee decides, then it can go to ${conv.name} on ${fmtDate(conv.date)}.`;
   });
   // What this person may do here comes from the Worker's `/api/session`; the Worker refuses the rest regardless (SPEC §10).
@@ -520,16 +523,39 @@
         return replacement.length ? [{ start, end: start + replacement.length }] : [];
       });
       if (!changes.length) continue;
-      for (const block of textBlocks(lines)) {
-        const start = block.kind === "para" ? block.start : block.line;
-        const end = start + (block.kind === "para" ? block.lines.length : 1);
-        if (
-          changes.some((range) => range.start < end && start < range.end) &&
-          lines.slice(start, end).join("\n").length <= MAX_SUGGESTION_CHARS
-        )
-          return { docId, start, end };
+      // A changed paragraph before a changed heading: the page button offers the wording, not the heading's markup.
+      const found = textBlocks(lines)
+        .map((block) => {
+          const start = block.kind === "para" ? block.start : block.line;
+          return { para: block.kind === "para", start, end: start + (block.kind === "para" ? block.lines.length : 1) };
+        })
+        .filter(
+          ({ start, end }) =>
+            changes.some((range) => range.start < end && start < range.end) &&
+            lines.slice(start, end).join("\n").length <= MAX_SUGGESTION_CHARS,
+        );
+      const first = found.find((block) => block.para) ?? found[0];
+      if (first) return { docId, start: first.start, end: first.end };
+    }
+  }
+
+  // shortcut: a phrase that spans inline markup (**bold**, a link) never matches the raw line and falls back to the finder.
+  /** The one changed line that holds the selected words: a redline's changed sentences carry no source line to read the selection from. */
+  function changedPhrase(proposal: SnapProposal, docId: string, lines: string[], phrase: string) {
+    if (!phrase) return;
+    const parent = ownParent(set, proposal);
+    let shift = 0;
+    const hits: Array<{ start: number; end: number; startColumn: number; endColumn: number }> = [];
+    for (const [from, to, replacement] of editsOf(splitlines(newBaseText(set, parent, docId)), lines)) {
+      const start = from + shift;
+      shift += replacement.length - (to - from);
+      for (let i = start; i < start + replacement.length; i++) {
+        const column = lines[i]!.indexOf(phrase);
+        if (column >= 0 && lines[i]!.indexOf(phrase, column + 1) < 0)
+          hits.push({ start: i, end: i + 1, startColumn: column, endColumn: column + phrase.length });
       }
     }
+    return hits.length === 1 ? hits[0] : undefined;
   }
 
   function suggestFromRange(proposal: SnapProposal, docId: string, selection: Range) {
@@ -543,6 +569,12 @@
     );
     const sameSource = renderedLines?.length === lines.length && renderedLines.every((line, i) => line === lines[i]);
     const elementOf = (node: Node) => (node instanceof HTMLElement ? node : node.parentElement);
+    // Only a selection inside the redline's own marked wording may fall back to a phrase of the changed lines: an unchanged
+    // paragraph whose rendering differs from its source (emphasis, a link) must not match a changed line elsewhere.
+    const inChange = (node: Node) => {
+      const element = elementOf(node);
+      return !!element?.closest(".hunk") && !element.closest("[data-line], [data-suggestion-line], .insertion-context");
+    };
     const locate = (node: Node, offset: number) => {
       const line = elementOf(node)?.closest<HTMLElement>("[data-suggestion-line], [data-line]");
       if (!line) return undefined;
@@ -567,6 +599,10 @@
     const to = locate(selection.endContainer, selection.endOffset);
     const origin = elementOf(selection.startContainer)?.closest<HTMLElement>("p, h2, h3");
     if (!origin) return;
+    const quote = selection.cloneContents();
+    quote.querySelectorAll("del, .note").forEach((node) => node.remove());
+    const phrase = quote.textContent?.trim() ?? "";
+    const query = phrase.slice(0, 80);
     const bounds =
       sameSource &&
       from &&
@@ -574,10 +610,9 @@
       to.index >= from.index &&
       selection.startContainer.parentElement?.closest(".hunk") === selection.endContainer.parentElement?.closest(".hunk")
         ? { start: from.index, end: to.index + 1, startColumn: from.column, endColumn: to.column }
-        : undefined;
-    const quote = selection.cloneContents();
-    quote.querySelectorAll("del, .note").forEach((node) => node.remove());
-    const query = quote.textContent?.trim().slice(0, 80);
+        : sameSource && inChange(selection.startContainer) && inChange(selection.endContainer)
+          ? changedPhrase(proposal, docId, lines, phrase)
+          : undefined;
     return {
       label: "Suggest wording",
       run: () => {
@@ -655,6 +690,36 @@
   const newAmendments = $derived(unseenItems(amendmentIds, seen.amendments));
   const wordingNew = $derived(seen.wording !== undefined && seen.wording < wordingRev);
   let comparisonSheet = $state<ProposalComparison>();
+  // The revisions of the wording since filing, read when asked for (SPEC §5): the snapshot carries only the one readers see.
+  let revisions = $state<Array<{ rev: number; reason: string; by: string; date: string }> | "failed" | null>(null);
+  const revisionList = $derived(Array.isArray(revisions) ? revisions : []);
+  let loadingRevisions = false;
+  // A new wording revision while the page is open makes a loaded list stale.
+  $effect(() => {
+    void p?.wordingRevision;
+    revisions = null;
+  });
+  const loadRevisions = async (): Promise<void> => {
+    if (loadingRevisions) return;
+    loadingRevisions = true;
+    revisions = null;
+    try {
+      const response = await fetch(
+        `/api/proposal-wording?${new URLSearchParams({ revisions: "1", set: set.id, number: String(p?.number ?? 0) })}`,
+        {
+          cache: "no-store",
+          redirect: "manual",
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (!response.ok) throw new Error();
+      revisions = await response.json();
+    } catch {
+      revisions = "failed";
+    } finally {
+      loadingRevisions = false;
+    }
+  };
   let handledActivity: ActivitySection | "explanation" | undefined;
 
   $effect(() => {
@@ -852,7 +917,7 @@
             <h2>{displayDocs.length > 1 ? titleOf(d.def.id) : "Wording"}</h2>
             <Redline
               base={d.base}
-              segments={d.result.segments}
+              segments={numbered(d)}
               mode="changes-only"
               blanks={proposal.blanks}
               {picks}
@@ -1223,6 +1288,37 @@
               </li>
             {/each}
           </ol>
+        {/if}
+        {#if (proposal.wordingRevision ?? 1) > 1}
+          <span class="label" id="wording-revisions">Revisions of the wording</span>
+          {#if revisions === null}
+            <button type="button" class="btn is-plain" onclick={() => void loadRevisions()}>Show every revision</button>
+          {:else if revisions === "failed"}
+            <p class="meta" role="alert">
+              Couldn’t read the revisions. <button type="button" class="btn is-plain" onclick={() => void loadRevisions()}>
+                Try again
+              </button>
+            </p>
+          {:else}
+            <ol class="timeline" aria-labelledby="wording-revisions">
+              {#each revisionList as r, i (r.rev)}
+                <li>
+                  <strong>{i === 0 ? `Revision ${r.rev} · filed` : `Revision ${r.rev}`}</strong><br />
+                  <span class="meta">{r.by} · {fmtDate(r.date)}</span>
+                  {#if i > 0}
+                    <button
+                      type="button"
+                      class="btn is-plain"
+                      aria-label={`View wording changes, revision ${r.rev}`}
+                      onclick={() => void comparisonSheet?.show(revisionList[i - 1]!.rev, r.rev)}
+                    >
+                      View wording
+                    </button>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          {/if}
         {/if}
         {#if proposal.stateHistory.length > 0}
           <span class="label">Changes of state</span>

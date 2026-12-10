@@ -14,6 +14,7 @@ import {
   draftKey,
   ownedDraftPrefix,
   signoutClears,
+  unsentDrafts,
   workingText,
 } from "./draft";
 
@@ -212,5 +213,23 @@ describe("workingText", () => {
     expect(workingText(s, undefined, undefined, "bylaws")).toBe(BYLAWS);
     expect(workingText(s, a, undefined, "bylaws")).toBe("# One\nAlpha 2.\nBeta.\nGamma.\n");
     expect(workingText(s, undefined, a, "bylaws")).toBe("# One\nAlpha 2.\nBeta.\nGamma.\n");
+  });
+});
+
+describe("unsentDrafts", () => {
+  const me = "a".repeat(64);
+  const keys = [
+    `librecanon/draft/${me}/s1/bylaws/x/new/1-2/abc`,
+    `librecanon/draft/${me}/s2/bylaws/x/new/1-2/abc`,
+    `librecanon/draft/${"b".repeat(64)}/s1/d/x/new/1-2/abc`,
+    "librecanon/theme",
+  ];
+  it("counts only this person's drafts in this set", () => {
+    expect(unsentDrafts(keys, me, "s1")).toBe(1);
+    expect(unsentDrafts(keys, undefined, "s1")).toBe(0);
+  });
+  it("counts one draft per passage and mode, not per text it was written on", () => {
+    const more = [...keys, `librecanon/draft/${me}/s1/bylaws/x/new/1-2/def`, `librecanon/draft/${me}/s1/bylaws/x/edit/1-2/abc`];
+    expect(unsentDrafts(more, me, "s1")).toBe(2);
   });
 });

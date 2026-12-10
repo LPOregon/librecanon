@@ -102,12 +102,13 @@
     {label}
     <select
       aria-label={label}
-      {value}
+      value={value ?? ""}
       onchange={(event) => {
-        const choice = options[event.currentTarget.selectedIndex];
+        const choice = options[event.currentTarget.selectedIndex - (active ? 0 : 1)];
         if (choice) choose(choice);
       }}
     >
+      {#if !active}<option value="" disabled selected>{placeholder}</option>{/if}
       {#each options as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
     </select>
   </label>

@@ -139,7 +139,7 @@ type SuggestionRow = {
 type SummaryRow = Pick<
   PassageTarget,
   "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"
-> & { idea_id: string; earlier_text?: string | null; changes_json?: string };
+> & { idea_id: string; earlier_text?: string | null; changes_json?: string; reply_count?: number };
 const PENDING_EVENT =
   "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
 const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, pe.id AS pending_event, r.*, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.resolved_by, i.resolved_at
@@ -197,6 +197,7 @@ function summary(row: SummaryRow): IdeaSummary {
     anchor,
     resolvedAt: row.resolved_at,
     filed: row.number === null ? null : { id: row.id, number: row.number },
+    ...(row.reply_count && { replyCount: row.reply_count }),
     ...(earlierExcerpt && { earlierExcerpt }),
     ...(wording.length && { changes: wording }),
   };
@@ -258,7 +259,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         signed,
         db
           .prepare(
-            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json
+            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count
           FROM passage_ideas i JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id
           JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
           JOIN documents d ON d.set_id = i.set_id AND d.id = i.doc_id

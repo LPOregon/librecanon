@@ -3,7 +3,8 @@ import { fmtDate, fmtDateTime, fmtRelative } from "./format";
 
 describe("fmtDate", () => {
   it("prints a date-time as day, short month, year", () => {
-    expect(fmtDate("2026-11-09T14:02:00Z")).toBe("9 Nov 2026");
+    const d = new Date("2026-11-09T12:00:00Z"); // shown in the reader's timezone, so build the expectation locally
+    expect(fmtDate("2026-11-09T12:00:00Z")).toBe(`${d.getDate()} Nov ${d.getFullYear()}`);
   });
   it("prints a plain date without shifting the day", () => {
     expect(fmtDate("2026-11-08")).toBe("8 Nov 2026");

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { textBlocks } from "../../core/outline";
   import { articleGroupsOf, placesOf } from "../../core/edit/sections";
+  import { hitContext } from "../../core/edit/split";
   import { splitlines } from "../../core/merge/merge";
   import type { SuggestionRange } from "../../core/passageIdeas";
   import { tick } from "svelte";
@@ -92,6 +93,7 @@
 {#snippet resultsList(matches: Match[])}
   <ul>
     {#each matches as match (match.start + ":" + match.at)}
+      {@const { lead, tail } = hitContext(match.text, match.at, match.length)}
       <li>
         <button
           type="button"
@@ -99,12 +101,9 @@
           class="btn is-plain"
           onclick={() => void select(match.start, match.at, match.length)}
         >
-          {#if match.at > 36}…{/if}{match.text.slice(Math.max(0, match.at - 36), match.at)}{#if match.length}<mark>
+          {#if lead > 0}…{/if}{match.text.slice(lead, match.at)}{#if match.length}<mark>
               {match.text.slice(match.at, match.at + match.length)}
-            </mark>{/if}{match.text.slice(
-            match.at + match.length,
-            match.at + match.length + 92,
-          )}{#if match.at + match.length + 92 < match.text.length}…{/if}
+            </mark>{/if}{match.text.slice(match.at + match.length, tail)}{#if tail < match.text.length}…{/if}
         </button>
       </li>
     {/each}

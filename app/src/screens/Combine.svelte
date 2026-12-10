@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tuck } from "../tuck";
   import { numberedSegments, proposalLocations } from "../../core/structuralNumbering";
   import CitationWarnings from "./CitationWarnings.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
@@ -140,6 +141,14 @@
     toggle(id);
     await tick();
     root?.querySelector<HTMLInputElement>(`input[data-id="${CSS.escape(id)}"]`)?.focus();
+  };
+  /** Every row in "Not selected" now showing (the filter applies); withdrawn ones stay out, as a single tick would refuse them. */
+  const selectShown = () => {
+    const ids = dropWithdrawn(
+      byId,
+      otherRows.map((p) => p.id),
+    ).ids;
+    write({ ...cur, ids: set.proposals.map((p) => p.id).filter((id) => cur.ids.includes(id) || ids.includes(id)) });
   };
   const drop = (ids: string[]) => write({ ...cur, ids: cur.ids.filter((x) => !ids.includes(x)) });
 
@@ -581,11 +590,17 @@
       {/if}
       {#if selectedRows.length > 0}
         <div class="label"><span>Selected</span><span>{selectedRows.length}</span></div>
+        <div class="actions">
+          <button type="button" class="btn is-plain" onclick={() => drop(selectedRows.map((p) => p.id))}>Clear selection</button>
+        </div>
         <ul class="rows">
           {#each selectedRows as p (p.id)}{@render railRow(p)}{/each}
         </ul>
       {/if}
       <div class="label"><span>Not selected</span><span>{otherRows.length}</span></div>
+      {#if otherRows.length > 0}<div class="actions">
+          <button type="button" class="btn is-plain" onclick={selectShown}>{needle === "" ? "Select all" : "Select all shown"}</button>
+        </div>{/if}
       <ul class="rows">
         {#each otherRows as p (p.id)}{@render railRow(p)}{/each}
       </ul>
@@ -770,7 +785,7 @@
       </div>
     </div>
 
-    <button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Selection · {cur.ids.length}</button>
+    <button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}>Selection · {cur.ids.length}</button>
     <Sheet bind:open={sheetOpen} title="Selection">
       {@render railBody()}
     </Sheet>

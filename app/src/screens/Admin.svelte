@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tuck } from "../tuck";
   import { onDestroy, tick, untrack } from "svelte";
   import type { FieldErrors } from "../../core/fieldProblems";
   import { missingRuleWarnings, unknownKeys, validateStatuses } from "../../core/admin";
@@ -115,7 +116,7 @@
   };
   // What the instance does not have yet, said to the person who can fix it (SPEC §15): an admin is told what is missing, a chair who to ask.
   const ACCESS_ADMIN =
-    "Adding or removing someone needs this instance's Cloudflare Access settings, which are missing. Set the Worker's CF_ACCOUNT_ID and CF_ACCESS_POLICY_ID variables and its CF_ACCESS_TOKEN secret (SPEC §15). Changing the role of someone already on the list still works, and so does giving them a first role.";
+    "Adding or removing someone needs this instance's Cloudflare Access connection, which is not set up. The Cloudflare account holder sets it up in the Cloudflare dashboard: the Worker's CF_ACCOUNT_ID and CF_ACCESS_POLICY_ID variables and its CF_ACCESS_TOKEN secret (SETUP.md). Changing the role of someone already on the list still works, and so does giving them a first role.";
   const ACCESS_CHAIR =
     "Adding or removing someone is not set up on this site: its Cloudflare Access settings are missing. Ask an admin. Changing the role of someone already on the list still works.";
   const refusedWords = (r: Parameters<typeof refusalText>[0]) =>
@@ -816,7 +817,8 @@
 
     <h4>{addLabel}</h4>
     <p class="help">
-      {set ? "Add a new person" : "Invite someone"} by email address. The address is used once to put them on the sign-in list and is never stored.
+      {set ? "Add a new person" : "Invite someone"} by email address. Email and name are both required. The address is used once to put them on
+      the sign-in list and is never stored.
     </p>
     <div class="fields">
       <label class="field">
@@ -824,6 +826,7 @@
           class="input"
           type="email"
           autocomplete="off"
+          aria-required="true"
           bind:this={emailField}
           value={email}
           oninput={(e) => (email = e.currentTarget.value)}
@@ -832,6 +835,7 @@
       <label class="field">
         Name <input
           class="input"
+          aria-required="true"
           value={name}
           oninput={(e) => {
             name = e.currentTarget.value;
@@ -842,10 +846,16 @@
       {#if set}
         <label class="field">
           Role in {set.config.name}
-          <select class="input" value={role} onchange={(e) => (role = e.currentTarget.value as typeof role)}>
+          <select
+            class="input"
+            value={role}
+            aria-describedby="role-permits"
+            onchange={(e) => (role = e.currentTarget.value as typeof role)}
+          >
             {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
           </select>
         </label>
+        <p class="help" id="role-permits">{ROLE_WORDS[role].permits}</p>
         {#if isAdmin}<label class="field">
             <span>
               <input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin
@@ -1023,7 +1033,7 @@
     </div>
   </div>
   {#if nav.length > 0}
-    <button type="button" class="btn sel-btn no-print" onclick={() => (navOpen = true)}>Sections</button>
+    <button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (navOpen = true)}>Sections</button>
     <Sheet bind:open={navOpen} title="Sections">{@render sections(false)}</Sheet>
   {/if}
   <Toast bind:this={toaster} silent />

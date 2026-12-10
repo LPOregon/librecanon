@@ -103,10 +103,12 @@ test("chips filter, count and clear", async ({ page }) => {
   const all = page.getByRole("button", { name: "All 18", exact: true });
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".head .meta")).toHaveText(/^18 proposals/);
-  const recommended = page.getByRole("button", { name: "Recommended 0", exact: true });
-  await expect(recommended).toHaveAttribute("aria-pressed", "false");
-  await recommended.click();
-  await expect(recommended).toHaveAttribute("aria-pressed", "true");
+  // A status nobody holds has no chip; the chip for the one everyone holds filters and clears.
+  await expect(page.getByRole("button", { name: /^Recommended\b/ })).toHaveCount(0);
+  const discussingFirst = page.getByRole("button", { name: "Discussing 18", exact: true });
+  await expect(discussingFirst).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: /^Awaiting decision\b/ })).toHaveCount(0); // it would equal Discussing 18
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("zzzz no such proposal");
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(all).toHaveAttribute("aria-pressed", "true");
@@ -332,8 +334,8 @@ test("an amendment shows nested, and promoted when its parent is filtered out", 
   await expect(page.locator("li.is-child")).toHaveCount(1);
   await expect(rowOf(page, "4.2")).toHaveClass(/is-child/);
   await expect(rowOf(page, "4.2")).toContainText("amends #4.0");
-  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("waiting period");
-  await expect(rowOf(page, "4.2")).toBeVisible(); // 4.0 does not match "waiting period"
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("waiting period for voting");
+  await expect(rowOf(page, "4.2")).toBeVisible(); // 4.0 does not match "waiting period for voting"
   await expect(page.locator("li.is-child")).toHaveCount(0);
 });
 

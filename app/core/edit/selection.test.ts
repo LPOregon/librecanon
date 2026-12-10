@@ -72,12 +72,34 @@ describe("changedSeeds", () => {
     const p = prop("A", {
       d: [
         [3, 4, ["One a.", "One b."]],
-        [5, 6, ["Three."]],
+        [7, 8, ["Four."]],
       ],
     });
     expect(changedSeeds(set([p]), p, "d")).toEqual([
       { docId: "d", start: 3, end: 5, baseSha: "sha1" },
-      { docId: "d", start: 6, end: 7, baseSha: "sha1" },
+      { docId: "d", start: 8, end: 9, baseSha: "sha1" },
+    ]);
+  });
+  it("two edits in one paragraph open as one passage, so the paragraph is never written twice", () => {
+    // Lines 3-5 are one paragraph: two textareas for it would each be filled with the whole wording.
+    const p = prop("A", {
+      d: [
+        [3, 4, ["One a."]],
+        [5, 6, ["Three a."]],
+      ],
+    });
+    expect(changedSeeds(set([p]), p, "d")).toEqual([{ docId: "d", start: 3, end: 6, baseSha: "sha1" }]);
+  });
+  it("edits in different paragraphs stay separate passages", () => {
+    const p = prop("A", {
+      d: [
+        [3, 4, ["One a."]],
+        [7, 8, ["Four a."]],
+      ],
+    });
+    expect(changedSeeds(set([p]), p, "d")).toEqual([
+      { docId: "d", start: 3, end: 4, baseSha: "sha1" },
+      { docId: "d", start: 7, end: 8, baseSha: "sha1" },
     ]);
   });
   it("a deletion opens on the paragraph around the cut, never on nothing", () => {

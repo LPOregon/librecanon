@@ -125,7 +125,7 @@ export function selectionActions(o: {
       out.push({
         label: "Suggest wording",
         propose: true,
-        hint: "Save replacement wording privately; nothing is filed.",
+        hint: "Write replacement wording. Only people with a role can see it, and nothing is filed.",
         run: () => o.idea?.(withHighlight(seed)),
       });
   }

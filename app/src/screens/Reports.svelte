@@ -1,7 +1,7 @@
 <script lang="ts">
   import PublishEdition from "./PublishEdition.svelte";
   import PublishedEdition from "./PublishedEdition.svelte";
-  import { editionHistory } from "../../core/edition";
+  import { editionHistory, publishableMinority } from "../../core/edition";
   import { editionDesignation, editionPlacementText } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../../core/compute";
@@ -10,7 +10,10 @@
   import { buildInterimRecord, buildInterimReport } from "../../core/interim";
   import { hashFor } from "../../core/route";
   import { mayComment, session } from "../../core/session";
+  import Markdown from "../Markdown.svelte";
+  import { rationaleFor } from "../../core/editionOutput";
   import {
+    appliedRationales,
     behindInPackage,
     conflictGroups,
     docTitle as docTitleOf,
@@ -23,7 +26,7 @@
     illustratedReport,
     type ReportPassage,
   } from "../../core/report";
-  import type { SetSnapshot, Snapshot } from "../../core/snapshot";
+  import type { SetSnapshot, SnapProposal, Snapshot } from "../../core/snapshot";
   import { splitlines } from "../../core/merge/merge";
   import { numberedSegments } from "../../core/structuralNumbering";
   import type { Selection } from "../../core/select";
@@ -140,6 +143,30 @@
   }
 </script>
 
+{#snippet reasons(p: SnapProposal)}
+  {@const accepted = appliedRationales(set, p)}
+  {@const answers = publishableMinority(snapshot, set, new Set([p.id]))}
+  {#each p.body as part}
+    {@const note = rationaleFor(accepted, part.heading)}
+    <h4>{part.heading}</h4>
+    <Markdown text={part.text} />
+    {#if note}<p class="meta">{note}</p>{/if}
+  {/each}
+  {#each answers as q (q.id)}
+    <section aria-label={`Minority report #${q.id}`}>
+      <h4>Minority report #{q.id} — {q.title}</h4>
+      <p>
+        The undersigned, a minority of the committee, present their views on #{p.id} by leave of the convention.
+        {q.minorityReport?.signers.map((x) => (x.note ? `${x.name} · ${x.note}` : x.name)).join(", ")}
+      </p>
+      {#each q.body as part}
+        <h5>{part.heading}</h5>
+        <Markdown text={part.text} />
+      {/each}
+    </section>
+  {/each}
+{/snippet}
+
 {#snippet closingList()}
   {#if declined.length > 0}
     <section aria-labelledby="not-recommended">
@@ -186,6 +213,11 @@
   <main class:print-composite={view === "composite" && !illustrated.problem && behind.length === 0}>
     <h1 class="no-print">Reports</h1>
     <p class="meta">Live draft from the current record — not a published edition.</p>
+    <p class="no-print">
+      This page drafts the committee’s Report and Notice from the proposals in the package. {#if entries.length > 0}First comes what to
+        settle before publishing, then the published editions and downloads, then the draft itself.{:else}Once proposals are in the package,
+        it lists what to settle before publishing and shows the draft.{/if}
+    </p>
     <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
     {#if entries.length > 0}
       <section class="no-print" aria-label="Before you publish">
@@ -484,6 +516,7 @@
                   {#if x.consequential}<p>{x.consequential}</p>{/if}
                 </div>
               {/each}
+              {@render reasons(p)}
             </article>
           {/each}
           {@render closingList()}

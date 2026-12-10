@@ -65,6 +65,13 @@
   const change = () => {
     if (body) onChoose({ docId: doc, start: body[0], end: body[1], ...(sha && { baseSha: sha }) });
   };
+  const strike = () => {
+    if (!chosen || chosen.level === 2) return;
+    // The range runs to the next heading of the same or a higher rank, so a section's own subheadings go with it.
+    const rank = /^#+/.exec(lines[chosen.line] ?? "")?.[0]?.length ?? 6;
+    const next = lines.findIndex((l, i) => i > chosen.line && (/^(#{1,6})\s/.exec(l)?.[1]?.length ?? 7) <= rank);
+    onChoose({ docId: doc, start: chosen.line, end: next === -1 ? lines.length : next, strike: true, ...(sha && { baseSha: sha }) });
+  };
   const addLabel = $derived(chosen ? `Add a new ${words.sub} after it` : `Add a new ${words.sub} here`);
   const canAddArticle = $derived(at === -2 || at === -1 || chosen?.level === 2);
   const addHeading = (article = false) => {
@@ -99,6 +106,7 @@
     {/key}
     <div class="editor-actions">
       <button type="button" class="btn" disabled={!body} onclick={change}>Change this {chosen?.level === 2 ? words.top : words.sub}</button>
+      <button type="button" class="btn" disabled={!chosen || chosen.level === 2} onclick={strike}>Strike this {words.sub}</button>
       <button type="button" class="btn" disabled={at === null} onclick={() => addHeading()}>{addLabel}</button>
       <button type="button" class="btn" disabled={!canAddArticle} onclick={() => addHeading(true)}>
         {chosen ? `Add a new ${words.top} after it` : `Add a new ${words.top} here`}

@@ -6,14 +6,18 @@ This screen shows the text as adopted, with the contents list beside it.
 
 - **Proposal:** wording filed to change this text, with its explanation, discussion and recorded decisions.
 - **Amendment:** a change to a proposal, filed on that proposal with its own wording and its own decision.
-- **Idea:** wording or a question saved but not yet filed; only people with a role in this document set see it.
+- **Idea:** wording or a comment saved but not yet filed; only people with a role in this document set see it.
+- **Suggestion:** replacement wording saved on a passage, also private until filed.
+- **Package:** the proposals the committee recommends, which go into the report to the convention.
+- **Conflict:** two proposals that change the same words so both cannot be adopted as written; Combined shows them side by side.
 - **Redline:** the text with a proposal's additions and deletions marked.
 - **Combined:** the text read with the proposals you choose made together; your own what-if, which changes nothing for anyone else.
 
 ## How do I
 
-- **Comment on a passage:** select the words, then choose **Comment**.
+- **Comment on a passage:** select the words, then choose **Comment**. Only people with a role in this document set can see a passage comment; **Comment on** a proposal is a different, wider comment.
 - **Suggest replacement wording:** select the words, then choose **Suggest wording**; the idea stays private to people with a role in this document set until it is filed.
+- **Remove or move a section:** a proposal can strike a section (**Strike this section**) and add it again where it belongs; there is no separate move.
 - **See what a proposal changes:** choose **Show change** on its card; **Open in Combined** reads several together.
 
 ## What this text is
@@ -23,17 +27,19 @@ Nothing done in the app changes it: a recommended or decided proposal is still a
 
 ## What happens in meetings
 
+The committee decides each proposal (recommend, do not recommend, and so on), recording how it was decided; the recommended ones form the package for the convention.
+
 Starting a proposal here files it for the committee to consider; debate and decisions happen in the committee's meetings or by its authorized procedures.
 Adoption happens only as the organization's rules provide, usually by a vote of its convention.
 
 ## Starting from the text
 
 Each section lists the open proposals that touch it; **Show change** redlines one in place, and **Open in Combined** carries what is shown to the combined view.
-Select words in the text and choose **Comment** to say you support or are concerned about a passage. A comment is not a proposal and can't be voted on.
+Select words in the text and choose **Comment** to say you support or are concerned about a passage. A comment is not a proposal and can't be voted on. Once saved, a comment stays on the record and cannot be edited or deleted, so reread it before you save.
 Choose **Suggest wording** to save replacement wording as a suggestion. Only people with a current role in this document set can see it, and nothing is filed until you choose **File as a proposal now**, or the idea's author or the chair files it later.
 People who read and comment (alternates and non-voting members) can use **Comment** and **Suggest wording** too; filing a proposal is for members and the chair, and the chair can file an idea for them.
 **More** holds the other actions for the selection, such as **Amend** and **Comment on** a proposal that touches it.
-A question, like any idea not yet filed, is visible only to people with a current role in this document set, including the members of later committees.
+A comment, like any idea not yet filed, is visible only to people with a current role in this document set, including the members of later committees.
 
 ## Scope of notice
 

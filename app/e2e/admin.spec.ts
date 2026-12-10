@@ -319,6 +319,9 @@ test("import needs the set's config.yml and sends it with the document files", a
   ]);
   await expect(button).toBeEnabled();
   await button.click();
+  await expect(page.getByRole("status")).toContainText("birthday-party already exists.");
+  expect(sent).toHaveLength(0);
+  await page.getByRole("button", { name: "Replace birthday-party and import" }).click();
   await expect(page.getByRole("status")).toContainText("Set imported.");
   expect(sent[0]!.path).toBe("/api/admin/import-set");
   expect(sent[0]!.body).toEqual({ config: "v: 2\nid: birthday-party\n", files: { "bylaws.md": "# Bylaws\nOne.\n" } });

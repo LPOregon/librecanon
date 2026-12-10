@@ -75,6 +75,18 @@ export function nextEditionSlug(editions: SetSnapshot["editions"], designation: 
   return `${designation}-${previous + 1}`;
 }
 
+/** The minority reports an edition prints for the proposals in `answered`: open, complete, not reconsidered, and only where the rule allows them. Reports lists the same ones. */
+export function publishableMinority(snapshot: Snapshot, set: SetSnapshot, answered: ReadonlySet<string>): SnapProposal[] {
+  if (!ruleFor(snapshot, set).allowed) return [];
+  return set.proposals
+    .filter((p) => {
+      if (p.state !== "open" || !p.minorityReport || !answered.has(p.minorityReport.for)) return false;
+      const report = minorityView(snapshot, set, p);
+      return report && !report.needs && !report.reconsidered;
+    })
+    .sort((a, b) => a.number - b.number);
+}
+
 export function freezeEdition(
   snapshot: Snapshot,
   request: PublishEditionInput,
@@ -86,15 +98,7 @@ export function freezeEdition(
   if (!items.length) return { ok: false, problems: [{ code: "empty-package" }] };
   const packageIds = items.map((p) => p.id);
   const idSet = new Set(packageIds);
-  const minority = rule.allowed
-    ? set.proposals
-        .filter((p) => {
-          if (p.state !== "open" || !p.minorityReport || !idSet.has(p.minorityReport.for)) return false;
-          const report = minorityView(snapshot, set, p);
-          return report && !report.needs && !report.reconsidered;
-        })
-        .sort((a, b) => a.number - b.number)
-    : [];
+  const minority = publishableMinority(snapshot, set, idSet);
   const included = [...items, ...minority];
   const missing = [
     ...publicationFieldProblems(set).filter((problem) => idSet.has(problem.id)),

@@ -111,6 +111,7 @@
       void confirm();
     }}
   >
+    <p class="help">Draft editions can follow one another. Final is published once; after it, corrections go out as Supplements.</p>
     <label>
       Designation
       <select bind:value={designation}>
@@ -136,7 +137,11 @@
       {/if}
       <h3>Package in report order</h3>
       <ol>
-        {#each preview.payload.proposals as p (p.id)}<li>#{p.id} {p.title}</li>{/each}
+        {#each preview.payload.proposals as p (p.id)}<li>
+            #{p.id}
+            {p.title}{#if p.minorityReport}
+              <span class="meta">(minority report on #{p.minorityReport.for}, printed with it)</span>{/if}
+          </li>{/each}
       </ol>
     {:else if preview}
       <ul>

@@ -5,7 +5,7 @@ import { cycleCloseOf } from "../core/newTerm";
 import { editionBaseShas } from "../core/edition";
 import { sha256Hex } from "../core/hash";
 import { isSafeName } from "../core/members";
-import { redactEdition, redactSnapshot } from "../core/redact";
+import { ANONYMOUS, redactEdition, redactSnapshot } from "../core/redact";
 import {
   BACKUP_FORMAT_V,
   CONFIG_FORMAT_V,
@@ -725,6 +725,7 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
   const allowed = await gate(request, deps, ["public", "redacted"]);
   if (allowed instanceof Response) return allowed;
   const params = new URL(request.url).searchParams;
+  if (params.has("revisions")) return readRevisions(params, deps, allowed);
   const set = params.get("set") ?? "";
   const number = Number(params.get("number"));
   const from = Number(params.get("from"));
@@ -756,6 +757,40 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
     );
   } catch {
     return unavailable("wording");
+  }
+}
+
+/**
+ * (The wording-changed test below is the same as `WORDING_REV` in worker/snapshot.ts; change them together.)
+ * `GET /api/proposal-wording?revisions=1`: the formal revisions of a proposal whose wording changed, newest last (SPEC §5): number, when, who. Same readers and same
+ * `rev >= filed_rev` boundary as the wording read above; a revision before filing is the committee's working record (§20). On a redacted
+ * instance no one is named.
+ */
+async function readRevisions(params: URLSearchParams, deps: ReadDeps, allowed: Allowed): Promise<Response> {
+  const set = params.get("set") ?? "";
+  const number = Number(params.get("number"));
+  if (!SET_ID.test(set) || !Number.isSafeInteger(number) || number <= 0) return refuse(400, "bad-request");
+  try {
+    const rows = await deps.db
+      .prepare(
+        `SELECT r.rev, r.editor_name, r.created_at FROM proposal_revisions r
+      JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
+      LEFT JOIN proposal_revisions prior ON prior.set_id = r.set_id AND prior.proposal_id = r.proposal_id AND prior.rev = r.rev - 1
+      WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
+      AND (r.rev = p.filed_rev OR (r.reason IN ('edit', 'fold', 'agree') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json)))
+      AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`,
+      )
+      .bind(set, number, allowed.dataVersion)
+      .all<{ rev: number; editor_name: string; created_at: string }>();
+    if (!rows.results?.length) return refuse(404, "not-found");
+    // Members are anonymised too on a redacted instance, as the snapshot does (§20).
+    const hidden = allowed.visibility === "redacted";
+    return new Response(
+      JSON.stringify(rows.results.map((row) => ({ rev: row.rev, by: hidden ? ANONYMOUS : row.editor_name, date: row.created_at }))),
+      { headers: PRIVATE },
+    );
+  } catch {
+    return unavailable("revisions");
   }
 }
 

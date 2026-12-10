@@ -248,14 +248,14 @@
       <h1>{idea.title}</h1>
       <p class="meta">{idea.author} · Visible only to people with a role in {set.config.name}</p>
     </div>
-    <section aria-label="Passage question">
-      <h2>Question</h2>
+    <section aria-label="Passage comment">
+      <h2>Comment</h2>
       <blockquote><Markdown text={idea.excerpt} /></blockquote>
       {#if !currentAnchor}<p class="help">This passage is from an earlier adopted text.</p>{/if}
       <Markdown text={idea.question} />
       {#if idea.resolvedBy}<p class="meta">Resolved by {idea.resolvedBy}.</p>{/if}
       {#if record.canResolve}
-        <button type="button" class="btn" disabled={!!$writeRecovery} onclick={resolveThread}>
+        <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={resolveThread}>
           {idea.resolvedAt ? "Reopen thread" : "Resolve thread"}
         </button>
       {/if}

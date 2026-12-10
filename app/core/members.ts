@@ -18,8 +18,16 @@ export const ROLE_WORDS: Record<(typeof ROLES)[number], { label: string; permits
       "Runs the committee: records what was considered and decided, publishes editions, and manages the people in this document set.",
   },
   member: { label: "Member", permits: "Proposes and amends wording, sets statuses, and is counted in a vote." },
-  alternate: { label: "Alternate", permits: "Reads and comments." },
-  nonvoting: { label: "Non-voting", permits: "Reads and comments." },
+  alternate: {
+    label: "Alternate",
+    permits:
+      "Reads and comments, leaves ideas and suggested wording for a member or the chair to file, and can write the explanation for a recommendation after the vote. Does not vote or propose.",
+  },
+  nonvoting: {
+    label: "Non-voting",
+    permits:
+      "Reads and comments, leaves ideas and suggested wording for a member or the chair to file, and can write the explanation for a recommendation after the vote. Does not vote or propose.",
+  },
 };
 
 /** The words for a role token, or null for none or an unknown one. */

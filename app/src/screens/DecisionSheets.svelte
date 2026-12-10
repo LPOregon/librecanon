@@ -121,7 +121,9 @@
     stId === null
       ? !decisionOpen && eligible.some((s) => s.id === proposal.status)
         ? proposal.status
-        : statusOptions[0]?.id
+        : decisionOpen
+          ? undefined // the record holds how the committee decided, so the chair chooses; nothing is preselected (SPEC §5)
+          : statusOptions[0]?.id
       : statusOptions.find((s) => s.id === stId)?.id,
   );
   const labelById = $derived.by(() => {
@@ -577,6 +579,7 @@
     <ChoicePicker
       label="Status"
       searchLabel="Find a status"
+      placeholder="Choose a status"
       value={statusId}
       options={eligible.map((s) => ({ value: s.id, label: s.label }))}
       nativeForShortList
@@ -644,6 +647,7 @@
     <ChoicePicker
       label="Status"
       searchLabel="Find a status"
+      placeholder="Choose a status"
       value={statusId}
       options={eligibleDecided.map((s) => ({ value: s.id, label: s.label }))}
       nativeForShortList

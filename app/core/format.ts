@@ -1,9 +1,10 @@
-/** Print an ISO date or date-time as day, short month, year; pass anything else through. */
+const DAY = { day: "numeric", month: "short", year: "numeric" } as const;
+
+/** Print an ISO date as day, short month, year; a calendar date stays as recorded, a timestamp shows in the reader's timezone; anything else passes through. */
 export function fmtDate(iso: string): string {
-  if (!iso) return iso;
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return iso;
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(iso));
+  if (!iso || Number.isNaN(Date.parse(iso))) return iso;
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(iso);
+  return new Intl.DateTimeFormat("en-GB", { ...DAY, ...(dateOnly && { timeZone: "UTC" }) }).format(new Date(iso));
 }
 
 /** Keep calendar dates as recorded, and show timestamps in the reader's timezone. */
@@ -17,7 +18,7 @@ export function fmtLocalDate(iso: string, time = false): string {
 export function fmtDateTime(iso: string): string {
   const t = Date.parse(iso);
   if (!iso || Number.isNaN(t)) return iso;
-  return `${fmtDate(iso)}, ${new Date(t).toISOString().slice(11, 16)} UTC`;
+  return `${new Intl.DateTimeFormat("en-GB", { ...DAY, timeZone: "UTC" }).format(new Date(t))}, ${new Date(t).toISOString().slice(11, 16)} UTC`;
 }
 
 const SKEW_MS = 5 * 60_000; // the server stamps `createdAt`; a client clock a little behind must not push a fresh comment to a date
@@ -36,4 +37,11 @@ export function fmtRelative(iso: string, now: number = Date.now()): string {
   if (mins < 1440) return unit(Math.floor(mins / 60), "hour");
   if (mins < 10080) return unit(Math.floor(mins / 1440), "day");
   return fmtDate(iso);
+}
+
+/** The set's convention while it is still ahead (today counts, by the reader's calendar); null when none is set or it has passed. */
+export function upcomingConvention(config: Record<string, unknown>): { name: string; date: string } | null {
+  const conv = config["convention"] as { name?: string; date?: string } | undefined;
+  if (!conv?.name || !conv.date || conv.date < new Date().toLocaleDateString("en-CA")) return null;
+  return { name: conv.name, date: conv.date };
 }

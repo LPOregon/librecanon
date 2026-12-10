@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tuck } from "../tuck";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { flushSync, onDestroy, tick } from "svelte";
   import { editsOf as diffEdits } from "../../core/merge/difflib";
@@ -15,6 +16,7 @@
   import StatusChip from "../StatusChip.svelte";
   import type { SetSnapshot } from "../../core/snapshot";
   import { mayComment, mayPropose, session } from "../../core/session";
+  import { unsentDrafts } from "../../core/edit/draft";
   import { selectionActions } from "../popoverActions";
   import type { Seed } from "../../core/edit/selection";
   import { unitWords } from "../../core/edit/sections";
@@ -176,6 +178,7 @@
     if (edit && edit.passages[0] && edit.passages[0].docId !== cur.id) edit = null;
   });
   const showDoc = (id: string) => {
+    cameFrom = null;
     window.location.hash = hashFor({ kind: "text", set: set.id, doc: id, sel });
   };
 
@@ -331,12 +334,30 @@
     };
   });
 
+  // localStorage is not reactive: closing the editor (`edit`) is when a draft is kept or sent.
+  const unsent = $derived(edit ? 0 : unsentDrafts(Object.keys(localStorage), $session?.activityOwner, set.id));
+  // Where the page was before a Contents jump, so one button can return there (the address bar holds no scroll position).
+  let cameFrom = $state<number | null>(null);
+  const goBack = () => {
+    if (cameFrom !== null) {
+      const top = cameFrom;
+      window.scrollTo({ top });
+      // The button goes away, so focus moves to the first heading at or below where the reader was.
+      const near = [...document.querySelectorAll<HTMLElement>("[id^='h-']")].find(
+        (h) => h.getBoundingClientRect().top + window.scrollY >= top,
+      );
+      near?.focus({ preventScroll: true });
+    }
+    cameFrom = null;
+  };
+
   const go = async (line: number) => {
     if (sheetOpen) {
       sheetOpen = false;
       await tick();
     }
     const heading = document.getElementById(`h-${line}`);
+    cameFrom = window.scrollY;
     // A heading inside the passage being edited in place is hidden: go to the editor that stands in for it.
     if (!heading) return document.querySelector<HTMLElement>(".editor-in-place")?.scrollIntoView({ block: "start" });
     heading.scrollIntoView({ block: "start" });
@@ -481,7 +502,9 @@
               }}
         >
           {#snippet chip()}<span class="meta">
-              Only people with a role in {set.config.name} can see this · {idea.author}{idea.resolvedAt ? " · Resolved" : ""}
+              {idea.author} · Visible only to people with a role in {set.config.name}{idea.replyCount
+                ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}`
+                : ""}{idea.resolvedAt ? " · Resolved" : ""}
             </span>{/snippet}
         </MarginCard>
       {/each}
@@ -549,6 +572,11 @@
   <div class="workspace">
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
     <div>
+      {#if cameFrom !== null && !edit}
+        <div class="sticky-tools no-print">
+          <button type="button" class="btn is-plain" onclick={goBack}>Back to where you were</button>
+        </div>
+      {/if}
       {#if !edit && set.documents.length >= 2 && set.documents.length <= 4}
         <div class="scroll-x doc-switch no-print">
           <Seg
@@ -576,6 +604,10 @@
         <p class="meta print-only">Edition {cur.base.sha.slice(0, 12)} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
         <p class="meta no-print">This is the adopted text. Open proposals appear with the part of the text they change.</p>
         <p class="meta no-print">{statusLine}</p>
+        {#if unsent > 0 && !edit}<p class="meta no-print">
+            You have {unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`} of wording in this browser. Select the passage again, or open
+            the proposal, to carry on.
+          </p>{/if}
         {#if !edit}<div class="new-proposal no-print"><NewProposal {set} docId={cur.id} /></div>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
           <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>
@@ -628,10 +660,12 @@
       {#if porcupineVisit && $snapshot?.easterEggs !== false}<Porcupine />{/if}
     </div>
   </div>
-  {#if !edit}<button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>{/if}
+  {#if !edit}<button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}>Contents</button>{/if}
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
   <Sheet bind:open={captureOpen} title="Comment">
-    <p class="help">Visible only to people with a role in {set.config.name}.</p>
+    <p class="help">
+      Visible only to people with a role in {set.config.name}. Once saved, a comment stays on the record and cannot be edited or deleted.
+    </p>
     <form
       onsubmit={(event) => {
         event.preventDefault();

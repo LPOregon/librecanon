@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { birthdayParty, patch, signIn, fileNow } from "./helpers";
 
 const proposalPath = "/#/birthday-party/p/4.2";
@@ -106,4 +106,85 @@ test("the suggestion preview follows each edit and the insertion stays highlight
   await expect(saved).toHaveCount(0);
   await page.goto(proposalPath);
   await expect(saved.locator("ins").first()).toHaveText("ninety");
+});
+
+/** Selects `phrase` inside the first paragraph that contains `inside`, as a mouse selection would. */
+async function selectIn(page: Page, inside: string, phrase: string) {
+  await page
+    .locator("p", { hasText: inside })
+    .first()
+    .evaluate((el, words) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent!.indexOf(words);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + words.length);
+        getSelection()!.removeAllRanges();
+        getSelection()!.addRange(range);
+        el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        return;
+      }
+    }, phrase);
+}
+
+test("selecting words in a redline's changed sentence opens the suggestion on that sentence, not a search of the document", async ({
+  page,
+}) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { ...discussion, suggestions: [] } }));
+  await page.goto(proposalPath);
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
+  await selectIn(page, "may vote on nominations", "may vote on nominations");
+  await page.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+  await expect(sheet.getByLabel("Replacement wording")).toHaveValue("may vote on nominations");
+  await expect(sheet.getByLabel("Find a passage")).toHaveCount(0);
+});
+
+test("the page button offers a changed sentence, not a changed heading's markup", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await patch(page, (json) => {
+    const set = birthdayParty(json);
+    const lines: string[] = set.documents[0].base.text.split("\n");
+    const at = lines.findIndex((line) => line.startsWith("### "));
+    set.proposals.find((p: { id: string }) => p.id === "4.2").edits.bylaws.unshift([at, at + 1, [`${lines[at]} (revised)`]]);
+  });
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { ...discussion, suggestions: [] } }));
+  await page.goto(proposalPath);
+  await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+  const field = page.getByRole("dialog", { name: "Suggest wording" }).getByLabel("Replacement wording");
+  await expect(field).toHaveValue(/forty-five days/);
+  await expect(field).not.toHaveValue(/^#/);
+});
+
+test("a proposal that adds a numbered section still opens the suggestion on the selected words", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await patch(page, (json) => {
+    // Filed as typed, without "Sec. 6.": the redline shows the number it will take, and the selection must still map to the filed lines.
+    birthdayParty(json).proposals.find((p: { id: string }) => p.id === "9").edits.bylaws[0][2][1] = "### Absences and Vacated Seats";
+  });
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { ...discussion, suggestions: [] } }));
+  await page.goto("/#/birthday-party/p/9");
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
+  await expect(page.getByRole("heading", { name: /Sec\. 6\. Absences and Vacated Seats/ }).first()).toBeVisible();
+  await selectIn(page, "misses three regular meetings", "misses three regular meetings");
+  await page.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+  await expect(sheet.getByLabel("Replacement wording")).toHaveValue("misses three regular meetings");
+  await expect(sheet.getByLabel("Find a passage")).toHaveCount(0);
+});
+
+test("words in the context above an insertion do not borrow a phrase from the changed lines", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { ...discussion, suggestions: [] } }));
+  await page.goto("/#/birthday-party/p/9");
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
+  // "Executive Committee" ends the context paragraph above the insertion and appears once in the inserted wording.
+  await expect(page.locator("p.insertion-context")).toContainText("A quorum of the Executive Committee");
+  await selectIn(page, "A quorum of the Executive Committee", "Executive Committee");
+  await page.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+  await expect(sheet.getByLabel("Find a passage")).toHaveValue("Executive Committee");
 });

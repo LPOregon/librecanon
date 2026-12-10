@@ -187,7 +187,9 @@
             value={drafts[heading] ?? ""}
             oninput={(e) => (drafts = { ...drafts, [heading]: e.currentTarget.value })}></textarea>
           <span class="help">
-            The committee sees it with your name. The chair accepts one as written. To change the voted wording, amend or reconsider the
+            {view?.canAccept
+              ? "It is listed above with your name; as chair you can then accept it for the Report."
+              : "The committee sees it with your name. The chair accepts one as written."} To change the voted wording, amend or reconsider the
             proposal instead.{#if redacted}
               Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
           </span>
@@ -198,7 +200,7 @@
           disabled={busy || blocked || !(drafts[heading] ?? "").trim()}
           onclick={() => submit(heading)}
         >
-          Send to the committee<span class="visually-hidden"> ({heading})</span>
+          {view?.canAccept ? "Add to the list" : "Send to the committee"}<span class="visually-hidden"> ({heading})</span>
         </button>
       {/if}
     {/each}

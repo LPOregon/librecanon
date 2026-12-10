@@ -98,5 +98,22 @@ export function spliceRange(base: readonly string[], start: number, end: number,
     if (s > 0 && base[s - 1]!.trim() !== "") body.unshift("");
     if (e < base.length && base[e]!.trim() !== "") body.push("");
   }
-  return [...base.slice(0, s), ...body, ...base.slice(e)];
+  const before = base.slice(0, s);
+  const after = base.slice(e);
+  // Striking the lines (empty wording) must not leave the two blank lines that surrounded them side by side, or a blank first line.
+  if (body.length === 0 && s < e) {
+    if (after.length === 0) while (before.length > 0 && before[before.length - 1]!.trim() === "") before.pop();
+    while (after.length > 0 && after[0]!.trim() === "" && (before.length === 0 || before[before.length - 1]!.trim() === "")) after.shift();
+  }
+  return [...before, ...body, ...after];
+}
+
+/** Where the words around a hit start and stop: up to `before` and `after` characters either side, cut at a word boundary so neither end splits a word. */
+export function hitContext(text: string, at: number, length: number, before = 36, after = 92): { lead: number; tail: number } {
+  let lead = Math.max(0, at - before);
+  while (lead > 0 && lead < at && /\S/.test(text[lead - 1]!)) lead++;
+  const from = at + length;
+  let tail = Math.min(text.length, from + after);
+  while (tail < text.length && tail > from && /\S/.test(text[tail]!)) tail--;
+  return { lead, tail };
 }

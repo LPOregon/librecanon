@@ -32,7 +32,7 @@ const s = (v: unknown): string => String(v);
 const opt = <T>(v: unknown, f: (x: string) => T): T | undefined => (v === null || v === undefined ? undefined : f(s(v)));
 const json = (v: unknown): unknown => JSON.parse(s(v));
 
-/** Subqueries over `proposals p`: the revision whose wording readers see, and when it last changed (SPEC §7). A patch of the stored snapshot asks them again. */
+/** (`readRevisions` in worker/read.ts repeats WORDING_REV's wording-changed test; change them together.) Subqueries over `proposals p`: the revision whose wording readers see, and when it last changed (SPEC §7). A patch of the stored snapshot asks them again. */
 export const WORDING_REV =
   "(SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json))))";
 export const REVISED_AT =

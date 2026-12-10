@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { splitlines } from "../merge/merge";
-import { isShortItem, linesOfWording, normalizeBody, spliceRange, splitSentences, wordingOf } from "./split";
+import { hitContext, isShortItem, linesOfWording, normalizeBody, spliceRange, splitSentences, wordingOf } from "./split";
 describe("splitSentences", () => {
   it("keeps an initial lowercase list marker with its sentence", () => {
     expect(splitSentences("a. Each delegate votes. The chair counts.")).toEqual(["a. Each delegate votes.", "The chair counts."]);
@@ -31,6 +31,13 @@ describe("isShortItem (bylaws2md.py:106)", () => {
 });
 
 describe("spliceRange", () => {
+  it("strikes a section with empty wording without leaving two blank lines, a blank first line or a blank last line", () => {
+    const base = ["# T", "", "A.", "", "### Sec. 2", "", "B.", "", "### Sec. 3", "", "C."];
+    expect(spliceRange(base, 4, 7, "")).toEqual(["# T", "", "A.", "", "### Sec. 3", "", "C."]);
+    expect(spliceRange(base, 8, 11, "")).toEqual(["# T", "", "A.", "", "### Sec. 2", "", "B."]);
+    expect(spliceRange(base, 0, 3, "")).toEqual(["### Sec. 2", "", "B.", "", "### Sec. 3", "", "C."]);
+  });
+
   const base = ["## A", "", "Same.", "Same.", "Other.", "", "Tail one.", "Tail two."];
   it("replaces exactly the range, so a duplicated sentence is addressed by line, not by text", () => {
     expect(spliceRange(base, 3, 4, "Changed.")).toEqual(["## A", "", "Same.", "Changed.", "Other.", "", "Tail one.", "Tail two."]);
@@ -109,4 +116,24 @@ describe("wording round trip on the fixture texts", () => {
       });
     }
   }
+});
+
+describe("hitContext", () => {
+  const text = "Any member who is absent from three regular meetings in a row without leave of the Committee loses the seat held on it.";
+  it("never starts or stops inside a word", () => {
+    const at = text.indexOf("leave");
+    const { lead, tail } = hitContext(text, at, 5, 8, 10);
+    expect(text.slice(lead, at)).toBe("without ");
+    expect(text.slice(at + 5, tail)).toBe(" of the");
+  });
+  it("shows a hit inside one long unbroken token with no context", () => {
+    const token = "x".repeat(200);
+    expect(hitContext(token, 100, 5)).toEqual({ lead: 100, tail: 105 });
+  });
+  it("starts at zero for a hit at the start", () => {
+    expect(hitContext("quorum is present", 0, 6, 36, 4).lead).toBe(0);
+  });
+  it("keeps the whole text when it is shorter than the context", () => {
+    expect(hitContext("A short one.", 2, 5)).toEqual({ lead: 0, tail: 12 });
+  });
 });

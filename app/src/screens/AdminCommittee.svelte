@@ -131,6 +131,9 @@
         oninput={(e) => (cycle = e.currentTarget.value)}
       />{@render why("committee-cycle")}
     </label>
+    <p class="help">
+      The convention name and date go together. Once set, each undecided proposal shows them as its next step, until the date passes.
+    </p>
     <label class="field">
       Convention name <input
         class="input"

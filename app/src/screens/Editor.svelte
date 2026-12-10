@@ -116,6 +116,7 @@
     touches,
     typedDirty,
     type Filed,
+    type SavedDraft,
     type Passage,
   } from "../../core/edit/passage";
 
@@ -227,6 +228,8 @@
     return applySuggestion(working(docId), offer.range, offer.replacement)?.nextText;
   }
   let nextKey = 0;
+  /** Title and sections a restored draft carried; read once by the initial state of both. */
+  let restored: SavedDraft | null = null;
   const makePassage = (seed: Seed): Passage => {
     const initial = seed.section ? "" : wordingOf(splitlines(working(seed.docId)), seed.start, seed.end);
     const draft = draftKeyOf(seed);
@@ -234,6 +237,7 @@
     const saved =
       open.agree?.suggestion || open.suggestionOffer ? null : readDraft(draft, splitlines(working(seed.docId)).length, localStorage);
     const section = !!seed.section;
+    if (saved && !restored && (saved.title !== undefined || saved.body)) restored = saved;
     // A restored draft counts as typing, begun from the text the passage is written on.
     const offer = open.suggestionOffer ?? open.agree?.suggestion;
     let suggested: string | null = null;
@@ -255,9 +259,9 @@
       initial,
       draft,
       heading: saved?.heading ?? "",
-      text: section ? (saved?.text ?? "") : (saved?.text ?? suggested ?? (typedStart ? initial : null)),
+      text: section ? (saved?.text ?? "") : (saved?.text ?? suggested ?? (seed.strike ? "" : typedStart ? initial : null)),
       from: initial,
-      span: section || (!saved && suggested === null && !typedStart) ? null : (saved?.span ?? [seed.start, seed.end]),
+      span: section || (!saved && suggested === null && !typedStart && !seed.strike) ? null : (saved?.span ?? [seed.start, seed.end]),
       filed: section ? [] : (saved?.filed ?? []),
     };
   };
@@ -287,6 +291,8 @@
             text: p.text,
             ...(p.span && { span: p.span }),
             ...(p.filed.length > 0 && { filed: p.filed }),
+            // shortcut: Title and sections ride with the first passage's draft, so they are kept once wording is typed; upgrade to a draft of their own if that bites.
+            ...(!proposal && !parent && p.key === passages[0]?.key && { title, body: sections.filter((x) => x.text.trim()) }),
           }),
         );
     } catch {
@@ -574,10 +580,12 @@
       ),
   );
 
-  let title = $state(untrack(() => proposal?.title ?? open.capture?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))));
+  let title = $state(
+    untrack(() => proposal?.title ?? open.capture?.title ?? restored?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
+  );
   let sections = $state<Section[]>(
     untrack(() => {
-      const saved = proposal?.body ?? [];
+      const saved = proposal?.body ?? restored?.body ?? [];
       return [
         ...set.config.template.flatMap(({ heading }) => {
           const matches = saved.filter((section) => section.heading === heading);
@@ -1303,7 +1311,10 @@
       value={s.text}
       aria-invalid={problem ? true : undefined}
       aria-describedby={problem ? `${id}-error` : undefined}
-      oninput={(e) => (sections = sections.map((x, i) => (i === index ? { ...x, text: e.currentTarget.value } : x)))}
+      oninput={(e) => {
+        sections = sections.map((x, i) => (i === index ? { ...x, text: e.currentTarget.value } : x));
+        if (passages[0]) persist(passages[0]);
+      }}
       rows={3}></textarea>
     {#if problem}<span class="help" id={`${id}-error`}>{problem.text}</span>{/if}
   </label>
@@ -1649,6 +1660,7 @@
     </button>
     <button class="btn" type="button" disabled={passages.length === 0} onclick={openCard}>Make a blank</button>
   </div>
+  <p class="help">Make a blank turns words in the wording into a choice the convention makes between options.</p>
   {#if adding}
     <div class="editor-card" id={`${uid}-add`} role="group" aria-label="Add another change">
       <Chooser
@@ -1686,7 +1698,7 @@
 
 {#snippet preview()}
   <div class="editor-preview">
-    <span class="label">Preview of this motion</span>
+    <span class="label">{open.capture && capturing ? "Preview of this wording" : "Preview of this motion"}</span>
     <div class="editor-scope">
       {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>
           Show affected {previewWords.sub}
@@ -1708,7 +1720,7 @@
     <div
       class="editor-preview-pane"
       role="region"
-      aria-label="Preview of this motion"
+      aria-label={open.capture && capturing ? "Preview of this wording" : "Preview of this motion"}
       tabindex="0"
       bind:this={previewPane}
       onscroll={checkFocus}
@@ -1754,7 +1766,15 @@
   {/if}
   {#if !agreeing}
     <label class="field">
-      Title<input id={`${uid}-title-input`} maxlength={120} value={title} oninput={(e) => (title = e.currentTarget.value)} />
+      Title<input
+        id={`${uid}-title-input`}
+        maxlength={120}
+        value={title}
+        oninput={(e) => {
+          title = e.currentTarget.value;
+          if (passages[0]) persist(passages[0]);
+        }}
+      />
     </label>
     {#if capturing && mayPropose($session, set.id)}
       <button

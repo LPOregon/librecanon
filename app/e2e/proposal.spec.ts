@@ -89,6 +89,35 @@ test("wording comparison offers retry on a connection failure and reports an Acc
   await expect(sheet.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
+test("a corrected proposal lists its revisions and opens the wording between two of them", async ({ page }) => {
+  await patch(page, (snapshot) => Object.assign(proposal(snapshot, "1"), { wordingRevision: 3 }));
+  let asked = 0;
+  await page.route("**/api/proposal-wording?*", (route) => {
+    asked += 1;
+    if (!route.request().url().includes("revisions=1"))
+      return route.fulfill({
+        json: [
+          { changes: [], blanks: {} },
+          { changes: [], blanks: {} },
+        ],
+      });
+    return asked === 1
+      ? route.abort()
+      : route.fulfill({
+          json: [
+            { rev: 1, reason: "file", by: "Pat Proposer", date: "2026-11-16T18:00:00Z" },
+            { rev: 3, reason: "edit", by: "Pat Proposer", date: "2026-11-18T18:00:00Z" },
+          ],
+        });
+  });
+  await page.goto("/#/birthday-party/p/1");
+  await page.getByRole("button", { name: "Show every revision" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Revision 1 · filed")).toBeVisible();
+  await page.getByRole("button", { name: "View wording changes, revision 3" }).click();
+  await expect(page.getByRole("dialog", { name: "Wording changes · revisions 1 to 3" })).toBeVisible();
+});
+
 test("sign-out closes an open wording comparison before a pending response arrives", async ({ page }) => {
   const owner = createHash("sha256").update("e2e@example.org").digest("hex");
   await page.addInitScript(
@@ -763,6 +792,7 @@ test("the decision sheet lists amendments not folded in, and As amended with not
   await page.goto("/#/birthday-party/p/1");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   await expect(dlg.getByRole("button", { name: "Fold #1b" })).toBeDisabled();
   const record = dlg.getByRole("button", { name: "Record decision" });
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("By consensus").click();
@@ -971,6 +1001,7 @@ test("a decision without objection sends no count", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   await dlg.getByText("Without objection", { exact: true }).click();
   await expect(dlg.getByLabel(/^Yes\b/)).toHaveCount(0);
   await dlg.getByRole("button", { name: "Record decision" }).click();
@@ -990,6 +1021,7 @@ test("a chair's roll call is counted from the roll and sent as the roll", async 
   await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   await dlg.getByText("Roll call", { exact: true }).click();
   await expect(dlg.getByLabel("Ada Reyes")).toBeVisible();
   await expect(dlg.getByLabel("Cy Lund")).toHaveCount(0);
@@ -1032,6 +1064,7 @@ test("As amended is ticked when an amendment was folded in, and can be cleared",
   await page.goto("/#/birthday-party/p/1");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   await expect(dlg.getByLabel("As amended")).toBeChecked();
   await dlg.getByLabel("As amended").uncheck();
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("Without objection").click();
@@ -1144,11 +1177,13 @@ test("a second roll call starts from the roll the screen shows, not from nothing
   await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   let dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   await dlg.getByText("Roll call", { exact: true }).click();
   await dlg.getByLabel("Ada Reyes").selectOption("yes");
   await dlg.getByRole("button", { name: "Cancel" }).click();
   await decisionButton(page).click();
   dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended"); // a reopened sheet starts with no status chosen
   await dlg.getByText("Roll call", { exact: true }).click();
   await expect(dlg.getByLabel("Ada Reyes")).toHaveValue("absent");
   await expect(dlg).toContainText("Counted from the roll: 0 yes, 0 no, 0 abstaining.");
@@ -1208,6 +1243,7 @@ test("a count that is not a whole number is refused before it is sent, and says 
   await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   const record = dlg.getByRole("button", { name: "Record decision" });
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await dlg.getByLabel(/^Yes\b/).fill("-1");
@@ -1226,6 +1262,7 @@ test("a decision says how it was decided: a count needs yes and no, abstain is 0
   await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   const record = dlg.getByRole("button", { name: "Record decision" });
   await expect(record).toBeDisabled(); // no manner is preselected
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("By consensus").click();
@@ -1252,6 +1289,7 @@ test("a count in which nobody voted is not a decision; only abstentions are", as
   await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   const record = dlg.getByRole("button", { name: "Record decision" });
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await dlg.getByLabel(/^Yes\b/).fill("0");
@@ -1431,6 +1469,7 @@ test("the Worker's refusal of a decision with no manner is said in words", async
   await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
+  await dlg.getByLabel("Status").selectOption("recommended");
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("Without objection").click();
   await dlg.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("alert")).toContainText(

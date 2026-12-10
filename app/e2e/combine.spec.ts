@@ -33,6 +33,16 @@ test("sharing a Combined passage lands a fresh reader on that change", async ({ 
   }
 });
 
+test("Select all picks every listed proposal at once, and Clear selection empties it", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.0");
+  await rail(page).getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeChecked();
+  await expect(rail(page).getByRole("checkbox", { name: "Select #9", exact: true })).toBeChecked();
+  await expect(rail(page).getByRole("button", { name: "Select all", exact: true })).toHaveCount(0);
+  await rail(page).getByRole("button", { name: "Clear selection" }).click();
+  await expect(rail(page).getByRole("checkbox", { name: "Select #4.0", exact: true })).not.toBeChecked();
+});
+
 test("Combined Markdown starts with the illustration notice and omits adopted metadata", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2");
   await page.getByRole("button", { name: "Export", exact: true }).click();

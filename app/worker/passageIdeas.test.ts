@@ -104,6 +104,15 @@ it("captures wording without a question", async () => {
   expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toEqual([]);
 });
 
+it("exports and restores a wording-only capture, whose question is empty", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const restored = await restore(await exportArchive(pat));
+  expect(restored.status, await restored.clone().text()).toBe(201);
+  const bare = structuredClone(await exportArchive(pat));
+  for (const r of bare["proposalRevisions"] as Record<string, unknown>[]) r["changes_json"] = "[]";
+  expect(await json(await restore(bare))).toMatchObject({ error: "invalid-archive" });
+}, 20_000);
+
 it("refuses a capture with neither question nor wording, and one whose wording has a stale base", async () => {
   expect((await capture({ question: undefined })).status).toBe(400);
   expect((await capture({ question: undefined, draft: { sections: [], changes: [] } })).status).toBe(400);

@@ -372,6 +372,7 @@ const WORDS: Record<string, string> = {
   "no-admin-in-archive": "That backup would leave nobody as an admin, so it was not restored.",
   "bad-request":
     "That was not accepted: check what you entered. (For example, text-direction controls and tag characters are invisible and refused.)",
+  "invalid-archive": "The backup was not accepted because some of its records are not valid. The details are listed below.",
   "bad-yaml": "That is not valid YAML, or it uses aliases (&name and *name), which are not accepted.",
   locked: "This is under consideration or decided, so its wording cannot change.",
   closed: "This proposal is closed.",
@@ -404,8 +405,7 @@ const WORDS: Record<string, string> = {
   "parent-decided": "The wording it amends has been decided. Reconsider that decision first.",
   "reopen-changed": "The decisions this would reopen changed. Review the updated list, then confirm again.",
   "open-amendments": "It has open amendments.",
-  "access-not-configured":
-    "Changing the committee's list is not set up on this site: its Cloudflare Access settings are missing. Ask an admin.",
+  "access-not-configured": "Adding or removing people is not set up on this site yet. Ask an admin.",
   "base-unavailable": "The text this was based on can no longer be found.",
   "review-not-configured": "Machine review is not set up for this site. Ask an admin.",
   "confirm-third-party": "Confirm that proposal and adopted text may be sent to the review service.",

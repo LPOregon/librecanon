@@ -56,7 +56,7 @@ export async function commitStored(ctx: Ctx, statements: D1Statement[], patch: P
   const route = ctx.route ?? "write";
   const engine = storingEngine(ctx.deps);
   const note = (why: string) => `write: snapshot patch declined (${route}, ${why})`;
-  const declined = (why: string): void => console.error(note(why));
+  const declined = (why: string): void => console.warn(note(why));
   if (!engine || attempted.has(ctx)) {
     // A retry gets no second patch: preparing one per attempt could spend the request's queries before a commit lands,
     // failing the save with "outcome unknown" (SPEC §20).

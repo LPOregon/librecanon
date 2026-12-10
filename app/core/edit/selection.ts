@@ -8,7 +8,15 @@ import { effectiveText } from "./draft";
 type Highlight = { text: string; block?: { text: string; start: number } };
 
 /** A passage the editor opens on: 0-based source lines `[start, end)`. A section or article is inserted at `start`. */
-export type Seed = { docId: string; start: number; end: number; baseSha?: string; section?: boolean | "article"; highlight?: Highlight };
+export type Seed = {
+  docId: string;
+  start: number;
+  end: number;
+  baseSha?: string;
+  section?: boolean | "article";
+  highlight?: Highlight;
+  /** The whole section, heading included, struck: the wording starts empty. */ strike?: true;
+};
 
 /** What the rendered document says a selection touched: whole paragraphs of the comparison text, and changed hunks with their owners. */
 export type Hit = {
@@ -85,5 +93,13 @@ export function changedSeeds(
     const around = end > start ? null : (paragraphAt(lines, start) ?? (start > 0 ? paragraphAt(lines, start - 1) : null));
     ranges.push(around ?? [start, end]);
   }
-  return mergeRanges(ranges).map(([start, end]) => ({ docId, start, end, ...(sha && { baseSha: sha }) }));
+  // Sentences of one paragraph read as one wording in the editor: two passages there would each be filled with the whole paragraph.
+  const merged = mergeRanges(ranges).reduce<Array<[number, number]>>((out, r) => {
+    const last = out.at(-1);
+    const para = last && paragraphAt(lines, last[1] - 1);
+    if (last && para && r[0] < para[1]) last[1] = Math.max(last[1], r[1]);
+    else out.push([...r]);
+    return out;
+  }, []);
+  return merged.map(([start, end]) => ({ docId, start, end, ...(sha && { baseSha: sha }) }));
 }

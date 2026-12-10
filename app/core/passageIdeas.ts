@@ -19,6 +19,8 @@ export type IdeaSummary = {
   author: string;
   resolvedAt: string | null;
   earlierExcerpt?: string;
+  /** Replies by people with a role, from the list read only (absent when none). */
+  replyCount?: number;
   filed: { id: string; number: number } | null;
   /** The unfiled wording for this document, from the list read only. */
   changes?: { docId: string; baseSha: string; text: string }[];

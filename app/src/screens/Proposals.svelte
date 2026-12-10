@@ -10,6 +10,7 @@
   } from "../../core/proposalActivity";
   import { mayComment, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
+  import { unsentDrafts } from "../../core/edit/draft";
   import { setUnitWords } from "../../core/edit/sections";
   import { loadSuggestionActivity, SuggestionActivityDenied } from "../../core/passageClient";
   import ProposalActivity from "./ProposalActivity.svelte";
@@ -21,6 +22,7 @@
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { isDecided, placementOf } from "../../core/decision";
   import { hashFor } from "../../core/route";
+  import { fmtDate, upcomingConvention } from "../../core/format";
   import { AWAITING_DECISION, LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../../core/state";
   import { ruleFor } from "../../core/minority";
   import {
@@ -156,15 +158,41 @@
     needle === "" ||
     p.id.toLowerCase().includes(needle) ||
     p.title.toLowerCase().includes(needle) ||
-    p.author.toLowerCase().includes(needle);
+    p.author.toLowerCase().includes(needle) ||
+    p.body.some((part) => part.text.toLowerCase().includes(needle)) ||
+    Object.values(p.edits).some((edits) => edits.some(([, , rep]) => rep.join("\n").toLowerCase().includes(needle)));
   // The search and the article choice narrow the header and every status count, so they always agree with the list.
   const searched = $derived(inView.filter(matches));
   const scoped = $derived(section === "" ? searched : searched.filter((p) => keysOf(p).includes(section)));
   const filtered = (f: string, from = scoped) =>
     f === AWAITING_DECISION ? from.filter((p) => p.state === "open" && !isDecided(set, p)) : visibleProposals(from, f);
   // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
+  // Where undecided proposals go next (SPEC §8): the same date the proposal page shows, absent once it has passed.
+  const convention = $derived.by(() => {
+    const conv = upcomingConvention(set.config);
+    if (!conv) return "";
+    return `The committee’s recommendations go to ${conv.name} on ${fmtDate(conv.date)}.`;
+  });
+  const me = $derived($session);
+  const unsent = $derived(unsentDrafts(Object.keys(localStorage), me?.activityOwner, set.id));
   const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
   const countOf = (f: string): number => filtered(f).length;
+  // "Awaiting decision" is the open, undecided proposals; when a status chip already lists exactly those (all of them still in the first status), the two read as the same filter.
+  const showAwaiting = $derived.by(() => {
+    if (filter === AWAITING_DECISION) return true;
+    const waiting = filtered(AWAITING_DECISION)
+      .map((p) => p.id)
+      .join();
+    return (
+      waiting !== "" &&
+      !set.config.statuses.some(
+        (s) =>
+          filtered(s.id)
+            .map((p) => p.id)
+            .join() === waiting,
+      )
+    );
+  });
   // Proposals per article under the current status and search, counted once rather than per option.
   const perSection = $derived.by(() => {
     const counts = new Map<string, number>();
@@ -404,6 +432,10 @@
   <div class="head">
     <h1>{set.config.name}</h1>
     <p class="meta">{summary}</p>
+    {#if convention}<p class="meta">{convention}</p>{/if}
+    {#if unsent > 0}<p class="meta">
+        You have {plural(unsent, "unsent draft")} of wording in this browser. Open the Text to carry on.
+      </p>{/if}
   </div>
 
   <div class="toolbar no-print">
@@ -438,14 +470,18 @@
         <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
           All {countOf("all")}
         </button>
-        <button type="button" class="chip" aria-pressed={filter === AWAITING_DECISION} onclick={() => toggleFilter(AWAITING_DECISION)}>
-          Awaiting decision {countOf(AWAITING_DECISION)}
-        </button>
-        {#each filterStatuses as s (s.id)}
-          <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => toggleFilter(s.id)}>
-            {s.label}
-            {countOf(s.id)}
+        {#if showAwaiting}
+          <button type="button" class="chip" aria-pressed={filter === AWAITING_DECISION} onclick={() => toggleFilter(AWAITING_DECISION)}>
+            Awaiting decision {countOf(AWAITING_DECISION)}
           </button>
+        {/if}
+        {#each filterStatuses as s (s.id)}
+          {#if filter === s.id || countOf(s.id) > 0}
+            <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => toggleFilter(s.id)}>
+              {s.label}
+              {countOf(s.id)}
+            </button>
+          {/if}
         {/each}
         <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
           Withdrawn {countOf("withdrawn")}
@@ -456,7 +492,7 @@
     <input
       class="input"
       type="search"
-      placeholder="Find by title, number or person"
+      placeholder="Find by title, number, person or wording"
       aria-label="Find a proposal"
       bind:value={() => view.query, (query) => show({ query })}
     />
@@ -502,6 +538,10 @@
       {:else}
         <p class="lead">No proposals match these filters.</p>
         <p>Try another status, {words.top} or search.</p>
+        {#if view.query !== "" && section !== ""}
+          <p>The search for “{view.query}” is still applied to {sectionShort(section)}.</p>
+          <button type="button" class="btn" onclick={() => show({ query: "" })}>Clear the search</button>
+        {/if}
         <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
       {/if}
     </div>
