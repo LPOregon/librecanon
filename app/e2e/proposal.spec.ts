@@ -510,16 +510,42 @@ test("the status sheet starts from the current status each time it opens", async
   await empty();
 });
 
+test("focus returns to Set status once the status is saved", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.2");
+  const opener = aside(page).getByRole("button", { name: "Set status", exact: true });
+  await opener.click();
+  await page.getByRole("dialog", { name: "Set status" }).getByRole("button", { name: "Set status" }).click();
+  await expect(opener).toBeFocused(); // disabled while the write runs, so focus can only be there once it is done
+});
+
+test("focus returns to Record the committee's decision once it is saved", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.2");
+  const opener = aside(page).getByRole("button", { name: "Record the committee's decision", exact: true });
+  await opener.click();
+  const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
+  await dlg.getByLabel("Status").selectOption("recommended");
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
+  for (const f of [/^Yes\b/, /^No\b/, /^Abstentions\b/]) await dlg.getByLabel(f).fill("1");
+  await dlg.getByRole("button", { name: "Record decision" }).click();
+  await expect(opener).toBeFocused(); // disabled while the write runs, so focus can only be there once it is done
+});
+
 test("a refused status keeps what was typed for the next open", async ({ page }) => {
   await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "stale-revision" } }]);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
   const dlg = page.getByRole("dialog", { name: "Set status" });
-  await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+  const opener = aside(page).getByRole("button", { name: "Set status", exact: true });
+  await opener.click();
   await dlg.getByLabel("Note").fill("Still here.");
   await dlg.getByRole("button", { name: "Set status" }).click();
   await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
-  await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+  await expect(opener).toBeFocused(); // a refused write hands focus back too
+  await opener.click();
   await expect(dlg.getByLabel("Note")).toHaveValue("Still here.");
 });
 

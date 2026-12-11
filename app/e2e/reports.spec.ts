@@ -461,7 +461,7 @@ test("a chair confirms publication once and reaches its permanent link", async (
   await expect(page).toHaveURL(/reports\/draft-1$/);
   await expect(page.getByRole("heading", { name: "Town hall packet" })).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
-  await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toHaveCount(0);
   expect(writes.map((write) => write.path)).toEqual(["/api/editions"]);
 });
 

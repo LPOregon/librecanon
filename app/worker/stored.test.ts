@@ -518,9 +518,12 @@ describe("every other write leaves the body behind, and the next read rebuilds i
   });
 
   it("a restore drops the body, its paths and edit lists, and the first read rebuilds from what was restored", async () => {
+    await ok(await propose({ bylaws: say("Two.", "Dos.") }, 1)); // an amendment is what has an edit list
     const archive = await exportArchive(ADMIN);
     expect(Object.keys(archive).join()).not.toMatch(/snapshot/i);
     await ok(await comment(1));
+    await read(); // the first read stores the body, its paths and edit lists
+    expect((await t.db.prepare("SELECT count(*) AS n FROM snapshot_edits").first<{ n: number }>())!.n).toBeGreaterThan(0);
     const res = await restore(archive, ADMIN);
     await ok(res);
     for (const table of ["snapshot_body", "snapshot_paths", "snapshot_edits"])

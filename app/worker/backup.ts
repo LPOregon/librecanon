@@ -526,7 +526,8 @@ export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisib
     ...(settings["visibility"] === "private" && liveVisibility !== "private"
       ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")]
       : []),
-    // The stored snapshot is derived from what is being replaced: dropped, not left to age out. Its edit lists go with their revisions.
+    // The stored snapshot is derived from what is being replaced: dropped, not left to age out. Edit lists too, not left to the FK cascade.
+    db.prepare("DELETE FROM snapshot_edits"),
     db.prepare("DELETE FROM snapshot_body"),
     db.prepare("DELETE FROM snapshot_paths"),
     ...[...NAMES].reverse().map((k) => db.prepare(`DELETE FROM ${TABLES[k]!.sql}`)),

@@ -132,6 +132,34 @@ test("an admin can also make chairs and admins, and is told when the sign-in lis
   expect(sent[1]!.body).toEqual({ action: "set-admin", id: 7, admin: true });
 });
 
+test("a people editor takes focus on open and gives it back to its button on Escape, Cancel and Save", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  await mockRoster(page, [
+    { id: 3, name: "Chris Chair", role: "chair" },
+    { id: 7, name: "Bea Member", role: "member" },
+  ]);
+  await mockWrites(page);
+  await page.goto("/#/birthday-party/admin");
+  const rename = page.getByRole("button", { name: "Rename Bea Member" });
+  await rename.click();
+  await expect(page.getByLabel("New name")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("New name")).toHaveCount(0);
+  await expect(rename).toBeFocused();
+
+  const role = page.getByRole("button", { name: "Change role of Bea Member" });
+  await role.click();
+  await expect(page.getByLabel("Role for Bea Member")).toBeFocused();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(role).toBeFocused();
+
+  await rename.click();
+  await page.getByLabel("New name").fill("Beatrice Member");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Renamed.");
+  await expect(page.getByRole("button", { name: /^Rename Bea/ })).toBeFocused();
+});
+
 test("a chair changes a role, renames and removes a person from the table without typing an email", async ({ page }) => {
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, [
@@ -699,16 +727,20 @@ test("a chair changes a person's address: the current one is shown, the new one 
     { path: "/api/members", times: 1, json: { ok: true, dataVersion: 3, signIn: { added: true, removed: true } } },
   ]);
   await page.goto("/#/birthday-party/admin");
-  await page.getByRole("button", { name: "Change the address of Bea Member" }).click();
+  const change = page.getByRole("button", { name: "Change the address of Bea Member" });
+  await change.click();
   await expect(page.getByText("Signs in now as bea.old@example.org.")).toBeVisible();
+  await expect(page.getByLabel("New address")).toBeFocused(); // still there once the read finishes
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   await page.getByLabel("New address").fill("taken@example.org");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("already belongs to someone");
+  await expect(page.getByLabel("New address")).toBeFocused(); // a refused save keeps the keyboard in the editor
   await page.getByLabel("New address").fill("bea.new@example.org");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Bea Member now signs in with the new address.");
   await expect(page.getByText("bea.old@example.org")).toHaveCount(0); // gone with the editor
+  await expect(change).toBeFocused();
   expect(sent.map((s) => s.body)).toEqual([
     { action: "reveal", id: 7 },
     { action: "re-address", id: 7, email: "taken@example.org" },

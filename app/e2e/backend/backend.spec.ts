@@ -1303,13 +1303,13 @@ template:
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   };
   await publish("draft-1", "Town hall packet");
-  await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toBeVisible();
   await expect(page.locator(".published-edition")).toContainText("twenty days");
   await page.pdf({ path: testInfo.outputPath("draft.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
 
   const b = await recommend("Choose a different deadline", "thirty", "Alternative deadline rationale.");
   await publish("final", "Convention packet", "final");
-  await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Full text as amended omitted.*incompatible changes/)).toBeVisible();
   const c = await recommend("Offer a late substitute", "forty", "Late recommendation rationale.");
   await publish("supplement-1", "Late supplement");
@@ -1320,7 +1320,7 @@ template:
   await expect(page.locator("del").first()).toContainText("ten days");
   await expect(page.locator("ins").first()).toContainText("forty days");
   await page.pdf({ path: testInfo.outputPath("supplement.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
-  await page.getByRole("button", { name: "Complete report" }).click();
+  await page.getByRole("radio", { name: "Complete report" }).check({ force: true });
   await expect(page.getByRole("heading", { name: `#${b} — Choose a different deadline` })).toBeVisible();
 
   const reader = await browser.newPage({ baseURL: "http://127.0.0.1:8788", viewport: { width: 390, height: 844 } });

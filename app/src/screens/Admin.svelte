@@ -342,14 +342,30 @@
   let draft = $state("");
   /** The address now on the sign-in list for the row being re-addressed: asked of the Worker for that one row, held only while the editor is open (SPEC §10). */
   let current = $state<string | null | false | undefined>(undefined); // undefined: asking; null: none on the list; false: could not be read
-  const edit = (p: Person, kind: "role" | "name" | "address") => {
+  const focusEditor = (id: number) => document.querySelector<HTMLElement>(`tr[data-person="${id}"] .field :is(input, select)`)?.focus();
+  const edit = async (p: Person, kind: "role" | "name" | "address") => {
     editing = { id: p.id, kind };
     draft = kind === "name" ? p.name : kind === "address" ? "" : (p.role ?? "member");
     current = undefined;
+    await tick();
+    focusEditor(p.id);
+  };
+  /** Leave the editor and return focus to the button that opened it on that row (looked up once the row has re-rendered). */
+  const closeEdit = async () => {
+    const was = editing;
+    editing = null;
+    current = undefined;
+    await tick();
+    if (was) document.querySelector<HTMLElement>(`tr[data-person="${was.id}"] [data-edit="${was.kind}"]`)?.focus();
+  };
+  const escapeCancels = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || busy || e.isComposing || e.defaultPrevented) return;
+    e.preventDefault();
+    void closeEdit();
   };
   // A read that changes nothing, like findUnmatched: a refusal says why and leaves the editor open to type the new address anyway.
   const reveal = async (p: Person) => {
-    edit(p, "address");
+    await edit(p, "address"); // open and focus the editor before busy starts, so the read cannot reorder them
     error = notice = null;
     busy = true;
     try {
@@ -380,12 +396,14 @@
           : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
     if (data && kind === "address") notice = `${p.name} now signs in with the new address.${signInNote(data)}`;
     if (data) {
-      editing = null;
-      current = undefined;
+      void closeEdit();
+      return;
     }
     // A name is instance-wide: the Worker refuses a chair who renames someone who also sits in another committee, which the roster cannot show.
-    else if ((kind === "name" || kind === "address") && error === refusalText({ status: 403, error: "forbidden" }))
+    if ((kind === "name" || kind === "address") && error === refusalText({ status: 403, error: "forbidden" }))
       error = `Only an admin can ${kind === "name" ? "rename" : "change the address of"} someone who also sits on another committee.`;
+    await tick(); // the editor stays open: keep the keyboard in it, where the refusal is read
+    focusEditor(p.id);
   };
   const setAdmin = async (p: Person, admin: boolean) => {
     const data = await people("set-admin", { id: p.id, admin }, admin ? "Made an admin." : "No longer an admin.");
@@ -686,11 +704,16 @@
         </thead>
         <tbody>
           {#each roster.filter((p) => p.role !== null || isAdmin) as p (p.id)}
-            <tr>
+            <tr data-person={p.id}>
               <th scope="row" data-label="Name">
                 {#if editing?.id === p.id && editing.kind === "name"}
                   <label class="field">
-                    New name <input class="input" value={draft} oninput={(e) => (draft = e.currentTarget.value)} />
+                    New name <input
+                      class="input"
+                      value={draft}
+                      oninput={(e) => (draft = e.currentTarget.value)}
+                      onkeydown={escapeCancels}
+                    />
                   </label>
                   <span class="help">Earlier records keep the name they were written with.</span>
                 {:else if editing?.id === p.id && editing.kind === "address"}
@@ -711,6 +734,7 @@
                       autocomplete="off"
                       value={draft}
                       oninput={(e) => (draft = e.currentTarget.value)}
+                      onkeydown={escapeCancels}
                     />
                   </label>
                   <span class="help">
@@ -729,7 +753,7 @@
                   {#if editing?.id === p.id && editing.kind === "role"}
                     <label class="field">
                       Role for {p.name}
-                      <select class="input" value={draft} onchange={(e) => (draft = e.currentTarget.value)}>
+                      <select class="input" value={draft} onchange={(e) => (draft = e.currentTarget.value)} onkeydown={escapeCancels}>
                         {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
                       </select>
                     </label>
@@ -751,22 +775,14 @@
                   >
                     Save
                   </button>
-                  <button
-                    class="btn is-plain"
-                    disabled={busy}
-                    onclick={() => {
-                      editing = null;
-                      current = undefined;
-                    }}
-                  >
-                    Cancel
-                  </button>
+                  <button class="btn is-plain" disabled={busy} onclick={() => void closeEdit()}>Cancel</button>
                 {:else if mayAct(p)}
                   {#if set}<button
                       class="btn is-plain"
                       disabled={busy || blocked}
                       aria-label={`${p.role === null ? "Give a role to" : "Change role of"} ${p.name}`}
-                      onclick={() => edit(p, "role")}
+                      data-edit="role"
+                      onclick={() => void edit(p, "role")}
                     >
                       {p.role === null ? "Give a role" : "Change role"}
                     </button>{/if}
@@ -779,13 +795,20 @@
                     >
                       Add address again
                     </button>{/if}
-                  <button class="btn is-plain" disabled={busy || blocked} aria-label={`Rename ${p.name}`} onclick={() => edit(p, "name")}>
+                  <button
+                    class="btn is-plain"
+                    disabled={busy || blocked}
+                    aria-label={`Rename ${p.name}`}
+                    data-edit="name"
+                    onclick={() => void edit(p, "name")}
+                  >
                     Rename
                   </button>
                   <button
                     class="btn is-plain"
                     disabled={busy || blocked}
                     aria-label={`Change the address of ${p.name}`}
+                    data-edit="address"
                     onclick={() => void reveal(p)}
                   >
                     Change address

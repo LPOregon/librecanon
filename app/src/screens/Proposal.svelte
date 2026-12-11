@@ -826,7 +826,7 @@
 {:else}
   {@const proposal = p}
   {@const comparisonParent = comparison === "parent" ? ownParent(set, proposal) : undefined}
-  <main>
+  <main tabindex="-1">
     <EditPopover
       {set}
       sourceIds={[proposal.id]}
@@ -1214,6 +1214,7 @@
                 <button
                   type="button"
                   class="btn"
+                  data-action={a.id}
                   class:is-primary={a.primary && pagePrimary}
                   class:is-danger={a.danger}
                   disabled={busy || blocked}
@@ -1232,10 +1233,10 @@
           {/if}
           {#if stage?.kind === "considering" || stage?.kind === "decided" || actions.some((a) => a.id === "decision")}
             {@const g = guidanceOf(set)[0]}
+            {@const basis = g?.rule?.basis ? ` (${g.rule.basis})` : ""}
             {#if g?.rule}
               <p class="help">
-                {#if g.isDefault}No threshold configured for this committee.
-                {/if}{g.title}: {g.rule.label}{#if g.rule.basis}{" "}({g.rule.basis}){/if}.
+                {#if g.isDefault}No threshold configured for this committee.{" "}{/if}{g.title}: {g.rule.label}{basis}.
               </p>
             {:else}
               <p class="help">No threshold configured.</p>
@@ -1250,6 +1251,7 @@
                 <button
                   type="button"
                   class="btn"
+                  data-action={a.id}
                   class:is-primary={a.primary && pagePrimary}
                   class:is-danger={a.danger}
                   disabled={busy || blocked}
@@ -1456,6 +1458,7 @@
           <button
             type="button"
             class="btn"
+            data-action={primary.id}
             class:is-primary={pagePrimary}
             bind:this={primaryBtn}
             disabled={busy || blocked}
@@ -1471,7 +1474,14 @@
           </button>
           <Popover id="proposal-actions">
             {#each rest as a (a.label)}
-              <button type="button" popovertarget="proposal-actions" popovertargetaction="hide" disabled={busy || blocked} onclick={a.run}>
+              <button
+                type="button"
+                data-action={a.id}
+                popovertarget="proposal-actions"
+                popovertargetaction="hide"
+                disabled={busy || blocked}
+                onclick={a.run}
+              >
                 {a.label}
               </button>
             {/each}

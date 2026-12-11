@@ -297,6 +297,23 @@
     foldOpen = true;
   };
   let reconsiderOpen = $state(false);
+  /**
+   * The opener was disabled while the write ran, so the dialog's own focus return found nothing: look it up fresh (the list re-rendered).
+   * An unknown outcome leaves focus to the recovery notice; with no enabled opener it goes to the "More actions" button, then the page.
+   */
+  const refocus = async (saved: boolean, action: "status" | "decision") => {
+    keepStatusDraft = !saved;
+    if ($writeRecovery !== null) return;
+    await tick();
+    const opener = [...document.querySelectorAll<HTMLButtonElement>(`main [data-action="${action}"]`)].find(
+      (b) => b.offsetParent !== null && !b.disabled,
+    );
+    (
+      opener ??
+      document.querySelector<HTMLElement>('main [aria-label="More actions"]') ??
+      document.querySelector<HTMLElement>("main")
+    )?.focus();
+  };
   const submitStatus = (proposal: { number: number; revision: number }) => {
     const status = statusId;
     if (!status) return;
@@ -318,9 +335,7 @@
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
         ...(tally && { tally }),
       }),
-    ).then((saved) => {
-      keepStatusDraft = !saved;
-    });
+    ).then((saved) => refocus(saved, "status"));
   };
 
   const voteCount = () => voteCountOf(manner, counts, rollNow);
@@ -362,9 +377,7 @@
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
         ...count,
       }),
-    ).then((saved) => {
-      keepStatusDraft = !saved;
-    });
+    ).then((saved) => refocus(saved, "decision"));
   };
 
   // The recorder states the result: a favourable count may carry a motion to remove the item (SPEC §5).

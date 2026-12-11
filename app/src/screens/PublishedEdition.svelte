@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { diffLines, diffWordsWithSpace } from "diff";
   import Markdown from "../Markdown.svelte";
+  import Seg from "../Seg.svelte";
   import { editionHistory } from "../../core/edition";
   import { plainLine } from "../../core/outline";
   import { fmtLocalDate } from "../../core/format";
@@ -66,6 +67,12 @@
   const comparison = $derived(current && older ? diffEditions(older, current) : undefined);
   const canShowComposite = $derived(!!current?.composite.included && !!current.compositeTexts);
   const supplement = $derived(current?.supplement);
+  const viewOptions = $derived([
+    ...(supplement ? [{ value: "supplement" as const, label: "Supplement" }] : []),
+    { value: "report" as const, label: supplement ? "Complete report" : "Report" },
+    { value: "notice" as const, label: "Notice" },
+    ...(canShowComposite ? [{ value: "composite" as const, label: "Full text as amended" }] : []),
+  ]);
   const items = $derived(current ? editionItems(current, view) : []);
   const cutItems = $derived(current ? editionCutItems(current, view) : []);
   const explained = $derived(current ? editionCutIds(current) : new Set<string>());
@@ -299,7 +306,12 @@
       Try again
     </button>
   {:else if !current}
-    <p role="status">Loading edition…</p>
+    <div role="status" aria-label="Loading">
+      <span class="visually-hidden">Loading…</span>
+      <span class="skeleton is-title" aria-hidden="true"></span>
+      <span class="skeleton is-row" aria-hidden="true"></span>
+      <span class="skeleton is-row" aria-hidden="true"></span>
+    </div>
   {:else if compare && older && comparison}
     <h1>Compare editions</h1>
     <p>
@@ -368,47 +380,8 @@
       {@const links = editionLinks(current, window.location.href)}
       <p><a href={links.final}>Final edition</a> · <a href={links.complete}>Complete edition</a></p>
     {/if}
-    <div class="toolbar no-print" role="group" aria-label="Published document">
-      {#if supplement}<button
-          type="button"
-          class="btn"
-          aria-pressed={view === "supplement"}
-          onclick={() => {
-            view = "supplement";
-          }}
-        >
-          Supplement
-        </button>{/if}
-      <button
-        type="button"
-        class="btn"
-        aria-pressed={view === "report"}
-        onclick={() => {
-          view = "report";
-        }}
-      >
-        {supplement ? "Complete report" : "Report"}
-      </button>
-      <button
-        type="button"
-        class="btn"
-        aria-pressed={view === "notice"}
-        onclick={() => {
-          view = "notice";
-        }}
-      >
-        Notice
-      </button>
-      {#if canShowComposite}<button
-          type="button"
-          class="btn"
-          aria-pressed={view === "composite"}
-          onclick={() => {
-            view = "composite";
-          }}
-        >
-          Full text as amended
-        </button>{/if}
+    <div class="toolbar no-print">
+      <Seg label="Published document" name="edition-view" options={viewOptions} bind:value={view} />
       <button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>
       <button type="button" class="btn is-plain" onclick={() => download("md")}>Markdown</button>
       <button type="button" class="btn is-plain" onclick={() => download("txt")}>Plain text</button>

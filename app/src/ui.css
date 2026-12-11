@@ -918,9 +918,14 @@ label.chip:has(:checked) {
 
 /* ---- Document and redline ---- */
 
+/* Rule text: the published edition's lines (one sentence per line) read like the document, never monospace (DESIGN §7). */
+.doc,
+.published-edition pre,
+.edition-composite {
+  font: 400 var(--t-read) / 1.65 var(--serif);
+}
 .doc {
   container-type: inline-size;
-  font: 400 var(--t-read) / 1.65 var(--serif);
 }
 .doc :is(h2, h3, p, .hunk, .gap) {
   max-width: var(--measure);
@@ -2019,20 +2024,24 @@ dialog.sheet > .body {
 .edition-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
+  gap: var(--s-4);
 }
 .published-edition pre,
 .edition-composite {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  max-inline-size: var(--measure);
 }
-.edition-composite {
-  font-family: monospace;
+.edition-prose {
+  max-inline-size: var(--measure);
+}
+.published-edition > .toolbar {
+  margin-block-end: var(--s-4);
 }
 .edition-composite > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(3rem, 15%);
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(var(--s-7), 15%);
+  gap: var(--s-2);
   min-height: 1lh;
 }
 .published-edition del {
