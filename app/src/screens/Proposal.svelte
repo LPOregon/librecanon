@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { LETTER_ID } from "../../core/ids";
   import {
     activityChanged,
     activityLabel,
@@ -31,7 +30,7 @@
   import { refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../../core/state";
   import { numberedSegments, projectNumbering } from "../../core/structuralNumbering";
   import { articlesTouched, procedureFor, statusChipOf, subUnitOf } from "../../core/compute";
-  import { conflictMap } from "../../core/report";
+  import { conflictMap, decidedAgainst } from "../../core/report";
   import {
     boundWording,
     countOf,
@@ -90,6 +89,8 @@
   let { set, id, activity }: { set: SetSnapshot; id: string; activity?: ActivitySection | "explanation" } = $props();
 
   const p = $derived(set.proposals.find((q) => q.id === id));
+  // Decided against: it no longer clashes with the rest (conflictMap), so its own page says what it would have done.
+  const settled = $derived(!!p && decidedAgainst(set, p));
   const conflicts = $derived(p && p.state === "open" ? (conflictMap(set, p.id).get(p.id) ?? []) : []);
   let picks = $state<Record<string, string>>({});
   let wordingView = $state<"proposed" | "redline">("proposed");
@@ -192,6 +193,37 @@
   const chip = $derived(p ? statusChipOf(set, p) : null);
   // What happens next for an open top-level proposal the committee has not decided; absent when the committee set no convention date,
   // or the date has passed (SPEC §8).
+  // The held-over line is the page's first news for someone arriving on a phone, so it stays out of the folded part.
+  const heldOver = $derived.by(() => {
+    const last = p?.stateHistory.at(-1);
+    if (!p || p.state !== "open" || isDecided(set, p) || last?.event !== "held-over" || !last.to) return null;
+    return { to: last.to, note: last.note, past: last.to < new Date().toLocaleDateString("en-CA") };
+  });
+  const narrowQuery = typeof matchMedia === "function" ? matchMedia("(width < 48rem)") : null;
+  let narrow = $state(narrowQuery?.matches ?? false);
+  $effect(() => {
+    if (!narrowQuery) return;
+    const on = () => (narrow = narrowQuery.matches);
+    narrowQuery.addEventListener("change", on);
+    return () => narrowQuery.removeEventListener("change", on);
+  });
+  // A sheet opened from "Other actions" has no visible opener once it closes (the menu closed with the click), so the browser drops focus on
+  // the page: put it back on the menu button, or on "More actions" on a phone. A dialog whose opener is still on screen keeps its own return.
+  $effect(() => {
+    const back = (e: Event) => {
+      if (!(e.target instanceof HTMLDialogElement)) return;
+      void tick().then(() => {
+        const a = document.activeElement;
+        // The closed dialog still holds focus for a moment, then the browser drops it on the page.
+        if (a && a !== document.body && !a.closest("dialog:not([open])")) return;
+        [...document.querySelectorAll<HTMLElement>('main [data-menu="stage"], main [aria-label="More actions"]')]
+          .find((b) => b.offsetParent !== null)
+          ?.focus();
+      });
+    };
+    document.addEventListener("close", back, true);
+    return () => document.removeEventListener("close", back, true);
+  });
   const nextStep = $derived.by(() => {
     const conv = upcomingConvention(set.config);
     if (!p || p.state !== "open" || p.parentId || withdrawn || !conv || isDecided(set, p)) return "";
@@ -242,7 +274,15 @@
       (redacted || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))),
   );
   // Zone 1 is Stage and decision (the next lifecycle step); zone 2 is Take part and read (SPEC §8 item 3).
-  type Action = { id?: "status" | "decision"; label: string; run: () => void; zone: 1 | 2; primary?: boolean; danger?: boolean };
+  type Action = {
+    id?: "status" | "decision";
+    label: string;
+    run: () => void;
+    zone: 1 | 2;
+    primary?: boolean;
+    danger?: boolean;
+    menu?: boolean;
+  };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const decidedLock = $derived(p !== undefined && p.locked && decided);
   // The chair's gold button is the decision while the committee has the proposal under consideration; otherwise Comment, as for a member (DESIGN §8).
@@ -340,10 +380,11 @@
         run: () => decisionSheets?.openDecision(),
       });
     if (proposing && open && !decidedLock && eligible.length > 0)
-      list.push({ id: "status", label: "Set status", zone: 1, run: () => decisionSheets?.openStatus() });
-    if (isChair && open && standing) list.push({ label: "Undo this decision", zone: 1, run: () => decisionSheets?.openReconsider() });
+      list.push({ id: "status", label: "Set status", zone: 1, menu: true, run: () => decisionSheets?.openStatus() });
+    if (isChair && open && standing)
+      list.push({ label: "Undo this decision", zone: 1, menu: true, run: () => decisionSheets?.openReconsider() });
     if (isChair && open && placementOf(set, proposal) !== null)
-      list.push({ label: "Record a placement vote", zone: 1, run: () => decisionSheets?.openPlacement() });
+      list.push({ label: "Record a placement vote", zone: 1, menu: true, run: () => decisionSheets?.openPlacement() });
     // Below a decided level it reopens that decision too, so the chair says how the committee agreed (SPEC §5).
     if (isChair && open && !proposal.locked)
       list.push({
@@ -352,10 +393,10 @@
         run: () => decisionSheets?.consider(),
       });
     if (isChair && open && proposal.locked && !decided)
-      list.push({ label: "Return to drafting", zone: 1, run: () => decisionSheets?.openRelease() });
-    if (isChair && open && !decidedLock) list.push({ label: "Hold over", zone: 1, run: () => decisionSheets?.openHoldOver() });
+      list.push({ label: "Return to drafting", zone: 1, menu: true, run: () => decisionSheets?.openRelease() });
+    if (isChair && open && !decidedLock) list.push({ label: "Hold over", zone: 1, menu: true, run: () => decisionSheets?.openHoldOver() });
     if (isChair && open && !decidedLock && !proposal.minorityReport)
-      list.push({ label: "Competing versions", zone: 1, run: () => decisionSheets?.openAlternatives() });
+      list.push({ label: "Competing versions", zone: 1, menu: true, run: () => decisionSheets?.openAlternatives() });
     if (update) list.push(update);
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open && !ownParent(set, proposal)?.minorityReport) {
       list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => decisionSheets?.askFold(proposal) });
@@ -858,7 +899,12 @@
       <div class="proposal-title">
         <span class="id">#{proposal.id}</span>
         <h1>{proposal.title}</h1>
-        {#if updatedOnOpen === proposal.id}<span class="chip" title="Changed since you last opened it in this browser">Updated</span>{/if}
+        {#if updatedOnOpen === proposal.id}<span
+            class="chip"
+            title="Changed since you last opened it in this browser. Opening it clears this mark; new comments and wording stay marked until you read them."
+          >
+            Updated
+          </span>{/if}
       </div>
       <p class="meta">
         <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} {withdrawn} placement={chip?.placement} />
@@ -878,7 +924,7 @@
           </span>
         {/if}
         {#if proposal.behind}
-          <span class="pair">·&nbsp;<BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
+          <span>·&nbsp;<BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
         {/if}
       </p>
       {#if conflicts.length > 0}
@@ -886,21 +932,27 @@
           {#each conflicts as other, i (other)}
             {#if i > 0}{" · "}{/if}
             <a href={hashFor({ kind: "combine", set: set.id, sel: { ids: [proposal.id, other], blanks: {} }, glance: true })}>
-              Conflicts with #{other}
+              {settled ? "Would have conflicted with" : "Conflicts with"} #{other}
             </a>
           {/each}
         </p>
       {/if}
-      {#if LETTER_ID.test(proposal.id.split(".")[0]!)}<p class="meta">
-          #{proposal.id} is a working id: it names this item while the committee works on it, and is not a section or report number.
-        </p>{/if}
-      {#if proc.label && proc.detail}<p class="meta">{proc.label}: {proc.detail}</p>{/if}
-      {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
-      {#if proposal.passedFirst}<p class="meta">
-          Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
-        </p>{/if}
-      {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
-      {#if nextStep}<p class="meta">{nextStep}</p>{/if}
+      {#if heldOver}
+        <p class="meta">
+          {heldOver.past ? "Was held" : "Held"} over to {fmtDate(heldOver.to)}{heldOver.note ? `: ${heldOver.note}` : ""}
+        </p>
+      {/if}
+      <!-- On a phone these background lines fold away, so the wording is nearer the top of the page (#146). -->
+      <details class="head-more" open={!narrow}>
+        <summary class="only-narrow">About this proposal</summary>
+        {#if proc.label && proc.detail}<p class="meta">{proc.label}: {proc.detail}</p>{/if}
+        {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
+        {#if proposal.passedFirst}<p class="meta">
+            Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
+          </p>{/if}
+        {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
+        {#if nextStep}<p class="meta">{nextStep}</p>{/if}
+      </details>
       {#if answeredBy.length > 0}
         <p class="meta">
           {answeredBy.length === 1
@@ -980,7 +1032,7 @@
             <Markdown text={s.text} />
           </section>
         {/each}
-        <ReportRationale {set} {proposal} land={activity === "explanation"} toast={(text) => toaster?.show(text)} />
+        <ReportRationale {set} {proposal} {isAuthor} land={activity === "explanation"} toast={(text) => toaster?.show(text)} />
         {#if unpicked.length > 0}
           <section>
             <h2>Blanks</h2>
@@ -1103,7 +1155,9 @@
         {/if}
         <section>
           <h2 id="proposal-comments" tabindex="-1">
-            Discussion ({proposal.comments.length}){newComments.length ? ` · ${newComments.length} new` : ""}
+            Discussion{proposal.comments.length ? ` (${proposal.comments.length})` : ""}{newComments.length
+              ? ` · ${newComments.length} new`
+              : ""}
           </h2>
           {#if newComments.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("comments")}>
               Mark comments read
@@ -1210,7 +1264,9 @@
           {/if}
           <div class="actions">
             {#if inCommittee}
-              {#each actions.filter((a) => a.zone === 1) as a (a.label)}
+              {@const stage1 = actions.filter((a) => a.zone === 1)}
+              {@const menuItems = stage1.filter((a) => a.menu)}
+              {#each stage1.filter((a) => !a.menu || menuItems.length === 1) as a (a.label)}
                 <button
                   type="button"
                   class="btn"
@@ -1223,23 +1279,31 @@
                   {a.label}
                 </button>
               {/each}
+              <!-- The chair's other ways to record sit behind one button, so the sidebar shows the decision and not six near-identical buttons (#146). -->
+              {#if menuItems.length > 1}
+                <button type="button" class="btn is-plain" popovertarget="stage-actions" data-menu="stage">Other actions</button>
+                <Popover id="stage-actions">
+                  {#each menuItems as a (a.label)}
+                    <button
+                      type="button"
+                      data-action={a.id}
+                      popovertarget="stage-actions"
+                      popovertargetaction="hide"
+                      disabled={busy || blocked}
+                      onclick={a.run}
+                    >
+                      {a.label}
+                    </button>
+                  {/each}
+                </Popover>
+              {/if}
             {/if}
           </div>
-          {#if actions.some((a) => a.id === "status") && actions.some((a) => a.id === "decision")}
-            <p class="help">
-              Set status only marks where this stands. Record the committee's decision keeps the outcome, how it was decided and the wording
-              decided.
-            </p>
-          {/if}
           {#if stage?.kind === "considering" || stage?.kind === "decided" || actions.some((a) => a.id === "decision")}
             {@const g = guidanceOf(set)[0]}
             {@const basis = g?.rule?.basis ? ` (${g.rule.basis})` : ""}
-            {#if g?.rule}
-              <p class="help">
-                {#if g.isDefault}No threshold configured for this committee.{" "}{/if}{g.title}: {g.rule.label}{basis}.
-              </p>
-            {:else}
-              <p class="help">No threshold configured.</p>
+            {#if g?.rule && !g.isDefault}
+              <p class="help">{g.title}: {g.rule.label}{basis}.</p>
             {/if}
           {/if}
         </section>

@@ -198,7 +198,9 @@ test.describe("on a phone", () => {
 test("the orientation line names Show change and Open in Combined, signed out, and is absent with no proposals", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await expect(
-    page.getByText("Show change on a card redlines that proposal here; Open in Combined reads it together with any others shown."),
+    page.getByText(
+      "Show change on a card redlines that proposal here and adds it to your Combined selection; Open in Combined reads the shown proposals together.",
+    ),
   ).toBeVisible();
   await patch(page, (json) => {
     for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals) p.state = "withdrawn";
@@ -250,6 +252,10 @@ test("a saved idea shows as an Idea card; Show change redlines it with no URL ch
   await idea.getByRole("button", { name: "Show change" }).click();
   await expect(idea.getByRole("button", { name: "Show change" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".doc .hunk")).toHaveCount(1);
+  // The note under the redline names it for what it is, never by its uuid.
+  const note = page.locator(".doc .note");
+  await expect(note).toContainText("Suggested wording: Quorum idea");
+  await expect(note).not.toContainText("11111111");
   expect(page.url()).toBe(url);
   await page.goto("/#/birthday-party/combine");
   await expect(page.getByText("one-third")).toHaveCount(0);

@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { selectSentence, fileNow } from "../helpers";
+import { anyButton, selectSentence, fileNow, recordAction } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -254,13 +254,13 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
 test("the chair reconsiders a decision, and the Worker puts it back under consideration, not to draft", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/1.a1");
-  await page.getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await recordAction(page, "Undo this decision");
   const dialog = page.getByRole("dialog", { name: "Undo the decision on #1.a1?" });
   await dialog.getByLabel("Note").fill("Motion to reconsider carried.");
   await dialog.getByRole("button", { name: "Undo this decision", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Decision undone.");
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Under consideration");
-  await expect(page.getByRole("button", { name: "Undo this decision", exact: true })).toHaveCount(0);
+  await expect(anyButton(page, "Undo this decision")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });
 
@@ -284,7 +284,7 @@ test("a roll call is checked by the Worker against the real roster, and shows in
 test("an earlier decision still opens the wording it bound after a reconsideration and a later edit", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/1.a1");
-  await page.getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await recordAction(page, "Undo this decision");
   await page.getByRole("dialog", { name: "Undo the decision on #1.a1?" }).getByLabel("Note").fill("Reopened to reword.");
   await page
     .getByRole("dialog", { name: "Undo the decision on #1.a1?" })
@@ -292,7 +292,7 @@ test("an earlier decision still opens the wording it bound after a reconsiderati
     .click();
   await expect(page.getByRole("status")).toContainText("Decision undone.");
   // Reconsidered is not a draft: the committee agreeing to reopen the wording releases it.
-  await page.getByRole("button", { name: "Return to drafting", exact: true }).click();
+  await recordAction(page, "Return to drafting");
   const release = page.getByRole("dialog", { name: "Return #1.a1 to drafting?" });
   await release.getByLabel("How the committee agreed").fill("Agreed at the meeting");
   await release.getByRole("button", { name: "Return to drafting", exact: true }).click();
@@ -1073,7 +1073,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await as(author, authorEmail);
     await as(peer, peerEmail);
     await author.goto(href);
-    await expect(author.getByRole("heading", { name: "Suggested wording (0)" })).toBeVisible();
+    await expect(author.getByRole("heading", { name: "Suggested wording", exact: true })).toBeVisible();
     await expect
       .poll(() =>
         author.evaluate(() =>
@@ -1085,7 +1085,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
       .toBe(true);
 
     await peer.goto(href);
-    await expect(peer.getByRole("heading", { name: "Suggested wording (0)" })).toBeVisible();
+    await expect(peer.getByRole("heading", { name: "Suggested wording", exact: true })).toBeVisible();
     const rendered = peer.locator("[data-suggestion-line]").filter({ hasText: line });
     await rendered.scrollIntoViewIfNeeded();
     await rendered.evaluate((element) => {
@@ -1354,7 +1354,7 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   await decision.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("status")).toContainText("Decision recorded.");
 
-  await page.getByRole("button", { name: "Record a placement vote", exact: true }).click();
+  await recordAction(page, "Record a placement vote");
   const place = page.getByRole("dialog", { name: "Record a placement vote" });
   await place.getByLabel("Question as put").fill("Remove #6 from the report");
   await place.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
@@ -1384,7 +1384,7 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   );
   await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstaining · Miscopied from the minutes/)).toBeVisible();
   await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Record a placement vote" })).toHaveCount(0);
+  await expect(anyButton(page, "Record a placement vote")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
 });
 
@@ -1419,7 +1419,8 @@ template:
   sql(
     `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(writerEmail)}', '${set}', 'member')`,
   );
-  const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+  // Filed by the writer: only a proposal's author and the chair are offered the "Suggest report text" box.
+  const filed = await post(request, writerEmail, "/api/propose", {
     set,
     title: "Extend the deadline",
     sections: [],
@@ -1627,7 +1628,7 @@ statuses:
 
   // A cut vote opened on one recommendation is refused after it was replaced by an identical one; the new one stays in the report.
   await page.goto(`/#/${set}/p/${id}`);
-  await page.getByRole("button", { name: "Record a placement vote", exact: true }).click();
+  await recordAction(page, "Record a placement vote");
   const place = page.getByRole("dialog", { name: "Record a placement vote" });
   await place.getByLabel("Question as put").fill(`Remove #${id} from the report`);
   await place.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
@@ -1642,7 +1643,7 @@ statuses:
 
   // Mark under consideration was confirmed against one decision on the proposal; that decision was replaced before the click.
   await page.goto(`/#/${set}/p/${amendment}`);
-  await page.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   const consider = page.getByRole("dialog", { name: `Mark #${amendment} under consideration?` });
   await expect(consider).toContainText(`This also reopens the decision on #${id}`);
   await consider.getByLabel("Note").fill("Agreed to take it up.");

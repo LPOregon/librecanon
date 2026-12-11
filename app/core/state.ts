@@ -249,7 +249,8 @@ export async function checkWriteRecord(): Promise<Snapshot> {
 // `refreshPending`: the comment was saved but the snapshot read failed; only a read is offered.
 type CommentFormState = { body: string; mode: "idle" | "sending" | "uncertain"; refreshPending: boolean };
 
-// Per-proposal comment form state, memory-only (nothing confirmed is written to browser storage, SPEC §20). Proposal.svelte remounts
+// Per-proposal comment form state. Memory-only for a sent or unconfirmed comment; text still being typed also sits in this tab's sessionStorage
+// (`setCommentDraft`, SPEC §20). Proposal.svelte remounts
 // on every proposal navigation ({#key r.id} in App.svelte), so a draft and an unconfirmed send live here, keyed by set and number,
 // and never leak onto another proposal.
 const commentForms = new Map<string, CommentFormState>();
@@ -268,6 +269,44 @@ function clearCommentRecovery(): void {
     f.refreshPending = false;
   }
   if (changed) commentRev.set(commentRev.get() + 1);
+}
+
+/** The tab's unsent comments, one entry per owner, set and proposal. Held in `sessionStorage`: a reload keeps them, sign-out and closing the tab clear them (SPEC §20). */
+export const COMMENT_DRAFTS = "librecanon:comment-drafts";
+
+const commentDraftKey = (owner: string | undefined, setId: string, number: number): string => JSON.stringify([owner ?? "", setId, number]);
+
+function readCommentDrafts(): Record<string, string> {
+  try {
+    const data: unknown = JSON.parse(sessionStorage.getItem(COMMENT_DRAFTS) ?? "{}");
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The comment text the person is typing, kept in memory and, with `store`, in this tab's session so a reload does not lose it.
+ * `store` is false for text a reload must not bring back: an unconfirmed send (the record check comes first, SPEC §20) and a reply
+ * (the stored text would lose whom it answers). Does not bump `commentRev`: typing must not re-run the field's effect.
+ */
+export function setCommentDraft(owner: string | undefined, setId: string, number: number, body: string, store = true): void {
+  getCommentForm(setId, number).body = body;
+  try {
+    const drafts = readCommentDrafts();
+    if (body && store) drafts[commentDraftKey(owner, setId, number)] = body;
+    else delete drafts[commentDraftKey(owner, setId, number)];
+    sessionStorage.setItem(COMMENT_DRAFTS, JSON.stringify(drafts));
+  } catch {
+    /* A full or blocked store leaves the open draft usable. */
+  }
+}
+
+/** After a reload the form is empty: bring back this tab's draft for this owner and proposal. */
+export function restoreCommentDraft(owner: string | undefined, setId: string, number: number): void {
+  const form = getCommentForm(setId, number);
+  const stored = readCommentDrafts()[commentDraftKey(owner, setId, number)];
+  if (!form.body && typeof stored === "string") form.body = stored;
 }
 
 export function getCommentForm(setId: string, number: number): CommentFormState {

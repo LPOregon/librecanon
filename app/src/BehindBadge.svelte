@@ -12,10 +12,10 @@
 {#if result === "empty"}
   <span class="chip">Already in {where}</span>
 {:else if short}
-  <span class="chip is-warn" title={text}>{result === "conflict" ? "Behind: conflict" : "Behind"}</span>
+  <span class="chip is-warn" title={text}>{result === "conflict" ? "Out of date: conflict" : "Out of date"}</span>
 {:else}
   <span class="behind">
-    <span class="chip is-warn">Behind</span>
+    <span class="chip is-warn">Out of date: based on older wording</span>
     <span>{text}</span>
   </span>
 {/if}

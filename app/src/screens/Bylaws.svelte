@@ -26,6 +26,8 @@
   import { watchPassage } from "../../core/passageUpdates";
   import { checkWriteRecord, navigate, snapshot, writeRecovery } from "../../core/state";
   import Porcupine from "../Porcupine.svelte";
+  import Icon from "../Icon.svelte";
+  import Popover from "../Popover.svelte";
   import NewProposal from "./NewProposal.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
@@ -157,7 +159,7 @@
     // A quiet reminder that selecting text is how a comment or a wording suggestion starts, for everyone who may comment.
     const cards = edit
       ? ""
-      : " Show change on a card redlines that proposal here; Open in Combined reads it together with any others shown.";
+      : " Show change on a card redlines that proposal here and adds it to your Combined selection; Open in Combined reads the shown proposals together.";
     const hint = mayComment($session, set.id)
       ? `${mayPropose($session, set.id) ? "" : " You can read and comment."} Select text to comment or suggest wording.`
       : "";
@@ -475,20 +477,32 @@
 {/snippet}
 
 {#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
-  <button type="button" class="btn is-plain no-print" aria-label={`Copy link to ${b.text}`} onclick={() => void copySectionLink(b.line)}>
+  {@const menu = `heading-menu-${b.line}`}
+  {@const comment = () => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}
+  <!-- Drawn twice, one per layout (DESIGN §8): buttons on a wide screen, one "…" menu on a phone, where a pair under every heading buries the text. -->
+  <button
+    type="button"
+    class="btn is-plain no-print only-wide"
+    aria-label={`Copy link to ${b.text}`}
+    onclick={() => void copySectionLink(b.line)}
+  >
     Copy link
   </button>
-  {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
   {#if mayComment($session, set.id)}
-    <button
-      type="button"
-      class="btn is-plain no-print"
-      aria-label={`Comment on ${b.text}`}
-      onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}
-    >
+    <button type="button" class="btn is-plain no-print only-wide" aria-label={`Comment on ${b.text}`} onclick={comment}>
       Comment on this section
     </button>
   {/if}
+  <button type="button" class="btn is-plain is-icon no-print only-narrow" popovertarget={menu} aria-label={`More about ${b.text}`}>
+    <Icon name="more" />
+  </button>
+  <Popover id={menu}>
+    <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => void copySectionLink(b.line)}>Copy link</button>
+    {#if mayComment($session, set.id)}
+      <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={comment}>Comment on this section</button>
+    {/if}
+  </Popover>
+  {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
   {@render ideaLinks(atPassage(b.line, b.line + 1))}
   {@render cards(b.line, b.level)}
 {/snippet}
@@ -679,7 +693,11 @@
                   segments={u.hunks.flatMap((x) => hunks[x]!.segments)}
                   mode="redline"
                   visibleRanges={[[u.lo, u.hi]]}
-                  titles={Object.fromEntries(titles)}
+                  titles={Object.fromEntries([...set.proposals.map((p) => [p.id, p.title]), ...ideaCards.map((i) => [i.ideaId, i.title])])}
+                  idLabel={(id) => {
+                    const idea = ideaCards.find((i) => i.ideaId === id);
+                    return idea ? `${idea.changes?.length ? "Suggested wording" : "Comment"}: ${idea.title}` : `#${id}`;
+                  }}
                   linkFor={(id) =>
                     ideaCards.some((i) => i.ideaId === id)
                       ? hashFor({ kind: "idea", set: set.id, ideaId: id })

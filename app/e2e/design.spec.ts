@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { patch, proposal } from "./helpers";
 
 // Step 7 checks: dark theme stays legible, phone width doesn't scroll sideways.
 test("dark mode keeps text legible", async ({ page }) => {
@@ -16,6 +17,17 @@ test("360px wide has no horizontal scroll", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
   await expect(page.getByText("#4.2 and #4.3 change the same words")).toBeVisible();
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(over).toBeLessThanOrEqual(1);
+});
+
+test("a proposal that is Behind the adopted text has no horizontal scroll at 360px", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "4.2"), { behind: { onto: "adopted", result: "rebased" } });
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(page.getByText("Update to make this permanent.")).toBeVisible();
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(1);
 });

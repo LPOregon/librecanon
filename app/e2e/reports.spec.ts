@@ -43,6 +43,7 @@ test("the interim report links to pending proposals and live prints keep the edi
   ).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeHidden();
+  await expect(page.getByRole("heading", { name: /: Reports$/ })).toBeVisible();
   await expect(page.getByText(/Live draft from the current record/)).toBeVisible();
   await expect(page.getByText(/^Record revision .+ · Printed \d{1,2} [A-Za-z]+ \d{4}$/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
@@ -151,6 +152,8 @@ test("the live Report and Notice show the package", async ({ page }) => {
   const notice = page.locator("#notice");
   await expect(notice.getByRole("heading", { name: "Notice of proposed amendments" })).toBeVisible();
   await expect(notice).toContainText(/To amend .+ by /);
+  // The redline under each item is its changed passages, not the whole document once per item.
+  await expect(notice.locator(".doc .gap").first()).toBeVisible();
   // RONR 57:14: the formal statement comes before the current and proposed columns.
   const statement = notice.getByText(/^To amend .+ by /).first();
   const current = notice.getByText("Current:", { exact: true }).first();
@@ -172,6 +175,7 @@ test("a package proposal decided by consensus shows that manner in the Report, n
 });
 
 test("Before you publish lists what is left and the full text opens on the package", async ({ page }) => {
+  await signIn(page);
   await patch(page, (json) => {
     pack(json);
   });
@@ -185,6 +189,7 @@ test("Before you publish lists what is left and the full text opens on the packa
 });
 
 test("overlapping package proposals are listed and withhold the full text, naming both and the ways out", async ({ page }) => {
+  await signIn(page);
   await patch(page, (json) => {
     pack(json, "4.2");
     pack(json, "4.3");
@@ -208,7 +213,9 @@ test("a behind package member blocks both documents", async ({ page }) => {
     proposal(json, "2").behind = { onto: "adopted", result: "rebased" };
   });
   await page.goto("/#/birthday-party/reports");
-  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  // A member is not shown the chair's checklist, only why the Report waits and which proposals it waits for.
+  await expect(page.getByRole("region", { name: "Before you publish" })).toHaveCount(0);
+  await expect(page.getByText("until the chair or an admin brings this proposal up to date")).toBeVisible();
   await expect(page.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/birthday-party/p/2");
   await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Committee Report" })).toHaveCount(0);
@@ -233,7 +240,7 @@ test("a member downloads a valid interim record from the loaded snapshot while o
     proposal(json, "2").behind = { onto: "adopted", result: "rebased" };
   });
   await page.goto("/#/birthday-party/reports");
-  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  await expect(page.getByText("until the chair or an admin brings this proposal up to date")).toBeVisible();
   await context.setOffline(true);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -337,13 +344,14 @@ test("a chair updates the package and sees both the result and the restored repo
 });
 
 test("shows required fields before publication", async ({ page }) => {
+  await signIn(page);
   await patch(page, (json) => {
     pack(json);
     proposal(json, "2").body = [{ heading: "justification", text: "Heading case matters." }];
   });
   await page.goto("/#/birthday-party/reports");
   const fields = page.getByRole("region", { name: "Fields needed for publication" });
-  await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/birthday-party/p/2"); // signed out: no Report explanation to land on
+  await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", /#\/birthday-party\/p\/2/);
   await expect(fields).toContainText("Justification");
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
 });

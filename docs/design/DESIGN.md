@@ -433,8 +433,7 @@ or admissibility. Show this in all its reading views without adding a warning pa
 name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”; the first counts what the filters list). A toolbar:
 once the set has an earlier cycle, a “Cycle” `<select>` first (the current one, marked “(current)”, then earlier ones, newest first;
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
-status filter as chips you toggle (“All 15”, then one per proposal status and one for the status an
-amendment starts in, with its count; the chips wrap; people with a role in the set also get “Awaiting pickup”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
+status filter as chips you toggle (“All 15”, then one per proposal status (an amendment's starting status has no chip of its own; “Awaiting decision” counts it); the chips wrap; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
 field filtering title, id and proposer as you type, the section/plank filter (a compact searchable
 picker; below 48rem it shares a row with “Select package” and its value wraps rather than being cut off),
 “Select package” (quiet; disabled with a reason when `0` open proposals are in the package), and

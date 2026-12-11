@@ -97,6 +97,19 @@ test("comment drafts stay with their proposal", async ({ page }) => {
   await expect(page.getByLabel("Add a comment")).toHaveValue("About one.");
 });
 
+test("a half-typed comment survives a reload, and a posted one does not come back", async ({ page }) => {
+  await signIn(page, { name: "Alex", roles: { "birthday-party": "alternate" } });
+  await mockWrites(page);
+  await page.goto("/#/birthday-party/p/1");
+  await page.getByLabel("Add a comment").fill("Half a thought");
+  await page.reload();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("Half a thought");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("");
+  await page.reload();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("");
+});
+
 test("an unreadable snapshot shows the failure block, and Retry reads again", async ({ page }) => {
   let fail = true;
   await page.route("**/api/snapshot", (route) => (fail ? route.fulfill({ status: 500, json: { error: "boom" } }) : route.fallback()));

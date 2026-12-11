@@ -7,7 +7,7 @@
 // recorded and turns the last test red, so a broken test can't hide behind `test.fail`. The file is serial: the first unexpected
 // result (a red plain test, or an XPASS) skips the rules after it, 2b included, so fix and re-run to see the rest.
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { chooseSection } from "../helpers";
+import { chooseSection, recordAction } from "../helpers";
 import { ISSUER } from "./constants.mjs";
 
 test.describe.configure({ mode: "serial" });
@@ -646,7 +646,7 @@ rule(
         await decide.locator("label", { hasText: "By consensus" }).click();
         await decide.getByRole("button", { name: "Record decision" }).click();
         await expect(page.locator("dialog[open]")).toHaveCount(0);
-        await page.getByRole("button", { name: "Undo this decision", exact: true }).first().click();
+        await recordAction(page, "Undo this decision");
         const undo = page.locator("dialog[open]").last();
         await undo.getByLabel("Note").fill("Agreed to look again");
         await undo.getByRole("button", { name: "Undo this decision", exact: true }).click();

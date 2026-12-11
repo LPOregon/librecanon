@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, proposal, signIn, openMore } from "./helpers";
+import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, proposal, anyButton, recordAction, signIn, openMore } from "./helpers";
 
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Wren Ashby";
@@ -317,9 +317,10 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  for (const name of ["Comment", "Amend", "Edit", "Set status", "Withdraw"]) {
+  for (const name of ["Comment", "Amend", "Edit", "Withdraw", "Other actions"]) {
     await expect(aside(page).getByRole("button", { name, exact: true })).toBeVisible();
   }
+  await expect(anyButton(aside(page), "Set status")).toHaveCount(1); // behind "Other actions"
   await expect(aside(page).getByRole("button", { name: /^Fold into/ })).toHaveCount(0);
   await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
   await aside(page).getByRole("button", { name: "Comment", exact: true }).click();
@@ -345,7 +346,7 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   await expect(page.getByLabel("Add a comment")).toHaveAccessibleDescription(
     "A comment shows support or concern; it is not a proposal and can’t be voted on.",
   );
-  await expect(page.getByText(/comments are permanent/i)).toHaveCount(1);
+  await expect(page.getByText(/comment are permanent/i)).toHaveCount(1);
   await page.getByLabel("Add a comment").fill("Thirty is workable.");
   await post.click();
   await expect(page.getByLabel("Add a comment")).toHaveValue("");
@@ -514,10 +515,10 @@ test("focus returns to Set status once the status is saved", async ({ page }) =>
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  const opener = aside(page).getByRole("button", { name: "Set status", exact: true });
-  await opener.click();
+  await recordAction(page, "Set status");
   await page.getByRole("dialog", { name: "Set status" }).getByRole("button", { name: "Set status" }).click();
-  await expect(opener).toBeFocused(); // disabled while the write runs, so focus can only be there once it is done
+  // The item is inside the closed menu and was disabled while the write ran, so focus lands on the menu's button once it is done.
+  await expect(aside(page).getByRole("button", { name: "Other actions", exact: true })).toBeFocused();
 });
 
 test("focus returns to Record the committee's decision once it is saved", async ({ page }) => {
@@ -539,13 +540,12 @@ test("a refused status keeps what was typed for the next open", async ({ page })
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
   const dlg = page.getByRole("dialog", { name: "Set status" });
-  const opener = aside(page).getByRole("button", { name: "Set status", exact: true });
-  await opener.click();
+  await recordAction(page, "Set status");
   await dlg.getByLabel("Note").fill("Still here.");
   await dlg.getByRole("button", { name: "Set status" }).click();
   await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
-  await expect(opener).toBeFocused(); // a refused write hands focus back too
-  await opener.click();
+  await expect(aside(page).getByRole("button", { name: "Other actions", exact: true })).toBeFocused(); // a refused write hands focus back too
+  await recordAction(page, "Set status");
   await expect(dlg.getByLabel("Note")).toHaveValue("Still here.");
 });
 
@@ -569,6 +569,7 @@ test("the last of 40 configured statuses is searchable in the list and status fo
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
 
   await page.goto("/#/birthday-party/p/4.2");
+  await aside(page).getByRole("button", { name: "Other actions", exact: true }).press("Enter");
   await aside(page).getByRole("button", { name: "Set status", exact: true }).press("Enter");
   const form = page.getByRole("dialog", { name: "Set status" });
   await form.getByLabel("Note").fill("Keep this status note.");
@@ -597,8 +598,8 @@ test("the busy guard refuses a second write while one is in flight", async ({ pa
   });
   await signIn(page); // a chair
   await page.goto("/#/birthday-party/p/4.2");
-  const mark = aside(page).getByRole("button", { name: "Mark under consideration", exact: true });
-  await mark.click();
+  const mark = anyButton(aside(page), "Mark under consideration");
+  await recordAction(page, "Mark under consideration");
   await expect(mark).toBeDisabled();
   // The attribute is not the guard: lift it and click again, as a fast double click could before the re-render.
   await mark.evaluate((b: HTMLButtonElement) => {
@@ -616,7 +617,7 @@ test("Mark under consideration with nothing decided above sends at once, with no
   const sent = await mockWrites(page);
   await signIn(page);
   await page.goto("/#/birthday-party/p/4.2");
-  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body).toEqual({
     set: "birthday-party",
@@ -635,7 +636,7 @@ test("Mark under consideration refused for another reason shows that reason and 
     route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "stale-revision" } }) : route.fallback(),
   );
   await page.goto("/#/birthday-party/p/4.2");
-  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -669,9 +670,9 @@ test("Mark under consideration refused because a decision above landed meanwhile
   const sent = await refuseOnce(page, "parent-decided");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toBeVisible(); // the record is read
+  await expect(anyButton(stageZone(page), "Mark under consideration")).toHaveCount(1); // the record is read
   now.parent = true; // landed in another tab
-  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await expect(dlg).toContainText("This also reopens the decision on #1");
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -689,7 +690,7 @@ test("Mark under consideration refused because the decisions above changed, and 
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
   now.parent = false;
@@ -706,7 +707,7 @@ test("Mark under consideration refused as changed because another chair took it 
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
   Object.assign(now, { parent: false, own: true });
@@ -720,7 +721,7 @@ test("a reopening refused as changed says so when the record cannot be read agai
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
   await failSnapshot(page);
@@ -737,7 +738,7 @@ test("Undo refused because a decision above appeared shows the sheet again, sayi
   const sent = await refuseOnce(page, "reopen-changed");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await recordAction(page, "Undo this decision");
   const dlg = page.getByRole("dialog", { name: "Undo the decision on #2?" });
   await expect(dlg).not.toContainText("also reopens");
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
@@ -760,7 +761,7 @@ test("Undo refused as changed when its own decision no longer stands says so and
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await recordAction(page, "Undo this decision");
   const dlg = page.getByRole("dialog", { name: "Undo the decision on #2?" });
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
   now.own = false;
@@ -845,7 +846,7 @@ test("the decision sheet lists amendments not folded in, and As amended with not
   await expect(dlg.getByLabel("As amended")).toBeChecked();
 });
 
-test("filing says so on the new item's page, which says its letter is a working id", async ({ page }) => {
+test("filing says so on the new item's page", async ({ page }) => {
   await patch(page, (json) => {
     birthdayParty(json).proposals.push({ ...proposal(json, "1"), id: "A", number: 99 });
   });
@@ -858,7 +859,6 @@ test("filing says so on the new item's page, which says its letter is a working 
   await wording.fill(`${await wording.inputValue()} One more sentence.`);
   await editor.getByRole("button", { name: "Amend #2" }).click();
   await expect(page.locator(".toast", { hasText: "Filed as #A. The committee can see it." })).toBeVisible();
-  await expect(page.getByText("#A is a working id")).toBeVisible();
 });
 
 test("history is a timeline", async ({ page }) => {
@@ -947,8 +947,8 @@ test("the stage card reads the lock state", async ({ page }) => {
 test("lifecycle steps live only in Stage and decision, for a role that may record them", async ({ page }) => {
   await signIn(page); // a chair
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toBeVisible();
-  await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
+  await expect(anyButton(stageZone(page), "Mark under consideration")).toHaveCount(1);
+  await expect(anyButton(stageZone(page), "Set status")).toHaveCount(1);
   await expect(partZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toHaveCount(0);
   await expect(partZone(page).getByRole("button", { name: "Set status", exact: true })).toHaveCount(0);
   await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
@@ -957,8 +957,8 @@ test("lifecycle steps live only in Stage and decision, for a role that may recor
 test("a member sees no chair-only step in Stage and decision", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toHaveCount(0);
-  await expect(stageZone(page).getByRole("button", { name: "Return to drafting", exact: true })).toHaveCount(0);
+  await expect(anyButton(stageZone(page), "Mark under consideration")).toHaveCount(0);
+  await expect(anyButton(stageZone(page), "Return to drafting")).toHaveCount(0);
   await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
 });
 
@@ -985,6 +985,33 @@ test("the header shows when it was revised, its condition and its origin", async
   await expect(head).toContainText("Revised 12 Nov 2026");
   await expect(head).toContainText("condition: If the budget passes");
   await expect(head).toContainText("origin: 2024 report, p. 3");
+});
+
+test("Escape on a sheet opened from Other actions leaves focus on that button", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Set status");
+  await expect(page.getByRole("dialog", { name: "Set status" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(aside(page).getByRole("button", { name: "Other actions", exact: true })).toBeFocused();
+});
+
+test("a held-over proposal says so and why at the top, and a phone folds the background lines away", async ({ page }) => {
+  await patch(page, (json) => {
+    const p = proposal(json, "4.2");
+    p.origin = "2024 report, p. 3";
+    p.stateHistory = [{ event: "held-over", by: "Chris Chair", date: "2026-11-12", to: "2099-01-14", note: "Omar brings the numbers" }];
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/birthday-party/p/4.2");
+  const head = page.locator(".head");
+  await expect(head).toContainText("Held over to 14 Jan 2099: Omar brings the numbers");
+  await expect(head.getByText("origin: 2024 report, p. 3")).toBeHidden();
+  await head.getByText("About this proposal").click();
+  await expect(head.getByText("origin: 2024 report, p. 3")).toBeVisible();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(head.getByText("About this proposal")).toBeHidden();
+  await expect(head.getByText("origin: 2024 report, p. 3")).toBeVisible();
 });
 
 test("an undecided open proposal names the next step while the convention is ahead, and nothing after it", async ({ page }) => {
@@ -1087,7 +1114,7 @@ test("a member cannot choose a roll call, and sees no Undo this decision", async
   await decisionButton(page).click();
   await expect(decisionDialog(page).getByText("Roll call", { exact: true })).toHaveCount(0);
   await page.goto("/#/birthday-party/p/1");
-  await expect(stageZone(page).getByRole("button", { name: "Undo this decision", exact: true })).toHaveCount(0);
+  await expect(anyButton(stageZone(page), "Undo this decision")).toHaveCount(0);
 });
 
 test("As amended is ticked when an amendment was folded in, and can be cleared", async ({ page }) => {
@@ -1120,7 +1147,7 @@ test("the chair reconsiders the standing decision with a note, and only then", a
   const sent = await mockWrites(page);
   await signIn(page);
   await page.goto("/#/birthday-party/p/1");
-  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await recordAction(page, "Undo this decision");
   const dlg = page.getByRole("dialog", { name: "Undo the decision on #1?" });
   await expect(dlg.getByRole("button", { name: "Undo this decision" })).toBeDisabled();
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
@@ -1163,13 +1190,13 @@ test("reconsidering an amendment says it reopens the decided proposal above it t
   });
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await recordAction(page, "Undo this decision");
   await expect(page.getByRole("dialog", { name: "Undo the decision on #2?" })).toContainText("This also reopens the decision on #1");
   await expect(page.getByRole("dialog", { name: "Undo the decision on #2?" })).toContainText(
     "Reopening #1 drops its placement vote (to the if-time-permits list). Record what still applies again after the new decision.",
   );
   await page.goto("/#/birthday-party/p/1");
-  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await recordAction(page, "Undo this decision");
   await expect(page.getByRole("dialog", { name: "Undo the decision on #1?" })).not.toContainText("also reopens");
 });
 
@@ -1191,7 +1218,7 @@ test("marking a new amendment under consideration below a decided proposal asks 
   const sent = await mockWrites(page);
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await recordAction(page, "Mark under consideration");
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await expect(dlg).toContainText("This also reopens the decision on #1");
   await expect(dlg.getByRole("button", { name: "Mark under consideration", exact: true })).toBeDisabled();
@@ -1268,7 +1295,7 @@ test("a refused decision's draft does not leak into Set status, or the reverse",
   await decisionDialog(page).getByLabel(/^No\b/).fill("0");
   await decisionDialog(page).getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("alert")).toContainText("Someone changed this");
-  await stageZone(page).getByRole("button", { name: "Set status", exact: true }).click();
+  await recordAction(page, "Set status");
   const dlg = page.getByRole("dialog", { name: "Set status" });
   await expect(dlg.getByLabel("Status")).toHaveValue("discussing");
   await dlg.getByRole("button", { name: "Set status" }).click();
@@ -1485,7 +1512,7 @@ test("a decision binds the revision on screen; an ordinary status carries none",
     ] as const
   ).entries()) {
     const verb = bound ? "Record the committee's decision" : "Set status";
-    await aside(page).getByRole("button", { name: verb, exact: true }).click();
+    await recordAction(page, verb);
     const dlg = page.getByRole("dialog", { name: verb });
     await dlg.getByLabel("Status").selectOption(status);
     if (bound) {
@@ -1519,7 +1546,7 @@ test("the Worker's refusal of a decision with no manner is said in words", async
 test("the Set status sheet marks a count that is not a whole number on its field, as the decision sheet does", async ({ page }) => {
   await signIn(page);
   await page.goto("/#/birthday-party/p/4.2");
-  await stageZone(page).getByRole("button", { name: "Set status", exact: true }).click();
+  await recordAction(page, "Set status");
   const dlg = page.getByRole("dialog", { name: "Set status" });
   await dlg.getByLabel(/^Yes\b/).fill("x");
   await expect(dlg.getByLabel(/^Yes\b/)).toHaveAttribute("aria-invalid", "true");
@@ -1696,7 +1723,7 @@ test("one gold button per layer: Comment, then Post comment, then the dialog's s
   await expect(gold).toHaveCount(1);
   await expect(gold).toHaveText("Post comment");
   await page.getByLabel("Add a comment").fill("");
-  await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+  await recordAction(page, "Set status");
   const dlg = page.getByRole("dialog", { name: "Set status" });
   await expect(dlg.locator(".btn.is-primary")).toHaveCount(1);
   await expect(gold).toHaveCount(1);

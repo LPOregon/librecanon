@@ -299,7 +299,7 @@
   let reconsiderOpen = $state(false);
   /**
    * The opener was disabled while the write ran, so the dialog's own focus return found nothing: look it up fresh (the list re-rendered).
-   * An unknown outcome leaves focus to the recovery notice; with no enabled opener it goes to the "More actions" button, then the page.
+   * An unknown outcome leaves focus to the recovery notice; with no enabled opener it goes to the "Other actions" or "More actions" button, then the page.
    */
   const refocus = async (saved: boolean, action: "status" | "decision") => {
     keepStatusDraft = !saved;
@@ -310,7 +310,9 @@
     );
     (
       opener ??
-      document.querySelector<HTMLElement>('main [aria-label="More actions"]') ??
+      [...document.querySelectorAll<HTMLElement>('main [data-menu="stage"], main [aria-label="More actions"]')].find(
+        (b) => b.offsetParent !== null,
+      ) ??
       document.querySelector<HTMLElement>("main")
     )?.focus();
   };
@@ -330,7 +332,7 @@
         event: "status",
         status,
         ...(statusDef(status)?.decided === true && { expectedRev: proposal.revision }),
-        ...(stDate.trim() && { date: stDate.trim() }),
+        date: stDate.trim() || today(), // never left to the Worker's UTC day: that reads as tomorrow in the evening
         ...(stNote.trim() && { note: stNote.trim() }),
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
         ...(tally && { tally }),
@@ -372,7 +374,7 @@
         status,
         expectedRev: proposal.revision,
         asAmended: stAmended,
-        ...(stDate.trim() && { date: stDate.trim() }),
+        date: stDate.trim() || today(), // never left to the Worker's UTC day: that reads as tomorrow in the evening
         ...(stNote.trim() && { note: stNote.trim() }),
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
         ...count,
@@ -393,7 +395,7 @@
         question: placeQuestion.trim(),
         placement: placeTo as Placement,
         carried: placeResult === "carried",
-        ...(stDate.trim() && { date: stDate.trim() }),
+        date: stDate.trim() || today(), // never left to the Worker's UTC day: that reads as tomorrow in the evening
         ...(stNote.trim() && { note: stNote.trim() }),
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
         ...voteCount(),
@@ -414,7 +416,7 @@
         expected: target.expected,
         reason: corrReason.trim(),
         source: corrSource.trim(),
-        ...(stDate.trim() && { date: stDate.trim() }),
+        date: stDate.trim() || today(), // never left to the Worker's UTC day: that reads as tomorrow in the evening
         ...voteCount(),
       }),
     ).then((saved) => {
@@ -649,7 +651,8 @@
     />
     <p class="help">
       Any member can set a status. It shows to the whole committee with your name in this proposal's history, and any member can change it
-      again.
+      again. It only marks where this stands: the outcome, how it was decided and the wording decided are kept by Record the committee's
+      decision.
     </p>
     {@render recordFields("Date")}
     {@render countFields()}

@@ -324,7 +324,7 @@ test("a proposal that conflicts with newer text is left out and flagged", async 
   const row = rail(page)
     .getByRole("listitem")
     .filter({ has: page.getByRole("checkbox", { name: "Select #7", exact: true }) });
-  await expect(row.locator(".chip.is-warn")).toHaveText("Behind: conflict");
+  await expect(row.locator(".chip.is-warn")).toHaveText("Out of date: conflict");
 });
 
 test("one proposal opens in Redline at its first change, and keeps that view as more are added", async ({ page }) => {
@@ -427,7 +427,7 @@ test("Clean view and print identify the unresolved passage and the illustration 
   await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
   await page.emulateMedia({ media: "screen" });
   await page.getByRole("button", { name: "Export", exact: true }).click();
-  await page.getByRole("link", { name: "Illustrated report" }).click();
+  await page.getByRole("link", { name: "Open this selection in Reports" }).click();
   await page.getByRole("group", { name: "Document" }).getByText("Full text as amended (unofficial)", { exact: true }).click();
   await expect(page.getByText("Resolve the overlapping proposals before printing a composite.")).toBeVisible();
   await expect(page.getByText(/#4\.2 and #4\.3 change the same words\./)).toBeVisible();

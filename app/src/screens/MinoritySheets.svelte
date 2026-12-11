@@ -5,6 +5,7 @@
   import { standingDecision } from "../../core/decision";
   import { fmtDate } from "../../core/format";
   import { declarable } from "../../core/minority";
+  import { conflictMap } from "../../core/report";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Sheet from "../Sheet.svelte";
@@ -62,7 +63,9 @@
 
   export const openDeclare = () => {
     mrSeen = proposal;
-    mrFor = forChoices[0]?.id ?? "";
+    // The decision this answers is usually the one it clashes with or sits beside, not the lowest-numbered.
+    const beside = new Set([...(conflictMap(set, proposal.id).get(proposal.id) ?? []), ...(proposal.alternatives ?? [])]);
+    mrFor = (forChoices.find((c) => beside.has(c.id)) ?? forChoices[0])?.id ?? "";
     mrNote = "";
     declareOpen = true;
   };

@@ -39,14 +39,14 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
   });
   await page.goto("/#/birthday-party");
   const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/birthday-party/p/${id}"]`) }).first();
-  await expect(row("4.2")).toContainText("Behind: conflict"); // was "Conflicts with newer current main"
+  await expect(row("4.2")).toContainText("Out of date: conflict"); // was "Conflicts with newer current main"
   await expect(row("4.2")).not.toContainText(/no changes/i);
   await expect(row("6")).not.toContainText(/no changes/i);
-  await expect(row("7")).toContainText("Behind"); // was "Shown rebased onto current main"
+  await expect(row("7")).toContainText("Out of date"); // was "Shown rebased onto current main"
   await expect(row("7")).toContainText(/Art\. VII §5(?!\.| Meetings)/); // its changes are still listed
   await expect(row("4.0")).not.toContainText("main"); // an ordinary row stays quiet
-  await expect(row("4.2").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
-  await expect(row("7").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
+  await expect(row("4.2").locator(".chip.is-warn", { hasText: "Out of date" })).toHaveCount(1);
+  await expect(row("7").locator(".chip.is-warn", { hasText: "Out of date" })).toHaveCount(1);
   await expect(row("6").locator(".chip.is-warn")).toHaveCount(0); // already in main needs no attention
   await expect(row("6").locator(".chip", { hasText: "Already in the adopted text" })).toHaveCount(1);
   await expect(row("6").locator(".chip", { hasText: "Already in the adopted text" })).not.toHaveAttribute("title");
@@ -237,8 +237,12 @@ test("the header count follows the active filter, amendments included", async ({
   await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
   await page.getByRole("button", { name: "Discussing 17", exact: true }).click();
   await expect(count).toHaveText(/^17 proposals/);
-  await page.getByRole("button", { name: "Pending 1", exact: true }).click();
-  await expect(count).toHaveText(/^0 proposals · 1 amendment\b/);
+  // The amendment's starting status gets no chip of its own, and an empty Withdrawn gets none: Awaiting decision counts it.
+  await expect(page.getByRole("button", { name: /^Pending/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Withdrawn/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Awaiting decision 18", exact: true }).click();
+  await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
+  await expect(count).toContainText("18 in all, amendments counted");
   await expect(rowOf(page, "4.2")).toBeVisible();
 });
 
@@ -251,6 +255,12 @@ test("nav Combined count follows the selection made on the list", async ({ page 
   await expect(combined).toHaveText(/Combined\s*1/);
   await box.uncheck();
   await expect(combined).toHaveText(/^\s*Combined\s*$/);
+});
+
+test("the nav's Combined count leaves out a remembered id that is no longer an open proposal", async ({ page }) => {
+  await page.goto("/#/birthday-party/text?sel=4.2,gone-from-this-term");
+  const combined = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
+  await expect(combined).toHaveText(/Combined\s*1\s*$/);
 });
 
 test("tray: appears on selection, syncs the URL, survives reload, clears", async ({ page }) => {
@@ -452,7 +462,7 @@ const withPackage = (page: Page, reportOrder?: string[]) =>
     if (reportOrder) Object.assign(set, { config: { ...(set as any).config, report_order: reportOrder } });
   });
 
-test("Awaiting pickup lists open proposals with suggested wording nobody has taken up, for people with a role", async ({ page }) => {
+test("Not yet taken up lists open proposals with suggested wording nobody has taken up, for people with a role", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   // #1 has a suggestion awaiting pickup, #1a one already taken up, and #1b one awaiting pickup but locked (pickup is refused then).
   await patchBirthdayParty(page, (set) => {
@@ -468,8 +478,8 @@ test("Awaiting pickup lists open proposals with suggested wording nobody has tak
     }),
   );
   await page.goto("/#/birthday-party");
-  const chip = page.getByRole("button", { name: /^Awaiting pickup \d+$/ });
-  await expect(chip).toHaveText("Awaiting pickup 1");
+  const chip = page.getByRole("button", { name: /^Not yet taken up \d+$/ });
+  await expect(chip).toHaveText("Not yet taken up 1");
   await chip.click();
   await expect(rowOf(page, "1")).toBeVisible();
   await expect(rowOf(page, "1a")).toHaveCount(0);
@@ -478,7 +488,7 @@ test("Awaiting pickup lists open proposals with suggested wording nobody has tak
   await signIn(page, { roles: {} });
   await page.reload();
   await expect(page.getByRole("button", { name: "All", exact: false }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Awaiting pickup/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Not yet taken up/ })).toHaveCount(0);
 });
 
 test.describe("Set report order", () => {

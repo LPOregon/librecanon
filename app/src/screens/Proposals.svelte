@@ -112,8 +112,8 @@
   const inView = $derived(cycleProposals(set, cycle));
   const ids = $derived(sel.ids);
 
-  // A chip per proposal status, and one for the status an amendment starts in, so undecided amendments are counted too.
-  const filterStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal") || s.default));
+  // A chip per proposal status. The status an amendment starts in gets none: "Awaiting decision" already counts undecided amendments.
+  const filterStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal")));
 
   const pick = (next: string[]) =>
     navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next), ...(pending && { filter: "pending" as const }) }, "replace");
@@ -206,7 +206,9 @@
     return `The committee’s recommendations go to ${conv.name} on ${fmtDate(conv.date)}.`;
   });
   const me = $derived($session);
-  const unsent = $derived(unsentDrafts(Object.keys(localStorage), me?.activityOwner, set.id));
+  // Read again when the editor closes: a Discard deletes its draft as it closes, after the page last read them.
+  let draftsRead = $state(0);
+  const unsent = $derived((void draftsRead, unsentDrafts(Object.keys(localStorage), me?.activityOwner, set.id)));
   // The name of the tab the drafts are reopened from, as the navigation shows it.
   const textTab = $derived((set.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
   const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
@@ -221,7 +223,7 @@
       .join();
     return (
       waiting !== "" &&
-      !set.config.statuses.some(
+      !filterStatuses.some(
         (s) =>
           filtered(s.id)
             .map((p) => p.id)
@@ -245,7 +247,7 @@
     filter === AWAITING_DECISION
       ? "Awaiting decision"
       : filter === AWAITING_PICKUP
-        ? "Awaiting pickup"
+        ? "Not yet taken up"
         : filter === "withdrawn"
           ? "Withdrawn"
           : (set.config.statuses.find((s) => s.id === filter)?.label ?? filter),
@@ -255,7 +257,7 @@
     const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter
     if (shown.length > top) parts.push(plural(shown.length - top, "amendment"));
     // A filter that is still on says so, with the "All" chip's count, so "0 proposals" never contradicts "All 26".
-    if (filter !== "all") parts.push(`${filterName} only (${countOf("all")} in all)`);
+    if (filter !== "all") parts.push(`${filterName} only (${countOf("all")} in all, amendments counted)`);
     // Counted over the rows listed, so each figure agrees with what the filter leaves on screen.
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
@@ -438,6 +440,14 @@
     return [...byKey].sort(([a], [b]) => sections.indexOf(a) - sections.indexOf(b)).map(([key, items]) => ({ key, items }));
   });
   const packetCount = $derived(packet.reduce((n, g) => n + g.items.length, 0));
+  /** "13 proposals and 2 amendments": the same units as the headline, since an amendment is printed with its own wording. */
+  const packetWords = $derived.by(() => {
+    const items = packet.flatMap((g) => g.items);
+    const amendments = items.filter((p) => p.parentId).length;
+    return amendments
+      ? `${plural(items.length - amendments, "proposal")} and ${plural(amendments, "amendment")}`
+      : plural(items.length, "proposal");
+  });
   let printedAt = $state(new Date());
   $effect(() =>
     installPageRules(
@@ -479,7 +489,12 @@
     <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
     <div class="proposal-row-content">
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
-      {#if isUpdated(p)}<span class="chip" title="Changed since you last opened it in this browser">Updated</span>{/if}
+      {#if isUpdated(p)}<span
+          class="chip"
+          title="Changed since you last opened it in this browser. Opening it clears this mark; new comments and wording stay marked until you read them."
+        >
+          Updated
+        </span>{/if}
       <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
     </div>
     <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
@@ -535,11 +550,8 @@
     <p class="meta">{summary}</p>
     {#if convention}<p class="meta">{convention}</p>{/if}
     <p class="meta print-only">
-      Reading packet: {ids.length > 0
-        ? `the ${plural(packetCount, "proposal")} you selected`
-        : `every proposal in this list (${plural(packetCount, "proposal")})`}, each with its wording and reasons · Printed {fmtLocalDate(
-        printedAt.toISOString(),
-      )}
+      Reading packet: {ids.length > 0 ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its
+      wording and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
     </p>
     {#if listNote}<p class="notice is-info" role="status">
         <span>List updated: {listNote}.</span>
@@ -572,11 +584,13 @@
         options={[
           { value: "all", label: `All ${countOf("all")}`, pinned: true },
           { value: AWAITING_DECISION, label: `Awaiting decision ${countOf(AWAITING_DECISION)}` },
-          ...(showPickup ? [{ value: AWAITING_PICKUP, label: `Awaiting pickup ${countOf(AWAITING_PICKUP)}` }] : []),
+          ...(showPickup ? [{ value: AWAITING_PICKUP, label: `Not yet taken up ${countOf(AWAITING_PICKUP)}` }] : []),
           ...filterStatuses
             .filter((s) => s.id !== "all" && s.id !== "withdrawn")
             .map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
-          { value: "withdrawn", label: `Withdrawn ${countOf("withdrawn")}` },
+          ...(filter === "withdrawn" || countOf("withdrawn") > 0
+            ? [{ value: "withdrawn", label: `Withdrawn ${countOf("withdrawn")}` }]
+            : []),
         ]}
       />
     {:else}
@@ -591,7 +605,7 @@
         {/if}
         {#if showPickup}
           <button type="button" class="chip" aria-pressed={filter === AWAITING_PICKUP} onclick={() => toggleFilter(AWAITING_PICKUP)}>
-            Awaiting pickup {countOf(AWAITING_PICKUP)}
+            Not yet taken up {countOf(AWAITING_PICKUP)}
           </button>
         {/if}
         {#each filterStatuses as s (s.id)}
@@ -602,9 +616,11 @@
             </button>
           {/if}
         {/each}
-        <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
-          Withdrawn {countOf("withdrawn")}
-        </button>
+        {#if filter === "withdrawn" || countOf("withdrawn") > 0}
+          <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
+            Withdrawn {countOf("withdrawn")}
+          </button>
+        {/if}
       </div>
     {/if}
     <span class="spacer"></span>
@@ -643,7 +659,7 @@
       </button>{/if}
     <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
-    <NewProposal {set} />
+    <NewProposal {set} onClosed={() => draftsRead++} />
     {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
         Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
       </button>{/if}

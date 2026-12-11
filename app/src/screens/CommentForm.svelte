@@ -1,5 +1,5 @@
 <script lang="ts">
-  // "Add a comment" on a proposal. The draft and an unconfirmed send live in core/state.ts (memory-only, keyed by proposal number) so
+  // "Add a comment" on a proposal. The draft and an unconfirmed send live in core/state.ts (keyed by proposal number; the text also lives in this tab's sessionStorage, so a reload keeps it) so
   // they survive this screen's remount on every proposal navigation and never leak onto another proposal. The effect below copies the
   // stored text in on navigation and when a send confirmed on an earlier mount clears it; typing writes the store from oninput, never
   // from rendering. The screen shares its `busy` and `error` with the other writes, and asks this form whether it is being typed in.
@@ -7,7 +7,7 @@
   import { markOwnActivity } from "../../core/proposalActivity";
   import { refusalText, saveWrite } from "../../core/client";
   import { sessionEpoch, session } from "../../core/session";
-  import { commentRev, getCommentForm, patchCommentForm } from "../../core/state";
+  import { commentRev, getCommentForm, patchCommentForm, restoreCommentDraft, setCommentDraft } from "../../core/state";
   import type { SnapComment, SnapProposal } from "../../core/snapshot";
 
   let {
@@ -45,6 +45,7 @@
   });
   $effect(() => {
     void $commentRev;
+    restoreCommentDraft($session?.activityOwner, setId, proposal.number);
     const stored = getCommentForm(setId, proposal.number).body;
     // Untracked: typing must not re-run this before oninput has stored the new text.
     untrack(() => {
@@ -71,6 +72,8 @@
   async function submit() {
     const number = proposal.number;
     const epoch = sessionEpoch();
+    // The account at the click: a failed session read while the post is in flight must not make the clear miss this draft's key.
+    const owner = $session?.activityOwner;
     error = null;
     busy = true;
     patchCommentForm(setId, number, { mode: "sending", refreshPending: false });
@@ -84,10 +87,15 @@
           if (replying?.id === answering) replying = null;
           if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"]);
           const form = getCommentForm(setId, number);
-          if (form.body.trim() === posted) form.body = body = "";
+          if (form.body.trim() === posted) {
+            setCommentDraft(owner, setId, number, "");
+            body = "";
+          }
         },
       );
       if (epoch !== sessionEpoch()) return;
+      // An unconfirmed send may have landed: a reload must not bring the text back with Post enabled, so only memory keeps it.
+      if (out.kind === "uncertain") setCommentDraft(owner, setId, number, getCommentForm(setId, number).body, false);
       patchCommentForm(setId, number, {
         mode: out.kind === "uncertain" ? "uncertain" : "idle",
         refreshPending: out.kind === "saved-refresh-failed",
@@ -122,7 +130,7 @@
       bind:this={field}
       bind:value={body}
       oninput={(e) => {
-        getCommentForm(setId, proposal.number).body = e.currentTarget.value;
+        setCommentDraft($session?.activityOwner, setId, proposal.number, e.currentTarget.value, !replying && mode !== "uncertain");
       }}
       rows={3}></textarea>
   </label>
@@ -137,8 +145,7 @@
     {replying ? "Post reply" : "Post comment"}
   </button>
   <p class="help">
-    Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Names in the change
-    history stay after you leave the committee's list.{#if redacted}
+    Your name and comment are permanent, and visible to everyone who can read this committee's proposals.{#if redacted}
       Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
   </p>
   {#if mode === "uncertain"}

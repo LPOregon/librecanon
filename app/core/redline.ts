@@ -3,7 +3,7 @@
 import { diffWordsWithSpace } from "diff";
 import type { Selection } from "./select";
 import { BLANK_SRC, type Edit, type Segment } from "./merge/merge";
-import { paragraphAt } from "./outline";
+import { blocksOf, paragraphAt } from "./outline";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
 
@@ -150,6 +150,120 @@ export function renumberedFrom(base: string[], h: Hunk): string[] {
     s.lines.every((l) => HEADING_LINE.test(l)) &&
     base.slice(...s.base).every((l) => HEADING_LINE.test(l));
   return h.segments.every(renumbers) ? h.segments.flatMap((s) => base.slice(...s.base).map((l) => l.replace(HEADING_LINE, ""))) : [];
+}
+
+/** One piece of the clean text: an untouched base run, one block (paragraph or heading) of the merged text that a change touches, or a conflict. */
+export type CleanPiece =
+  | { kind: "base"; base: [number, number] }
+  | { kind: "changed"; base: [number, number]; lines: string[]; from: string[]; composed?: true; blankOwners?: string[][][] }
+  | Extract<Segment, { kind: "conflict" }>;
+
+type Applied = Extract<Segment, { kind: "edit" }>;
+
+/**
+ * The clean text as blocks of the merged lines, so a sentence changed inside a paragraph stays in that paragraph (a segment drawn on
+ * its own would break the paragraph around it). A removal with no text left sits where it was, as an empty changed piece, unless it
+ * took sentences off a paragraph that remains.
+ */
+export function cleanPieces(base: string[], segments: Segment[]): CleanPiece[] {
+  const out: CleanPiece[] = [];
+  let merged: string[] = [];
+  let origin: number[] = []; // the base line, or -1 for a changed line
+  let owner: Array<Applied | undefined> = [];
+  let first = new Map<Applied, number>(); // each edit's first merged line
+  let cuts: Array<{ at: number; s: Applied }> = [];
+  const flush = () => {
+    const piece = (a: number, b: number, by: Applied[]): CleanPiece => {
+      const lines = merged.slice(a, b);
+      // Each blank keeps its own line's owners: an unchanged sentence drawn in a changed paragraph has none, so no proposal's value fills it.
+      const blank = new RegExp(BLANK_SRC, "g");
+      const blankOwners = lines.some((l) => l.match(blank))
+        ? lines.map((l, k) => {
+            const s = owner[a + k];
+            const own = s?.blankOwners?.[a + k - first.get(s)!];
+            return (l.match(blank) ?? []).map((_, n) => own?.[n] ?? s?.from ?? []);
+          })
+        : undefined;
+      // The piece covers its whole paragraph, so a passage link to an unchanged sentence of it still lands here.
+      const covered = [...by.flatMap((s) => s.base), ...origin.slice(a, b).flatMap((n) => (n >= 0 ? [n, n + 1] : []))];
+      return {
+        kind: "changed",
+        base: [Math.min(...covered), Math.max(...covered)],
+        lines,
+        from: [...new Set(by.flatMap((s) => s.from))],
+        ...(by.some((s) => s.composed) && { composed: true as const }),
+        ...(blankOwners && { blankOwners }),
+      };
+    };
+    const edge = (l: string | undefined) => !!l?.trim() && !HEADING_LINE.test(l);
+    const spans: Array<{ a: number; b: number; by: Set<Applied> }> = [];
+    const attached = new Set<Applied>();
+    for (const block of blocksOf(merged, 0, merged.length)) {
+      const [a, b] = block.kind === "heading" ? [block.line, block.line + 1] : [block.start, block.start + block.lines.length];
+      const by = new Set<Applied>();
+      for (let i = a; i < b; i++) if (owner[i]) by.add(owner[i]!);
+      for (const { at, s } of cuts) {
+        if (attached.has(s) && !s.lines.length) continue; // a removal marks one paragraph, not both its neighbours
+        if (
+          (a < at && at < b) ||
+          (block.kind === "para" && ((at === b && edge(base[s.base[0]])) || (a === at + s.lines.length && edge(base[s.base[1] - 1]))))
+        ) {
+          by.add(s);
+          attached.add(s);
+        }
+      }
+      if (by.size) spans.push({ a, b, by });
+    }
+    for (const { at, s } of cuts) if (!attached.has(s)) spans.push({ a: at, b: at, by: new Set([s]) });
+    spans.sort((x, y) => x.a - y.a || x.b - y.b);
+    // One edit's paragraphs stay together (a paragraph split by an inserted blank line, or several inserted ones).
+    const joined: typeof spans = [];
+    for (const span of spans) {
+      const last = joined.at(-1);
+      if (last && [...span.by].some((s) => last.by.has(s))) {
+        last.b = Math.max(last.b, span.b);
+        for (const s of span.by) last.by.add(s);
+      } else joined.push(span);
+    }
+    let at = 0;
+    const gap = (to: number) => {
+      const lines = origin.slice(at, to).filter((n) => n >= 0);
+      if (lines.length) out.push({ kind: "base", base: [lines[0]!, lines.at(-1)! + 1] });
+    };
+    for (const span of joined) {
+      gap(span.a);
+      out.push(piece(span.a, span.b, [...span.by]));
+      at = Math.max(at, span.b);
+    }
+    gap(merged.length);
+    merged = [];
+    origin = [];
+    owner = [];
+    first = new Map();
+    cuts = [];
+  };
+  for (const s of segments) {
+    if (s.kind === "conflict") {
+      flush();
+      out.push(s);
+    } else if (s.kind === "base") {
+      for (let i = s.base[0]; i < s.base[1]; i++) {
+        merged.push(base[i]!);
+        origin.push(i);
+        owner.push(undefined);
+      }
+    } else {
+      if (!s.lines.some((l) => l.trim())) cuts.push({ at: merged.length, s });
+      first.set(s, merged.length);
+      for (const l of s.lines) {
+        merged.push(l);
+        origin.push(-1);
+        owner.push(s);
+      }
+    }
+  }
+  flush();
+  return out;
 }
 
 export function proposedHunks(base: string[], segments: Segment[]): Hunk[] {

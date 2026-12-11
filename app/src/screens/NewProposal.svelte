@@ -6,7 +6,7 @@
   import Chooser from "./Chooser.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
 
-  let { set, docId }: { set: SetSnapshot; docId?: string } = $props();
+  let { set, docId, onClosed = () => {} }: { set: SetSnapshot; docId?: string; onClosed?: () => void } = $props();
   let choosing = $state(false);
   let edit = $state<EditOpen | null>(null);
 
@@ -40,5 +40,12 @@
   />
 {/if}
 {#if edit}
-  <Editor {set} open={edit} onClose={() => (edit = null)} />
+  <Editor
+    {set}
+    open={edit}
+    onClose={() => {
+      edit = null;
+      onClosed();
+    }}
+  />
 {/if}

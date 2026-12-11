@@ -176,6 +176,53 @@ describe("snapshot reads", () => {
   });
 });
 
+describe("comment drafts", () => {
+  const fakeSession = () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => kept.get(k) ?? null,
+      removeItem: (k: string) => void kept.delete(k),
+      setItem: (k: string, v: string) => void kept.set(k, v),
+    });
+    return kept;
+  };
+  const forgetMemory = (setId: string, n: number) => (getForm(setId, n).body = "");
+  let getForm: typeof import("./state").getCommentForm;
+  it("returns to the same account's field after a reload, and to nobody else's", async () => {
+    fakeSession();
+    const { setCommentDraft, restoreCommentDraft, getCommentForm } = await import("./state");
+    getForm = getCommentForm;
+    setCommentDraft("owner-a", "birthday-party", 7, "Half a thought");
+    forgetMemory("birthday-party", 7); // a reload: memory is gone, the tab's session is not
+    restoreCommentDraft("owner-b", "birthday-party", 7);
+    expect(getForm("birthday-party", 7).body).toBe("");
+    restoreCommentDraft("owner-a", "birthday-party", 8);
+    expect(getForm("birthday-party", 8).body).toBe("");
+    restoreCommentDraft("owner-a", "birthday-party", 7);
+    expect(getForm("birthday-party", 7).body).toBe("Half a thought");
+  });
+  it("is removed once posted, and never overwrites text already in the field", async () => {
+    const kept = fakeSession();
+    const { setCommentDraft, restoreCommentDraft, getCommentForm } = await import("./state");
+    getForm = getCommentForm;
+    setCommentDraft("owner-a", "birthday-party", 9, "Posted");
+    setCommentDraft("owner-a", "birthday-party", 9, "");
+    expect(kept.get("librecanon:comment-drafts")).toBe("{}");
+    setCommentDraft("owner-a", "birthday-party", 10, "Stored");
+    getForm("birthday-party", 10).body = "Typed since";
+    restoreCommentDraft("owner-a", "birthday-party", 10);
+    expect(getForm("birthday-party", 10).body).toBe("Typed since");
+  });
+  it("keeps an unconfirmed send or a reply in memory only", async () => {
+    const kept = fakeSession();
+    const { setCommentDraft, getCommentForm } = await import("./state");
+    setCommentDraft("owner-a", "birthday-party", 11, "Maybe sent");
+    setCommentDraft("owner-a", "birthday-party", 11, "Maybe sent", false);
+    expect(kept.get("librecanon:comment-drafts")).toBe("{}");
+    expect(getCommentForm("birthday-party", 11).body).toBe("Maybe sent");
+  });
+});
+
 describe("write recovery", () => {
   const snap = (revision: number) => ({ revision }) as unknown as Snapshot;
   it("is cleared by an accepted snapshot read and by nothing else", async () => {

@@ -695,7 +695,9 @@
   <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={() => window.print()}>
     Print
   </button>
-  <a href={hashFor({ kind: "reports", set: set.id, illustration: { ...cur, ids: mergeCandidates, present: false } })}>Illustrated report</a>
+  <a href={hashFor({ kind: "reports", set: set.id, illustration: { ...cur, ids: mergeCandidates, present: false } })}>
+    Open this selection in Reports
+  </a>
 {/snippet}
 
 {#snippet documents()}

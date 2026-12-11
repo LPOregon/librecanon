@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bodyStart,
+  cleanPieces,
   contentStart,
   removedHeadingOf,
   renumberedFrom,
@@ -341,5 +342,79 @@ describe("a strike that starts at the blank line above its section", () => {
     expect(renumberedFrom(base, renumber)).toEqual(["Sec. 5. Term"]);
     expect(renumberedFrom(base, hunk)).toEqual([]);
     expect(renumberedFrom(base, groupHunks([{ kind: "edit", base: [4, 5], lines: [], from: ["C"] }])[0]!)).toEqual([]);
+  });
+});
+
+describe("cleanPieces", () => {
+  const base = ["## 1 Post", "", "One.", "Two.", "", "Three.", "Four.", "", "Five."];
+  const edit = (from: number, to: number, lines: string[], id = "A"): Segment => ({ kind: "edit", base: [from, to], lines, from: [id] });
+  const run = (from: number, to: number): Segment => ({ kind: "base", base: [from, to] });
+
+  it("keeps a changed sentence in its paragraph, and two changes to one paragraph in one piece", () => {
+    const pieces = cleanPieces(base, [run(0, 2), edit(2, 3, ["Uno."]), run(3, 6), edit(6, 7, ["Quatre."], "B"), run(7, 9)]);
+    expect(pieces).toEqual([
+      { kind: "base", base: [0, 2] },
+      { kind: "changed", base: [2, 4], lines: ["Uno.", "Two."], from: ["A"] },
+      { kind: "base", base: [4, 5] },
+      { kind: "changed", base: [5, 7], lines: ["Three.", "Quatre."], from: ["B"] },
+      { kind: "base", base: [7, 9] },
+    ]);
+    const both = cleanPieces(base, [run(0, 2), edit(2, 3, ["Uno."]), edit(3, 4, ["Dos."], "B"), run(4, 9)]);
+    expect(both[1]).toEqual({ kind: "changed", base: [2, 4], lines: ["Uno.", "Dos."], from: ["A", "B"] });
+  });
+
+  it("marks the paragraph a sentence was struck from, and leaves a struck paragraph as an empty piece between its neighbours", () => {
+    expect(cleanPieces(base, [run(0, 6), edit(6, 7, []), run(7, 9)])[1]).toEqual({
+      kind: "changed",
+      base: [5, 7],
+      lines: ["Three."],
+      from: ["A"],
+    });
+    expect(cleanPieces(base, [run(0, 5), edit(5, 8, []), run(8, 9)])).toEqual([
+      { kind: "base", base: [0, 5] },
+      { kind: "changed", base: [5, 8], lines: [], from: ["A"] },
+      { kind: "base", base: [8, 9] },
+    ]);
+  });
+
+  it("leaves an unchanged sentence's blank unowned in a changed paragraph", () => {
+    const pieces = cleanPieces(["Base [[X]].", "Old."], [run(0, 1), edit(1, 2, ["New [[X]] [[Y]]."])]);
+    expect(pieces).toEqual([
+      { kind: "changed", base: [0, 2], lines: ["Base [[X]].", "New [[X]] [[Y]]."], from: ["A"], blankOwners: [[[]], [["A"], ["A"]]] },
+    ]);
+  });
+
+  it("marks only the paragraph before a removed list item, not both neighbours", () => {
+    const list = ["## 1 H", "", "1. a.", "2. b.", "3. c."];
+    const pieces = cleanPieces(list, [run(0, 3), edit(3, 4, []), run(4, 5)]);
+    expect(pieces.filter((p) => p.kind === "changed")).toHaveLength(1);
+  });
+
+  it("covers the whole paragraph, so a link to an unchanged sentence of it still finds it", () => {
+    const [, piece] = cleanPieces(base, [run(0, 3), edit(3, 4, ["Dos."]), run(4, 9)]);
+    expect(piece).toMatchObject({ kind: "changed", base: [2, 4], lines: ["One.", "Dos."] });
+  });
+
+  it("keeps both halves of a paragraph an inserted blank line split in one piece", () => {
+    const [, piece] = cleanPieces(base, [run(0, 3), edit(3, 3, [""]), run(3, 9)]);
+    expect(piece).toMatchObject({ kind: "changed", lines: ["One.", "", "Two."] });
+  });
+
+  it("draws a removal at the start or end of the document as an empty piece", () => {
+    expect(cleanPieces(base, [edit(0, 2, []), run(2, 9)])[0]).toMatchObject({ kind: "changed", lines: [] });
+    expect(cleanPieces(base, [run(0, 8), edit(8, 9, [])]).at(-1)).toMatchObject({ kind: "changed", lines: [] });
+  });
+
+  it("stops at a conflict", () => {
+    const conflict: Segment = {
+      kind: "conflict",
+      base: [3, 4],
+      sides: [
+        { id: "A", lines: ["x"] },
+        { id: "B", lines: ["y"] },
+      ],
+      reason: "overlap" as never,
+    };
+    expect(cleanPieces(base, [run(0, 3), conflict, run(4, 9)]).map((p) => p.kind)).toEqual(["base", "conflict", "base"]);
   });
 });

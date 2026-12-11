@@ -30,7 +30,7 @@ These are drafts from the current record, not a published edition.
 They use only wording that is up to date with the current text. Each entry shows the voted wording, the reasons accepted for it, and any minority report that answers it.
 The chair or an admin can update all the recommended proposals with **Update all recommended proposals**.
 
-**Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal; for anyone on the committee's list it opens at the proposal's **Report explanation**, where text for the missing heading can be proposed after the vote.
+**Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal's **Report explanation**, where the chair, or the person who filed it, can propose text for the missing heading after the vote. The list is shown to the chair, who publishes; everyone else sees the draft itself.
 
 ## The interim record
 

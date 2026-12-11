@@ -111,6 +111,27 @@ test("the suggestion preview follows each edit and the insertion stays highlight
   await expect(saved.locator("ins").first()).toHaveText("ninety");
 });
 
+test("reviewing a suggestion on the current wording shows no review box already ticked", async ({ page }) => {
+  await signIn(page);
+  let suggestions: unknown[] = [];
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { ...discussion, canEdit: true, suggestions } }));
+  await page.route("**/api/wording-suggestions", (route) => {
+    const { suggestionId, sourceRev, range, replacement } = route.request().postDataJSON();
+    suggestions = [{ suggestionId, sourceRev, range, replacement, excerpt: "x", author: "Ines", disposition: "open" }];
+    return route.fulfill({ status: 201, json: { ok: true, dataVersion: 1 } });
+  });
+  await page.goto(proposalPath);
+  await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+  const field = sheet.getByLabel("Replacement wording");
+  await field.fill((await field.inputValue()).replaceAll("forty-five", "sixty"));
+  await sheet.getByRole("button", { name: "Save suggested wording" }).click();
+  await page.locator("article[id^='wording-']").getByRole("button", { name: "Review", exact: true }).click();
+  const review = page.getByRole("dialog", { name: /Review/ });
+  await expect(review.getByRole("checkbox", { name: /I reviewed this replacement/ })).toHaveCount(0);
+  await expect(review.getByRole("button", { name: "Accept reviewed wording" })).toBeEnabled();
+});
+
 /** Selects `phrase` inside the first paragraph that contains `inside`, as a mouse selection would. */
 async function selectIn(page: Page, inside: string, phrase: string) {
   await page

@@ -161,6 +161,22 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
   });
 }
 
+/**
+ * Press one of the proposal page's less-used stage actions (Set status, Mark under consideration, Hold over, Undo this decision…):
+ * with more than one, they sit behind the sidebar's "Other actions" button, which this opens first.
+ */
+export async function recordAction(page: Page, name: string) {
+  const aside = page.getByRole("complementary", { name: "Actions and history" });
+  const item = aside.getByRole("button", { name, exact: true });
+  const menu = aside.getByRole("button", { name: "Other actions", exact: true });
+  await item.or(menu).first().waitFor();
+  if (!(await item.isVisible())) await menu.click();
+  await item.click();
+}
+
+/** A button by exact label, hidden or not: the sidebar's "Other actions" items are hidden until it is opened, and getByRole skips hidden ones. */
+export const anyButton = (scope: Page | Locator, name: string) => scope.locator("button").filter({ hasText: new RegExp(`^${name}$`) });
+
 /** Open the selection menu's More list (Amend, Comment on #id, Share this passage live there). */
 export async function openMore(page: Page) {
   const more = page.locator(".selection-menu").getByRole("button", { name: "More", exact: true });

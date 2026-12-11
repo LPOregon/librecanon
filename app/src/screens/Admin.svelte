@@ -16,7 +16,7 @@
     type UpdateNotice,
   } from "../../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../../core/review";
-  import { ROLE_WORDS, ROLES, roleWords } from "../../core/members";
+  import { isSafeName, ROLE_WORDS, ROLES, roleWords } from "../../core/members";
   import { fmtLocalDate } from "../../core/format";
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
@@ -315,6 +315,14 @@
         : ` ${s.held} ${s.held === 1 ? "address is" : "addresses are"} still on the sign-in list, held back until an admin confirms the large removal.`;
     return missingNote(s?.missing);
   };
+  // The Worker answers a malformed address with the generic bad-request; this form knows the address is what it sent.
+  const BAD_ADDRESS =
+    "That is not an email address the sign-in list accepts. Type it as name@example.org, with no spaces or hidden characters.";
+  const addressRefused = (sentName?: string) => {
+    // The Worker's same bad-request also covers an unsafe name (long, angle brackets, control characters); that one is not the address.
+    if (error === refusalText({ status: 400, error: "bad-request" }) && (sentName === undefined || isSafeName(sentName.trim())))
+      error = BAD_ADDRESS;
+  };
   const addPerson = async () => {
     const grant = set
       ? { set: setId, role, ...(isAdmin && makeAdmin && { admin: true }) }
@@ -322,6 +330,7 @@
         ? { admin: true }
         : { founding: true };
     const data = await people("add", { email, name: name.trim(), ...grant }, "Added.");
+    if (!data) addressRefused(name);
     if (data) {
       // Without a set the same address may already be someone's: say what changed for them, since no new row appears.
       const known = !set && (data["signIn"] as { added?: boolean } | undefined)?.added === false;
@@ -394,6 +403,7 @@
         : kind === "address"
           ? await people("re-address", { id: p.id, email: draft.trim() }, "Address changed.")
           : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
+    if (!data && kind === "address") addressRefused();
     if (data && kind === "address") notice = `${p.name} now signs in with the new address.${signInNote(data)}`;
     if (data) {
       void closeEdit();
@@ -405,7 +415,15 @@
     await tick(); // the editor stays open: keep the keyboard in it, where the refusal is read
     focusEditor(p.id);
   };
+  // The admin flag opens every set and the restore, so a click only asks; the dialog below makes the change.
+  let adminChange = $state<{ p: Person; admin: boolean } | null>(null);
+  let adminOpen = $state(false);
+  const askAdmin = (p: Person, admin: boolean) => {
+    adminChange = { p, admin };
+    adminOpen = true;
+  };
   const setAdmin = async (p: Person, admin: boolean) => {
+    adminOpen = false;
     const data = await people("set-admin", { id: p.id, admin }, admin ? "Made an admin." : "No longer an admin.");
     // Without a set the roles are not shown, so the refusal says what to do about it.
     if (!data && !set && error === refusalText({ status: 409, error: "no-roles" }))
@@ -589,11 +607,15 @@
       ["admin-config", "Configuration check"],
     ];
     const instance: Section[] = [
-      ...(set ? [] : [["admin-people", "People"] as const]),
-      ["admin-settings", "Instance settings"],
-      ...(reviewSection?.listed() ? [["admin-review", "Machine review"] as const] : []),
-      ["admin-import", "Import a set"],
-      ["admin-seed", "Seed proposals"],
+      ...(set
+        ? []
+        : [
+            ["admin-people", "People"] as const,
+            ["admin-settings", "Instance settings"] as const,
+            ...(reviewSection?.listed() ? [["admin-review", "Machine review"] as const] : []),
+            ["admin-import", "Import a set"] as const,
+            ["admin-seed", "Seed proposals"] as const,
+          ]),
       ["admin-backup", "Backup"],
       ...(set ? [["admin-new-term", "New term"] as const] : []),
     ];
@@ -817,7 +839,7 @@
                       class="btn is-plain"
                       disabled={busy || blocked}
                       aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`}
-                      onclick={() => void setAdmin(p, !p.admin)}
+                      onclick={() => askAdmin(p, !p.admin)}
                     >
                       {p.admin ? "Remove admin" : "Make admin"}
                     </button>{/if}
@@ -1009,14 +1031,18 @@
       {#if isAdmin}
         <section class="part">
           <h2>Instance</h2>
-          {#if !set}{@render peopleSection()}{/if}
-          <AdminInstance bind:this={settingsSection} {ctx} {why} {report} />
+          {#if !set}
+            {@render peopleSection()}
+            <AdminInstance bind:this={settingsSection} {ctx} {why} {report} />
 
-          <AdminReview bind:this={reviewSection} {ctx} {why} {report} />
+            <AdminReview bind:this={reviewSection} {ctx} {why} {report} />
 
-          <AdminImport {ctx} {report} {founded} />
+            <AdminImport {ctx} {report} {founded} />
 
-          <AdminSeed {ctx} {report} />
+            <AdminSeed {ctx} {report} />
+          {:else}
+            <p>Instance settings, machine review, importing a set and seeding proposals are on <a href="#/admin">the instance page</a>.</p>
+          {/if}
 
           <AdminBackup bind:this={backupSection} {ctx} {report} />
 
@@ -1079,6 +1105,29 @@
       </span>
     </label>{/if}
 {/snippet}
+
+<Sheet
+  bind:open={adminOpen}
+  title={adminChange
+    ? `${adminChange.admin ? "Make" : "Stop"} ${adminChange.p.name} ${adminChange.admin ? "an admin" : "being an admin"}?`
+    : "Admin"}
+>
+  {#if adminChange}
+    <p>
+      {#if adminChange.admin}
+        An instance admin can import any set, restore a backup, and change who holds a role in every committee on this instance.
+      {:else}
+        {adminChange.p.name} will lose that. Their role in a committee, if they have one, stays.
+      {/if}
+    </p>
+    <div class="actions">
+      <button class="btn is-primary" disabled={busy || blocked} onclick={() => void setAdmin(adminChange!.p, adminChange!.admin)}>
+        {adminChange.admin ? "Make admin" : "Remove admin"}
+      </button>
+      <button class="btn is-plain" onclick={() => (adminOpen = false)}>Cancel</button>
+    </div>
+  {/if}
+</Sheet>
 
 <Sheet bind:open={removeOpen} title={removing ? `Remove ${removing.name}?` : "Remove"}>
   {#if removing}

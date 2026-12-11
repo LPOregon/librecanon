@@ -595,7 +595,7 @@
       </dl>
       <p>
         <a href="#admin-committee" onclick={(e) => jump(e, "admin-committee")}>Committee settings</a> ·
-        <a href="#admin-settings" onclick={(e) => jump(e, "admin-settings")}>Instance settings</a>
+        <a href="#/admin">Instance settings</a>
       </p>
       {#if !rulesChecked}
         <button class="btn" disabled={!rulesHash} onclick={() => remember({ ...progressOf(closed.id), rules: rulesHash })}>

@@ -2079,3 +2079,9 @@ dialog.sheet > .body {
     break-after: avoid;
   }
 }
+
+/* The proposal head's background lines: a plain block on a wide screen, a closed "About this proposal" on a phone. */
+.head-more > summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}

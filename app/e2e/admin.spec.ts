@@ -115,6 +115,29 @@ test("a chair manages people for their set and sees nothing instance-wide", asyn
   });
 });
 
+test("a refused address is called an address, not a hidden-character problem in general", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  await mockWrites(page, [{ path: "/api/members", status: 400, json: { error: "bad-request" } }]);
+  await page.goto("/#/birthday-party/admin");
+  await page.getByLabel("Email").fill("not an address");
+  await page.getByLabel("Name", { exact: true }).fill("A Person");
+  await page.getByRole("button", { name: "Add person" }).click();
+  await expect(page.getByRole("alert")).toContainText("not an email address the sign-in list accepts");
+});
+
+test("a refused name is not blamed on the address", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  await mockWrites(page, [{ path: "/api/members", status: 400, json: { error: "bad-request" } }]);
+  await page.goto("/#/birthday-party/admin");
+  await page.getByLabel("Email").fill("a.person@example.org");
+  await page.getByLabel("Name", { exact: true }).fill("Ann <Treasurer>");
+  await page.getByRole("button", { name: "Add person" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).not.toContainText("not an email address");
+});
+
 test("an admin can also make chairs and admins, and is told when the sign-in list could not follow", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
@@ -128,6 +151,7 @@ test("an admin can also make chairs and admins, and is told when the sign-in lis
   await page.getByRole("button", { name: "Add person" }).click();
   await expect(page.getByRole("status")).toContainText("could not be updated");
   await page.getByRole("button", { name: "Make admin Bea Member" }).click();
+  await page.getByRole("dialog", { name: "Make Bea Member an admin?" }).getByRole("button", { name: "Make admin" }).click();
   await expect.poll(() => sent.map((s) => s.body["action"])).toEqual(["add", "set-admin"]);
   expect(sent[1]!.body).toEqual({ action: "set-admin", id: 7, admin: true });
 });
@@ -271,8 +295,8 @@ test("the roster keeps people on connection loss and clears them on a confirmed 
 
   const refresh = async () => {
     revision++;
-    await page.getByLabel("Organization name").fill(`Revision ${revision}`);
-    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.getByLabel("Cycle", { exact: true }).fill(`${2000 + revision}`);
+    await page.getByRole("button", { name: "Save committee settings" }).click();
   };
   outcome = "network";
   await refresh();
@@ -298,7 +322,7 @@ test("a refusal says why, lists the problems, and keeps what was typed", async (
   await mockWrites(page, [
     { path: "/api/admin/seed", status: 400, json: { error: "invalid-seed", problems: ["proposal 3: find occurs twice"] } },
   ]);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await page.getByLabel("Seed file (YAML)").fill("set: birthday-party\nproposals: []\n");
   await page.getByRole("button", { name: "Check and seed" }).click();
   await expect(page.getByRole("alert")).toContainText("refused");
@@ -309,7 +333,7 @@ test("a refusal says why, lists the problems, and keeps what was typed", async (
 test("opening the instance needs the admin's explicit word, and saves with it", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await page.getByRole("radio", { name: "Public" }).check();
   await expect(save).toBeDisabled();
@@ -324,7 +348,7 @@ test("opening the instance needs the admin's explicit word, and saves with it", 
 
 test("each visibility choice says in plain words what it does, and redacted says what stays visible", async ({ page }) => {
   await signIn(page, admin);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await expect(page.getByRole("radio", { name: "Private" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Private" })).toHaveAccessibleDescription(/committee.s list/);
   await expect(page.getByRole("radio", { name: "Redacted" })).toHaveAccessibleDescription(/structured fields.*remain/);
@@ -337,7 +361,7 @@ test("closing the instance needs no confirmation and sends none", async ({ page 
     json.visibility = "public";
   });
   const sent = await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await page.getByRole("radio", { name: "Private" }).check();
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status")).toContainText("Settings saved.");
@@ -347,7 +371,7 @@ test("closing the instance needs no confirmation and sends none", async ({ page 
 test("import needs the set's config.yml and sends it with the document files", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   const button = page.getByRole("button", { name: "Check and import" });
   await expect(button).toBeDisabled();
   await page.getByLabel("Files").setInputFiles([
@@ -514,7 +538,7 @@ test("a backup still pending when another tab signs out is discarded", async ({ 
 test("the settings form shows what the record says after a save, so an old value is never saved back", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await page.getByLabel("Organization name").fill("Typed but not the record");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status")).toContainText("Settings saved.");
@@ -540,7 +564,7 @@ test("a backup file cannot confirm opening the instance on the admin's behalf", 
 test("a saved setting whose read fails offers only Retry refresh, then shows the record", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   await failSnapshot(page, 2);
@@ -563,7 +587,7 @@ test("a saved setting whose read fails offers only Retry refresh, then shows the
 test("Save on a session Access now redirects to its login sends nothing and says access ended", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   const login = { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } };
@@ -576,7 +600,7 @@ test("Save on a session Access now redirects to its login sends nothing and says
 
 test("returning to the tab on a session Access now redirects says access ended at once", async ({ page }) => {
   await signIn(page, admin);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
   const login = { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } };
   await page.route("**/api/version", (route) => route.fulfill(login));
@@ -588,7 +612,7 @@ test("returning to the tab on a session Access now redirects says access ended a
 test("an uncertain admin write is not repeated, and a failed check leaves it off", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page, [{ path: "/api/admin/settings", status: 503, json: { error: "unavailable" } }]);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   await failSnapshot(page, 1);
@@ -608,7 +632,7 @@ test("leaving Admin after a saved setting whose read failed, then retrying, show
 }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   await failSnapshot(page, 1);
@@ -616,16 +640,13 @@ test("leaving Admin after a saved setting whose read failed, then retrying, show
   await save.click();
   await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
   await page.goto("/#/birthday-party");
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await expect(save).toBeDisabled();
-  const cycle = await page.getByLabel("Cycle", { exact: true }).inputValue();
-  await page.getByLabel("Cycle", { exact: true }).fill("2099"); // the committee form, filled from a record that may predate the save, is refilled too
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(save).toBeEnabled();
   // A remount lost which section was saved: focus lands on the page heading.
   await expect(page.getByRole("heading", { name: "Admin", level: 1 })).toBeFocused();
   await expect(page.getByLabel("Organization name")).toHaveValue("");
-  await expect(page.getByLabel("Cycle", { exact: true })).toHaveValue(cycle);
   expect(sent).toHaveLength(1);
 });
 
@@ -799,13 +820,12 @@ test("a committee save over a config someone else changed is refused, and the ty
   await expect(page.getByRole("button", { name: "Load the current settings" })).toHaveCount(0);
 });
 
-test("a committee save whose read fails refills only the committee form on Retry refresh", async ({ page }) => {
+test("a committee save whose read fails refills the committee form on Retry refresh", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   const original = await page.getByLabel("Cycle", { exact: true }).inputValue();
   await failSnapshot(page, 1);
-  await page.getByLabel("Organization name").fill("Instance typing");
   await page.getByLabel("Cycle", { exact: true }).fill("2099");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
@@ -813,36 +833,19 @@ test("a committee save whose read fails refills only the committee form on Retry
   await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Committee settings" })).toBeFocused();
   await expect(page.getByLabel("Cycle", { exact: true })).toHaveValue(original);
-  await expect(page.getByLabel("Organization name")).toHaveValue("Instance typing");
-});
-
-test("saving one form keeps what was typed in the other", async ({ page }) => {
-  await signIn(page, admin);
-  await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
-  await page.getByLabel("Organization name").fill("Instance typing");
-  await page.getByLabel("Cycle", { exact: true }).fill("2099");
-  await page.getByRole("button", { name: "Save committee settings" }).click();
-  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
-  await expect(page.getByLabel("Organization name")).toHaveValue("Instance typing");
-  await page.getByLabel("Cycle", { exact: true }).fill("2098");
-  await page.getByRole("button", { name: "Save settings" }).click();
-  await expect(page.getByRole("status")).toContainText("Settings saved.");
-  await expect(page.getByLabel("Cycle", { exact: true })).toHaveValue("2098");
 });
 
 test("typed settings survive a roster action: only a save or a recovery refills the forms", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   const sent = await mockWrites(page);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await page.getByLabel("Organization name").fill("Typed, not saved");
-  await page.getByLabel("Convention name").fill("Typed too");
   await page.getByRole("button", { name: "Make admin Bea Member" }).click();
+  await page.getByRole("dialog", { name: "Make Bea Member an admin?" }).getByRole("button", { name: "Make admin" }).click();
   await expect.poll(() => sent.length).toBe(1);
   await expect(page.getByRole("status")).toContainText("Made an admin.");
   await expect(page.getByLabel("Organization name")).toHaveValue("Typed, not saved");
-  await expect(page.getByLabel("Convention name")).toHaveValue("Typed too");
 });
 
 // A refusal that names a field marks that field, says why beside it, and moves focus to the first.
@@ -851,7 +854,7 @@ test("a settings refusal marks the field it names, says why, takes focus, and cl
   await mockWrites(page, [
     { path: "/api/admin/settings", status: 400, json: { error: "invalid-settings", problems: ["organization.url is not valid"] } },
   ]);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   const website = page.getByLabel("Website");
   await website.fill("not a web address");
   await page.getByRole("button", { name: "Save settings" }).click();
@@ -974,7 +977,7 @@ test.describe("machine review settings", () => {
   test("not set up: says what the Cloudflare account holder sets, and every control is off", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config({ configured: false, endpointHost: null }));
-    await page.goto("/#/birthday-party/admin");
+    await page.goto("/#/admin");
     const s = section(page);
     await expect(
       s.getByText("Not set up. The Cloudflare account holder sets the REVIEW_BASE_URL and REVIEW_API_KEY secrets for this site."),
@@ -994,7 +997,7 @@ test.describe("machine review settings", () => {
         json: { ok: true, config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }) },
       },
     ]);
-    await page.goto("/#/birthday-party/admin");
+    await page.goto("/#/admin");
     const s = section(page);
     await expect(s.getByText("Service: llm.example.com")).toBeVisible();
     await s.getByLabel("Enable machine review").check();
@@ -1027,7 +1030,7 @@ test.describe("machine review settings", () => {
   test("on an open instance the confirmation does not speak of a private instance", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config(), "public");
-    await page.goto("/#/birthday-party/admin");
+    await page.goto("/#/admin");
     await section(page).getByLabel("Enable machine review").check();
     await expect(
       section(page).getByText("Proposal and adopted text will be sent to llm.example.com. That service’s own terms decide what it keeps."),
@@ -1038,7 +1041,7 @@ test.describe("machine review settings", () => {
   test("a changed host pauses reviews and asks again before saving", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config({ enabled: true, confirmedHost: "old.example", endpointHost: "new.example", model: "gpt-test" }));
-    await page.goto("/#/birthday-party/admin");
+    await page.goto("/#/admin");
     const s = section(page);
     await expect(s.getByText("The service changed to new.example. Reviews are paused until you confirm it.")).toBeVisible();
     await expect(s.getByLabel(/will be sent to new\.example/)).toBeVisible();
@@ -1060,7 +1063,7 @@ test.describe("machine review settings", () => {
       ),
     );
     const sent = await mockWrites(page, [{ path: "/api/admin/review-settings", status: 503, json: { error: "unavailable" } }]);
-    await page.goto("/#/birthday-party/admin");
+    await page.goto("/#/admin");
     const save = section(page).getByRole("button", { name: "Save review settings" });
     await section(page).getByLabel("Reviews per hour, each person").fill("3");
     await save.click();
@@ -1080,7 +1083,7 @@ test.describe("machine review settings", () => {
       route.fulfill({ json: { config: config({ endpointHost: host }), visibility: "private" } }),
     );
     await mockWrites(page, [{ path: "/api/admin/review-settings", status: 409, json: { error: "confirm-third-party" } }]);
-    await page.goto("/#/birthday-party/admin");
+    await page.goto("/#/admin");
     const s = section(page);
     await s.getByLabel("Enable machine review").check();
     await s.getByLabel("Model").fill("gpt-typed");
@@ -1100,7 +1103,7 @@ test.describe("machine review settings", () => {
       { path: "/api/admin/review-test", json: { ok: true, connected: true, model: "try-me" }, times: 1 },
       { path: "/api/admin/review-test", json: { ok: true, connected: false, reason: "refused-key", status: 401, body: "sk-LEAKED-key" } },
     ]);
-    await page.goto("/#/birthday-party/admin");
+    await page.goto("/#/admin");
     const s = section(page);
     await s.getByLabel("Model").fill("try-me");
     await s.getByRole("button", { name: "Test connection" }).click();
@@ -1511,16 +1514,7 @@ test("Admin has a section nav that jumps to a section and focuses its heading", 
   await mockRoster(page, []);
   await page.goto("/#/birthday-party/admin");
   const nav = page.getByRole("navigation", { name: "Admin sections" });
-  await expect(nav.getByRole("button")).toHaveText([
-    "People",
-    "Committee settings",
-    "Configuration check",
-    "Instance settings",
-    "Import a set",
-    "Seed proposals",
-    "Backup",
-    "New term",
-  ]);
+  await expect(nav.getByRole("button")).toHaveText(["People", "Committee settings", "Configuration check", "Backup", "New term"]);
   await nav.getByRole("button", { name: "Backup" }).click();
   await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeFocused();
   await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeInViewport();
@@ -1548,7 +1542,7 @@ test("a refused import is a notice brought into view, and a good one is announce
   await mockRoster(page, []);
   await mockWrites(page, [{ path: "/api/admin/import-set", status: 400, json: { error: "bad-yaml" }, times: 1 }]);
   await page.setViewportSize({ width: 1280, height: 500 });
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await page
     .locator('input[type="file"][multiple]')
     .setInputFiles({ name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\n") });
@@ -1577,7 +1571,7 @@ test("returning from the file picker keeps the Import form, its scroll place and
 }) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
-  await page.goto("/#/birthday-party/admin");
+  await page.goto("/#/admin");
   await expect(page.getByRole("cell", { name: "Bea Member" })).toBeVisible(); // the roster arrives after the page: measure once it has
   const input = page.locator('input[type="file"][multiple]');
   await input.scrollIntoViewIfNeeded();

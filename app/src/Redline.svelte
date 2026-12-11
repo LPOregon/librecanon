@@ -8,6 +8,7 @@
     insertionContext,
     mergedBlankValue,
     lineParts,
+    cleanPieces,
     passageBlocks,
     proposedPassage,
     proposedHunks,
@@ -39,6 +40,7 @@
     onDrop,
     titles,
     linkFor = undefined,
+    idLabel = (id) => `#${id}`,
     idPrefix = undefined,
     plainHeadingIds = false,
     visibleRanges = undefined,
@@ -65,6 +67,8 @@
     onDrop?: (ids: string[]) => void;
     titles: Record<string, string>;
     linkFor?: (id: string) => string;
+    /** How an id reads in a note: `#id`, unless it is not a proposal's (a suggestion's own id is a uuid). */
+    idLabel?: (id: string) => string;
     idPrefix?: string;
     /** Headings keep the Text screen's `h-<line>` anchor (the contents list and `?line=` find them there). */
     plainHeadingIds?: boolean;
@@ -211,7 +215,7 @@
         ? picks[name] || undefined
         : undefined;
   const participants = (s: Extract<Changed, { kind: "conflict" }>) =>
-    s.sides.filter(({ id }) => !s.clash || s.clash.includes(id)).map(({ id }) => named?.[id] ?? `#${id}`);
+    s.sides.filter(({ id }) => !s.clash || s.clash.includes(id)).map(({ id }) => named?.[id] ?? idLabel(id));
 </script>
 
 {#snippet marks(parts: BlankPart[], owners: string[] = [])}
@@ -324,7 +328,7 @@
       {#each ids.filter((id) => id !== omitId) as id (id)}
         {#if named?.[id] !== undefined}<span class="id">{named[id]}</span>
         {:else}
-          {#if linkFor}<a class="id" href={linkFor(id)}>#{id}</a>{:else}<span class="id">#{id}</span>{/if}
+          {#if linkFor}<a class="id" href={linkFor(id)}>{idLabel(id)}</a>{:else}<span class="id">{idLabel(id)}</span>{/if}
           <span>{titles[id] ?? id}</span>
         {/if}
       {/each}
@@ -369,7 +373,7 @@
       {@const blocks = passageBlocks(base.slice(...s.base), side.lines)}
       <div class="version">
         {#if named?.[side.id] !== undefined}<span class="id">{named[side.id]}</span>
-        {:else if linkFor}<a class="id" href={linkFor(side.id)}>#{side.id}</a>{:else}<span class="id">#{side.id}</span>{/if}
+        {:else if linkFor}<a class="id" href={linkFor(side.id)}>{idLabel(side.id)}</a>{:else}<span class="id">{idLabel(side.id)}</span>{/if}
         {#if blocks}
           {#each blocks as b, i (i)}
             {#if b.level === 2}<h2>{@render diffParts(b.parts, [side.id])}</h2>
@@ -382,7 +386,7 @@
             class="btn no-print"
             onclick={() => onDrop(s.sides.map(({ id }) => id).filter((id) => id !== side.id))}
           >
-            Show only #{side.id}
+            Show only {idLabel(side.id)}
           </button>{/if}
       </div>
     {/each}
@@ -458,8 +462,8 @@
 
 <div class="doc">
   {#if mode === "clean"}
-    {#each segments as s, i (i)}
-      {#if s.kind === "edit"}
+    {#each cleanPieces(base, segments) as s, i (i)}
+      {#if s.kind === "changed"}
         <div
           class="changed"
           data-composed={s.composed ? "" : undefined}
@@ -486,7 +490,7 @@
           {#if expanded.has(piece.start)}
             <button
               type="button"
-              class="gap gap-hide btn is-plain"
+              class="gap gap-hide btn is-plain no-print"
               onclick={() => {
                 const next = new Set(expanded);
                 next.delete(piece.start);

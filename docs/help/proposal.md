@@ -37,7 +37,7 @@ A held-over item is one the committee put off to a later date without deciding i
 ## The Report explanation
 
 Before an edition can be published, each recommended proposal needs text under every heading the committee's template requires.
-After the vote, anyone on the committee's list can propose text for a missing heading with **Send to the committee**, and the chair accepts one proposal as written.
+After the vote, the person who filed the proposal and the chair can propose text for a missing heading with **Send to the committee**, and the chair accepts one proposal as written.
 That text explains the recommendation; it never changes the wording that was voted on.
 
 ## Who can read what
@@ -51,6 +51,7 @@ A name or email address typed into wording or a comment is not hidden: it stays 
 
 ## What stays on the record
 
+Your name and comment are permanent, and visible to everyone who can read this committee's proposals; on a redacted instance the name is hidden from people without a role, but the comment stays.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
 You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
 Printed pages, downloaded copies and published editions keep what they held.

@@ -51,6 +51,21 @@ test("a member declares a proposal the minority report for a decided one, with a
     ]);
 });
 
+test("the decision picker starts on the proposal this one is an alternative to, not the lowest number", async ({ page }) => {
+  await fixture(page, undefined, (json) => {
+    const other = proposal(json, "3");
+    other.locked = true;
+    other.status = "recommended";
+    other.statusHistory = [{ id: "3", status: "recommended" }];
+    proposal(json, "2").alternatives = ["3"];
+  });
+  await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/2");
+  await aside(page).getByRole("button", { name: "Declare as minority report" }).click();
+  const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
+  await expect(sheet.getByRole("button", { name: /^The committee's decision on/ })).toContainText("#3");
+});
+
 test("find a minority report's decision by number or title among similar proposals", async ({ page }) => {
   await fixture(page, undefined, (json) => {
     const template = proposal(json, "1");

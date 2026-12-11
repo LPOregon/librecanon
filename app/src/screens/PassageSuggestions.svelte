@@ -72,12 +72,15 @@
   let query = $state("");
   let choosing = $state(false);
   let needsReview = $state(false);
+  /** The target was moved, so the person is asked to confirm the replacement still fits it; kept after they tick, so the box stays. */
+  let reviewAsked = $state(false);
   let earlier = $state("");
   let previousTarget = $state<SuggestionRange>();
   let previousSource = $state("");
   let previousRevision = $state(0);
   let previousStale = $state(false);
   let previousNeedsReview = $state(false);
+  let previousReviewAsked = $state(false);
   let restoredStale = $state(false);
   let origin: HTMLElement | undefined;
   let field = $state<HTMLTextAreaElement>();
@@ -146,6 +149,7 @@
         removal = stored.removal;
         needsReview = stored.needsReview;
         retargeting = stored.needsReview;
+        reviewAsked = stored.needsReview;
       })
       .finally(() => {
         if (current && session.get() === account) restoring = false;
@@ -289,6 +293,7 @@
     removal = keep && removal;
     choosing = false;
     needsReview = keep;
+    reviewAsked = keep;
     message = "";
     persist();
   }
@@ -336,6 +341,7 @@
     restoredStale = false;
     retargeting = !!suggestion;
     needsReview = false;
+    reviewAsked = false;
     earlier = "";
     message = "";
     query = "";
@@ -358,6 +364,7 @@
       previousRevision = form.revision;
       previousStale = restoredStale;
       previousNeedsReview = needsReview;
+      previousReviewAsked = reviewAsked;
     }
     form = { ...form, docId: differentDoc ?? form.docId, revision: record.revision };
     source = textOf(form.docId);
@@ -372,6 +379,7 @@
     source = previousSource;
     restoredStale = previousStale;
     needsReview = previousNeedsReview;
+    reviewAsked = previousReviewAsked;
     selected = previousTarget;
     choosing = false;
   }
@@ -504,7 +512,7 @@
 
 <section class="no-print" aria-label="Suggested wording (committee only)">
   <h2 id="proposal-suggestions" tabindex="-1" bind:this={heading}>
-    Suggested wording ({record.suggestions.length}){unseen ? ` · ${unseen} new` : ""}
+    Suggested wording{record.suggestions.length ? ` (${record.suggestions.length})` : ""}{unseen ? ` · ${unseen} new` : ""}
   </h2>
   {#if success}<p role="status">{success}</p>{/if}
   {#if savedId && onAmend}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={onAmend}>Amend</button>{/if}
@@ -547,7 +555,7 @@
         {:else if suggestion.disposition === "withdrawn"}
           · Withdrawn by author
         {:else}
-          · Awaiting pickup by a member or the chair
+          · Not yet taken up by a member or the chair
         {/if}
       </p>
       {#if suggestion.range.startColumn !== undefined}{@render phraseDifference(suggestion.excerpt, suggestion.replacement)}
@@ -812,7 +820,7 @@
             </p>
           </div>
         {:else}{@render difference(excerpt, replacement)}{/if}
-        {#if retargeting}
+        {#if retargeting && reviewAsked}
           <label>
             <input
               type="checkbox"

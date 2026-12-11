@@ -118,6 +118,11 @@
   // Dates on screen read as "9 Nov 2026"; editions and the interim record keep date-only values as recorded.
   const reportDate = (date: string) => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? fmtDate(date) : fmtLocalDate(date));
   const docTitle = (id: string) => docTitleOf(set, id);
+  // A passage can start or end on a blank line the merge kept; a blank is not wording, and would print as an empty paragraph after "Current:".
+  const shown = (lines: string[], none: string) => {
+    const text = lines.filter((l) => l.trim());
+    return text.length > 0 ? text : [none];
+  };
   const docsOf = (passages: { doc: string }[]) => [...new Set(passages.map((x) => x.doc))];
 
   async function downloadInterim(kind: "zip" | "docx") {
@@ -196,10 +201,10 @@
     <p class="insertion-context">{x.insertionContext.join(" ")}</p>
   {:else}
     <p>Current:</p>
-    {#each x.current.length > 0 ? x.current : ["(insertion point)"] as l, k (k)}<p>{plainLine(l)}</p>{/each}
+    {#each shown(x.current, "(insertion point)") as l, k (k)}<p>{plainLine(l)}</p>{/each}
   {/if}
   <p>Proposed:</p>
-  {#each x.proposed.length > 0 ? x.proposed : ["(deletion)"] as l, k (k)}<p>{plainLine(l)}</p>{/each}
+  {#each shown(x.proposed, "(deletion)") as l, k (k)}<p>{plainLine(l)}</p>{/each}
 {/snippet}
 
 {#snippet ids(group: string[])}{#each group as id, i (id)}{#if i > 0}{i === group.length - 1 ? " and " : ", "}{/if}<a
@@ -220,14 +225,15 @@
 {:else}
   <main class:print-composite={view === "composite" && !illustrated.problem && behind.length === 0}>
     <h1 class="no-print">Reports</h1>
+    <h1 class="print-only">{set.config.name}: Reports</h1>
     <p class="meta">Live draft from the current record — not a published edition.</p>
     <p class="no-print">
-      This page drafts the committee’s Report and Notice from the recommended proposals. {#if entries.length > 0}First comes what to settle
-        before publishing, then the published editions and downloads, then the draft itself.{:else}Once proposals are recommended, it lists
-        what to settle before publishing and shows the draft.{/if}
+      This page drafts the committee’s Report and Notice from the recommended proposals. {#if !canPublish}It shows the draft itself.{:else if entries.length > 0}First
+        comes what to settle before publishing, then the published editions and downloads, then the draft itself.{:else}Once proposals are
+        recommended, it lists what to settle before publishing and shows the draft.{/if}
     </p>
     <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
-    {#if entries.length > 0}
+    {#if entries.length > 0 && canPublish}
       <section class="no-print" aria-label="Before you publish">
         <h2>Before you publish</h2>
         {#if todoCount === 0}<p>Nothing here stops publication or leaves the delegate text open.</p>{/if}
@@ -449,8 +455,19 @@
 
       {#if behind.length > 0}
         <p class="no-print">
-          The Report, Notice and full text show only saved wording, so they wait until the proposals above are updated.
+          The Report, Notice and full text show only saved wording, so they wait until {canPublish
+            ? "the proposals above are"
+            : `the chair or an admin brings ${behind.length === 1 ? "this proposal" : "these proposals"} up to date`}{canPublish
+            ? " updated"
+            : ""}.
         </p>
+        {#if !canPublish}
+          <ul class="no-print">
+            {#each behind as p (p.id)}
+              <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
+            {/each}
+          </ul>
+        {/if}
       {:else if view === "composite"}
         <section aria-label="Full text as amended">
           <h2>Full text as amended (unofficial)</h2>
@@ -522,8 +539,7 @@
                   id={p.status}
                   entry={decision}
                   placement={placement?.placement}
-                />{#if decision?.date}
-                  · {reportDate(decision.date)}{/if}
+                />{#if decision?.date}{` · ${reportDate(decision.date)}`}{/if}
               </p>
               {#if placement?.vote}<p class="meta">
                   {editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: reportDate(placement.vote.date) }) })}
@@ -591,7 +607,7 @@
                   <Redline
                     base={splitlines(doc.base.text)}
                     segments={numberedSegments(r.segments, single.numbering[docId]!)}
-                    mode="redline"
+                    mode="changes-only"
                     literalBlanks={true}
                     {titles}
                     linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}

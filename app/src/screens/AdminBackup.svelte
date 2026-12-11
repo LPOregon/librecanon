@@ -60,7 +60,7 @@
     try {
       const archive = packageBackup
         ? await packageBackup(await openBackupDownload(signal), signal)
-        : { blob: await downloadBackup(signal), filename: "librecanon-backup-" + new Date().toISOString().slice(0, 10) + ".json.gz" };
+        : { blob: await downloadBackup(signal), filename: "librecanon-backup-" + new Date().toLocaleDateString("en-CA") + ".json.gz" };
       if (!current()) return false;
       const url = URL.createObjectURL(archive.blob);
       const a = document.createElement("a");

@@ -1,6 +1,6 @@
 // Report placement and corrected counts (SPEC §5): what a reader sees once the committee moves a recommendation within the report.
 import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, patch, proposal, signIn } from "./helpers";
+import { mockWrites, patch, proposal, recordAction, signIn } from "./helpers";
 
 type Vote = { placement: "primary" | "reserve" | "cut"; carried: boolean } & Record<string, unknown>;
 /** #2 and #3 recommended 9–2–1 (trap 6a: the fixture has none); #2 also carries the given placement votes and corrections. */
@@ -119,7 +119,7 @@ test("a placement vote someone else recorded first keeps the chair's draft and s
   await recommend(page);
   const sent = await mockWrites(page, [{ path: /\/placement$/, status: 409, json: { error: "stale-placement" } }]);
   await page.goto("/#/birthday-party/p/2");
-  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  await recordAction(page, "Record a placement vote");
   const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
   await sheet.getByLabel("Question as put").fill("Move #2 to the reserve list");
   await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("If time permits", { exact: true }).click();
@@ -135,7 +135,7 @@ test("a placement vote someone else recorded first keeps the chair's draft and s
     decision: 902,
     expectedRev: 1,
   });
-  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  await recordAction(page, "Record a placement vote");
   await expect(sheet.getByLabel("Question as put")).toHaveValue("Move #2 to the reserve list");
   await expect(sheet.getByRole("group", { name: "Result" }).getByLabel("Carried")).toBeChecked();
 });
@@ -148,7 +148,7 @@ test("a placement vote refused because the decision it was opened on was replace
   await recommend(page, [], [], () => (replaced.now ? "912" : "902"));
   const sent = await mockWrites(page, [{ path: /\/placement$/, status: 409, json: { error: "stale-decision" }, times: 1 }]);
   await page.goto("/#/birthday-party/p/2");
-  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  await recordAction(page, "Record a placement vote");
   const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
   await sheet.getByLabel("Question as put").fill("Remove #2 from the report");
   await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
@@ -158,7 +158,7 @@ test("a placement vote refused because the decision it was opened on was replace
   await sheet.getByRole("button", { name: "Record placement vote" }).click();
   await expect(page.getByText("The committee's decision changed since you started this.")).toBeVisible();
   expect(sent[0]!.body).toMatchObject({ decision: 902 });
-  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  await recordAction(page, "Record a placement vote");
   await expect(sheet.getByLabel("Question as put")).toHaveValue("");
   await sheet.getByLabel("Question as put").fill("Keep #2 in the main report");
   await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Main report", { exact: true }).click();
@@ -175,7 +175,7 @@ test("the page's gold button gives way while the placement or correction sheet i
   await page.goto("/#/birthday-party/p/2");
   const pageGold = page.locator(".btn.is-primary:visible:not(dialog *)");
   await expect(pageGold).toHaveCount(1);
-  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  await recordAction(page, "Record a placement vote");
   const placement = page.getByRole("dialog", { name: "Record a placement vote" });
   await expect(placement).toBeVisible();
   await expect(pageGold).toHaveCount(0);

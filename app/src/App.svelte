@@ -18,6 +18,7 @@
   import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
   import { init } from "../core/state";
   import { hashFor, landsItself, parseHash } from "../core/route";
+  import { isWithdrawn } from "../core/select";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "../core/theme";
   import { checkVersion, loadVersion } from "../core/snapshot";
   import { SnapshotRefused } from "../core/snapshotRefused";
@@ -93,6 +94,10 @@
   );
   // The ruleset's accepted selection travels between its screens (SPEC §8); another ruleset's never appears here.
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
+  // The badge counts what Combined would open: a remembered id that is no longer an open proposal (a closed term's, a withdrawn one) is not counted.
+  const selCount = $derived(
+    selForNav.ids.filter((id) => set?.proposals.some((p) => p.id === id && p.state === "open" && !isWithdrawn(p))).length,
+  );
   // Document-kind label for the Text tab (SPEC §8, DESIGN §6).
   const textLabel = $derived((set?.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
   // After in-app navigation, keyboard and screen-reader users land on the new screen's heading.
@@ -282,8 +287,8 @@
       </a>
       <a href={hashFor({ kind: "combine", set: set.id, sel: selForNav })} aria-current={tab === "combine" ? "page" : undefined}>
         <Icon name="combine" />
-        Combined{#if selForNav.ids.length > 0}
-          <span class="count">{selForNav.ids.length}</span>{/if}
+        Combined{#if selCount > 0}
+          <span class="count">{selCount}</span>{/if}
       </a>
       <a href={`#/${set.id}/reports`} aria-current={tab === "reports" ? "page" : undefined}>
         <Icon name="reports" />

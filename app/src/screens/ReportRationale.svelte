@@ -12,13 +12,15 @@
   import { watchPassage } from "../../core/passageUpdates";
 
   /** `toast`: the page's one toast, for a finished write (DESIGN §8); a failure stays here as a notice. `land`: opened from the Reports
-   *  publication blocker, so the heading takes focus when the section first appears (it waits on the committee read). */
+   *  publication blocker, so the heading takes focus when the section first appears (it waits on the committee read). `isAuthor`: the
+   *  page's own reading of who filed this (names repeat and a redacted instance hides them); only the chair and the author are offered the box. */
   let {
     set,
     proposal,
     toast,
     land = false,
-  }: { set: SetSnapshot; proposal: SnapProposal; toast: (text: string) => void; land?: boolean } = $props();
+    isAuthor,
+  }: { set: SetSnapshot; proposal: SnapProposal; toast: (text: string) => void; land?: boolean; isAuthor: boolean } = $props();
   let landed = false;
   const redacted = $derived($snapshot?.visibility === "redacted");
   /** The section can appear well after the page (it waits on the committee read): never take focus from someone already working. */
@@ -148,9 +150,7 @@
       {#if used}<p class="meta">Accepted after the vote by {used.acceptedBy} · {fmtLocalDate(used.acceptedAt)}</p>{/if}
       {#if used}
         <div class="argument"><Markdown text={used.text} /></div>
-      {:else if textFor(heading)}
-        <p class="meta">As voted, shown above.</p>
-      {:else}
+      {:else if !textFor(heading)}
         <p class="meta">Blank in the voted wording.{required(heading) ? " The Report cannot be published while it is blank." : ""}</p>
       {/if}
       {#if mine.length > 0}
@@ -178,7 +178,7 @@
           {/each}
         </ol>
       {/if}
-      {#if view?.canSubmit}
+      {#if view?.canSubmit && (view.canAccept || isAuthor)}
         <label class="field no-print">
           Suggest report text for {heading}
           <textarea

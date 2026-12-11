@@ -1,5 +1,5 @@
 import { SAMPLE, sampleAsked } from "./sample";
-import { forgetRecord, refreshSnapshot, resumeRecordAccess, setPrivateRecovery, writeRecovery } from "./state";
+import { COMMENT_DRAFTS, forgetRecord, refreshSnapshot, resumeRecordAccess, setPrivateRecovery, writeRecovery } from "./state";
 import { atom } from "nanostores";
 import { ownedDraftPrefix, signoutClears } from "./edit/draft";
 import { ACTIVITY_PREFIX } from "./proposalActivity";
@@ -239,6 +239,7 @@ function clearTabSession(tab: TabStorage | undefined = typeof sessionStorage ===
   try {
     tab?.removeItem(RETURN_KEY);
     tab?.removeItem(SUGGESTION_DRAFTS);
+    tab?.removeItem(COMMENT_DRAFTS);
   } catch {
     /* storage can be blocked */
   }

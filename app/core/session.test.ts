@@ -14,7 +14,7 @@ import {
   takeReturn,
   whoami,
 } from "./session";
-import { getCommentForm, writeRecovery } from "./state";
+import { COMMENT_DRAFTS, getCommentForm, writeRecovery } from "./state";
 
 afterEach(() => {
   session.set(null);
@@ -377,6 +377,7 @@ it("signOut clears only the drafts and the return key, then goes to Access's log
   ]);
   const kept = keyed([
     [RETURN_KEY, "{}"],
+    [COMMENT_DRAFTS, "{}"],
     ["unrelated", "keep"],
   ]);
   const went: string[] = [];
@@ -385,6 +386,7 @@ it("signOut clears only the drafts and the return key, then goes to Access's log
   signOut(local.store, kept.store, (url) => went.push(url));
   expect([...local.data.keys()]).toEqual(["librecanon/theme", "other"]);
   expect(kept.data.has(RETURN_KEY)).toBe(false);
+  expect(kept.data.has(COMMENT_DRAFTS)).toBe(false);
   expect(kept.data.get("unrelated")).toBe("keep");
   expect(went).toEqual(["/cdn-cgi/access/logout"]);
   expect([session.get(), notOnList.get()]).toEqual([null, false]);
