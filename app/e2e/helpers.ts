@@ -169,9 +169,12 @@ export async function recordAction(page: Page, name: string) {
   const aside = page.getByRole("complementary", { name: "Actions and history" });
   const item = aside.getByRole("button", { name, exact: true });
   const menu = aside.getByRole("button", { name: "Other actions", exact: true });
-  await item.or(menu).first().waitFor();
-  if (!(await item.isVisible())) await menu.click();
-  await item.click();
+  // Retried as a whole: a route change can replace the sidebar after the menu was opened, leaving the new one closed (CI, 2026-12-11).
+  await expect(async () => {
+    await item.or(menu).first().waitFor({ timeout: 2_000 });
+    if (!(await item.isVisible())) await menu.click({ timeout: 2_000 });
+    await item.click({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 }); // the inner error names the missing button; the test timeout would not
 }
 
 /** A button by exact label, hidden or not: the sidebar's "Other actions" items are hidden until it is opened, and getByRole skips hidden ones. */
