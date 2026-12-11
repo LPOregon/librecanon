@@ -81,7 +81,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
             throw new SuggestionActivityDenied();
           if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
             throw new Error("Couldn’t read suggested wording activity.");
-          return { items: (await response.json()) as { number: number; suggestionId: string }[] };
+          return { items: (await response.json()) as { number: number; suggestionId: string; open?: boolean }[] };
         })
         .catch((error: unknown) => {
           // Surface a refusal immediately. Other failures wait for any outstanding refusal.
@@ -90,7 +90,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
         }),
     );
   }
-  let results: { number: number; suggestionId: string }[];
+  let results: { number: number; suggestionId: string; open?: boolean }[];
   try {
     results = (await Promise.all(requests)).flatMap((batch) => {
       if ("error" in batch) throw batch.error;
@@ -108,8 +108,9 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
   }
   await settleSession();
   if (session.get() !== who || signal.aborted) return undefined;
-  const byNumber = new Map<number, string[]>();
+  // `open`: still awaiting pickup (not accepted, dismissed, withdrawn or offered as an amendment).
+  const byNumber = new Map<number, { id: string; open: boolean }[]>();
   for (const number of numbers) byNumber.set(number, []);
-  for (const result of results) byNumber.get(result.number)?.push(result.suggestionId);
+  for (const result of results) byNumber.get(result.number)?.push({ id: result.suggestionId, open: result.open === true });
   return byNumber;
 }

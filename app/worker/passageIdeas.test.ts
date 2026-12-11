@@ -523,8 +523,16 @@ it("gives suggestion activity markers only to a current role in the set", async 
     const allowed = await activity("set=birthday-party&numbers=1,2", reader);
     expect(allowed.status).toBe(200);
     expect(allowed.headers.get("cache-control")).toBe("private, no-store");
-    expect(await json(allowed)).toEqual([{ number: 1, suggestionId: FIRST }]);
+    expect(await json(allowed)).toEqual([{ number: 1, suggestionId: FIRST, open: true }]);
   }
+  // Once reviewed (accepted, dismissed or withdrawn all set `reviewed_at`) it is listed but no longer open; so is one offered as an amendment.
+  await t.db
+    .prepare(
+      "UPDATE passage_suggestions SET reviewed_at = 'now', reviewed_by = 'Pat Member' WHERE set_id = 'birthday-party' AND suggestion_id = ?",
+    )
+    .bind(FIRST)
+    .run();
+  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ number: 1, suggestionId: FIRST, open: false }]);
   for (const [query, reader, status] of [
     ["set=birthday-party&numbers=1", undefined, 401],
     ["set=birthday-party&numbers=1", "outsider@example.org", 403],

@@ -445,9 +445,47 @@ test("a row that conflicts with the selection says so", async ({ page }) => {
   await expect(rowOf(page, "2")).not.toContainText("conflicts with your selection");
 });
 
+/** The report order lists the package only, and the fixture has no recommended proposal: recommend #1, #2 and #3 (and set the stored order). */
+const withPackage = (page: Page, reportOrder?: string[]) =>
+  patchBirthdayParty(page, (set) => {
+    for (const p of set.proposals) if (["1", "2", "3"].includes(p.id)) p.status = "recommended";
+    if (reportOrder) Object.assign(set, { config: { ...(set as any).config, report_order: reportOrder } });
+  });
+
+test("Awaiting pickup lists open proposals with suggested wording nobody has taken up, for people with a role", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  // #1 has a suggestion awaiting pickup, #1a one already taken up, and #1b one awaiting pickup but locked (pickup is refused then).
+  await patchBirthdayParty(page, (set) => {
+    set.proposals.find((p) => p.id === "1b")!["locked"] = true;
+  });
+  await page.route("**/api/passage-ideas/activity?*", (route) =>
+    route.fulfill({
+      json: [
+        { number: 1, suggestionId: "s1", open: true },
+        { number: 2, suggestionId: "s2", open: false },
+        { number: 3, suggestionId: "s3", open: true },
+      ],
+    }),
+  );
+  await page.goto("/#/birthday-party");
+  const chip = page.getByRole("button", { name: /^Awaiting pickup \d+$/ });
+  await expect(chip).toHaveText("Awaiting pickup 1");
+  await chip.click();
+  await expect(rowOf(page, "1")).toBeVisible();
+  await expect(rowOf(page, "1a")).toHaveCount(0);
+  await expect(rowOf(page, "1b")).toHaveCount(0);
+  // A reader with no role never sees the filter.
+  await signIn(page, { roles: {} });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "All", exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Awaiting pickup/ })).toHaveCount(0);
+});
+
 test.describe("Set report order", () => {
-  test("the chair sets the report order", async ({ page }) => {
+  test("the chair sets the report order, and what is not in the package keeps its stored place", async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": "chair" } });
+    // #5 is not recommended: it is not listed on the sheet, but the save must not drop it from the stored order.
+    await withPackage(page, ["3", "2", "5"]);
     const sent = await mockWrites(page);
     await page.goto("/#/birthday-party");
     await page.getByRole("button", { name: "Set report order" }).click();
@@ -462,14 +500,28 @@ test.describe("Set report order", () => {
     await expect(page.getByText("Report order saved.")).toBeVisible();
     const post = sent.find((s) => s.path === "/api/report-order")!;
     expect(post.body["set"]).toBe("birthday-party");
-    expect(post.body["expected"]).toBeNull();
-    const sentOrder = post.body["order"] as string[];
-    expect(sentOrder.indexOf("1a")).toBe(sentOrder.indexOf("1") - 1);
+    expect(post.body["expected"]).toEqual(["3", "2", "5"]);
+    expect(post.body["order"]).toEqual(["2", "3", "1", "5"]);
+  });
+
+  test("a row can be dragged to a new place", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "chair" } });
+    await withPackage(page);
+    const sent = await mockWrites(page);
+    await page.goto("/#/birthday-party");
+    await page.getByRole("button", { name: "Set report order" }).click();
+    const items = page.getByRole("dialog").getByRole("listitem");
+    await expect(items).toHaveCount(3);
+    await items.nth(2).dragTo(items.nth(0));
+    await expect(items.nth(0)).toContainText("#3");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Report order saved.")).toBeVisible();
+    expect(sent.find((s) => s.path === "/api/report-order")!.body["order"]).toEqual(["3", "1", "2"]);
   });
 
   test("the save names the order as it stood when the sheet opened", async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": "chair" } });
-    await patchBirthdayParty(page, (set) => Object.assign(set, { config: { ...(set as any).config, report_order: ["3", "2"] } }));
+    await withPackage(page, ["3", "2"]);
     const sent = await mockWrites(page);
     await page.goto("/#/birthday-party");
     await page.getByRole("button", { name: "Set report order" }).click();
@@ -485,12 +537,14 @@ test.describe("Set report order", () => {
     await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Set report order" })).toHaveCount(0);
     await signIn(page, { admin: true, roles: { "birthday-party": "member" } });
+    await withPackage(page);
     await page.reload();
     await expect(page.getByRole("button", { name: "Set report order" })).toBeVisible();
   });
 
   test("a refused save keeps the order and says why", async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": "chair" } });
+    await withPackage(page);
     await mockWrites(page, [{ path: "/api/report-order", status: 409, json: { error: "conflict" } }]);
     await page.goto("/#/birthday-party");
     await page.getByRole("button", { name: "Set report order" }).click();
@@ -574,6 +628,11 @@ test("Print puts the filtered list on paper with each author and redline", async
   await expect(paper.locator("article").first().locator("h3")).toBeVisible();
   await expect(paper.locator("article").first().locator("ins, del").first()).toBeVisible();
   await expect(page.locator("section.print-only").getByRole("heading", { name: "Justification" }).first()).toBeVisible();
+  // The reasons themselves, not only their heading, and the date the packet was printed (#145).
+  await expect(
+    page.locator("section.print-only article", { hasText: "People who direct the Party between conventions should carry its name" }),
+  ).toBeVisible();
+  await expect(page.locator("p.print-only", { hasText: /Printed \d{1,2} [A-Z][a-z]{2} \d{4}/ })).toBeVisible();
   await expect(page.locator("section.no-print").first()).toBeHidden();
   await page.emulateMedia({ media: "screen" });
   await expect(paper).toBeHidden();

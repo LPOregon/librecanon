@@ -33,6 +33,16 @@ export function moveId(order: string[], id: string, by: -1 | 1): string[] {
   return out;
 }
 
+/** A copy of `order` with `id` moved to index `to`; unchanged when `id` is absent or `to` is out of range. */
+export function moveTo(order: string[], id: string, to: number): string[] {
+  const i = order.indexOf(id);
+  if (i < 0 || to < 0 || to >= order.length || i === to) return [...order];
+  const out = [...order];
+  out.splice(i, 1);
+  out.splice(to, 0, id);
+  return out;
+}
+
 /** Hard conflicts between open proposals, optionally limited to pairs involving one proposal. */
 export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, string[]> {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));

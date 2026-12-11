@@ -1277,6 +1277,23 @@
               ? `Amend #${parent.id}`
               : "Propose",
   );
+  // A new proposal with a required reason still empty asks once before filing (SPEC §9); capture mode blocks instead (`owing`), edits only hint.
+  const askReasons = $derived(!proposal && !parent && !open.capture && !open.idea && !agreeing && missingFields.length > 0);
+  let reasonsAsked = $state(false);
+  const showReasonsAsk = $derived(askReasons && reasonsAsked);
+  const cannotFile = $derived(
+    busy ||
+      blocked ||
+      after !== null ||
+      owing.length > 0 ||
+      ((open.capture || (!proposal && !parent)) && !title.trim()) ||
+      !mayWrite ||
+      elsewhere ||
+      stale ||
+      !!warnThird ||
+      overlaps.length > 0,
+  );
+  const firstEmptyReason = () => focusId(`${uid}-section-${sections.findIndex((x) => isRequired(x.heading) && !x.text.trim())}`);
 </script>
 
 {#snippet footer()}
@@ -1296,6 +1313,24 @@
         <span>{error}</span>
         <button type="button" class="btn is-plain" onclick={() => (error = null)}>Dismiss</button>
       </p>{/if}
+    {#if showReasonsAsk}<p class="notice" role="alert">
+        <span>
+          No reasons given. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this proposal
+          meanwhile.
+        </span>
+        <button type="button" class="btn is-plain" onclick={firstEmptyReason}>Add reasons</button>
+        <button
+          type="button"
+          class="btn is-plain"
+          disabled={cannotFile}
+          onclick={() => {
+            reasonsAsked = false; // the notice goes at once, so a second click cannot file twice
+            void save();
+          }}
+        >
+          File anyway
+        </button>
+      </p>{/if}
     <div class="editor-actions">
       <button
         class="btn is-plain"
@@ -1310,17 +1345,12 @@
           class="btn is-primary"
           type="button"
           bind:this={saveBtn}
-          disabled={busy ||
-            blocked ||
-            after !== null ||
-            owing.length > 0 ||
-            ((open.capture || (!proposal && !parent)) && !title.trim()) ||
-            !mayWrite ||
-            elsewhere ||
-            stale ||
-            !!warnThird ||
-            overlaps.length > 0}
-          onclick={save}
+          disabled={cannotFile || showReasonsAsk}
+          onclick={() => {
+            if (!askReasons) return void save();
+            reasonsAsked = true;
+            firstEmptyReason();
+          }}
         >
           {saveLabel}
         </button>{/if}
@@ -1342,6 +1372,7 @@
       aria-describedby={problem ? `${id}-error` : undefined}
       oninput={(e) => {
         sections = sections.map((x, i) => (i === index ? { ...x, text: e.currentTarget.value } : x));
+        if (isRequired(s.heading)) reasonsAsked = false;
         if (passages[0]) persist(passages[0]);
       }}
       rows={3}></textarea>
@@ -1850,7 +1881,7 @@
         File as a proposal now
       </button>
     {:else}
-      {#if missingFields.length && !open.capture}<p class="help">
+      {#if missingFields.length && !open.capture && proposal}<p class="help">
           You can propose now. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this
           proposal meanwhile.
         </p>{/if}

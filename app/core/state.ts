@@ -16,6 +16,8 @@ export const remembered = atom<Record<string, Selection>>({});
 export type ListView = { filter: string; query: string; section: string; cycle?: string | undefined; row?: string | undefined };
 export const LIST_VIEW: ListView = { filter: "all", query: "", section: "" };
 export const AWAITING_DECISION = "@pending";
+/** The list filter for proposals with suggested wording nobody has taken up yet (committee roles only). */
+export const AWAITING_PICKUP = "@pickup";
 export const listViews = atom<Record<string, ListView>>({});
 export function patchListView(set: string, patch: Partial<ListView>): void {
   listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });

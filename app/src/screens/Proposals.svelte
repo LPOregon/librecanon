@@ -26,7 +26,16 @@
   import { fmtDate, fmtLocalDate, recordHeader, upcomingConvention } from "../../core/format";
   import { installPageRules } from "../print";
   import Markdown from "../Markdown.svelte";
-  import { AWAITING_DECISION, LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../../core/state";
+  import {
+    AWAITING_DECISION,
+    AWAITING_PICKUP,
+    LIST_VIEW,
+    listViews,
+    navigate,
+    patchListView,
+    readPassively,
+    snapshot,
+  } from "../../core/state";
   import { ruleFor } from "../../core/minority";
   import {
     cycleProposals,
@@ -76,11 +85,19 @@
     for (const doc of set.documents) m.set(doc.id, splitlines(doc.base.text));
     return m;
   });
+  // Suggested wording and which of it is still awaiting pickup, for people with a role in the set (a private read, SPEC §20).
+  let privateActivity = $state.raw<{ who: typeof $session; byNumber: Map<number, { id: string; open: boolean }[]> }>();
+  let privateError = $state(false);
+  // The read was refused: the role is gone, so a kept Awaiting pickup filter falls back (a load failure or a read still pending keeps it).
+  let privateDenied = $state(false);
+  let reloadActivity = $state(0);
   // Filters and search live outside the component, so leaving the list and coming back keeps them.
   const view = $derived($listViews[set.id] ?? LIST_VIEW);
   // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
   const filter = $derived(
-    ["all", "withdrawn", AWAITING_DECISION].includes(view.filter) || set.config.statuses.some((s) => s.id === view.filter)
+    ["all", "withdrawn", AWAITING_DECISION].includes(view.filter) ||
+      (view.filter === AWAITING_PICKUP && mayComment($session, set.id) && !privateDenied) ||
+      set.config.statuses.some((s) => s.id === view.filter)
       ? view.filter
       : "all",
   );
@@ -167,8 +184,20 @@
   // The search and the article choice narrow the header and every status count, so they always agree with the list.
   const searched = $derived(inView.filter(matches));
   const scoped = $derived(section === "" ? searched : searched.filter((p) => keysOf(p).includes(section)));
+  const awaitingPickup = $derived(
+    new Set(
+      privateActivity && privateActivity.who === $session
+        ? [...privateActivity.byNumber].filter(([, list]) => list.some((s) => s.open)).map(([number]) => number)
+        : [],
+    ),
+  );
   const filtered = (f: string, from = scoped) =>
-    f === AWAITING_DECISION ? from.filter((p) => p.state === "open" && !isDecided(set, p)) : visibleProposals(from, f);
+    f === AWAITING_DECISION
+      ? from.filter((p) => p.state === "open" && !isDecided(set, p))
+      : f === AWAITING_PICKUP
+        ? // Open and still in drafting: pickup is refused once the proposal is under consideration or decided (SPEC §9).
+          from.filter((p) => p.state === "open" && !p.locked && awaitingPickup.has(p.number))
+        : visibleProposals(from, f);
   // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
   // Where undecided proposals go next (SPEC §8): the same date the proposal page shows, absent once it has passed.
   const convention = $derived.by(() => {
@@ -182,6 +211,8 @@
   const textTab = $derived((set.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
   const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
   const countOf = (f: string): number => filtered(f).length;
+  // Shown once there is something to pick up (or while chosen), so a list with no suggestions has no empty chip.
+  const showPickup = $derived(filter === AWAITING_PICKUP || countOf(AWAITING_PICKUP) > 0);
   // "Awaiting decision" is the open, undecided proposals; when a status chip already lists exactly those (all of them still in the first status), the two read as the same filter.
   const showAwaiting = $derived.by(() => {
     if (filter === AWAITING_DECISION) return true;
@@ -213,9 +244,11 @@
   const filterName = $derived(
     filter === AWAITING_DECISION
       ? "Awaiting decision"
-      : filter === "withdrawn"
-        ? "Withdrawn"
-        : (set.config.statuses.find((s) => s.id === filter)?.label ?? filter),
+      : filter === AWAITING_PICKUP
+        ? "Awaiting pickup"
+        : filter === "withdrawn"
+          ? "Withdrawn"
+          : (set.config.statuses.find((s) => s.id === filter)?.label ?? filter),
   );
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
@@ -281,10 +314,8 @@
   let owner = $state<string>();
   // Procedure badges and Select recommended are the chair's or an admin's tools, as Set report order; Combined is unchanged.
   const isChair = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
-  let privateActivity = $state.raw<{ who: typeof $session; byNumber: Map<number, string[]> }>();
-  let privateError = $state(false);
-  let reloadActivity = $state(0);
-  const visibleNumbers = $derived(groups.flatMap((group) => group.rows.map((row) => row.p.number)).join(","));
+  // Every listed proposal, not only the rows shown, so the Awaiting pickup filter and its count cover the whole list.
+  const activityNumbers = $derived(inView.map((p) => p.number).join(","));
   $effect(() => {
     const who = $session;
     owner = undefined;
@@ -322,10 +353,11 @@
   $effect(() => {
     const who = $session;
     const setId = set.id;
-    const numbers = visibleNumbers ? visibleNumbers.split(",").map(Number) : [];
+    const numbers = activityNumbers ? activityNumbers.split(",").map(Number) : [];
     void reloadActivity;
     privateActivity = undefined;
     privateError = false;
+    privateDenied = false;
     if (!mayComment(who, setId) || !numbers.length) return;
     const controller = new AbortController();
     let issued = 0;
@@ -343,7 +375,8 @@
           if (who && error instanceof SuggestionActivityDenied) void forgetPrivateActivity(who, setId, current);
           privateActivity = undefined;
           // A removed role is not a load failure: there is nothing to retry.
-          privateError = !(error instanceof SuggestionActivityDenied);
+          privateDenied = error instanceof SuggestionActivityDenied;
+          privateError = !privateDenied;
         }
       }
     };
@@ -374,7 +407,8 @@
   function activityFor(proposal: SnapProposal) {
     void $activityChanged;
     const seen = readActivity(owner, set.id, proposal.number);
-    const suggestionIds = privateActivity && privateActivity.who === $session ? privateActivity.byNumber.get(proposal.number) : undefined;
+    const suggestionIds =
+      privateActivity && privateActivity.who === $session ? privateActivity.byNumber.get(proposal.number)?.map((s) => s.id) : undefined;
     const commentIds = proposal.comments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id]));
     const children = set.proposals.filter((p) => p.parentId === proposal.id).map((p) => p.number);
     const wording = proposal.wordingRevision ?? proposal.revision;
@@ -534,6 +568,7 @@
         options={[
           { value: "all", label: `All ${countOf("all")}`, pinned: true },
           { value: AWAITING_DECISION, label: `Awaiting decision ${countOf(AWAITING_DECISION)}` },
+          ...(showPickup ? [{ value: AWAITING_PICKUP, label: `Awaiting pickup ${countOf(AWAITING_PICKUP)}` }] : []),
           ...filterStatuses
             .filter((s) => s.id !== "all" && s.id !== "withdrawn")
             .map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
@@ -548,6 +583,11 @@
         {#if showAwaiting}
           <button type="button" class="chip" aria-pressed={filter === AWAITING_DECISION} onclick={() => toggleFilter(AWAITING_DECISION)}>
             Awaiting decision {countOf(AWAITING_DECISION)}
+          </button>
+        {/if}
+        {#if showPickup}
+          <button type="button" class="chip" aria-pressed={filter === AWAITING_PICKUP} onclick={() => toggleFilter(AWAITING_PICKUP)}>
+            Awaiting pickup {countOf(AWAITING_PICKUP)}
           </button>
         {/if}
         {#each filterStatuses as s (s.id)}

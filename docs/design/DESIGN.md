@@ -434,7 +434,7 @@ name; under it one line of counts (“15 proposals · 6 recommended · 2 conflic
 once the set has an earlier cycle, a “Cycle” `<select>` first (the current one, marked “(current)”, then earlier ones, newest first;
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
 status filter as chips you toggle (“All 15”, then one per proposal status and one for the status an
-amendment starts in, with its count; the chips wrap), a search
+amendment starts in, with its count; the chips wrap; people with a role in the set also get “Awaiting pickup”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
 field filtering title, id and proposer as you type, the section/plank filter (a compact searchable
 picker; below 48rem it shares a row with “Select package” and its value wraps rather than being cut off),
 “Select package” (quiet; disabled with a reason when `0` open proposals are in the package), and
@@ -601,8 +601,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   proposal: a line under the meta, “A minority report has been filed: #12”. In lists the
   row's meta line begins “Minority report on #4”. No special colour.
 - **Report order.** On Proposals, the chair's toolbar has “Set report order”: the package
-  becomes a numbered list with a drag handle and move up/down buttons per row (both; the
-  buttons are the keyboard path), with Save (primary) and Cancel. Others see the package in
+  becomes a numbered list with a drag handle icon and move up/down buttons per row (both; the
+  buttons are the keyboard path; the whole row drags), with Save (primary) and Cancel. Others see the package in
   that order with its number in the id column's place when sorted by “Report order”.
 
 **Text `#/<set>/text[/<doc>]`** — job: read the adopted rules. A rail with the table of
@@ -638,7 +638,7 @@ so highlight-to-edit resolves exact source-line ranges across sentence and parag
 `.sel-btn` above `--nav-h`. Hanging section numbers are not drawn (each organization numbers differently). A shareable link
 to one section is wanted: the route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a later small slice.
 
-**Editor** (sheet/dialog) — job: change words safely. Title “Suggest wording for Art. V §2”; saving an idea, the primary is “Save” and the filing fields and “Propose” appear only after “File as a proposal now” (#119).
+**Editor** (sheet/dialog) — job: change words safely. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it. Title “Suggest wording for Art. V §2”; saving an idea, the primary is “Save” and the filing fields and “Propose” appear only after “File as a proposal now” (#119).
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
 (people are writing rule text); the selected changes and the change review, then a live redline
 preview of the motion (in a pane that scrolls on its own); then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),

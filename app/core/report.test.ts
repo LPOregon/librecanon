@@ -15,6 +15,7 @@ import {
   conflictMap,
   conflictsWith,
   moveId,
+  moveTo,
   notRecommended,
   packageEntries,
   packageList,
@@ -114,6 +115,13 @@ describe("report order", () => {
     expect(moveId(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
     expect(moveId(["a", "b", "c"], "c", 1)).toEqual(["a", "b", "c"]);
     expect(moveId(["a", "b", "c"], "z", 1)).toEqual(["a", "b", "c"]);
+  });
+  it("moveTo puts an item at an index and ignores a bad one", () => {
+    expect(moveTo(["a", "b", "c"], "a", 2)).toEqual(["b", "c", "a"]);
+    expect(moveTo(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);
+    expect(moveTo(["a", "b", "c"], "b", 1)).toEqual(["a", "b", "c"]);
+    expect(moveTo(["a", "b", "c"], "b", 3)).toEqual(["a", "b", "c"]);
+    expect(moveTo(["a", "b", "c"], "z", 0)).toEqual(["a", "b", "c"]);
   });
 });
 

@@ -307,6 +307,48 @@ test("browse and search a long section picker by keyboard without losing editor 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test("a new proposal with no reasons asks once: Add reasons goes to the field, File anyway files it", async ({ page }) => {
+  await patch(page, (snapshot) => {
+    const set = birthdayParty(snapshot);
+    const text = "# Rules\n\n## First article\n\n### Its section\n\nFirst rule.\n";
+    set.documents[0].base = { text, sha: createHash("sha256").update(text).digest("hex") };
+    set.proposals = [];
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "New proposal", exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  await chooseSection(chooser, "Its section");
+  await chooser.getByRole("button", { name: "Change this section" }).click();
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  await editor.getByLabel("Your wording").first().fill("Second rule.");
+  await editor.getByLabel("Title").fill("A change");
+  const propose = editor.getByRole("button", { name: "Propose", exact: true });
+  await propose.click();
+  // The first click asks; nothing is written, and Propose waits for the answer.
+  await expect(editor.getByRole("alert")).toContainText("No reasons given. Justification must be added before the report can be published");
+  await expect(editor.getByLabel("Justification")).toBeFocused();
+  expect(sent).toHaveLength(0);
+  await expect(propose).toBeDisabled();
+  // Typing in an optional field leaves the question up; File anyway waits for the title like Propose does.
+  await editor.locator("summary", { hasText: "Problems" }).click();
+  await editor.getByLabel("Problems").fill("Not a reason.");
+  await expect(editor.getByRole("alert")).toBeVisible();
+  await editor.getByLabel("Title").fill("");
+  await expect(editor.getByRole("button", { name: "File anyway" })).toBeDisabled();
+  await editor.getByLabel("Title").fill("A change");
+  // Typing a reason withdraws the question; clearing it and choosing File anyway files without one.
+  await editor.getByLabel("Justification").fill("Because.");
+  await expect(editor.getByRole("alert")).toHaveCount(0);
+  await editor.getByLabel("Justification").fill("");
+  await propose.click();
+  await editor.getByRole("button", { name: "File anyway" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toBe("/api/propose");
+  expect(sent[0]!.body["sections"]).toEqual([{ heading: "Problems", text: "Not a reason." }]);
+});
+
 for (const [location, expected, headingless] of [
   ["Start of the document", `Introductory text.\n\n${insertedArticle}\n\n## First article`, false],
   ["First article", `First rule.\n\n${insertedArticle}\n\n## Next article`, false],

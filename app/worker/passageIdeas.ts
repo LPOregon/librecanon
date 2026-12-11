@@ -733,14 +733,17 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
       db.prepare(`SELECT ${permitted} AS allowed`).bind(fingerprint, set),
       db
         .prepare(
-          `SELECT p.number, s.suggestion_id AS suggestionId FROM passage_suggestions s
+          `SELECT p.number, s.suggestion_id AS suggestionId, (s.reviewed_at IS NULL AND s.offered_id IS NULL) AS open FROM passage_suggestions s
         JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id
         WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`,
         )
         .bind(fingerprint, set, ...numbers.map(Number)),
     ])) as { results: Record<string, unknown>[] }[];
     if (!role?.results?.[0]?.["allowed"]) return refuse(403, "forbidden");
-    return json(activity?.results ?? []);
+    // `open`: awaiting pickup, the state accept, dismiss and offer-as-amendment all require (SPEC §9).
+    return json(
+      (activity?.results ?? []).map((row) => ({ number: row["number"], suggestionId: row["suggestionId"], open: row["open"] === 1 })),
+    );
   } catch {
     return refuse(503, "unavailable");
   }

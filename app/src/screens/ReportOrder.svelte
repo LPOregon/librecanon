@@ -1,6 +1,6 @@
 <script lang="ts">
   import { refusalText, saveWrite } from "../../core/client";
-  import { moveId, reportList } from "../../core/report";
+  import { moveId, moveTo, packageList, reportList } from "../../core/report";
   import { session } from "../../core/session";
   import { writeRecovery } from "../../core/state";
   import type { SetSnapshot } from "../../core/snapshot";
@@ -12,7 +12,8 @@
   // The chair of the set or an admin sets the package order (SPEC §5); the Worker refuses anyone else.
   let { set }: { set: SetSnapshot } = $props();
   const may = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
-  const current = $derived(reportList(set));
+  // The package only: what is not recommended has no place in the order (SPEC §5).
+  const current = $derived(packageList(set).filter((p) => !p.parentId));
   const titles = $derived(new Map(current.map((p) => [p.id, p.title])));
 
   let open = $state(false);
@@ -34,12 +35,26 @@
   // Items to ratify always come first (SPEC §5): each part is ordered on its own, so no move crosses from one part to the other.
   const toRatify = $derived(new Set(current.filter((p) => p.passedFirst !== undefined).map((p) => p.id)));
   const crosses = (i: number, j: number) => toRatify.has(order[i]!) !== toRatify.has(order[j]!);
+  // Drag and drop is the pointer path; the move buttons stay the keyboard and touch path. A drop never crosses between the two parts.
+  const stillOpen = $derived(new Set(reportList(set).map((p) => p.id))); // a closed or withdrawn proposal's place is not kept
+  let dragging = $state<string | null>(null);
+  const drop = (to: number) => {
+    if (dragging !== null && !crosses(order.indexOf(dragging), to)) order = moveTo(order, dragging, to);
+    dragging = null;
+  };
 
   const save = async () => {
     error = null;
     busy = true;
     try {
-      const out = await saveWrite((post) => post("/api/report-order", { set: set.id, expected: seenOrder, order }));
+      const out = await saveWrite((post) =>
+        post("/api/report-order", {
+          set: set.id,
+          expected: seenOrder,
+          // What is not in the package keeps its stored place, so the lists that follow it do not lose their order.
+          order: [...order, ...(seenOrder ?? []).filter((id) => !order.includes(id) && stillOpen.has(id))],
+        }),
+      );
       if (out.kind === "preflight-failed") error = out.message;
       else if (out.kind === "refused")
         error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
@@ -61,13 +76,29 @@
 {/if}
 <Sheet bind:open title="Set report order" {footer}>
   <p class="help">
-    The order in which the committee considers and presents the recommended proposals. Ones recommended later follow, by number.{#if toRatify.size}
+    The order in which the committee considers and presents the recommended proposals. Drag a row, or use the arrows. Ones recommended later
+    follow, by number.{#if toRatify.size}
       Items to ratify come first; each part keeps its own order.{/if}
   </p>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
   <ul class="order">
     {#each order as id, i (id)}
-      <li>
+      <li
+        draggable="true"
+        class:dragging={dragging === id}
+        ondragstart={(e) => {
+          dragging = id;
+          e.dataTransfer?.setData("text/plain", id);
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+        }}
+        ondragover={(e) => dragging !== null && !crosses(order.indexOf(dragging), i) && e.preventDefault()}
+        ondrop={(e) => {
+          e.preventDefault();
+          drop(i);
+        }}
+        ondragend={() => (dragging = null)}
+      >
+        <span class="grip" aria-hidden="true"><Icon name="grip" /></span>
         <IdChip {id} />
         <span class="title">{titles.get(id) ?? "(no longer open)"}</span>
         <span class="moves">
@@ -112,6 +143,14 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
+  }
+  .order li.dragging {
+    opacity: 0.45;
+  }
+  .grip {
+    display: inline-flex;
+    cursor: grab;
+    color: var(--ink-3);
   }
   .title {
     flex: 1 1 auto;
