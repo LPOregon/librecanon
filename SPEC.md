@@ -167,7 +167,7 @@ CLAUDE.md                       working notes for coding sessions (local, gitign
 texts/<set>/<file>.md           reference adopted text (base) of each document in the set, one file
                                 per `documents:` entry of config.yml
 texts/<set>/config.yml          set metadata, current cycle, `documents:` with each one's rules
-docs/                           end-user docs; docs/videos/*.spec.ts will record the clips (§18; planned, #16);
+docs/                           end-user docs; help pages (§18);
                                 docs/design/DESIGN.md governs visual design (§8);
                                 docs/superpowers/ holds working specs and plans (local, gitignored)
 seed/birthday-party-2027.yml    a fictional party's proposals as exact edits (test fixture)
@@ -2715,7 +2715,7 @@ a chair cannot change another set, assign
   15. A person signed in but not on the list sees the "not on this committee's list" message and
       can change nothing.
   16. Before clearing roles, New term downloads the §11 ZIP, including the outgoing roster, the readable proposal record and rendered editions.
-  17. The docs clips re-record from a reset dev instance without manual steps.
+  17. (Dropped 2026-12-10, #16: docs videos are not planned.)
 
 **Added 2026-11-19 (landed with their issues):** the roster read's gating by role, set and
 visibility, with no fingerprint or email in any response; id-addressed role, admin, rename and
@@ -2740,7 +2740,7 @@ sample is read-only; every Sign in control (`ensureWorkerSession`) only moves fo
 
 Logins for viewers on a `public` instance; simultaneous keystroke sharing and live cursors (local preview and shared revision refresh are in scope, §1); floor-procedure
 ordering (secondary before primary, perfecting before substituting) for the convention
-itself; narrated (voice-over) videos — clips are captioned only.
+itself; docs videos (dropped 2026-12-10, #16).
 ## 15. Other organizations: engine and instances
 
 ### Split
@@ -3239,9 +3239,9 @@ and exports belong to that organization.
   200 proposals loads and combines 30 of them in under 2 s on a mid-range laptop.
   Include a realistic comment and decision history. Record uncached snapshot assembly
   time, serialized snapshot bytes, and elapsed time from a confirmed write to display of
-  the refreshed snapshot. Use these measurements to decide whether per-ruleset delivery
-  warrants changing the snapshot API.
-  Measured 2026-12-01 (`worker/scale.test.ts`, local D1, node 24, #16): a 1,590-line text plus a 200-line second document, 202 proposals (every fifth amends both documents; two rivals rewrite one sentence and combine as a conflict), 1,000 comments (400 on one proposal), 300 events: assembly 300 ms, snapshot 281 KB, combining 30 proposals 2 ms. These are wall-clock times on a laptop, with D1 time and JavaScript time mixed: they show the interface is fast, not that the Workers Free plan's 10 ms CPU per invocation (D1 waits do not count), 50 queries per invocation, or D1's 5M reads and 100K writes per day are met. Those, and write-to-display time, are still unmeasured and need the deployed sandbox (§16 below stays open).
+  the refreshed snapshot. Per-ruleset delivery was not pursued (dropped 2026-12-10, #16): it reduces payload,
+  not CPU, and the 202-proposal snapshot is 281 KB.
+  Measured 2026-12-01 (`worker/scale.test.ts`, local D1, node 24, #16): a 1,590-line text plus a 200-line second document, 202 proposals (every fifth amends both documents; two rivals rewrite one sentence and combine as a conflict), 1,000 comments (400 on one proposal), 300 events: assembly 300 ms, snapshot 281 KB, combining 30 proposals 2 ms. These are wall-clock times on a laptop, with D1 time and JavaScript time mixed: they show the interface is fast, not that the Workers Free plan's 10 ms CPU per invocation (D1 waits do not count), 50 queries per invocation, or D1's 5M reads and 100K writes per day are met. The deployed-sandbox figures are in the next item. Write-to-display time and the Cache API on a custom hostname were dropped as measurements on 2026-12-10 (#16): deployed reads already take 1–8 ms from the stored body.
 - **Document size on Workers Free (decided 2026-12-04, #97):** keep each adopted document to about 600 lines (one sentence per
   line) and split a longer rulebook into several documents. Past that, the first write in a fresh isolate that has to diff the
   document goes over the plan's 10 ms of CPU. This is guidance: the app sets no limit and shows no warning.
@@ -3276,7 +3276,7 @@ on #39 before inviting volunteers.
 
 Protect #25, #45, #47–#49 and #50’s same-sentence merge. Schedule batch filing (#46), optional passkeys (#30), roster re-addressing (#31), remaining #29
 follow-ups, and general cleanup (#28) after first use. #40 remains post-1.0. #16 retains public
-release preparation, self-service installation and videos; unattended updates and one-command setup are #140, required before the
+release preparation and self-service installation; unattended updates and one-command setup are #140, required before the
 repository is public. Structural numbering and citation review (#54, #51) have landed.
 The committee-flexibility assessment’s remaining proposals have these dispositions for first use:
 
@@ -3329,8 +3329,7 @@ The milestones of the broader rollout; only M5 remains.
    history and compare. Acceptance 9 and 10.
 5. **M4, a new term (landed)** (§19). Import the official text as the new adopted text; outcomes; carry
    forward; archive. Acceptance 11, 14 and 16.
-6. **M5, 1.0.** `SETUP.md` with the scripted setup, docs and
-   videos (acceptance 17), and seeding LPO's private Cloudflare D1 instance (+ exported `.json`
+6. **M5, 1.0.** `SETUP.md` with the scripted setup and docs (videos dropped 2026-12-10), and seeding LPO's private Cloudflare D1 instance (+ exported `.json`
    backup); public fixtures replaced the LPO paths (`texts/birthday-party`, 2026-12-02);
    then make `LPOregon/librecanon` public. The operator decided on 2026-12-08 not to rewrite
    Git history: LPO's earlier committee working text stays in it and is published with the repository. Before inviting a second
@@ -3647,7 +3646,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - **Proposal pages** show "Revised <date>" and a history of its revisions (date and member name
   from the revision log, attested at write time, §10), independent of editions.
 
-### End-user documentation and videos
+### End-user documentation
 
 - `docs/help/` in the engine: one page per screen (Proposals, a proposal, the editor, the text, Combined, Reports,
   Admin; the picker and unknown routes open Proposals), written for non-technical members and covering viewing,
@@ -3675,17 +3674,8 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   boundary above, scope-of-notice limits and publishing choices. Interface how-to is written
   last, after watching a first-time committee member use the dev instance: a place they stall is
   fixed in the interface where it can be, and documented only where it cannot.
-- **Videos:** one task per clip, 30–90 s, 1280×720. Each is a Playwright script
-  (`docs/videos/<task>.spec.ts`) run against a freshly reset dev instance (§15) with
-  `recordVideo`; every step declares caption text, and the runner writes timestamps into a
-  WebVTT file as it goes. ffmpeg encodes H.264 MP4 plus a poster frame. The same runs capture
-  the docs' screenshots.
-- Planned (#16): engine CI re-records all clips and screenshots on each release and attaches them to the
-  release (not committed: size). Docs reference them by release URL, so documentation always
-  shows the released screens. A clip whose script fails fails the release: the scripts are
-  also end-to-end tests.
-- Captions only in v1 (accessible and usable with sound off); a human voice-over track can be
-  added later without re-recording.
+- **No videos** (decided 2026-12-10, #16): the screens still change, the "?" pages and the `/demo/` sample cover the
+  need, and the Playwright suites are the end-to-end tests.
 
 ## 19. After the convention: a new term
 
