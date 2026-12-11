@@ -21,6 +21,7 @@ interface Workflow {
       needs?: string[];
       if?: string;
       uses?: string;
+      environment?: string;
       permissions?: Record<string, string>;
       secrets?: Record<string, string>;
       steps?: Step[];
@@ -53,7 +54,7 @@ test("deploys only a main push that passed every CI job", () => {
   });
   expect(ci.jobs["deploy"]?.needs?.toSorted()).toEqual(checks);
   expect(ci.jobs["deploy"]?.permissions).toEqual({ contents: "read" });
-  expect(ci.jobs["deploy"]?.secrets).toEqual({ CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" });
+  expect(ci.jobs["deploy"]?.secrets).toBeUndefined(); // the token is a `sandbox` environment secret (#135)
   expect(Object.keys(deploy.on)).toEqual(["workflow_call"]);
 });
 
@@ -62,6 +63,7 @@ test("builds the checked revision under the sandbox deployment lock", () => {
   expect(checkout?.with?.["ref"]).toBe("${{ github.sha }}");
   expect(deploy.concurrency).toEqual({ group: "deploy", queue: "max" });
   expect(deploy.jobs["deploy"]?.permissions).toEqual({ contents: "read" });
+  expect(deploy.jobs["deploy"]?.environment).toBe("sandbox");
 });
 
 test("merges only Dependabot-authored pull requests that passed every CI job", () => {

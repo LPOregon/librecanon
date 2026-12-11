@@ -3907,11 +3907,10 @@ organization did not choose. Held wording is stored against the member's fingerp
   when held by a separate custodian.
 - **Deploy credentials reach the Worker itself.** Whoever can deploy the site Worker (via
   `wrangler deploy` or `.github/workflows/deploy.yml`, which CI calls for the dev instance after a
-  `main` push passes its checks, using `CLOUDFLARE_API_TOKEN`) can run any code as it, and that code can read every Worker secret: the
+  `main` push passes its checks, using `CLOUDFLARE_API_TOKEN`, a secret of the `sandbox` deployment environment that only `main` may use) can run any code as it, and that code can read every Worker secret: the
   fingerprint key and the Access-policies token. Scope `CLOUDFLARE_API_TOKEN` to the instance's own
   Workers with an expiry (≤ 1 year), install from the lockfile (`npm ci`), and keep Cloudflare and
-  GitHub write access restricted to the operators (or place `CLOUDFLARE_API_TOKEN` in a `main`-only
-  GitHub Deployment Environment on a public repo); committee people never get it. The admin's
+  GitHub write access restricted to the operators; committee people never get it. The admin's
   configuration change cannot alter secrets, and no API operation selects executable code.
 - **The updater and its credential (#140; §15 Engine updates).** An instance that updates itself holds a second credential,
   `CF_DEPLOY_TOKEN` (an account token with the one permission *Workers Admin*, no expiry), as a secret of the updater Worker alone;
@@ -4100,9 +4099,8 @@ organization did not choose. Held wording is stored against the member's fingerp
   re-entered (§10).
 - **Deploy access controls the Worker** (Tampering, above). When automated `push`-to-`main`
   deployment via `.github/workflows/deploy.yml` (`CLOUDFLARE_API_TOKEN`) is used, GitHub write
-  access on that repository also reaches the Worker. Accepted because GitHub write access stays
-  restricted to the operators on a private repo (or `CLOUDFLARE_API_TOKEN` is held in a `main`-only
-  Deployment Environment on a public repo), who can already rewrite D1; committee people never get
+  access on that repository also reaches the Worker. Accepted because `CLOUDFLARE_API_TOKEN` is held in a
+  `main`-only Deployment Environment and GitHub write access stays restricted to the operators, who can already rewrite D1; committee people never get
   it. Deploy credentials cover only the instance's own Workers and expire within a year. Revisit if
   anyone who is not an operator gains write access.
 - **The operator is required to protect the Cloudflare account with a phishing-resistant second factor** (passkey or hardware

@@ -2,11 +2,9 @@ name: Deploy sandbox
 
 # CI calls this for a main push after all checks pass. The sandbox is an ordinary instance, set up once with the
 # three steps in SETUP.md. SANDBOX_INSTANCE_JSON holds the contents of its instance.sandbox.json (ids only).
+# CLOUDFLARE_API_TOKEN is a secret of the `sandbox` environment, which only main may use (#135); the caller passes no secrets.
 on:
   workflow_call:
-    secrets:
-      CLOUDFLARE_API_TOKEN:
-        required: true
 
 concurrency:
   group: deploy
@@ -15,6 +13,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: sandbox
     permissions:
       contents: read
     steps:

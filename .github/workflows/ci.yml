@@ -1,7 +1,7 @@
 name: CI
 
-# The repository's test suites, on every pull request and every push to main. Make `static`, `unit`, `unit-workerd`, `e2e` and `e2e-backend` required checks in the
-# default-branch ruleset (#16): Dependabot auto-merge is only safe with it gating the merge.
+# The repository's test suites, on every pull request and every push to main. Every test job, shard by shard, is a required check in the `main-protection`
+# ruleset (#135): Dependabot auto-merge is only safe with it gating the merge. Renaming a job or changing a shard count means updating that ruleset.
 on:
   pull_request:
   push:
@@ -157,8 +157,6 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     permissions:
       contents: read
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   # Dependabot's pull requests merge once every test job has passed. GitHub rejects the merge if the PR head moved.
   # GITHUB_TOKEN merges do not trigger push CI; the sandbox picks up the update on the next main push that passes CI.
