@@ -2,9 +2,13 @@ name: Deploy sandbox
 
 # CI calls this for a main push after all checks pass. The sandbox is an ordinary instance, set up once with the
 # three steps in SETUP.md. SANDBOX_INSTANCE_JSON holds the contents of its instance.sandbox.json (ids only).
-# CLOUDFLARE_API_TOKEN is a secret of the `sandbox` environment, which only main may use (#135); the caller passes no secrets.
+# CLOUDFLARE_API_TOKEN is a secret of the `sandbox` environment, which only main may use (#135). The caller must still pass it by
+# name: GitHub resolves an environment secret in a called workflow only when the caller passes it, and then the environment's value wins.
 on:
   workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
 
 concurrency:
   group: deploy

@@ -54,7 +54,8 @@ test("deploys only a main push that passed every CI job", () => {
   });
   expect(ci.jobs["deploy"]?.needs?.toSorted()).toEqual(checks);
   expect(ci.jobs["deploy"]?.permissions).toEqual({ contents: "read" });
-  expect(ci.jobs["deploy"]?.secrets).toBeUndefined(); // the token is a `sandbox` environment secret (#135)
+  // passed by name so the `sandbox` environment secret resolves in the called workflow (#135)
+  expect(ci.jobs["deploy"]?.secrets).toEqual({ CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" });
   expect(Object.keys(deploy.on)).toEqual(["workflow_call"]);
 });
 

@@ -157,6 +157,9 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     permissions:
       contents: read
+    # Passed by name even though the `sandbox` environment's secret wins: an unpassed environment secret is empty in a called workflow.
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   # Dependabot's pull requests merge once every test job has passed. GitHub rejects the merge if the PR head moved.
   # GITHUB_TOKEN merges do not trigger push CI; the sandbox picks up the update on the next main push that passes CI.
