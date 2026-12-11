@@ -11,8 +11,8 @@ access tokens or other secrets in a report.
 
 ## Supported versions
 
-LibreCanon is pre-1.0. Fixes go into `main` and the next release; older releases are not patched. Instances on unattended
-updates pick up a fixed release on their own.
+LibreCanon is pre-1.0. Fixes go into `main` and the next release; older releases are not patched. Instances with
+automatic updates on (the default) install a release marked as a security fix on their own, after a 48-hour wait (`SETUP.md`, Updating).
 
 ## Scope
 

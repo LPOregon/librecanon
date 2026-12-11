@@ -38,8 +38,13 @@ npm --prefix app run typecheck
 npm --prefix app run format:check
 npm --prefix app run knip
 npm --prefix app run build
+npm --prefix app exec playwright install chromium   # once
 npm --prefix app run e2e
+uv run tools/test_bylaws2md.py
+uv run tools/test_check_release.py
 ```
+
+CI also runs the Worker tests against a local D1 (`test:workerd`), the end-to-end tests against a real local Worker (`e2e:backend`, `e2e:lived-in`), the project website's tests (`e2e:site`) and a release build. Run those yourself only when your change touches that code.
 
 Never regenerate the golden fixtures just to make a test pass; see "Ground truth" in `CLAUDE.md`.
 

@@ -1539,6 +1539,7 @@ test("a chair's section nav holds only the committee's sections, and a phone ope
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, []);
   await page.goto("/#/birthday-party/admin");
+  await expect(page.getByText(/Software version: \S+, dated \d{1,2} \w{3} \d{4}/)).toBeVisible(); // a chair sees it too, not only an admin
   await page.getByRole("button", { name: "Sections", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
   await expect(sheet.getByRole("button", { name: /settings|People|check/ })).toHaveText([

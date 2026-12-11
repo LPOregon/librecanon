@@ -17,7 +17,7 @@
   } from "../../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../../core/review";
   import { isSafeName, ROLE_WORDS, ROLES, roleWords } from "../../core/members";
-  import { fmtLocalDate } from "../../core/format";
+  import { fmtDate, fmtLocalDate } from "../../core/format";
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
   import AdminBackup from "./AdminBackup.svelte";
@@ -32,7 +32,7 @@
   import { ensureWorkerSession, loadSession, session } from "../../core/session";
   import { recoveryFocus } from "../recoveryFocus";
   import { checkWriteRecord, refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
-  import type { SetSnapshot, Visibility } from "../../core/snapshot";
+  import { ENGINE_DATE, ENGINE_VERSION, type SetSnapshot, type Visibility } from "../../core/snapshot";
 
   const KNOWN_CONFIG_KEYS = [
     "v",
@@ -978,6 +978,12 @@
         {what} cannot be installed over this site's database. Download a backup, set the site up again from the new version, then restore the
         backup. SETUP.md has the steps.
       {/if}
+    </p>
+  {/if}
+  {#if isAdmin || isChair}
+    <p class="meta">
+      Software version: <code>{ENGINE_VERSION.slice(0, 12)}</code>{#if ENGINE_DATE}, dated {fmtDate(ENGINE_DATE)}{/if} — quote this when you ask
+      for help.
     </p>
   {/if}
 

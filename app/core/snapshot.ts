@@ -8,6 +8,9 @@ export type Visibility = "private" | "public" | "redacted";
 // Injected from the checkout revision by both Vite builds (the Worker bundle needs it defined too).
 declare const __ENGINE_VERSION__: string;
 export const ENGINE_VERSION = typeof __ENGINE_VERSION__ === "undefined" ? "0.0.0-local" : __ENGINE_VERSION__;
+// The day that revision was committed, defined for the page only (vite.config.ts): Admin shows it so an old version is visible.
+declare const __ENGINE_DATE__: string;
+export const ENGINE_DATE = typeof __ENGINE_DATE__ === "undefined" ? "" : __ENGINE_DATE__;
 /** The `v` of each written format (SPEC §15, Format versions); `GET /api/version` reports them. */
 export const SNAPSHOT_FORMAT_V = 2;
 export const CONFIG_FORMAT_V = 2;

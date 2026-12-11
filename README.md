@@ -31,8 +31,17 @@ This repository is the engine. The app holds no organization-specific values. `t
 - Raw email addresses are never stored in the database, in backups, in git or in logs. A member is recorded only as a keyed fingerprint (HMAC-SHA-256) of their address.
 - Proposal bodies and comments are never rendered as raw HTML, and the browser may connect to its own origin only (CSP `connect-src 'self'`).
 - The full threat model and boundary invariants are in [`SPEC.md` §20](SPEC.md).
+- To report a security problem, follow [SECURITY.md](SECURITY.md): privately, not in a public issue.
 
 ## Develop
+
+The stack:
+
+- **Server:** one Cloudflare Worker in TypeScript. It serves the static app and the `/api/*` endpoints, and Cloudflare D1 (SQLite) is its only database. A second, optional Worker only deploys new releases.
+- **Sign-in:** Cloudflare Access, by emailed code. The Worker verifies the Access token itself on every request that needs a signed-in person; a public instance's read routes need none.
+- **Browser:** Svelte 5 and TypeScript, built with Vite, with nanostores for state. Plain CSS and semantic HTML, no component library and no third-party browser requests.
+- **Tests:** Vitest for the unit and Worker tests, Playwright for the end-to-end tests.
+- **Tools:** Python scripts run with uv, for the bylaws importer and the release check.
 
 Requires Node.js (CI uses 26) and uv.
 
@@ -49,13 +58,13 @@ uv run tools/test_bylaws2md.py
 
 Read [`SPEC.md`](SPEC.md) before changing behaviour and [`docs/design/DESIGN.md`](docs/design/DESIGN.md) before changing a screen. The merge in `app/core/merge/merge.ts` is the only implementation of the merge, and its golden fixtures are never regenerated just to make a test pass. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the rest, including the checks CI runs.
 
-| Path                           | Holds                                                                                                                                   |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/`                         | The Svelte 5 app (`core/` is framework-free), the Worker (`worker/`), the updater Worker (`updater/`) and the Playwright tests (`e2e/`) |
-| `docs/`                        | End-user Help (`help/`), the design guide (`design/`) and the publishing notes                                                          |
-| `texts/`, `seed/`, `fixtures/` | The fictional and test bylaws, their seeds and the golden merge fixtures                                                                |
-| `tools/`                       | The instance setup script, the release check and the importer that turns `pdftotext` output of a bylaws PDF into Markdown               |
-| `SPEC.md`                      | The specification: what the software does and why                                                                                       |
+| Path                           | Holds                                                                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/`                         | The Svelte 5 app (`core/` is framework-free), the Worker (`worker/`), the updater Worker (`updater/`), the `librecanon` setup CLI (`setup/`), the project website (`site/`) and the Playwright tests (`e2e/`) |
+| `docs/`                        | End-user Help (`help/`), the design guide (`design/`) and the publishing notes                                                                                                                                |
+| `texts/`, `seed/`, `fixtures/` | The fictional and test bylaws, their seeds and the golden merge fixtures                                                                                                                                      |
+| `tools/`                       | The release check, the script for a throwaway test instance and the importer that turns `pdftotext` output of a bylaws PDF into Markdown                                                                      |
+| `SPEC.md`                      | The specification: what the software does and why                                                                                                                                                             |
 
 ## License
 

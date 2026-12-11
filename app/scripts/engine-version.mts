@@ -13,3 +13,16 @@ export function engineVersion(): string {
     return "0.0.0-local";
   }
 }
+
+/** The day the built revision was committed (YYYY-MM-DD), shown beside the version in Admin; "" when git cannot say. */
+export function engineDate(): string {
+  try {
+    return execFileSync("git", ["show", "-s", "--format=%cs", "HEAD"], {
+      cwd: new URL(".", import.meta.url),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+}

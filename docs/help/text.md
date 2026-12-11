@@ -21,7 +21,7 @@ This screen shows the text as adopted, with the contents list beside it.
 - **Comment on a passage:** select the words, then choose **Comment**. Only people with a role on this committee can see a passage comment; **Comment on** a proposal is a different, wider comment.
 - **Suggest replacement wording:** select the words, then choose **Suggest wording**; it stays private to people with a role on this committee until it is filed.
 - **Find a word:** use your browser's Find (Ctrl/⌘ F, or Find on Page in the phone browser's menu); the whole adopted text is on this page. The contents list beside it jumps to a section.
-- **Remove or move a section:** a proposal can strike a section (**Strike this section**) and add it again where it belongs; there is no separate move.
+- **Remove or move a section:** a proposal can strike a section (the **Strike this** button, which names your document's own kind of heading, such as section or plank) and add it again where it belongs; there is no separate move.
 - **See what a proposal changes:** choose **Show change** on its card; **Open in Combined** reads several together.
 
 ## What this text is

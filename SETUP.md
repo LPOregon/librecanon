@@ -13,7 +13,7 @@ One command, `npx librecanon setup`, makes everything from your terminal. The pa
 - **Keep secrets out of your shell history:** wherever this guide says to export a token, key or address, `read -rs NAME; export NAME` does it without writing the value down.
 - **One account API token, `librecanon-<org>-setup`** (Cloudflare dashboard › Manage account › Account API tokens › Create Token; you need to be a Super Administrator or hold API Token Provisioning), with an **expiry of a day or two**. Give it these permission groups and nothing else: *Workers Admin*, *D1 Write*, *Workers KV Storage Write*, *Access: Apps Write*, *Access: Organizations Identity Providers and Groups Write*, *Access: Policies Write* and *Account API Tokens Write*. *Workers Admin* covers every Worker in the account: Cloudflare documents no per-Worker scope, and creating the Worker needs it. Do not use the legacy *Workers Scripts* permission. Export it as `CLOUDFLARE_API_TOKEN` (`read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN`), and `export CLOUDFLARE_ACCOUNT_ID=...` (shown on the account's overview page) if the token sees more than one account. **This token can create other tokens in the account, so treat it as full control of the account: delete it as soon as setup has finished.**
 - The command **makes two more tokens itself** and you never see them: `librecanon-<org>-worker` (*Access: Policies Write* only, which the Worker uses to keep the sign-in list in step with the roster) and `librecanon-<org>-updater` (*Workers Admin* only, no expiry, which the updater Worker uses to deploy; an expiring token would silently stop the updates). Each is stored only as a Worker secret. The updater token can change any Worker in the account, which is why the account is used for nothing else.
-- A short lowercase name for the instance (`--org`), for example `mycommittee`.
+- A short name for the instance (`--org`), for example `mycommittee`: 2 to 31 lowercase letters, digits or hyphens.
 - The first admin's email address. The command asks for it (the input is not shown); exporting `MEMBER_EMAIL` answers it (unset it afterwards).
 
 ## The steps
@@ -32,7 +32,7 @@ It is safe to repeat: every part checks what is already there and changes nothin
    - the archive never contains it, and without it every member's address must be entered again;
    - the command never replaces a key that already exists. To run it again with `--admin-name` (to add the admin), enter your stored copy with `read -rs FINGERPRINT_KEY; export FINGERPRINT_KEY`; the command checks it and the address against the roster and refuses if they match nobody (`--new-admin` adds a person who is not on it yet).
 5. **worker token** and **updater**: mints the worker token, then creates the updater Worker `librecanon-mycommittee-updater` (with no public address) and its Workers KV namespace, and mints the updater token.
-6. **first deploy**: the updater installs the current release on the placeholder at once, with no waiting. This takes up to 25 minutes: the command checks every 20 seconds and prints what happened. If it gives up waiting, run `setup` again to keep watching. Afterwards the updater runs once a day.
+6. **first deploy**: the updater installs the current release on the placeholder at once, without the waiting period later releases get (see Updating). This takes up to 25 minutes: the command checks every 20 seconds and prints what happened. If it gives up waiting, run `setup` again to keep watching. Afterwards the updater runs once a day.
 
 It ends with the same report as `check`. `check` lists what is set and what is missing, then the instance's address. Fix every `MISSING`, then sign in there with the admin's email. It also warns while the setup token is still active, which it should not be.
 
@@ -50,7 +50,7 @@ A new instance is **private**: Access covers the whole site. *Start private — 
 
 To open it, first choose `public` or `redacted` (which strips names) under Who can read in Admin, then run `npx librecanon access --org <org> --visibility public` (or `redacted`) so the Access setup changes at the same time. Opening up needs two Access applications: one on `/api/*`, and one with a Bypass policy for exactly `/api/snapshot`, `/api/version`, `/api/editions/*` and `/api/proposal-wording`. The command makes both. Changing visibility later means changing Access too: `access --visibility private` closes the site again and removes the Bypass application. Without `--visibility`, `access` keeps what it set last.
 
-The address defaults to `librecanon-<org>.<your-subdomain>.workers.dev`. The edge cache may do nothing on `workers.dev`; for a public instance use a custom domain: add the domain to the Worker in the dashboard, then run `npx librecanon access --org <org> --hostname <domain>`, which also turns the `workers.dev` address off.
+The address defaults to `librecanon-<org>.<your-subdomain>.workers.dev`. The edge cache may do nothing on `workers.dev`; for a public instance use a custom domain: add the domain to the Worker in the dashboard, then run `npx librecanon access --org <org> --hostname <domain>`, which also turns the `workers.dev` address off. The command does not remember a custom domain: pass `--hostname <domain>` again on every later `setup` or `access` run. Without it the command stops before changing anything and names the address it would have dropped.
 
 ### Passkeys (optional)
 
@@ -60,7 +60,7 @@ Zero Trust › Integrations › Identity providers › Add › Passkeys (auto-pr
 
 For an OpenAI-compatible reviewer, in the dashboard (Workers & Pages › `librecanon-<org>` › Settings › Variables and Secrets) add the secret `REVIEW_BASE_URL` (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`) and the secret `REVIEW_API_KEY`; an admin then turns it on in Admin. Add them as secrets, not plain text, so a deploy keeps them.
 
-## After the script: in the app
+## After the command: in the app
 
 Everything else is in Admin:
 
@@ -144,6 +144,6 @@ After the updater has rolled a release back (Admin says so), `wrangler secret pu
 
 - **Setup token (`librecanon-<org>-setup`):** create a new one whenever you need to run the command again; delete it afterwards.
 - **The worker token (`librecanon-<org>-worker`) and the updater token (`librecanon-<org>-updater`):** to re-mint one, delete it in the dashboard (Manage account › Account API tokens) and run `setup` again with a new setup token: it notices the token is gone, mints a new one and stores it as the Worker secret.
-- **Opting out of automatic updates, or leaving:** delete the Worker `librecanon-<org>-updater` and the Workers KV namespace of the same name in the dashboard, and delete the updater token. `check` then warns that updates have stopped. Clear the notice Admin may still show with `DELETE FROM update_status` (D1 console on `librecanon-<org>`). The site keeps running its current version.
+- **Opting out of automatic updates, or leaving:** delete the Worker `librecanon-<org>-updater` and the Workers KV namespace of the same name in the dashboard, and delete the updater token. `check` then warns that updates have stopped. Clear the notice Admin may still show with `DELETE FROM update_status` (D1 console on `librecanon-<org>`). The site keeps running its current version. Running `setup` again later (to re-mint the worker token, say) makes the updater again and turns updates back on: delete it once more afterwards.
 - **Access list:** managed in the app; Zero Trust › Access › Policies shows `librecanon-<org>-members`.
 - **Deleting the instance** is possible and the app cannot prevent it. You lose the amendment history and the permanent edition links. Build the cycle archive and a backup first, and keep them.

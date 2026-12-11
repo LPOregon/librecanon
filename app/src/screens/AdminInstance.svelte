@@ -3,7 +3,6 @@
   import type { Snippet } from "svelte";
   import { VISIBILITY, visibilityRank } from "../../core/admin";
   import { settingsFieldErrors } from "../../core/fieldProblems";
-  import { ENGINE_VERSION } from "../../core/snapshot";
   import { snapshot } from "../../core/state";
   import type { AdminContext } from "./adminContext";
 
@@ -84,7 +83,6 @@
 
 <section class="admin-section">
   <h3 id="admin-settings" tabindex="-1">Instance settings</h3>
-  <p class="meta">Software version: <code>{ENGINE_VERSION.slice(0, 12)}</code> — quote this when you ask for help.</p>
   <div class="fields" oninput={ctx.unmark} onchange={ctx.unmark}>
     <fieldset class="field">
       <legend>Who can read</legend>
