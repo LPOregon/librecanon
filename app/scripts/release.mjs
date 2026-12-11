@@ -1,22 +1,11 @@
-// Builds the release archive an organization deploys with tools/setup_instance.py (SPEC.md §15: an instance never needs engine source).
-// Run from app/: node scripts/release.mjs <outdir> [name]. Writes <outdir>/<name>.tar.gz and SHA256SUMS. It builds the site itself, as the
-// same version as the Worker; type-checking first is the caller's job.
-// The folder holds the built site (without the demo fixture in dist/data), the prebuilt Worker with its engine version defined, the schema,
-// the database steps (steps.json), the bundled add-member script, the setup tool, SETUP.md and LICENSE; no texts, seeds or fixtures.
-// Beside it, <outdir>/feed/ is what the updater Worker reads from the release host (#140): release.json and the files it names.
+// Builds a release (SPEC.md §15: an instance never needs engine source). Run from app/: node scripts/release.mjs <outdir> [name].
+// It builds the site itself, as the same version as the Worker; type-checking first is the caller's job. Two folders come out:
+//   <outdir>/npm/   what `npx librecanon` is: package.json (with the `engine` block), setup.js (the bundled command), schema.sql, steps.json,
+//                   updater.js, LICENSE and README.md. Published to npm by release.yml.
+//   <outdir>/feed/  what the updater Worker reads from the release host (#140): release.json and the files it names.
+// The built site, the Worker and the updater are in the feed only (the site without the demo fixture in dist/data); no texts, seeds or fixtures.
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  createReadStream,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -30,12 +19,18 @@ if (!/^[\w.-]+$/.test(name)) throw new Error("the release name may hold only let
 const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
 // What the Worker reports (SPEC §15): the release tag when release.yml passes one, else the revision it was built from.
 const version = process.env.RELEASE_TAG || sha;
-// A tag that is not vN.N.N is neither a release nor a commit to setup_instance.py and the updater (Decision 3), so no archive is built for it.
+// A tag that is not vN.N.N is neither a release nor a commit to the setup command and the updater (Decision 3), so nothing is built for it.
 if (process.env.RELEASE_TAG && !/^v\d+\.\d+\.\d+$/.test(version)) throw new Error(`RELEASE_TAG must look like v1.2.3, not ${version}`);
+// A release tag publishes an immutable npm version and a feed whose base is what every later step starts from: the base must be frozen first
+// (SPEC.md "Order of work": cp app/worker/steps/base.sql). A build from a commit has no such need.
+if (process.env.RELEASE_TAG && !existsSync(join(app, "worker/steps/base.sql")))
+  throw new Error(
+    "app/worker/steps/base.sql is missing: freeze the schema (cp app/worker/schema.sql app/worker/steps/base.sql) before a release tag",
+  );
 if (!/^[\w.-]+$/.test(version)) throw new Error("RELEASE_TAG may hold only letters, digits, dot, underscore and hyphen");
 const sh = (cmd, args, cwd = app) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } }); // no macOS ._ files in the tar
 
-const dir = join(out, name);
+const dir = join(out, name); // the working folder: the built site, the Worker and the updater, before they go into the feed
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(join(dir, "worker"), { recursive: true });
 process.env.RELEASE_TAG = version; // vite.config.ts bakes it into the page
@@ -78,7 +73,7 @@ sh("npx", [
 cpSync(join(bundle, "index.js"), join(dir, "worker", "index.js"));
 rmSync(bundle, { recursive: true, force: true });
 
-// The updater, bundled the way the Worker is (it only builds; the instance's updater is deployed by setup_instance.py). The feed takes the
+// The updater, bundled the way the Worker is (it only builds; the instance's updater is deployed by `librecanon setup`). The feed takes the
 // compatibility date of both Workers from wrangler.toml, so the updater's own config must not drift from it.
 const dateOf = (file) => readFileSync(join(app, file), "utf8").match(/^compatibility_date\s*=\s*"([^"]*)"/m)?.[1];
 if (dateOf("wrangler.updater.toml") !== dateOf("wrangler.toml"))
@@ -99,16 +94,8 @@ mkdirSync(join(dir, "updater"), { recursive: true });
 cpSync(join(updaterBundle, "index.js"), join(dir, "updater", "index.js"));
 rmSync(updaterBundle, { recursive: true, force: true });
 
-sh("npx", ["vite", "build", "-c", "vite.member.config.ts", "-l", "silent"]);
-cpSync(join(app, "dist-scripts/member/add-member.js"), join(dir, "add-member.js"));
-cpSync(join(app, "worker/schema.sql"), join(dir, "schema.sql"));
-writeFileSync(join(dir, "steps.json"), `${JSON.stringify(steps)}\n`); // what `setup_instance.py deploy` applies to an instance that lacks them (SPEC §15); the same array as release.json's
-cpSync(join(repo, "tools/setup_instance.py"), join(dir, "setup_instance.py"));
-cpSync(join(repo, "SETUP.md"), join(dir, "SETUP.md"));
-cpSync(join(repo, "LICENSE"), join(dir, "LICENSE"));
-// The exact wrangler this release was built and tested with (setup_instance.py runs `npx wrangler@<this>`), and what the engine's own
-// wrangler.toml fixes, so the instance's generated config never falls behind it.
-const wranglerVersion = JSON.parse(readFileSync(join(app, "node_modules/wrangler/package.json"), "utf8")).version;
+// What an instance's package holds (npm/): the command and what it deploys from, read beside setup.js. The `engine` block is what the setup
+// command and the updater read about this release (SPEC.md §15), and what wrangler.toml fixes, so an instance never falls behind it.
 const config = readFileSync(join(app, "wrangler.toml"), "utf8");
 const setting = (key, fallback) => {
   const m = config.match(new RegExp(`^${key}\\s*=\\s*("[^"]*"|\\[[^\\]]*\\])`, "m"));
@@ -129,16 +116,40 @@ const engine = {
   base,
   steps: steps.map((x) => x.id),
 };
-const { allowScripts } = JSON.parse(readFileSync(join(app, "package.json"), "utf8")); // the install scripts approved here, so `npm ci` there is quiet too
+const npm = join(out, "npm");
+rmSync(npm, { recursive: true, force: true });
+mkdirSync(npm, { recursive: true });
+sh("npx", ["vite", "build", "-c", "vite.setup.config.ts", "-l", "warn"]);
+cpSync(join(app, "dist-scripts/setup/setup.js"), join(npm, "setup.js"));
+chmodSync(join(npm, "setup.js"), 0o755);
+cpSync(join(app, "worker/schema.sql"), join(npm, "schema.sql"));
+writeFileSync(join(npm, "steps.json"), `${JSON.stringify(steps)}\n`); // what `librecanon deploy` applies to an instance that lacks them (SPEC §15); the same array as release.json's
+cpSync(join(dir, "updater/index.js"), join(npm, "updater.js"));
+cpSync(join(repo, "LICENSE"), join(npm, "LICENSE"));
 writeFileSync(
-  join(dir, "package.json"),
-  `${JSON.stringify({ private: true, type: "module", allowScripts, devDependencies: { wrangler: wranglerVersion }, engine }, null, 2)}\n`,
+  join(npm, "README.md"),
+  "# librecanon\n\nThe setup command for a LibreCanon instance. The instructions are in [SETUP.md](https://github.com/LPOregon/librecanon/blob/main/SETUP.md).\n",
 );
-
-// Locks wrangler's own dependencies too, at the versions tested here: the app's lockfile, pruned to what that package.json needs
-// (offline, so nothing is resolved afresh). setup_instance.py installs from it with `npm ci`.
-cpSync(join(app, "package-lock.json"), join(dir, "package-lock.json"));
-sh("npm", ["install", "--package-lock-only", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], dir);
+const NODE = ">=26"; // the Node LTS major the bundle targets (vite.setup.config.ts: node26), looked up at nodejs.org/dist/index.json on 2026-12-10
+writeFileSync(
+  join(npm, "package.json"),
+  `${JSON.stringify(
+    {
+      name: "librecanon",
+      // npm wants semver: the tag without its v, or a prerelease marked as built from a commit (the first character is a letter: no leading-zero rule)
+      version: version.startsWith("v") ? version.slice(1) : `0.0.0-g${version.slice(0, 12)}`,
+      description: "Setup command for a LibreCanon instance",
+      license: "0BSD",
+      repository: { type: "git", url: "git+https://github.com/LPOregon/librecanon.git" }, // provenance checks it against the publishing repository
+      type: "module",
+      bin: { librecanon: "setup.js" },
+      engines: { node: NODE },
+      engine,
+    },
+    null,
+    2,
+  )}\n`,
+);
 
 // The feed: what the updater reads. Each site file is stored base64 under site-<hash>.b64 (hash = 32 hex of SHA-256 over that text plus the
 // extension), so the updater uploads it to Cloudflare as it is. _headers travels as text inside the Worker's metadata, not as a site file.
@@ -203,9 +214,5 @@ writeFileSync(
   )}\n`,
 );
 
-const tarball = `${name}.tar.gz`;
-sh("tar", ["-czf", join(out, tarball), "-C", out, name], out);
-const hash = createHash("sha256");
-for await (const chunk of createReadStream(join(out, tarball))) hash.update(chunk);
-writeFileSync(join(out, "SHA256SUMS"), `${hash.digest("hex")}  ${tarball}\n`);
-console.log(`${join(out, tarball)} (engine ${version})`);
+rmSync(dir, { recursive: true, force: true }); // the working folder is not part of a release
+console.log(`${npm} and ${feed} (engine ${version})`);

@@ -33,7 +33,6 @@ jobs:
       - run: npm --prefix app ci
       # The Python tools that remain (tools carry PEP 723 metadata); the merge itself is TypeScript, tested in `npm test`.
       - run: uv run tools/test_bylaws2md.py
-      - run: uv run tools/test_setup_instance.py
       - run: uv run tools/test_check_release.py
       - run: npm --prefix app run knip
       - run: npm --prefix app run format:check
@@ -42,9 +41,9 @@ jobs:
       - run: npm --prefix app run site
       # The sample runs `snapshot` itself and lands inside the page's output, so it follows `site` (SPEC §13, Hosted sample).
       - run: npm --prefix app run sample
-      # What an organization deploys (SPEC §15): the release archive builds and carries no committee data or operator ids.
-      - run: npm --prefix app run release -- "$RUNNER_TEMP/release" librecanon-ci
-      - run: uv run tools/check_release.py "$RUNNER_TEMP/release/librecanon-ci.tar.gz"
+      # What an organization deploys (SPEC §15): the release (the npm package and the feed) builds and carries no committee data or operator ids.
+      - run: npm --prefix app run release -- "$RUNNER_TEMP/release"
+      - run: uv run tools/check_release.py "$RUNNER_TEMP/release"
 
   unit:
     runs-on: ubuntu-latest

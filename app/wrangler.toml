@@ -1,6 +1,6 @@
 # Engine config for local development, tests and building the release (SPEC §15). It deploys nothing and holds no instance's ids:
-# an organization deploys a release archive with tools/setup_instance.py, which writes that instance's own config (name, D1 database,
-# rate limit, Access ids). The deployed sandbox is set up the same way (.github/workflows/deploy.yml).
+# an organization sets its instance up with `npx librecanon setup` (app/setup/), which creates that instance's own resources through the
+# Cloudflare API (database, rate limit, Access ids, Workers). The deployed sandbox is kept current the same way (.github/workflows/deploy.yml).
 name = "librecanon"
 main = "worker/index.ts"   # runs for /api/* and refuses /data/* (SPEC §10)
 compatibility_date = "2026-11-01"

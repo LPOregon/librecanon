@@ -1,22 +1,25 @@
 # /// script
 # ///
-"""The release guard refuses an archive that carries the fixture set's id or an operator id. Run: uv run tools/test_check_release.py"""
+"""The release guard refuses a release folder that carries the fixture set's id or an operator id. Run: uv run tools/test_check_release.py"""
 import base64
 import hashlib
-import io
 import json
-import tarfile
 import tempfile
 from pathlib import Path
 
 import check_release
 
 
-def make_feed(feed, headers=""):
-    """A minimal valid feed for version v1: one site file, the Worker and the updater."""
+STEPS = [{"id": "0001-a", "sql": ["SELECT 1"]}]
+WORKER = '"v1" "base-aa" "0001-a"'
+
+
+def make_feed(feed, headers="", worker="w", site_js="p"):
+    """A minimal valid feed for version v1: one page, one script, the Worker and the updater."""
     feed.mkdir()
     page = base64.b64encode(b"<p>hi</p>").decode()
-    files = {"site-aa.b64": page, "worker.js": "w", "updater.js": "u"}
+    script = base64.b64encode(site_js.encode()).decode()
+    files = {"site-aa.b64": page, "site-bb.b64": script, "worker.js": worker, "updater.js": "u"}
     for name, text in files.items():
         (feed / name).write_text(text)
     sha = lambda name: hashlib.sha256(files[name].encode()).hexdigest()
@@ -24,8 +27,11 @@ def make_feed(feed, headers=""):
         "v": 1,
         "version": "v1",
         "base": "base-aa",
-        "steps": [{"id": "0001-a", "sql": ["SELECT 1"]}],
-        "site": {"/index.html": {"hash": "aa", "file": "site-aa.b64","sha256": sha("site-aa.b64")}},
+        "steps": STEPS,
+        "site": {
+            "/index.html": {"hash": "aa", "file": "site-aa.b64", "sha256": sha("site-aa.b64")},
+            "/assets/app.js": {"hash": "bb", "file": "site-bb.b64", "sha256": sha("site-bb.b64")},
+        },
         "app": {"file": "worker.js", "sha256": sha("worker.js"), "metadata": {"assets": {"config": {"_headers": headers}}}},
         "updater": {"file": "updater.js", "sha256": sha("updater.js")},
     }
@@ -87,35 +93,56 @@ def test_feed_file_not_named_after_hash():
     assert any("named after its hash" in p for p in problems), problems
 
 
-def run(setup, steps_in_package=("0001-a",), base="base-aa", worker='"v1" "base-aa" "0001-a"', listed=None):
-    files = {name: "" for name in check_release.REQUIRED}
-    files |= {"package.json": json.dumps({"engine": {"version": "v1", "base": base, "steps": steps_in_package}}), "worker/index.js": worker,
-              "steps.json": '[{"id": "0001-a", "sql": ["SELECT 1"]}]', "dist/assets/app.js": '"v1"', "SETUP.md": setup}
+def run(text="a clean release", steps_in_package=("0001-a",), base="base-aa", worker=WORKER, listed=None, drop=(), extra=None, site_js='"v1"', updater="u", bin_name="setup.js"):
+    """A release folder: npm/ and feed/, as release.mjs writes them, then changed as asked."""
+    headers = check_release.HEADERS.read_text()
+    files = {name: "" for name in check_release.NPM_FILES}
+    files |= {
+        "package.json": json.dumps({"name": "librecanon", "bin": {"librecanon": bin_name}, "engines": {"node": ">=26"}, "engine": {"version": "v1", "base": base, "steps": list(steps_in_package)}}),
+        "steps.json": json.dumps(STEPS),
+        "updater.js": updater,
+        "README.md": text,
+    }
     with tempfile.TemporaryDirectory() as d:
-        archive = Path(d) / "r.tar.gz"
-        with tarfile.open(archive, "w:gz") as tar:
-            for name, text in files.items():
-                body = text.encode()
-                info = tarfile.TarInfo(f"r/{name}")
-                info.size = len(body)
-                tar.addfile(info, io.BytesIO(body))
-        make_feed(Path(d) / "feed")
+        root = Path(d)
+        (root / "npm").mkdir()
+        for name, body in files.items():
+            if name not in drop:
+                (root / "npm" / name).write_text(body)
+        for name, body in (extra or {}).items():
+            (root / "npm" / name).write_text(body)
+        make_feed(root / "feed", headers, worker=worker, site_js=site_js)
         if listed:
-            release = json.loads((Path(d) / "feed/release.json").read_text())
-            (Path(d) / "feed/release.json").write_text(json.dumps(release | listed))
-        return check_release.main(str(archive))
+            release = json.loads((root / "feed/release.json").read_text())
+            (root / "feed/release.json").write_text(json.dumps(release | listed))
+        return check_release.main(str(root))
 
 
-assert run("a clean release") == 0
-assert run("a clean release", ["0002-b"]) == 1, "steps.json must match package.json"
-assert run("a clean release", listed={"steps": []}) == 1, "steps.json must match the feed's list"
-assert run("a clean release", listed={"steps": [{"id": "0001-a", "sql": ["SELECT 2"]}]}) == 1, "the SQL must match the feed's too"
-assert run("a clean release", base="base-bb", worker='"v1" "base-bb" "0001-a"') == 1, "package.json's base must match the feed's"
-assert run("a clean release", worker='"v1" "0001-a"') == 1, "the Worker must check for the base"
-assert run("a clean release", worker='"v1" "base-aa"') == 1, "the Worker must check for every step"
+assert run() == 0
+assert run(steps_in_package=["0002-b"]) == 1, "steps.json must match package.json"
+assert run(listed={"steps": []}) == 1, "steps.json must match the feed's list"
+assert run(listed={"steps": [{"id": "0001-a", "sql": ["SELECT 2"]}]}) == 1, "the SQL must match the feed's too"
+assert run(base="base-bb", worker='"v1" "base-bb" "0001-a"') == 1, "package.json's base must match the feed's"
+assert run(worker='"v1" "0001-a"') == 1, "the Worker must check for the base"
+assert run(worker='"v1" "base-aa"') == 1, "the Worker must check for every step"
+assert run(site_js='"v2"') == 1, "the site must be built as the package's version"
+assert run(updater="other") == 1, "npm/updater.js must be the feed's updater"
+assert run(drop=("setup.js",)) == 1, "the command must be there"
+assert run(extra={"stray.txt": "x"}) == 1, "nothing else may ship"
+assert run(bin_name="other.js") == 1, "package.json must name the command"
 for planted in ("#/birthday-party/p/1", "librecanon.cloudflareaccess"):
     assert run(planted) == 1, planted
 print("ok release guard refuses planted ids")
+def test_feed_data_path():
+    def plant(f):
+        release = json.loads((f / "release.json").read_text())
+        release["site"]["/data/snapshot.json"] = release["site"]["/index.html"]
+        (f / "release.json").write_text(json.dumps(release))
+
+    problems = feed_problems(plant)
+    assert any("/data/" in p for p in problems), problems
+
+
 test_feed_ok()
 test_feed_tampered_file()
 test_feed_extra_file()
@@ -123,4 +150,5 @@ test_feed_headers_differ()
 test_feed_forbidden_text()
 test_feed_malformed()
 test_feed_file_not_named_after_hash()
+test_feed_data_path()
 print("ok feed check")

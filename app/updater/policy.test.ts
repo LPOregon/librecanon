@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { additive, decide, flatName, HOUR, parseRelease, parseVersion, WAIT, type Release, type SchemaStep } from "./policy";
+import { additive, decide, flatName, FRESH, HOUR, parseRelease, parseVersion, WAIT, type Release, type SchemaStep } from "./policy";
 
 const DAY = 24 * HOUR;
 const upload = { file: "app.js", sha256: "a".repeat(64), module: "index.js", metadata: { bindings: [] } };
@@ -339,5 +339,38 @@ describe("parseRelease", () => {
   it("flatName is the rule the list is parsed by, for names that arrive some other way", () => {
     for (const file of ["../x.js", "%2e%2e/x.js", "a/b", ".x", "a..b", "", "x?y"]) expect(flatName(file), file).toBe(false);
     for (const file of ["worker.js", "site-" + "b".repeat(32) + ".b64", "release.json"]) expect(flatName(file), file).toBe(true);
+  });
+});
+
+describe("decide: a fresh site (the placeholder)", () => {
+  const s1 = step("0001-a", "CREATE TABLE a (x TEXT) STRICT");
+  const s2 = step("0002-b", "ALTER TABLE a ADD COLUMN y TEXT");
+  const fresh = (over: Partial<Parameters<typeof decide>[0]> = {}) =>
+    run({ running: FRESH, release: release({ version: "v1.0.0", steps: [s1, s2] }), applied: ["base-1"], firstSeen: null, ...over });
+  it("deploys at once with every step not yet applied: no remember, no wait", () => {
+    expect(fresh()).toEqual({ action: "deploy", reason: "first deploy", steps: [s1, s2] });
+    expect(fresh({ now: 0 }).action).toBe("deploy");
+  });
+  it("applies only the steps not yet applied", () => {
+    expect(fresh({ applied: ["base-1", s1.id] }).steps).toEqual([s2]);
+  });
+  it("a database without the base row is not deployable", () => {
+    expect(fresh({ applied: null }).action).toBe("reinstall");
+    expect(fresh({ applied: [] }).action).toBe("reinstall");
+  });
+  it("a release given up before (a reused KV namespace) is deployed anyway: nothing on the placeholder can be harmed", () => {
+    expect(fresh({ skipped: "2026-12-10T00:00:00Z" })).toMatchObject({ action: "deploy", reason: "first deploy" });
+  });
+  it("a release marked reinstall deploys onto a fresh site whose base is applied, and not without it", () => {
+    const r = release({ version: "v1.0.0", steps: [s1], reinstall: true });
+    expect(fresh({ release: r }).action).toBe("deploy");
+    expect(fresh({ release: r, applied: [] }).action).toBe("reinstall");
+  });
+  it("a non-additive step is an error", () => {
+    expect(fresh({ release: release({ version: "v1.0.0", steps: [step("0001-a", "DROP TABLE a")] }) }).action).toBe("error");
+  });
+  it("only exactly the placeholder's engine is fresh", () => {
+    expect(fresh({ running: "nonsense" })).toMatchObject({ action: "none", reason: expect.stringMatching(/not a release/) });
+    expect(fresh({ running: "None" }).action).toBe("none");
   });
 });

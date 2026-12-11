@@ -1362,3 +1362,27 @@ describe("answerStep", () => {
     },
   );
 });
+
+describe("a fresh site (the placeholder setup installs)", () => {
+  // the placeholder answers 503; every deployed release answers 200 with its own engine
+  const placeholder = (h: H) => (h.w.health = (d) => ({ status: d.engine === "none" ? 503 : 200, body: { engine: d.engine } }));
+
+  it("deploys at once, with no first sight and no wait, and records that the site was down before", async () => {
+    const h = harness({ running: "none", feed: { version: "v1.0.0" } });
+    placeholder(h);
+    expect(await h.run()).toMatchObject({ outcome: "deployed", failures: 0, healthy: true, version: "v1.0.0" });
+    expect(h.keys("seen:")).toEqual([]);
+    expect(h.live.app.engine).toBe("v1.0.0");
+    expect(JSON.parse(h.kv.get("pending") ?? "null")).toBeNull(); // judged and cleared
+  });
+
+  it("a release that fails its health check rolls back to the placeholder's version and says so", async () => {
+    const h = harness({ running: "none", feed: { version: "v1.0.0" } });
+    h.w.health = (d) => (d.engine === "v1.0.0" ? { status: 500, body: { engine: d.engine } } : { status: 503, body: { engine: d.engine } });
+    expect(await h.run()).toMatchObject({ outcome: "rolled back", failures: 1, healthy: false, reason: expect.stringContaining("v1.0.0") });
+    expect(h.posts().at(-1)!.json!.versions).toEqual([{ version_id: "app-old", percentage: 100 }]);
+    expect(h.live.app.id).toBe("app-old");
+    expect(h.keys("skip:")).toEqual([]); // the site was down before: retried, not given up at once
+    expect(h.kv.get("tries:v1.0.0")).toBe("1");
+  });
+});

@@ -969,7 +969,7 @@
         {what} was installed and removed again because the site did not answer. The site is running the earlier version; nothing was lost.
       {:else if update.notice === "failing"}
         This site has not been able to update itself for three days. The site may need its operator;
-        <code>{"uv run setup_instance.py check --org <your organization>"}</code> shows why.
+        <code>{"npx librecanon check --org <your organization>"}</code> shows why.
       {:else}
         {what} cannot be installed over this site's database. Download a backup, set the site up again from the new version, then restore the
         backup. SETUP.md has the steps.

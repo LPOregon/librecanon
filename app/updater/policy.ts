@@ -16,6 +16,9 @@ export type Release = {
 };
 export type Deployed = { versionId: string; bindings: { name: string; type: string }[] };
 
+// The `engine` the placeholder site answers on /api/health (app/setup/workers.ts): the one running value that is not a version and is deployed over.
+export const FRESH = "none";
+
 export const HOUR = 3_600_000;
 export const WAIT = Object.freeze({ routine: 7 * 24 * HOUR, steps: 14 * 24 * HOUR, security: 48 * HOUR });
 
@@ -100,22 +103,31 @@ export function decide(i: {
   now: number;
 }): { action: "deploy" | "remember" | "none" | "reinstall" | "error"; reason: string; steps: SchemaStep[] } {
   const none = (reason: string) => ({ action: "none" as const, reason, steps: [] });
-  const running = parseVersion(i.running);
-  if (!running) return none("this site runs a build that is not a release; it is updated by hand");
-  const next = parseVersion(i.release.version);
-  if (!next || !higher(next, running)) return none("up to date");
-  if (i.skipped !== null) return none("given up: " + i.skipped);
-  // A first-seen time that is not a finite number restarts the wait: fail closed.
-  if (typeof i.firstSeen !== "number" || !Number.isFinite(i.firstSeen)) return { action: "remember", reason: "first seen", steps: [] };
+  // The placeholder setup installs answers engine FRESH: it has no version to compare, no first sight to wait for, and nothing to lose.
+  const fresh = i.running === FRESH;
+  if (!fresh) {
+    const running = parseVersion(i.running);
+    if (!running) return none("this site runs a build that is not a release; it is updated by hand");
+    const next = parseVersion(i.release.version);
+    if (!next || !higher(next, running)) return none("up to date");
+  }
+  // A fresh site has nothing a bad release could harm (it answers 503 already), and its KV namespace may be an old instance's: no give-up applies.
+  if (i.skipped !== null && !fresh) return none("given up: " + i.skipped);
+  if (!fresh) {
+    // A first-seen time that is not a finite number restarts the wait: fail closed.
+    if (typeof i.firstSeen !== "number" || !Number.isFinite(i.firstSeen)) return { action: "remember", reason: "first seen", steps: [] };
+    if (typeof i.now !== "number" || !Number.isFinite(i.now)) return none("the current time is not a number");
+  }
 
-  if (typeof i.now !== "number" || !Number.isFinite(i.now)) return none("the current time is not a number");
-
-  const cannot = i.release.reinstall || i.applied === null || !i.applied.includes(i.release.base);
+  // `reinstall` says this release cannot be applied to a running site's database; a fresh site has just had its database made from the release's own base.
+  const cannot = (!fresh && i.release.reinstall) || i.applied === null || !i.applied.includes(i.release.base);
   const steps = cannot ? [] : i.release.steps.filter((s) => !i.applied!.includes(s.id));
-  const wait = i.release.security ? WAIT.security : cannot || steps.length ? WAIT.steps : WAIT.routine;
-  if (!(i.now - i.firstSeen >= wait)) return none("waiting until " + new Date(i.firstSeen + wait).toISOString());
+  if (!fresh) {
+    const wait = i.release.security ? WAIT.security : cannot || steps.length ? WAIT.steps : WAIT.routine;
+    if (!(i.now - i.firstSeen! >= wait)) return none("waiting until " + new Date(i.firstSeen! + wait).toISOString());
+  }
   if (cannot) return { action: "reinstall", reason: "this release cannot be applied to this site's database", steps: [] };
   const bad = steps.find((s) => !s.sql.every(additive));
   if (bad) return { action: "error", reason: `step ${bad.id} is not additive`, steps: [] };
-  return { action: "deploy", reason: "due", steps };
+  return { action: "deploy", reason: fresh ? "first deploy" : "due", steps };
 }

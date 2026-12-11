@@ -1,7 +1,7 @@
 name: Deploy sandbox
 
-# CI calls this for a main push after all checks pass. The sandbox is an ordinary instance, set up once with the
-# three steps in SETUP.md. SANDBOX_INSTANCE_JSON holds the contents of its instance.sandbox.json (ids only).
+# CI calls this for a main push after all checks pass. The sandbox is an ordinary instance, set up once with `npx librecanon setup` (SETUP.md);
+# the deploy finds its parts by name, so no ids are kept anywhere. A commit build is not updated by the updater, so this deploys it.
 # CLOUDFLARE_API_TOKEN is a secret of the `sandbox` environment, which only main may use (#135). The caller must still pass it by
 # name: GitHub resolves an environment secret in a called workflow only when the caller passes it, and then the environment's value wins.
 on:
@@ -33,13 +33,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: npm --prefix app ci
       - run: npm --prefix app run typecheck # `release` builds the site itself, without it
-      - run: npm --prefix app run release -- "$RUNNER_TEMP/release" librecanon-sandbox
-      - run: uv run tools/check_release.py "$RUNNER_TEMP/release/librecanon-sandbox.tar.gz"
+      - run: npm --prefix app run release -- "$RUNNER_TEMP/release"
+      - run: uv run tools/check_release.py "$RUNNER_TEMP/release"
       - name: Deploy the release to the sandbox instance
-        if: ${{ vars.SANDBOX_INSTANCE_JSON != '' }}
-        working-directory: ${{ runner.temp }}/release/librecanon-sandbox
+        working-directory: ${{ runner.temp }}/release
         run: |
-          printf '%s' "$INSTANCE_JSON" > instance.sandbox.json
           if ! main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha // empty') || [ -z "$main_sha" ]; then
             echo "::error::Could not read the current main commit"
             exit 1
@@ -48,12 +46,8 @@ jobs:
             echo "::notice::Skipping sandbox deployment: main moved to $main_sha"
             exit 0
           fi
-          uv run setup_instance.py deploy --org sandbox
+          node npm/setup.js deploy --org sandbox --feed feed
         env:
-          INSTANCE_JSON: ${{ vars.SANDBOX_INSTANCE_JSON }}
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Sandbox instance not set up yet
-        if: ${{ vars.SANDBOX_INSTANCE_JSON == '' }}
-        run: echo "::error::Set the repository variable SANDBOX_INSTANCE_JSON (the sandbox's instance.sandbox.json, ids only) after running setup_instance.py for slug sandbox"; exit 1

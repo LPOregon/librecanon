@@ -3,7 +3,7 @@
 A database change ships as `NNNN-<name>.sql` here (SPEC §15, #140 Decision 4): four digits from `0001`, no gap. The updater applies the ones an instance lacks, each as one `DB.batch()`.
 
 - A step holds only `CREATE TABLE`, `CREATE INDEX`, `ALTER TABLE … ADD COLUMN`, `INSERT` and `UPDATE`, so the previous release still runs on the changed database and a rollback is safe. A rename or a removal takes two releases.
-- One statement per `;` at the end of a line. No `;` inside a statement, no `OR REPLACE`, no `DROP`, `RENAME` or `DELETE FROM`. `steps.test.ts`, the updater and `setup_instance.py deploy` all refuse them. Blank lines and `--` comments (whole-line or after the code) are dropped before splitting.
+- One statement per `;` at the end of a line. No `;` inside a statement, no `OR REPLACE`, no `DROP`, `RENAME` or `DELETE FROM`. `steps.test.ts`, the updater and `librecanon deploy` all refuse them. Blank lines and `--` comments (whole-line or after the code) are dropped before splitting.
 - An `UPDATE` or `INSERT` must leave data the previous release still reads correctly. The check cannot see that; the author must.
 - A release that carries a step waits 14 days before an instance installs it, 48 hours when it is marked security.
 - Until the first public release there is no step and no `base.sql`: `schema.sql` is edited in place and an instance whose schema differs sets up again.

@@ -1,23 +1,24 @@
 #!/bin/bash
-# The persistent test instance librecanon-throwaway.
+# The persistent test instance librecanon-throwaway, set up and kept up to date with the same command an organization runs (`librecanon`, #140).
 #   bash tools/throwaway.sh                build this checkout and deploy it (sets the instance up the first time)
 #   bash tools/throwaway.sh restore-test   back up, delete the instance, rebuild it, restore, compare; the instance stays
 #   bash tools/throwaway.sh delete         remove the instance (the saved secrets stay)
-#   bash tools/throwaway.sh updater-test   rebuild the instance at v0.0.1 and test the updater Worker (#140) against it with a temporary feed; 45 to 60 minutes, one Enter at the start
-#   DRY=1 bash tools/throwaway.sh updater-test   builds v0.0.1, v0.0.2 and the test feeds and prints what the live run would do: no Keychain, no Cloudflare
-# The account ID and secrets are asked once and kept in the macOS Keychain (item "librecanon-throwaway"; updater-test also keeps CF_DEPLOY_TOKEN there). The FINGERPRINT_KEY is made here and never shown.
-# What it builds and keeps (instance ids, backups) goes under release/, which git ignores.
+#   bash tools/throwaway.sh setup-test     the live gate of #140 slice 2: delete the instance, set it up from a v0.0.1 package, wait for the updater's first deploy, then an upgrade
+#   DRY=1 bash tools/throwaway.sh setup-test   builds the packages and test feeds and prints what the live run would do: no Keychain, no Cloudflare
+# The account ID, the setup token and the admin's address are asked once and kept in the macOS Keychain (item "librecanon-throwaway"). The setup token
+# is the hand-made one (one-day expiry: paste a new one when it is refused); the worker and updater tokens are minted by `setup` and live only in Worker secrets.
+# The FINGERPRINT_KEY is made by `setup`, shown once; this script takes it from that line into the Keychain and does not show it again.
+# The old CF_DEPLOY_TOKEN and CF_ACCESS_TOKEN Keychain items are no longer used; delete them if you like.
+# What it builds and keeps (backups) goes under release/.
 set -euo pipefail
 export PATH=/opt/homebrew/bin:$PATH   # Node 26
-unset CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN CF_ACCESS_TOKEN CF_DEPLOY_TOKEN MEMBER_EMAIL FINGERPRINT_KEY   # only the saved ones: a shell export may be another instance's
+unset CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN MEMBER_EMAIL FINGERPRINT_KEY   # only the saved ones: a shell export may be another instance's
 export ORG=throwaway
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SRC="$REPO/release"
-NAME=librecanon-throwaway-test
-KEEP="$SRC/throwaway-instance"       # instance ids and backups, kept between runs
-RUN="$SRC/throwaway-run"             # the unpacked release, replaced every run
+KEEP="$SRC/throwaway-instance"       # backups and the set-up marker, kept between runs
 MODE=${1:-update}
-export DRY=${DRY:-}                      # updater-test only: build and print, run nothing live
+export DRY=${DRY:-}                  # setup-test only: build and print, run nothing live
 mkdir -p "$KEEP"
 
 say() { printf '\n== %s\n' "$1"; }
@@ -65,111 +66,57 @@ PY
   case $rc in
     0) ;;
     1) forget "$1"; if [ "$1" = CLOUDFLARE_API_TOKEN ]; then forget CLOUDFLARE_ACCOUNT_ID; fi   # a wrong account ID is refused the same way
-       case $1 in CLOUDFLARE_API_TOKEN) echo "Token librecanon-throwaway-setup needs: Workers Admin role; D1 Edit; Workers KV Storage Edit (updater-test only); Access: Apps and Policies, Access: Organizations, Identity Providers, and Groups: Edit." ;; CF_DEPLOY_TOKEN) echo "Token librecanon-throwaway-updater needs: the Workers product's Admin role, no expiry." ;; *) echo "Token librecanon-throwaway-worker needs: Access: Policies Edit." ;; esac
+       case $1 in CLOUDFLARE_API_TOKEN) echo "The setup token librecanon-throwaway-setup holds: Workers Admin; D1 Write; Workers KV Storage Write; Access: Apps Write; Access: Organizations Identity Providers and Groups Write; Access: Policies Write; Account API Tokens Write (SETUP.md, Before you start). Give it a one-day expiry." ;; esac
        echo "Cloudflare refused $1 (above). It is removed from the Keychain; run again to paste a working one."; exit 1 ;;
     *) echo "Not a refused token (see above): if it is an HTTP error, running again will not change it."; exit 1 ;;
   esac
 }
 
-nosecrets() { env -u CLOUDFLARE_API_TOKEN -u CF_ACCESS_TOKEN -u CF_DEPLOY_TOKEN -u MEMBER_EMAIL -u FINGERPRINT_KEY "$@"; }   # build tools and install scripts need none of them
-release_build() { # release_build TAG OUTDIR: build this checkout into OUTDIR as release TAG (empty: as its commit) and check the archive
-  say "Building the release${1:+ $1} from this checkout"
-  (cd "$REPO" && nosecrets env ${1:+RELEASE_TAG=$1} npm --prefix app run release -- "$2" "$NAME" >"$KEEP/build.log" 2>&1) || { tail -30 "$KEEP/build.log"; exit 1; }
-  (cd "$REPO" && nosecrets uv run tools/check_release.py "$2/$NAME.tar.gz")
+nosecrets() { env -u CLOUDFLARE_API_TOKEN -u MEMBER_EMAIL -u FINGERPRINT_KEY "$@"; }   # build tools need none of them
+BASE_SQL="$REPO/app/worker/steps/base.sql"
+froze=
+freeze_base() { # a release tag needs a frozen base (release.mjs); until the first public release this run freezes a copy and removes it on exit
+  if [ ! -f "$BASE_SQL" ]; then cp "$REPO/app/worker/schema.sql" "$BASE_SQL"; froze=1; fi
 }
-release() { # release [TAG [OUTNAME]]: build this checkout (into release/OUTNAME), unpack it fresh, bring the instance's ids along
-  local out=$SRC${2:+/$2}
-  release_build "${1:-}" "$out"
-  rm -rf "$RUN"; mkdir -p "$RUN"
-  tar -xzf "$out/$NAME.tar.gz" -C "$RUN"
-  cd "$RUN/$NAME"
-  if [ -f "$KEEP/instance.$ORG.json" ]; then cp "$KEEP/instance.$ORG.json" .; fi
-  nosecrets npm ci --no-audit --no-fund >/dev/null
-}
-setup() {
-  uv run setup_instance.py "$@" --org "$ORG"
-  if [ -f "instance.$ORG.json" ]; then cp "instance.$ORG.json" "$KEEP/"; fi
-}
-py() { uv run --no-project --python '>=3.11' python -; }   # in the unpacked folder, so setup_instance imports
+trap '[ -z "${CRON_WAS:-}" ] || gate_restore; [ -z "$froze" ] || rm -f "$BASE_SQL"' EXIT
 
-place_key() { # place_key 0|1(new): the Worker holds the saved key; a new one replaces another only while the instance has no record
-  export NEW_KEY=$1
-  py <<'PY'
-import os, setup_instance as s
-org = os.environ["ORG"]
-cfg = s.HERE / f"wrangler.{org}.toml"
-new = os.environ["NEW_KEY"] == "1"
-if new and s.query(s.run_real, org, cfg, "SELECT count(*) AS n FROM sets")[0]["n"]:
-    raise SystemExit("There is no saved FINGERPRINT_KEY, but the instance holds a record: its key is not replaced.")
-if new or "FINGERPRINT_KEY" not in s.secret_names(s.run_real, cfg):
-    s.wrangler(s.run_real, "secret", "put", "FINGERPRINT_KEY", "--config", str(cfg), stdin=os.environ["FINGERPRINT_KEY"])
-if new:
-    s.query(s.run_real, org, cfg, "DELETE FROM members")   # rows made under a key nobody kept; `secrets` adds the admin again
-PY
+build() { # build OUTDIR [TAG]: this checkout as release TAG (empty: as its commit), and check it
+  say "Building ${2:-the commit} from this checkout"
+  (cd "$REPO" && nosecrets env ${2:+RELEASE_TAG=$2} npm --prefix app run release -- "$1" >"$KEEP/build.log" 2>&1) || { tail -30 "$KEEP/build.log"; exit 1; }
+  (cd "$REPO" && nosecrets uv run tools/check_release.py "$1")
 }
+librecanon() { node "$1/npm/setup.js" "${@:2}" --org "$ORG"; }   # librecanon DIR COMMAND...: the built package's command
 
-bring_up() {
-  local key
-  say "Database and site"
-  setup database
-  setup deploy
-  if key=$(saved FINGERPRINT_KEY); then
-    export FINGERPRINT_KEY=$key; place_key 0
-  else
-    key=$(openssl rand -hex 32); export FINGERPRINT_KEY=$key; place_key 1; save FINGERPRINT_KEY "$key"
-  fi
-  say "Admin and sign-in"
-  setup secrets --admin-name "Throwaway Admin"
-  setup access
-  setup check || echo "check reported MISSING (above)."
+cfapi() { # cfapi METHOD PATH: one call, the answer's result as JSON on stdout (the token is read from the environment by node, not put on a command line)
+  node --input-type=module - "$1" "$2" <<'JS'
+const [method, path] = process.argv.slice(2);
+const r = await fetch(`https://api.cloudflare.com/client/v4${path.replace("ACCOUNT", process.env.CLOUDFLARE_ACCOUNT_ID)}`, { method, headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}` } });
+const a = await r.json().catch(() => ({}));
+if (!r.ok || a.success === false) { console.error(`${method} ${path} answered ${r.status}`); process.exit(1); }
+console.log(JSON.stringify(a.result ?? null));
+JS
 }
 
 teardown() { # removes only objects named librecanon-throwaway*
-  [ -n "${ASKED:-}" ] || pause "About to DELETE the Worker (with its updater and test-feed Workers and the updater's KV namespace), database and Access application of librecanon-$ORG."
-  py <<'PY'
-import os, setup_instance as s
-s.write_config(os.environ["ORG"], s.load_state(os.environ["ORG"]))
-PY
-  say "Deleting the Worker, its updater and test feed (if any) and the updater's KV namespace"   # through the API: `wrangler delete` also lists KV, which the setup token may not do
-  py <<'PY'
-import os, setup_instance as s
-org, account = os.environ["ORG"], os.environ["CLOUDFLARE_ACCOUNT_ID"]
-scripts = f"/accounts/{account}/workers/scripts"
-have = {w["id"] for w in s.api_real("GET", scripts)}
-for name in (f"librecanon-{org}-updater", f"librecanon-{org}-feed", f"librecanon-{org}"):   # the one that is bound to the site goes first
-    if name in have:
-        s.api_real("DELETE", f"{scripts}/{name}?force=true")
-        print("deleted Worker", name)
-state = s.load_state(org)
-ids = {state["kv_id"]} if state.get("kv_id") else set()
-try:
-    ids |= {n["id"] for n in s.wrangler_json(s.run_real, "kv", "namespace", "list", "--config", str(s.write_config(org, state))) if n.get("title") == f"librecanon-{org}-updater"}
-except s.SetupError:
-    pass   # the setup token may not list KV: the id the updater step recorded is deleted below
-for i in ids:
-    try:
-        s.api_real("DELETE", f"/accounts/{account}/storage/kv/namespaces/{i}")
-        print("deleted KV namespace", i)
-    except s.SetupError:
-        print(f"delete KV namespace librecanon-{org}-updater by hand (id {i}; it may be gone already): the setup token cannot")
-PY
-  say "Deleting the database"
-  local left
-  left=$(npx wrangler d1 list --json --config "wrangler.$ORG.toml")
-  if [[ "$left" == *"\"librecanon-$ORG\""* ]]; then npx wrangler d1 delete "librecanon-$ORG" --skip-confirmation --config "wrangler.$ORG.toml"; fi
-  say "Deleting the Access application and policy"
-  py <<'PY'
-import os, setup_instance as s
-org = os.environ["ORG"]
-account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
-app, bypass, members = s.app_names(org)
-for kind, names in (("apps", {app, bypass}), ("policies", {bypass, members})):
-    for item in s.api_real("GET", f"/accounts/{account}/access/{kind}"):
-        if item["name"] in names:
-            s.api_real("DELETE", f"/accounts/{account}/access/{kind}/{item['id']}")
-            print("deleted", kind, item["name"])
-PY
-  rm -f "$KEEP/instance.$ORG.json" "instance.$ORG.json"
+  [ -n "${ASKED:-}" ] || pause "About to DELETE the Workers (site, updater, test feed), the updater's KV namespace, the database, the Access applications and policies and the two minted tokens of librecanon-$ORG."
+  say "Deleting everything of librecanon-$ORG, found by name"
+  node --input-type=module <<'JS'
+const org = process.env.ORG, account = process.env.CLOUDFLARE_ACCOUNT_ID, base = `https://api.cloudflare.com/client/v4/accounts/${account}`;
+const call = async (method, path) => {
+  const r = await fetch(base + path, { method, headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}` } });
+  const a = await r.json().catch(() => ({}));
+  if (!r.ok || a.success === false) throw new Error(`${method} ${path} answered ${r.status}`);
+  return a.result;
+};
+const list = async (path) => { const out = []; for (let p = 1; ; p++) { const r = await call("GET", `${path}${path.includes("?") ? "&" : "?"}page=${p}&per_page=50`); out.push(...r); if (r.length < 50) return out; } };
+const have = new Set((await call("GET", "/workers/scripts")).map((w) => w.id));
+for (const n of [`librecanon-${org}-updater`, `librecanon-${org}-feed`, `librecanon-${org}`]) if (have.has(n)) { await call("DELETE", `/workers/scripts/${n}?force=true`); console.log("deleted Worker", n); } // the one bound to the site goes last
+for (const k of (await list("/storage/kv/namespaces")).filter((n) => n.title === `librecanon-${org}-updater`)) { await call("DELETE", `/storage/kv/namespaces/${k.id}`); console.log("deleted KV namespace", k.title); }
+for (const d of (await list("/d1/database")).filter((d) => d.name === `librecanon-${org}`)) { await call("DELETE", `/d1/database/${d.uuid}`); console.log("deleted database", d.name); }
+for (const kind of ["apps", "policies"]) for (const x of await list(`/access/${kind}`)) if ([`librecanon-${org}`, `librecanon-${org}-open-reads`, `librecanon-${org}-members`].includes(x.name)) { await call("DELETE", `/access/${kind}/${x.id}`); console.log("deleted", kind, x.name); }
+for (const t of (await list("/tokens")).filter((t) => [`librecanon-${org}-worker`, `librecanon-${org}-updater`].includes(t.name))) { await call("DELETE", `/tokens/${t.id}`); console.log("deleted token", t.name); }
+JS
+  rm -f "$KEEP/set-up"
 }
 
 fetch_backup() { # fetch_backup DEST: the newest backup downloaded since the marker
@@ -191,483 +138,349 @@ test_data() {
 EOF
 }
 
-live() { # live "what the run does": under DRY=1 it prints the line and the caller skips the step; otherwise it announces the step
-  if [ -n "$DRY" ]; then printf '  would: %s\n' "$1"; return 1; fi
-  say "$1"
+# The feed Worker: an assets-only Worker that serves a feed folder, so the updater can read its releases from it (the live stand-in for a GitHub release).
+serve_feed() { # serve_feed FEEDDIR: the folder's address (ending in /) on stdout
+  local dir=$1 cfg="$KEEP/wrangler.feed.toml" sub
+  sub=$(cfapi GET /accounts/ACCOUNT/workers/subdomain | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).subdomain)')
+  printf 'name = "librecanon-%s-feed"\ncompatibility_date = "2026-11-01"\nworkers_dev = true\npreview_urls = false\n\n[assets]\ndirectory = "%s"\n' "$ORG" "$dir" >"$cfg"
+  local rc=0
+  (cd "$REPO/app" && npx wrangler deploy --config "$cfg" >&2) || rc=$?
+  rm -f "$cfg"
+  [ "$rc" -eq 0 ] || return "$rc"
+  printf 'https://librecanon-%s-feed.%s.workers.dev/\n' "$ORG" "$sub"
 }
 
-# The gate of #140 (plan 2026-12-08-140-updater-worker, Task 5): the updater Worker takes releases from a temporary feed, step by step.
-# Everything is built first, so a failed build touches nothing; with DRY=1 nothing else is done.
-updater_test() {
-  export UT="$SRC/updater-test"   # feeds/<variant>/ (what the feed Worker serves), stage/ (feeds/<variant> as data/, plus _redirects), wrangler.feed.toml
-  rm -rf "$UT"; mkdir -p "$UT"
-  release v0.0.1 v001                    # unpacked into $RUN: the folder everything below runs from, and what the instance is first built from
-  release_build v0.0.2 "$SRC/v002"       # its feed/ is what the updater is offered
-  say "Test feeds, made from the v0.0.2 feed (the steps are added here: steps.test.ts forbids them under app/worker/steps/)"
-  nosecrets node --input-type=module - "$SRC/v002/feed" "$UT/feeds" <<'JS'
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { join } from "node:path";
-const [src, out] = process.argv.slice(2);
-const sha = (d) => createHash("sha256").update(d).digest("hex");
-const probe = { id: "0001-probe", sql: ["CREATE TABLE updater_probe (x TEXT) STRICT"] };
-const fail = { id: "0002-fail", sql: ["CREATE TABLE probe_a (x TEXT)", "INSERT INTO no_such_table VALUES (1)"] };
-const throws = 'export default { fetch(request, env) { if (new URL(request.url).pathname.startsWith("/api/")) throw new Error("updater-test: this build throws"); return env.ASSETS.fetch(request); } };\n';
-const make = (name, version, steps, worker) => {
-  const dir = join(out, name);
-  rmSync(dir, { recursive: true, force: true });
-  cpSync(src, dir, { recursive: true });
-  const r = JSON.parse(readFileSync(join(dir, "release.json"), "utf8"));
-  if (r.version !== "v0.0.2" || r.steps.length) throw new Error("expected the plain v0.0.2 feed, without steps");
-  Object.assign(r, { version, steps });
-  // The updater replaces itself with this metadata (phase 1): a Worker's fetch() to another Worker of the same workers.dev is refused (error 1042) unless it is strictly public.
-  r.updater.metadata.compatibility_flags = ["global_fetch_strictly_public"];
-  // 12 small files more, so that one bucket of the upload session can hold more than 10 files (point 7: a bucket sent in several requests).
-  for (let i = 0; i < 12; i++) {
-    const body = Buffer.from(`updater-test probe file ${i}\n`);
-    const text = body.toString("base64");
-    const file = `site-${sha(text + "txt").slice(0, 32)}.b64`;
-    writeFileSync(join(dir, file), text);
-    r.site[`/probe/${String(i).padStart(2, "0")}.txt`] = { hash: sha(text + "txt").slice(0, 32), size: body.length, type: "text/plain", file, sha256: sha(text) };
-  }
-  // New hashes (the file names stay): every site file is new to Cloudflare, so the first deploy uploads all of them through the feed.
-  for (const f of Object.values(r.site)) f.hash = sha(`updater-test:${f.hash}`).slice(0, 32);
-  if (worker) {
-    writeFileSync(join(dir, "worker.js"), worker);
-    r.app.sha256 = sha(worker);
-  }
-  for (const e of [r.app, r.updater, ...Object.values(r.site)])
-    if (sha(readFileSync(join(dir, e.file))) !== e.sha256) throw new Error(`${name}: ${e.file} does not match its listed SHA-256`);
-  const text = `${JSON.stringify(r, null, 2)}\n`;
-  writeFileSync(join(dir, "release.json"), text);
-  console.log(`  ${name}: ${version}, steps [${steps.map((s) => s.id)}], ${Object.keys(r.site).length} site files, release.json sha256 ${sha(text).slice(0, 12)}`);
-};
-make("probe", "v0.0.2", [probe]);
-make("fail", "v0.0.3", [probe, fail]);
-make("throw", "v0.0.3", [probe], throws);
+# TEST ONLY, never in a release: a Worker's fetch() to another Worker of the same workers.dev is refused (error 1042) unless it is strictly public.
+# The feed Worker is on workers.dev (the real feed is on github.com), so the test package's flags get the one the updater's feed fetch needs.
+test_flag() { # test_flag DIR: in DIR's npm/package.json and feed/release.json
+  node --input-type=module - "$1" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+const dir = process.argv[2], flag = "global_fetch_strictly_public";
+const edit = (file, change) => { const j = JSON.parse(readFileSync(file, "utf8")); change(j); writeFileSync(file, JSON.stringify(j, null, 2) + "\n"); };
+edit(`${dir}/npm/package.json`, (j) => { j.engine.compatibility_flags = [...new Set([...j.engine.compatibility_flags, flag])]; });
+edit(`${dir}/feed/release.json`, (j) => { j.updater.metadata.compatibility_flags = [...new Set([...(j.updater.metadata.compatibility_flags ?? []), flag])]; });
 JS
-  # Where the updater is left reading releases when the test is over (the repository's own release address).
-  RELEASES_URL=$(git -C "$REPO" remote get-url origin 2>/dev/null | sed -nE 's#^(git@github\.com:|https://github\.com/)([^/.]+/[^/.]+)(\.git)?$#https://github.com/\2/releases/latest/download/#p') || RELEASES_URL=
-  export RELEASES_URL
-  if [ -n "$DRY" ]; then say "DRY=1: nothing below is done. This is what the live run does, in order (every PASS or FAIL line is an expectation)"; fi
+}
 
-  if live "Delete the instance and what an earlier run left (the updater and feed Workers, the updater's KV namespace; teardown does it), after one Enter"; then
-    pause "About to DELETE librecanon-$ORG (Worker, database, Access application) and its updater and feed Workers and KV namespace, then rebuild it at v0.0.1."
-    ASKED=1
-    teardown
+secrets_from_keychain() {
+  secret CLOUDFLARE_ACCOUNT_ID "Your Cloudflare account ID (on the account's overview page)"
+  [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]] || { forget CLOUDFLARE_ACCOUNT_ID; echo "That is not an account ID (32 hex characters). Run again."; exit 1; }
+  secret CLOUDFLARE_API_TOKEN "Value of the account API token librecanon-throwaway-setup (SETUP.md, Before you start; one-day expiry)"
+  preflight CLOUDFLARE_API_TOKEN /accounts/ACCOUNT/d1/database /accounts/ACCOUNT/workers/scripts /accounts/ACCOUNT/workers/subdomain /accounts/ACCOUNT/access/apps /accounts/ACCOUNT/access/identity_providers /accounts/ACCOUNT/tokens/permission_groups /accounts/ACCOUNT/storage/kv/namespaces
+  secret MEMBER_EMAIL "Your email address (the instance's admin)"
+}
+
+# `setup` from a built v0.0.1 package, whose release address is the feed Worker. The new FINGERPRINT_KEY line is taken into the Keychain and not echoed.
+# A key already in the Keychain is handed to `setup` (an instance rebuilt from a backup needs it). Extra arguments go to `setup`.
+setup_run() { # setup_run OUT DIR USE_KEY(0|1) [setup args]: one `setup`, its output in OUT, the saved FINGERPRINT_KEY in its environment only when USE_KEY is 1
+  local out=$1 dir=$2 use=$3 rc=0; shift 3
+  ( unset FINGERPRINT_KEY
+    if [ "$use" = 1 ]; then FINGERPRINT_KEY=$(saved FINGERPRINT_KEY); export FINGERPRINT_KEY; fi   # never on a command line
+    librecanon "$dir" setup "$@" ) >"$out" 2>&1 || rc=$?
+  return "$rc"
+}
+# The saved key belongs to the instance that made it, which may be gone: `setup` refuses a key it is given for an instance that has none, unless
+# --restore-key says so (app/setup/members.ts). So a new instance gets no key (it makes one, saved over the old); the key is given only to a
+# restore, or, once, to an instance that says it already has one (a resumed setup, --admin-name again).
+bootstrap() { # bootstrap DIR RELEASES_URL [setup args]
+  local dir=$1 url=$2 out="$KEEP/setup.out" key a use=0 rc=0; shift 2
+  for a in "$@"; do if [ "$a" = --restore-key ] && saved FINGERPRINT_KEY >/dev/null; then use=1; fi; done
+  setup_run "$out" "$dir" "$use" --release-url "$url" --admin-name "Throwaway Admin" "$@" || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$use" = 0 ] && grep -q 'already has a FINGERPRINT_KEY' "$out" && saved FINGERPRINT_KEY >/dev/null; then
+    echo "(this instance already has a key: running setup again with the saved one)"
+    rc=0; setup_run "$out" "$dir" 1 --release-url "$url" --admin-name "Throwaway Admin" "$@" || rc=$?
   fi
-  if live "Bring the instance up from the v0.0.1 build: database and schema_steps base (cmd_database), deploy --tag v0.0.1, key, admin, Access, check"; then bring_up; fi
-
-  local rc=0
-  py <<'PY' || rc=$?
-import hashlib, json, os, re, shutil, signal, subprocess, sys, time, tomllib, urllib.error, urllib.parse, urllib.request
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-import setup_instance as s
-
-DRY = bool(os.environ.get("DRY"))
-DEPLOY = {"CF_DEPLOY_TOKEN": os.environ.pop("CF_DEPLOY_TOKEN", "")}   # given to cmd_updater alone (it puts it on a command's stdin)
-for _name in ("CF_ACCESS_TOKEN", "MEMBER_EMAIL", "FINGERPRINT_KEY"):   # nothing in this part needs them: no wrangler or npx child inherits them
-    os.environ.pop(_name, None)
-org, UT = os.environ["ORG"], Path(os.environ["UT"])
-FEEDS = UT / "feeds"
-APP, UPD, FEED = f"librecanon-{org}", f"librecanon-{org}-updater", f"librecanon-{org}-feed"
-acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
-RELEASES = os.environ.get("RELEASES_URL", "")
-cfg = s.HERE / f"wrangler.{org}.toml"
-UPDCFG = s.HERE / f"wrangler.updater.{org}.toml"
-FEEDCFG = UT / "wrangler.feed.toml"
-S = {"kv": "", "seen": ("", ""), "handled": set(), "bucket": 0}
-fails = 0
-
-
-class Stop(Exception):
-    pass
-
-
-def out(text):  # a closed terminal (SIGHUP) makes print fail with EIO: the cleanup must not stop for that
-    try:
-        print(text, flush=True)
-    except OSError:
-        pass
-
-
-def step(text):
-    print(f"  would: {text}" if DRY else f"\n== {text}", flush=True)
-    return not DRY
-
-
-def check(ok, text, more=""):
-    global fails
-    fails += not ok
-    print(f"{'PASS' if ok else 'FAIL'}  {text}" + (f"  [{more}]" if more else ""), flush=True)
-    return ok
-
-
-def must(ok, text, more=""):  # a FAIL after which nothing else can be judged
-    if not check(ok, text, more):
-        raise Stop(text)
-
-
-def now():
-    return datetime.now(timezone.utc)
-
-
-def iso(t):  # the shape of `last.at`, so that the two compare as text
-    return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-
-
-def api(method, script, path="", body=None):
-    return s.api_real(method, f"/accounts/{acct}/workers/scripts/{script}{path}", body)
-
-
-def live_id(script):  # the version serving 100% now
-    newest = sorted(api("GET", script, "/deployments")["deployments"], key=lambda d: d["created_on"], reverse=True)[0]
-    return next(v["version_id"] for v in newest["versions"] if v["percentage"] == 100)
-
-
-def sql(text):
-    return s.query(s.run_real, org, cfg, text)
-
-
-def kv(*args):
-    return s.wrangler(s.run_real, "kv", "key", *args, "--namespace-id", S["kv"], "--remote")
-
-
-def kv_get(key):
-    try:
-        return kv("get", key, "--text").strip()
-    except s.SetupError:
-        return ""
-
-
-def last():
-    m = re.search(r"\{.*\}", kv_get("last"), re.S)
-    try:
-        return json.loads(m.group(0)) if m else {}
-    except ValueError:
-        return {}
-
-
-def put_seen(variant):  # first seen 15 days ago: a release with a step waits 14
-    digest = hashlib.sha256((FEEDS / variant / "release.json").read_bytes()).hexdigest()
-    S["seen"] = (f"seen:{digest}", iso(now() - timedelta(days=15)))
-    kv("put", *S["seen"])
-
-
-def restore_seen():  # the first-seen time as we put it: a run that read the key before KV showed our write has written its own
-    if kv_get(S["seen"][0]) != S["seen"][1]:
-        kv("put", *S["seen"])
-        print("  first-seen time put again", flush=True)
-
-
-def wait_last(t0, done, minutes=12):
-    """The first `last` of a run that began after t0 and that `done` accepts. Every run that only remembered the list is answered by putting
-    our first-seen time back (once per run, whatever its `at`: a run that started just before t0 can end after the put)."""
-    end = time.time() + minutes * 60
-    ran = {}
-    while time.time() < end:
-        l = last()
-        if l.get("outcome") == "remembered" and l.get("at") not in S["handled"]:
-            S["handled"].add(l.get("at"))
-            kv("put", *S["seen"])
-        if l.get("at", "") > t0:
-            ran = l
-            if done(l):
-                print("  last:", json.dumps(l), flush=True)
-                return l
-        time.sleep(20)
-    if ran:
-        print(f"  a run finished within {minutes} minutes, but not the one expected: {json.dumps(ran)}")
-    else:
-        print(f"  no run at all within {minutes} minutes since {t0} (a new schedule can take about 15 minutes to start); the newest `last` is {json.dumps(last())}")
-    return {}
-
-
-FINAL = lambda l: l.get("outcome") not in ("none", "remembered")
-
-
-def serve(variant):  # the feed Worker, assets only: /download/* -> /files/* -> /data/* are two redirects, as GitHub's release downloads are
-    stage = UT / "stage"
-    shutil.rmtree(stage, ignore_errors=True)
-    shutil.copytree(FEEDS / variant, stage / "data")
-    (stage / "_redirects").write_text("/download/* /files/:splat 302\n/files/* /data/:splat 302\n")
-    FEEDCFG.write_text(
-        f'name = "{FEED}"\ncompatibility_date = {json.dumps(s.engine_settings()["compatibility_date"])}\n'
-        'workers_dev = true\npreview_urls = false\n\n[assets]\ndirectory = "./stage"\n'
-    )
-    s.wrangler(s.run_real, "deploy", "--config", str(FEEDCFG))
-
-
-def feed_check(url, variant):
-    """release.json of the variant through the feed's two redirects, as the updater will ask for it (retried: a new workers.dev address takes a moment)."""
-    want = (FEEDS / variant / "release.json").read_bytes()
-
-    class Hold(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *a, **k):
-            return None  # the redirects are counted here, not followed
-
-    opener, said = urllib.request.build_opener(Hold), ""
-    for _ in range(12):
-        u, hops = url + "release.json", 0
-        while True:
-            try:
-                with opener.open(urllib.request.Request(u, headers={"user-agent": "librecanon-updater-test"}), timeout=20) as r:
-                    said = f"{hops} redirects, then {r.status}"
-                    if hops == 2 and r.read() == want:
-                        return True, said
-            except urllib.error.HTTPError as e:
-                said = f"{hops} redirects, then {e.code}"
-                if e.code in (301, 302, 307, 308) and hops < 4:
-                    u, hops = urllib.parse.urljoin(u, e.headers.get("location", "")), hops + 1
-                    continue
-            except OSError as e:
-                said = str(e)[:100]
-            break
-        time.sleep(10)
-    return False, said
-
-
-def put_secret(name):
-    s.wrangler(s.run_real, "secret", "put", name, "--config", str(cfg), stdin="updater-test, not a secret")  # on stdin, never an argument
-
-
-def tag_of(script, vid):
-    m = re.search(r'"workers/tag":\s*("[^"]*")', json.dumps(api("GET", script, f"/versions/{vid}")))
-    return m.group(1) if m else "absent"
-
-
-def main():
-    before = upd_before = None  # the live version of the site and of the updater, once known
-    t0 = rolled = iso(now())
-    sub = "" if DRY else s.api_real("GET", f"/accounts/{acct}/workers/subdomain")["subdomain"]
-    url = f"https://{FEED}.{sub or '<subdomain>'}.workers.dev/download/"
-    probe = json.loads((FEEDS / "probe" / "release.json").read_text())
-    n = len(probe["site"])
-
-    if step("check that schema_steps holds the base the v0.0.2 release names (the v0.0.1 build made the database)"):
-        ids = {r["id"] for r in sql("SELECT id FROM schema_steps")}
-        must(probe["base"] in ids, "the database holds the release's base", str(sorted(ids)))
-
-    if step(f"deploy {FEED} (assets only, workers.dev) with the probe feed: v0.0.2 + step 0001-probe, {n} site files (12 of them dummies, to fill a bucket), every one under a new hash so every one uploads; {url} answers each file with two 302s; PASS if release.json comes through exactly two redirects with the file's own bytes (seen from here)"):
-        serve("probe")
-        ok, said = feed_check(url, "probe")
-        check(ok, "the feed answers release.json through two redirects with the file's own bytes (if not, the updater cannot read it either)", said)
-
-    if step(f"ask Cloudflare for an upload session on the app with that manifest ({n} files; nothing is uploaded); PASS if its buckets hold every file and make at most 18 jobs of 10 (point 7: only a bucket of more than 10 files exercises it)"):
-        r = api("POST", APP, "/assets-upload-session", {"manifest": {p: {"hash": f["hash"], "size": f["size"]} for p, f in probe["site"].items()}})
-        sizes = [len(b) for b in r.get("buckets") or []]
-        jobs = sum(-(-k // 10) for k in sizes)
-        check(sum(sizes) == n and jobs <= 18, f"upload session: {n} files, buckets {sizes}, {jobs} bucket jobs (limit 18)")
-        S["bucket"] = max(sizes, default=0)
-        print(f"  largest bucket {S['bucket']} (the updater asks for a session of its own at deploy time, which may bucket differently)")
-
-    if step(f"setup_instance.py updater --release-url {url}, its cron replaced by */5 * * * * and (TEST ONLY, never in a release) compatibility_flags = [\"global_fetch_strictly_public\"] added, because a Worker's fetch() to another Worker of the same workers.dev is refused (error 1042); PASS if the generated config has both, once"):
-        render = s.render_updater_config
-
-        def patched(*a):
-            text = render(*a)
-            if "compatibility_flags" in text:
-                raise s.SetupError("the generated updater config already sets compatibility_flags: this script has to change")
-            text = re.sub(r"crons = \[[^\]]*\]", 'crons = ["*/5 * * * *"]', text, count=1)
-            return re.sub(r"(compatibility_date = [^\n]*\n)", r'\1compatibility_flags = ["global_fetch_strictly_public"]\n', text, count=1)
-
-        s.render_updater_config = patched
-        try:
-            s.cmd_updater(org, s.run_real, DEPLOY, url)
-        finally:
-            s.render_updater_config = render
-        S["kv"] = s.load_state(org)["kv_id"]
-        conf = tomllib.loads(UPDCFG.read_text())  # a repeated key would not parse
-        check(conf.get("compatibility_flags") == ["global_fetch_strictly_public"] and conf["triggers"]["crons"] == ["*/5 * * * *"], "the updater config has the 5-minute cron and the test-only flag, once each")
-
-    if step("note the updater's live version, put seen:<sha256 of release.json> 15 days back (a release with a step waits 14 days; 8 would not be enough), wait 60 s for KV, put it again if KV shows another value"):
-        upd_before = live_id(UPD)
-        t0 = iso(now())
-        put_seen("probe")
-        time.sleep(60)
-        restore_seen()
-
-    if step("poll KV `last` (up to 25 min: a new cron schedule can take about 15 minutes to start) for deployed v0.0.2; PASS if deployed and healthy and the updater's live version changed (it replaced itself); a reason that looks like a refused feed fetch is printed as 'feed fetch refused (error 1042?)'; PASS point 7 only with a bucket of more than 10 files, else it is printed as NOT EXERCISED"):
-        l = wait_last(t0, FINAL, minutes=25)
-        reason = l.get("reason", "")
-        if l.get("outcome") != "deployed" and re.search(r"1042|answered \d{3}|not a valid release list", reason):
-            print(f"  feed fetch refused (error 1042?): last.reason = {reason}")
-        must(l.get("outcome") == "deployed" and l.get("version") == "v0.0.2", "the updater deployed v0.0.2 after the wait (points 1 and 7)", reason or "no run finished")
-        check(l.get("healthy") is True and "updater failed" not in reason, "the site is healthy and the updater did not report a failed self-update", reason)
-        upd_after = live_id(UPD)
-        check(upd_after != upd_before, "the updater replaced itself (its live version changed)", f"{upd_before} -> {upd_after}, workers/tag {tag_of(UPD, upd_after)}")
-        before = live_id(APP)
-        if S["bucket"] > 10:
-            check(True, f"point 7: the deploy succeeded with a session bucket of {S['bucket']} files (more than 10, so one bucket went up in several requests)")
-        else:
-            print(f"  NOT EXERCISED  point 7: the largest bucket held {S['bucket']} files (10 or fewer), so no bucket was split; the deploy itself still passed")
-
-    if step("check that table updater_probe and the schema_steps row 0001-probe exist and that the deployed version's bindings list DB, FINGERPRINT_KEY and ASSETS (point 2)"):
-        check(bool(sql("SELECT name FROM sqlite_master WHERE name = 'updater_probe'")), "step 0001-probe created updater_probe")
-        check(bool(sql("SELECT id FROM schema_steps WHERE id = '0001-probe'")), "schema_steps holds 0001-probe")
-        b = {x["name"]: x["type"] for x in api("GET", APP, f"/versions/{before}")["resources"]["bindings"]}
-        check({"DB", "FINGERPRINT_KEY", "ASSETS"} <= b.keys(), "the new version's bindings include DB, FINGERPRINT_KEY and ASSETS (point 2)", str(b))
-
-    if step("serve the failing feed (v0.0.3, 0002-fail = CREATE TABLE probe_a + INSERT INTO no_such_table), seen back; PASS last.outcome error, no probe_a, no 0002-fail row, same deployed version"):
-        t0 = iso(now())
-        put_seen("fail")
-        serve("fail")
-        l = wait_last(t0, FINAL)
-        check(l.get("outcome") == "error", "a failing step ends the run as an error", l.get("reason", "no run finished"))
-        check(not sql("SELECT name FROM sqlite_master WHERE name = 'probe_a'") and not sql("SELECT id FROM schema_steps WHERE id = '0002-fail'"), "the failed DB.batch left neither probe_a nor its schema_steps row")
-        check(live_id(APP) == before, "nothing was deployed")
-
-    if step("setup_instance.py's path: one wrangler d1 execute --remote --command, the same two statements and the schema_steps insert joined by ';' (point 9); PASS only if wrangler refuses with `no such table` and no probe_a or 0002-fail row is left; a left row, or a refusal for another reason (NOT EXERCISED), STOPS the test"):
-        stmts = "; ".join(["CREATE TABLE probe_a (x TEXT)", "INSERT INTO no_such_table VALUES (1)", f"INSERT INTO schema_steps (id, applied_at) VALUES ('0002-fail', '{s.now_iso()}')"])
-        # Not through s.run_real: its error text keeps one line, and the SQLite message may be on another.
-        done = subprocess.run(["npx", "--yes", s.wrangler_spec(), "d1", "execute", f"librecanon-{org}", "--remote", "--config", str(cfg), "--json", "--command", stmts], capture_output=True, text=True, cwd=s.HERE)
-        text = (done.stderr or "") + (done.stdout or "")
-        shown = re.sub(r"\S+@\S+|[0-9a-f]{32,}", "[hidden]", " ".join(text.split()))[:300]
-        if sql("SELECT name FROM sqlite_master WHERE name = 'probe_a'") or sql("SELECT id FROM schema_steps WHERE id = '0002-fail'"):
-            sql("DROP TABLE IF EXISTS probe_a; DELETE FROM schema_steps WHERE id = '0002-fail'")
-            must(False, "point 9: several statements in one wrangler d1 execute are NOT all or nothing: `setup_instance.py deploy` needs another way to stay so. STOP and report", shown)
-        if done.returncode == 0 or "no such table" not in text.lower():
-            print(f"  NOT EXERCISED  point 9: wrangler did not refuse with `no such table` (exit {done.returncode}): {shown}")
-            raise Stop("point 9 not exercised")
-        check(True, "point 9: several statements in one wrangler d1 execute are all or nothing (refused with no such table, nothing left)")
-
-    if step("serve the probe feed again (v0.0.2), wrangler secret put UPDATER_TEST_1 on the app (stdin); PASS the next run is healthy and 'up to date' (Decision 3); print the live version change and whether the new version has workers/tag"):
-        serve("probe")
-        t0 = iso(now())
-        put_secret("UPDATER_TEST_1")
-        vid = live_id(APP)
-        print(f"  live version {before} -> {vid}; workers/tag of it: {tag_of(APP, vid)}")
-        l = wait_last(t0, lambda l: l.get("version") == "v0.0.2")  # not a run that still saw the failing feed
-        check(l.get("outcome") == "none" and l.get("reason") == "up to date" and l.get("healthy") is True, "after a secret put the updater finds the site healthy and up to date", l.get("reason", "no run finished"))
-        before = live_id(APP)
-
-    if step("serve the throwing feed (v0.0.3, worker.js throws on /api/, its SHA-256 corrected), seen back; PASS last.outcome rolled back, the deployment is back at the version before, skip:v0.0.3 is set"):
-        t0 = iso(now())
-        put_seen("throw")
-        serve("throw")
-        l = wait_last(t0, FINAL)
-        check(l.get("outcome") == "rolled back", "a build that fails its health check is rolled back", l.get("reason", "no run finished"))
-        check(live_id(APP) == before, "the deployment is back at the version from before the release")
-        check(bool(re.search(r"\d{4}-\d\d-\d\dT", kv_get("skip:v0.0.3"))), "skip:v0.0.3 is set")
-        rolled = l.get("at", t0)
-
-    after_put = None
-    if step("right after the rollback: wrangler secret put UPDATER_TEST_2 on the app (point 8); PASS or FAIL, with the error text when refused; print the live version change"):
-        try:
-            put_secret("UPDATER_TEST_2")
-            err = ""
-            after_put = live_id(APP)
-            print(f"  live version {before} -> {after_put}")
-        except s.SetupError as e:
-            err = str(e)
-        check(not err, "point 8: wrangler secret put works on the app after a rollback", err)
-        if err:
-            print("  SETUP.md must then give the workaround: `uv run setup_instance.py deploy` before `secrets` (a given-up release blocks it until then)")
-
-    if step("the next run: PASS the site is healthy again, which says the live version is the rolled-back build and NOT the throwing one (FAIL, in so many words, if not), and v0.0.3 is given up (last.reason starts 'given up')"):
-        l = wait_last(rolled, lambda l: l.get("version") == "v0.0.3" and l.get("outcome") != "rolled back")
-        reason = l.get("reason", "no run finished")
-        if after_put and l:
-            check(l.get("healthy") is True, "point 8: after the secret put the live version is the rolled-back build, not the throwing one", f"live {before} -> {after_put}" + ("" if l.get("healthy") is True else ": the site is unhealthy, so wrangler secret put made the THROWING build live"))
-        check(l.get("healthy") is True and reason.startswith("given up"), "the next run finds the site healthy and v0.0.3 given up", reason)
-
-    if DRY:
-        step(f"at the end, or on Ctrl-C or a STOP: delete {FEED}; redeploy the updater without the test flag, with its daily cron and RELEASE_URL {RELEASES or '(no GitHub remote found: the updater Worker and its KV namespace are deleted instead)'}")
-        print("  would: remind you that point 4 holds only if the updater token has just the Workers product's Admin role, and ask you to open the site once and sign in (PASS if the page loads and a signed-in read works)")
-    else:
-        out(f"\nSite address: https://{s.load_state(org).get('hostname') or f'{APP}.{sub}.workers.dev'}")
-        out("Point 4 (the updater's token needs just the Workers product's Admin role) holds only if librecanon-throwaway-updater has exactly that role: this run cannot see it.")
-
-
-def cleanup():
-    out("\n== Cleaning up: the feed Worker is deleted, the updater goes back to its daily run")
-    try:
-        scripts = f"/accounts/{acct}/workers/scripts"
-        have = {w["id"] for w in s.api_real("GET", scripts)}
-        if FEED in have:
-            s.api_real("DELETE", f"{scripts}/{FEED}?force=true")
-            out(f"deleted Worker {FEED}")
-        if not UPDCFG.exists():
-            out("this run did not install the updater: nothing to put back")
-        elif RELEASES:
-            s.cmd_updater(org, s.run_real, DEPLOY, RELEASES)  # no test flag: GitHub's host needs none
-            out(f"the updater reads {RELEASES} once a day. While that repository is private its daily run reads a 404 and records `error`; Admin shows `failing` after 3 such days")
-        else:
-            if UPD in have:
-                s.api_real("DELETE", f"{scripts}/{UPD}?force=true")
-                out(f"deleted Worker {UPD}")
-            kv_id = s.load_state(org).get("kv_id")
-            if kv_id:
-                try:
-                    s.api_real("DELETE", f"/accounts/{acct}/storage/kv/namespaces/{kv_id}")
-                    out("deleted the updater's KV namespace")
-                except s.SetupError:
-                    out(f"delete KV namespace librecanon-{org}-updater by hand (id {kv_id})")
-            out("No GitHub remote was found, so the updater and its KV namespace are deleted rather than left on a 5-minute schedule against a feed that is gone: `setup_instance.py updater --release-url <address>` installs it again.")
-    except (s.SetupError, KeyError, OSError, ValueError) as e:
-        out(f"cleanup incomplete: {e}")
-
-
-stopped = False
-signal.signal(signal.SIGTERM, signal.default_int_handler)  # a closed terminal or a kill cleans up like Ctrl-C
-signal.signal(signal.SIGHUP, signal.default_int_handler)
-try:
-    main()
-except Stop:
-    stopped = True
-except KeyboardInterrupt:
-    out("\nInterrupted.")
-    stopped = True
-except Exception as e:  # a bug here, or an answer nobody expected: say so and still clean up
-    out(f"STOP  unexpected {type(e).__name__}: {e}")
-    stopped = True
-finally:
-    if not DRY:
-        cleanup()
-if not DRY:
-    out("\n" + ("STOPPED" if stopped else "ALL PASS" if not fails else f"{fails} FAIL") + " (the lines above say what was seen)")
-sys.exit(2 if stopped else 1 if fails else 0)
-
-PY
-  if [ -n "$DRY" ]; then return 0; fi
-  if [ "$rc" -ge 2 ]; then echo "The test stopped early (above)."; return "$rc"; fi
-  say "The manual checks (points 3 and 4, the inherited secrets)"
-  echo "  Open the site address above once and sign in: the page must load and a read that needs sign-in (a proposal, or Admin) must work."
-  echo "  And point 4: the token librecanon-throwaway-updater must hold just the Workers product's Admin role (the run cannot see its rights)."
-  read -r -p "  Both true? [y/N] " yn
-  case $yn in [yY]*) echo "PASS  the site loads, a signed-in read works, and the updater token is just Workers Admin" ;; *) echo "FAIL  the site did not load, a signed-in read failed (point 3 or an inherited secret), or the updater token holds more than Workers Admin (point 4)"; rc=1 ;; esac
+  grep -v '^Your FINGERPRINT_KEY' "$out" || true
+  if grep -q '^Your FINGERPRINT_KEY' "$out"; then
+    key=$(sed -n 's/^Your FINGERPRINT_KEY[^:]*: //p' "$out"); save FINGERPRINT_KEY "$key"; echo "(the new FINGERPRINT_KEY is saved in the Keychain)"
+  fi
+  rm -f "$out"
+  if [ "$rc" -eq 0 ]; then touch "$KEEP/set-up"; fi
   return "$rc"
 }
 
-case "$MODE" in update | restore-test | delete | updater-test) ;; *) echo "usage: throwaway.sh [update|restore-test|delete|updater-test]   (DRY=1 with updater-test: build and print only)"; exit 2 ;; esac
-if [ -n "$DRY" ] && [ "$MODE" != updater-test ]; then echo "DRY=1 is only for updater-test: any other mode would run for real."; exit 2; fi
-if [ -n "$DRY" ]; then updater_test; exit 0; fi   # reads no Keychain item, asks for nothing, touches nothing in Cloudflare
-secret CLOUDFLARE_ACCOUNT_ID "Your Cloudflare account ID (on the account's overview page)"
-[[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]] || { forget CLOUDFLARE_ACCOUNT_ID; echo "That is not an account ID (32 hex characters). Run again."; exit 1; }
-secret CLOUDFLARE_API_TOKEN "Value of the account API token librecanon-throwaway-setup"
-preflight CLOUDFLARE_API_TOKEN /accounts/ACCOUNT/d1/database /accounts/ACCOUNT/workers/scripts /accounts/ACCOUNT/workers/subdomain /accounts/ACCOUNT/access/apps /accounts/ACCOUNT/access/identity_providers
-secret CF_ACCESS_TOKEN "Value of the account API token librecanon-throwaway-worker"
-preflight CF_ACCESS_TOKEN /accounts/ACCOUNT/access/policies
-secret MEMBER_EMAIL "Your email address (the instance's admin)"
-if [ "$MODE" = updater-test ]; then
-  secret CF_DEPLOY_TOKEN "Value of the account API token librecanon-throwaway-updater (the Workers product's Admin role, no expiry)"
-  preflight CF_DEPLOY_TOKEN /accounts/ACCOUNT/workers/scripts
-  preflight CLOUDFLARE_API_TOKEN /accounts/ACCOUNT/storage/kv/namespaces   # the updater step creates a KV namespace; the Workers Admin role does not cover it
-  updater_test; exit $?
-fi
-# Removing the instance must not depend on this checkout still building.
-if [ "$MODE" = delete ] && [ -d "$RUN/$NAME/node_modules" ]; then cd "$RUN/$NAME"; else release; fi
+# DRY=1: bootstrap against a stand-in `setup` that refuses a key like members.ts does, with a stale saved key; touches no Keychain and no Cloudflare.
+bootstrap_selftest() {
+  local fails=0 dir="$KEEP/selftest"
+  mkdir -p "$dir"
+  (
+    KEEP=$dir; KEYSTORE="stale-key-from-an-old-instance"
+    saved() { [ -n "$KEYSTORE" ] && printf %s "$KEYSTORE"; }
+    save() { KEYSTORE=$2; }
+    librecanon() { # the two refusals of ensureKey, by the instance's marker file
+      local a restore=0 name=0; for a in "${@:2}"; do case $a in --restore-key) restore=1 ;; --admin-name) name=1 ;; esac; done
+      if [ -f "$KEEP/instance" ]; then
+        if [ "$name" = 1 ] && [ -z "${FINGERPRINT_KEY:-}" ]; then echo "librecanon: this instance already has a FINGERPRINT_KEY, which this command never replaces" >&2; return 1; fi
+        echo "admin added in place"
+      else
+        if [ -n "${FINGERPRINT_KEY:-}" ] && [ "$restore" = 0 ]; then echo "librecanon: FINGERPRINT_KEY is set but this instance has none: unset it" >&2; return 1; fi
+        touch "$KEEP/instance"; if [ "$restore" = 0 ]; then echo "Your FINGERPRINT_KEY (shown once; keep it): fresh-key-0123456789abcdef"; fi
+      fi
+    }
+    check() { if [ "$2" = "$3" ]; then echo "PASS  bootstrap self-test: $1"; else echo "FAIL  bootstrap self-test: $1 (got '$3')"; exit 1; fi; }
+    bootstrap "$dir" https://example.org/ >/dev/null; check "a new instance ignores a stale saved key and saves its own" fresh-key-0123456789abcdef "$KEYSTORE"
+    KEYSTORE=old-stored-key-0123456789; bootstrap "$dir" https://example.org/ >/dev/null; check "an instance that already has a key is retried once with the saved one" old-stored-key-0123456789 "$KEYSTORE"
+    rm -f "$dir/instance"; bootstrap "$dir" https://example.org/ --restore-key backup.json >/dev/null; check "--restore-key gives the saved key" old-stored-key-0123456789 "$KEYSTORE"
+  ) || fails=1
+  rm -rf "$dir"
+  return "$fails"
+}
 
-if [ "$MODE" = delete ]; then teardown; exit 0; fi
-bring_up
+update_mode() {
+  local rel="$SRC/throwaway-release" url
+  freeze_base
+  if [ ! -f "$KEEP/set-up" ]; then
+    build "$SRC/throwaway-v001" v0.0.1; test_flag "$SRC/throwaway-v001"
+    url=$(serve_feed "$SRC/throwaway-v001/feed")
+    say "Setting the instance up from v0.0.1 (the updater's first deploy takes up to 25 minutes)"
+    bootstrap "$SRC/throwaway-v001" "$url" || echo "setup did not finish (above): run this again to resume."
+  fi
+  build "$rel"
+  say "Deploying this checkout over it"
+  librecanon "$rel" deploy --feed "$rel/feed"
+  librecanon "$rel" check || echo "check reported MISSING (above)."
+}
 
-if [ "$MODE" = update ]; then
-  say "Done: the instance runs this checkout (address above)."
-  test_data
-  exit 0
-fi
+# The live points of setup-test that need Cloudflare's API directly (no value of a token or secret is ever printed; errors give a status and codes only).
+write_gate() {
+  cat >"$KEEP/gate.mjs" <<'JS'
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+const org = process.env.ORG, acct = process.env.CLOUDFLARE_ACCOUNT_ID, tok = process.env.CLOUDFLARE_API_TOKEN;
+const base = `https://api.cloudflare.com/client/v4/accounts/${acct}`;
+const site = `librecanon-${org}`, updater = `${site}-updater`;
+const cf = async (method, path, body, text) => {
+  const init = { method, headers: { authorization: `Bearer ${tok}` } };
+  if (body instanceof FormData) init.body = body;
+  else if (text !== undefined) { init.body = text; init.headers["content-type"] = "text/plain"; }
+  else if (body !== undefined) { init.body = JSON.stringify(body); init.headers["content-type"] = "application/json"; }
+  init.signal = AbortSignal.timeout(60_000); // a hung request must not stall a timed wait
+  const r = await fetch(base + path, init);
+  const raw = await r.text();
+  let a = {};
+  try { a = JSON.parse(raw); } catch {}
+  return { status: r.status, ok: r.ok && a.success !== false, codes: (a.errors ?? []).map((e) => e.code), result: a.result, raw };
+};
+const must = (r, what) => {
+  if (!r.ok) { console.error(`${what}: status ${r.status}, error code ${r.codes.join(",") || "none"}`); process.exit(2); }
+  return r;
+};
+const sha = (d) => createHash("sha256").update(d).digest("hex");
+const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
+const kvId = async () => {
+  const n = must(await cf("GET", "/storage/kv/namespaces?per_page=100"), "list KV").result.find((x) => x.title === updater);
+  if (!n) { console.error("no Workers KV namespace of the updater"); process.exit(2); }
+  return n.id;
+};
+const live = async (script) => {
+  const d = must(await cf("GET", `/workers/scripts/${script}/deployments`), "deployments").result.deployments;
+  const newest = [...d].sort((a, b) => String(b.created_on).localeCompare(String(a.created_on)))[0];
+  const id = newest.versions.find((v) => v.percentage === 100).version_id;
+  const v = must(await cf("GET", `/workers/scripts/${script}/versions/${id}`), "version").result;
+  // The tag is the code's (app/setup/workers.ts codeTag): the newest tagged version at or before the live one, if it runs the same code (script etag).
+  const etag = v.resources?.script?.etag;
+  let tag = null, reached = false, found = false;
+  for (let page = 1; page <= 20 && !found; page++) {
+    const items = must(await cf("GET", `/workers/scripts/${script}/versions?page=${page}&per_page=10`), "versions").result.items ?? [];
+    for (const x of items) {
+      reached ||= x.id === id;
+      const t = x.annotations?.["workers/tag"];
+      if (!reached || !t) continue;
+      const e = x.id === id ? etag : must(await cf("GET", `/workers/scripts/${script}/versions/${x.id}`), "version").result.resources?.script?.etag;
+      tag = e && e === etag ? t : null; found = true; break;
+    }
+    if (items.length < 10) break;
+  }
+  return { id, tag, bindings: v.resources?.bindings ?? [] };
+};
+const dbId = async (name) => (must(await cf("GET", `/d1/database?name=${encodeURIComponent(name)}`), "list databases").result.find((d) => d.name === name) ?? {}).uuid;
+const [op, ...args] = process.argv.slice(2);
 
+if (op === "now") console.log(new Date().toISOString());
+else if (op === "cron") {
+  if (args[0] === "get") console.log(must(await cf("GET", `/workers/scripts/${updater}/schedules`), "schedules").result.schedules?.[0]?.cron ?? "");
+  else must(await cf("PUT", `/workers/scripts/${updater}/schedules`, [{ cron: args[1] }]), "set the updater's schedule");
+} else if (op === "liveid") console.log((await live(args[0] === "updater" ? updater : site)).id);
+else if (op === "wait") {
+  // wait RELEASE_JSON T0 MINUTES CONDITIONS LABEL: the first run after T0 that is not a first sighting (and, when CONDITIONS names an outcome, not "up to date"),
+  // with the release's first-seen time put 15 days back (a release with a step waits 14), and put again if KV shows another value (a run that read it early wrote its own).
+  // Runs are read from the updater's Workers Logs (it logs each run's record), not KV `last`: that record lasts one run, and REST reads of it came back stale (2026-12-11).
+  const [file, t0, minutes, conds, label] = args, want = JSON.parse(conds), id = await kvId();
+  const key = `seen:${sha(readFileSync(file))}`, value = new Date(Date.now() - 15 * 864e5).toISOString();
+  const put = async () => must(await cf("PUT", `/storage/kv/namespaces/${id}/values/${encodeURIComponent(key)}`, undefined, value), "put the first-seen time");
+  const runs = async () => {
+    const q = { queryId: "gate", view: "events", limit: 500, timeframe: { from: Date.parse(t0) - 60_000, to: Date.now() + 60_000 },
+      parameters: { filters: [{ key: "$metadata.service", operation: "eq", type: "string", value: updater }] } };
+    const r = await cf("POST", "/workers/observability/telemetry/query", q).catch(() => null);
+    return (r?.result?.events?.events ?? []).map((e) => e.source).filter((x) => typeof x?.outcome === "string" && (x.at ?? "") > t0).sort((a, b) => a.at.localeCompare(b.at));
+  };
+  await put();
+  const end = Date.now() + Number(minutes) * 60_000, handled = new Set(), started = Date.now();
+  let checked = false, l = {}, ran = false;
+  while (!ran && Date.now() < end) {
+    if (!checked && Date.now() - started > 60_000) { checked = true; if ((await cf("GET", `/storage/kv/namespaces/${id}/values/${encodeURIComponent(key)}`)).raw !== value) await put(); }
+    for (const x of await runs()) {
+      if (x.outcome === "remembered") { if (!handled.has(x.at)) { handled.add(x.at); await put(); } continue; }
+      if (x.outcome !== "none" || !want.outcome) { l = x; ran = true; break; }
+    }
+    if (!ran) await sleep(20);
+  }
+  const bad = !ran ? ["no run finished in time"] : Object.entries(want).filter(([k, v]) => (k === "reason" ? !new RegExp(v).test(l.reason ?? "") : l[k] !== v)).map(([k]) => `${k} was ${JSON.stringify(l[k])}`);
+  console.log(`${bad.length ? "FAIL" : "PASS"}  ${label}: run at ${l.at}, outcome ${l.outcome}, version ${l.version}, healthy ${l.healthy}, reason ${l.reason}${bad.length ? ` (${bad.join("; ")})` : ""}`);
+  process.exit(bad.length ? 1 : 0);
+} else if (op === "upgraded") {
+  const got = await dbId(site), q = must(await cf("POST", `/d1/database/${got}/query`, { sql: "SELECT id FROM schema_steps WHERE id = '0001-probe'" }), "schema_steps").result[0].results;
+  const tag = (await live(site)).tag;
+  console.log(`${q.length ? "PASS" : "FAIL"}  schema_steps holds 0001-probe`);
+  console.log(`${tag === "v0.0.2" ? "PASS" : "FAIL"}  the site's version is tagged v0.0.2 (tag ${tag})`);
+  process.exit(q.length && tag === "v0.0.2" ? 0 : 1);
+} else if (op === "facts") {
+  const v = await live(site), d1 = v.bindings.find((b) => b.type === "d1");
+  const holder = d1 ? Object.entries(d1).filter(([, x]) => typeof x === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x)).map(([k]) => k) : [];
+  console.log(`FACT  the d1 binding in the live versions API has the fields ${d1 ? Object.keys(d1).sort().join(", ") : "(NO d1 binding found)"}; the database id is in: ${holder.join(", ") || "(none)"}. app/setup/workers.ts reads \`id\`: ${holder.includes("id") ? "matches" : "MISMATCH, fix it"}`);
+  must(await cf("PATCH", `/workers/scripts/${site}/settings`, (() => { const f = new FormData(); f.append("settings", new Blob([JSON.stringify({ bindings: v.bindings.map((b) => ({ type: "inherit", name: b.name })) })], { type: "application/json" })); return f; })()), "a settings PATCH that changes nothing");
+  const after = await live(site);
+  console.log(`FACT  the code's workers/tag (that of the last upload) ${after.tag === v.tag ? `is the same` : `CHANGED`} after a settings PATCH that changes nothing (before ${v.tag}, after ${after.tag}; the PATCH made a new version: ${after.id !== v.id})`);
+} else if (op === "atomic") {
+  const schema = readFileSync(args[0], "utf8"), made = [];
+  const mk = async (suffix) => {
+    const name = `${site}-scratch-${suffix}`, old = await dbId(name);
+    if (old) await cf("DELETE", `/d1/database/${old}`);
+    const id = must(await cf("POST", "/d1/database", { name }), `create ${name}`).result.uuid;
+    made.push(id);
+    return id;
+  };
+  const q = (id, sql) => cf("POST", `/d1/database/${id}/query`, { sql });
+  const tables = async (id) => must(await q(id, "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"), "count tables").result[0].results[0].n;
+  const why = (r) => `${r.ok ? "accepted" : "refused"} (status ${r.status}, error code ${r.codes.join(",") || "none"})`;
+  try {
+    const a = await mk("a"), first = await q(a, schema), n1 = await tables(a), again = await q(a, schema), n2 = await tables(a);
+    const b = await mk("b"), broken = await q(b, `${schema}\n;\nINSERT INTO no_such_table VALUES (1)`), nb = await tables(b);
+    console.log(`FACT  schema.sql applied once to a scratch database: ${why(first)}, ${n1} tables; applied again: ${why(again)}, ${n2} tables${first.ok && !again.ok && n1 === n2 ? " (a rerun is refused and changes nothing)" : ""}`);
+    console.log(`FACT  schema.sql plus a failing last statement: ${why(broken)}, ${nb} tables left: a multi-statement D1 query is ${!broken.ok && nb === 0 ? "ATOMIC (all or nothing)" : "NOT ATOMIC: STOP, ensureDatabase and syncSchema need another way"}`);
+    process.exitCode = first.ok && !broken.ok && nb === 0 ? 0 : 1; // not process.exit: the finally must delete the scratch databases
+  } finally {
+    for (const id of made) await cf("DELETE", `/d1/database/${id}`);
+  }
+} else if (op === "secret") {
+  const before = (await live(site)).id;
+  const r = await cf("PUT", `/workers/scripts/${site}/secrets`, { name: "GATE_TEST_SECRET", text: randomBytes(16).toString("hex"), type: "secret_text" });
+  const after = r.ok ? (await live(site)).id : before;
+  // A fact, not a pass: 2026-12-10 Cloudflare refused it (400, 10215) until the next deploy; SPEC.md §15 and SETUP.md say so.
+  console.log(`FACT  a secret put on the site right after a rollback (the REST call setup uses): Cloudflare ${r.ok ? "accepted" : "refused"} it (status ${r.status}, error code ${r.codes.join(",") || "none"}); live version ${before === after ? "unchanged" : `${before} -> ${after}`}`);
+} else if (op === "secret-delete") await cf("DELETE", `/workers/scripts/${site}/secrets/GATE_TEST_SECRET`);
+else { console.error(`unknown operation ${op}`); process.exit(2); }
+JS
+}
+gate() { node "$KEEP/gate.mjs" "$@"; }   # the token and account are read from the environment by node
+CRON_WAS=
+gate_restore() { # the updater's own schedule back, also when the run stops early
+  [ -n "$CRON_WAS" ] || return 0
+  if gate cron set "$CRON_WAS"; then echo "the updater's schedule is back to $CRON_WAS"; else echo "COULD NOT put the updater's schedule back to $CRON_WAS: do it in the dashboard"; fi
+  CRON_WAS=
+}
+
+# The live gate of #140 slice 2 (plan 2026-12-10-140-slice2-setup, Task 12). Everything is built first, so a failed build touches nothing.
+setup_test() {
+  local v1="$SRC/gate-v001" v2="$SRC/gate-v002" url fails=0
+  freeze_base
+  build "$v1" v0.0.1; test_flag "$v1"
+  build "$v2" v0.0.2; test_flag "$v2"
+  say "The upgrade feed: the v0.0.2 feed plus one additive probe step (steps.test.ts forbids it under app/worker/steps/)"
+  node --input-type=module - "$v2/feed/release.json" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+const file = process.argv[2], r = JSON.parse(readFileSync(file, "utf8"));
+r.steps = [{ id: "0001-probe", sql: ["CREATE TABLE updater_probe (x TEXT) STRICT"] }];
+writeFileSync(file, JSON.stringify(r, null, 2) + "\n");
+JS
+  say "The rollback feed: v0.0.3, whose Worker throws on /api/ (the health check fails, the updater rolls back)"
+  node --input-type=module - "$v2/feed" "$SRC/gate-v003-feed" <<'JS'
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+const [src, dir] = process.argv.slice(2), sha = (d) => createHash("sha256").update(d).digest("hex");
+rmSync(dir, { recursive: true, force: true });
+cpSync(src, dir, { recursive: true });
+const r = JSON.parse(readFileSync(join(dir, "release.json"), "utf8"));
+const throws = 'export default { fetch(request, env) { if (new URL(request.url).pathname.startsWith("/api/")) throw new Error("setup-test: this build throws"); return env.ASSETS.fetch(request); } };\n';
+writeFileSync(join(dir, r.app.file), throws);
+Object.assign(r.app, { sha256: sha(throws) });
+r.version = "v0.0.3";
+writeFileSync(join(dir, "release.json"), JSON.stringify(r, null, 2) + "\n");
+JS
+  if [ -n "$DRY" ]; then
+    bootstrap_selftest || return 1
+    cat <<EOF
+
+  would: delete everything named librecanon-$ORG* (Workers, KV, D1, Access, the two minted tokens)
+  would: serve $v1/feed from the feed Worker librecanon-$ORG-feed, then setup --org $ORG --release-url <its address>: the placeholder, the updater, the first deploy within 25 minutes
+  would: setup again: only "in place" lines, no token minted; check has no MISSING; an anonymous /api/members answers 302
+  would: serve $v2/feed (v0.0.2 plus step 0001-probe), run setup --release-url <it>, set the updater's schedule to every five minutes, put its seen:<sha256 of release.json> key 15 days back; PASS when last.outcome is deployed, schema_steps holds 0001-probe and the site is tagged v0.0.2
+  would: read three facts: the d1 binding's field names in the live versions API; whether the code's workers/tag (last upload) is unchanged by a settings PATCH that changes nothing; whether a multi-statement D1 query is atomic (scratch databases)
+  would: serve $SRC/gate-v003-feed (v0.0.3, its Worker throws on /api/), seen key back 15 days; PASS last.outcome is rolled back; then PUT a secret on the site with the REST call setup uses and print what Cloudflare answered (a FACT)
+  would: PASS when the next run finds the site healthy and v0.0.3 given up; serve the v0.0.2 feed again and put the updater's schedule back
+EOF
+    return 0
+  fi
+  ASKED=1 teardown
+  url=$(serve_feed "$v1/feed")
+  local started=$SECONDS
+  bootstrap "$v1" "$url" || { echo "FAIL  setup did not finish"; return 1; }
+  echo "first deploy $(( (SECONDS - started) / 60 )) minutes after the start of setup"
+  say "setup again: only in-place lines, nothing made"
+  librecanon "$v1" setup --release-url "$url" | tee "$KEEP/again.out"
+  if grep -E 'created|made|minted' "$KEEP/again.out"; then echo "FAIL  the second setup made something"; fails=$((fails + 1)); fi
+  librecanon "$v1" check | tee "$KEEP/check.out" || fails=$((fails + 1))
+  say "Sign-in: an anonymous /api/members must redirect to the team domain"
+  local host code
+  host=$(sed -n 's#^address https://##p' "$KEEP/check.out")
+  code=$(curl -s -o /dev/null -w '%{http_code}' -A librecanon-setup-check "https://$host/api/members")
+  if [ "$code" = 302 ]; then echo "PASS  /api/members answers 302"; else echo "FAIL  /api/members answered $code"; fails=$((fails + 1)); fi
+  say "Upgrade: the updater now reads the v0.0.2 feed (with the probe step)"
+  url=$(serve_feed "$v2/feed")
+  librecanon "$v2" setup --release-url "$url"
+  say "Upgrade: the seen key of the v0.0.2 release put 15 days back, the updater's schedule every five minutes (put back at the end)"
+  write_gate; : >"$KEEP/facts.out"
+  CRON_WAS=$(gate cron get)
+  gate cron set "*/5 * * * *"
+  local t0 site_before
+  t0=$(gate now)
+  gate wait "$v2/feed/release.json" "$t0" 12 '{"outcome":"deployed","version":"v0.0.2","healthy":true}' "the updater deploys v0.0.2" || fails=$((fails + 1))
+  gate upgraded || fails=$((fails + 1))
+  say "Three facts, read back at the end"
+  gate facts | tee -a "$KEEP/facts.out" || fails=$((fails + 1))
+  gate atomic "$v1/npm/schema.sql" | tee -a "$KEEP/facts.out" || fails=$((fails + 1))
+  say "Rollback: v0.0.3 throws on /api/; then a secret put on the site, the REST call setup uses (SPEC.md §20 asks whether Cloudflare refuses it)"
+  site_before=$(gate liveid site)
+  t0=$(gate now)
+  serve_feed "$SRC/gate-v003-feed" >/dev/null
+  gate wait "$SRC/gate-v003-feed/release.json" "$t0" 12 '{"outcome":"rolled back","version":"v0.0.3"}' "a build that fails its health check is rolled back" || fails=$((fails + 1))
+  t0=$(gate now)
+  gate secret | tee -a "$KEEP/facts.out" || fails=$((fails + 1))
+  gate wait "$SRC/gate-v003-feed/release.json" "$t0" 12 '{"version":"v0.0.3","healthy":true,"reason":"^given up"}' "the next run finds the site healthy (the rolled-back build is live, not the throwing one) and v0.0.3 given up" || fails=$((fails + 1))
+  echo "  (the site's live version before the v0.0.3 release: $site_before)"
+  gate secret-delete || true
+  serve_feed "$v2/feed" >/dev/null
+  gate_restore
+  say "The facts, for the operator"
+  cat "$KEEP/facts.out"
+  if [ "$fails" -eq 0 ]; then echo "No failure in the automatic points."; else echo "$fails failure(s) above."; fi
+  return "$fails"
+}
+
+case "$MODE" in update | restore-test | delete | setup-test) ;; *) echo "usage: throwaway.sh [update|restore-test|delete|setup-test]   (DRY=1 with setup-test: build and print only)"; exit 2 ;; esac
+if [ -n "$DRY" ] && [ "$MODE" != setup-test ]; then echo "DRY=1 is only for setup-test: any other mode would run for real."; exit 2; fi
+if [ -n "$DRY" ]; then setup_test; exit $?; fi   # reads no Keychain item, asks for nothing, touches nothing in Cloudflare
+secrets_from_keychain
+
+case "$MODE" in
+  setup-test) setup_test; exit $? ;;
+  delete) teardown; exit 0 ;;
+  update) update_mode; say "Done: the instance runs this checkout."; test_data; exit 0 ;;
+esac
+
+# restore-test
+update_mode
 touch "$KEEP/marker"
 say "In the browser"
 test_data
@@ -678,12 +491,12 @@ fetch_backup "$KEEP/before.json"
 say "Simulating total loss"
 teardown
 say "Rebuilding with the saved key"
-setup database
-key=$(saved FINGERPRINT_KEY) || { echo "No saved FINGERPRINT_KEY: cannot restore."; exit 1; }
-export FINGERPRINT_KEY=$key
-setup secrets --admin-name "Throwaway Admin" --restore-key "$KEEP/before.json"
-setup access
-setup check || echo "check reported MISSING (above)."
+saved FINGERPRINT_KEY >/dev/null || { echo "No saved FINGERPRINT_KEY: cannot restore."; exit 1; }
+build "$SRC/throwaway-v001" v0.0.1; test_flag "$SRC/throwaway-v001"
+url=$(serve_feed "$SRC/throwaway-v001/feed")
+bootstrap "$SRC/throwaway-v001" "$url" --restore-key "$KEEP/before.json" || echo "setup did not finish (above)."
+build "$SRC/throwaway-release"
+librecanon "$SRC/throwaway-release" deploy --feed "$SRC/throwaway-release/feed"
 touch "$KEEP/marker"
 say "In the browser"
 cat <<EOF

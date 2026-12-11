@@ -180,7 +180,7 @@ tools/bylaws2md.py              PDF text -> Markdown importer (pdftotext -layout
 app/worker/fixture.gen.ts       writes the static data/snapshot.json fixture through the real Worker (offline/demo/tests)
 app/worker/fixtures.gen.ts      `npm run fixtures`: writes the golden merge, rebase and seed-import fixtures from the TypeScript
 app/                            the Vite + Svelte 5 app; `core/` is framework-free
-app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
+app/setup/                      the `librecanon` command (npm package; `setup`, `access`, `check`, `deploy`): Cloudflare REST client, one module per part (§15 Instance setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
 app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty-five STRICT tables, §7, §10)
@@ -2751,23 +2751,23 @@ itself; docs videos (dropped 2026-12-10, #16).
 |---|---|---|
 | Owner | `LPOregon/librecanon` (decided 2026-11-12) | The organization (its Cloudflare account) |
 | Holds | App source, Worker script, D1 schema (`app/worker/schema.sql`), tools, docs, test fixtures | One Worker + one D1 database + one Access application and policy (plus an application with a Bypass policy for the open read routes on a `public` or `redacted` instance), and optionally the updater Worker with its KV namespace; every adopted text, configuration value, member, proposal, comment, decision and edition lives in D1 |
-| Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + Worker script), its SHA-256 and the files of `feed/` as release assets (what an instance's updater reads) | The organization's site, on Cloudflare behind Cloudflare Access |
+| Publishes | Per version: the files of `feed/` as GitHub Release assets with build provenance (what an instance's updater reads), and the npm package `librecanon` (the setup command; no site or Worker code in it) | The organization's site, on Cloudflare behind Cloudflare Access |
 | Proposals | none | rows in D1, as §5 |
 
 GitHub hosts only the open-source engine. Committee members, chairs and admins sign in with
 Cloudflare Access emailed codes, and the Worker writes to D1 for them (§10). Surviving work is tracked in GitHub Issues on the engine
 repo, grouped by milestone; there is no planning backlog file.
 
-An instance runs a released engine build: the operator verifies the release SHA-256 before
-deploying it, and `wrangler deploy` of the release's Worker plus static assets is the last setup
-step. An instance runs only a release: the one it deployed, or one its own updater took after the waiting period.
+An instance runs a released engine build, and only the updater deploys code: setup installs a placeholder Worker and the instance's own
+updater takes the first release (at once) and every later one (after the waiting period); the updater checks every file's SHA-256 against
+`release.json` before it uploads it.
 
 **Engine updates** (decided 2026-11-14): administration stays within reach of a non-technical admin, and nothing any member
 writes chooses the engine version.
-- An instance that did not opt out takes releases by itself (Unattended updates, below). One that did, or that has no updater yet,
-  is redeployed by its operator from a newer engine release when one is announced; `tools/setup_instance.py deploy` then applies
-  the database steps the instance lacks before it deploys, and stops with the set-up-again message when the database does not
-  start from what the steps assume. Before 1.0 `app/worker/schema.sql` is still edited in place, which sends an existing
+- Every instance takes releases by itself (Unattended updates, below); the updater is not optional, because it also makes the
+  first deploy. There is no operator-run update path for an organization: one deploy path. The setup command's `deploy --feed DIR`
+  is for the engine's own dev instance and tests only (Dev/test instance, below); it applies the database steps the instance lacks
+  before it deploys, and stops with the set-up-again message when the database does not start from what the steps assume. Before 1.0 `app/worker/schema.sql` is still edited in place, which sends an existing
   instance down that last resort (§20, Pre-release status).
 - **Waiting period:** take a release 7 days after it was published; one that carries a
   data-format step (Format versions, below), 14 days; one the engine marks as a security fix,
@@ -2775,18 +2775,18 @@ writes chooses the engine version.
   publishing would set it too, and no wait would leave no control). The wait is the control that matters: it is the time in
   which a bad release can be withdrawn, and a withdrawn release is never taken.
 - **Unattended updates** (decided 2026-12-08, built in #140): an instance takes releases by itself, without waiting for its
-  operator. Setup offers it as the optional `updater` step; leaving it out is the opt-out (`check` then says "updates are manual").
+  operator. Setup always installs the updater; deleting the updater Worker is the only opt-out (`check` then warns that updates have stopped).
   - **The updater** is a second Worker in the organization's own account, `librecanon-<org>-updater`: no public address (no
     `workers.dev` route, no preview URLs), one daily Cron Trigger, a KV namespace for its few records, its own D1 binding and a
     service binding to the site Worker. It alone holds the deploy credential (`CF_DEPLOY_TOKEN`, an account token with the one
-    permission *Workers Admin*, no expiry, made by hand); the site Worker never does. The credential can change any Worker in the
+    permission *Workers Admin*, no expiry, minted by setup and written straight into the secret); the site Worker never does. The credential can change any Worker in the
     account, which is why §15 asks for an account used for nothing else. Each instance uses two Cron Triggers (the site's sweep and
     the updater) of the account's allowance (Workers Free: 5 per account).
-  - **The feed.** A release publishes `feed/` beside the archive: `release.json` (version, `security`, `reinstall`, the database
+  - **The feed.** A release publishes `feed/` as release assets: `release.json` (version, `security`, `reinstall`, the database
     base and steps, the site's files with their hashes, the Worker script and the updater script, each with its SHA-256) and the
     files it names. The updater reads GitHub's release downloads (`…/releases/latest/download/<file>`: no API, no rate-limited
     endpoint), refuses any file whose SHA-256 differs from the list, and never needs a repository, a token or a local folder of
-    the engine's. The host is set at setup (`RELEASE_URL`, from the release's `package.json` or `--release-url`), may redirect a
+    the engine's. The host is set at setup (`RELEASE_URL`, from the npm package's `engine.releases`), may redirect a
     download at most twice (GitHub's downloads do exactly that; each hop is a subrequest and a run has 50; the updater does not count hops, so a third one is not refused but can leave a run without the calls it needs, and the next run finishes it), and a release with
     more than 18 upload jobs of up to 10 site files each is refused before anything is written. These downloads need a public repository. **Withdrawing a release means deleting it there** (or marking it a
     pre-release): "latest" then names the previous one, which the updater never goes back to; there is no separate list of
@@ -2806,7 +2806,7 @@ writes chooses the engine version.
     step that fails changes nothing, deploys nothing, and is tried again the next day. It reaches the database through its own
     binding; the credential itself holds no D1 permission, though a token that can deploy any code with any binding reaches every database in the account through a Worker (§20). Steps only add: `CREATE TABLE`, `CREATE INDEX`,
     `ALTER TABLE … ADD COLUMN`, `INSERT`, `UPDATE`, one statement each, nothing that drops, renames, replaces or deletes rows; a
-    test, the updater and `setup_instance.py deploy` all refuse anything else. So the previous version still runs on the changed database and going back is
+    test, the updater and `librecanon deploy` all refuse anything else. So the previous version still runs on the changed database and going back is
     safe; a rename or removal takes two releases. (This guards against mistakes, not against a hostile publisher, who could ship
     any Worker code after the wait.) A release with a step the instance lacks waits 14 days, a security one 48 hours.
   - **Base.** `schema_steps` also holds one row `base-<id>`: what the steps start from. Until the first public release there is no
@@ -2826,18 +2826,28 @@ writes chooses the engine version.
     rollback; an outage that was already there is not blamed on the release. A run that dies after the deployment is finished by
     the next one (the record `pending`), so a site is never left on an unverified release.
   - **Updating itself.** The updater updates last, from the same release, and only after the site is healthy. Nothing checks the
-    new updater's health, so an updater release that cannot run leaves the instance at that release until the operator runs the
-    `updater` step again; `check` warns when it has not run for two days.
+    new updater's health, so an updater release that cannot run leaves the instance at that release until the operator runs
+    `librecanon setup` again (it installs the package's updater when the Worker's is older); `check` warns when it has not run for two days.
   - **Known limits.** A release cannot add a binding or a variable to either Worker (bindings are inherited from the deployed
     version); such a release is marked `reinstall` or ships with a note to run the setup step again. D1 Time Travel (always on) stays
     an operator's tool: a restore discards every write made since.
-    After a rollback `wrangler secret put` on the site's Worker is refused until a deploy makes the newest uploaded version the live one
-    (`setup_instance.py deploy`; `secrets` deploys first and is not affected).
+    After a rollback any secret put on the site's Worker (`wrangler secret put`, and the REST call setup uses: 400, Cloudflare error
+    10215, confirmed 2026-12-10) is refused until the newest uploaded version is the live one again (the next release the updater takes).
+    Setup puts a secret only when one is missing or a token is made again, and then says to run it again after that release.
   - **The notice.** The updater records its last run in KV and one row in `update_status` (neither is part of a backup nor changed
     by a restore). Chairs and admins (never the snapshot) see in Admin when a release was installed and removed again, when the
     updater has failed three days running, or when the site must be set up again; this replaces #16's planned "engine is behind"
     notice for an instance that runs the updater.
-  Setup becomes one command with no archive to download or folder to keep (slice 2 of #140, not built).
+  - **A fresh site.** Setup uploads the site Worker as a placeholder (it answers `503 {"engine": "none"}`) carrying every binding the
+    site needs, and installs the updater with a five-minute Cron Trigger and polls its KV `last` record. A site whose health check
+    names the engine `none` is a fresh site: `decide()` deploys the release at once with every step not yet applied, with no
+    first-seen record and no wait; the shared checks (a base row the database lacks, additive steps) still apply; a give-up recorded earlier
+    (a reused namespace) and the release's `reinstall` flag do not, since the database was just made from the release's own base. When the first deploy has
+    happened (or after 25 minutes), setup sets the updater's cron to its daily slot. Setup is one command with no archive and no
+    local folder or state file; every resource is found by name. A Worker's version tag is that of the code it runs: a secret put or a
+    settings change makes a newer version with no tag (a settings PATCH is even labelled `triggered_by: "upload"`) but the same script etag
+    (confirmed against the live API), so setup takes the newest tagged version at or before the live one in `GET /workers/scripts/<name>/versions`
+    and keeps its tag only when its `resources.script.etag` equals the live version's.
   Signing releases with a key held off GitHub is deferred (#141).
 - No person approves an update inside the app, and there is no "upgrade" button: an admin has
   nothing to judge it by. New term's engine step shows the running engine version. A notice when the
@@ -2856,31 +2866,30 @@ writes chooses the engine version.
   that reaches the Worker: `workers.dev`, any custom domain, and preview URLs (which
   `wrangler.toml` turns off). The Worker also checks the sign-in itself before serving the
   snapshot or any API response (§7, §10), so a hostname Access misses exposes the app's code but
-  not the committee's records. An organization deploys a verified engine **release archive** (a tag
-  publishes `librecanon-<version>.tar.gz` and its checksum, built by `.github/workflows/release.yml`,
-  with signed build provenance once the repository is public) with
-  `tools/setup_instance.py` from its own terminal and its own Cloudflare account: no GitHub account,
-  repository or secret of the engine's is involved, and nobody approves it (§20). An instance that runs the updater (Engine updates,
+  not the committee's records. An organization sets its instance up with `npx librecanon setup` (the npm package a `v*` tag publishes through
+  `.github/workflows/release.yml`; its first deploy comes from that release's attested `feed/`) from its own terminal and its own
+  Cloudflare account: no GitHub account, repository or secret of the engine's is involved, and nobody approves it (§20). An instance that runs the updater (Engine updates,
   above) has a second Worker, `librecanon-<org>-updater`, in the same account; it takes later releases from the release's `feed/`
   and the operator's terminal is no longer needed for them.
   In this repository a `push` to `main` can deploy the **dev instance** the same way after CI passes
   (Dev/test instance below); there is no production deployment of the engine itself.
 - Reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
   in-app (§18), and backups are 1-click Admin downloads (§11). The engine repository's workflows are
-  `ci.yml` (tests and the sandbox deployment gate), `release.yml` (a `v*` tag builds and publishes the release archive) and
+  `ci.yml` (tests and the sandbox deployment gate), `release.yml` (a `v*` tag builds and publishes the feed and the npm package) and
   `deploy.yml` (called by CI after the checks pass on a `main` push); an instance runs none of them.
 
 Provisioning (none of it in git): the account, Zero Trust, its workers.dev subdomain and the API tokens are made in the Cloudflare
-dashboard; `tools/setup_instance.py` makes the rest from the release archive. That is: a Cloudflare account used for
-nothing else (§20); the D1 database (`wrangler d1 create` plus the archive's `schema.sql`); the
+dashboard, and so is one hand-made account token (the setup token); `librecanon setup` makes the rest through the Cloudflare API. That is: a Cloudflare account used for
+nothing else (§20); the D1 database (with the package's `schema.sql`); the
 site Worker's secrets (§10: `FINGERPRINT_KEY`, Access JWT settings); one Cloudflare Access
 application and committee policy per instance, which the Worker keeps in step with the D1 members
 tables (the Worker rewrites the whole email list of its policy, so a policy belongs to exactly one
 instance that has the Access settings: two instances syncing one policy overwrite each other's
-lists); the organization's own deploy credential (`CLOUDFLARE_API_TOKEN`, held by whoever runs `tools/setup_instance.py`); and, for an
-instance that updates itself, the updater Worker, its KV namespace and its own account token (`CF_DEPLOY_TOKEN`, permission *Workers
-Admin* only, held as a secret of the updater Worker alone; Engine updates, above).
-There is no template repository: `SETUP.md` plus a release build give an organization everything
+lists); the organization's own deploy credential (the setup token `CLOUDFLARE_API_TOKEN`, held by whoever runs `librecanon`); and, for every
+instance, the updater Worker, its KV namespace and its own account token (`CF_DEPLOY_TOKEN`, permission *Workers
+Admin* only, minted by setup and held as a secret of the updater Worker alone; Engine updates, above). Setup also mints the Worker's
+`CF_ACCESS_TOKEN` (*Access: Policies Write* only), so the person running it makes one token by hand, not three.
+There is no template repository: `SETUP.md` plus the npm package give an organization everything
 (Instance setup, below).
 
 ### Instance configuration (in D1, edited in Admin)
@@ -3148,30 +3157,35 @@ An instance never needs engine source: it deploys a release build (Split, above)
 
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
-The aim is a short setup: three scripted steps (a fourth to update itself), then everything else happens in the Admin web
+The aim is a short setup: one command, then everything else happens in the Admin web
 UI — importing texts, seeding, member management, new terms, and 1-click backup and restore.
 
-The steps are the subcommands of `tools/setup_instance.py`, run from an unpacked release archive (no engine
-source, no GitHub): `database`, `secrets`, `access`, optionally `updater` (Engine updates, above: a second Worker, its KV namespace and `CF_DEPLOY_TOKEN`; the
-token is read from the environment and goes to Cloudflare on stdin, never onto a command line), then `check` (verifies the secrets, the `WRITE_LIMIT` binding, that the
-sign-in policy belongs to this instance's application only, that emailed codes are enabled, that the Bypass application matches the
-visibility, and that an anonymous request is turned away). Each is safe to repeat. `check` also reports whether the updater holds its token, when it last ran and whether the site answered, or that
-updates are manual. `deploy` stamps the engine version on the deployed Worker version and applies the database steps the instance lacks.
-`database` marks every step of its own release as applied on a new database. None prints a token or address; `FINGERPRINT_KEY`
-is generated once, shown once as soon as it is set, and never replaced by the script, and a stored copy supplied later must match
-a member on the roster. A new instance takes a stored key only with `secrets --restore-key BACKUP`, so that the backup restores there (§7): the key and the
-address must match an admin in that backup before anything is installed, and on a new instance a `FINGERPRINT_KEY` set without the flag is refused. The archive locks the wrangler it deploys with, and reports the release tag as its engine version; its page and Worker are
-built as that one version (a page of another version refuses every write), and `tools/check_release.py` refuses an archive where they differ.
+Setup is one command, `npx librecanon setup --org <org> --admin-name "<name>"` (the package is `app/setup/`; it needs only Node and
+the Cloudflare REST API, no engine source, no GitHub, no local state file: resources are found by name). It has parts, run in this order and
+each safe to repeat: the database (`librecanon-<org>`, schema applied once, and every step id of its own release marked as applied), Access
+(application and policy), the site Worker (a placeholder, see Engine updates, **A fresh site**), `FINGERPRINT_KEY` and the first admin, the
+worker token, the updater (Worker, KV namespace, updater token) and the first deploy, then `check` (verifies the secrets, the `WRITE_LIMIT` binding,
+that the sign-in policy belongs to this instance's application only, that emailed codes are enabled, that the Bypass application matches the
+visibility, that an anonymous request is turned away, whether the updater holds the updater token, when it last ran and whether the site answered,
+and a warning while the setup token is still active). `access` and `check` also run alone; `deploy --feed DIR` deploys a locally built feed
+(the dev instance). The setup token is the one credential made by hand: it must hold *Account API Tokens Write* (setup mints the worker token and
+the updater token), so it can mint a token with any permission and must expire (one day) and be deleted afterwards (§20). A minted token's
+value goes straight into a Worker secret: never printed, logged or written to disk. A token found by name whose secret is missing is deleted
+and minted again; one whose secret is set is left alone. None prints an address; `FINGERPRINT_KEY`
+is generated once, shown once as soon as it is set, and never replaced by the command, and a stored copy supplied later must match
+a member on the roster. A new instance takes a stored key only with `--restore-key BACKUP`, so that the backup restores there (§7): the key and the
+address must match an admin in that backup before anything is installed, and on a new instance a `FINGERPRINT_KEY` set without the flag is refused. The package reports the release tag as its engine version; the feed's page and Worker are
+built as that one version (a page of another version refuses every write), and `tools/check_release.py` refuses a release folder where they differ.
 
-1. Cloudflare: an account used for nothing else (§20). `database` creates the database
-   (`librecanon-<org>`), applies the schema (`schema.sql`) and writes the instance's wrangler config, which declares `WRITE_LIMIT` (§20).
-2. `secrets` deploys, sets the Worker secret `FINGERPRINT_KEY` (§10) and records the first
-   admin's fingerprint (the Access JWT settings follow in step 3). A database with no admin refuses all writes;
+1. Cloudflare: an account used for nothing else (§20). The database part creates the database
+   (`librecanon-<org>`) and applies the schema (`schema.sql`); the site part declares `WRITE_LIMIT` (§20).
+2. The key part sets the Worker secret `FINGERPRINT_KEY` (§10) and records the first
+   admin's fingerprint. A database with no admin refuses all writes;
    keep a copy of the fingerprint key where the organization controls it, since losing it means
    re-entering every member's email. Optional: to allow machine review (§15 Instance configuration, §20), set the
-   `REVIEW_BASE_URL` secret (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`: `wrangler secret put REVIEW_BASE_URL`, so a deploy keeps
-   it) and the `REVIEW_API_KEY` secret; an admin then turns it on in Admin.
-3. `access` creates the Access application for the site with emailed codes as the sign-in method (enabling One-time PIN if the account lacks it; the session length and methods set on an existing application by hand are kept), and the
+   `REVIEW_BASE_URL` secret (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`), as a secret in the dashboard so a deploy keeps
+   it, and the `REVIEW_API_KEY` secret; an admin then turns it on in Admin.
+3. The access part (`librecanon access`) creates the Access application for the site with emailed codes as the sign-in method (enabling One-time PIN if the account lacks it; the session length and methods set on an existing application by hand are kept), and the
    committee policy the Worker keeps in step with the members tables (one policy per instance; it refuses a policy another application uses). On a `public` or `redacted` instance,
    scope it to `/api/*` and add an application with a Bypass policy for the four open read routes (§15 Visibility;
    changing visibility later means running it again, and going back to `private` removes the Bypass application). A custom domain turns the `workers.dev` address off. Passkeys are optional: in Zero Trust,
@@ -3200,12 +3214,10 @@ national fixture. A dev database holds fixture data only, never a real committee
 
 **Deployment.** The shared dev site is an ordinary instance (slug `sandbox`: Worker
 `librecanon-sandbox`, its own D1 database, Access application, sign-in policy and `FINGERPRINT_KEY`),
-set up once with the three steps of `tools/setup_instance.py` from a release archive, exactly as an
-organization would. `app/wrangler.toml` holds no instance's ids. When all CI checks pass on a push to
-`main`, the deployment workflow builds the archive from the tested commit and validates it with
-`tools/check_release.py`. It checks the live `main` ref immediately before `setup_instance.py deploy`
-and skips deployment if `main` has moved. The instance's ids (no secrets) are the repository variable
-`SANDBOX_INSTANCE_JSON`, and the deploy token serves this deployment alone.
+set up once with `librecanon setup`, exactly as an organization would. `app/wrangler.toml` holds no instance's ids.
+When all CI checks pass on a push to `main`, the deployment workflow builds the release folder from the tested commit and validates it with
+`tools/check_release.py`. It checks the live `main` ref immediately before `npm/setup.js deploy --org sandbox --feed feed`
+and skips deployment if `main` has moved. Everything is found by name (`sandbox`), so there is no stored list of the instance's ids, and the deploy token serves this deployment alone.
 
 **Dev-only allowances.**
 
@@ -3280,6 +3292,16 @@ Protect #25, #45, #47–#49 and #50’s same-sentence merge. Schedule batch fili
 follow-ups, and general cleanup (#28) after first use. #40 remains post-1.0. #16 retains public
 release preparation and self-service installation; unattended updates and one-command setup are #140, required before the
 repository is public. Structural numbering and citation review (#54, #51) have landed.
+
+**Release checklist for the first public tag** (#140). `release.mjs` refuses a `vN.N.N` tag while `app/worker/steps/base.sql` is absent, so
+a pipeline-test tag cannot publish an immutable npm version and a feed with no frozen base. At that tag, once:
+`cp app/worker/schema.sql app/worker/steps/base.sql` (from then on a test requires base plus steps to produce `schema.sql`, and a schema
+change is a step); the operator makes a personal npm account with WebAuthn two-factor sign-in, publishes a placeholder `librecanon@0.0.0` by hand,
+and adds this repository's `release.yml` with environment `release` as the package's trusted publisher, allowing `npm stage publish` only. Each
+release then stages its version, and the operator approves it with `npm stage approve` and two-factor sign-in (the OIDC identity cannot), a
+second human gate after the `release` environment approval.
+The GitHub release (the feed) goes live before the npm stage is approved, so for that interval new setups may use the older package while updaters
+take the newer feed. That is safe only because `base.sql` is frozen: the database base never differs between two releases of the same line.
 The committee-flexibility assessment’s remaining proposals have these dispositions for first use:
 
 - A passage question and its replies serve both as a margin thread and a placeholder (#48).
@@ -3906,8 +3928,13 @@ organization did not choose. Held wording is stored against the member's fingerp
   account holds only this instance. Give `CLOUDFLARE_API_TOKEN` an expiry (≤ 1 year), install from the lockfile (`npm ci`), and keep Cloudflare and
   GitHub write access restricted to the operators; committee people never get it. The admin's
   configuration change cannot alter secrets, and no API operation selects executable code.
-- **The updater and its credential (#140; §15 Engine updates).** An instance that updates itself holds a second credential,
-  `CF_DEPLOY_TOKEN` (an account token with the one permission *Workers Admin*, no expiry), as a secret of the updater Worker alone;
+- **The setup token (#140; §15 Instance setup).** The one token made by hand holds *Account API Tokens Write* so setup can mint the
+  worker token and the updater token, which means it can mint a token with any permission: it is in effect account administration. It
+  must be made with a one-day expiry and deleted when setup has finished (setup's last line says so, and `check` warns while an active
+  `librecanon-<org>-setup` token exists). A minted token's value goes straight into a Worker secret and is never printed, logged or written
+  to disk; the hand-made token is read from the environment and never put on a command line.
+- **The updater and its credential (#140; §15 Engine updates).** Every instance holds a second credential,
+  `CF_DEPLOY_TOKEN` (an account token with the one permission *Workers Admin*, no expiry, minted by setup), as a secret of the updater Worker alone;
   the site Worker never holds it. It can change any Worker in the account, so it is as strong as `CLOUDFLARE_API_TOKEN` above and the
   account is used for nothing else; it holds no D1 permission of its own (the updater has its own D1 binding for database steps), but because it can deploy any code with any binding it reaches every database in the account through a Worker. The updater has no
   public address, no `workers.dev` route and no preview URL: it runs on a daily schedule and calls its own entrypoint, which answers only Workers of the same account that bind it, and whoever can do that already holds deploy rights. Whoever can publish a release in the engine repository can ship any Worker code to every instance that updates itself;
@@ -4006,8 +4033,8 @@ organization did not choose. Held wording is stored against the member's fingerp
   row while it is current (§7), and otherwise assemble the full snapshot. Measure assembly, payload and refresh cost (§15).
 - Write routes enforce method, allowed fields and route-specific body limits. The optional
   `WRITE_LIMIT` binding applies per fingerprint to writes and admin export, except an admin's repeated backup-transfer steps (§7), each bounded in size and queries; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
-  gives 429; limiter failure gives 503. The Wrangler config that `tools/setup_instance.py` writes binds it
-  (20 writes a minute per fingerprint) and `setup_instance.py check` reports it; the engine's own `app/wrangler.toml` (local development)
+  gives 429; limiter failure gives 503. The site Worker that `librecanon setup` creates binds it
+  (20 writes a minute per fingerprint) and `librecanon check` reports it; the engine's own `app/wrangler.toml` (local development)
   does not. Where it is absent, request-size and authorization checks still apply, but there is no
   application per-person rate limit: the release owner records that exposure and the accepted control (SETUP.md handover). Reads consume a separate workload.
 - The decision-history view (§5) shows “Exact wording not recorded” when the decision has no

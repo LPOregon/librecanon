@@ -96,7 +96,7 @@ test.each([
   { scenario: "the lookup fails", mainSha: sha, lookupStatus: "1", status: 1, deploys: false },
   { scenario: "the lookup returns no SHA", mainSha: "", lookupStatus: "0", status: 1, deploys: false },
 ])("checks the live main ref before deploying when $scenario", ({ mainSha, lookupStatus, status, deploys }) => {
-  const step = deploy.jobs["deploy"]?.steps?.find(({ run }) => run?.includes("setup_instance.py deploy"));
+  const step = deploy.jobs["deploy"]?.steps?.find(({ run }) => run?.includes("setup.js deploy"));
   const directory = mkdtempSync(join(tmpdir(), "deploy-workflow-"));
   try {
     const result = spawnSync(
@@ -110,7 +110,7 @@ test.each([
         printf '%s\\n' "$MAIN_SHA"
         return "$LOOKUP_STATUS"
       }
-      uv() { printf '%s\\n' "$*"; }
+      node() { printf '%s\\n' "$*"; }
       ${step?.run}
     `,
       ],
@@ -118,7 +118,6 @@ test.each([
         cwd: directory,
         encoding: "utf8",
         env: {
-          INSTANCE_JSON: "{}",
           GITHUB_REPOSITORY: "test/repo",
           GITHUB_SHA: sha,
           MAIN_SHA: mainSha,
@@ -127,7 +126,7 @@ test.each([
       },
     );
     expect(result.status).toBe(status);
-    const command = "run setup_instance.py deploy --org sandbox";
+    const command = "npm/setup.js deploy --org sandbox --feed feed";
     if (deploys) expect(result.stdout).toContain(command);
     else expect(result.stdout).not.toContain(command);
   } finally {

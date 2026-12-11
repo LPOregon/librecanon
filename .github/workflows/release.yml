@@ -1,7 +1,7 @@
 name: Release
 
-# A version tag publishes the archive an organization downloads and deploys to its own Cloudflare account with tools/setup_instance.py
-# (SETUP.md). Nothing else in the repository is needed by an instance, and no instance depends on this repository's settings.
+# A version tag publishes the setup command to npm (`npx librecanon`, SETUP.md) and the feed the instances' updaters read to the GitHub release.
+# Nothing else in the repository is needed by an instance, and no instance depends on this repository's settings.
 on:
   push:
     tags: ["v*"]
@@ -68,15 +68,14 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
           # Where an instance's updater reads release.json and the files it lists (the feed/ folder of the latest release).
           RELEASE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
-      - run: uv run tools/check_release.py "$RUNNER_TEMP/release/librecanon-$GITHUB_REF_NAME.tar.gz"
+      - run: uv run tools/check_release.py "$RUNNER_TEMP/release"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/release/*.tar.gz
-            ${{ runner.temp }}/release/SHA256SUMS
             ${{ runner.temp }}/release/feed/*
+            ${{ runner.temp }}/release/npm/**
 
   publish:
     needs: build
@@ -93,18 +92,23 @@ jobs:
         with:
           name: release
           path: release
-      # Signed build provenance for the archive (verify: gh attestation verify <archive> --repo <owner>/<repo>). GitHub offers it
-      # for private repositories only on Enterprise Cloud, so the step is skipped while the repository is private and starts
-      # when it goes public (Issue #16).
+      # Signed build provenance for the feed (verifiable with the GitHub CLI attestation command). The updater verifies each feed file
+      # against release.json's SHA-256; the npm package carries its own provenance.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: ${{ !github.event.repository.private }}
         with:
-          subject-path: |
-            release/*.tar.gz
-            release/feed/*
+          subject-path: release/feed/*
       - name: Publish the release
-        # Named file by file: `release/*` would match the feed folder itself, and release assets are flat.
-        run: gh release create "$GITHUB_REF_NAME" release/*.tar.gz release/SHA256SUMS release/feed/* --title "$GITHUB_REF_NAME" --generate-notes
+        # Named file by file: `release/feed` would be a folder, and release assets are flat.
+        run: gh release create "$GITHUB_REF_NAME" release/feed/* --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      # The npm package is a trusted publisher of this workflow and environment, and only for `npm stage publish`: the version is staged, and the
+      # operator approves it with `npm stage approve <id>` and 2FA (OIDC cannot approve). The docs list `npm stage` in npm 12; the runner's own npm is older.
+      - name: Stage the npm package
+        working-directory: release/npm
+        run: npx --yes npm@12.2.3 stage publish --access public
