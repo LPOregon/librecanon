@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { flushSync, onMount, tick } from "svelte";
+  import { flushSync, onMount, tick, untrack } from "svelte";
   import {
     activityChanged,
     activityLabel,
@@ -86,7 +86,7 @@
     return m;
   });
   // Suggested wording and which of it is still awaiting pickup, for people with a role in the set (a private read, SPEC §20).
-  let privateActivity = $state.raw<{ who: typeof $session; byNumber: Map<number, { id: string; open: boolean }[]> }>();
+  let privateActivity = $state.raw<{ who: typeof $session; setId: string; byNumber: Map<number, { id: string; open: boolean }[]> }>();
   let privateError = $state(false);
   // The read was refused: the role is gone, so a kept Awaiting pickup filter falls back (a load failure or a read still pending keeps it).
   let privateDenied = $state(false);
@@ -186,7 +186,7 @@
   const scoped = $derived(section === "" ? searched : searched.filter((p) => keysOf(p).includes(section)));
   const awaitingPickup = $derived(
     new Set(
-      privateActivity && privateActivity.who === $session
+      privateActivity && privateActivity.who === $session && privateActivity.setId === set.id
         ? [...privateActivity.byNumber].filter(([, list]) => list.some((s) => s.open)).map(([number]) => number)
         : [],
     ),
@@ -355,7 +355,9 @@
     const setId = set.id;
     const numbers = activityNumbers ? activityNumbers.split(",").map(Number) : [];
     void reloadActivity;
-    privateActivity = undefined;
+    // Kept across a changed list so badges and Awaiting pickup do not blink; dropped for another person or set (private, SPEC §20).
+    const kept = untrack(() => privateActivity);
+    if (kept?.who !== who || kept.setId !== setId || !numbers.length) privateActivity = undefined;
     privateError = false;
     privateDenied = false;
     if (!mayComment(who, setId) || !numbers.length) return;
@@ -367,7 +369,7 @@
       try {
         const result = await loadSuggestionActivity(setId, numbers, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
         if (result && current()) {
-          privateActivity = { who, byNumber: result };
+          privateActivity = { who, setId, byNumber: result };
           privateError = false;
         }
       } catch (error) {
@@ -408,7 +410,9 @@
     void $activityChanged;
     const seen = readActivity(owner, set.id, proposal.number);
     const suggestionIds =
-      privateActivity && privateActivity.who === $session ? privateActivity.byNumber.get(proposal.number)?.map((s) => s.id) : undefined;
+      privateActivity && privateActivity.who === $session && privateActivity.setId === set.id
+        ? privateActivity.byNumber.get(proposal.number)?.map((s) => s.id)
+        : undefined;
     const commentIds = proposal.comments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id]));
     const children = set.proposals.filter((p) => p.parentId === proposal.id).map((p) => p.number);
     const wording = proposal.wordingRevision ?? proposal.revision;
