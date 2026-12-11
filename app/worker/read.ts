@@ -695,7 +695,12 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
           "SELECT m.admin AS admin, (SELECT role FROM member_roles WHERE fingerprint = m.fingerprint AND set_id = ?) AS role FROM members m WHERE m.fingerprint = ?",
         )
         .bind(id, member.fingerprint),
-      deps.db.prepare("SELECT notice, version, at FROM update_status WHERE id = 1 AND notice IS NOT NULL"),
+      // A row with no notice that the daily updater has not rewritten for two days means it stopped running (#142, SPEC §15).
+      deps.db
+        .prepare(
+          "SELECT coalesce(notice, 'stopped') AS notice, version, at FROM update_status WHERE id = 1 AND (notice IS NOT NULL OR julianday(at) < julianday(?))",
+        )
+        .bind(new Date((Date.parse(deps.now?.() ?? "") || Date.now()) - 2 * 24 * 3600_000).toISOString()),
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
     const now = still?.results[0];
     const admin = now?.["admin"] === 1;

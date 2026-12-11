@@ -126,6 +126,15 @@ describe("GET /api/members", () => {
     // A row the updater cleared (no notice) is no notice.
     await t.db.prepare("UPDATE update_status SET notice = NULL WHERE id = 1").run();
     expect((await json(await read("/api/members", ROOT)))["update"]).toBeNull();
+    // A cleared row the updater has not touched for two days says it has stopped (#142); NOW is 2026-11-17T09:00:00Z.
+    await t.db.prepare("UPDATE update_status SET at = '2026-11-15T09:00:01.000Z' WHERE id = 1").run();
+    expect((await json(await read("/api/members", ROOT)))["update"]).toBeNull();
+    await t.db.prepare("UPDATE update_status SET at = '2026-11-15T08:59:59.000Z' WHERE id = 1").run();
+    expect((await json(await read("/api/members?set=mini", CHAIR)))["update"]).toEqual({
+      notice: "stopped",
+      version: "v1.2.0",
+      at: "2026-11-15T08:59:59.000Z",
+    });
     await t.db.prepare("UPDATE update_status SET notice = 'failing' WHERE id = 1").run();
     // Not in a member's or an alternate's reduced roster, nor another set's chair's or a stranger's read, and never the public snapshot.
     for (const as of [PAT, ALT, OTHER_CHAIR, "stranger@example.org"]) {

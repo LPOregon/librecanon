@@ -1167,6 +1167,9 @@ test("shows a chair and an admin what the updater reported, in words that say wh
   update = { notice: "failing", version: null, at: "2026-12-08T04:00:00.000Z" };
   await page.reload();
   await expect(page.getByText("This site has not been able to update itself for three days.")).toContainText("npx librecanon check");
+  update = { notice: "stopped", version: "v1.2.0", at: "2026-12-08T04:00:00.000Z" };
+  await page.reload();
+  await expect(page.getByText("This site's updater has not reported for two days")).toContainText("npx librecanon check");
   update = { notice: "reinstall", version: "v2.0.0", at: "2026-12-08T04:00:00.000Z" };
   await page.reload();
   await expect(page.getByText("Version v2.0.0 cannot be installed over this site's database.")).toContainText("SETUP.md has the steps.");

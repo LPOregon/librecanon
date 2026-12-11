@@ -971,6 +971,9 @@
       {:else if update.notice === "failing"}
         This site has not been able to update itself for three days. The site may need its operator;
         <code>{"npx librecanon check --org <your organization>"}</code> shows why.
+      {:else if update.notice === "stopped"}
+        This site's updater has not reported for two days, so the site is not taking new versions. The site may need its operator;
+        <code>{"npx librecanon check --org <your organization>"}</code> shows why.
       {:else}
         {what} cannot be installed over this site's database. Download a backup, set the site up again from the new version, then restore the
         backup. SETUP.md has the steps.

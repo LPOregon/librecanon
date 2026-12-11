@@ -1325,7 +1325,8 @@ writer or restore cannot store text no reader can parse; `snapshot_body.body` (n
     start from) and one row per step applied (`NNNN-<name>`). Written by setup and by the updater, read by `GET /api/health`.
     Operational state: not in the archive, and a restore leaves it alone.
 25. **`update_status`** (singleton row `id = 1`, §15 Engine updates): `notice` (`'reinstall' | 'rolled back' | 'failing'`, or null), `version`,
-    `at`. Written by the updater after each run; Admin shows the notice to chairs and admins only. No address, no fingerprint.
+    `at`. Written by the updater after each run; Admin shows the notice to chairs and admins only. A row with no notice whose `at` is
+    more than two days old is read out as `stopped`: the daily updater has not reported (it refreshes `at` after every run it finishes, one that errors included), so the site takes no new versions (#142). No address, no fingerprint.
     Operational state: not in the archive, and a restore leaves it alone.
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
@@ -1997,6 +1998,10 @@ in the full admin archive.
   (§9, decided 2026-12-08 after a simulated first-time-user round: as in a meeting, those who read along may speak). They may not develop, edit,
   file or amend; the Worker allows `POST /api/passage-ideas` (capture) and replies to the `comment` roles and keeps edit and file with
   the author or chair (`propose` roles).
+  A resend of a comment the same person posted there in the last ten minutes (same proposal, text, quote and reply, not withdrawn; a second
+  tab, or a retry after an unconfirmed answer) is answered `201` with that comment's id and writes nothing, so it is never posted twice;
+  the same words posted later (after a revision, say) are a new comment (#147,
+  decided 2026-12-11 over a client-made key, which a second tab would not share and which needed a new column).
 - **Reply** on a comment (`replyTo`, the id of a public comment on the same proposal; 2026-12-09) posts an ordinary comment that
   names the one it answers ("replying to Name"). Anyone who may comment may reply; a reply to a comment on another proposal, a
   private reply or a missing comment is `404`.
@@ -2330,7 +2335,7 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
   and stays the key `member_roles` joins on. The id is the only handle the browser gets:
   fingerprints and emails still never leave the Worker. **`GET /api/members?set=<id>`** (the chair
   of that set, or an admin) returns `{ people: [{ id, name, admin, role, founding? }], drift: null | { since, step }, update: null | { notice, version, at } }` for the set's people (`drift` is
-  the sign-in list's out-of-step marker, above; `update` is the updater's one `update_status` row, §15 Engine updates: `notice` is `reinstall`, `rolled back` or `failing`, and Admin words it for a chair or an admin, who are the only readers) (an admin may also list people with
+  the sign-in list's out-of-step marker, above; `update` is the updater's one `update_status` row, §15 Engine updates: `notice` is `reinstall`, `rolled back`, `failing` or `stopped` (table 25), and Admin words it for a chair or an admin, who are the only readers) (an admin may also list people with
   no role in the set, `role: null`; without `set` an admin gets everyone on the instance, all with `role: null`, and anyone else is refused; `400` for a malformed `set`, `404` for an admin naming a set that is not there), served as a read like the sign-in routes, `private,
   no-store`, never edge-cached and never in the snapshot, refused for everyone else whatever the
   visibility (§20). Decided 2026-12-09 (operator): **anyone else holding a role in that set** (member, alternate, non-voting) gets the
@@ -2845,8 +2850,9 @@ writes chooses the engine version.
     Setup puts a secret only when one is missing or a token is made again, and then says to run it again after that release.
   - **The notice.** The updater records its last run in KV and one row in `update_status` (neither is part of a backup nor changed
     by a restore). Chairs and admins (never the snapshot) see in Admin when a release was installed and removed again, when the
-    updater has failed three days running, or when the site must be set up again; this replaces #16's planned "engine is behind"
-    notice for an instance that runs the updater.
+    updater has failed three days running, when the site must be set up again, or when the updater has not reported for two days
+    (`stopped`, #142); this replaces #16's planned "engine is behind" notice for an instance that runs the updater. An operator who
+    removes the updater deletes the `update_status` row too (`DELETE FROM update_status`), or chairs see `stopped` from then on.
   - **A fresh site.** Setup uploads the site Worker as a placeholder (it answers `503 {"engine": "none"}`) carrying every binding the
     site needs, and installs the updater with a five-minute Cron Trigger and polls its KV `last` record. A site whose health check
     names the engine `none` is a fresh site: `decide()` deploys the release at once with every step not yet applied, with no
@@ -2861,7 +2867,7 @@ writes chooses the engine version.
 - No person approves an update inside the app, and there is no "upgrade" button: an admin has
   nothing to judge it by. New term's engine step shows the running engine version. A notice when the
   deployed engine is behind the latest release is planned (#16); an instance that updates itself shows
-  chairs and admins the updater's own notice instead (an update taken back, updates failing, set up again).
+  chairs and admins the updater's own notice instead (an update taken back, updates failing, the updater stopped, set up again).
 - What this rests on: trust in whoever can publish a release in the engine repository. The hash
   shows only that the download was not altered on the way; it is published with the release, so
   it is no defence against a release that is itself bad. That is the waiting period's job.

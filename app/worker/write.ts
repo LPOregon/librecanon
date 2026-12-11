@@ -82,6 +82,8 @@ async function readJson(request: Request, keys: readonly string[], maxBytes: num
   return parsed as Record<string, unknown>;
 }
 
+/** How long the same comment sent again counts as a resend of the stored one (#147). */
+const RESEND_WINDOW_MS = 10 * 60_000;
 const positive = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0;
 
 /** POST /api/comment {set, number, quote?, replyTo?, body}: every role may comment, on a proposal of the set named, or reply to one of its public comments. */
@@ -106,10 +108,28 @@ async function comment(ctx: Ctx): Promise<Response> {
   // The role is for the set in the request, so the proposal must belong to that set (and a missing one looks the same).
   const proposal = await db.prepare("SELECT id FROM proposals WHERE number = ? AND set_id = ?").bind(number, set).first<{ id: string }>();
   if (!proposal) return refuse(404, "not-found");
+  // A resend of a comment already stored (a second tab, or a retry after an unconfirmed answer) answers with that comment (#147, SPEC §9).
+  // Only a recent one: the same words posted again later (after a revision) are a new comment.
+  const same =
+    "author_fingerprint = ? AND set_id = ? AND proposal_id = ? AND committee_only = 0 AND withdrawn_at IS NULL AND body = ? AND quote IS ? AND reply_to IS ? AND julianday(created_at) > julianday(?)";
+  const since = new Date((Date.parse(now) || Date.now()) - RESEND_WINDOW_MS).toISOString();
+  const sameParams = [member.fingerprint, set, proposal.id, text_, quote ?? null, replyTo ?? null, since];
+  const stored = async (): Promise<Response | null> => {
+    const row = await db
+      .prepare(`SELECT id FROM comments WHERE ${same} ORDER BY id LIMIT 1`)
+      .bind(...sameParams)
+      .first<{ id: number }>();
+    if (!row) return null;
+    const v = await readVersion(db).first<{ dataVersion: number }>();
+    return created({ id: row.id, dataVersion: v?.dataVersion ?? null });
+  };
+  const already = await stored();
+  if (already) return already;
   const done = await commitStored(
     ctx,
     [
       roleGuard(db, member.fingerprint, set, MAY.comment),
+      guard(db, `NOT EXISTS (SELECT 1 FROM comments WHERE ${same})`, ...sameParams),
       // A reply answers a public comment on this same proposal that its author has not withdrawn; a missing one reads as not-found.
       replyTo === undefined
         ? guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ?)", set, proposal.id)
@@ -130,10 +150,12 @@ async function comment(ctx: Ctx): Promise<Response> {
     ],
     commentPatch(ctx, set, proposal.id),
   );
-  if (done.conflict)
-    return (await roleStill(db, member.fingerprint, set, MAY.comment)) ? refuse(404, "not-found") : refuse(403, "forbidden");
-  // results[2] is the comment insert (after the two guards); [4] is the version read.
-  return created({ id: done.results[2]?.meta?.last_row_id ?? null, dataVersion: done.results[4]?.results?.[0]?.["dataVersion"] ?? null });
+  if (done.conflict) {
+    if (!(await roleStill(db, member.fingerprint, set, MAY.comment))) return refuse(403, "forbidden");
+    return (await stored()) ?? refuse(404, "not-found");
+  }
+  // results[3] is the comment insert (after the three guards); [5] is the version read.
+  return created({ id: done.results[3]?.meta?.last_row_id ?? null, dataVersion: done.results[5]?.results?.[0]?.["dataVersion"] ?? null });
 }
 
 /**

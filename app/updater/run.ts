@@ -372,14 +372,15 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
     if (o.gaveUp) return st.healthy ? "rolled back" : undefined;
     return o.outcome === "error" ? undefined : null;
   })();
-  if (notice !== undefined) {
-    try {
+  try {
+    if (notice !== undefined)
       await env.DB.prepare("INSERT OR REPLACE INTO update_status (id, notice, version, at) VALUES (1, ?, ?, ?)")
         .bind(notice, st.version, at)
         .run();
-    } catch (e) {
-      console.log(`update_status not written: ${message(e)}`);
-    }
+    // Still reporting: a row with no notice keeps its time fresh, or the site would read it as stopped (#142); a notice keeps its own time.
+    else await env.DB.prepare("UPDATE update_status SET at = ? WHERE id = 1 AND notice IS NULL").bind(at).run();
+  } catch (e) {
+    console.log(`update_status not written: ${message(e)}`);
   }
   return last;
 }

@@ -292,6 +292,64 @@ describe("POST /api/comment", () => {
     expect((await send(comment({ replyTo: first, body: "Agreed." })))?.status).toBe(404);
     expect(await count("comments")).toBe(1);
   });
+
+  it("answers a resend of the same comment with the one already stored, writing nothing (#147)", async () => {
+    await seed();
+    const first = await body(await send(comment()));
+    const again = (await send(comment()))!;
+    expect(again.status).toBe(201);
+    expect(await body(again)).toEqual(first);
+    expect(await count("comments")).toBe(1);
+    expect(await version()).toBe(2);
+  });
+
+  it("stores the same text again when its quote or reply differs, or after the first was withdrawn", async () => {
+    await seed();
+    const first = (await body(await send(comment())))["id"] as number;
+    await send(comment({ quote: "The seat" }));
+    await send(comment({ replyTo: first }));
+    expect(await count("comments")).toBe(3);
+    await send(post("/api/comment/withdraw", { set: "birthday-party", id: first }));
+    expect((await send(comment()))?.status).toBe(201);
+    expect(await count("comments")).toBe(4);
+  });
+
+  it("stores the same text again once the resend window has passed, and answers a resend with the oldest recent one", async () => {
+    await seed();
+    const at = (ms: number) => deps({ now: () => new Date(Date.parse(NOW) + ms).toISOString() });
+    const first = (await body(await send(comment())))["id"];
+    expect((await body((await send(comment(), at(10 * 60_000 + 1)))!))["id"]).not.toBe(first); // ten minutes on: a new comment
+    expect(await count("comments")).toBe(2);
+    expect((await body((await send(comment(), at(5 * 60_000)))!))["id"]).toBe(first); // both are recent: the first one answers
+    expect(await count("comments")).toBe(2);
+  });
+
+  it("stores one comment when the same text lands from another tab between the check and the write", async () => {
+    await seed();
+    let raced = false;
+    const wrap = (st: D1Statement): D1Statement => ({
+      bind: (...v) => wrap(st.bind(...v)),
+      first: async () => {
+        const r = await st.first();
+        if (!raced) {
+          raced = true;
+          await send(comment());
+        }
+        return r as never;
+      },
+      all: () => st.all(),
+      run: () => st.run(),
+    });
+    const racing: D1 = {
+      prepare: (sql) => (sql.startsWith("SELECT id FROM comments WHERE author_fingerprint") ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)),
+      batch: (s) => t.db.batch(s),
+    };
+    const res = (await send(comment(), deps({ db: racing })))!;
+    expect(raced).toBe(true);
+    expect(res.status).toBe(201);
+    expect((await body(res))["id"]).toBe(1);
+    expect(await count("comments")).toBe(1);
+  });
 });
 
 describe("POST /api/comment/withdraw", () => {

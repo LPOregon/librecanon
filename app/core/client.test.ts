@@ -177,6 +177,8 @@ describe("loadRoster", () => {
       drift: null,
       update: noVersion,
     });
+    const stopped = { ...update, notice: "stopped" };
+    expect(await loadRoster("s", answer(200, { people: [pat], update: stopped }))).toMatchObject({ update: stopped });
     for (const bad of [
       null,
       "junk",

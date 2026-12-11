@@ -90,12 +90,12 @@ export type Person = { id: number; name: string; admin: boolean; role: string | 
 /** The sign-in list may be out of step with the committee list since `since`, after `step` (SPEC §10). */
 export type SignInDrift = { since: string; step: string };
 /** What the updater last reported, for chairs and admins (SPEC §7 table 25, §15): the notice, the release it is about and when. */
-export type UpdateNotice = { notice: "reinstall" | "rolled back" | "failing"; version: string | null; at: string };
+export type UpdateNotice = { notice: "reinstall" | "rolled back" | "failing" | "stopped"; version: string | null; at: string };
 export type Roster =
   | { ok: true; people: Person[]; drift: SignInDrift | null; newTerm?: CycleClose; update?: UpdateNotice }
   | { ok: false; refusal: Refusal | null };
 const DRIFT_STEPS: readonly unknown[] = ["remove", "tidy", "held", "missing", "restore"];
-const UPDATE_NOTICES: readonly unknown[] = ["reinstall", "rolled back", "failing"];
+const UPDATE_NOTICES: readonly unknown[] = ["reinstall", "rolled back", "failing", "stopped"];
 
 /**
  * GET /api/members?set=<id> (SPEC §10): the set's people, for its chair or an admin; with no set, everyone on the instance, for an admin. A read, so a failure is shown and the screen stays as it

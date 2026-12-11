@@ -83,6 +83,8 @@ class Db {
   statements: string[] = [];
   row: { notice: string | null; version: string | null } | null = null;
   writes = 0;
+  /** Times an error run refreshed on a row with no notice. */
+  touched: string[] = [];
   constructor(
     private events: string[],
     private tick: () => void,
@@ -107,8 +109,12 @@ class Db {
       },
       run: async () => {
         this.tick();
-        if (!sql.startsWith("INSERT OR REPLACE INTO update_status")) throw new Error("unexpected run() " + sql);
         if (this.failNotice) throw new Error("D1_ERROR: notice write failed");
+        if (sql.startsWith("UPDATE update_status SET at = ? WHERE id = 1 AND notice IS NULL")) {
+          if (this.row && this.row.notice === null) this.touched.push(args[0] as string);
+          return {};
+        }
+        if (!sql.startsWith("INSERT OR REPLACE INTO update_status")) throw new Error("unexpected run() " + sql);
         this.writes++;
         this.row = { notice: args[0] as string | null, version: args[1] as string | null };
         return {};
@@ -1048,7 +1054,17 @@ describe("errors", () => {
     h.w.feedDown = true;
     expect((await h.run()).outcome).toBe("error");
     expect(h.db.writes).toBe(0);
+    expect(h.db.touched).toEqual([]);
     expect(h.db.row).toEqual({ notice: "rolled back", version: "v1.2.4" });
+  });
+
+  it("an error run keeps a row with no notice fresh, so the site does not read the updater as stopped (#142)", async () => {
+    const h = harness();
+    h.db.row = { notice: null, version: "v1.2.3" };
+    h.w.feedDown = true;
+    expect((await h.run()).outcome).toBe("error");
+    expect(h.db.writes).toBe(0);
+    expect(h.db.touched).toHaveLength(1);
   });
 
   it("a notice that cannot be written is logged and ignored", async () => {
