@@ -149,7 +149,7 @@ test("search finds by title, id and proposer", async ({ page }) => {
   await expect(page.locator('a.title[href="#/birthday-party/p/4.0"]')).toHaveCount(0);
   await search.fill("  WAITING PERIOD ");
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
-  await expect(page.locator('a.title[href="#/birthday-party/p/1b"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/5"]')).toBeVisible();
   await expect(page.locator('a.title[href="#/birthday-party/p/2"]')).toHaveCount(0);
   await search.fill("zzzz");
   await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
@@ -175,7 +175,9 @@ test("article filter shows one group; group heads are headings with counts", asy
   await expect(page.getByRole("heading", { level: 2, name: /^Article XII · Elections\s*2$/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Nominees must be registered members, with a waiting period" })).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Permit fusion nominees from other parties only when no registered member runs" }),
+    page.getByRole("link", {
+      name: "Nominate a sustaining member who is not registered with the Party only when no registered member runs",
+    }),
   ).toBeVisible();
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
   const proposals = page.getByRole("searchbox", { name: "Find a proposal" });

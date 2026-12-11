@@ -15,7 +15,7 @@ const decided = (status: string) => (p: { revision: number; blanks: unknown }) =
     {
       id: "1",
       status,
-      date: "2026-03-03",
+      date: "2026-11-10",
       by: "Chair",
       tally: { yes: 9, no: 3, abstain: 1 },
       boundRev: p.revision,

@@ -404,7 +404,7 @@ test("an unpicked borrowed blank blocks Save", async ({ page }) => {
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(
     dialog.getByText("Before saving:").getByRole("link", {
-      name: /The wording uses #4\.1’s blank “Registered members needed to nominate an outside candidate” without a value\. Choose its value under Selected changes, or reword it\./,
+      name: /The wording uses #4\.1’s blank “Registered members needed to nominate a member not registered with the Party” without a value\. Choose its value under Selected changes, or reword it\./,
     }),
   ).toBeVisible();
   expect(sent).toHaveLength(0);

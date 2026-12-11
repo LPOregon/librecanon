@@ -255,7 +255,7 @@ phone (< 48rem)
   popover with the name (and “Admin” when the admin flag is set), the role in the active set in plain words with one line on what it permits, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
   and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8). On a screen with no set, the Theme menu holds the name, the admin flag and Sign out; when signed out, a quiet
   theme control sits beside “Sign in”.
-- **Document title**: `document.title` updates with the route and set (`“#4.1 Raised quorum… · The Birthday Party — LibreCanon”`,
+- **Document title**: `document.title` updates with the route and set (`“#4.1 Require a minimum turnout… · The Birthday Party — LibreCanon”`,
   `“Bylaws · The Birthday Party — LibreCanon”`), keeping hash routing unchanged.
 - The bar is sticky at the top on desktop. On phones the top bar scrolls away and the bottom
   nav stays. It wraps rather than widening the page when text is large; `--bar-h`, which sticky

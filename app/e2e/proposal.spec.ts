@@ -278,7 +278,7 @@ test("relations: alternatives in the meta line and as rows", async ({ page }) =>
   await expect(page.getByText(/alternative:/)).toBeVisible();
   const rows = page.locator("section", { has: page.getByRole("heading", { name: "Alternatives" }) }).locator("ul.rows > li");
   await expect(rows).toHaveCount(1);
-  await expect(rows.getByRole("link", { name: /Raised quorum for other-party/ })).toHaveAttribute("href", "#/birthday-party/p/4.1");
+  await expect(rows.getByRole("link", { name: /Require a minimum turnout to nominate/ })).toHaveAttribute("href", "#/birthday-party/p/4.1");
 });
 
 test("amendments are rows on the parent; the amendment names its parent", async ({ page }) => {

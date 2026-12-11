@@ -1,4 +1,4 @@
-# TEST FIXTURE, not a working instance: a fictional party in the fictional state of Pellmont (SPEC.md §17). One folder per organization under texts/.
+# TEST FIXTURE, not a working instance: a fictional national party (SPEC.md §17). One folder per organization under texts/.
 v: 2                       # format version (SPEC.md §15)
 id: birthday-party
 name: The Birthday Party
@@ -18,13 +18,13 @@ documents:
     amendment_rules:
       - articles: [II, III, IX, XII, XIII, XVIII]
         label: Exceptional procedure
-        detail: Three-fourths vote at two successive annual conventions (Art. XVIII Sec. 2).
+        detail: Three-fourths vote at two successive annual conventions (Article XVIII, Section 2).
       - articles: [XV]
         label: Delayed effect
-        detail: Takes effect two years after final adoption (Art. XVIII Sec. 1).
+        detail: Takes effect two years after final adoption (Article XVIII, Section 1).
     default_rule:
       label: Ordinary procedure
-      detail: Two-thirds vote at two successive annual conventions (Art. XVIII Sec. 1).
+      detail: Two-thirds vote at two successive annual conventions (Article XVIII, Section 1).
 
 # Status vocabulary (SPEC.md §5).
 statuses:

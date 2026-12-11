@@ -203,7 +203,7 @@ A document file (`texts/<set>/<file>.md`, as listed in `config.yml`):
 ---
 title: The Birthday Party Bylaws
 source: <url of signed PDF>
-adopted: 2025-09-20 (Pellmont State Convention)
+adopted: 2025-04-12 (Annual Convention, Port Hamlet)
 ---
 
 # The Birthday Party Bylaws

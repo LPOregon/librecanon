@@ -1,10 +1,10 @@
-# TEST FIXTURE: proposals of a fictional organization (The Birthday Party, in the fictional state of
-# Pellmont), encoded as exact edits to texts/birthday-party/bylaws.md. Every rule, argument and person
-# here is invented; a few names nod to the band of the same name, and nothing is attributed to it or
-# its members.
+# TEST FIXTURE: proposals of a fictional organization (The Birthday Party, a national party of an
+# unnamed country), encoded as exact edits to texts/birthday-party/bylaws.md. Every rule, argument and
+# person here is invented; a few names nod to the band of the same name, and nothing is attributed to
+# it or its members.
 #
 # Each edit is a literal find/replace; `find` must occur exactly once in the proposal's base
-# text (main, or the parent proposal's text when `parent` is set). the seed import
+# text (main, or the parent proposal's text when `parent` is set). The seed import
 # verifies that.
 
 set: birthday-party
@@ -22,45 +22,42 @@ proposals:
       People who direct the Party between conventions should carry its name on their own registration.
 
   - id: "1a"
-    title: District representative eligibility clarified
+    title: Assign members to state caucuses by voter registration
     proposer: Wren Ashby
     edits:
-      - find: "at least five sustaining members from it"
-        replace: "at least five eligible members from it"
-      - find: "the district shown in the Party's records 30 days before the convention"
-        replace: "the district shown in the state voter file 45 days before the convention"
-      - find: "shall appoint a sustaining member to serve out the term"
-        replace: "shall appoint an eligible member registered in that district to serve out the term"
+      - find: "the state shown in the Party's records thirty days before the convention"
+        replace: "the state of the member's voter registration sixty days before the convention"
+      - find: "shall appoint a sustaining member from that state to serve out the term"
+        replace: "shall appoint a sustaining member registered to vote in that state to serve out the term"
     justification: >-
-      The Party's own records lag behind address changes, so caucus assignments drift. The state
-      voter file is public and dated, and forty-five days lines the cutoff up with the convention call.
-      Replacement representatives should meet the same test as elected ones.
+      The Party's own records lag behind address changes, so members are sent to the wrong caucus.
+      A voter registration is public and dated. Sixty days matches the notice of the annual
+      convention in Article X, Section 1, so the caucus rolls close on the day the notice goes out.
+      A replacement representative should meet the same test as an elected one.
 
   - id: "1b"
-    title: Waiting period change for convention district caucuses
+    title: Use the same caucus cutoff in the convention article
     proposer: Imogen Vale
     edits:
-      - find: "for the district in the Party's records thirty days prior to the convention."
-        replace: "for the district in the Party's records forty-five days prior to the convention."
-      - find: "whose district in the Party's records thirty days prior to the convention is that district"
-        replace: "whose district in the state voter file forty-five days prior to the convention is that district"
-    justification: Keeps Article X in step with #1a.
-    notes: >-
-      Sec. 3 still points to the Party's records while Sec. 4 (like #1a) points to the state voter
-      file. Encoded as submitted; the committee may want both sections to name the same source.
+      - find: "each votes only for the state in the Party's records thirty days before the convention."
+        replace: "each votes only for the state of the member's voter registration sixty days before the convention."
+      - find: "whose state in the Party's records thirty days before the convention is that state"
+        replace: "whose state of voter registration sixty days before the convention is that state"
+    justification: >-
+      Article X repeats the caucus cutoff in Sections 3 and 4. This gives both the wording of #1a,
+      so the two articles cannot disagree. It should pass only together with #1a.
 
   - id: "1c"
-    title: National convention delegates must be registered members of the Party
+    title: Alliance delegates must be registered members of the Party
     proposer: Tobias Marsh
     edits:
       - find: "(c) free of any voter registration naming a different party."
         replace: "(c) registered members of the Party."
     justification: >-
-      Delegates speak for Pellmont at the national convention; an unaffiliated voter should not
-      hold that seat.
+      Delegates speak for the Party at the Alliance's congress; a voter who has left party
+      preference blank should not hold that seat.
     notes: >-
-      Article XV amendments take effect two years after final adoption (Art. XVIII Sec. 1). The only
-      Article XV edit in this fixture.
+      Changes to Article XV take effect two years after final adoption (Article XVIII, Section 1).
 
   - id: "2"
     title: Circulate minutes within two weeks
@@ -83,10 +80,11 @@ proposals:
     justification: >-
       Today only the Executive Committee can start a nomination. Members who want a candidate on
       the ballot should have a route of their own; last cycle's "Release the Bats" signature drive
-      showed how many would use it.
+      showed how many would use it. The Article would then cover how a convention comes to be
+      called as well as how it runs, so its heading becomes "Nominating Procedures".
 
   - id: "4.0"
-    title: Let every attending member vote on all nominations, statewide and district
+    title: Let every attending member vote on all nominations, national and district
     proposer: Wren Ashby
     alternatives: ["4.1"]
     edits:
@@ -94,13 +92,14 @@ proposals:
         replace: "may vote on nominations for every office."
     justification: >-
       A district nomination can be settled by the two or three members who live there. Opening every
-      nomination to the whole floor makes each nominee answer to the Party as a whole.
+      nomination to the whole floor makes each nominee answer to the Party as a whole. #4.1 answers
+      the same problem with a minimum turnout instead; the committee should recommend one of the two.
     problems: >-
       Without a waiting period, a voter who changes registration the week before the convention can
       vote on every nomination.
 
   - id: "4.1"
-    title: Raised quorum for other-party nominees
+    title: Require a minimum turnout to nominate a member not registered with the Party
     proposer: Tobias Marsh
     alternatives: ["4.0"]
     edits:
@@ -109,14 +108,16 @@ proposals:
           A convention may nominate a candidate who is not a registered member only if no fewer than [[X]] registered members are signed in.
           For any other nomination, a majority of the registered members signed in at the convention is a quorum.
     justification: >-
-      An outside candidate should need a real turnout, not a handful of members in a back room.
-      Ten seems right to me.
+      Article XII lets a convention fall back on a sustaining member who is not registered with the
+      Party. That choice should need a real turnout, not a handful of members in a back room.
+      Ten seems right to me. This is the narrower answer to the problem #4.0 raises: it keeps
+      district nominations with the district's own members.
     problems: Hard to check at the sign-in table on the morning of the convention.
     blanks:
       X:
-        label: Registered members needed to nominate an outside candidate
+        label: Registered members needed to nominate a member not registered with the Party
         candidates: ["10"]
-    notes: The proposer suggests ten but left the number open, so it is a blank.
+    notes: The proposer suggests ten but left the number open for the committee to fill.
 
   - id: "4.2"
     title: Waiting period for voting members
@@ -127,11 +128,13 @@ proposals:
       - find: "at least thirty days"
         replace: "at least forty-five days"
     justification: >-
-      A waiting period stops last-minute registrations from deciding nominations, and the longer
-      notice gives members time to qualify. Works with either #4.0 or #4.1.
+      A waiting period stops last-minute registrations from deciding nominations. The notice moves
+      to forty-five days so that it goes out no later than the day the voting roll closes; with
+      thirty days' notice a convention could be announced after its roll had already closed.
+      Works with either #4.0 or #4.1.
     notes: >-
-      Read with #4.0, the eligibility sentence becomes one composed sentence that the app flags for
-      review.
+      If #4.0 also passes, both change the eligibility sentence, and the combined wording should be
+      read over.
 
   - id: "4.3"
     title: Sixty-day convention notice
@@ -139,6 +142,9 @@ proposals:
     edits:
       - find: "at least thirty days"
         replace: "at least sixty days"
+    justification: >-
+      Members travel from every state, and thirty days is too short to arrange it. Sixty days
+      matches the notice of the annual convention in Article X, Section 1.
     notes: "Changes the same words as #4.2, so the two cannot both pass as written."
 
   - id: "4.4"
@@ -147,6 +153,9 @@ proposals:
     edits:
       - find: "to all sustaining members by mail"
         replace: "to all sustaining members by email"
+    justification: >-
+      Postage for a national mailing is the largest single cost of a nominating convention, and
+      the Secretary already holds an email address for every sustaining member.
     notes: "Changes a different part of the same sentence as #4.2, so both can pass together."
 
   - id: "5"
@@ -162,11 +171,12 @@ proposals:
         replace: ""
     justification: >-
       The Party's nominees should be people who chose the Party on their own registration, and not
-      the week before the convention.
-    notes: Needs the exceptional procedure because it changes Article XII (three-fourths at two conventions).
+      the week before the convention. #5-alt keeps the fallback to a sustaining member in a narrower
+      form; the two cannot both pass.
+    notes: Article XII changes only by the exceptional procedure (Article XVIII, Section 2).
 
   - id: "5-alt"
-    title: Permit fusion nominees from other parties only when no registered member runs
+    title: Nominate a sustaining member who is not registered with the Party only when no registered member runs
     proposer: Rowan Tull
     alternatives: ["5"]
     edits:
@@ -177,8 +187,10 @@ proposals:
           and the most votes is the nominee.
           A nomination does not make the Party answerable for the nominee's other positions.
     justification: >-
-      A sympathetic candidate from another party can still carry the Party's line when no member
-      wants to run, and the last sentence makes clear what a nomination does and does not mean.
+      A sustaining member who is registered with another party, or with none, can still carry the
+      Party's line when no registered member wants to run, and the last sentence makes clear what a
+      nomination does and does not mean. Offered in place of #5, which removes the fallback.
+    notes: Article XII changes only by the exceptional procedure (Article XVIII, Section 2).
 
   - id: "6"
     title: Nominees must attend their nominating convention
@@ -192,30 +204,33 @@ proposals:
       A nominee who will not face the members who nominate them is unlikely to face the voters
       either.
     notes: >-
-      Inserted after the Article XI quorum sentence, so it sits beside any #4 variant and #3. With
-      #4.1 it is the fixture's case of a replaced sentence with an insertion right after it.
+      Added after the quorum sentence of Article XI, so it can pass with #3 and with any of #4.0
+      to #4.4.
 
   - id: "7"
-    title: Send meeting notices to the whole membership
+    title: Send meeting notices to every sustaining and emeritus member
     proposer: Wren Ashby
     edits:
       - find: "to every member of the Executive Committee."
-        replace: "to every member of the Party."
-    notes: Members have no way to learn when the Executive Committee meets.
+        replace: "to every sustaining and emeritus member of the Party."
+    justification: >-
+      Sustaining and emeritus members have no way to learn when the Executive Committee meets.
+      Every member of the Executive Committee is a sustaining or emeritus member, so none of them
+      loses notice.
 
   - id: "8"
-    title: Exceptional amendment for a wider purposes clause
+    title: Widen the purposes clause
     proposer: Rowan Tull
     edits:
-      - find: "The sole business of the Party is to place its candidates on the Pellmont ballot and to carry them to victory in public elections."
+      - find: "The sole business of the Party is to place its candidates on the ballot in every state and to carry them to victory in public elections."
         replace: |-
           The Party exists to advance its Founding Charter by:
 
           (a) running candidates for public office and supporting them in public elections;
 
-          (b) drafting and promoting changes to state and local law;
+          (b) drafting and promoting changes to federal, state, and local law;
 
-          (c) founding and supporting local chapters throughout Pellmont; and
+          (c) chartering and supporting chapters in every state; and
 
           (d) publishing its newsletter, Prayers on Fire, and holding public forums on questions of self-government.
     justification: >-
@@ -235,8 +250,8 @@ proposals:
       Items (a) to (d) are written so that each can be read alone in a chapter charter, and none
       of them commits the Party to any particular policy.
     notes: >-
-      Article II falls under the exceptional procedure (Art. XVIII Sec. 2): three-fourths at two
-      successive annual conventions.
+      Article II changes only by the exceptional procedure (Article XVIII, Section 2): three-fourths
+      at two successive annual conventions.
 
   - id: "9"
     title: Vacate seats after repeated absences
@@ -246,7 +261,7 @@ proposals:
         replace: |-
           ### Sec. 6. Absences and Vacated Seats
 
-          A member of the Executive Committee who misses three regular meetings in a row without leave of the Committee vacates the seat at the close of the third missed meeting.
+          A member of the Executive Committee who misses three regular meetings in a row without leave of the Executive Committee vacates the seat at the close of the third missed meeting.
 
           A member who joins a meeting by telephone or video counts as present.
           Absence from a special meeting is not counted.
@@ -254,15 +269,15 @@ proposals:
           ## Article VIII – Finances
     justification: >-
       Seats held by people who never come make quorum harder for everyone else. Three missed
-      regular meetings in a row is most of a year.
-    notes: Numbered 6 as the next free section.
+      regular meetings in a row is about half a year.
+    notes: Numbered 6 as the next free section of Article VII.
 
   - id: "3a"
     title: Convene before the filing deadline
     proposer: Imogen Vale
     edits:
       - find: "as candidates for public office."
-        replace: "as candidates for public office, at least thirty days before the state filing deadline."
+        replace: "as candidates for public office, and it shall meet at least thirty days before the filing deadline for each office it fills."
     justification: >-
       Nominees need time to gather signatures and file. A convention after the deadline nominates
       no one.
@@ -277,8 +292,8 @@ rebases:
 - id: typo-away-from-4.2
   proposal: '4.2'
   main:
-  - find: that the quorum for election of district representatives
-    replace: that the quorum for the election of district representatives
+  - find: that the quorum for election of a state's representatives
+    replace: that the quorum for the election of a state's representatives
   expect: {result: rebased, edits_unchanged: true}
 - id: main-fix-inside-4.2-sentence
   proposal: '4.2'

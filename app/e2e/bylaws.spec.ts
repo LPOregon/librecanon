@@ -69,7 +69,7 @@ test("head: context label, one title, the status line, no switch for one documen
 test("the body skips the front matter and the title line", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await expect(page.locator(".doc")).toContainText("Article I – Name");
-  await expect(page.locator(".doc")).not.toContainText("adopted: 2025-09-20");
+  await expect(page.locator(".doc")).not.toContainText("adopted: 2025-04-12");
   await expect(page.getByText("The Birthday Party Bylaws", { exact: true })).toHaveCount(1);
 });
 
@@ -105,7 +105,7 @@ test("the margin holds a card for each open proposal touching a section", async 
   await expect(links).toHaveText(["#2", "#7", "#9"]);
   await expect(links.nth(1)).toHaveAttribute("href", "#/birthday-party/p/7");
   await expect(secHead(page, "Sec. 5. Meetings").locator('.margin-card[data-proposal-id="7"] a.title')).toHaveText(
-    /meeting notices to the whole membership/i,
+    /meeting notices to every sustaining and emeritus member/i,
   );
   await expect(secHead(page, "Article I – Name").locator(".margin-card")).toHaveCount(0);
   await page.goto("/#/lp-national/text/special-rules");
@@ -333,9 +333,9 @@ test.describe("short window", () => {
   test("contents: the rail keeps the marked entry in view", async ({ page }) => {
     await page.goto("/#/birthday-party/text");
     await page
-      .getByRole("heading", { level: 2, name: "Article XV – National Convention Delegates", exact: true })
+      .getByRole("heading", { level: 2, name: "Article XV – Alliance Delegates", exact: true })
       .evaluate((el) => el.scrollIntoView({ block: "start" }));
-    const entry = toc(page).getByRole("button", { name: "Article XV – National Convention Delegates", exact: true });
+    const entry = toc(page).getByRole("button", { name: "Article XV – Alliance Delegates", exact: true });
     await expect(entry).toHaveAttribute("aria-current", "location");
     await expect(entry).toBeInViewport({ ratio: 1 });
   });

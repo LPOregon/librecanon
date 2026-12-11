@@ -1,7 +1,7 @@
 ---
 title: The Birthday Party Bylaws
 source: https://example.org/birthday-party/bylaws.pdf
-adopted: 2025-09-20 (Pellmont State Convention)
+adopted: 2025-04-12 (Annual Convention, Port Hamlet)
 ---
 
 # The Birthday Party Bylaws
@@ -12,11 +12,11 @@ This body is called The Birthday Party, and these bylaws refer to it as the Part
 
 ## Article II – Purposes
 
-The sole business of the Party is to place its candidates on the Pellmont ballot and to carry them to victory in public elections.
+The sole business of the Party is to place its candidates on the ballot in every state and to carry them to victory in public elections.
 
 ## Article III – Founding Charter
 
-The Party holds itself bound by its Founding Charter, which members call the Junkyard Charter after the hall where it was signed, and no officer or committee may set it aside.
+The Party holds itself bound by its Founding Charter, which members call the Junkyard Charter after the hall where it was signed, and no officer, committee, or chapter may set it aside.
 
 ## Article IV – Membership
 
@@ -28,7 +28,7 @@ Membership in one class carries none of the rights of another class unless these
 
 ### Sec. 2. Registered Members
 
-A registered member is any voter whose Pellmont voter registration names the Party as the voter's party preference.
+A registered member is any voter whose voter registration names the Party as the voter's party preference.
 Registered members may take part in choosing the Party's nominees for public office in the manner these bylaws provide.
 Registered membership confers no other right or duty.
 
@@ -40,7 +40,7 @@ A person whom the Appeals Committee finds to have knowingly given false informat
 
 ### Sec. 4. Emeritus Membership
 
-By unanimous vote of a full Executive Committee, the Party may name as an emeritus member any person whose service to the Party has been exceptional and who has signed the pledge in Sec. 3.
+By unanimous vote of a full Executive Committee, the Party may name as an emeritus member any person whose service to the Party has been exceptional and who has signed the pledge in Section 3 of this Article.
 Emeritus members hold every right of sustaining members, pay no dues, and are not counted toward the general convention quorum.
 An emeritus member satisfies any requirement of sustaining membership.
 
@@ -67,15 +67,15 @@ If the Appeals Committee sustains the charge, the membership ends at once; other
 
 ## Article V – Chapters
 
-### Sec. 1. National Affiliation
+### Sec. 1. State Chapters
 
-The Party is the Pellmont affiliate of the national Birthday Party.
+The Party charters one chapter in each state, and that chapter is the Party's affiliate there.
 
 ### Sec. 2. Local Chapters
 
-Each of Pellmont's districts may have one chapter, and no chapter may act outside its own district.
+A state chapter may charter one local chapter in each district of its state, and no chapter may act outside its own territory.
 The Executive Committee may adopt standing rules for chartering chapters and other affiliates.
-By standing rule, the Executive Committee may let a chapter hold its own nominating convention for any public office whose district lies entirely within the chapter's district, subject to Article XI.
+By standing rule, the Executive Committee may let a chapter hold its own nominating convention for any public office whose district lies entirely within the chapter's territory, subject to Article XI.
 
 ## Article VI – Officers
 
@@ -92,7 +92,7 @@ Every officer must be both a sustaining member and a registered member.
 
 Officers are elected by ballot at the annual convention in each odd-numbered year and serve from the close of that convention until the close of the next odd-year annual convention, or until a successor is elected if none is chosen then.
 An office becomes vacant on the officer's death, resignation, or removal, on a lapse of sustaining membership not cured within thirty days of notice, on registration with another party, or on conviction of a felony involving violence or fraud.
-The Executive Committee may fill a vacancy until the next annual convention elects a successor.
+The Executive Committee may fill a vacancy until the next annual convention, which elects a successor for the rest of the term.
 
 ### Sec. 4. Office-Holding Limitations
 
@@ -134,14 +134,14 @@ Between annual conventions, the Executive Committee directs the Party's affairs,
 
 ### Sec. 2. Composition
 
-The four officers sit on the Executive Committee, joined by a pair of representatives for every district that qualifies.
-A district qualifies when at least five sustaining members from it are present at the annual convention while district representatives are elected.
+The four officers sit on the Executive Committee, joined by a pair of representatives for every state that qualifies.
+A state qualifies when at least five sustaining members from it are present at the annual convention while state representatives are elected.
 
-### Sec. 3. District Representatives
+### Sec. 3. State Representatives
 
-Sustaining and emeritus members caucus by district at each annual convention to elect district representatives, and each member may vote only in the caucus for the district shown in the Party's records 30 days before the convention.
-District representatives serve from the close of the convention that elects them until the close of the next annual convention.
-If a district representative's seat falls vacant, the other representative from that district shall appoint a sustaining member to serve out the term and shall notify the Chair and Secretary in writing.
+Sustaining and emeritus members caucus by state at each annual convention to elect state representatives, and each member may vote only in the caucus for the state shown in the Party's records thirty days before the convention.
+State representatives serve from the close of the convention that elects them until the close of the next annual convention.
+If a state representative's seat falls vacant, the other representative from that state shall appoint a sustaining member from that state to serve out the term and shall notify the Chair and Secretary in writing.
 
 ### Sec. 4. Eligibility
 
@@ -159,7 +159,7 @@ A quorum of the Executive Committee is one-fourth of its members.
 
 ### Sec. 1. Budget
 
-The budget, and any change to it, requires the approval of two-thirds of the Executive Committee on a recorded vote.
+The budget, and any change to it, requires the approval of two-thirds of the Executive Committee on a recorded vote, and it must set aside one-tenth of sustaining dues for the Friend Catcher Fund, which pays only for founding chapters and recruiting members.
 
 ### Sec. 2. Debt
 
@@ -167,7 +167,7 @@ No one may commit the Party to a debt above one thousand dollars that the budget
 
 ### Sec. 3. Audit
 
-Each year, at least forty days before the annual convention, the district representatives on the Executive Committee shall appoint three members as the Audit Committee.
+Each year, at least forty days before the annual convention, the state representatives on the Executive Committee shall appoint three members as the Audit Committee.
 Its findings on the books go to the annual convention in a written report.
 
 ## Article IX – Appeals Committee
@@ -187,7 +187,7 @@ Each member of the Appeals Committee shall:
 
 (c) hold no office in any chapter or affiliate; and
 
-(d) carry a voter registration naming the Birthday Party or no party at all.
+(d) carry a voter registration naming the Party or no party at all.
 
 ### Sec. 3. Election
 
@@ -208,7 +208,7 @@ The Appeals Committee shall hear:
 ### Sec. 5. Interpretation
 
 Where two provisions of these bylaws conflict, the one that is harder to amend controls.
-Its reading of any text follows the interpretation rules found in the parliamentary authority.
+The Appeals Committee reads any text by the interpretation rules found in the parliamentary authority.
 Where those rules leave a question open, the Appeals Committee shall decide it in the way that best serves the Party's Founding Charter.
 
 ### Sec. 6. Meetings
@@ -223,29 +223,29 @@ Removing a member of the Appeals Committee takes a unanimous Executive Committee
 
 ### Sec. 1. Time and Place
 
-The annual convention meets in April at a time and place the Executive Committee chooses, rotating among the regions as follows: a) in years divisible by four, in the Northern Region; b) in the year after, in the Coastal Region; c) in the second year after, in the Capital Region; d) in the third year after, in the Highland Region.
+The annual convention meets in April at a time and place the Executive Committee chooses, rotating among the four regions that the standing rules define, as follows: a) in years divisible by four, in the Yarra Region; b) in the year after, in the Thames Region; c) in the second year after, in the Spree Region; d) in the third year after, in the Deepwoods Region.
 The Secretary shall give sustaining and emeritus members sixty days' notice of the time and place.
 
 ### Sec. 2. Business
 
-Officer elections belong to odd-year conventions.
+Officer elections belong to odd-year conventions, though any annual convention may fill a vacant office for the rest of its term.
 Even-year conventions choose the Appeals Committee and take up the Platform.
-Every annual convention elects district representatives to the Executive Committee as Article VII, Section 3 provides.
+Every annual convention elects state representatives to the Executive Committee as Article VII, Section 3 provides.
 
 ### Sec. 3. Eligibility
 
-Sustaining and emeritus members may vote on every question, but in the caucus that elects district representatives each votes only for the district in the Party's records thirty days prior to the convention.
+Sustaining and emeritus members may vote on every question, but in the caucus that elects state representatives each votes only for the state in the Party's records thirty days before the convention.
 
 ### Sec. 4. Quorum
 
-A convention quorum is thirty members or one-fourth of the sustaining members, whichever is fewer, except that the quorum for election of district representatives is five sustaining or emeritus members whose district in the Party's records thirty days prior to the convention is that district.
+A convention quorum is one hundred members or one-tenth of the sustaining members, whichever is fewer, except that the quorum for election of a state's representatives is five sustaining or emeritus members whose state in the Party's records thirty days before the convention is that state.
 
 ## Article XI – Nominating Conventions
 
 A nominating convention, called by the Executive Committee, serves only to pick Party members as candidates for public office.
 Every registered member present at the convention may vote on nominations for every office.
 Sustaining and emeritus members who are not registered members may attend and observe but may not vote.
-The Secretary shall announce each nominating convention to all sustaining members by mail at least thirty days before the convention, and in any other manner that state election law requires.
+The Secretary shall announce each nominating convention to all sustaining members by mail at least thirty days before the convention, and in any other manner that election law requires.
 A majority of the registered members signed in at the convention is a quorum.
 
 ## Article XII – Elections
@@ -263,42 +263,42 @@ Failing that, a sustaining member who has a majority and the most votes is the n
 
 ## Article XIII – Presidential Ticket
 
-The Party shall certify to the Pellmont Secretary of State that the national Birthday Party's nominees for President and Vice-President are the Party's nominees.
+In each presidential election year a nominating convention chooses the Party's candidates for President and Vice-President, and the Secretary shall certify them to the election authority of every state.
 
 ## Article XIV – Platform
 
-The Platform states the Party's positions on questions of state and local policy that the national Birthday Party platform does not settle.
+The Platform states the Party's positions on questions of national policy and leaves state and local questions to the chapters.
 Only an annual convention held in an even-numbered year may adopt, amend, or repeal it.
 Adopting or amending a plank requires a two-thirds vote.
 Repealing a plank requires a majority vote.
 
-## Article XV – National Convention Delegates
+## Article XV – Alliance Delegates
 
-### Sec. 1.
+### Sec. 1. Selection
 
-The Executive Committee shall choose the Party's delegates and alternates to each national convention of the Birthday Party from among persons who are:
+The Executive Committee shall choose the Party's delegates and alternates to each congress of the Fourth Alliance of Democrats, the international body to which the Party belongs, from among persons who are:
 
 (a) sustaining members of the Party;
 
-(b) on the national Birthday Party's roll of dues-paying members; and
+(b) on the Alliance's roll of individual supporters; and
 
 (c) free of any voter registration naming a different party.
 
-### Sec. 2.
+### Sec. 2. Length of Membership
 
-If the national Birthday Party's candidate for President received public matching funds in either of the last two presidential elections, a person may serve as a delegate or alternate, or take part in choosing them, only if, beyond meeting Sec. 1 of this Article, the person has for at least three years been:
+When a congress is to vote on admitting or expelling a member party, a person may serve as a delegate or alternate, or take part in choosing them, only if, beyond meeting Section 1 of this Article, the person has for at least three years been:
 
 (a) a sustaining member of the Party; or
 
-(b) on the national Birthday Party's roll of dues-paying members.
+(b) on the Alliance's roll of individual supporters.
 
 ## Article XVI – Precedence over Statute
 
-To the full extent that the constitutional right of political association allows, these bylaws control over any provision of Pellmont election law that would govern the Party's internal affairs.
+To the full extent that the constitutional right of political association allows, these bylaws control over any provision of federal or state election law that would govern the Party's internal affairs.
 
 ## Article XVII – Publication of these Bylaws
 
-The Secretary shall post the current bylaws, signed and dated by the officers, on the Party website.
+The Secretary shall post the current bylaws, signed and dated by the officers, on the Party website and in King Ink, the Party's register of official notices.
 
 ## Article XVIII – Amendment
 
@@ -313,7 +313,7 @@ Articles II, III, IX, XII, XIII, and XVIII change only when three-fourths of the
 
 ### Sec. 3. Emergency Procedure
 
-Any Article not named in Sec. 2 of this Article may be amended by a nine-tenths vote at a single annual convention, but only if the Executive Committee, by a nine-tenths vote, has put the full text of the amendment in the convention notice.
+Any Article not named in Section 2 of this Article may be amended by a nine-tenths vote at a single annual convention, but only if the Executive Committee, by a nine-tenths vote, has put the full text of the amendment in the convention notice.
 
 ## Article XIX – Parliamentary Authority
 
@@ -321,17 +321,14 @@ Where these bylaws and any special rules of order the Party adopts are silent, t
 
 ## Provisos
 
-1.
-At the first convention after these bylaws take effect, three members rather than five suffice both to qualify a district under Article VII, Sec. 2 and to make up its quorum under Article X, Sec. 4, whatever the size of the district.
+1. At the first convention after these bylaws take effect, three members rather than five qualify a state under Article VII, Section 2 and make up its quorum under Article X, Section 4.
 
-2. Article VI, Sec. 4 applies only to terms that begin after these bylaws are adopted.
+2. Article VI, Section 4 applies only to terms that begin after these bylaws are adopted.
 
-3. The first Appeals Committee elected under these bylaws shall serve until the close of the following annual convention.
+3. The Appeals Committee serving when these bylaws are adopted shall remain in office until the close of the 2026 annual convention.
 
 4. Officers serving when these bylaws are adopted shall remain in office until all of their successors have been elected.
 
-5.
-Every person who held a paid membership of any kind on the day these bylaws were adopted is a sustaining member through the end of that calendar year, without first signing the pledge or paying any further dues for that year.
+5. Every person holding a paid membership on the day these bylaws were adopted is a sustaining member through the end of that calendar year without signing the pledge or paying further dues.
 
-6.
-At its first meeting after these bylaws take effect, the Executive Committee may, by a two-thirds vote of the members then serving, name emeritus members without regard to the unanimity that Art. IV, Sec. 4 requires.
+6. At its first meeting after these bylaws take effect, the Executive Committee may name emeritus members by a two-thirds vote of the members then serving, despite Article IV, Section 4.

@@ -40,7 +40,7 @@ for (const { by, go } of returns) {
   test(`${by} returns a long unfiltered list to the row left by`, async ({ page }) => {
     await page.goto("/#/birthday-party");
     await title(page, "8").click();
-    await expect(h1(page)).toContainText("Exceptional amendment");
+    await expect(h1(page)).toContainText("Widen the purposes clause");
     await go(page);
     await expect(title(page, "8")).toBeFocused();
     await expect(title(page, "8")).toBeInViewport({ ratio: 1 });

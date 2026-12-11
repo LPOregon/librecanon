@@ -137,7 +137,7 @@ describe("import-set", () => {
         await one("SELECT 1 AS ok FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?", d["set_id"], d["id"], d["sha"]),
       ).toEqual({ ok: 1 });
     }
-    expect(docs[0]).toMatchObject({ title: "The Birthday Party Bylaws", adopted: "2025-09-20 (Pellmont State Convention)" });
+    expect(docs[0]).toMatchObject({ title: "The Birthday Party Bylaws", adopted: "2025-04-12 (Annual Convention, Port Hamlet)" });
     expect(docs[0]!["text"]).toBe(read("texts/birthday-party/bylaws.md"));
   });
 

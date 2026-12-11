@@ -321,7 +321,7 @@ describe("passageView", () => {
   });
 
   it("picks fill a borrowed blank; an unpicked one is listed; the target's own blank is never borrowed", () => {
-    const label = "Registered members needed to nominate an outside candidate";
+    const label = "Registered members needed to nominate a member not registered with the Party";
     const none = art11(["4.1"]).v;
     expect(none.borrowed).toEqual([{ owner: "4.1", name: "X", label }]);
     expect(none.wording).toContain("[[X]]");
