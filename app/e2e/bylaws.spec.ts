@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { patch, proposal, signIn, selectSentence, fileNow } from "./helpers";
 
@@ -70,6 +71,12 @@ test("the body skips the front matter and the title line", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await expect(page.locator(".doc")).toContainText("Article I – Name");
   await expect(page.locator(".doc")).not.toContainText("adopted: 2025-04-12");
+  await expect(page.getByText("Adopted 2025-04-12 (Annual Convention, Port Hamlet)", { exact: true })).toBeVisible();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download (Markdown)" }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe("bylaws.md");
+  expect(readFileSync((await file.path())!, "utf8")).toMatch(/^---\n[\s\S]*adopted: 2025-04-12[\s\S]*\n# /);
   await expect(page.getByText("The Birthday Party Bylaws", { exact: true })).toHaveCount(1);
 });
 

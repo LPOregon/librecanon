@@ -24,8 +24,8 @@ const ALT = "alt@example.org";
 const BASE = "# Bylaws\n\nOne.\nTwo.\n";
 const STATUSES = [
   { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
-  { id: "on-hold", label: "On hold", applies_to: ["proposal"] },
-  { id: "noted", label: "Noted", applies_to: ["proposal"], decided: true },
+  { id: "on-hold", label: "On hold", applies_to: ["proposal"], roles: ["member", "chair"] },
+  { id: "noted", label: "Noted", applies_to: ["proposal"], decided: true, roles: ["member", "chair"] },
   { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, roles: ["chair"] },
   { id: "tabled", label: "Tabled", applies_to: ["proposal"], roles: ["chair"] },
   { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
@@ -109,6 +109,13 @@ describe("POST /api/status: ordinary statuses", () => {
     expect((await one<{ f: string }>("SELECT recorder_fingerprint AS f FROM status_events")).f).toBe(await fingerprint(PAT, KEY));
   });
 
+  it("keeps a status that names no role for the chair: a member is refused, with nothing written", async () => {
+    await seed();
+    expect((await status(1, { status: "discussing" })).status).toBe(403);
+    expect(await count("status_events")).toBe(0);
+    expect((await status(1, { status: "discussing" }, CHAIR)).status).toBe(201);
+  });
+
   it("reserves a status for the chair when the set's configuration says so, and refuses an alternate or another set's chair", async () => {
     await seed();
     expect((await status(1, { status: "tabled" })).status).toBe(403);
@@ -128,7 +135,7 @@ describe("POST /api/status: ordinary statuses", () => {
     expect(await json(await status(1, { status: "nope" }))).toEqual({ error: "unknown-status" });
     expect(await json(await status(1, { status: "pending" }))).toEqual({ error: "unknown-status" });
     expect(await json(await status(2, { status: "on-hold" }))).toEqual({ error: "unknown-status" });
-    expect((await status(2, { status: "pending" })).status).toBe(201);
+    expect((await status(2, { status: "pending" }, CHAIR)).status).toBe(201);
     expect(await count("status_events")).toBe(1);
   });
 
@@ -414,7 +421,7 @@ describe("POST /api/status: a decision", () => {
     expect(await lastEvent()).toMatchObject({ bound_rev: 2 });
   });
 
-  it("lets a member record a decision the configuration does not reserve", async () => {
+  it("lets a member record a decision the configuration opens to members", async () => {
     await seed();
     expect((await status(1, { status: "noted", expectedRev: 1 })).status).toBe(201);
     expect(await state()).toEqual({ status_id: "noted", lock_state: "decided" });
@@ -1103,6 +1110,18 @@ describe("POST /api/status: races", () => {
     expect(res.status).toBe(403);
     expect(await count("status_events")).toBe(0);
     expect(await version()).toBe(1);
+  });
+
+  it("refuses a chair made a member between the check and the commit, for a status that names no role", async () => {
+    await seed();
+    const demote = async () =>
+      void (await t.db
+        .prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?")
+        .bind(await fingerprint(CHAIR, KEY))
+        .run());
+    const res = await status(1, { status: "discussing" }, CHAIR, deps({ db: afterRead(EVENTS_READ, demote) }));
+    expect(res.status).toBe(403);
+    expect(await count("status_events")).toBe(0);
   });
 
   it("refuses a status recorded on a proposal withdrawn between the check and the commit", async () => {

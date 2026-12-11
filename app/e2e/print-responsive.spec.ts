@@ -152,3 +152,14 @@ test.describe("phone floating layers (sweep C1-C3)", () => {
     await expect(page.getByRole("dialog", { name: "Contents" })).toBeVisible();
   });
 });
+
+for (const id of ["4.2", "2", "7"]) {
+  test(`printing proposal ${id} as chair leaves no control, and says whose record and when`, async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/#/birthday-party/p/${id}`);
+    await page.locator("main h1").waitFor();
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByText(/^The Birthday Party · Printed /)).toBeVisible();
+    for (const control of ["button", "textarea", "input", "select"]) await expect(page.locator(`main ${control}:visible`)).toHaveCount(0);
+  });
+}

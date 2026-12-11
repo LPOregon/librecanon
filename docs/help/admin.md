@@ -63,5 +63,9 @@ A downloaded backup cannot be recalled: anyone who has a copy has everything in 
 ## Starting a new term
 
 Start a new term by importing the officially published amended text; the app never edits the adopted text itself.
+Before you import, open the list of passages that would change and check it against what the convention adopted.
+A backup you downloaded from Backup on the same page counts as the new term's restore point, as long as nothing has changed since you took it.
+When the cycle closes, note what became of each proposal: its page then shows that note, and a link to the proposal it was carried forward as.
+The Text page shows when the text was adopted and offers it as a download.
 After a new term, everyone with a current role can read the earlier committee's working record, so the next committee can pick up its work.
 An outgoing member whose role is cleared loses that access; the cycle archive downloaded at the new term keeps all of it.

@@ -16,11 +16,11 @@ export const ROLE_WORDS: Record<(typeof ROLES)[number], { label: string; permits
     label: "Chair",
     permits: "Runs the committee: records what was considered and decided, publishes editions, and manages the people on this committee.",
   },
-  member: { label: "Member", permits: "Proposes and amends wording, sets statuses, and is counted in a vote." },
+  member: { label: "Member", permits: "Proposes and amends wording, and is counted in a vote." },
   alternate: {
     label: "Alternate",
     permits:
-      "Reads and comments, leaves ideas and suggested wording for a member or the chair to file, and can write the explanation for a recommendation after the vote. Does not vote or propose.",
+      "Reads and comments, leaves ideas and suggested wording for a member or the chair to file, and can write the explanation for a recommendation after the vote. Does not vote or propose: the site does the same for an alternate as for a non-voting member, and the name only records which one this person is.",
   },
   nonvoting: {
     label: "Non-voting",

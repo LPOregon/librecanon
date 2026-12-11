@@ -72,7 +72,7 @@ describe("deployFeed", () => {
   it("applies the missing step, uploads, makes a version that inherits the bindings and deploys it, in that order", async () => {
     const w = await ready();
     const sha40 = "0123456789abcdef0123456789abcdef01234567";
-    const id = await deployFeed(w.c, w.state.token, "acme", feed(sha40), w.fetch);
+    const id = await deployFeed(w.c, w.state.token, "acme", feed(sha40), pkg().schema, w.fetch);
     const calls = w.state.requests.map((r) => `${r.method} ${r.path.replace(/^\/accounts\/acct/, "").replace(/\/librecanon-acme/, "")}`);
     const at = (needle: string) => calls.findIndex((x) => x.includes(needle));
     const order = ["/d1/database/", "assets-upload-session", "/workers/assets/upload", "/versions", "/deployments"].map((n) =>
@@ -91,19 +91,19 @@ describe("deployFeed", () => {
 
   it("a release's missing steps are applied before the upload", async () => {
     const w = await ready();
-    await deployFeed(w.c, w.state.token, "acme", feed("v1.2.3"), w.fetch);
+    await deployFeed(w.c, w.state.token, "acme", feed("v1.2.3"), pkg().schema, w.fetch);
     expect(w.db("librecanon-acme").prepare("SELECT 1 FROM sqlite_master WHERE name = 'b'").all()).toHaveLength(1);
   });
 
   it("a file whose SHA-256 differs is refused before any write", async () => {
     const w = await ready();
     const n = w.state.requests.length;
-    await refused(deployFeed(w.c, w.state.token, "acme", feed("v1.2.3", true), w.fetch), "does not match its listed SHA-256");
+    await refused(deployFeed(w.c, w.state.token, "acme", feed("v1.2.3", true), pkg().schema, w.fetch), "does not match its listed SHA-256");
     expect(w.state.requests.length).toBe(n);
   });
 
   it("refuses when the Worker is absent", async () => {
     const w = world();
-    await refused(deployFeed(w.c, w.state.token, "acme", feed("v1.2.3"), w.fetch), "run setup first");
+    await refused(deployFeed(w.c, w.state.token, "acme", feed("v1.2.3"), pkg().schema, w.fetch), "run setup first");
   });
 });

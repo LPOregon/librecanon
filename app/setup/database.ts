@@ -53,18 +53,103 @@ export async function ensureDatabase(c: Cf, org: string, pkg: Pkg): Promise<{ id
   return { id, created: true };
 }
 
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/; // a table or column name that is written into SQL
+
+/** Pre-release only (SPEC.md §15): the sandbox's database made again from schema.sql with its rows kept, in ONE call so D1 applies all of it or
+ * none. Every table schema.sql creates is copied aside, emptied, dropped and made again, then refilled from the copy (the columns both share, in the
+ * new definition: its CHECKs and foreign keys hold the old rows to account). Tables schema.sql does not create (the restore stage) are left. */
+async function rebuild(c: Cf, dbId: string, schema: string, base: string): Promise<void> {
+  const tables = [...schema.matchAll(/^CREATE TABLE (\w+) \(/gm)].map((m) => m[1]!);
+  if (!tables.length || tables.length !== (schema.match(/CREATE TABLE/gi) ?? []).length || !tables.every((t) => IDENT.test(t)))
+    throw new SetupError(`the package's schema.sql is unreadable: ${REINSTALL}`);
+  // The columns the new tables have: only those the old tables share are copied, so a column schema.sql dropped or renamed loses its data.
+  const fresh = new (await import("node:sqlite")).DatabaseSync(":memory:");
+  const want = new Map<string, Set<string>>();
+  try {
+    fresh.exec(schema);
+    for (const t of tables)
+      want.set(
+        t,
+        new Set(
+          fresh
+            .prepare(`SELECT name FROM pragma_table_info('${t}')`)
+            .all()
+            .map((r) => String(r.name)),
+        ),
+      );
+  } catch {
+    throw new SetupError(`the package's schema.sql is unreadable: ${REINSTALL}`);
+  } finally {
+    fresh.close();
+  }
+  const cols = new Map<string, string[]>();
+  for (const r of await query(
+    c,
+    dbId,
+    `SELECT m.name AS t, p.name AS c FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name IN ('sqlite_sequence', ${tables.map((t) => `'${t}'`).join(", ")}) ORDER BY m.name, p.cid`, // by name: D1's own _cf_ tables are off limits
+  ))
+    cols.set(String(r.t), [...(cols.get(String(r.t)) ?? []), String(r.c)]);
+  const kept = tables.filter((t) => cols.has(t));
+  for (const t of kept)
+    if (!cols.get(t)!.every((x) => IDENT.test(x)))
+      throw new SetupError(`the database's table ${t} has a column name that is not a plain word`);
+  const back = [...kept].reverse(); // children first
+  const names = kept.map((t) => `'${t}'`).join(", ");
+  const seq = cols.has("sqlite_sequence");
+  const sql = [
+    "PRAGMA defer_foreign_keys = on", // the tables point at each other: checked at the commit, when all of them are back
+    ...kept.map((t) => `CREATE TABLE ${t}__keep AS SELECT * FROM ${t}`),
+    ...(seq ? ["CREATE TABLE seq__keep AS SELECT name, seq FROM sqlite_sequence"] : []),
+    ...back.map((t) => `DELETE FROM ${t}`),
+    ...back.map((t) => `DROP TABLE ${t}`),
+    schema.trimEnd().replace(/;$/, ""),
+    ...kept.flatMap((t) => {
+      const list = cols
+        .get(t)!
+        .filter((x) => want.get(t)!.has(x))
+        .map((x) => `"${x}"`)
+        .join(", ");
+      // The DELETE clears a row schema.sql seeds (the old table had it too, or the rebuild would be changing the data).
+      return [`DELETE FROM "${t}"`, `INSERT INTO "${t}" (${list}) SELECT ${list} FROM "${t}__keep"`];
+    }),
+    ...(seq
+      ? [
+          `DELETE FROM sqlite_sequence WHERE name IN (${names})`,
+          `INSERT INTO sqlite_sequence (name, seq) SELECT name, seq FROM seq__keep WHERE name IN (${names})`, // ids are never reused
+          "DROP TABLE seq__keep",
+        ]
+      : []),
+    "UPDATE instance_settings SET data_version = data_version + 1", // stored and cached copies follow this number (SETUP.md)
+    "DELETE FROM schema_steps WHERE id LIKE 'base-%'",
+    `INSERT INTO schema_steps (id, applied_at) VALUES ('${base}', '${nowIso()}')`,
+    ...kept.map((t) => `DROP TABLE ${t}__keep`),
+  ].join(";\n");
+  try {
+    await query(c, dbId, sql);
+  } catch (e) {
+    if (e instanceof CfError)
+      throw new SetupError(
+        `schema.sql changed and the database cannot be rebuilt from it with its rows (${e.detail.slice(0, 300)}): nothing was changed. ` +
+          "Fix the rows or the edit, or delete the database in the dashboard and run setup again",
+      );
+    throw e;
+  }
+}
+
 /** Brings the instance's database level with this release before it is deployed (SPEC.md §15 Engine updates). A release applies the steps the
- * instance lacks, one request each with its schema_steps row; a build from a commit applies none and takes this build's base. */
-export async function syncSchema(c: Cf, dbId: string, pkg: { engine: Pick<Engine, "base" | "version">; steps: string }): Promise<void> {
+ * instance lacks, one request each with its schema_steps row; a build from a commit applies none and takes this build's base, which first
+ * rebuilds the tables when the base is not the stored one (the base is the hash of schema.sql until the first release freezes base.sql). */
+export async function syncSchema(
+  c: Cf,
+  dbId: string,
+  pkg: { engine: Pick<Engine, "base" | "version">; steps: string; schema: string },
+): Promise<void> {
   const { base, version } = pkg.engine;
   if (typeof base !== "string" || !BASE_ID.test(base)) throw new SetupError(`the package names no database base: ${REINSTALL}`);
   if (COMMIT_SHA.test(version)) {
-    // Pre-release the operator edits schema.sql in the sandbox by hand, and every such edit changes the base.
-    await query(
-      c,
-      dbId,
-      `DELETE FROM schema_steps WHERE id LIKE 'base-%'; INSERT INTO schema_steps (id, applied_at) VALUES ('${base}', '${nowIso()}')`,
-    );
+    // shortcut: a schema.sql edit that leaves the tables as they are (a comment) rebuilds too, harmlessly; a frozen base.sql never changes the base, so after the first release the steps are the way
+    const stored = (await query(c, dbId, "SELECT id FROM schema_steps WHERE id LIKE 'base-%'")).map((r) => String(r.id));
+    if (stored.length !== 1 || stored[0] !== base) await rebuild(c, dbId, pkg.schema, base);
     return;
   }
   if (!RELEASE_TAG.test(version))

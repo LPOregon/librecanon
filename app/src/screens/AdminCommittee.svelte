@@ -3,7 +3,7 @@
   import { committeeFieldErrors } from "../../core/fieldProblems";
   import { refusalText } from "../../core/client";
   import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
-  import type { SetSnapshot } from "../../core/snapshot";
+  import { recorders, type SetSnapshot } from "../../core/snapshot";
   import type { AdminContext } from "./adminContext";
 
   let {
@@ -206,7 +206,11 @@
       <li>
         <strong>{st.label}</strong>
         <span class="help">
-          for {st.applies_to.join(" and ")}{#each MEANINGS.filter(([k]) => st[k]) as [, m] (m)}; {m}{/each}
+          for {st.applies_to.join(" and ")}{#each MEANINGS.filter(([k]) => st[k]) as [, m] (m)}; {m}{/each}; recorded by {recorders(
+            st,
+          ).includes("member")
+            ? "a member or the chair"
+            : "the chair"}
         </span>
       </li>
     {/each}

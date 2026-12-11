@@ -10,6 +10,7 @@ export type StatusConfig = {
   applies_to: Array<"proposal" | "amendment">;
   default?: boolean;
   decided?: boolean;
+  roles?: string[];
   [key: string]: unknown;
 };
 export type EventKind =

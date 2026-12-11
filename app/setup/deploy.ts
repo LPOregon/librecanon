@@ -12,8 +12,15 @@ import { liveVersion, siteName } from "./workers";
 
 const sha256 = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
 
-/** Answers the deployed version's id. `fetcher` is for tests. */
-export async function deployFeed(c: Cf, token: string, org: string, feedDir: string, fetcher: typeof fetch = fetch): Promise<string> {
+/** Answers the deployed version's id. `schema` is the package's schema.sql (a commit build rebuilds the database from it); `fetcher` is for tests. */
+export async function deployFeed(
+  c: Cf,
+  token: string,
+  org: string,
+  feedDir: string,
+  schema: string,
+  fetcher: typeof fetch = fetch,
+): Promise<string> {
   let release: Release;
   try {
     release = JSON.parse(readFileSync(join(feedDir, "release.json"), "utf8")); // a commit build's version is a SHA: parseRelease would refuse it
@@ -35,7 +42,11 @@ export async function deployFeed(c: Cf, token: string, org: string, feedDir: str
   const db = (await c.list("/d1/database")).find((d) => d.name === dbName(org));
   if (!db) throw new SetupError("the database does not exist: run setup first");
   const version = COMMIT_SHA.test(release.version) ? release.version.slice(0, 12) : release.version; // the tag only labels the version in the dashboard
-  await syncSchema(c, String(db.uuid), { engine: { version: release.version, base: release.base }, steps: JSON.stringify(release.steps) });
+  await syncSchema(c, String(db.uuid), {
+    engine: { version: release.version, base: release.base },
+    steps: JSON.stringify(release.steps),
+    schema,
+  });
 
   const a = api(c.accountId, token, fetcher);
   const session = await startUpload(a, script, release.site);

@@ -119,6 +119,7 @@ test("the live report retains a vote with no bound wording and withholds its unr
   await expect(notice.getByText("No recommended proposal has verified wording for notice.")).toBeVisible();
   await expect(notice).not.toContainText("Unverified draft wording.");
   const download = page.waitForEvent("download");
+  await expect(page.getByText("The .zip holds the report as Markdown")).toBeVisible();
   await page.getByRole("button", { name: "Download full record (.zip)" }).click();
   const files = readStoredZip(await readFile(await (await download).path()));
   expect(files["report.md"]).toContain("Exact wording not recorded");

@@ -246,6 +246,56 @@ test("the header count follows the active filter, amendments included", async ({
   await expect(rowOf(page, "4.2")).toBeVisible();
 });
 
+test("the reader's views: Mine, Next call, Decided by date and Updated, each a chip only while it has something", async ({ page }) => {
+  await signIn(page, { name: "Imogen Vale", roles: { "birthday-party": "member" } });
+  let moved = false;
+  await patchBirthdayParty(page, (set) => {
+    const p = (id: string) => set.proposals.find((x) => x.id === id)!;
+    Object.assign(p("4.2"), { locked: true }); // under consideration
+    p("5").stateHistory.push({ event: "held-over", by: "E2E Chair", date: "2026-12-03", to: "2027-01-14", note: "Numbers to come" });
+    for (const [id, date] of [
+      ["2", "2026-11-19"],
+      ["3", "2026-12-03"],
+      ["7", "2026-12-03"],
+      ["3a", "2026-11-19"], // an amendment to #3, decided at the earlier meeting
+    ] as const)
+      Object.assign(p(id), { locked: true, status: "recommended", statusHistory: [{ id: `9${id}`, status: "recommended", date }] });
+    p("3a").parentId = "3";
+    if (moved) p("6").revision += 1;
+  });
+  await page.goto("/#/birthday-party");
+  const chip = (name: string) => page.getByRole("button", { name, exact: true });
+  const heads = page.locator("h2.group-head");
+  await expect(chip("Updated 0")).toHaveCount(0);
+
+  // Mine: what Imogen filed (1b, 4.4, 6, 3a) and nothing else.
+  await chip("Mine 4").click();
+  await expect(page.locator("a.title")).toHaveCount(4);
+  await expect(rowOf(page, "4.4")).toBeVisible();
+
+  await chip("Next call 2").click();
+  await expect(rowOf(page, "4.2")).toBeVisible();
+  await expect(rowOf(page, "5")).toContainText("Held over to");
+  await expect(page.locator("a.title")).toHaveCount(2);
+
+  // Decided reads by meeting, newest first; an amendment sits under its own decision's date, not its proposal's.
+  await chip("Decided 4").click();
+  await expect(heads).toHaveCount(2);
+  await expect(heads.nth(0)).toContainText(/Decided .*3 Dec.* 2026.*2$/s);
+  await expect(heads.nth(1)).toContainText(/Decided .*19 Nov.* 2026.*2$/s);
+  await expect(page.locator(".head > h1 + .meta")).toContainText("Decided only");
+
+  // Updated: a proposal this browser opened, changed since.
+  await page.goto("/#/birthday-party/p/6");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  moved = true;
+  await page.goto("/#/birthday-party");
+  await page.reload();
+  await chip("Updated 1").click();
+  await expect(page.locator("a.title")).toHaveCount(1);
+  await expect(rowOf(page, "6")).toBeVisible();
+});
+
 test("nav Combined count follows the selection made on the list", async ({ page }) => {
   await page.goto("/#/birthday-party");
   const combined = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });

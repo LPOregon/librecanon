@@ -3,6 +3,7 @@
 // derived (core/deriveState) from the proposal's events, and the transaction asserts that no event, revision or closure has
 // landed since: a write that lost a race fails whole, then looks again and is either refused with its reason or retried.
 import { deriveState, standingDecision, type Derived, type EventKind, type StateEvent, type StatusConfig } from "../core/deriveState";
+import { recorders } from "../core/snapshot";
 import { isSafeName } from "../core/members";
 import { chainBases, MAX_CHAIN, type Change } from "./propose";
 import { textAt } from "./rebase";
@@ -204,7 +205,7 @@ type Plan = {
 /** An amendment's ancestor as read, and, when its decision stands and this write reopens it, that reconsideration. */
 type Above = { id: string; lastEvent: number; reopen?: { statusId: string; reconsiders: number; next: Derived } };
 
-/** POST /api/status {set, number, event, ...}: the member (or, for what is reserved and for formal consideration, the chair) records it. */
+/** POST /api/status {set, number, event, ...}: whoever the status's `roles` name records it (the chair when it names none; the chair alone for consideration, release and reconsideration). */
 export async function status(ctx: Ctx): Promise<Response> {
   const { db, member, body, now } = ctx;
   const req = parse(body, now);
@@ -241,7 +242,7 @@ export async function status(ctx: Ctx): Promise<Response> {
       ((def?.decided === true) !== (req.expectedRev !== undefined) || (def?.decided !== true && req.asAmended !== undefined))
     )
       return bad();
-    const roles = chairOnly ? ["chair"] : ((def?.["roles"] as string[] | undefined) ?? ["member", "chair"]);
+    const roles = chairOnly ? ["chair"] : recorders(def);
     if (!roles.includes(member.roles[set] ?? "")) return refuse(403, "forbidden");
     // A decision says how it was decided: a reported consensus, a count, a roll call or general consent, never a bare outcome, and a vote with no votes
     // cast (every count zero, or a roll of only `absent`; the roll's own count wins) is not a vote. Judged after the role, so someone who may not record it learns only that.

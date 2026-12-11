@@ -24,9 +24,12 @@ export type StatusDef = {
   carry_forward?: boolean;
   enables_fold?: boolean;
   decided?: boolean;
-  /** Roles that may record this status; absent means any member or chair (SPEC.md §5). */
+  /** Roles that may record this status; absent means the chair alone (SPEC.md §5). */
   roles?: string[];
 };
+
+/** Who may record a status: the roles it names, else the chair alone (SPEC §5, §10). The screen and the Worker both ask this. */
+export const recorders = (s: { roles?: string[] } | undefined): readonly string[] => s?.roles ?? ["chair"];
 
 export type TemplateEntry = {
   heading: string;

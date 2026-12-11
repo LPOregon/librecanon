@@ -44,11 +44,37 @@
 
   let edit = $state<EditOpen | null>(null);
   let printedAt = $state(new Date());
+  // The document's own `adopted:` line (its front matter, written by the import: SPEC §4, §19).
+  // The front matter's `adopted:` value, as composeDocument (core/admin.ts) writes it: a JSON string, or YAML's plain or single-quoted one.
+  const adoptedNote = (text: string) => {
+    const lines = text.split("\n");
+    if (lines[0]?.trim() !== "---") return undefined;
+    const end = lines.indexOf("---", 1);
+    const raw = lines
+      .slice(1, Math.max(end, 1))
+      .map((l) => /^["']?adopted["']?\s*:\s*(.+)$/.exec(l)?.[1]?.trim())
+      .find(Boolean);
+    if (!raw?.startsWith('"')) return raw?.replace(/^'(.*)'$/, "$1").replaceAll("''", "'");
+    try {
+      return String(JSON.parse(raw));
+    } catch {
+      return raw;
+    }
+  };
+  const download = (id: string, text: string) => {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${id}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;
   };
   const cur = $derived(set.documents.find((d) => d.id === doc) ?? set.documents[0]!);
+  const adopted = $derived(adoptedNote(cur.base.text));
   const base = $derived(splitlines(cur.base.text));
   const blocks = $derived(textBlocks(base));
   const toc = $derived(tocOf(blocks));
@@ -665,7 +691,11 @@
         <p class="label">Adopted text</p>
         <h1>{titleOf(cur.id)}</h1>
         <p class="meta print-only">Edition {cur.base.sha.slice(0, 12)} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
-        <p class="meta no-print">This is the adopted text. Open proposals appear with the part of the text they change.</p>
+        {#if adopted}<p class="meta">Adopted {adopted}</p>{/if}
+        <p class="meta no-print">
+          This is the adopted text. Open proposals appear with the part of the text they change.
+          <button type="button" class="btn is-plain" onclick={() => download(cur.id, cur.base.text)}>Download (Markdown)</button>
+        </p>
         <p class="meta no-print">{statusLine}</p>
         {#if unsent > 0 && !edit}<p class="meta no-print">
             You have {unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`} of wording in this browser. Select the same passage again,

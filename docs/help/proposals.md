@@ -16,8 +16,8 @@ It is not a decision unless the committee made that decision in its own way.
 
 ## Roles
 
-- **Chair:** records what was considered and decided, publishes editions and manages the people on this committee.
-- **Member:** proposes and amends wording, sets statuses and is counted in a vote.
+- **Chair:** sets statuses, records what was considered and decided, publishes editions and manages the people on this committee.
+- **Member:** proposes and amends wording and is counted in a vote. A committee can open a status to its members in its configuration.
 - **Alternate** and **Non-voting:** read and comment, leave passage comments and suggested wording for a member or the chair to file, and write the explanation for a recommendation after the vote. They do not vote or propose.
 
 Your role is shown in the account menu at the top right.
@@ -37,6 +37,14 @@ Printed pages, downloaded copies and published editions keep what they held.
 - **#5, #A, #4.1:** the proposal's id. A letter such as #A is a working id: a name to use while the committee works, not a section or report number.
 - **amends #N** and **alternative to #N:** see *Amend, Edit, Suggest and alternative* on a proposal's help page.
 - **Exceptional procedure:** a proposal that changes an article the bylaws protect with a stricter vote or a delayed start. Its page says the vote needed and where the bylaws say so.
+
+## Finding what concerns you
+
+The chips above the list narrow it, and each shows only while it has something in it.
+**Mine** lists the proposals you filed and the amendments to them, leaving out any that were withdrawn.
+**Next call** lists what the committee has before it: proposals under consideration and those held over to a date, a date that has passed included.
+**Decided** lists what the committee has decided in the current cycle, each proposal and amendment under the date of its own decision, newest first.
+**Updated** lists the proposals that changed since you last opened them in this browser; opening one takes it off this list.
 
 ## Selecting proposals
 

@@ -386,7 +386,7 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await page.getByLabel("Restore from a backup").setInputFiles(file!);
   await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Restored.");
+  await expect(page.getByRole("status").filter({ hasText: "Restored." })).toBeVisible();
   await page.goto("/#/birthday-party/p/1.a1");
   await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
   await expect(page.locator(".timeline").first()).toContainText("Adopted");

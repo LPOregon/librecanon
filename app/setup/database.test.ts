@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { BASE, STEPS, pkg, refused, world, writes } from "./testkit";
 import { ensureDatabase, syncSchema } from "./database";
 
@@ -118,6 +119,86 @@ describe("syncSchema", () => {
     const { w, id, p } = await siteDb("3f2a9c1d0e8b7a6f5e4d3c2b1a09f8e7d6c5b4a3", ["base-ffffffffffffffff", "0001-first"]);
     await syncSchema(w.c, id, p);
     expect(rows(w).sort()).toEqual(["0001-first", BASE]); // the old base goes, this build's base comes, no step is applied
+  });
+
+  it("commit_build_with_the_stored_base_writes_nothing", async () => {
+    const { w, id, p } = await siteDb("3f2a9c1d0e8b7a6f5e4d3c2b1a09f8e7d6c5b4a3", [BASE]);
+    const n = w.state.requests.length;
+    await syncSchema(w.c, id, p);
+    expect(writes(w).filter((r) => w.state.requests.indexOf(r) >= n)).toEqual([]);
+  });
+
+  describe("a commit build whose schema.sql changed", () => {
+    const SHA = "3f2a9c1d0e8b7a6f5e4d3c2b1a09f8e7d6c5b4a3";
+    const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
+    const WITHDRAWN = "  withdrawn_at TEXT,\n";
+    const WITHDRAWN_CHECK = "  CHECK (committee_only = 0 OR (reply_to IS NULL AND withdrawn_at IS NULL)),\n";
+    const REPLY_CHECK = "  CHECK ((committee_only = 1) = (reply_id IS NOT NULL)),\n";
+    const without = (...parts: string[]) =>
+      parts.reduce((text, part) => (text.includes(part) ? text.replace(part, "") : expect.fail(part)), SCHEMA);
+    const catalog = (w: ReturnType<typeof world>) =>
+      w.db("librecanon-acme").prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all();
+    /** A site whose database was made from `old`, with a proposal and two comments, the second deleted (so the id counter is ahead of the rows). */
+    const drifted = async (old: string, extra = "") => {
+      const w = world();
+      await ensureDatabase(w.c, "acme", { ...pkg(SHA), schema: old });
+      const db = w.db("librecanon-acme");
+      db.exec(`
+        BEGIN;
+        INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES ('s', 1, '{}', 't');
+        INSERT INTO proposals (set_id, id, number, filed_rev, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('s', '1', 1, 1, 'c', 'n', 'draft', 1, 't', 't');
+        INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('s', '1', 1, 'n', 'create', 'T', '[]', '[]', '[]', '[]', 't');
+        INSERT INTO comments (id, set_id, proposal_id, author_name, body, created_at) VALUES (1, 's', '1', 'a', 'kept', 't'), (2, 's', '1', 'a', 'gone', 't');
+        DELETE FROM comments WHERE id = 2;
+        UPDATE instance_settings SET data_version = 7;
+        UPDATE schema_steps SET id = 'base-ffffffffffffffff' WHERE id LIKE 'base-%'; -- the base of the old schema.sql
+        ${extra}
+        COMMIT;`); // one transaction: a proposal and its revision point at each other, checked at the commit
+      return { w, id: w.state.dbs[0]!.id };
+    };
+
+    it("is_rebuilt_to_the_new_schema_with_its_rows_and_id_counters", async () => {
+      const { w, id } = await drifted(without(WITHDRAWN, WITHDRAWN_CHECK));
+      await syncSchema(w.c, id, { ...pkg(SHA), schema: SCHEMA });
+      const db = w.db("librecanon-acme");
+      const fresh = world();
+      await ensureDatabase(fresh.c, "acme", pkg(SHA));
+      expect(catalog(w)).toEqual(catalog(fresh)); // every table and index as schema.sql makes it, and nothing left over (the __keep copies)
+      expect(db.prepare("SELECT id, body, withdrawn_at FROM comments").all()).toEqual([{ id: 1, body: "kept", withdrawn_at: null }]);
+      expect(db.prepare("SELECT count(*) AS n FROM proposal_revisions").get()).toEqual({ n: 1 });
+      expect(db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'comments'").get()).toEqual({ seq: 2 }); // the deleted comment's id is not reused
+      expect(db.prepare("SELECT data_version FROM instance_settings").get()).toEqual({ data_version: 8 }); // cached copies of the record follow it
+      expect(rows(w).sort()).toEqual(rows(fresh).sort()); // the old base is replaced by this build's, the applied steps stay
+      expect(() =>
+        db.exec(
+          "INSERT INTO comments (set_id, proposal_id, author_name, body, committee_only, reply_id, withdrawn_at, created_at) VALUES ('s', '1', 'a', 'b', 1, 'r', 't', 't')",
+        ),
+      ).toThrow(/CHECK/); // the new constraint is in force
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    });
+
+    it("a_column_schema_sql_dropped_loses_its_data_and_the_rest_is_kept", async () => {
+      const { w, id } = await drifted(without(WITHDRAWN, WITHDRAWN_CHECK).replace("  committee_only", "  legacy TEXT,\n  committee_only"));
+      expect(
+        w.db("librecanon-acme").prepare("SELECT count(*) AS n FROM pragma_table_info('comments') WHERE name = 'legacy'").get(),
+      ).toEqual({ n: 1 });
+      await syncSchema(w.c, id, { ...pkg(SHA), schema: SCHEMA });
+      const db = w.db("librecanon-acme");
+      expect(db.prepare("SELECT count(*) AS n FROM pragma_table_info('comments') WHERE name = 'legacy'").get()).toEqual({ n: 0 });
+      expect(db.prepare("SELECT id, body FROM comments").all()).toEqual([{ id: 1, body: "kept" }]);
+    });
+
+    it("a_row_the_new_constraints_refuse_changes_nothing", async () => {
+      const { w, id } = await drifted(
+        without(WITHDRAWN, WITHDRAWN_CHECK, REPLY_CHECK),
+        "INSERT INTO comments (set_id, proposal_id, author_name, body, committee_only, created_at) VALUES ('s', '1', 'a', 'bad', 1, 't');",
+      );
+      const before = { catalog: catalog(w), steps: rows(w) };
+      const said = await refused(syncSchema(w.c, id, { ...pkg(SHA), schema: SCHEMA }), "cannot be rebuilt");
+      expect(said).toContain("nothing was changed");
+      expect({ catalog: catalog(w), steps: rows(w) }).toEqual(before);
+      expect(w.db("librecanon-acme").prepare("SELECT count(*) AS n FROM comments").get()).toEqual({ n: 2 });
+    });
   });
 
   it("other_versions_are_refused_not_reset", async () => {

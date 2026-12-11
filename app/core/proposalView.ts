@@ -6,7 +6,7 @@ import { fmtDate } from "./format";
 import { articlesTouched, subUnitOf } from "./compute";
 import { editsOf } from "./merge/difflib";
 import { mergeEdits, splitlines } from "./merge/merge";
-import type { SetSnapshot, SnapProposal, StateEvent, StatusDef, StatusEntry } from "./snapshot";
+import { recorders, type SetSnapshot, type SnapProposal, type StateEvent, type StatusDef, type StatusEntry } from "./snapshot";
 
 /** The statuses `role` may set on `p`, split into ordinary ones and decided ones (SPEC §5). */
 export function eligibleStatuses(
@@ -17,11 +17,25 @@ export function eligibleStatuses(
   const kind = p?.parentId ? "amendment" : "proposal";
   const all = set.config.statuses.filter(
     (s) =>
-      s.applies_to.includes(kind) &&
-      (!p?.minorityReport || s.in_package !== true) &&
-      (!s.roles || (role !== undefined && s.roles.includes(role))),
+      s.applies_to.includes(kind) && (!p?.minorityReport || s.in_package !== true) && role !== undefined && recorders(s).includes(role),
   );
   return { all, eligible: all.filter((s) => s.decided !== true), decided: all.filter((s) => s.decided === true) };
+}
+
+/** The date an open, undecided proposal was last held over to, with the reason; null once something later happened to it (SPEC §5). */
+export function heldOver(set: SetSnapshot, p: SnapProposal): { to: string; note?: string | undefined } | null {
+  const last = p.stateHistory.at(-1);
+  return p.state === "open" && !isDecided(set, p) && last?.event === "held-over" && last.to ? { to: last.to, note: last.note } : null;
+}
+
+/** Before the committee at its next call: open and undecided, and either under consideration or held over to a date. */
+export const onForNextCall = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.state === "open" && !isDecided(set, p) && (p.locked || heldOver(set, p) !== null);
+
+/** Filed under `name`, or an amendment (at any depth) to a proposal that was. Names are what the snapshot shows, so a redacted instance matches nothing. */
+export function isMine(set: SetSnapshot, p: SnapProposal, name: string | undefined): boolean {
+  for (let q: SnapProposal | undefined = p; q && name !== undefined; q = ownParent(set, q)) if (q.author === name) return true;
+  return false;
 }
 
 /** Decisions above this amendment that reconsidering it reopens too, nearest first (SPEC §5). */

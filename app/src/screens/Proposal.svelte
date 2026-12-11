@@ -22,7 +22,7 @@
   import PassageSuggestions from "./PassageSuggestions.svelte";
   import ReportRationale from "./ReportRationale.svelte";
   import MachineReview from "./MachineReview.svelte";
-  import { tick, untrack } from "svelte";
+  import { flushSync, tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
   import { loadRoster, refusalText, saveWrite, type WriteRequest, type Person } from "../../core/client";
@@ -69,6 +69,7 @@
     dropsOf as dropsOfIn,
     eligibleStatuses,
     foldState,
+    heldOver as heldOverOf,
     histMeta,
     reopensAbove as reopensAboveOf,
     STATE_WORDS,
@@ -108,6 +109,8 @@
   // Back to the list keeps the ruleset's remembered selection (SPEC §8).
   const backHref = $derived(hashFor({ kind: "set", set: set.id, sel: $remembered[set.id] }));
   let commentForm = $state<CommentForm>();
+  let printedAt = $state(new Date());
+  let printing = $state(false); // a phone prints the background lines too, not the folded summary
   let minoritySheets = $state<MinoritySheets>();
   let decisionSheets = $state<DecisionSheets>();
   let primaryBtn: HTMLButtonElement | undefined = $state();
@@ -190,14 +193,21 @@
   const takenBack = $derived(new Set((p?.statusHistory ?? []).flatMap((e) => (e.reconsiders === undefined ? [] : [e.reconsiders]))));
   const decisionDate = (id: string) => p?.statusHistory.find((e) => e.id === id)?.date;
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
+  // What became of a proposal its cycle closed (SPEC §19): the outcome the admin noted, and the proposal it was carried forward as.
+  const closedWith = $derived.by(() => {
+    const e = p?.state === "closed" && !p.folded ? p.stateHistory.findLast((x) => x.event === "cycle-closed") : undefined;
+    if (!e) return null;
+    // closeNote (core/newTerm.ts) writes the clause last; anchored, so an admin's own words about another number link nothing.
+    const as = Number(/(?:^|; )carried forward as #(\d+)$/i.exec(e.note ?? "")?.[1]);
+    return { note: e.note, carried: set.proposals.find((x) => x.number === as && x.cycle !== p!.cycle) };
+  });
   const chip = $derived(p ? statusChipOf(set, p) : null);
   // What happens next for an open top-level proposal the committee has not decided; absent when the committee set no convention date,
   // or the date has passed (SPEC §8).
   // The held-over line is the page's first news for someone arriving on a phone, so it stays out of the folded part.
   const heldOver = $derived.by(() => {
-    const last = p?.stateHistory.at(-1);
-    if (!p || p.state !== "open" || isDecided(set, p) || last?.event !== "held-over" || !last.to) return null;
-    return { to: last.to, note: last.note, past: last.to < new Date().toLocaleDateString("en-CA") };
+    const held = p ? heldOverOf(set, p) : null;
+    return held && { ...held, past: held.to < new Date().toLocaleDateString("en-CA") };
   });
   const narrowQuery = typeof matchMedia === "function" ? matchMedia("(width < 48rem)") : null;
   let narrow = $state(narrowQuery?.matches ?? false);
@@ -896,6 +906,7 @@
             #{proposal.minorityReport!.for}
           </a>
         </p>{/if}
+      <p class="meta print-only">{set.config.name} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
       <div class="proposal-title">
         <span class="id">#{proposal.id}</span>
         <h1>{proposal.title}</h1>
@@ -923,10 +934,20 @@
               <a href={hashFor({ kind: "proposal", set: set.id, id: a })}>#{a}</a>{/each}
           </span>
         {/if}
-        {#if proposal.behind}
+        {#if proposal.behind && (proposal.state !== "closed" || proposal.folded)}
           <span>·&nbsp;<BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
         {/if}
       </p>
+      {#if closedWith}
+        <p class="meta">
+          Closed with the {proposal.cycle} cycle{closedWith.note ? `: ${closedWith.note}` : ""}. The status above is where the committee
+          left it, not what the convention did.{#if closedWith.carried}{" "}<a
+              href={hashFor({ kind: "proposal", set: set.id, id: closedWith.carried.id })}
+            >
+              Open #{closedWith.carried.id}
+            </a>, the proposal it was carried forward as (no. {closedWith.carried.number}).{/if}
+        </p>
+      {/if}
       {#if conflicts.length > 0}
         <p class="meta">
           {#each conflicts as other, i (other)}
@@ -943,7 +964,7 @@
         </p>
       {/if}
       <!-- On a phone these background lines fold away, so the wording is nearer the top of the page (#146). -->
-      <details class="head-more" open={!narrow}>
+      <details class="head-more" open={!narrow || printing}>
         <summary class="only-narrow">About this proposal</summary>
         {#if proc.label && proc.detail}<p class="meta">{proc.label}: {proc.detail}</p>{/if}
         {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
@@ -1106,7 +1127,7 @@
           <p role="status">
             Couldn’t load suggested wording. <button
               type="button"
-              class="btn is-plain"
+              class="btn is-plain no-print"
               onclick={() => void readDiscussion().catch(() => {})}
             >
               Try again
@@ -1230,12 +1251,18 @@
           {/if}
           {#if !inCommittee}
             {#if $session}
-              <p class="meta">You are not on this committee's list; ask the chair.</p>
+              <p class="meta no-print">
+                {$session.admin
+                  ? "You are an admin but not on this committee's list: you can read this, and bring an open proposal up to date when the adopted text has moved, but not comment."
+                  : "You are not on this committee's list; ask the chair."}
+              </p>
             {:else}
               <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
             {/if}
           {:else}
-            <CommentForm bind:this={commentForm} setId={set.id} {proposal} {redacted} {dialogOpen} {blocked} bind:busy bind:error />
+            <div class="no-print">
+              <CommentForm bind:this={commentForm} setId={set.id} {proposal} {redacted} {dialogOpen} {blocked} bind:busy bind:error />
+            </div>
           {/if}
         </section>
       </div>
@@ -1262,7 +1289,7 @@
               View wording under consideration
             </button>
           {/if}
-          <div class="actions">
+          <div class="actions no-print">
             {#if inCommittee}
               {@const stage1 = actions.filter((a) => a.zone === 1)}
               {@const menuItems = stage1.filter((a) => a.menu)}
@@ -1307,7 +1334,7 @@
             {/if}
           {/if}
         </section>
-        <section class="zone" aria-label="Take part and read">
+        <section class="zone no-print" aria-label="Take part and read">
           <div class="actions">
             <a class="btn" href={readIn.href}>{readIn.label}</a>
             {#if inCommittee || $session?.admin}
@@ -1664,7 +1691,31 @@
   </main>
 {/if}
 
+<svelte:window
+  onbeforeprint={() =>
+    flushSync(() => {
+      printedAt = new Date();
+      printing = true;
+    })}
+  onafterprint={() => (printing = false)}
+/>
+
 <style>
+  @media screen {
+    .print-only {
+      display: none;
+    }
+  }
+  /* Buttons and the wording-view switches only act on the page; the page prints what they chose. */
+  @media print {
+    main :global(button),
+    #proposal-wording :global(.seg) {
+      display: none;
+    }
+    .head-more > summary {
+      display: none;
+    }
+  }
   .short {
     color: var(--warn);
   }

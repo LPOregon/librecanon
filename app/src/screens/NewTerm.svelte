@@ -22,6 +22,8 @@
   import { guidanceOf } from "../../core/decision";
   import { ruleFor } from "../../core/minority";
   import { sha256Hex } from "../../core/hash";
+  import { editsOf } from "../../core/merge/difflib";
+  import { bodyStart } from "../../core/redline";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
@@ -37,6 +39,7 @@
     signInControls,
     signInNeedsCheck,
     report,
+    backupTaken = false,
   }: {
     set: SetSnapshot;
     busy: boolean;
@@ -49,12 +52,17 @@
     signInControls: Snippet<[string]>;
     signInNeedsCheck: boolean;
     report: Snippet<[string]>;
+    /** A backup downloaded from the Backup section on this page counts as this step's. */
+    backupTaken?: boolean;
   } = $props();
 
   const AREA = "new-term";
   const MAX_ADOPTED = 500; // the Worker refuses a longer front-matter value
   // Before the cycle closes, a reload starts again from the restore-point backup.
-  let backedUp = $state(false);
+  let ownBackup = $state(false);
+  const backedUp = $derived(ownBackup || backupTaken);
+  // The step whose action ran last: its result is said there, not under the last step.
+  let at = $state("");
   let pasted = $state<Record<string, string>>({});
   let adopted = $state<Record<string, string>>({});
   // The exact text the admin confirmed despite the comparison warning: any other text (a new paste, a refreshed stored text) asks again.
@@ -64,11 +72,29 @@
   let moved = $state<Record<string, boolean>>({});
 
   type Doc = SetSnapshot["documents"][number];
-  type Prepared = { built: ImportedDocument; text: string; warning: string | null };
+  type Prepared = {
+    built: ImportedDocument;
+    text: string;
+    warning: string | null;
+    changes: { at: number; gone: string[]; come: string[] }[];
+  };
   const titleOf = (id: string) => set.config.documents.find((d) => d.id === id)?.title ?? id;
   const conv = $derived(set.config["convention"] as { name: string; date: string } | undefined);
   const adoptedOf = (id: string) => adopted[id] ?? (conv ? `${conv.date} (${conv.name})` : "");
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  // What an import would change, body against body (the front matter always differs by its adopted line).
+  const storedLines = (text: string) => {
+    const all = text.split("\n");
+    return all.slice(bodyStart(all));
+  };
+  // A change of blank lines alone (a paragraph break) is no wording change; heading marks are not read out as text.
+  const worded = (lines: string[]) => lines.filter((l) => l.trim()).map((l) => l.replace(/^#+\s+/, ""));
+  const changesOf = (stored: string, next: string) => {
+    const from = storedLines(stored);
+    return editsOf(from, storedLines(next))
+      .map((c) => ({ at: c[0], gone: worded(from.slice(c[0], c[1])), come: worded(c[2]) }))
+      .filter((c) => c.gone.length + c.come.length > 0);
+  };
   // Keyed by what each result depends on, so typing in one document does not rebuild the others.
   const cache = new Map<string, { key: string; value: Prepared }>();
   /** What each pasted document becomes: the import's report, the text to store, and how it compares with the stored one. */
@@ -82,7 +108,7 @@
           if (hit?.key === key) return [d.id, hit.value];
           const built = importDocument(pasted[d.id]!, d.base.text);
           const text = composeDocument(built, d.base.text, adoptedOf(d.id));
-          const value = { built, text, warning: compareWarning(d.base.text, text) };
+          const value = { built, text, warning: compareWarning(d.base.text, text), changes: changesOf(d.base.text, text) };
           cache.set(d.id, { key, value });
           return [d.id, value];
         }),
@@ -198,6 +224,7 @@
     const version = $snapshot?.revision;
     if (!canClose || version === undefined) return;
     confirmOpen = false;
+    at = "close";
     const before = set;
     const c = before.config;
     const expected = {
@@ -229,6 +256,7 @@
     const transition = closed;
     if (!transition || phase !== "closed") return;
     let revision: number | undefined;
+    at = "archive";
     const downloaded = await exportBackup(async (download, signal) => {
       const snap = await refreshSnapshot();
       const current = snap.sets.find((s) => s.id === setId);
@@ -267,7 +295,11 @@
     const version = archiveVersion;
     if (!transition || phase !== "archived" || version == null) return;
     clearOpen = false;
-    if (await clearRoles(setId, version, transition.id)) remember({ ...progressOf(transition.id), archiveVersion: undefined });
+    at = "clear";
+    if (await clearRoles(setId, version, transition.id)) {
+      at = "archive"; // the archive went stale: the refusal belongs beside the button that takes a fresh one
+      remember({ ...progressOf(transition.id), archiveVersion: undefined });
+    }
   };
 
   const startAnother = () => {
@@ -279,7 +311,8 @@
       /* this page still remembers the dismissal */
     }
     immediate = null;
-    backedUp = false;
+    ownBackup = false;
+    at = "";
     pasted = {};
     adopted = {};
     confirmed = {};
@@ -291,7 +324,8 @@
   };
 
   const backup = async () => {
-    if (await exportBackup()) backedUp = true;
+    at = "backup";
+    if (await exportBackup()) ownBackup = true;
   };
   const readFile = async (id: string, input: HTMLInputElement) => {
     const f = input.files?.[0];
@@ -303,6 +337,8 @@
     if (!p || !ready(doc.id)) return;
     const sentSha = doc.base.sha;
     moved = { ...moved, [doc.id]: false };
+    at = "import";
+    ownBackup = backedUp; // the import moves the record: the backup that opened this step stays this term's restore point
     const data = await run(AREA, `${titleOf(doc.id)}: import finished.`, (post) =>
       post("/api/admin/import-document", { set: setId, doc: doc.id, expectedSha: sentSha, text: p.text }),
     );
@@ -332,6 +368,7 @@
           {backedUp ? "Download another backup" : "Download a backup"}
         </button>
       </div>{/if}
+    {#if at === "backup"}{@render report(AREA)}{/if}
   </li>
   <li>
     <h4>Import the published text</h4>
@@ -423,6 +460,17 @@
                   aria-label={`Text to import, one sentence per line, ${title}`}
                   value={p.text}></textarea>
               </label>
+              <details>
+                <summary>
+                  {p.changes.length === 0 ? "No wording changes" : `${plural(p.changes.length, "passage")} would change`}
+                </summary>
+                {#each p.changes as c (c.at)}
+                  <div class="doc">
+                    {#if c.gone.length}<p><del>{c.gone.join(" ")}</del></p>{/if}
+                    {#if c.come.length}<p><ins>{c.come.join(" ")}</ins></p>{/if}
+                  </div>
+                {/each}
+              </details>
               {#if p.warning}
                 <p class="warn">{p.warning}</p>
                 <label class="field">
@@ -458,6 +506,7 @@
         </section>
       {/each}
       {#if allDone}<p>Done: every document is imported or unchanged.</p>{/if}
+      {#if at === "import"}{@render report(AREA)}{/if}
     {/if}
   </li>
   <li>
@@ -481,6 +530,7 @@
         <label class="field">
           New cycle <input
             class="input"
+            required
             aria-invalid={cycleTaken || undefined}
             aria-describedby={cycleTaken ? "nt-cycle-error" : undefined}
             value={newCycle}
@@ -519,7 +569,15 @@
       <div class="actions">
         <button class="btn is-danger" disabled={busy || blocked || !canClose} onclick={() => (confirmOpen = true)}>Close the cycle…</button>
       </div>
+      {#if !canClose}<p class="help">
+          {newCycle.trim() === ""
+            ? "Name the new cycle above to close this one."
+            : cycleTaken
+              ? "Choose a cycle name this set has not used."
+              : "Choose what becomes of each proposal, and keep each note within its limit, to close the cycle."}
+        </p>{/if}
     {/if}
+    {#if at === "close"}{@render report(AREA)}{/if}
   </li>
   <li>
     <h4>Download the cycle archive</h4>
@@ -536,6 +594,7 @@
         <p>{archiveVersion != null ? "Done: cycle archive downloaded." : "Role reset recorded for this cycle."}</p>
       {/if}
     {/if}
+    {#if at === "archive"}{@render report(AREA)}{/if}
   </li>
   <li>
     <h4>Clear the committee's roles</h4>
@@ -551,6 +610,7 @@
       <p>Done: committee roles cleared.</p>
       {#if signInNeedsCheck}<div class="actions" aria-label="New term sign-in list">{@render signInControls(AREA)}</div>{/if}
     {/if}
+    {#if at === "clear" || (at === "" && phase === "cleared")}{@render report(AREA)}{/if}
   </li>
   <li>
     <h4>Check for a newer release</h4>
@@ -682,7 +742,7 @@
     <button class="btn is-plain" onclick={() => (clearOpen = false)}>Cancel</button>
   </div>
 </Sheet>
-{@render report(AREA)}
+{#if at === "" && phase !== "cleared"}{@render report(AREA)}{/if}
 
 <style>
   /* Admin's section rules do not reach into this component: the same spacing and action row, from tokens only. */

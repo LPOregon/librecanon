@@ -53,6 +53,7 @@
   // No set on the instance page (`#/admin`): an empty instance has nowhere else to import its first one.
   let { set }: { set: SetSnapshot | null } = $props();
   let backupSection = $state<AdminBackup>();
+  let backupTaken = $state<string | number>();
   let settingsSection = $state<AdminInstance>();
   let reviewSection = $state<AdminReview>();
   let committeeSection = $state<AdminCommittee>();
@@ -1044,7 +1045,7 @@
             <p>Instance settings, machine review, importing a set and seeding proposals are on <a href="#/admin">the instance page</a>.</p>
           {/if}
 
-          <AdminBackup bind:this={backupSection} {ctx} {report} />
+          <AdminBackup bind:this={backupSection} bind:taken={backupTaken} {ctx} {report} />
 
           {#if set}
             <section>
@@ -1062,6 +1063,7 @@
                   {run}
                   exportBackup={async (pack) => (await backupSection?.exportBackup("new-term", pack)) ?? false}
                   {report}
+                  backupTaken={backupTaken !== undefined && backupTaken === $snapshot?.revision}
                   {signInControls}
                   signInNeedsCheck={held > 0 || !!drift}
                   receipt={rosterSet === setId ? termReceipt : undefined}

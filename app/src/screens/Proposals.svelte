@@ -21,7 +21,7 @@
   import { conflictMap, conflictsWith } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
-  import { isDecided, placementOf } from "../../core/decision";
+  import { isDecided, placementOf, standingDecision } from "../../core/decision";
   import { hashFor } from "../../core/route";
   import { fmtDate, fmtLocalDate, recordHeader, upcomingConvention } from "../../core/format";
   import { installPageRules } from "../print";
@@ -29,13 +29,18 @@
   import {
     AWAITING_DECISION,
     AWAITING_PICKUP,
+    DECIDED,
     LIST_VIEW,
     listViews,
+    MINE,
     navigate,
+    NEXT_CALL,
     patchListView,
     readPassively,
     snapshot,
+    UPDATED,
   } from "../../core/state";
+  import { heldOver, isMine, onForNextCall } from "../../core/proposalView";
   import { ruleFor } from "../../core/minority";
   import {
     cycleProposals,
@@ -95,7 +100,8 @@
   const view = $derived($listViews[set.id] ?? LIST_VIEW);
   // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
   const filter = $derived(
-    ["all", "withdrawn", AWAITING_DECISION].includes(view.filter) ||
+    ["all", "withdrawn", AWAITING_DECISION, DECIDED, NEXT_CALL, UPDATED].includes(view.filter) ||
+      (view.filter === MINE && !!$session) || // signed out, nothing is anyone's
       (view.filter === AWAITING_PICKUP && mayComment($session, set.id) && !privateDenied) ||
       set.config.statuses.some((s) => s.id === view.filter)
       ? view.filter
@@ -158,6 +164,7 @@
   };
   const sectionLabel = (key: string): string => {
     if (key === "—") return "No text changes";
+    if (key.startsWith("@")) return key === "@" ? "Decided" : `Decided ${fmtDate(key.slice(1))}`;
     const title = set.config.documents.find((d) => d.id === key.split("|")[0])?.title;
     return set.config.documents.length > 1 && title ? `${title} · ${headOf(key)}` : headOf(key);
   };
@@ -197,7 +204,23 @@
       : f === AWAITING_PICKUP
         ? // Open and still in drafting: pickup is refused once the proposal is under consideration or decided (SPEC §9).
           from.filter((p) => p.state === "open" && !p.locked && awaitingPickup.has(p.number))
-        : visibleProposals(from, f);
+        : f === MINE
+          ? from.filter((p) => !isWithdrawn(p) && isMine(set, p, $session?.name))
+          : f === DECIDED
+            ? from.filter((p) => p.state === "open" && isDecided(set, p))
+            : f === NEXT_CALL
+              ? from.filter((p) => onForNextCall(set, p))
+              : f === UPDATED
+                ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
+                : visibleProposals(from, f);
+  // The reader's views of the same list, each shown only while it has something in it (or is chosen).
+  const VIEWS = [
+    [MINE, "Mine"],
+    [NEXT_CALL, "Next call"],
+    [DECIDED, "Decided"],
+    [UPDATED, "Updated"],
+  ] as const;
+  const views = $derived(VIEWS.map(([id, label]) => ({ id, label, n: countOf(id) })).filter((v) => filter === v.id || v.n > 0));
   // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
   // Where undecided proposals go next (SPEC §8): the same date the proposal page shows, absent once it has passed.
   const convention = $derived.by(() => {
@@ -250,7 +273,7 @@
         ? "Not yet taken up"
         : filter === "withdrawn"
           ? "Withdrawn"
-          : (set.config.statuses.find((s) => s.id === filter)?.label ?? filter),
+          : (VIEWS.find(([id]) => id === filter)?.[1] ?? set.config.statuses.find((s) => s.id === filter)?.label ?? filter),
   );
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
@@ -279,7 +302,8 @@
   const updatedCount = $derived(scoped.filter(isUpdated).length);
 
   const shown = $derived(filtered(filter));
-  const shownIds = $derived(new Set(shown.map((p) => p.id)));
+  // Under Decided nothing nests: an amendment sits under the date of its own decision, not its proposal's.
+  const shownIds = $derived(new Set(filter === DECIDED ? [] : shown.map((p) => p.id)));
 
   // An amendment nests under its parent only when the parent is shown; otherwise it is a top-level row.
   const childrenOf = $derived.by(() => {
@@ -292,7 +316,7 @@
     }
     return m;
   });
-  // Group top-level rows by the chosen article, else the first one touched, in document order.
+  // Group top-level rows by the chosen article, else the first one touched, in document order; under Decided, by decision date.
   const groups = $derived.by(() => {
     const order: string[] = [];
     const members = new Map<string, RowItem[]>();
@@ -302,7 +326,8 @@
     };
     for (const p of shown) {
       if (p.parentId && shownIds.has(p.parentId)) continue;
-      const key = section || keysOf(p)[0]!;
+      // Decided reads as the committee's meetings: by the date of the decision that stands, newest first.
+      const key = filter === DECIDED ? `@${standingDecision(set, p)?.date ?? ""}` : section || keysOf(p)[0]!;
       if (!members.has(key)) {
         members.set(key, []);
         order.push(key);
@@ -310,7 +335,7 @@
       walk(p, false, members.get(key)!);
     }
     const at = (key: string) => sections.indexOf(key);
-    return order.sort((a, b) => at(a) - at(b)).map((key) => ({ key, rows: members.get(key)! }));
+    return order.sort((a, b) => (filter === DECIDED ? b.localeCompare(a) : at(a) - at(b))).map((key) => ({ key, rows: members.get(key)! }));
   });
 
   let owner = $state<string>();
@@ -432,7 +457,7 @@
   }
 
   const checked = $derived(new Set(ids));
-  // Print is the reading packet: the ticked proposals if any are ticked, else the whole list as filtered; each section in document order.
+  // Print is the reading packet: the ticked proposals if any are ticked, else the whole list as filtered and grouped on screen (so Decided prints by date); ticked ones print by section in document order.
   const packet = $derived.by(() => {
     if (ids.length === 0) return groups.map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
     const byKey = new Map<string, SnapProposal[]>();
@@ -466,14 +491,16 @@
   {@const { def, entry, placement } = statusChipOf(set, p)}
   {@const withdrawn = isWithdrawn(p)}
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
-  {@const location = touchedText || (p.behind ? "" : "No changes")}
+  <!-- A proposal its cycle closed is no longer measured against the adopted text (SPEC §19). -->
+  {@const behind = p.state === "closed" && !p.folded ? undefined : p.behind}
+  {@const location = touchedText || (behind ? "" : "No changes")}
   {@const blanks = Object.keys(p.blanks)}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
-  {@const behindWord = !p.behind
+  {@const behindWord = !behind
     ? ""
-    : p.behind.result === "empty"
+    : behind.result === "empty"
       ? "already in the adopted text"
-      : p.behind.result === "conflict"
+      : behind.result === "conflict"
         ? "behind: conflict"
         : "behind"}
   {@const nConflicts = conflicts.get(p.id)?.length ?? 0}
@@ -503,7 +530,7 @@
         {#if blanks.length > 0}
           <span title={blanks.map((b) => `[[${b}]]`).join(", ")}>{blankWord}</span>
         {/if}
-        {#if p.behind}<BehindBadge short onto={p.behind.onto} result={p.behind.result} />{/if}
+        {#if behind}<BehindBadge short onto={behind.onto} result={behind.result} />{/if}
         {#if conflictWord || selWord}<span class="is-conflict">
             <Icon name="conflict" />{[conflictWord, selWord].filter(Boolean).join(", ")}
           </span>{/if}
@@ -515,9 +542,12 @@
         </span>{/if}
       {#if location}<span class="item">{location}</span>{/if}
       <span class="item">{p.author}</span>
-      {#if p.state === "closed"}<span class="item">{p.folded ? "folded" : "closed with the cycle"}</span>{/if}
-      {#if p.state === "open" && !isDecided(set, p) && p.stateHistory.at(-1)?.event === "held-over" && p.stateHistory.at(-1)?.to}
-        {@const to = p.stateHistory.at(-1)?.to ?? ""}
+      {#if p.state === "closed"}
+        {@const note = p.stateHistory.findLast((e) => e.event === "cycle-closed")?.note}
+        <span class="item">{p.folded ? "folded" : `closed with the cycle${note ? `: ${note}` : ""}`}</span>
+      {/if}
+      {#if heldOver(set, p)}
+        {@const to = heldOver(set, p)?.to ?? ""}
         <!-- Past the date (local, as the sheet's date picker reads it), the hold is history. -->
         <span class="item">{to < new Date().toLocaleDateString("en-CA") ? "Was held" : "Held"} over to {fmtDate(to)}</span>
       {/if}
@@ -585,6 +615,7 @@
           { value: "all", label: `All ${countOf("all")}`, pinned: true },
           { value: AWAITING_DECISION, label: `Awaiting decision ${countOf(AWAITING_DECISION)}` },
           ...(showPickup ? [{ value: AWAITING_PICKUP, label: `Not yet taken up ${countOf(AWAITING_PICKUP)}` }] : []),
+          ...views.map((v) => ({ value: v.id, label: `${v.label} ${v.n}` })),
           ...filterStatuses
             .filter((s) => s.id !== "all" && s.id !== "withdrawn")
             .map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
@@ -608,6 +639,12 @@
             Not yet taken up {countOf(AWAITING_PICKUP)}
           </button>
         {/if}
+        {#each views as v (v.id)}
+          <button type="button" class="chip" aria-pressed={filter === v.id} onclick={() => toggleFilter(v.id)}>
+            {v.label}
+            {v.n}
+          </button>
+        {/each}
         {#each filterStatuses as s (s.id)}
           {#if filter === s.id || countOf(s.id) > 0}
             <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => toggleFilter(s.id)}>
@@ -681,7 +718,7 @@
     </p>
   {/if}
 
-  {#if shown.length === 0}
+  {#if shown.length === 0 && !(filter === UPDATED && owner === undefined)}
     <div class="empty">
       {#if inView.length === 0}
         <p class="lead">Nothing has been proposed {cycle === set.config.cycle ? "yet" : `in ${cycle}`}.</p>

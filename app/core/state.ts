@@ -18,6 +18,12 @@ export const LIST_VIEW: ListView = { filter: "all", query: "", section: "" };
 export const AWAITING_DECISION = "@pending";
 /** The list filter for proposals with suggested wording nobody has taken up yet (committee roles only). */
 export const AWAITING_PICKUP = "@pickup";
+/** List filters over the same rows (SPEC §8): the reader's own proposals and the amendments to them, the decided ones by decision date,
+ * what the committee has before it (under consideration or held over), and what changed since this browser last opened it. */
+export const MINE = "@mine";
+export const DECIDED = "@decided";
+export const NEXT_CALL = "@next";
+export const UPDATED = "@updated";
 export const listViews = atom<Record<string, ListView>>({});
 export function patchListView(set: string, patch: Partial<ListView>): void {
   listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });

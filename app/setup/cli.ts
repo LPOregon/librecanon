@@ -89,7 +89,7 @@ async function run(argv: string[], io: Io): Promise<number> {
 
   if (command === "check") return report(await check(c, org, io.fetch), io);
   if (command === "deploy") {
-    const id = await deployFeed(c, token, org, v.feed!, io.fetch);
+    const id = await deployFeed(c, token, org, v.feed!, io.pkg().pkg.schema, io.fetch);
     say(`deployed ${id}`);
     return 0;
   }

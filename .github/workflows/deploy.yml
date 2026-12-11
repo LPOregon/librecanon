@@ -1,7 +1,7 @@
 name: Deploy sandbox
 
 # CI calls this for a main push after all checks pass. The sandbox is an ordinary instance, set up once with `npx librecanon setup` (SETUP.md);
-# the deploy finds its parts by name, so no ids are kept anywhere. A commit build is not updated by the updater, so this deploys it.
+# the deploy finds its parts by name, so no ids are kept anywhere. A commit build is not updated by the updater, so this deploys it, first rebuilding the database's tables from `schema.sql` (rows kept) when that changed (SPEC.md §15).
 # CLOUDFLARE_API_TOKEN is a secret of the `sandbox` environment, which only main may use (#135). The caller must still pass it by
 # name: GitHub resolves an environment secret in a called workflow only when the caller passes it, and then the environment's value wins.
 on:

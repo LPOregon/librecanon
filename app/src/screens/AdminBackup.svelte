@@ -19,9 +19,12 @@
   let {
     ctx,
     report,
+    taken = $bindable(),
   }: {
     ctx: AdminContext;
     report: Snippet<[string]>;
+    /** The record revision the last plain backup captured: it is a restore point only while the record has not moved. */
+    taken?: string | number;
   } = $props();
 
   let mounted = true;
@@ -71,6 +74,7 @@
       const downloaded = `${packageBackup ? "Cycle archive" : "Backup"} downloaded.`;
       ctx.notice = `${downloaded} Keep it somewhere private and outside Cloudflare.`;
       ctx.toast(downloaded);
+      if (!packageBackup) taken = $snapshot?.revision;
       return true;
     } catch (e) {
       if (current()) {

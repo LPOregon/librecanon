@@ -650,9 +650,8 @@
       onChoose={(id) => (stId = id)}
     />
     <p class="help">
-      Any member can set a status. It shows to the whole committee with your name in this proposal's history, and any member can change it
-      again. It only marks where this stands: the outcome, how it was decided and the wording decided are kept by Record the committee's
-      decision.
+      It shows to the whole committee with your name in this proposal's history, and can be changed again. It only marks where this stands:
+      the outcome, how it was decided and the wording decided are kept by Record the committee's decision.
     </p>
     {@render recordFields("Date")}
     {@render countFields()}

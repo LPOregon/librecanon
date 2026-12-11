@@ -482,7 +482,10 @@ test("export posts and downloads the backup file and says where to keep it", asy
   const payload = readFileSync((await saved.path())!);
   expect(payload.subarray(0, 2)).toEqual(Buffer.from([0x1f, 0x8b]));
   expect(JSON.parse(gunzipSync(payload).toString())).toEqual(backupFile());
-  await expect(page.getByRole("status")).toContainText("outside Cloudflare");
+  await expect(page.getByRole("status").filter({ hasText: "Backup downloaded." })).toContainText("outside Cloudflare");
+  // The same backup is New term's restore point: it is not asked for a second time.
+  await expect(page.getByText("Done: backup downloaded.")).toBeVisible();
+  await expect(page.getByLabel("Published text, The Birthday Party Bylaws")).toBeVisible();
 });
 
 test("an Access redirect on backup export gives a failure and no download", async ({ page }) => {
@@ -1245,6 +1248,11 @@ test.describe("New term", () => {
       /# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/,
     );
     await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2027-04-17 (2027 Convention)");
+    // What the import would change is listed before it is sent: the stored wording struck, the pasted wording added.
+    const changes = newTerm(page).locator("details", { hasText: /passages? would change/ });
+    await changes.locator("summary").click();
+    await expect(changes.locator("ins")).toContainText(["The chair shall preside."]);
+    await expect(changes.locator("del").first()).toBeVisible();
     const importButton = page.getByRole("button", { name: `Import ${DOC}` });
     await expect(importButton).toBeDisabled();
     await page.getByLabel("I checked the difference; import this text.").check();
@@ -1323,6 +1331,7 @@ test.describe("New term", () => {
     await closeReady(page);
     const close = page.getByRole("button", { name: "Close the cycle…" });
     await expect(close).toBeDisabled();
+    await expect(newTerm(page).getByText("Name the new cycle above to close this one.")).toBeVisible();
     await expect(newTerm(page).getByRole("heading", { name: "Recommended" })).toBeVisible();
     await expect(newTerm(page).getByText("Recommended · 5–1–0 · 2027-03-01")).toBeVisible();
     // A cycle name the set has used is refused before anything is sent.
@@ -1492,9 +1501,13 @@ test.describe("New term", () => {
     const reread = page.waitForRequest("**/data/snapshot.json");
     await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
     await reread;
-    await expect(newTerm(page).getByRole("alert")).toContainText(
-      "The open proposals changed since this list was read. Check the list again.",
-    );
+    // Said at the step that was refused, not under the last one.
+    await expect(
+      newTerm(page)
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("heading", { name: "Close the cycle" }) })
+        .getByRole("alert"),
+    ).toContainText("The open proposals changed since this list was read. Check the list again.");
     await expect(page.getByRole("button", { name: "Close the cycle…" })).toBeEnabled();
   });
 

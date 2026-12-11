@@ -412,6 +412,10 @@
       </button>
     </p>
     <p class="meta no-print">
+      The .zip holds the report as Markdown, everything you can read on this site as one JSON file, and a manifest with the date and a
+      checksum of each of those two.
+    </p>
+    <p class="meta no-print">
       {entries.length
         ? "The DOCX includes the recommended wording and an index of the other proposals and amendments."
         : "The DOCX is an index of proposals and amendments; none is recommended yet."} See

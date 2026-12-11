@@ -811,6 +811,43 @@ test("fold appears for a foldable amendment, and asks before it writes", async (
   expect(sent[0]!.path).toBe("/api/proposal/2/fold");
 });
 
+test("a proposal its cycle closed says what became of it, links the one it was carried as, and is not called out of date", async ({
+  page,
+}) => {
+  await patch(page, (json) => {
+    const old = proposal(json, "2");
+    Object.assign(old, { state: "closed", behind: { onto: "adopted", result: "rebased" } });
+    old.stateHistory.push({
+      event: "cycle-closed",
+      by: "Admin",
+      date: "2027-06-30",
+      note: `Failed; carried forward as #${proposal(json, "7").number}`,
+    });
+    proposal(json, "7").cycle = "2029";
+    // An admin's own words about a number are not the carried-forward clause, and a closed proposal is not behind on a phone either.
+    const other = proposal(json, "4.2");
+    Object.assign(other, { state: "closed", behind: { onto: "adopted", result: "rebased" } });
+    other.stateHistory.push({
+      event: "cycle-closed",
+      by: "Admin",
+      date: "2027-06-30",
+      note: "Was carried forward as #7 once, then dropped",
+    });
+  });
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(page.locator(".head")).toContainText("then dropped");
+  await expect(page.locator(".head")).not.toContainText("the proposal it was carried forward as");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/#/birthday-party");
+  await expect(page.locator("li.row", { hasText: "then dropped" })).not.toContainText("behind");
+  await page.goto("/#/birthday-party/p/2");
+  const head = page.locator(".head");
+  await expect(head).toContainText("Failed; carried forward as #");
+  await expect(head).toContainText("not what the convention did");
+  await expect(head.getByRole("link", { name: "Open #7" })).toHaveAttribute("href", "#/birthday-party/p/7");
+  await expect(head.locator(".chip", { hasText: "Out of date" })).toHaveCount(0);
+});
+
 test("a folded amendment reads as folded into its parent, not closed or adopted text", async ({ page }) => {
   await patch(page, (json) => {
     Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, state: "closed", folded: true, behind: { onto: "1", result: "empty" } });
@@ -959,7 +996,22 @@ test("a member sees no chair-only step in Stage and decision", async ({ page }) 
   await page.goto("/#/birthday-party/p/4.2");
   await expect(anyButton(stageZone(page), "Mark under consideration")).toHaveCount(0);
   await expect(anyButton(stageZone(page), "Return to drafting")).toHaveCount(0);
-  await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
+  // A status that names no role is the chair's to record (SPEC §5), so a member is offered neither sheet.
+  await expect(anyButton(stageZone(page), "Set status")).toHaveCount(0);
+  await expect(anyButton(stageZone(page), "Record the committee's decision")).toHaveCount(0);
+});
+
+test("a member is offered Set status once a status names members", async ({ page }) => {
+  await patch(page, (json) => {
+    birthdayParty(json).config.statuses.find((st) => st.id === "discussing")!.roles = ["member", "chair"];
+  });
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/4.2");
+  await stageZone(page).getByRole("button", { name: "Set status", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Set status" });
+  await expect(sheet.locator("option")).toHaveText(["Discussing"]); // the one status that names members
+  await expect(sheet).not.toContainText("Any member");
+  await expect(anyButton(stageZone(page), "Record the committee's decision")).toHaveCount(0);
 });
 
 test("Read in context opens Combined with this proposal, or adds it to a selection", async ({ page }) => {
@@ -1103,7 +1155,7 @@ test("a chair's roll call is counted from the roll and sent as the roll", async 
 
 test("a member cannot choose a roll call, and sees no Undo this decision", async ({ page }) => {
   await patch(page, (json) => {
-    for (const st of birthdayParty(json).config.statuses) delete st.roles; // a decision a member may record
+    for (const st of birthdayParty(json).config.statuses) st.roles = ["member", "chair"]; // a decision a member may record
     const d = proposal(json, "1");
     d.locked = true;
     d.status = "recommended";

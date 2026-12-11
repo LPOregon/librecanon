@@ -400,10 +400,14 @@ statuses:
   organization publishes (§19); a config may add outcome statuses ("adopted at convention",
   "failed", "not reached") for the record. Carry-forward sets `ratify` on a first-passage item
   (§19); it is not the kind's `default`, which is where a new item starts.
-- A status may be **reserved**: `roles: [chair]` on its definition means only that role may
-  record it (§10). Without `roles`, any `member` or `chair` may. The fixture set reserves `recommended`,
-  `not-recommended`, `adopted`, `rejected` and `ratify` for the chair: every status that decides
-  something or puts a proposal in the package is reserved. #64 permits explicitly delegated
+- `roles` on a status definition names who may record it (§10). Without `roles`, only the `chair`
+  may (decided 2026-12-10, second simulated round: members were offered **Set status** and
+  **Record the committee's decision** that only a chair uses; before that, absent meant member or
+  chair); `roles: [member, chair]` opens a status to members. The page offers neither button to
+  someone who may record none of the statuses, and the Worker refuses the write (`403 forbidden`).
+  The fixture set names the chair on `recommended`,
+  `not-recommended`, `adopted`, `rejected` and `ratify`: every status that decides
+  something or puts a proposal in the package. #64 permits explicitly delegated
   transcription of external decisions in that set (§10).
 - **Decision meaning is explicit** (decided 2026-11-14): `decided: true` means the status records a
   substantive committee decision; absent or false means an ordinary workflow status. `roles`
@@ -411,7 +415,7 @@ statuses:
   fold flags keep their existing purposes, not permission or decision inference.
   A chair-only administrative status is not a decision unless explicitly marked. A decision's
   wording binding, outcome presentation and decision lock follow `decided`, regardless of whether
-  `roles` restricts its recorder. The fixture set keeps all seven names with those chair reservations.
+  `roles` names its recorder. The fixture set keeps all seven names, the five decisions naming the chair.
   An ordinary status change cannot clear a decision lock or replace its outcome; use the authorized
   reconsideration path. There is no fallback that infers decision meaning from `roles`.
 - Recording a status or procedural event appends a row to the D1 `status_events` table (`event_kind`:
@@ -1152,7 +1156,7 @@ type StatusDef = {
   id: string; label: string; applies_to: Array<"proposal" | "amendment">;
   default?: boolean; in_package?: boolean; carry_forward?: boolean; enables_fold?: boolean;  // §5
   decided?: boolean;  // substantive decision; absent/false is ordinary, independent of roles (§5)
-  roles?: Array<"member" | "chair">;   // who may record it; absent means member or chair (§5, §10)
+  roles?: Array<"member" | "chair">;   // who may record it; absent means the chair alone (§5, §10)
 };
 type TemplateEntry = { heading: string; role?: "rationale" | "proviso" | "notes"; required?: boolean };
 
@@ -1515,7 +1519,7 @@ may remember a selection in memory for the same ruleset only.
    citation (`Art. VII §4`; a numbered rule heading keeps its own token, `Rule 8 §1`; a heading with
    no number stays whole), proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
-   selection. Amendments nest under their proposal. Filter by status (each proposal status; an amendment's starting status has no chip of its own, since **Awaiting decision** counts it, and an empty **Withdrawn** has none). People with a role in the set also get **Not yet taken up** (once called Awaiting pickup): open proposals still in drafting that have suggested wording nobody has taken up (accepted, dismissed, withdrawn or offered as an amendment); it comes from the same private activity read as the "N suggested wording" links (§20), is read for every proposal in the cycle, and is absent for everyone else. The activity read (§20) carries an `open` flag per suggestion for this, behind the same role check and adding nothing a role holder cannot already read. The article filter matches every article a proposal touches, in any document, and lists it once, under the chosen article. The article filter lists every article of every document in document order, each with the count of proposals the current status filter and search leave under it, and groups follow the same order; an article nothing is proposed for says "Nothing is proposed for Article IV.". The summary line's first count is the number listed, and it and every status count follow the search and the chosen article. Search, filters and cycle are kept in memory per set; coming back from a proposal, by Back or a link, restores them and brings the row left by into view with focus. "Select recommended" (effective placement, §5; disabled with an explanation when none apply). Each open row shows "N conflicts" (other open proposals it hard-conflicts with in a pairwise merge; an amendment and its own ancestor are never counted, soft conflicts are not), unselected rows say "conflicts with your selection", and the summary line counts the listed proposals that are in conflict ("N in conflict"); each status count in it, like the first, covers only the proposals listed under the current filter, search and article. Whenever a status filter, search or article narrows the list the screen says "Showing N of M proposals, narrowed to …" with a **Clear filters** button, so a filter kept in memory after leaving the screen is never invisible. "Print" puts the listed proposals, as filtered, on paper: each with its number, title, author, status and redline (changes only), and nothing of the page chrome. The chair of the set or an admin has "Set report order" (drag a row by its handle, or move up/down, over the recommended top-level proposals; §5 Report order).
+   selection. Amendments nest under their proposal. Filter by status (each proposal status; an amendment's starting status has no chip of its own, since **Awaiting decision** counts it, and an empty **Withdrawn** has none). People with a role in the set also get **Not yet taken up** (once called Awaiting pickup): open proposals still in drafting that have suggested wording nobody has taken up (accepted, dismissed, withdrawn or offered as an amendment); it comes from the same private activity read as the "N suggested wording" links (§20), is read for every proposal in the cycle, and is absent for everyone else. The activity read (§20) carries an `open` flag per suggestion for this, behind the same role check and adding nothing a role holder cannot already read. Four more chips are the reader's views of the same list, each shown only while it lists something (decided 2026-12-11, second simulated round; they are filters, not screens, and read nothing new): **Mine** (proposals filed under the reader's roster name and the amendments to them at any depth, withdrawn ones left out; names are what the snapshot shows, so it is empty on a redacted instance, and a signed-out reader's kept choice falls back to All), **Next call** (open and undecided, and either under consideration or held over to a date, whether or not that date has passed), **Decided** (open proposals with a standing decision, so none in a closed cycle, grouped by that decision's date, newest first, in place of the article groups; nothing nests, so an amendment sits under its own decision's date; printed with nothing ticked, the packet follows the same dates) and **Updated** (changed since this browser last opened them: every row that carries the "Updated" mark, §10, a withdrawn one included; opening a row clears its mark, so it has left the view on return). The article filter matches every article a proposal touches, in any document, and lists it once, under the chosen article. The article filter lists every article of every document in document order, each with the count of proposals the current status filter and search leave under it, and groups follow the same order; an article nothing is proposed for says "Nothing is proposed for Article IV.". The summary line's first count is the number listed, and it and every status count follow the search and the chosen article. Search, filters and cycle are kept in memory per set; coming back from a proposal, by Back or a link, restores them and brings the row left by into view with focus. "Select recommended" (effective placement, §5; disabled with an explanation when none apply). Each open row shows "N conflicts" (other open proposals it hard-conflicts with in a pairwise merge; an amendment and its own ancestor are never counted, soft conflicts are not), unselected rows say "conflicts with your selection", and the summary line counts the listed proposals that are in conflict ("N in conflict"); each status count in it, like the first, covers only the proposals listed under the current filter, search and article. Whenever a status filter, search or article narrows the list the screen says "Showing N of M proposals, narrowed to …" with a **Clear filters** button, so a filter kept in memory after leaving the screen is never invisible. "Print" puts the listed proposals, as filtered, on paper: each with its number, title, author, status and redline (changes only), and nothing of the page chrome. The chair of the set or an admin has "Set report order" (drag a row by its handle, or move up/down, over the recommended top-level proposals; §5 Report order).
    A visible, quiet **New proposal** action starts drafting without selecting text (§9), including
    when the set has no proposals. Signed-out viewers see **Sign in to propose**; signed-in people
    without proposing rights do not see a creation action. The selection tray's action ("Read in
@@ -1540,7 +1544,7 @@ may remember a selection in memory for the same ruleset only.
    recorded decision with its tally and **View decided wording**) and holds the next
    lifecycle step the person may record, and nothing else: Mark under consideration and Return to
    drafting (chair), Record the committee's decision or Set status (anyone whose role may record
-   it, §10), Undo this decision (SPEC §7), Fold in, the chair's **Record a placement vote** on a recommendation in the package, and for the chair on an undecided item **Record agreed wording** (the wording preview, §9). The Set status sheet says it only marks where the proposal stands and that the decision records the outcome. In the Stage and decision zone the main step (the decision, or Mark under consideration) is a button of its own; the less-used ones (Set status, Undo this decision, Record a placement vote, Return to drafting, Hold over, Competing versions) sit behind one **Other actions** button when there is more than one (closing a sheet opened from it returns focus to that button). A held-over proposal says so, with the date and the reason, at the top of its page, and on a phone its background lines (procedure, origin, condition, next step) fold under **About this proposal**. Filing a proposal ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. Built in #10 slice 1 and #45: the decision sheet offers By consensus, Count, Roll call
+   it, §10), Undo this decision (SPEC §7), Fold in, the chair's **Record a placement vote** on a recommendation in the package, and for the chair on an undecided item **Record agreed wording** (the wording preview, §9). The Set status sheet says it only marks where the proposal stands and that the decision records the outcome. In the Stage and decision zone the main step (the decision, or Mark under consideration) is a button of its own; the less-used ones (Set status, Undo this decision, Record a placement vote, Return to drafting, Hold over, Competing versions) sit behind one **Other actions** button when there is more than one (closing a sheet opened from it returns focus to that button). A held-over proposal says so, with the date and the reason, at the top of its page, and on a phone its background lines (procedure, origin, condition, next step) fold under **About this proposal**. Printed, the page carries the committee name and the print date and leaves out the action buttons, the wording switches and the comment box. Filing a proposal ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. Built in #10 slice 1 and #45: the decision sheet offers By consensus, Count, Roll call
    (the chair only, because the chair records the roll) and Without objection,
    preselects none of them, pre-ticks **As amended** when an amendment was folded in (§5), and shows committee recommendation and
    quorum guidance (the organization's rules in full; RONR's defaults, labelled, folded under one line when it configured none; "Rule not configured" where RONR has none, §5); consider, release and Reconsider are the
@@ -1593,7 +1597,7 @@ may remember a selection in memory for the same ruleset only.
    the navigation, including before the first edition (decided 2026-11-19; #26 built, then #13). A line above the live draft says what the page is for, and each package proposal lists its reasons (each template heading with its accepted explanation) and the minority reports an edition would print (`publishableMinority`, the same filter `freezeEdition` uses): with no edition
    it shows the live draft preview of the Report and Notice for the effective package (§5) (a **Report** / **Notice** switch under a
    "Live draft from the current record — not a published edition." line, with Print), the interim record
-   download (#12) and the chair's **Publish edition…**; the live
+   download (#12; the page says the .zip holds the report as Markdown, everything the reader can read as one JSON file and a manifest with the date and a checksum of those two) and the chair's **Publish edition…**; the live
    preview omits the Interactions appendix that a published edition carries. With nothing in the package it says why
    (naming the statuses that put a proposal there, or that none does) and links to Proposals. While a package proposal
    is behind it shows **Behind the current text** with a link to each, instead of either document. The Notice view lives here, not in
@@ -2182,8 +2186,8 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
   | Role | May |
   |---|---|
   | `alternate`, `nonvoting` | view and comment (on proposals, and on adopted text by a passage question or a suggested wording, §9), and supply a report explanation after the vote for the chair to accept (§5, #65). Two names, one set of permissions: an alternate, or a non-voting member. Neither counts toward a quorum or a vote (a vote cannot be transferred, RONR 45:70; the president, ex officio, is not counted for a quorum, 50:16) unless the organization's rules say otherwise |
-  | `member` | also propose, amend, edit an unlocked draft, set ordinary statuses and record decision statuses not reserved by `roles`, declare and sign a minority report (and withdraw their own declaration or signature), and be listed in a roll call |
-  | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove, rename and change the role of people in this set (alternate, nonvoting, member), and set the report order (§5) |
+  | `member` | also propose, amend, edit an unlocked draft, record the statuses whose `roles` name `member` (none unless the configuration says so, §5), declare and sign a minority report (and withdraw their own declaration or signature), and be listed in a roll call |
+  | `chair` | also record formal consideration and its committee-authorized release, record every status whose `roles` name the chair (a status without `roles` is the chair's alone), publish an edition, and add, remove, rename and change the role of people in this set (alternate, nonvoting, member), and set the report order (§5) |
   | `admin` (instance-wide flag) | invite a founding chair (below), assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term, export and restore; no committee rights unless also given a role |
 
 - **The founding chair** (decided 2026-12-03). An admin invites someone to set up a document set without making them an admin:
@@ -2576,7 +2580,7 @@ notice sentence. Every name, rule and argument in it is invented.
   draft must give a note (`400 note-required`), the author needs none.
 - Decision semantics (§5): a chair-only ordinary status neither creates a decision binding nor
   locks an otherwise editable draft. A `decided` status binds wording, shows the outcome and locks
-  author editing even without a `roles` restriction; permissions remain checked separately.
+  author editing whatever its `roles`; permissions remain checked separately.
   An ordinary status cannot clear a recorded decision or its lock, and readers never infer
   `decided` from role restrictions.
 - Proposal entry (§9): a permitted member can begin from New proposal without a text selection,
@@ -2641,7 +2645,7 @@ notice sentence. Every name, rule and argument in it is invented.
 - Write broker (§10): the sign-in validator (every refusal: no token, wrong algorithm including
   `none`, unknown key, bad signature, altered payload, wrong issuer, wrong audience, expired, no
   email, missing configuration); role checks per operation and per set (an `alternate` may only
-  comment; a `member` cannot record a reserved status; a status that does not apply to the proposal's kind, or
+  comment; a `member` cannot record a status whose `roles` do not name `member` (a status without `roles` included); a status that does not apply to the proposal's kind, or
 on a proposal that is withdrawn or closed, is refused; edit is refused to any caller whose
 fingerprint is not the proposal's author fingerprint, and withdraw and restore are refused to any
 caller who is neither the proposal's author fingerprint nor the set's chair;
@@ -2683,7 +2687,7 @@ a chair cannot change another set, assign
      #4.0's change, chooses "Amend #4.0", edits it to the reconciled wording, saves, and sees it
      at once. Selecting the amendment + #4.2 gives clean text for
      everyone. The amendment carries the member's attested name.
-  4. The chair sets that amendment to "adopted" (a reserved status with `enables_fold`), which
+  4. The chair sets that amendment to "adopted" (a chair-only status with `enables_fold`), which
      enables Fold in; folding updates #4.0's text. A member trying the same status is refused.
   5. Editing #4.0 marks its other amendments behind: they show as rebased onto the new #4.0
      (its revision in their text, no reversion), and Update appends that as a new revision.
@@ -2812,7 +2816,12 @@ writes chooses the engine version.
   - **Base.** `schema_steps` also holds one row `base-<id>`: what the steps start from. Until the first public release there is no
     frozen base (the id is the first 16 hex characters of SHA-256 of `schema.sql`, and `schema.sql` is still edited in place, which
     gives every existing instance the last resort below). At the first public release `app/worker/steps/base.sql` is frozen as a
-    copy of `schema.sql`, and from then on a test requires base plus steps to produce exactly `schema.sql`.
+    copy of `schema.sql`, and from then on a test requires base plus steps to produce exactly `schema.sql`. A build from a commit (the
+    operator's sandbox) applies no step: when its database holds another base, the deploy first rebuilds every `schema.sql` table in
+    ONE query (so D1 applies all of it or none): the rows are copied aside, the tables dropped and made again from `schema.sql`, the
+    rows copied back by the columns the old and new table share (a column `schema.sql` dropped or renamed loses its data; a new NOT NULL column needs a DEFAULT, or a table with rows refuses it), `sqlite_sequence` and `data_version` kept or advanced, and the base restamped. A row the new
+    constraints refuse fails the query, the deploy stops with "cannot be rebuilt" and nothing changed. After the first release the base
+    no longer follows `schema.sql`, so a commit build then needs the steps.
   - **Last resort: set up again.** When the instance's base differs from the release's, or the release says `reinstall` (a change no
     additive step can make), the updater deploys nothing. Once the release has waited as one with a step would (14 days, 48 hours
     if security), chairs and admins see a notice in Admin: download a backup, set the site up again from the new release, restore
@@ -3715,13 +3724,20 @@ steps, in the order of §11:
    (when and by whom) in the document's front matter `adopted:`; the previous text stays in
    `base_texts`, and the redline against it is the history. One person does this as one recorded Admin action; there is no
    certifier role and no second approval. If the convention adopted nothing, the admin confirms
-   that and the adopted text stays.
+   that and the adopted text stays. Before the import is sent, the step lists the passages it would change (the stored
+   wording struck, the pasted wording added) beside the word counts. The Text page shows the document's `adopted:` line
+   under its title and offers the stored text as a Markdown download, so the adopted text can be handed to members.
+   A backup downloaded from the Backup section on the same page counts as this term's restore point while the record has not changed since, and each step
+   says its own result or refusal at that step.
 2. **Outcomes.** Closing the cycle notes, per proposal, what became of it: a preset phrase ("Not reached", "Adopted at
    convention", "Already in the published text", "Failed") or the admin's own words (at most 500 characters), as the
    note on its `cycle-closed` event. An outcome is never a status (decided 2026-11-30): the committee's decision, its
    placement (main report, if time permits, removed), the published order and the working id stay exactly as recorded,
    so a whole report that went unheard is closed "Not reached" row by row without touching what the committee voted.
-   The minutes remain the record of what happened on the floor. The close list groups the rows as the handover does:
+   The minutes remain the record of what happened on the floor. A closed proposal's page says "Closed with the <cycle>
+   cycle" with that note, says that the status shown is where the committee left it and not what the convention did,
+   links the proposal it was carried forward as, and no longer calls it out of date; the Proposals list shows the note.
+   While the cycle cannot be closed, the step says what is missing (the new cycle's name first). The close list groups the rows as the handover does:
    recommended, if time permits, removed from the report (with the recorded reason), held or undecided, amendments.
 3. **Carry forward.** Before closing, the list shows each proposal against the imported text (§5, behind): one adopted
    as written comes out "already in" and is suggested for closing; one adopted with floor changes, or colliding with
