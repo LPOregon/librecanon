@@ -160,5 +160,5 @@
       </details>
     {/each}
   </div>
-  {#if onBack}<button type="button" class="btn is-plain" onclick={onBack}>Back to suggestion</button>{/if}
+  {#if onBack}<button type="button" class="btn is-plain" onclick={onBack}>Back to suggested wording</button>{/if}
 {/if}

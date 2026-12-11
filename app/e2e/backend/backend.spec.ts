@@ -801,7 +801,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await peer.getByRole("button", { name: "Post reply" }).click();
     await expect(peer.getByText("Peer reply stays internal.")).toBeVisible();
     await author.reload();
-    await author.getByRole("button", { name: "Resolve thread" }).click();
+    await author.getByRole("button", { name: "Mark resolved" }).click();
     await expect(author.getByText(/Resolved by Idea Author/)).toBeVisible();
     await author.goto("/#/lp-national/text/bylaws");
     await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(0);
@@ -832,19 +832,19 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     for (const replacement of ["Give notice 50 days before the meeting.", "Give notice 60 days before the meeting."]) {
       await peer.getByRole("button", { name: "Suggest wording" }).click();
       await peer.getByLabel("Replacement wording").fill(replacement);
-      await peer.getByRole("button", { name: "Save suggestion" }).click();
+      await peer.getByRole("button", { name: "Save suggested wording" }).click();
       await expect(peer.getByLabel("Replacement wording")).toBeHidden();
     }
     expect(await peer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await author.reload();
-    await author.getByRole("button", { name: "Accept suggestion" }).first().click();
+    await author.getByRole("button", { name: "Accept this wording" }).first().click();
     await author.getByRole("button", { name: "Accept and change the wording" }).click();
     await expect(author.getByText("Accepted by Idea Author in revision 3", { exact: false })).toBeVisible();
     const review = author.getByRole("button", { name: "Review against current wording" });
     await expect(review).toHaveCount(1);
     await review.click();
     const comparison = author.getByRole("dialog", { name: "Review against current wording" });
-    await expect(comparison.getByText("Original suggestion · revision 2")).toBeVisible();
+    await expect(comparison.getByText("As suggested · revision 2")).toBeVisible();
     await comparison.getByRole("searchbox", { name: "Find a passage" }).fill("Give notice 50 days");
     await comparison.getByRole("button", { name: /Give notice 50 days/ }).click();
     await comparison.getByRole("button", { name: "Use whole passage" }).click();
@@ -901,7 +901,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     sql(`DELETE FROM member_roles WHERE set_id = 'lp-national' AND fingerprint = '${fingerprint(PEER)}'`);
     await peer.bringToFront();
     await peer.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect(peer.getByRole("heading", { name: "Passage idea unavailable" })).toBeVisible();
+    await expect(peer.getByRole("heading", { name: "Passage comment unavailable" })).toBeVisible();
     await expect(peer.getByText("Peer reply stays internal.")).toHaveCount(0);
   } finally {
     await author.close();
@@ -1073,7 +1073,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await as(author, authorEmail);
     await as(peer, peerEmail);
     await author.goto(href);
-    await expect(author.getByRole("heading", { name: "Wording suggestions (0)" })).toBeVisible();
+    await expect(author.getByRole("heading", { name: "Suggested wording (0)" })).toBeVisible();
     await expect
       .poll(() =>
         author.evaluate(() =>
@@ -1085,7 +1085,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
       .toBe(true);
 
     await peer.goto(href);
-    await expect(peer.getByRole("heading", { name: "Wording suggestions (0)" })).toBeVisible();
+    await expect(peer.getByRole("heading", { name: "Suggested wording (0)" })).toBeVisible();
     const rendered = peer.locator("[data-suggestion-line]").filter({ hasText: line });
     await rendered.scrollIntoViewIfNeeded();
     await rendered.evaluate((element) => {
@@ -1101,15 +1101,15 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await peer.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
     const composer = peer.getByRole("dialog", { name: "Suggest wording" });
     await expect(composer.getByLabel("Replacement wording")).toHaveValue("30 days");
-    await expect(composer.getByText("Saving a suggestion does not change the proposal or file an amendment.")).toBeVisible();
-    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+    await expect(composer.getByText("Saving it does not change the proposal or file an amendment.")).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
     await composer.getByLabel("Replacement wording").fill("45 days");
     await composer.getByRole("button", { name: "Return to passage" }).click();
     await expect(rendered.locator("..")).toBeFocused();
-    await peer.getByRole("button", { name: "Resume suggestion draft" }).click();
+    await peer.getByRole("button", { name: "Resume your draft" }).click();
     await expect(composer.getByLabel("Replacement wording")).toHaveValue("45 days");
-    await composer.getByRole("button", { name: "Save suggestion" }).click();
-    await expect(peer.getByText("Suggestion saved.", { exact: true })).toBeVisible();
+    await composer.getByRole("button", { name: "Save suggested wording" }).click();
+    await expect(peer.getByText(/^Suggested wording saved\. Only people with a role in .+ can see it\.$/)).toBeVisible();
 
     expect((await post(request, peerEmail, "/api/comment", { set, number, body: "One peer comment." })).status()).toBe(201);
     const child = await post(request, peerEmail, "/api/propose", {
@@ -1121,7 +1121,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     expect(child.status(), await child.text()).toBe(201);
     await author.goto(`/#/${set}`);
     const row = author.locator(`#proposal-row-${id}`).locator("../..");
-    await expect(row.getByRole("link", { name: "1 new wording suggestion" })).toBeVisible();
+    await expect(row.getByRole("link", { name: "1 new suggested wording" })).toBeVisible();
     await expect(row.getByRole("link", { name: "1 new amendment" })).toBeVisible();
     await expect(row.getByRole("link", { name: "1 new comment" })).toBeVisible();
     await expect(row.getByText("Wording changed", { exact: false })).toHaveCount(0);
@@ -1131,7 +1131,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await author.getByRole("link", { name: "← Proposals" }).click();
     await expect(row.getByRole("link", { name: "1 comment" })).toBeVisible();
     await expect(row.getByRole("link", { name: "1 new amendment" })).toBeVisible();
-    await row.getByRole("link", { name: "1 new wording suggestion" }).focus();
+    await row.getByRole("link", { name: "1 new suggested wording" }).focus();
     await author.keyboard.press("Enter");
     await expect(author.locator("article[id^='wording-']")).toBeFocused();
     await expect(author.locator("article[id^='wording-']")).toContainText("45 days");
@@ -1141,7 +1141,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
       await as(direct, authorEmail);
       await direct.goto(author.url());
       await expect(direct).toHaveURL(/\?activity=suggestions$/);
-      await expect(direct.getByRole("heading", { name: "Wording suggestions (1)" })).toBeFocused();
+      await expect(direct.getByRole("heading", { name: "Suggested wording (1)" })).toBeFocused();
     } finally {
       await direct.close();
     }
@@ -1190,10 +1190,10 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await composer.getByRole("button", { name: /Preserve the quorum/ }).click();
     await composer.getByRole("button", { name: "Use selected wording" }).click();
     await composer.getByLabel("Replacement wording").clear();
-    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+    await expect(composer.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
     await expect(composer.locator("del")).toContainText("quorum");
     await composer.getByRole("checkbox", { name: "Remove the selected wording" }).check();
-    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeEnabled();
+    await expect(composer.getByRole("button", { name: "Save suggested wording" })).toBeEnabled();
     await composer.getByLabel("Replacement wording").fill("attendance");
     const nextText = revised.replace("or 30 days", "or 45 days").replace("Preserve the quorum", "Confirm the quorum");
     await peer.route(
@@ -1210,23 +1210,23 @@ test("exact wording suggestion and proposal activity across two sessions", async
       },
       { times: 1 },
     );
-    await composer.getByRole("button", { name: "Save suggestion" }).click();
+    await composer.getByRole("button", { name: "Save suggested wording" }).click();
     await composer.getByRole("searchbox", { name: "Find a passage" }).fill("quorum");
     await composer.getByRole("button", { name: /Confirm the quorum/ }).click();
     await composer.getByRole("button", { name: "Use selected wording" }).click();
     await expect(composer.getByLabel("Replacement wording")).toHaveValue("attendance");
-    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+    await expect(composer.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
     await composer.getByRole("checkbox", { name: /I reviewed this replacement/ }).check();
-    await composer.getByRole("button", { name: "Save suggestion" }).click();
-    await expect(peer.getByText("Suggestion saved.", { exact: true })).toBeVisible();
+    await composer.getByRole("button", { name: "Save suggested wording" }).click();
+    await expect(peer.getByText(/^Suggested wording saved\. Only people with a role in .+ can see it\.$/)).toBeVisible();
 
     await author.goto(`/#/${set}`);
-    await expect(row.getByRole("link", { name: /suggestions?$/ })).toBeVisible();
+    await expect(row.getByRole("link", { name: /suggested wordings?$/ })).toBeVisible();
     sql(`DELETE FROM member_roles WHERE set_id = '${set}' AND fingerprint = '${fingerprint(authorEmail)}'`);
     await author.evaluate(() => window.dispatchEvent(new Event("online")));
-    await expect(row.getByRole("link", { name: /suggestions?$/ })).toHaveCount(0);
+    await expect(row.getByRole("link", { name: /suggested wordings?$/ })).toHaveCount(0);
     await expect(row.getByRole("link", { name: "1 comment" })).toBeVisible();
-    await expect(author.getByText("Couldn’t load wording suggestion activity.")).toHaveCount(0);
+    await expect(author.getByText("Couldn’t load suggested wording activity.")).toHaveCount(0);
   } finally {
     await author.close();
     await peer.close();

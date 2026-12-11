@@ -57,7 +57,7 @@ test("suggest wording opens the affected proposal passage", async ({ page }) => 
   });
   await expect(sheet.getByText("Proposal #4.2 · Waiting period for voting members")).toBeVisible();
   await expect(sheet.getByText(/Article XI.*Revision 1/)).toBeVisible();
-  await expect(sheet.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+  await expect(sheet.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
   await sheet.getByRole("button", { name: "Change target" }).click();
   await sheet.getByRole("searchbox", { name: "Find a passage" }).fill("sustaining members");
   await sheet
@@ -67,7 +67,7 @@ test("suggest wording opens the affected proposal passage", async ({ page }) => 
   await sheet.getByRole("button", { name: "Use selected wording" }).click();
   await expect(sheet.getByLabel("Replacement wording")).toHaveValue(/^sustaining members$/i);
   await expect(sheet.getByText("Previous target", { exact: false })).toHaveCount(0);
-  await expect(sheet.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+  await expect(sheet.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("button", { name: "Suggest wording", exact: true })).toBeFocused();
 });

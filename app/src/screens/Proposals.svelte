@@ -386,7 +386,7 @@
         commentIds.length === proposal.comments.length ? unseenItems(commentIds, seen.comments).length : 0,
       ),
       suggestions:
-        suggestionIds && activityLabel("wording suggestion", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
+        suggestionIds && activityLabel("suggested wording", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
       amendments: activityLabel("amendment", children.length, unseenItems(children, seen.amendments).length),
     };
   }
@@ -641,7 +641,7 @@
   {/if}
 
   {#if privateError}<p role="status">
-      Couldn’t load wording suggestion activity. <button
+      Couldn’t load suggested wording activity. <button
         type="button"
         class="btn is-plain"
         onclick={() => {

@@ -1,6 +1,6 @@
 # Combined
 
-*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
 
 Combined shows how the text would read with your selected proposals together.
 

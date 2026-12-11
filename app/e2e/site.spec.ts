@@ -17,7 +17,7 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   expect(resultsBox.y).toBeCloseTo(controlsBox.y, 0);
   await expect(visible.locator("ins").first()).toBeVisible();
   await expect(page.locator(".btn.is-primary")).toHaveCount(1);
-  await expect(page.locator("a.btn.is-primary")).toHaveText("Try it with sample bylaws");
+  await expect(page.locator("a.btn.is-primary")).toHaveText("Try the demo");
   await expect(page.locator("a.btn.is-primary")).toHaveAttribute("href", /^\.\/demo\/#\/birthday-party\/combine/);
   await expect(page.getByRole("link", { name: "Set it up" })).toHaveAttribute("href", /SETUP\.md$/);
   await expect(page).toHaveTitle(/(?=.*bylaws)(?=.*platform)(?=.*party)/i);
@@ -86,7 +86,7 @@ test("the sample opens on Combined, says it is read-only, and a sign-in tap stay
   await page.goto("./");
   await page.locator("a.btn.is-primary").click();
   await expect(page).toHaveURL(/\/librecanon\/demo\/#\/birthday-party\/combine\?sel=4\.2,4\.4/);
-  const banner = page.getByRole("status").filter({ hasText: "Sample, read-only" });
+  const banner = page.getByRole("status").filter({ hasText: "Demo, read-only" });
   await expect(banner).toBeVisible();
   await expect(page.locator(".doc ins").first()).toBeVisible();
   const login: string[] = [];

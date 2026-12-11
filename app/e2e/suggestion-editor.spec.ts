@@ -64,17 +64,19 @@ test("a phone can save a suggestion without scrolling and can Amend before or af
   const sheet = page.getByRole("dialog", { name: "Suggest wording" });
   const field = sheet.getByLabel("Replacement wording");
   await expect(field).toBeFocused();
-  const save = sheet.getByRole("button", { name: "Save suggestion" });
+  const save = sheet.getByRole("button", { name: "Save suggested wording" });
   await expect(save).toBeInViewport({ ratio: 1 });
-  await expect(sheet.getByText("Saving a suggestion does not change the proposal or file an amendment.")).toBeVisible();
+  await expect(sheet.getByText("Saving it does not change the proposal or file an amendment.")).toBeVisible();
   await sheet.getByRole("button", { name: "Amend", exact: true }).click();
   await page.getByRole("dialog", { name: "Amend #4.2" }).getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
   await field.fill("Send the notice electronically.");
   await expect(save).toBeInViewport({ ratio: 1 });
   await save.click();
-  const suggestions = page.getByRole("region", { name: "Committee wording suggestions" });
-  await expect(suggestions.getByRole("status")).toHaveText("Suggestion saved.");
+  const suggestions = page.getByRole("region", { name: "Suggested wording (committee only)" });
+  await expect(suggestions.getByRole("status")).toHaveText(
+    "Suggested wording saved. Only people with a role in The Birthday Party can see it.",
+  );
   await suggestions.getByRole("button", { name: "Amend", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
 });
@@ -100,7 +102,7 @@ test("the suggestion preview follows each edit and the insertion stays highlight
   await expect(sheet.locator("ins").first()).toHaveText("sixty");
   await field.fill(latest);
   await expect(sheet.locator("ins").first()).toHaveText("ninety");
-  await sheet.getByRole("button", { name: "Save suggestion" }).click();
+  await sheet.getByRole("button", { name: "Save suggested wording" }).click();
   const saved = page.locator("article[id^='wording-']");
   await expect(saved.locator("ins").first()).toHaveText("ninety");
   await page.goto("/#/birthday-party");

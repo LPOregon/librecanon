@@ -78,7 +78,7 @@
   const titles = $derived(
     new Map([
       ...set.proposals.map((p) => [p.id, p.title] as const),
-      ...ideaCards.map((i) => [i.ideaId, `${i.changes?.length ? "Suggestion" : "Comment"}: ${i.title}`] as const),
+      ...ideaCards.map((i) => [i.ideaId, `${i.changes?.length ? "Suggested wording" : "Comment"}: ${i.title}`] as const),
     ]),
   );
   // Changes shown in place: the selection's open changes to this document, drawn as a redline where they sit.
@@ -525,7 +525,13 @@
             )}
             {#if other.length > 0}<p class="meta">
                 Changes the same text as {[...new Set(other)]
-                  .map((id) => (/^(Suggestion|Comment): /.test(titles.get(id) ?? "") ? "a suggestion" : `#${id}`))
+                  .map((id) =>
+                    titles.get(id)?.startsWith("Suggested wording: ")
+                      ? "suggested wording"
+                      : titles.get(id)?.startsWith("Comment: ")
+                        ? "a passage comment"
+                        : `#${id}`,
+                  )
                   .join(", ")}.
               </p>{/if}
           {/if}
@@ -534,7 +540,7 @@
       {#each sketches as idea (idea.ideaId)}
         <MarginCard
           id={idea.ideaId}
-          label={idea.changes?.length ? "Suggestion" : "Comment"}
+          label={idea.changes?.length ? "Suggested wording" : "Comment"}
           href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}
           title={idea.title}
           shown={!!idea.changes?.length && shownIdeas.includes(idea.ideaId)}

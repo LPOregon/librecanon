@@ -1954,8 +1954,8 @@ recorded as revision N” (`disposition: 'recorded'`).
 
 **Proposal activity (#59).** The list row and proposal heading distinguish wording changes
 from comments, private suggestions and filed amendments using distinct icons and visible links.
-Suggestion links read “N wording suggestions”, never bare “suggestions”, and the Suggest wording
-sheet says a suggestion is replacement wording for one passage, not a comment, and that saving one does not file a proposal or amendment (#58). An activity link focuses its
+Suggestion links read “N suggested wordings”, never bare “suggestions”, and the Suggest wording
+sheet says suggested wording is replacement wording for one passage, not a comment, and that saving it does not file a proposal or amendment (#58). An activity link focuses its
 corresponding section or first unseen item. A substantive wording change links to a redline
 between the previous viewed revision and the new revision. If the earlier revision cannot be
 compared, offer the current wording. A newly filed amendment or a procedural status change does

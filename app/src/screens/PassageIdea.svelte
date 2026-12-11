@@ -256,7 +256,7 @@
       {#if idea.resolvedBy}<p class="meta">Resolved by {idea.resolvedBy}.</p>{/if}
       {#if record.canResolve}
         <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={resolveThread}>
-          {idea.resolvedAt ? "Reopen thread" : "Resolve thread"}
+          {idea.resolvedAt ? "Reopen" : "Mark resolved"}
         </button>
       {/if}
       {#each record.replies as item (item.replyId)}
@@ -276,7 +276,7 @@
       </form>
     </section>
     <section>
-      <h2>Wording</h2>
+      <h2>Suggested wording</h2>
       {#if idea.draft.changes.length > 0}{@render draftText(idea.draft)}{/if}
       {#if idea.filed}
         <a class="btn" href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id })}>Open proposal #{idea.filed.id}</a>
@@ -287,7 +287,7 @@
         {#if record.canFile && idea.draft.changes.length && !outdatedDraft}
           <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(idea!)}>File proposal</button>
         {/if}
-        {#if !record.canFile && !record.canEdit}<p class="help">Not filed: awaiting pickup by a member or the chair.</p>{/if}
+        {#if !record.canFile && !record.canEdit}<p class="help">Not filed. A member or the chair can file this as a proposal.</p>{/if}
       {/if}
     </section>
     <PassageSuggestions {set} target={{ ideaId }} {record} read={getRecord} {textOf} {defaultSpan} />
@@ -327,8 +327,8 @@
             : filing.visibility === "redacted"
               ? "Anyone can read the filed wording. The author’s name is hidden."
               : "Anyone can read the filed wording and its author."}
-          The title, explanation, alternatives, conditions and blank choices are filed with the wording. The question, internal replies and suggestions
-          stay within {set.config.name}.
+          The title, explanation, alternatives, conditions and blank choices are filed with the wording. The passage comment, its replies and
+          other suggested wording stay within {set.config.name}.
         </p>
         <p class="meta">Revision {filing.idea.revision}</p>
         <label class="field">Title<input bind:value={fileTitle} maxlength={120} required /></label>
@@ -377,10 +377,12 @@
       {/if}
     </Sheet>
   {:else if mayComment($session, set.id) && !loaded}
-    <div role="status" aria-label="Loading passage idea"><span class="skeleton is-title"></span><span class="skeleton is-line"></span></div>
+    <div role="status" aria-label="Loading passage comment">
+      <span class="skeleton is-title"></span><span class="skeleton is-line"></span>
+    </div>
   {:else}
     <div class="empty">
-      <h1>Passage idea unavailable</h1>
+      <h1>Passage comment unavailable</h1>
       {#if readError}
         <button type="button" class="btn" onclick={() => void getRecord().catch(() => {})}>Retry</button>
       {:else if !$session}

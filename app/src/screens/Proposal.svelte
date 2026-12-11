@@ -916,7 +916,7 @@
       id={proposal.id}
       wording={wordingNew ? wordingRev : undefined}
       comments={activityLabel("comment", proposal.comments.length, newComments.length)}
-      suggestions={suggestionIds && activityLabel("wording suggestion", suggestionIds.length, newSuggestions.length)}
+      suggestions={suggestionIds && activityLabel("suggested wording", suggestionIds.length, newSuggestions.length)}
       amendments={activityLabel("amendment", children.length, newAmendments.length)}
       onOpen={(section) => void openActivity(section)}
     />
@@ -952,6 +952,9 @@
             bind:value={comparison}
           />
         {/if}
+        {#if Object.keys(proposal.blanks ?? {}).length}<p class="help">
+            A blank is a figure or name the proposal leaves open. Choose a value from the list in the wording to see the text filled in.
+          </p>{/if}
         {#each displayDocs as d (d.def.id)}
           <section data-doc-id={d.def.id}>
             <h2>{displayDocs.length > 1 ? titleOf(d.def.id) : "Wording"}</h2>
@@ -1042,12 +1045,14 @@
         {/if}
         {#if privateDiscussion?.idea}
           <p class="note no-print">
-            <a href={hashFor({ kind: "idea", set: set.id, ideaId: privateDiscussion.idea.ideaId })}>Committee passage discussion</a>
+            <a href={hashFor({ kind: "idea", set: set.id, ideaId: privateDiscussion.idea.ideaId })}>
+              Passage comment this came from (committee only)
+            </a>
           </p>
         {/if}
         {#if discussionError}
           <p role="status">
-            Couldn’t load wording suggestions. <button
+            Couldn’t load suggested wording. <button
               type="button"
               class="btn is-plain"
               onclick={() => void readDiscussion().catch(() => {})}
@@ -1056,11 +1061,11 @@
             </button>
           </p>
         {:else if discussionLoading}
-          <p role="status">Loading wording suggestions…</p>
+          <p role="status">Loading suggested wording…</p>
         {/if}
         {#if privateDiscussion}
           {#if newSuggestions.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("suggestions")}>
-              Mark wording suggestions read
+              Mark suggested wording read
             </button>{/if}
           <PassageSuggestions
             unseen={newSuggestions.length}

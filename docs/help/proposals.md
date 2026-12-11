@@ -1,6 +1,6 @@
 # Proposals
 
-*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
 
 The Proposals list shows every proposal and amendment for this committee, with its status and what it changes.
 A document set is the group of documents the committee works on together, such as the bylaws and the standing rules; the app sometimes just says *set*.
@@ -18,7 +18,7 @@ It is not a decision unless the committee made that decision in its own way.
 
 - **Chair:** records what was considered and decided, publishes editions and manages the people on this committee.
 - **Member:** proposes and amends wording, sets statuses and is counted in a vote.
-- **Alternate** and **Non-voting:** read and comment, leave ideas and suggested wording for a member or the chair to file, and write the explanation for a recommendation after the vote. They do not vote or propose.
+- **Alternate** and **Non-voting:** read and comment, leave passage comments and suggested wording for a member or the chair to file, and write the explanation for a recommendation after the vote. They do not vote or propose.
 
 Your role is shown in the account menu at the top right.
 **People** in the account menu lists everyone who holds a role in this set, the chair first.

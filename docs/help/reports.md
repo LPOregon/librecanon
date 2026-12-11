@@ -1,6 +1,6 @@
 # Reports
 
-*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
 
 Reports holds the committee's Report and Notice, the interim record and the published editions.
 The live Report and Notice and the interim record are working copies from the current record; only a published edition is a fixed, dated copy.
@@ -21,7 +21,7 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 - **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints under the proposal it answers.
 - **Edition:** a fixed, dated copy of the Report and Notice, kept as it was when published. Later changes go in a new edition.
 - **Draft, Final and Supplement:** editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something.
-- **Items to ratify:** proposals passed first at the last convention that must pass again; they come first in the Report, each part in the committee's order.
+- **Items to ratify:** proposals passed first at the last convention that must pass again (they carry the status *To ratify*, or whatever name your instance gave it); they come first in the Report, each part in the committee's order.
 - **Full text as amended:** an unofficial reading of the whole text with the recommended changes made, for reading only; it is not adopted text.
 
 ## The live Report and Notice

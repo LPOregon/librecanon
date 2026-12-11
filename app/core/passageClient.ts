@@ -80,7 +80,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
           if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403)
             throw new SuggestionActivityDenied();
           if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
-            throw new Error("Couldn’t read wording suggestion activity.");
+            throw new Error("Couldn’t read suggested wording activity.");
           return { items: (await response.json()) as { number: number; suggestionId: string }[] };
         })
         .catch((error: unknown) => {

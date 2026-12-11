@@ -822,11 +822,11 @@ test("a source withdrawn while the passage is open stops contributing and the wo
 });
 
 for (const { endpoint, path, failure, retry } of [
-  { endpoint: "/api/passage-ideas", path: "/#/birthday-party/p/1", failure: "Couldn’t load wording suggestions.", retry: "Try again" },
+  { endpoint: "/api/passage-ideas", path: "/#/birthday-party/p/1", failure: "Couldn’t load suggested wording.", retry: "Try again" },
   {
     endpoint: "/api/passage-ideas/activity",
     path: "/#/birthday-party",
-    failure: "Couldn’t load wording suggestion activity.",
+    failure: "Couldn’t load suggested wording activity.",
     retry: "Retry",
   },
 ]) {

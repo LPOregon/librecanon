@@ -1,6 +1,6 @@
 # A proposal
 
-*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
 
 This page holds one proposal: its wording, its explanation, its discussion, its amendments and its history.
 
@@ -42,7 +42,7 @@ That text explains the recommendation; it never changes the wording that was vot
 
 ## Who can read what
 
-Ideas that are not yet filed, earlier drafts, committee-only replies, wording suggestions and explanation texts waiting for the chair are read only by people with a current role on this committee.
+Passage comments, suggested wording not yet filed, earlier drafts, committee-only replies and explanation texts waiting for the chair are read only by people with a current role on this committee.
 They are the committee's working record, not one person's private notes.
 After a new term, the next committee reads them too, and the cycle archive downloaded at the new term keeps all of them.
 

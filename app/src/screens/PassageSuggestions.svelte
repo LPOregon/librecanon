@@ -224,7 +224,7 @@
     if (form?.id !== id) return;
     savedId = id;
     if ("number" in target && target.number !== undefined) void markOwnActivity(set.id, target.number, "suggestions", id);
-    success = "Suggestion saved.";
+    success = `Suggested wording saved. Only people with a role in ${set.config.name} can see it.`;
     if (draftKey) storeSuggestionDraft(draftKey);
     form = null;
     selected = undefined;
@@ -297,7 +297,7 @@
     if (!record.canSuggest || !ready()) return;
     if (draft) {
       opened = true;
-      message = "Your existing draft is open. Discard it to start a different suggestion.";
+      message = "Your existing draft is open. Discard it to suggest different wording.";
       return;
     }
     origin = highlight.origin;
@@ -314,7 +314,7 @@
     if (!ready()) return;
     if (draft) {
       opened = true;
-      if (suggestion) message = "Return to or discard your draft before reviewing another suggestion.";
+      if (suggestion) message = "Return to or discard your draft before reviewing other suggested wording.";
       return;
     }
     const docId = suggestion?.range.docId ?? document ?? defaultSpan?.docId ?? set.documents[0]?.id;
@@ -410,7 +410,7 @@
             ? "Withdrawn, but the page could not refresh. Reload to see it."
             : result.kind === "preflight-failed"
               ? result.message
-              : "Suggestion withdrawn.";
+              : "Suggested wording withdrawn.";
   }
 
   async function review(suggestion: WordingSuggestion, action: "accept" | "dismiss", revision: number, range?: SuggestionRange) {
@@ -502,14 +502,14 @@
   />
 {/snippet}
 
-<section class="no-print" aria-label="Committee wording suggestions">
+<section class="no-print" aria-label="Suggested wording (committee only)">
   <h2 id="proposal-suggestions" tabindex="-1" bind:this={heading}>
-    Wording suggestions ({record.suggestions.length}){unseen ? ` · ${unseen} new` : ""}
+    Suggested wording ({record.suggestions.length}){unseen ? ` · ${unseen} new` : ""}
   </h2>
   {#if success}<p role="status">{success}</p>{/if}
   {#if savedId && onAmend}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={onAmend}>Amend</button>{/if}
   {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
-    <button type="button" class="btn is-plain" onclick={showSaved}> View saved suggestion </button>
+    <button type="button" class="btn is-plain" onclick={showSaved}> View saved wording </button>
   {/if}
   {#if record.canSuggest}
     <button
@@ -528,7 +528,7 @@
         });
       }}
     >
-      {draft ? "Resume suggestion draft" : "Suggest wording"}
+      {draft ? "Resume your draft" : "Suggest wording"}
     </button>
   {/if}
   {#if message && !opened}<p class="notice" role="status">{message}</p>{/if}
@@ -556,7 +556,7 @@
       {#if suggestion.mine && suggestion.disposition === "open" && !suggestion.offeredId}
         {#if confirmWithdraw === suggestion.suggestionId}
           <p role="alert">
-            Withdraw this suggestion? It stays in the record, marked withdrawn by author, and can no longer be accepted.
+            Withdraw this suggested wording? It stays in the record, marked withdrawn by author, and can no longer be accepted.
             <button
               type="button"
               class="btn"
@@ -566,7 +566,7 @@
                 void withdraw(suggestion);
               }}
             >
-              Withdraw suggestion
+              Withdraw
             </button>
             <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
           </p>
@@ -587,7 +587,8 @@
             {#if confirmAccept === suggestion.suggestionId}
               <!-- There is no undo: a later revision is the way back, so the change is confirmed first. -->
               <p role="alert">
-                Change the proposal's wording to this suggestion now? It cannot be undone; a new revision can restore the earlier wording.
+                Change the proposal's wording to this suggested wording now? It cannot be undone; a new revision can restore the earlier
+                wording.
                 <button
                   type="button"
                   class="btn"
@@ -603,7 +604,7 @@
               </p>
             {:else}
               <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => (confirmAccept = suggestion.suggestionId)}>
-                Accept suggestion
+                Accept this wording
               </button>
             {/if}
           {/if}
@@ -616,7 +617,7 @@
               void open(suggestion);
             }}
           >
-            {onWording(suggestion) ? "Review suggestion" : "Review against current wording"}
+            {onWording(suggestion) ? "Review" : "Review against current wording"}
           </button>
         {:else if onOffer && record.lock === "considering"}
           <button
@@ -638,7 +639,7 @@
             disabled={!!$writeRecovery}
             onclick={() => void review(suggestion, "dismiss", record.revision)}
           >
-            Dismiss suggestion
+            Dismiss
           </button>
         {/if}
         {#if onPreview}
@@ -684,7 +685,7 @@
           ? "Prepare amendment"
           : form.suggestion
             ? "Accept reviewed wording"
-            : "Save suggestion"}
+            : "Save suggested wording"}
     </button>
   {/if}
 {/snippet}
@@ -708,13 +709,13 @@
   {#if form}
     {#if proposalLabel && !form.suggestion}<p class="meta">Proposal {proposalLabel}</p>{/if}
     <p class="help">
-      Visible only to people with a role in {set.config.name}.{#if !form.suggestion}{" "}A suggestion is replacement wording for one
+      Visible only to people with a role in {set.config.name}.{#if !form.suggestion}{" "}Suggested wording is replacement wording for one
         passage, not a comment.{" "}{proposalLabel
-          ? "Saving a suggestion does not change the proposal or file an amendment."
-          : "Saving a suggestion does not file a proposal or amendment."}{/if}
+          ? "Saving it does not change the proposal or file an amendment."
+          : "Saving it does not file a proposal or amendment."}{/if}
     </p>
     {#if form.suggestion}
-      <h3>Original suggestion · revision {form.suggestion.sourceRev}</h3>
+      <h3>As suggested · revision {form.suggestion.sourceRev}</h3>
       {@render phraseDifference(form.suggestion.excerpt, form.suggestion.replacement)}
     {:else if earlier && draft}
       <h3>Previous target · revision {previousRevision || form.revision}</h3>
@@ -795,7 +796,7 @@
             </button>
           {/if}
         {/if}
-        <h3>{form.suggestion ? `On revision ${form.revision}` : "Preview of your suggestion"}</h3>
+        <h3>{form.suggestion ? `On revision ${form.revision}` : "Preview of your suggested wording"}</h3>
         {#if selected.startColumn !== undefined}
           {@const context = splitlines(source).slice(selected.start, selected.end)}
           {@const prefix = context[0]?.slice(0, selected.startColumn)}
@@ -844,7 +845,7 @@
   {/if}
 </Sheet>
 
-<Sheet bind:open={passageOpen} title="Suggestion in passage" wide>
+<Sheet bind:open={passageOpen} title="Suggested wording in passage" wide>
   {#if shownPassage}
     <p class="meta">{shownPassage.heading} · Revision {shownPassage.revision}</p>
     <div class="doc"><p>{shownPassage.before}<mark>{shownPassage.selection}</mark>{shownPassage.after}</p></div>
@@ -855,7 +856,7 @@
         passageOpen = false;
       }}
     >
-      Return to suggestion
+      Return to suggested wording
     </button>
   {/if}
 </Sheet>

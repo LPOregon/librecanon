@@ -689,7 +689,7 @@
         ? `Recording replaces the wording of #${proposal?.id} with what the committee agreed; it does not decide #${proposal?.id}.`
         : "Nothing is recorded from this preview."
       : open.idea
-        ? "This saves wording for your committee idea."
+        ? "This saves suggested wording. Nothing is filed."
         : proposal
           ? `This revises #${proposal.id}.`
           : parent

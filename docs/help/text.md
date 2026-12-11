@@ -1,6 +1,6 @@
 # The adopted text
 
-*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
 
 This screen shows the text as adopted, with the contents list beside it.
 
@@ -8,8 +8,9 @@ This screen shows the text as adopted, with the contents list beside it.
 
 - **Proposal:** wording filed to change this text, with its explanation, discussion and recorded decisions.
 - **Amendment:** a change to a proposal, filed on that proposal with its own wording and its own decision.
-- **Idea:** wording or a comment saved but not yet filed; only people with a role on this committee see it.
-- **Suggestion:** replacement wording saved on a passage, also private until filed.
+- **Passage comment:** a note on words in the adopted text, with replies; only people with a role on this committee see it, and it is never filed.
+- **Suggested wording:** exact replacement wording for a passage, saved from the text or on a proposal; only people with a role on this committee see it, and it changes nothing until it is filed as a proposal or the proposal's author accepts it.
+- **Comment (on a proposal):** a remark on a proposal; it is part of the permanent record and everyone who can read the proposal can read it.
 - **Recommended proposals:** the proposals the committee recommends, which go into the report to the convention.
 - **Conflict:** two proposals that change the same words so both cannot be adopted as written; Combined shows them side by side.
 - **Redline:** the text with a proposal's additions and deletions marked.
@@ -18,7 +19,7 @@ This screen shows the text as adopted, with the contents list beside it.
 ## How do I
 
 - **Comment on a passage:** select the words, then choose **Comment**. Only people with a role on this committee can see a passage comment; **Comment on** a proposal is a different, wider comment.
-- **Suggest replacement wording:** select the words, then choose **Suggest wording**; the idea stays private to people with a role on this committee until it is filed.
+- **Suggest replacement wording:** select the words, then choose **Suggest wording**; it stays private to people with a role on this committee until it is filed.
 - **Remove or move a section:** a proposal can strike a section (**Strike this section**) and add it again where it belongs; there is no separate move.
 - **See what a proposal changes:** choose **Show change** on its card; **Open in Combined** reads several together.
 
@@ -38,10 +39,10 @@ Adoption happens only as the organization's rules provide, usually by a vote of 
 
 Each section lists the open proposals that touch it; **Show change** redlines one in place, and **Open in Combined** carries what is shown to the combined view.
 Select words in the text and choose **Comment** to say you support or are concerned about a passage. A comment is not a proposal and can't be voted on. Once saved, a comment stays on the record and cannot be edited or deleted, so reread it before you save.
-Choose **Suggest wording** to save replacement wording as a suggestion. Only people with a current role on this committee can see it, and nothing is filed until you choose **File as a proposal now**, or the idea's author or the chair files it later.
-People who read and comment (alternates and non-voting members) can use **Comment** and **Suggest wording** too; filing a proposal is for members and the chair, and the chair can file an idea for them.
+Choose **Suggest wording** to save suggested wording. Only people with a current role on this committee can see it, and nothing is filed until you choose **File as a proposal now**, or its author or the chair files it later.
+People who read and comment (alternates and non-voting members) can use **Comment** and **Suggest wording** too; filing a proposal is for members and the chair, and the chair can file their suggested wording for them.
 **More** holds the other actions for the selection, such as **Amend** and **Comment on** a proposal that touches it.
-A comment, like any idea not yet filed, is visible only to people with a current role on this committee, including the members of later committees.
+A passage comment, like suggested wording not yet filed, is visible only to people with a current role on this committee, including the members of later committees.
 
 ## What the notice covers
 

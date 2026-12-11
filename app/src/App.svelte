@@ -147,7 +147,7 @@
         : r.kind === "text"
           ? textLabel
           : r.kind === "idea"
-            ? "Passage idea"
+            ? "Passage comment"
             : r.kind === "reports"
               ? "Reports"
               : r.kind === "admin"
@@ -342,7 +342,7 @@
         if ($sampleAsked) el.focus();
       }}
     >
-      <span>Sample, read-only: signing in, commenting and proposing work on a real instance, not here.</span>
+      <span>Demo, read-only: signing in, commenting and proposing work on a real instance, not here.</span>
       <a href="https://github.com/LPOregon/librecanon/blob/main/SETUP.md">Set up your own</a>
     </p>
   {/if}

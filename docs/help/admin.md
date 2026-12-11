@@ -51,7 +51,7 @@ Printed pages, downloaded copies and published editions keep what they held.
 **Public** lets anyone read it, names included.
 **Redacted** lets anyone read it but hides the names in authors, commenters, voters, signers and recorders; a name or email address typed into proposal text, comments or documents stays visible.
 
-On every setting, committee working material, such as unfiled ideas, earlier drafts and committee-only replies, stays readable only by people with a current role on that committee.
+On every setting, committee working material, such as passage comments, suggested wording not yet filed, earlier drafts and committee-only replies, stays readable only by people with a current role on that committee.
 It is included in an admin's backup.
 
 ## Backups
