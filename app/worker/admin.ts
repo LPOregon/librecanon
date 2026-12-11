@@ -209,7 +209,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   // The status and lock each proposal holds must still be what its recorded events give under the new config (SPEC §5; restore checks the same).
   for (const p of proposalRows) {
     if (p["declared"] === 1 && packaged.includes(String(p["status_id"])))
-      list.push(`#${p["number"]}: a declared minority report cannot be in the package`);
+      list.push(`#${p["number"]}: a declared minority report cannot be among the recommended proposals`);
     if (!inUse.has(String(p["status_id"])) || !statusIds.includes(String(p["status_id"]))) continue;
     const mine = eventRows
       .filter((e) => e["proposal_id"] === p["id"])

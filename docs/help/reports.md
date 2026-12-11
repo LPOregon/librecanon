@@ -1,5 +1,7 @@
 # Reports
 
+*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+
 Reports holds the committee's Report and Notice, the interim record and the published editions.
 The live Report and Notice and the interim record are working copies from the current record; only a published edition is a fixed, dated copy.
 
@@ -13,19 +15,20 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 
 ## Words used here
 
-- **Report:** the committee's recommendations to the convention, one entry per proposal in the package, with the reasons the chair accepted for each heading.
-- **Notice:** the advance announcement of the proposed changes, with their wording. Its *Scope of notice* line lists the proposals it covers: a change offered later from the floor may not go beyond them.
-- **Package:** the list of proposals the committee chose to put in the Report and Notice, in the order it set.
+- **Report:** the committee's recommendations to the convention, one entry per recommended proposal, with the reasons the chair accepted for each heading.
+- **Notice:** the advance announcement of the proposed changes, with their wording. Its *This notice covers* line lists the proposals it covers: a change offered later from the floor may not go beyond them.
+- **Recommended proposals:** the list of proposals the committee chose to put in the Report and Notice, in the order it set.
 - **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints under the proposal it answers.
 - **Edition:** a fixed, dated copy of the Report and Notice, kept as it was when published. Later changes go in a new edition.
 - **Draft, Final and Supplement:** editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something.
+- **Items to ratify:** proposals passed first at the last convention that must pass again; they come first in the Report, each part in the committee's order.
 - **Full text as amended:** an unofficial reading of the whole text with the recommended changes made, for reading only; it is not adopted text.
 
 ## The live Report and Notice
 
 These are drafts from the current record, not a published edition.
 They use only wording that is up to date with the current text. Each entry shows the voted wording, the reasons accepted for it, and any minority report that answers it.
-The chair or an admin can update the whole package with **Update all in package**.
+The chair or an admin can update all the recommended proposals with **Update all recommended proposals**.
 
 **Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal; for anyone on the committee's list it opens at the proposal's **Report explanation**, where text for the missing heading can be proposed after the vote.
 
@@ -38,5 +41,5 @@ Printing the live Report, Notice or full text adds the same names and page numbe
 
 ## Who can read the working record
 
-Earlier drafts, committee-only replies and explanation texts waiting for the chair are read only by people with a current role in this document set, including the members of later committees.
+Earlier drafts, committee-only replies and explanation texts waiting for the chair are read only by people with a current role on this committee, including the members of later committees.
 They are included in an admin's whole-site backup.

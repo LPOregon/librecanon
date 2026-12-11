@@ -577,7 +577,7 @@
   {/each}
   {#if citationsPaused}
     <p class="notice">
-      Citations to sections that renumber are not checked while a conflict is unresolved. Drop one of the clashing proposals to check them.
+      Citations to sections that renumber are not checked while a document's numbering is unresolved (a conflict, or a heading to review).
     </p>
   {/if}
 {/snippet}
@@ -677,7 +677,7 @@
     <p class="lead">Nothing selected yet.</p>
     <p>Choose proposals to read the rules as they would be with those changes made.</p>
     <button type="button" class="btn" disabled={recommendedIds.length === 0} onclick={() => write(restrictTo(cur, recommendedIds))}>
-      Load recommended package
+      Load recommended proposals
     </button>
     {#if recommendedIds.length === 0}<p class="meta">{NO_PACKAGE}</p>{/if}
   </div>

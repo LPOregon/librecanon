@@ -182,7 +182,7 @@ async function openDialogs(page: Page, role: Role, screen: string, openers: RegE
 }
 
 const DIALOG_OPENERS = [
-  /^Reconsider$/,
+  /^Undo this decision$/,
   /^Correct the count/,
   /^View decided wording/,
   /^View wording/,
@@ -352,7 +352,7 @@ const idsIn = (line: string) => [...line.matchAll(/#([A-Za-z0-9][\w.-]*)/g)].map
 const mentions = (text: string, id: string) => new RegExp(`#${id.replace(/\./g, "\\.")}(?![\\w-]|\\.\\w)`).test(text);
 const proposalPages = () => seen.filter((s) => s.screen.startsWith("Proposal #"));
 const plainWording = () => proposalPages().filter((s) => s.screen.endsWith("Proposed wording"));
-const scopeLine = /Scope of notice|Illustrated selection|Recommended package/;
+const scopeLine = /This notice covers|Illustrated selection|Recommended proposals/;
 
 test("the crawl reached every screen as every role", () => {
   for (const role of Object.keys(ROLES)) {
@@ -401,50 +401,42 @@ rule("2a · a history list never runs backwards and never reaches past today", u
   none(bad);
 });
 
-rule(
-  "3 · the header counts equal the rows under the current filter",
-  "#144: the recommended and conflict counts ignore the filter, and conflicts counts pairs while rows show one chip each",
-  () => {
-    const num = (re: RegExp, header: string) => Number(header.match(re)?.[1] ?? 0);
-    expect(filters.length).toBeGreaterThan(3 * 4);
-    const bad = filters.flatMap((f) => {
-      expect(f.header, `${where({ role: f.role, screen: f.filter })} header`).not.toBe("");
-      const got = {
-        rows: num(/(\d+) proposals?/, f.header),
-        recommended: num(/(\d+) recommended/, f.header),
-        conflicted: num(/(\d+) conflicts?/, f.header),
-      };
-      const want = { rows: f.rows, recommended: f.recommended, conflicted: f.conflicted };
-      return JSON.stringify(got) === JSON.stringify(want)
-        ? []
-        : [`${f.role} · ${f.filter}: header "${f.header}" but the rows are ${JSON.stringify(want)}`];
-    });
-    none(bad);
-  },
-);
+rule("3 · the header counts equal the rows under the current filter", undefined, () => {
+  const num = (re: RegExp, header: string) => Number(header.match(re)?.[1] ?? 0);
+  expect(filters.length).toBeGreaterThan(3 * 4);
+  const bad = filters.flatMap((f) => {
+    expect(f.header, `${where({ role: f.role, screen: f.filter })} header`).not.toBe("");
+    const got = {
+      rows: num(/(\d+) proposals?/, f.header),
+      recommended: num(/(\d+) recommended/, f.header),
+      conflicted: num(/(\d+) in conflict/, f.header),
+    };
+    const want = { rows: f.rows, recommended: f.recommended, conflicted: f.conflicted };
+    return JSON.stringify(got) === JSON.stringify(want)
+      ? []
+      : [`${f.role} · ${f.filter}: header "${f.header}" but the rows are ${JSON.stringify(want)}`];
+  });
+  none(bad);
+});
 
-rule(
-  "4 · every id in a scope or summary line appears in the text below it",
-  '#144: the composite\'s "Illustrated selection · #…" / "Recommended package · #…" line names ids its body never shows',
-  () => {
-    let lines = 0;
-    const bad = seen.flatMap((s) =>
-      s.blocks
-        .filter((b) => scopeLine.test(b))
-        .flatMap((line) => {
-          lines++;
-          const at = s.text.indexOf(line);
-          expect(at, `${where(s)}: scope line found in the page text`).toBeGreaterThanOrEqual(0);
-          const below = s.text.slice(at + line.length);
-          return idsIn(line)
-            .filter((id) => !mentions(below, id))
-            .map((id) => `${where(s)}: #${id} is in "${line.slice(0, 60)}" but not in the text below it`);
-        }),
-    );
-    expect(lines, "scope or summary lines crawled").toBeGreaterThan(3);
-    none(bad);
-  },
-);
+rule("4 · every id in a scope or summary line appears in the text below it", undefined, () => {
+  let lines = 0;
+  const bad = seen.flatMap((s) =>
+    s.blocks
+      .filter((b) => scopeLine.test(b))
+      .flatMap((line) => {
+        lines++;
+        const at = s.text.indexOf(line);
+        expect(at, `${where(s)}: scope line found in the page text`).toBeGreaterThanOrEqual(0);
+        const below = s.text.slice(at + line.length);
+        return idsIn(line)
+          .filter((id) => !mentions(below, id))
+          .map((id) => `${where(s)}: #${id} is in "${line.slice(0, 60)}" but not in the text below it`);
+      }),
+  );
+  expect(lines, "scope or summary lines crawled").toBeGreaterThan(3);
+  none(bad);
+});
 
 test("5 · no open dialog has an empty body, and every opener opens one", () => {
   const empty = dialogs.filter((d) => !d.body && !d.hasField).map((d) => `${where(d)}: "${d.title}"`);
@@ -474,24 +466,20 @@ test("6 · a citation warning shown for a selection is still shown when #C is pa
   });
 });
 
-rule(
-  "6b · a deleted-target citation warning survives a conflict joining the selection",
-  '#144: with #C + #4.2 + #4.3 "Its target is deleted" gives way to "…not checked while a conflict is unresolved"',
-  async ({ browser, request }) => {
-    await as(browser, request, "chair", async (page) => {
-      const deleted = async (sel: string[]) => {
-        await combined(page, sel);
-        const items = await page.locator("main section[aria-label='Citations to review'] li").allInnerTexts();
-        return items.filter((t) => t.includes("Its target is deleted"));
-      };
-      const alone = await deleted(["C"]);
-      expect(alone.length, "the fixture's #C is meant to delete a cited target").toBeGreaterThan(0);
-      if (!(await deleted(["C", "4.2", "4.3"])).length) none([`#C + #4.2 + #4.3 lost: ${alone[0]!.slice(0, 80)}`]);
-    });
-  },
-);
+rule("6b · a deleted-target citation warning survives a conflict joining the selection", undefined, async ({ browser, request }) => {
+  await as(browser, request, "chair", async (page) => {
+    const deleted = async (sel: string[]) => {
+      await combined(page, sel);
+      const items = await page.locator("main section[aria-label='Citations to review'] li").allInnerTexts();
+      return items.filter((t) => t.includes("Its target is deleted"));
+    };
+    const alone = await deleted(["C"]);
+    expect(alone.length, "the fixture's #C is meant to delete a cited target").toBeGreaterThan(0);
+    if (!(await deleted(["C", "4.2", "4.3"])).length) none([`#C + #4.2 + #4.3 lost: ${alone[0]!.slice(0, 80)}`]);
+  });
+});
 
-// 7a and 7b are coupled: once 7b is fixed a reconsider row reads "Reconsidered", and a proposal whose latest event is a reconsider
+// 7a and 7b are coupled: once 7b is fixed a reconsider row reads "Decision undone", and a proposal whose latest event is a reconsider
 // (the chip then goes back to "Discussing") will need 7a to say what the chip should agree with.
 rule("7a · the status chip agrees with the latest history entry", undefined, () => {
   let checked = 0;
@@ -516,7 +504,7 @@ rule("7b · a reconsider row is not labelled as a decision", undefined, () => {
         const row = history.find((i) => i.text.includes(e.note!));
         expect(row, `#${id}'s reconsider row on its page`).toBeTruthy();
         reconsiders++;
-        return /reconsider/i.test(row!.head) ? [] : [`${where(s)}: reconsider row reads "${row!.head}"`];
+        return /reconsider|undone/i.test(row!.head) ? [] : [`${where(s)}: reconsider row reads "${row!.head}"`];
       });
   });
   expect(reconsiders, "reconsider rows crawled").toBeGreaterThan(0);
@@ -527,8 +515,8 @@ rule("8a · Notice names as Alternatives only proposals still eligible", undefin
   const notices = seen.filter((s) => s.screen.startsWith("Reports · Notice"));
   expect(notices.length).toBe(6);
   const bad = notices.flatMap((s) => {
-    const scopeBlock = s.blocks.find((b) => /^Scope of notice/.test(b));
-    expect(scopeBlock, `${where(s)} has a "Scope of notice" line`).toBeTruthy();
+    const scopeBlock = s.blocks.find((b) => /^This notice covers/.test(b));
+    expect(scopeBlock, `${where(s)} has a "This notice covers" line`).toBeTruthy();
     const scope = idsIn(scopeBlock!);
     return s.blocks
       .filter((b) => /^Alternatives:/.test(b))
@@ -583,41 +571,37 @@ rule("10 · the plain Proposed wording view names every section it strikes", und
 });
 
 // The three that need a page of their own: 9 leaves a screen and comes back, 11 opens the new-proposal dialog, 2b writes.
-rule(
-  "9 · a filter or search that survives leaving the screen is shown and clearable",
-  '#144: the Proposals filter and search persist across Reports and back with no "showing N of M" and no clear control',
-  async ({ browser, request }) => {
-    const silent = await as(browser, request, "chair", async (page) => {
-      const total = await page.locator(".rows > li").count();
-      const nav = page.getByRole("navigation", { name: "Main" });
-      const narrowings = [
-        ["the Discussing filter", () => page.getByRole("button", { name: /^Discussing \d+$/ }).click()],
-        ["the search box", () => page.getByRole("searchbox").fill("minutes")],
-      ] as const;
-      const out: string[] = [];
-      for (const [what, narrow] of narrowings) {
-        await page.getByRole("button", { name: /^All \d+$/ }).click();
-        await page.getByRole("searchbox").fill("");
-        await narrow();
-        await expect(page.locator(".rows > li")).not.toHaveCount(total);
-        await nav.getByRole("link", { name: "Reports" }).click();
-        await expect(page.getByRole("radio", { name: "Report", exact: true })).toBeVisible();
-        await nav.getByRole("link", { name: "Proposals" }).click();
-        await settle(page);
-        const rows = await page.locator(".rows > li").count();
-        const said = await page
-          .locator("main")
-          .getByText(/showing \d+ of \d+|\d+ of \d+ proposals|filtered by/i)
-          .or(page.getByRole("button", { name: /clear (all |the )?(filters?|search)|show all/i }))
-          .count();
-        if (rows && rows < total && !said)
-          out.push(`${what} still narrows the list to ${rows} of ${total} after coming back, and nothing says so`);
-      }
-      return out;
-    });
-    none(silent);
-  },
-);
+rule("9 · a filter or search that survives leaving the screen is shown and clearable", undefined, async ({ browser, request }) => {
+  const silent = await as(browser, request, "chair", async (page) => {
+    const total = await page.locator(".rows > li").count();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const narrowings = [
+      ["the Discussing filter", () => page.getByRole("button", { name: /^Discussing \d+$/ }).click()],
+      ["the search box", () => page.getByRole("searchbox").fill("minutes")],
+    ] as const;
+    const out: string[] = [];
+    for (const [what, narrow] of narrowings) {
+      await page.getByRole("button", { name: /^All \d+$/ }).click();
+      await page.getByRole("searchbox").fill("");
+      await narrow();
+      await expect(page.locator(".rows > li")).not.toHaveCount(total);
+      await nav.getByRole("link", { name: "Reports" }).click();
+      await expect(page.getByRole("radio", { name: "Report", exact: true })).toBeVisible();
+      await nav.getByRole("link", { name: "Proposals" }).click();
+      await settle(page);
+      const rows = await page.locator(".rows > li").count();
+      const said = await page
+        .locator("main")
+        .getByText(/showing \d+ of \d+|\d+ of \d+ proposals|filtered by/i)
+        .or(page.getByRole("button", { name: /clear (all |the )?(filters?|search)|show all/i }))
+        .count();
+      if (rows && rows < total && !said)
+        out.push(`${what} still narrows the list to ${rows} of ${total} after coming back, and nothing says so`);
+    }
+    return out;
+  });
+  none(silent);
+});
 
 rule("11 · a new proposal's default title says the action and the section", undefined, async ({ browser, request }) => {
   const titles = await as(browser, request, "chair", async (page) => {
@@ -662,10 +646,10 @@ rule(
         await decide.locator("label", { hasText: "By consensus" }).click();
         await decide.getByRole("button", { name: "Record decision" }).click();
         await expect(page.locator("dialog[open]")).toHaveCount(0);
-        await page.getByRole("button", { name: "Reconsider", exact: true }).first().click();
+        await page.getByRole("button", { name: "Undo this decision", exact: true }).first().click();
         const undo = page.locator("dialog[open]").last();
         await undo.getByLabel("Note").fill("Agreed to look again");
-        await undo.getByRole("button", { name: "Reconsider", exact: true }).click();
+        await undo.getByRole("button", { name: "Undo this decision", exact: true }).click();
         await expect(page.locator("dialog[open]")).toHaveCount(0);
         const rows = page.locator("ol.timeline > li");
         await expect(rows).toHaveCount(2);

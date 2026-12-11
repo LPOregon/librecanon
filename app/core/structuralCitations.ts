@@ -1,6 +1,7 @@
+import { HEADING } from "./outline";
 import { bodyStart } from "./redline";
-import { splitlines, type MergeResult } from "./merge/merge";
-import { labelNumber, locationLabel, type Projection } from "./structuralNumbering";
+import { splitlines, type MergeResult, type Segment } from "./merge/merge";
+import { labelNumber, locationLabel, projectNumbering, type Projection } from "./structuralNumbering";
 import type { SetSnapshot } from "./snapshot";
 
 export type CitationWarning = {
@@ -19,10 +20,33 @@ export function structuralCitations(
   merges: Record<string, MergeResult>,
 ): CitationWarning[] {
   const out: CitationWarning[] = [];
-  if (!Object.values(projections).some((p) => p.cleanLines && p.provisions.some((h) => h.adoptedLabel && h.adoptedLabel !== h.resultLabel)))
+  const sources = new Map(set.documents.map((doc) => [doc.id, splitlines(doc.base.text)]));
+  // A conflict hides what the clashing changes do to the numbering, so its document is projected with the conflicts left unapplied:
+  // that still shows which headings the other edits delete, but not what renumbers, so only deletions are reported from it.
+  const paused = new Set<string>();
+  const view: Record<string, Projection> = {};
+  for (const [id, projection] of Object.entries(projections)) {
+    const merge = merges[id];
+    if (!merge?.segments.some((s) => s.kind === "conflict")) {
+      view[id] = projection;
+      continue;
+    }
+    paused.add(id);
+    const segments = merge.segments.map((s): Segment => {
+      if (s.kind !== "conflict") return s;
+      // Sides that all drop a heading without writing another one delete it whichever side wins.
+      const headingless = !s.sides.some((x) => x.lines.some((l) => HEADING.test(l)));
+      const lines = (sources.get(id) ?? []).slice(...s.base);
+      const kept = lines.filter((l) => !headingless || !HEADING.test(l));
+      return kept.length === lines.length
+        ? { kind: "base", base: s.base }
+        : { kind: "edit", base: s.base, lines: kept, from: s.sides.map((x) => x.id) };
+    });
+    view[id] = projectNumbering(sources.get(id) ?? [], set.config.documents?.find((d) => d.id === id)?.structure, { ...merge, segments });
+  }
+  if (!Object.values(view).some((p) => p.cleanLines && p.provisions.some((h) => h.adoptedLabel && h.adoptedLabel !== h.resultLabel)))
     return out;
 
-  const sources = new Map(set.documents.map((doc) => [doc.id, splitlines(doc.base.text)]));
   const titles = set.config.documents ?? [];
   const titlePattern = titles
     .map((d) => d.title)
@@ -113,7 +137,7 @@ export function structuralCitations(
         )
           continue;
         const targetDoc = titles.find((d) => d.title.toLowerCase() === name?.toLowerCase())?.id ?? sourceDoc;
-        const target = projections[targetDoc];
+        const target = view[targetDoc];
         const targetLines = sources.get(targetDoc);
         if (!target?.cleanLines || !targetLines) continue;
         const equalNumber = (label: string, n: string) => labelNumber(label).toUpperCase() === n.toUpperCase();
@@ -147,7 +171,7 @@ export function structuralCitations(
         const label = (part: string, article: string | null | undefined) => [article, locationLabel(part)].filter(Boolean).join(" ");
         const from = label(h.adoptedLabel, qualifier?.adoptedLabel);
         const to = h.resultLabel && label(h.resultLabel, qualifier?.resultLabel);
-        if (from === to) continue;
+        if (from === to || (to !== null && paused.has(targetDoc))) continue;
         const warning = { sourceDoc, sourceLine, targetDoc, targetLine: h.adoptedLine, from, to };
         if (
           !out.some(

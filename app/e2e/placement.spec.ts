@@ -49,7 +49,7 @@ test("a carried cut takes the item out of the package, and its chip is quiet and
   await expect(chip).toContainText("removed from report");
   await expect(chip).not.toHaveClass(/is-gold/);
   await expect(page.getByText(/1 removed from report/)).toBeVisible();
-  await page.getByRole("button", { name: "Select package" }).click();
+  await page.getByRole("button", { name: "Select recommended" }).click();
   await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #3");
   const n = await notice(page);
   await expect(n.getByRole("heading", { name: /^#3 / })).toBeVisible();
@@ -111,7 +111,7 @@ test("the placement history lists each vote, and one on a reconsidered decision 
   const timeline = page.getByRole("list", { name: "Placement" });
   await expect(timeline.getByRole("listitem")).toHaveCount(2);
   await expect(timeline).toContainText("Move #2? · removed from the report · did not carry · 7–2–0");
-  await expect(timeline.getByRole("listitem").nth(1)).toContainText("Applied to a reconsidered decision");
+  await expect(timeline.getByRole("listitem").nth(1)).toContainText("Applied to a decision that was undone");
 });
 
 test("a placement vote someone else recorded first keeps the chair's draft and says why", async ({ page }) => {

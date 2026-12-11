@@ -74,7 +74,7 @@ it("records the package in report order, rebases, proceedings, and every remaini
   const files = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt));
   const report = files["report.md"]!;
   expect(report).toMatch(
-    /## Approved package[\s\S]*### #2 .*First in report order[\s\S]*### #1 .*First by number[\s\S]*## Other proposals and amendments/,
+    /## Recommended proposals[\s\S]*### #2 .*First in report order[\s\S]*### #1 .*First by number[\s\S]*## Other proposals and amendments/,
   );
   expect(report).toContain("interim and unofficial");
   expect(report).toContain(`Generated ${generatedAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`);
@@ -281,7 +281,7 @@ it("the Word report names the organization and convention on every page, numbers
   expect(doc.match(/w:fldCharType="(begin|end)"/g)).toEqual(['w:fldCharType="begin"', 'w:fldCharType="end"']);
   // The field is filled with the headings it lists, in order, and sits before the first of them.
   const listed = [...doc.matchAll(/<w:pStyle w:val="TOC[12]"\/>.*?<w:t xml:space="preserve">([^<]*)<\/w:t>/g)].map((m) => m[1]);
-  expect(listed.slice(0, 2)).toEqual(["Behind the current text", "Approved package"]);
+  expect(listed.slice(0, 2)).toEqual(["Behind the current text", "Recommended proposals"]);
   expect(doc.indexOf("TOCHeading")).toBeLessThan(doc.indexOf(">Behind the current text<", doc.indexOf('fldCharType="end"')));
   expect(files["word/styles.xml"]).toContain('w:styleId="TOC1"');
   expect(files["[Content_Types].xml"]).toContain("/word/footer1.xml");
@@ -367,6 +367,6 @@ it("puts items to ratify in their own part before the new ones (SPEC §5, R12)",
   set.config.statuses.find((s) => s.id === "ratify")!.label = "Vote [A]";
   const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
   expect(report).toMatch(
-    /## Approved package\n[\s\S]*## Vote \\\[A\\\]\n\n### #1 [\s\S]*Passed first: 2025; up for ratification as it stands[\s\S]*## New proposals\n\n### #2 /,
+    /## Recommended proposals\n[\s\S]*## Vote \\\[A\\\]\n\n### #1 [\s\S]*Passed first: 2025; up for ratification as it stands[\s\S]*## New proposals\n\n### #2 /,
   );
 });

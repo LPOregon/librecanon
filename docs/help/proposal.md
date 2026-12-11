@@ -1,12 +1,15 @@
 # A proposal
 
+*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+
 This page holds one proposal: its wording, its explanation, its discussion, its amendments and its history.
 
 ## What happens here, and what happens in meetings
 
 Debate, motions, votes and rulings happen in the committee's meetings or by its authorized procedures.
 The chair, or a member where the committee's settings allow, records here what was decided, with the date and how it was decided: by consensus, by a count, by a roll call or without objection.
-A roll call records each named member's vote.
+By **consensus** means the committee agreed with no count; **without objection** means nobody objected; a **count** is yes, no and abstain totals; a **roll call** records each named member's vote.
+A **placement vote** is a vote on whether a decided recommendation stays in the committee's report; it moves the item without changing the decision.
 The chair or recorder enters it, not the members themselves, and the names stay in the record and in any report that prints this decision, which the people who read the report can see.
 If your committee does not publish how each member voted, record a count instead.
 Recording a count does not show who attended, who was eligible to vote or that a quorum was present; those remain the committee's own determinations.
@@ -33,13 +36,13 @@ A held-over item is one the committee put off to a later date without deciding i
 
 ## The Report explanation
 
-Before an edition can be published, each recommendation in the committee's package needs text under every heading the committee's template requires.
+Before an edition can be published, each recommended proposal needs text under every heading the committee's template requires.
 After the vote, anyone on the committee's list can propose text for a missing heading with **Send to the committee**, and the chair accepts one proposal as written.
 That text explains the recommendation; it never changes the wording that was voted on.
 
 ## Who can read what
 
-Ideas that are not yet filed, earlier drafts, committee-only replies, wording suggestions and explanation texts waiting for the chair are read only by people with a current role in this document set.
+Ideas that are not yet filed, earlier drafts, committee-only replies, wording suggestions and explanation texts waiting for the chair are read only by people with a current role on this committee.
 They are the committee's working record, not one person's private notes.
 After a new term, the next committee reads them too, and the cycle archive downloaded at the new term keeps all of them.
 
@@ -49,5 +52,5 @@ A name or email address typed into wording or a comment is not hidden: it stays 
 ## What stays on the record
 
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
-A posted comment cannot be taken back.
+You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
 Printed pages, downloaded copies and published editions keep what they held.

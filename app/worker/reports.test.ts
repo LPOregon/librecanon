@@ -424,7 +424,7 @@ describe("declaring and withdrawing a minority report", () => {
     await decide("P", "draft");
     const refused = await replace(packagedDraft);
     expect(refused.status).toBe(400);
-    expect(await refused.text()).toContain("a declared minority report cannot be in the package");
+    expect(await refused.text()).toContain("a declared minority report cannot be among the recommended proposals");
   });
 
   it("refuses a recommendation recorded on a declared minority report (409 minority-report), and an ordinary status still goes through", async () => {

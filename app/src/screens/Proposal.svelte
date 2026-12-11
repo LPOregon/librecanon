@@ -341,7 +341,7 @@
       });
     if (proposing && open && !decidedLock && eligible.length > 0)
       list.push({ id: "status", label: "Set status", zone: 1, run: () => decisionSheets?.openStatus() });
-    if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: () => decisionSheets?.openReconsider() });
+    if (isChair && open && standing) list.push({ label: "Undo this decision", zone: 1, run: () => decisionSheets?.openReconsider() });
     if (isChair && open && placementOf(set, proposal) !== null)
       list.push({ label: "Record a placement vote", zone: 1, run: () => decisionSheets?.openPlacement() });
     // Below a decided level it reopens that decision too, so the chair says how the committee agreed (SPEC §5).
@@ -1171,7 +1171,7 @@
           {/if}
           {#if !inCommittee}
             {#if $session}
-              <p class="meta">You are not on this committee's list for this document set; ask the chair.</p>
+              <p class="meta">You are not on this committee's list; ask the chair.</p>
             {:else}
               <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
             {/if}
@@ -1272,7 +1272,7 @@
               {/each}
             </ul>
             {#if minority.needs > 0}<p class="short">Needs {minority.needs} more {minority.needs === 1 ? "signer" : "signers"}</p>{/if}
-            {#if minority.reconsidered}<p class="meta">The decision it answered was reconsidered</p>{/if}
+            {#if minority.reconsidered}<p class="meta">The decision it answered was undone</p>{/if}
           </section>
         {/if}
         {#if withdrawn}<p class="meta">Withdrawn.</p>{/if}
@@ -1283,7 +1283,7 @@
               {@const meta = histMeta(s)}
               <li>
                 <strong>
-                  {s.reconsiders === undefined ? labelById(s.status) : "Decision reconsidered"}
+                  {s.reconsiders === undefined ? labelById(s.status) : "Decision undone"}
                 </strong>{#if s.reconsiders !== undefined}{" · took back the decision"}{#if decisionDate(s.reconsiders)}{" of "}{fmtDate(
                       decisionDate(s.reconsiders)!,
                     )}{/if}{/if}{#if takenBack.has(s.id)}{" · reconsidered later"}{/if}{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no,
@@ -1338,7 +1338,7 @@
                     </ul>
                   </details>
                 {/if}
-                {#if v.decision !== standing?.id}<p class="meta">Applied to a reconsidered decision</p>{/if}
+                {#if v.decision !== standing?.id}<p class="meta">Applied to a decision that was undone</p>{/if}
                 {@render corrections(v, `placement vote${v.date ? `, ${fmtDate(v.date)}` : ""}`)}
               </li>
             {/each}

@@ -3,6 +3,7 @@ import {
   editionCutLines,
   editionDecisionLines,
   editionDecisions,
+  editionDocx,
   editionOutput,
   editionPlacementLabelOf,
   editionPlacementLines,
@@ -210,5 +211,30 @@ describe("an edition's Markdown download", () => {
     expect(md).not.toMatch(/(^|[^\\])</);
     expect(md).toContain("Pay \\<script>x\\</script> dues.");
     expect(editionOutput(composite, "composite", false)).toContain("<script>");
+  });
+});
+
+describe("an edition's Word download", () => {
+  const edition = {
+    name: "Report & <b>",
+    slug: "draft-1",
+    designation: "draft",
+    organization: "Org",
+    committee: "Cttee",
+    cycle: "2026",
+    date: "2026-03-01",
+    documents: [{ id: "d", title: "Doc" }],
+    composite: { included: true, ids: ["1"] },
+    compositeTexts: { d: "## Article I\n\nPay dues." },
+  } as unknown as EditionDoc;
+  const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  it("is a zip of Word parts carrying the edition's text, header and footer", () => {
+    const bytes = editionDocx(edition, "composite");
+    expect(text(bytes.slice(0, 2))).toBe("PK");
+    const xml = text(bytes);
+    expect(xml).toContain("Pay dues.");
+    expect(xml).toContain("Org · Report &amp; ");
+    expect(xml).toContain("DRAFT — not for adoption");
+    expect(xml).not.toContain("<b>");
   });
 });

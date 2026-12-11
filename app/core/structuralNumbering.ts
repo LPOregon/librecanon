@@ -135,12 +135,14 @@ function convention(scope: Heading[], peers: Heading[], structure: DocDef["struc
   }
 }
 
-// Trailing unnumbered headings (Provisos) are outside the sequence: neither counted nor renumbered.
+// Leading (Preamble) and trailing (Provisos) unnumbered headings are outside the sequence: neither counted nor renumbered.
 const bare = (h: Heading) => !!h.old && !h.owners.length && !h.old.number && !h.number && !h.unsupportedNumber;
 const trim = (list: Heading[], isBare: (h: Heading) => boolean) => {
-  let n = list.length;
-  while (n && isBare(list[n - 1]!)) n--;
-  return list.slice(0, n);
+  let from = 0;
+  let to = list.length;
+  while (from < to && isBare(list[from]!)) from++;
+  while (to > from && isBare(list[to - 1]!)) to--;
+  return list.slice(from, to);
 };
 const last = (h: Heading) => h.number?.path.at(-1);
 const unique = (values: string[]) => [...new Set(values)];

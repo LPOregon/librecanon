@@ -1,6 +1,8 @@
 # Proposals
 
-The Proposals list shows every proposal and amendment for this document set, with its status and what it changes.
+*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+
+The Proposals list shows every proposal and amendment for this committee, with its status and what it changes.
 A document set is the group of documents the committee works on together, such as the bylaws and the standing rules; the app sometimes just says *set*.
 
 ## What happens here, and what happens in meetings
@@ -14,7 +16,7 @@ It is not a decision unless the committee made that decision in its own way.
 
 ## Roles
 
-- **Chair:** records what was considered and decided, publishes editions and manages the people in this document set.
+- **Chair:** records what was considered and decided, publishes editions and manages the people on this committee.
 - **Member:** proposes and amends wording, sets statuses and is counted in a vote.
 - **Alternate** and **Non-voting:** read and comment, leave ideas and suggested wording for a member or the chair to file, and write the explanation for a recommendation after the vote. They do not vote or propose.
 
@@ -26,7 +28,7 @@ If you are signed in but not on the committee's list, ask the chair to add the a
 
 Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
-A posted comment cannot be taken back.
+You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
 Printed pages, downloaded copies and published editions keep what they held.
 
 ## Words on this list

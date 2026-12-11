@@ -254,13 +254,13 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
 test("the chair reconsiders a decision, and the Worker puts it back under consideration, not to draft", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/1.a1");
-  await page.getByRole("button", { name: "Reconsider", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Reconsider #1.a1?" });
+  await page.getByRole("button", { name: "Undo this decision", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Undo the decision on #1.a1?" });
   await dialog.getByLabel("Note").fill("Motion to reconsider carried.");
-  await dialog.getByRole("button", { name: "Reconsider", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Reconsidered.");
+  await dialog.getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Decision undone.");
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Under consideration");
-  await expect(page.getByRole("button", { name: "Reconsider", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo this decision", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });
 
@@ -284,10 +284,13 @@ test("a roll call is checked by the Worker against the real roster, and shows in
 test("an earlier decision still opens the wording it bound after a reconsideration and a later edit", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/1.a1");
-  await page.getByRole("button", { name: "Reconsider", exact: true }).click();
-  await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByLabel("Note").fill("Reopened to reword.");
-  await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByRole("button", { name: "Reconsider", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Reconsidered.");
+  await page.getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await page.getByRole("dialog", { name: "Undo the decision on #1.a1?" }).getByLabel("Note").fill("Reopened to reword.");
+  await page
+    .getByRole("dialog", { name: "Undo the decision on #1.a1?" })
+    .getByRole("button", { name: "Undo this decision", exact: true })
+    .click();
+  await expect(page.getByRole("status")).toContainText("Decision undone.");
   // Reconsidered is not a draft: the committee agreeing to reopen the wording releases it.
   await page.getByRole("button", { name: "Return to drafting", exact: true }).click();
   const release = page.getByRole("dialog", { name: "Return #1.a1 to drafting?" });
@@ -1724,7 +1727,7 @@ statuses:
 
   await page.goto("/#/nt/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
-  await page.getByRole("button", { name: "Update all in package" }).click();
+  await page.getByRole("button", { name: "Update all recommended proposals" }).click();
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toHaveCount(0);
   const report = page.locator("article", { has: page.getByRole("heading", { name: `#${id} — Spanish one` }) });
   await expect(report).toContainText("Uno.");
@@ -1826,7 +1829,7 @@ statuses:
   expect(entry("handover.md")).toContain("Not reached");
   expect(entry("handover.md")).toContain("Carried forward as");
   expect(entry("report.md")).not.toContain("Renamed recommendation");
-  expect(entry("report.md")).toMatch(/## Approved package[\s\S]*### #A — Spanish one/);
+  expect(entry("report.md")).toMatch(/## Recommended proposals[\s\S]*### #A — Spanish one/);
   expect(entry("editions/draft-1-notice.md")).toContain("Spanish one");
   expect(entry("editions/draft-1-composite.md")).toContain("Uno.");
   expect(entry("proposals.md")).toContain("Note: Not reached");

@@ -472,8 +472,8 @@ test("nothing selected shows the empty state and keeps the rail usable", async (
   await page.goto("/#/birthday-party/combine");
   await expect(page.getByText("Nothing selected yet.")).toBeVisible();
   // No fixture proposal is in a package status: the one action is disabled and says why.
-  await expect(page.getByRole("button", { name: "Load recommended package" })).toBeDisabled();
-  await expect(page.getByText("No open proposal in the package can be selected.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load recommended proposals" })).toBeDisabled();
+  await expect(page.getByText("No open recommended proposal can be selected.")).toBeVisible();
   await expect(rail(page).getByRole("checkbox")).toHaveCount(18);
   await expect(page.getByRole("radio", { name: "Redline" })).toHaveCount(0);
   await rail(page).getByRole("checkbox", { name: "Select #2", exact: true }).check();
@@ -730,7 +730,7 @@ test("the empty state loads the recommended package", async ({ page }) => {
     proposal(json, "4.2").status = "recommended";
   });
   await page.goto("/#/birthday-party/combine");
-  await page.getByRole("button", { name: "Load recommended package" }).click();
+  await page.getByRole("button", { name: "Load recommended proposals" }).click();
   await expect(page).toHaveURL(/sel=2,3$/);
   await expect(page.getByText("Nothing selected yet.")).toHaveCount(0);
   await expect(rail(page).getByRole("checkbox", { checked: true })).toHaveCount(2);

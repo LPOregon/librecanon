@@ -83,13 +83,13 @@
           result.refusal.error === "edition-too-large"
             ? "This edition is too large to store. Ask an admin to review its size."
             : result.refusal.status === 409
-              ? "The record changed. Review the refreshed package before confirming."
+              ? "The record changed. Review the refreshed recommended proposals before confirming."
               : result.refusal.error === "publication-problems"
                 ? "Resolve the publication problems below."
                 : refusalText(result.refusal);
         if (result.refusal.status === 409) {
           await refreshSnapshot().catch(() => {
-            message = "Couldn’t refresh the package. Reload Reports before confirming.";
+            message = "Couldn’t refresh the recommended proposals. Reload Reports before confirming.";
           });
           if (set.editions.some((e) => e.designation === "final") && designation !== "supplement") designation = "supplement";
         }
@@ -138,7 +138,7 @@
       {:else if includeComposite}
         <p>{preview.payload.composite.reason} Publication will include Report and Notice.</p>
       {/if}
-      <h3>Package in report order</h3>
+      <h3>Recommended proposals in report order</h3>
       <p class="meta">The proposals the committee put in the Report and Notice.</p>
       <ol>
         {#each preview.payload.proposals as p (p.id)}<li>
@@ -159,7 +159,7 @@
             {:else if problem.code === "unavailable-wording"}
               Exact wording could not be verified.
             {:else if problem.code === "empty-package"}
-              The package has no recommendations.
+              No proposal is recommended yet.
             {:else}
               Review the choices for the full text as amended.{/if}
           </li>
@@ -177,7 +177,7 @@
           reviewRevision = snapshot.revision;
         }}
       >
-        Use the refreshed package
+        Use the refreshed list
       </button>
     {/if}
     <p>The edition gets a permanent link. Later changes require a new edition.</p>

@@ -82,6 +82,7 @@ afterAll(() => t.dispose());
 const SETS = [
   { fixtures: "fixtures/birthday-party-2027", texts: "texts/birthday-party", seed: "seed/birthday-party-2027.yml" },
   { fixtures: "fixtures/lp-national-2026", texts: "texts/lp-national", seed: "seed/lp-national-2026-test.yml" },
+  { fixtures: "fixtures/lprc-2026", texts: "texts/lprc", seed: "seed/lprc-test.yml" },
 ] as const;
 
 for (const set of SETS) {
@@ -194,6 +195,7 @@ it("writes seed-import.json for each set from the real import", async () => {
   for (const [dir, seed] of [
     ["birthday-party", "seed/birthday-party-2027.yml"],
     ["lp-national", "seed/lp-national-2026-test.yml"],
+    ["lprc", "seed/lprc-test.yml"],
   ] as const) {
     const config = read(`texts/${dir}/config.yml`);
     const files = Object.fromEntries([...config.matchAll(/^\s+file:\s*(\S+)/gm)].map((m) => [m[1]!, read(`texts/${dir}/${m[1]!}`)]));
@@ -205,6 +207,7 @@ it("writes seed-import.json for each set from the real import", async () => {
   for (const [set, fixtures] of [
     ["birthday-party", "birthday-party-2027"],
     ["lp-national", "lp-national-2026"],
+    ["lprc", "lprc-2026"],
   ] as const) {
     const mine = snapshot.sets.find((s) => s.id === set)!;
     const proposals = mine.proposals.map((p) => ({

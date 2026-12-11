@@ -1,0 +1,42 @@
+# TEST FIXTURE: proposals against texts/lprc/platform.md (the LPRC Platform as amended 2023-06-25, a public
+# text by the Libertarian Party Radical Caucus; the proposals are invented edits, not the caucus's). It is a
+# long, decimal-numbered Plank document: inserting or deleting a plank renumbers the ones after it.
+# Each edit is a literal find/replace; `find` must occur exactly once in the base text.
+
+set: lprc
+source_doc: "LPRC Platform, https://www.lpradicalcaucus.org/platform"
+
+proposals:
+  - id: "1"
+    title: Reword the closing sentence of plank 1.5
+    edits:
+      - find: "We support complete separation of government and language and leave it to the individuals in question which mode of communication they deem most appropriate."
+        replace: "We support complete separation of government and language and leave the rest to the individuals in question."
+  - id: "2"
+    title: Add plank 2.16 after 2.15 (test proposal)
+    edits:
+      - find: "We oppose any government law or action that forbids humans from interacting with, hosting, or otherwise supporting intelligent extraterrestrial life in mutual peaceful exchange."
+        replace: "We oppose any government law or action that forbids humans from interacting with, hosting, or otherwise supporting intelligent extraterrestrial life in mutual peaceful exchange.\n\n### 2.16 Test Plank\n\nThis plank exists to test numbering."
+  - id: "3"
+    title: Delete plank 3.9 (test proposal)
+    edits:
+      - find: "### 3.9 Libraries\n\nWe advocate that all libraries be 100% private and neither run nor funded by government at all.\nThis could be done in a multitude of ways: subscription-based, donor-based, voluntary staffing, or general philanthropy (which was, historically, the way that many libraries now run by government were originally established).\n\nVoluntary communities, businesses, and individuals should be free to open any type of library they wish, with any kind of lending or content policies they wish.\nComplete privatization would also eliminate the politicization of such controversies as who is invited to read during a story hour, or whether books on a particular subject should be made available to the public.\n\nAs long as governments fund libraries with coercive taxation they have no right to discriminate or base collection policies on personal characteristics such as race, sex, gender, or sexual orientation/identity.\n\n### 3.10 Science"
+        replace: "### 3.10 Science"
+  - id: "4"
+    title: Reword the closing sentence of plank 1.5 differently (conflicts with 1)
+    edits:
+      - find: "We support complete separation of government and language and leave it to the individuals in question which mode of communication they deem most appropriate."
+        replace: "We support complete separation of government and language and leave the rest to each community."
+  - id: "5"
+    title: Add a new section 4 before The State (test proposal)
+    edits:
+      - find: "## 4. The State"
+        replace: "## 4. The Nation\n\n### 4.1 Test Plank\n\nThis plank exists to test numbering.\n\n## 4. The State"
+
+combos:
+  - ["1", "2"]
+  - ["1", "4"]
+  - ["2", "3"]
+  - ["3", "5"]
+  - ["1", "2", "3", "5"]
+  - ["2", "3", "5"]

@@ -29,7 +29,7 @@ test("the Proposals toolbar fits without sideways page scroll", async ({ page })
   await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const filter = (await page.getByRole("button", { name: /^Filter by article/ }).boundingBox())!;
-  const pkg = (await page.getByRole("button", { name: /^Select package/ }).boundingBox())!;
+  const pkg = (await page.getByRole("button", { name: /^Select recommended/ }).boundingBox())!;
   expect(Math.abs(filter.y - pkg.y)).toBeLessThan(filter.height); // they share a row
 });
 

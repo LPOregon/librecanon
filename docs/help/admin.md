@@ -12,13 +12,13 @@ The list of sections beside the page (on a phone, the **Sections** button) jumps
 
 ## Who uses this
 
-- A **chair** manages the people and the committee settings of their own document set.
+- A **chair** manages the people and the committee settings of their own committee.
 - An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups and **New term**. An admin does not need a role in a document set to do this.
 - A **founding chair**, invited by an admin, sets up one new document set and chairs it (below).
 
 ## People
 
-Adding a person gives them a role in this document set, tied to the email address they sign in with.
+Adding a person gives them a role on this committee, tied to the email address they sign in with.
 The committee's record keeps only a fingerprint of the address. The address itself is on the site's sign-in list in Cloudflare, which only the person who runs the site's Cloudflare account can see.
 
 On the instance's own Admin page, outside any set, **People** invites someone as one of two things.
@@ -38,11 +38,11 @@ Only the chair or admin sees the address, one person at a time, and the committe
 If you restore an older backup, a change of address made after it is undone, and the person is marked **Cannot sign in** until you change it again.
 Removing a person and adding them again gives a new person with no history, so use Change address instead.
 
-Removing a person ends their role in this document set at once.
+Removing a person ends their role on this committee at once.
 If the sign-in list falls out of step with the committee's list, Admin says so until **Check sign-in list** finds that they match.
 
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
-A posted comment cannot be taken back.
+You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
 Printed pages, downloaded copies and published editions keep what they held.
 
 ## Who can read what
@@ -51,7 +51,7 @@ Printed pages, downloaded copies and published editions keep what they held.
 **Public** lets anyone read it, names included.
 **Redacted** lets anyone read it but hides the names in authors, commenters, voters, signers and recorders; a name or email address typed into proposal text, comments or documents stays visible.
 
-On every setting, committee working material, such as unfiled ideas, earlier drafts and committee-only replies, stays readable only by people with a current role in that document set.
+On every setting, committee working material, such as unfiled ideas, earlier drafts and committee-only replies, stays readable only by people with a current role on that committee.
 It is included in an admin's backup.
 
 ## Backups

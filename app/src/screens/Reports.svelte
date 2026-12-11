@@ -101,6 +101,7 @@
       todo.alternatives.length +
       todo.unsettled.length +
       todo.undecided.length +
+      todo.heldOver.length +
       todo.blanks.length +
       todo.citations.length,
   );
@@ -221,9 +222,9 @@
     <h1 class="no-print">Reports</h1>
     <p class="meta">Live draft from the current record — not a published edition.</p>
     <p class="no-print">
-      This page drafts the committee’s Report and Notice from the proposals in the package. {#if entries.length > 0}First comes what to
-        settle before publishing, then the published editions and downloads, then the draft itself.{:else}Once proposals are in the package,
-        it lists what to settle before publishing and shows the draft.{/if}
+      This page drafts the committee’s Report and Notice from the recommended proposals. {#if entries.length > 0}First comes what to settle
+        before publishing, then the published editions and downloads, then the draft itself.{:else}Once proposals are recommended, it lists
+        what to settle before publishing and shows the draft.{/if}
     </p>
     <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
     {#if entries.length > 0}
@@ -236,8 +237,8 @@
             <section aria-label="Behind the current text">
               <h4>Behind the current text</h4>
               <p>
-                {behind.length === 1 ? "1 package proposal is" : `${behind.length} package proposals are`} behind the current text. The Report
-                and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
+                {behind.length === 1 ? "1 recommended proposal is" : `${behind.length} recommended proposals are`} behind the current text. The
+                Report and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
               </p>
               <ul>
                 {#each behind as p (p.id)}
@@ -284,7 +285,7 @@
               <h4>Overlapping changes</h4>
               <p>
                 {illustration
-                  ? "The recommended package’s full text is withheld while these change the same words; an illustration that leaves one out resolves it."
+                  ? "The recommended proposals’ full text is withheld while these change the same words; an illustration that leaves one out resolves it."
                   : "The full text is withheld while these change the same words."} <a href={combineHref}>See them in Combined</a>.
               </p>
               <ul>
@@ -304,7 +305,7 @@
           {#if todo.unsettled.length}
             <section aria-label="Amendments still to settle">
               <h4>Amendments still to settle</h4>
-              <p>The package wording can still change.</p>
+              <p>The recommended wording can still change.</p>
               <ul>
                 {#each todo.unsettled as { p, parent, folds } (p.id)}
                   <li>
@@ -320,13 +321,24 @@
             <section aria-label="Proposals with no recorded decision">
               <h4>Proposals with no recorded decision</h4>
               <p>
-                Open and outside the package. <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>
+                Open, and not among the recommended proposals. <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>
                   See the awaiting-decision list
                 </a>.
               </p>
               <ul>
                 {#each todo.undecided as p (p.id)}
                   <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+          {#if todo.heldOver.length}
+            <section aria-label="Held over">
+              <h4>Held over</h4>
+              <p>The committee put these off to a later date. They stay open and not among the recommended proposals until then.</p>
+              <ul>
+                {#each todo.heldOver as { p, to } (p.id)}
+                  <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · held over to {fmtDate(to)}</li>
                 {/each}
               </ul>
             </section>
@@ -395,12 +407,12 @@
     </p>
     <p class="meta no-print">
       {entries.length
-        ? "The DOCX includes the package wording and an index of proposals and amendments outside the package."
-        : "The DOCX is an index of proposals and amendments; none is in the package yet."} See
+        ? "The DOCX includes the recommended wording and an index of the other proposals and amendments."
+        : "The DOCX is an index of proposals and amendments; none is recommended yet."} See
       <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
     </p>
     {#if view === "report"}<p class="meta no-print">
-        Proposals outside the package are left out of the Report, except for a closing list of those not recommended.
+        Proposals that are not recommended are left out of the Report, except for a closing list of those not recommended.
       </p>{/if}
     {#if downloadError}
       <p class="notice no-print" role="alert">Couldn’t prepare the interim record. Try downloading it again.</p>
@@ -408,12 +420,12 @@
 
     {#if entries.length === 0 && !illustration}
       <div class="empty">
-        <p class="lead">Nothing is in the committee’s package yet.</p>
+        <p class="lead">No proposal is recommended yet.</p>
         <p>
           {#if packageLabels.length > 0}
-            A proposal joins it when its status is {packageLabels.join(" or ")}.
+            A proposal is recommended when its status is {packageLabels.join(" or ")}.
           {:else}
-            No status in this set’s configuration puts a proposal in the package.
+            No status in this set’s configuration makes a proposal recommended.
           {/if}
         </p>
         <a class="btn" href={`#/${set.id}`}>Go to proposals</a>
@@ -449,9 +461,7 @@
             vote on.
           </p>
           <p class="meta">
-            Unofficial full text as amended — not adopted text · {illustration ? "Illustrated selection" : "Recommended package"} · {illustrated.ids
-              .map((id) => "#" + id)
-              .join(", ")}
+            Unofficial full text as amended — not adopted text · {illustration ? "Illustrated selection" : "Recommended proposals"}
           </p>
           {#if illustrated.problem}
             <p class="notice" role="status">{illustrated.problem}</p>
@@ -475,6 +485,8 @@
               </section>
             {/each}
           {/if}
+          <!-- The full text carries no proposal ids, so the ones it is built from are listed after it. -->
+          <p class="meta">Built from {@render ids(illustrated.ids)}.</p>
         </section>
       {:else if view === "report"}
         <section id="report">
@@ -504,7 +516,7 @@
               {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
               <CitationWarnings {set} warnings={citations ?? []} />
               <p>
-                Report position {position + 1} ·
+                Report item {position + 1} ·
                 <StatusChip
                   def={statusDef.get(p.status) ?? null}
                   id={p.status}
@@ -534,12 +546,11 @@
           <h2>Notice of proposed amendments</h2>
           {#if noticedIds.length}
             <p>
-              Scope of notice (what this notice covers): {noticedIds.join(", ")}. An amendment offered on the floor to a noticed bylaw
-              amendment cannot go beyond what this notice covers, so any range or alternative the committee wants available on the floor
-              must appear here.
+              This notice covers: {noticedIds.join(", ")}. An amendment offered on the floor to a noticed bylaw amendment cannot go beyond
+              what this notice covers, so any range or alternative the committee wants available on the floor must appear here.
             </p>
           {:else}
-            <p>No package item has verified wording for notice.</p>
+            <p>No recommended proposal has verified wording for notice.</p>
           {/if}
           {#each entries as { p, placement, procedure, wordingProblem, passages, numberingProblems, citations }, position (p.id)}
             {#if parts.has(position)}<h2>{parts.get(position)}</h2>{/if}

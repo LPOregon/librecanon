@@ -18,7 +18,7 @@
   import UpdateAll from "./UpdateAll.svelte";
   import NewProposal from "./NewProposal.svelte";
   import ReportOrder from "./ReportOrder.svelte";
-  import { conflictMap, conflictPairs, conflictsWith } from "../../core/report";
+  import { conflictMap, conflictsWith } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { isDecided, placementOf } from "../../core/decision";
@@ -154,7 +154,6 @@
 
   // Once per snapshot: filters and search never recompute the pairwise merges.
   const conflicts = $derived(conflictMap(set));
-  const pairs = $derived(conflictPairs(conflicts));
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
   const needle = $derived(view.query.trim().replace(/^#/, "").toLowerCase());
@@ -211,28 +210,29 @@
       .split(" · ")
       .slice(0, set.config.documents.length > 1 ? 2 : 1)
       .join(" · ");
+  const filterName = $derived(
+    filter === AWAITING_DECISION
+      ? "Awaiting decision"
+      : filter === "withdrawn"
+        ? "Withdrawn"
+        : (set.config.statuses.find((s) => s.id === filter)?.label ?? filter),
+  );
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
     const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter
     if (shown.length > top) parts.push(plural(shown.length - top, "amendment"));
     // A filter that is still on says so, with the "All" chip's count, so "0 proposals" never contradicts "All 26".
-    if (filter !== "all") {
-      const name =
-        filter === AWAITING_DECISION
-          ? "Awaiting decision"
-          : filter === "withdrawn"
-            ? "Withdrawn"
-            : set.config.statuses.find((s) => s.id === filter)?.label;
-      parts.push(`${name} only (${countOf("all")} in all)`);
-    }
+    if (filter !== "all") parts.push(`${filterName} only (${countOf("all")} in all)`);
+    // Counted over the rows listed, so each figure agrees with what the filter leaves on screen.
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
-      const n = countOf(s.id);
+      const n = visibleProposals(shown, s.id).length;
       if (n > 0) parts.push(`${n} ${s.label.toLowerCase()}`);
     }
-    const removed = scoped.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
+    const removed = shown.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
     if (removed > 0) parts.push(`${removed} removed from report`);
-    if (pairs > 0) parts.push(plural(pairs, "conflict"));
+    const inConflict = shown.filter((p) => (conflicts.get(p.id)?.length ?? 0) > 0).length; // the rows that carry a conflict chip
+    if (inConflict > 0) parts.push(`${inConflict} in conflict`);
     if (updatedCount > 0) parts.push(`${updatedCount} updated since your last visit`);
     return parts.join(" · ");
   });
@@ -279,7 +279,7 @@
   });
 
   let owner = $state<string>();
-  // Procedure badges and Select package are the chair's or an admin's tools, as Set report order; Combined is unchanged.
+  // Procedure badges and Select recommended are the chair's or an admin's tools, as Set report order; Combined is unchanged.
   const isChair = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
   let privateActivity = $state.raw<{ who: typeof $session; byNumber: Map<number, string[]> }>();
   let privateError = $state(false);
@@ -595,7 +595,7 @@
         disabled={!hasPackage}
         title={hasPackage ? undefined : NO_PACKAGE}
       >
-        Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}
+        Select recommended{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}
       </button>{/if}
     <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
@@ -605,12 +605,19 @@
       </button>{/if}
   </div>
 
-  {#if view.query !== "" || section !== ""}
+  <!-- The empty state below has its own Clear filters, so this line is only for a list that still has rows. -->
+  {#if shown.length > 0 && (filter !== "all" || view.query !== "" || section !== "")}
     <p class="no-print" role="status">
-      Narrowed to {[view.query !== "" ? `a search for “${view.query}”` : "", section !== "" ? sectionShort(section) : ""]
+      Showing {shown.filter((p) => !p.parentId).length} of {visibleProposals(inView, filter === "withdrawn" ? "withdrawn" : "all").filter(
+        (p) => !p.parentId,
+      ).length} proposals, narrowed to {[
+        filter !== "all" ? filterName : "",
+        view.query !== "" ? `a search for “${view.query}”` : "",
+        section !== "" ? sectionShort(section) : "",
+      ]
         .filter(Boolean)
-        .join(" in ")}; the status counts above follow it.
-      <button type="button" class="btn is-plain" onclick={() => show({ query: "", section: "" })}>Show everything</button>
+        .join(", ")}.
+      <button type="button" class="btn is-plain" onclick={clearFilters}>Clear filters</button>
     </p>
   {/if}
 
@@ -744,10 +751,10 @@
     min-width: 0;
     max-width: 11rem;
   }
-  /* Phone: the article filter and Select package share a row, and the filter's value wraps there rather than being cut off. */
+  /* Phone: the article filter and Select recommended share a row, and the filter's value wraps there rather than being cut off. */
   @media (width < 48rem) {
     .article-filter {
-      flex: 1 1 12rem;
+      flex: 1 1 8rem;
       max-width: none;
     }
     .article-filter :global(.trigger) {

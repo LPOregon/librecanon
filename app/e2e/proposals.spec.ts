@@ -281,13 +281,13 @@ test("selection survives a filter", async ({ page }) => {
   await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
 });
 
-test("Select package selects the in-package proposals", async ({ page }) => {
+test("Select recommended selects the in-package proposals", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "chair" } });
   await patchBirthdayParty(page, (set) => {
     set.proposals.find((p) => p.id === "1")!.status = "recommended";
   });
   await page.goto("/#/birthday-party");
-  await page.getByRole("button", { name: "Select package" }).click();
+  await page.getByRole("button", { name: "Select recommended" }).click();
   await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #1");
   await expect(page.getByRole("checkbox", { name: "Select #1", exact: true })).toBeChecked();
 });
@@ -405,16 +405,16 @@ test("the #id chip links to the proposal", async ({ page }) => {
   await expect(page).toHaveURL(/#\/birthday-party\/p\/4\.2$/);
 });
 
-test("Select package is disabled, with its reason, when no open proposal is in a package status", async ({ page }) => {
+test("Select recommended is disabled, with its reason, when no open proposal is in a package status", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "chair" } });
   await patchBirthdayParty(page, (set) => {
     for (const p of set.proposals) p.status = "discussing";
   });
   await page.goto("/#/birthday-party");
-  const btn = page.getByRole("button", { name: /^Select package/ });
+  const btn = page.getByRole("button", { name: /^Select recommended/ });
   await expect(btn).toBeDisabled();
-  await expect(btn).toHaveAttribute("title", "No open proposal in the package can be selected.");
-  await expect(btn).toContainText("No open proposal in the package can be selected.");
+  await expect(btn).toHaveAttribute("title", "No open recommended proposal can be selected.");
+  await expect(btn).toContainText("No open recommended proposal can be selected.");
 });
 
 // Two proposals that replace the same line hard-conflict; every other proposal is made inert so the counts are exact.
@@ -431,8 +431,8 @@ test("Proposals says how many conflicts a row has", async ({ page }) => {
   await page.goto("/#/birthday-party");
   await expect(rowOf(page, "2")).toContainText("1 conflict");
   await expect(rowOf(page, "1")).not.toContainText("conflict");
-  await expect(page.locator(".head > h1 + .meta")).toContainText("1 conflict");
-  await expect(page.locator(".head > h1 + .meta")).not.toContainText("2 conflicts");
+  // The summary counts the proposals in conflict (two here), not the pairs.
+  await expect(page.locator(".head > h1 + .meta")).toContainText("2 in conflict");
 });
 
 test("a row that conflicts with the selection says so", async ({ page }) => {
@@ -549,19 +549,19 @@ test("the cycle picker shows the current cycle and, when chosen, an earlier one'
   await expect(page.locator(".head > h1 + .meta")).toHaveText(/^18 proposals\b/);
 });
 
-test("the procedure badge and Select package are the chair's: a member sees neither", async ({ page }) => {
+test("the procedure badge and Select recommended are the chair's: a member sees neither", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party");
   await expect(rowOf(page, "8")).toContainText("Rowan Tull");
   await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Select package/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Select recommended/ })).toHaveCount(0);
 });
 
-test("an admin who is not the chair sees the procedure badge and Select package", async ({ page }) => {
+test("an admin who is not the chair sees the procedure badge and Select recommended", async ({ page }) => {
   await signIn(page, { admin: true, roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party");
   await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Select package/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Select recommended/ })).toBeVisible();
 });
 
 test("Print puts the filtered list on paper with each author and redline", async ({ page }) => {

@@ -178,7 +178,7 @@ test("a reconsidered decision shows the note, and signing stays open", async ({ 
   });
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await expect(signers(page)).toContainText("The decision it answered was reconsidered");
+  await expect(signers(page)).toContainText("The decision it answered was undone");
   await expect(aside(page).getByRole("button", { name: "Sign", exact: true })).toBeVisible();
 });
 

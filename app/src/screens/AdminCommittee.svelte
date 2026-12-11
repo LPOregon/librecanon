@@ -101,7 +101,7 @@
   };
   const MEANINGS: Array<[keyof SetSnapshot["config"]["statuses"][number], string]> = [
     ["default", "the starting status"],
-    ["in_package", "goes in the committee's package"],
+    ["in_package", "goes in the recommended proposals"],
     ["decided", "records a decision"],
     ["enables_fold", "lets an amendment be folded into its parent"],
     ["carry_forward", "carries into the next term"],

@@ -28,7 +28,7 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
   await expect(page).toHaveURL(/#\/birthday-party\/reports$/);
   await expect(page.getByText("Live draft from the current record — not a published edition.")).toBeVisible();
-  await expect(page.getByText("Nothing is in the committee’s package yet.")).toBeVisible();
+  await expect(page.getByText("No proposal is recommended yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to proposals" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toBeEnabled();
   await expect.poll(() => page.title()).toMatch(/^Reports · /);
@@ -37,9 +37,9 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
 test("the interim report links to pending proposals and live prints keep the edition label", async ({ page }) => {
   await patch(page, pack);
   await page.goto("/#/birthday-party/reports");
-  await expect(page.getByText(/index of proposals and amendments/i)).toBeVisible();
+  await expect(page.getByText(/an index of the other proposals and amendments/i)).toBeVisible();
   await expect(
-    page.getByText("Proposals outside the package are left out of the Report, except for a closing list of those not recommended."),
+    page.getByText("Proposals that are not recommended are left out of the Report, except for a closing list of those not recommended."),
   ).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeHidden();
@@ -76,7 +76,7 @@ test("the closing Not recommended list shows even when nothing is in the package
     });
   });
   await page.goto("/#/birthday-party/reports");
-  await expect(page.getByText("Nothing is in the committee’s package yet.")).toBeVisible();
+  await expect(page.getByText("No proposal is recommended yet.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Not recommended" }).getByRole("link", { name: /^#3 — / })).toBeVisible();
 });
 
@@ -115,7 +115,7 @@ test("the live report retains a vote with no bound wording and withholds its unr
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   const notice = page.locator("#notice");
   await expect(notice.getByText("Exact wording not recorded")).toBeVisible();
-  await expect(notice.getByText("No package item has verified wording for notice.")).toBeVisible();
+  await expect(notice.getByText("No recommended proposal has verified wording for notice.")).toBeVisible();
   await expect(notice).not.toContainText("Unverified draft wording.");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download full record (.zip)" }).click();
@@ -133,7 +133,7 @@ test("no in_package status says so", async ({ page }) => {
     for (const s of birthdayParty(json).config.statuses) s.in_package = false;
   });
   await page.goto("/#/birthday-party/reports");
-  await expect(page.getByText("No status in this set’s configuration puts a proposal in the package.")).toBeVisible();
+  await expect(page.getByText("No status in this set’s configuration makes a proposal recommended.")).toBeVisible();
 });
 
 test("the live Report and Notice show the package", async ({ page }) => {
@@ -181,7 +181,7 @@ test("Before you publish lists what is left and the full text opens on the packa
   await expect(todo.getByRole("region", { name: "Overlapping changes" })).toHaveCount(0);
   await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
   await expect(page.getByRole("heading", { name: "Full text as amended (unofficial)", exact: true })).toBeVisible();
-  await expect(page.getByText(/Recommended package · #2$/)).toBeVisible();
+  await expect(page.getByText(/Recommended proposals$/)).toBeVisible();
 });
 
 test("overlapping package proposals are listed and withhold the full text, naming both and the ways out", async ({ page }) => {
@@ -213,7 +213,7 @@ test("a behind package member blocks both documents", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Committee Report" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Update all in package" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Update all recommended proposals" })).toHaveCount(0);
 });
 
 test("Combined's Export has no Notice", async ({ page }) => {
@@ -321,7 +321,7 @@ test("a chair updates the package and sees both the result and the restored repo
     },
     { times: 1 },
   );
-  await page.getByRole("button", { name: "Update all in package" }).click();
+  await page.getByRole("button", { name: "Update all recommended proposals" }).click();
   await checkingSession.promise;
   try {
     await expect(page.getByRole("status").filter({ hasText: "Updating proposals…" })).toBeVisible();
@@ -405,13 +405,13 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
   await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText(
-    "Report position 2",
+    "Report item 2",
   );
   reportOrder = ["B", "A"];
   await page.reload();
   await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText(
-    "Report position 1",
+    "Report item 1",
   );
   await expect(b).toHaveCount(0);
   await page.goto("/#/birthday-party/reports");
@@ -463,6 +463,43 @@ test("a chair confirms publication once and reaches its permanent link", async (
   await expect(page.getByRole("main")).toBeFocused();
   await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toHaveCount(0);
   expect(writes.map((write) => write.path)).toEqual(["/api/editions"]);
+});
+
+test("a reader downloads a published edition as a Word document", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+    route.fulfill({
+      json: {
+        v: 2,
+        set: "birthday-party",
+        slug: "draft-1",
+        name: "Town hall packet",
+        designation: "draft",
+        date: "2026-11-24",
+        publishedAt: "2026-11-28",
+        publishedBy: "Chair",
+        package: [],
+        composite: { included: false, reason: "Separate consideration." },
+        organization: "Organization",
+        committee: "Committee",
+        cycle: "2027",
+        documents: [],
+        proposals: [],
+        baseTexts: {},
+      },
+    }),
+  );
+  await page.goto("/#/birthday-party/reports/draft-1");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Word", exact: true }).click()]);
+  expect(download.suggestedFilename()).toBe("birthday-party-draft-1-report.docx");
+  const doc = readStoredZip(await readFile(await download.path()));
+  expect(doc["word/document.xml"]).toContain("Town hall packet");
+  expect(doc["word/footer1.xml"]).toContain("DRAFT — not for adoption");
+  const broken = await page.evaluate(
+    (parts) => parts.filter((xml) => new DOMParser().parseFromString(xml, "application/xml").querySelector("parsererror")).length,
+    Object.values(doc),
+  );
+  expect(broken).toBe(0);
 });
 
 test("an ordinary member can open an edition but cannot publish", async ({ page }) => {

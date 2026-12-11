@@ -1,0 +1,101 @@
+{
+ "id": "lprc",
+ "proposals": [
+  {
+   "id": "1",
+   "title": "Reword the closing sentence of plank 1.5",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "platform": [
+     [
+      74,
+      75,
+      [
+       "We support complete separation of government and language and leave the rest to the individuals in question."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "2",
+   "title": "Add plank 2.16 after 2.15 (test proposal)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "platform": [
+     [
+      494,
+      494,
+      [
+       "",
+       "### 2.16 Test Plank",
+       "",
+       "This plank exists to test numbering."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "3",
+   "title": "Delete plank 3.9 (test proposal)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "platform": [
+     [
+      637,
+      647,
+      []
+     ]
+    ]
+   }
+  },
+  {
+   "id": "4",
+   "title": "Reword the closing sentence of plank 1.5 differently (conflicts with 1)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "platform": [
+     [
+      74,
+      75,
+      [
+       "We support complete separation of government and language and leave the rest to each community."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "5",
+   "title": "Add a new section 4 before The State (test proposal)",
+   "alternatives": [],
+   "blanks": {},
+   "body": [],
+   "edits": {
+    "platform": [
+     [
+      799,
+      799,
+      [
+       "## 4. The Nation",
+       "",
+       "### 4.1 Test Plank",
+       "",
+       "This plank exists to test numbering.",
+       ""
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

@@ -442,7 +442,7 @@
     reconsiderOpen = false;
     const reopens = reopenShown.map((x) => x.decision);
     const target = recTarget;
-    await act("Reconsidered.", (post) =>
+    await act("Decision undone.", (post) =>
       post("/api/status", {
         set: set.id,
         number: proposal.number,
@@ -459,7 +459,7 @@
     if (!(await reread())) return;
     error = null;
     if (!standing) {
-      error = "Its decision no longer stands, so there is nothing to reconsider.";
+      error = "Its decision no longer stands, so there is nothing to undo.";
       return;
     }
     reopenShown = reopensAbove;
@@ -953,7 +953,7 @@
     Correct the count
   </button>
 {/snippet}
-<Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
+<Sheet bind:open={reconsiderOpen} title="Undo the decision on #{proposal.id}?" footer={reconsiderFooter}>
   {#if reopenWhy}<p class="notice" role="alert">{reopenWhy}</p>{/if}
   <p>
     The decision no longer stands, and the question is before the committee again on the wording as it stood before the vote. The proposal
@@ -963,7 +963,7 @@
       This also reopens the decision on {reopenShown.map((x) => `#${x.id}`).join(" and ")}, since the wording it amends changes too.
     </p>{/if}
   {@render drops([...ownDrops, ...aboveDrops])}
-  <p class="help">Reconsider only when the committee agrees to. Note how it agreed.</p>
+  <p class="help">Undo a decision only when the committee agrees to. Note how it agreed.</p>
   <label class="field">
     Note <input class="input" value={recNote} oninput={(e) => (recNote = e.currentTarget.value)} />
   </label>
@@ -1001,7 +1001,7 @@
     disabled={busy || blocked || !recNote.trim()}
     onclick={() => void submitReconsider(proposal)}
   >
-    Reconsider
+    Undo this decision
   </button>
 {/snippet}
 <Sheet bind:open={withdrawOpen} title="{wdAction === 'restore' ? 'Restore' : 'Withdraw'} #{proposal.id}?" footer={withdrawFooter}>

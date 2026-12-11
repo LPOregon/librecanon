@@ -1,5 +1,7 @@
 # Combined
 
+*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+
 Combined shows how the text would read with your selected proposals together.
 
 ## What this view is
@@ -10,7 +12,9 @@ A combined text is an illustration, not adopted text and not a committee decisio
 
 The committee's Report and Notice ignore your selection and are under **Reports**.
 
-When nothing is selected, **Load recommended package** selects the proposals the committee has recommended so far.
+When nothing is selected, **Load recommended proposals** selects the proposals the committee has recommended so far.
+
+A **blank** is a figure or name that a proposal leaves open, with candidate values; choose a value here to see the text filled in. A blank you leave unfilled prints as a blank.
 
 ## What happens in meetings
 

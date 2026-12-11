@@ -56,9 +56,6 @@ export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, 
   return map;
 }
 
-/** Conflicting pairs, each counted once. */
-export const conflictPairs = (map: Map<string, string[]>): number => [...map.values()].reduce((n, l) => n + l.length, 0) / 2;
-
 /** True when `id` is not selected and conflicts with a selected proposal. */
 export const conflictsWith = (map: Map<string, string[]>, id: string, selected: string[]): boolean =>
   !selected.includes(id) && (map.get(id) ?? []).some((o) => selected.includes(o));
@@ -358,6 +355,12 @@ export function conflictGroups(set: SetSnapshot, report: Pick<ReturnType<typeof 
   return { overlaps, alternatives };
 }
 
+/** The date an open, undecided proposal was put off to (SPEC §5, Held over), while it is still ahead; once it has passed the hold is history. */
+function heldOverTo(set: SetSnapshot, p: SnapProposal, today = new Date().toLocaleDateString("en-CA")): string | null {
+  const last = p.stateHistory.at(-1);
+  return p.state === "open" && !isDecided(set, p) && last?.event === "held-over" && last.to && last.to >= today ? last.to : null;
+}
+
 /**
  * What the chair still has to settle before the delegate document (SPEC §18), over the committee's package: the items that stop
  * publication (wording that cannot be verified) and the ones that leave the delegate text open or doubtful. Blanks count as filled when
@@ -383,6 +386,7 @@ export function publishChecklist(
     return isDecided(set, p) && def?.enables_fold === true && def.applies_to.includes("amendment");
   };
   const groups = conflictGroups(set, packaged);
+  const open = reportList(set).filter((p) => !inPkg.has(p.id) && !standingDecision(set, p));
   return {
     wording: entries.flatMap(({ p, wordingProblem }) => (wordingProblem ? [{ p, problem: wordingProblem }] : [])),
     overlaps: groups.overlaps,
@@ -390,7 +394,11 @@ export function publishChecklist(
     unsettled: set.proposals
       .filter((p) => p.parentId && p.state === "open" && inPkg.has(topOf(p).id) && (foldable(p) || !isDecided(set, p)))
       .map((p) => ({ p, parent: topOf(p).id, folds: foldable(p) })),
-    undecided: reportList(set).filter((p) => !inPkg.has(p.id) && !standingDecision(set, p)),
+    undecided: open.filter((p) => !heldOverTo(set, p)),
+    heldOver: open.flatMap((p) => {
+      const to = heldOverTo(set, p);
+      return to ? [{ p, to }] : [];
+    }),
     blanks: pkg.flatMap((p) => {
       const names = Object.entries(p.blanks)
         .filter(([name, b]) => b.candidates.length > 0 && !picks[p.id]?.[name])

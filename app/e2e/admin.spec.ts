@@ -52,6 +52,7 @@ async function mockRestore(page: import("@playwright/test").Page) {
 }
 
 test("Admin shows validation beside the configuration and accepts versioned config", async ({ page }) => {
+  await signIn(page, admin);
   await patch(page, (snapshot) => {
     snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.v = 1;
   });
@@ -60,6 +61,14 @@ test("Admin shows validation beside the configuration and accepts versioned conf
   // The fixture sets neither committee rule: valid, but said.
   await expect(page.getByText("Warning: No committee quorum rule is set")).toBeVisible();
   await expect(page.getByText("Warning: No committee recommendation rule is set")).toBeVisible();
+  await expect(page.getByText("No configuration problems found.")).toHaveCount(0);
+});
+
+test("a chair is told to ask an admin for the committee rules instead of shown their warnings", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/admin");
+  await expect(page.getByText("Ask an admin to set the committee's quorum and recommendation rules.")).toBeVisible();
+  await expect(page.getByText("Warning: No committee quorum rule is set")).toHaveCount(0);
   await expect(page.getByText("No configuration problems found.")).toHaveCount(0);
 });
 

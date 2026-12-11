@@ -101,7 +101,7 @@ test("the sample opens on Combined, says it is read-only, and a sign-in tap stay
 
 test("the sample carries a recommended package that loads without conflicts", async ({ page }) => {
   await page.goto("./demo/#/birthday-party/combine");
-  await page.getByRole("button", { name: "Load recommended package" }).click();
+  await page.getByRole("button", { name: "Load recommended proposals" }).click();
   await expect(page).toHaveURL(/sel=2,4\.2,6|sel=2%2C4\.2%2C6/);
   await expect(page.locator(".doc ins").first()).toBeVisible();
   await expect(page.locator(".doc .conflict")).toHaveCount(0);

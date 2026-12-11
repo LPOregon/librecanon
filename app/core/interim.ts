@@ -167,8 +167,8 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
 
   const entries = packageEntries(set);
   const included = new Set(entries.map(({ p }) => p.id));
-  report.push("## Approved package", "Each change is shown against the current text on its own.");
-  if (!entries.length) report.push("No proposals are in the approved package.");
+  report.push("## Recommended proposals", "Each change is shown against the current text on its own.");
+  if (!entries.length) report.push("No proposals are recommended.");
   const parts = packageParts(
     entries.map(({ p }) => p),
     (p) => status(set, p.status),
@@ -178,7 +178,7 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
     if (part) report.push(`## ${part}`);
     report.push(`### ${proposalTitle(entry.p)}`, ...proposalDetails(set, entry, "####"));
     for (const minority of reportsAgainst(set, entry.p)) {
-      if (included.has(minority.id)) report.push(`Minority report: ${proposalTitle(minority)} (in the approved package).`);
+      if (included.has(minority.id)) report.push(`Minority report: ${proposalTitle(minority)} (among the recommended proposals).`);
       else report.push(`#### Minority report: ${proposalTitle(minority)}`, ...proposalDetails(set, proposalEntry(set, minority), "#####"));
     }
   }

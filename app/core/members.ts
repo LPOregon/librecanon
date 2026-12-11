@@ -14,8 +14,7 @@ export const ROLES = ["alternate", "nonvoting", "member", "chair"] as const;
 export const ROLE_WORDS: Record<(typeof ROLES)[number], { label: string; permits: string }> = {
   chair: {
     label: "Chair",
-    permits:
-      "Runs the committee: records what was considered and decided, publishes editions, and manages the people in this document set.",
+    permits: "Runs the committee: records what was considered and decided, publishes editions, and manages the people on this committee.",
   },
   member: { label: "Member", permits: "Proposes and amends wording, sets statuses, and is counted in a vote." },
   alternate: {

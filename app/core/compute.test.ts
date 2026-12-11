@@ -342,6 +342,33 @@ it("projects the same adopted provision and warns about its citation under each 
   expect(JSON.stringify(set)).toBe(original);
 });
 
+it("still reports a deleted citation target while a conflict elsewhere pauses the renumbering check", async () => {
+  const { default: fixture } = await import("../../fixtures/structural-numbering.json");
+  const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
+  set.documents[0]!.base.text = fixture.base.join("\n");
+  const p = set.proposals[0]!;
+  const edits = { ...fixture.edits, H: [[6, 7, ["Dues are monthly."]]], J: [[6, 7, ["Dues are weekly."]]] };
+  set.proposals = Object.entries(edits).map(([id, e]) => ({ ...p, id, edits: { bylaws: e } }) as unknown as SnapProposal);
+  const withConflict = combineSet(set, ["E", "H", "J"]);
+  expect(Object.values(withConflict.numbering).some((n) => n.cleanLines === null)).toBe(true); // the renumbering check is paused
+  expect(withConflict.citations).toEqual([expect.objectContaining({ sourceLine: 2, targetLine: 3, to: null })]);
+  // A renumbering is not claimed while the conflict hides what it does.
+  expect(combineSet(set, ["A", "H", "J"]).citations).toEqual([]);
+});
+
+it("reports a deleted citation target that every side of a conflict removes", async () => {
+  const { default: fixture } = await import("../../fixtures/structural-numbering.json");
+  const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
+  set.documents[0]!.base.text = fixture.base.join("\n");
+  const p = set.proposals[0]!;
+  // H and J both rewrite lines 3-4 (the cited heading and its body) as plain text: whichever wins, the heading is gone.
+  const edits = { H: [[3, 5, ["Cut by H."]]], J: [[3, 5, ["Cut by J."]]] };
+  set.proposals = Object.entries(edits).map(([id, e]) => ({ ...p, id, edits: { bylaws: e } }) as unknown as SnapProposal);
+  const combined = combineSet(set, ["H", "J"]);
+  expect(Object.values(combined.numbering).some((n) => n.cleanLines === null)).toBe(true);
+  expect(combined.citations).toEqual([expect.objectContaining({ sourceLine: 2, targetLine: 3, to: null })]);
+});
+
 it("warns when an article number in a cross-document section citation changes", () => {
   const set = loadSnapshotTest().sets.find((s) => s.id === "lp-national")!;
   const target = set.documents.find((d) => d.id === "bylaws")!;

@@ -2,7 +2,7 @@
   import { tuck } from "../tuck";
   import { onDestroy, tick, untrack } from "svelte";
   import type { FieldErrors } from "../../core/fieldProblems";
-  import { missingRuleWarnings, unknownKeys, validateStatuses } from "../../core/admin";
+  import { missingRuleWarnings, missingRules, unknownKeys, validateStatuses } from "../../core/admin";
   import {
     loadReviewConfig,
     loadRoster,
@@ -612,9 +612,13 @@
       : validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))),
   );
   const unknown = $derived(!config ? [] : unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
-  const configWarnings = $derived(
-    !config ? [] : [...statusCheck.warnings, ...missingRuleWarnings(config.committee_rules as Parameters<typeof missingRuleWarnings>[0])],
-  );
+  const rules = $derived(config?.committee_rules as Parameters<typeof missingRules>[0]);
+  // Only an admin can set the committee rules, so the chair gets one line to act on instead of the warnings (#144).
+  const configWarnings = $derived([...statusCheck.warnings, ...(isAdmin && config ? missingRuleWarnings(rules) : [])]);
+  const chairRulesLine = $derived.by(() => {
+    const missing = config && !isAdmin ? missingRules(rules) : [];
+    return missing.length ? `Ask an admin to set the committee's ${missing.join(" and ")} ${missing.length > 1 ? "rules" : "rule"}.` : "";
+  });
 </script>
 
 {#snippet why(
@@ -952,10 +956,11 @@
             {#each configWarnings as w, i (i)}
               <p>Warning: {w}</p>
             {/each}
+            {#if chairRulesLine}<p>{chairRulesLine}</p>{/if}
             {#each unknown as k (k)}
               <p>Warning: config.yml has a setting this version does not recognize: {k}</p>
             {/each}
-            {#if statusCheck.errors.length === 0 && configWarnings.length === 0 && unknown.length === 0}<p>
+            {#if statusCheck.errors.length === 0 && configWarnings.length === 0 && !chairRulesLine && unknown.length === 0}<p>
                 No configuration problems found.
               </p>{/if}
           </section>

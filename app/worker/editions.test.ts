@@ -572,7 +572,7 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
   expect(editionOutput(corrected, "supplement", true)).toMatch(
     /## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3–2–0 to 3–1–1/,
   );
-  expect(editionOutput(corrected, "supplement", true)).not.toContain("Removed from the package");
+  expect(editionOutput(corrected, "supplement", true)).not.toContain("Removed from the recommended proposals");
 });
 
 it("marks a reserve item in the edition and keeps it in the Notice under If time permits", async () => {

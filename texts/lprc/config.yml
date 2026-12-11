@@ -1,0 +1,30 @@
+# TEST FIXTURE, not a working instance (SPEC.md §17). One long document with decimal-numbered Planks.
+v: 2
+id: lprc
+name: LPRC Platform (test fixture)
+short: LPRC
+cycle: "2026"
+
+documents:
+  - id: platform
+    file: platform.md
+    title: LPRC Platform
+    structure:
+      level1: Section
+      level2: Plank
+      numbering: decimal
+      level2_marker: N
+      item_markers: ["a."]
+
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: keep, label: Keep, applies_to: [proposal], decided: true, in_package: true }
+  - { id: cut, label: Cut, applies_to: [proposal], decided: true, carry_forward: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true }
+  - { id: rejected, label: Rejected, applies_to: [amendment], decided: true }
+
+template:
+  - { heading: Problem, role: rationale, required: true }
+  - { heading: Solution }
+  - { heading: Benefit }

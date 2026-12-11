@@ -13,7 +13,6 @@ import {
   NEW_PART,
   packageParts,
   conflictMap,
-  conflictPairs,
   conflictsWith,
   moveId,
   notRecommended,
@@ -169,16 +168,6 @@ describe("conflict counts", () => {
     const t = performance.now();
     conflictMap(birthdayParty());
     expect(performance.now() - t).toBeLessThan(1000);
-  });
-  it("counts each pair once", () => {
-    expect(
-      conflictPairs(
-        new Map([
-          ["a", ["b"]],
-          ["b", ["a"]],
-        ]),
-      ),
-    ).toBe(1);
   });
   it("conflictsWith is false for selected ids and true for an unselected conflicting one", () => {
     expect(conflictsWith(map, "b", ["a"])).toBe(true);
@@ -686,6 +675,18 @@ describe("publishChecklist", () => {
     const list = run(set);
     expect(list.unsettled.map((x) => [x.p.id, x.parent, x.folds])).toEqual([["a1", "a", false]]);
     expect(list.undecided.map((p) => p.id)).toEqual(["u"]);
+  });
+  it("files a proposal held over to a later date apart from the ones with no recorded decision, and lets a past hold lapse", () => {
+    const hold = (to: string) => [{ event: "held-over" as const, by: "Chair", date: "2026-11-01", to }];
+    const set = withProposals(s, [
+      inPkg("a", 1),
+      mk(s, "h", 2, "H", { stateHistory: hold("2099-01-14") }),
+      mk(s, "old", 3, "Old", { stateHistory: hold("2000-01-14") }),
+      mk(s, "u", 4, "U"),
+    ]);
+    const list = run(set);
+    expect(list.heldOver.map((x) => [x.p.id, x.to])).toEqual([["h", "2099-01-14"]]);
+    expect(list.undecided.map((p) => p.id)).toEqual(["old", "u"]);
   });
   it("lists an adopted amendment still to fold into its package parent", () => {
     const adopted = {

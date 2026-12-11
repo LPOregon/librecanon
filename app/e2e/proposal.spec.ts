@@ -703,7 +703,7 @@ test("a reopening refused as changed says so when the record cannot be read agai
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("Reconsider refused because a decision above appeared shows the sheet again, saying why, on the decisions that stand now, with the note kept", async ({
+test("Undo refused because a decision above appeared shows the sheet again, saying why, on the decisions that stand now, with the note kept", async ({
   page,
 }) => {
   const now = { parent: false, own: true };
@@ -711,35 +711,35 @@ test("Reconsider refused because a decision above appeared shows the sheet again
   const sent = await refuseOnce(page, "reopen-changed");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
-  const dlg = page.getByRole("dialog", { name: "Reconsider #2?" });
+  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Undo the decision on #2?" });
   await expect(dlg).not.toContainText("also reopens");
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
   now.parent = true;
-  await dlg.getByRole("button", { name: "Reconsider" }).click();
+  await dlg.getByRole("button", { name: "Undo this decision" }).click();
   await expect(dlg.getByRole("alert")).toContainText(
     "The decisions this would reopen changed. Review the updated list, then confirm again.",
   );
   await expect(dlg).toContainText("This also reopens the decision on #1");
   await expect(dlg.getByLabel("Note")).toHaveValue("Motion to reconsider carried.");
   expect(sent[0]!.body).toMatchObject({ reconsidersEventId: 40, reopens: [] });
-  await dlg.getByRole("button", { name: "Reconsider" }).click();
+  await dlg.getByRole("button", { name: "Undo this decision" }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]!.body).toMatchObject({ reconsidersEventId: 40, reopens: [41] });
 });
 
-test("Reconsider refused as changed when its own decision no longer stands says so and opens no sheet", async ({ page }) => {
+test("Undo refused as changed when its own decision no longer stands says so and opens no sheet", async ({ page }) => {
   const now = { parent: true, own: true };
   await pair(page, now);
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
-  const dlg = page.getByRole("dialog", { name: "Reconsider #2?" });
+  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Undo the decision on #2?" });
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
   now.own = false;
-  await dlg.getByRole("button", { name: "Reconsider" }).click();
-  await expect(page.getByRole("alert")).toContainText("Its decision no longer stands, so there is nothing to reconsider.");
+  await dlg.getByRole("button", { name: "Undo this decision" }).click();
+  await expect(page.getByRole("alert")).toContainText("Its decision no longer stands, so there is nothing to undo.");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -1048,7 +1048,7 @@ test("a chair's roll call is counted from the roll and sent as the roll", async 
   expect(sent[0]!.body["tally"]).toBeUndefined();
 });
 
-test("a member cannot choose a roll call, and sees no Reconsider", async ({ page }) => {
+test("a member cannot choose a roll call, and sees no Undo this decision", async ({ page }) => {
   await patch(page, (json) => {
     for (const st of birthdayParty(json).config.statuses) delete st.roles; // a decision a member may record
     const d = proposal(json, "1");
@@ -1061,7 +1061,7 @@ test("a member cannot choose a roll call, and sees no Reconsider", async ({ page
   await decisionButton(page).click();
   await expect(decisionDialog(page).getByText("Roll call", { exact: true })).toHaveCount(0);
   await page.goto("/#/birthday-party/p/1");
-  await expect(stageZone(page).getByRole("button", { name: "Reconsider", exact: true })).toHaveCount(0);
+  await expect(stageZone(page).getByRole("button", { name: "Undo this decision", exact: true })).toHaveCount(0);
 });
 
 test("As amended is ticked when an amendment was folded in, and can be cleared", async ({ page }) => {
@@ -1094,11 +1094,11 @@ test("the chair reconsiders the standing decision with a note, and only then", a
   const sent = await mockWrites(page);
   await signIn(page);
   await page.goto("/#/birthday-party/p/1");
-  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
-  const dlg = page.getByRole("dialog", { name: "Reconsider #1?" });
-  await expect(dlg.getByRole("button", { name: "Reconsider" })).toBeDisabled();
+  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Undo the decision on #1?" });
+  await expect(dlg.getByRole("button", { name: "Undo this decision" })).toBeDisabled();
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
-  await dlg.getByRole("button", { name: "Reconsider" }).click();
+  await dlg.getByRole("button", { name: "Undo this decision" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body).toEqual({
     set: "birthday-party",
@@ -1137,14 +1137,14 @@ test("reconsidering an amendment says it reopens the decided proposal above it t
   });
   await signIn(page);
   await page.goto("/#/birthday-party/p/2");
-  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Reconsider #2?" })).toContainText("This also reopens the decision on #1");
-  await expect(page.getByRole("dialog", { name: "Reconsider #2?" })).toContainText(
+  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Undo the decision on #2?" })).toContainText("This also reopens the decision on #1");
+  await expect(page.getByRole("dialog", { name: "Undo the decision on #2?" })).toContainText(
     "Reopening #1 drops its placement vote (to the if-time-permits list). Record what still applies again after the new decision.",
   );
   await page.goto("/#/birthday-party/p/1");
-  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Reconsider #1?" })).not.toContainText("also reopens");
+  await stageZone(page).getByRole("button", { name: "Undo this decision", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Undo the decision on #1?" })).not.toContainText("also reopens");
 });
 
 test("marking a new amendment under consideration below a decided proposal asks how the committee agreed, and sends it", async ({
@@ -1334,7 +1334,7 @@ test("a decided proposal with no standing entry offers no way to record another 
   });
   await signIn(page);
   await page.goto("/#/birthday-party/p/1");
-  for (const name of ["Set status", "Record the committee's decision", "Reconsider"])
+  for (const name of ["Set status", "Record the committee's decision", "Undo this decision"])
     await expect(stageZone(page).getByRole("button", { name, exact: true })).toHaveCount(0);
 });
 

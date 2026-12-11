@@ -1,5 +1,7 @@
 # Proposing a change
 
+*Who can read what:* unfiled ideas, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
+
 The editor is where you write the words a proposal or amendment would put into the text.
 
 ## What happens here, and what happens in meetings
@@ -21,4 +23,4 @@ Names in the change history stay, including after you leave the committee's list
 
 On a site that hides names, your name is hidden from the public, but a name or email address you type into the wording or the explanation stays visible as written.
 
-An idea that is not yet filed is visible only to people with a current role in this document set, including later committees.
+An idea that is not yet filed is visible only to people with a current role on this committee, including later committees.

@@ -5,6 +5,7 @@ import { subUnitOf } from "./compute";
 import { formalStatement } from "./notice";
 import { packageParts, type ReportPassage } from "./report";
 import { fmtLocalDate } from "./format";
+import { markdownToDocx } from "./docx";
 import { withoutRawHtml } from "./markdown";
 import { insertionParagraph } from "./redline";
 import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal } from "./snapshot";
@@ -262,13 +263,13 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
   lines.push(
     heading(view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report", 2),
   );
-  if (view === "notice") lines.push("Scope of notice: the committee’s proposed amendments and alternatives listed below.");
+  if (view === "notice") lines.push("This notice covers: the committee’s proposed amendments and alternatives listed below.");
   else lines.push("Each proposal is shown against the current text at publication. Vote counts are yes–no–abstain.");
   lines.push("Deletions precede insertions in each redline.");
   if (view === "supplement" && browserUrl) {
     const links = editionLinks(e, browserUrl);
     if (links.final) lines.push(`Final: ${links.final}`);
-    lines.push(`Complete package: ${links.complete}`);
+    lines.push(`Complete edition: ${links.complete}`);
   }
   const items = editionItems(e, view);
   const primary = items.filter((p) => !p.minorityReport);
@@ -335,7 +336,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
   if (view === "supplement") {
     const explained = editionCutIds(e);
     const removed = e.supplement?.changed.filter((id) => !e.proposals.some((p) => p.id === id) && !explained.has(id)) ?? [];
-    if (removed.length) lines.push(`Removed from the package: ${removed.map((id) => "#" + id).join(", ")}`);
+    if (removed.length) lines.push(`Removed from the recommended proposals: ${removed.map((id) => "#" + id).join(", ")}`);
   }
   if (view !== "notice" && e.interactions?.length) lines.push(heading("Interactions", 2), ...e.interactions);
   const cut = editionCutItems(e, view);
@@ -344,4 +345,23 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     for (const item of cut) lines.push(heading(`#${item.id} — ${item.title}`, 3), ...editionCutLines(item));
   }
   return done();
+}
+
+/**
+ * The edition as a Word document: the Markdown download, with each "Label:" block (a redline, the current wording) kept as
+ * its own lines so a deletion never runs into the insertion after it. The masthead says whose record it is, the footer which edition.
+ */
+export function editionDocx(e: EditionDoc, view: EditionView, browserUrl?: string): Uint8Array<ArrayBuffer> {
+  const markdown = editionOutput(e, view, true, browserUrl)
+    .trimEnd()
+    .split("\n\n")
+    .map((chunk) => {
+      const [label, ...rest] = chunk.split("\n");
+      return rest.length && label!.endsWith(":") ? [label, ...rest.map((line) => "    " + line)].join("\n\n") : chunk;
+    })
+    .join("\n\n");
+  return markdownToDocx(markdown, {
+    header: [...new Set([e.organization, e.name])].join(" · "),
+    footer: [editionDesignation(e), editionWarning(e, view)].filter(Boolean).join(" · "),
+  });
 }

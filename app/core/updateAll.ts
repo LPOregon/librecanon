@@ -64,7 +64,7 @@ export async function updateAll(
     }
     if (!p.behind) throw new NoPost(wasBehind ? "It is already up to date." : "");
     if (scope === "package" && !packageList(set).some((member) => member.id === p.id)) {
-      throw new NoPost("This proposal is no longer in the package.");
+      throw new NoPost("This proposal is no longer recommended.");
     }
     // A passed-first item is decided yet updated like a draft (SPEC §5): the same change on the published text.
     if (p.locked && !(p.passedFirst !== undefined && isDecided(set, p)))

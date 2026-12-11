@@ -23,6 +23,7 @@
     editionItems,
     editionLinks,
     editionMasthead,
+    editionDocx,
     editionOutput,
     editionPassages,
     editionWarning,
@@ -173,12 +174,18 @@
         ].join("\n\n")
       : "";
 
-  function download(markdown: boolean) {
+  const FORMATS = {
+    md: { type: "text/markdown", build: (e: EditionDoc) => editionOutput(e, view, true, window.location.href) },
+    txt: { type: "text/plain", build: (e: EditionDoc) => editionOutput(e, view, false, window.location.href) },
+    docx: {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      build: (e: EditionDoc) => editionDocx(e, view, window.location.href),
+    },
+  };
+  function download(ext: keyof typeof FORMATS) {
     if (!current) return;
-    const ext = markdown ? "md" : "txt";
-    const data = new Blob([editionOutput(current, view, markdown, window.location.href)], {
-      type: markdown ? "text/markdown" : "text/plain",
-    });
+    const format = FORMATS[ext];
+    const data = new Blob([format.build(current)], { type: format.type });
     const url = URL.createObjectURL(data);
     const a = document.createElement("a");
     a.href = url;
@@ -359,7 +366,7 @@
     {#if current.notes}<div class="edition-prose"><Markdown text={current.notes} /></div>{/if}
     {#if supplement}
       {@const links = editionLinks(current, window.location.href)}
-      <p><a href={links.final}>Final edition</a> · <a href={links.complete}>Complete package</a></p>
+      <p><a href={links.final}>Final edition</a> · <a href={links.complete}>Complete edition</a></p>
     {/if}
     <div class="toolbar no-print" role="group" aria-label="Published document">
       {#if supplement}<button
@@ -403,8 +410,9 @@
           Full text as amended
         </button>{/if}
       <button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>
-      <button type="button" class="btn is-plain" onclick={() => download(true)}>Markdown</button>
-      <button type="button" class="btn is-plain" onclick={() => download(false)}>Plain text</button>
+      <button type="button" class="btn is-plain" onclick={() => download("md")}>Markdown</button>
+      <button type="button" class="btn is-plain" onclick={() => download("txt")}>Plain text</button>
+      <button type="button" class="btn is-plain" onclick={() => download("docx")}>Word</button>
     </div>
     {#if !current.composite.included}<p class="meta">Full text as amended omitted. {current.composite.reason}</p>{/if}
     {#if comparison && older}
@@ -435,7 +443,7 @@
       {/each}
     {:else}
       <h2>{view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report"}</h2>
-      {#if view === "notice"}<p>Scope of notice: the committee’s proposed amendments and alternatives listed below.</p>
+      {#if view === "notice"}<p>This notice covers: the committee’s proposed amendments and alternatives listed below.</p>
       {:else}<p>Each proposal is shown against the current text at publication. Vote counts are yes–no–abstain.</p>{/if}
       <p>Strikethrough marks deletions. Underlining marks insertions.</p>
       {#each items.filter((p) => !p.minorityReport) as p (p.id)}{@render proposal(current, p, view === "notice")}{/each}
@@ -447,7 +455,7 @@
         {/if}
         {#if view === "supplement" && supplement}
           {@const removed = supplement.changed.filter((id) => !current?.proposals.some((p) => p.id === id) && !explained.has(id))}
-          {#if removed.length}<p>Removed from the package: {removed.map((id) => "#" + id).join(", ")}</p>{/if}
+          {#if removed.length}<p>Removed from the recommended proposals: {removed.map((id) => "#" + id).join(", ")}</p>{/if}
           {#if !supplement.changed.length}<p>No recommendations changed since the preceding edition.</p>{/if}
         {/if}
         {#if current.interactions?.length}
