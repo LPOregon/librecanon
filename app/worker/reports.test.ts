@@ -1,6 +1,7 @@
 // POST /api/report-order and POST /api/proposal/<n>/minority-report (SPEC §5; §10; §20): who may set the package order and sign a
 // minority report, what a stale read or a lost role does, and that a signature is the caller's own.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sha256Hex } from "../core/hash";
 import { fingerprint } from "../core/members";
 import { addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
@@ -647,6 +648,70 @@ describe("declaring and withdrawing a minority report", () => {
 
   describe("undeclaring", () => {
     const undeclare = (as = PAT, d = deps()) => post(3, { action: "undeclare" }, as, d);
+    const author = "ann@example.org";
+    const setAuthor = async (email: string, id = "D") =>
+      t.db
+        .prepare("UPDATE proposals SET proposer_fingerprint = ? WHERE set_id = 'mini' AND id = ?")
+        .bind(await fingerprint(email, KEY), id)
+        .run();
+
+    it("the author withdraws another member's declaration over two signatures and can edit again", async () => {
+      await addMember(t.db, { fingerprint: await fingerprint(author, KEY), name: "Ann Author", roles: { mini: "member" } });
+      await setAuthor(author);
+      await declare();
+      await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR);
+      expect(await signers()).toHaveLength(2);
+      expect(await code(await undeclare(CHAIR))).toEqual([403, "forbidden"]);
+      const draft = {
+        set: "mini",
+        expectedRev: 1,
+        title: "Revised",
+        sections: [],
+        changes: [{ doc: "bylaws", baseSha: await sha256Hex("# Bylaws\n\nOne.\n"), text: "# Bylaws\n\nFour.\n" }],
+      };
+      const edit = () => call("/api/proposal/3/edit", draft, author);
+      expect(await code(await edit())).toEqual([409, "minority-report"]);
+      expect((await undeclare(author)).status).toBe(201);
+      expect(await report()).toBeNull();
+      expect(await signers()).toHaveLength(0);
+      expect((await edit()).status).toBe(201);
+    });
+
+    it("an author who declared their own proposal must wait for other signers to withdraw", async () => {
+      await setAuthor(PAT);
+      await declare();
+      await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR);
+      expect(await code(await undeclare())).toEqual([409, "has-signers"]);
+      expect(await signers()).toHaveLength(2);
+    });
+
+    it("an imported declaration has no declarer and cannot be withdrawn, even by a known author", async () => {
+      await addProposal(t.db, { set: "mini", id: "S", number: 5, changes: {}, author: "Pat Member", minorityReport: { for: "P" } });
+      for (const as of [PAT, CHAIR]) expect(await code(await post(5, { action: "undeclare" }, as))).toEqual([403, "forbidden"]);
+      await setAuthor(PAT, "S");
+      expect(await code(await post(5, { action: "undeclare" }))).toEqual([403, "forbidden"]);
+      expect(await report("S")).not.toBeNull();
+    });
+
+    it("changing the author between read and commit preserves the report and its signatures", async () => {
+      await setAuthor(CHAIR);
+      await declare();
+      const raced = afterBatch(t.db, 2, () => setAuthor(PAT));
+      expect(await code(await undeclare(CHAIR, deps({ db: raced })))).toEqual([409, "conflict"]);
+      expect(await report()).not.toBeNull();
+      expect(await signers()).toHaveLength(1);
+    });
+
+    it("the author can withdraw even if someone signs between read and commit", async () => {
+      await addMember(t.db, { fingerprint: await fingerprint(author, KEY), name: "Ann Author", roles: { mini: "member" } });
+      await setAuthor(author);
+      await declare();
+      const raced = afterBatch(t.db, 2, async () => {
+        expect((await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR)).status).toBe(201);
+      });
+      expect((await undeclare(author, deps({ db: raced }))).status).toBe(201);
+      expect(await signers()).toHaveLength(0);
+    });
 
     it("the declarer withdraws it while the only signer, and it is gone with its signature", async () => {
       await declare();
@@ -685,12 +750,13 @@ describe("declaring and withdrawing a minority report", () => {
       expect(await report()).not.toBeNull();
     });
 
-    it("undeclare works where the rule bars minority reports", async () => {
+    it.each([PAT, CHAIR])("undeclare works for %s where the rule bars minority reports", async (as) => {
+      await setAuthor(CHAIR);
       await declare();
       await t.db
         .prepare("UPDATE sets SET config_json = json_set(config_json, '$.minority_report', json('{\"allowed\":false}')) WHERE id = 'mini'")
         .run();
-      expect((await undeclare()).status).toBe(201);
+      expect((await undeclare(as)).status).toBe(201);
       expect(await report()).toBeNull();
     });
 

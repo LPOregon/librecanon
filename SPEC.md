@@ -716,16 +716,20 @@ statuses:
     bars them. A signature names the `for` target and the `rev` (the declared proposal's revision) the signer saw, both checked in the
     batch: `409 stale-report` when either has changed. Changing a note sends `was`, the caller's note as they read it (`null`: none; a `declare` may send it too, where only `null` stands),
     also checked in the batch: a note changed since (in another tab) is `409 stale-report`, never overwritten. A declared minority report's wording is frozen: edit, agree, rebase,
-    accepting a suggestion and folding into it are refused `409 minority-report` (undeclare first, which needs no other signers).
+    accepting a suggestion and folding into it are refused `409 minority-report` (undeclare first).
     Anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to
     `alternate` or `nonvoting` can.
-  - **Undeclare:** only the declarer, once no one else's name is on it; their own signature goes with it. It works under a rule that
-    bars minority reports, as unsign does, so the page offers both there. Refused `409 not-minority-report`, `403 forbidden` (not
-    the declarer, or an import's declaration, which has none) or `409 has-signers`.
+  - **Undeclare:** a member or chair who declared the report may withdraw it once no one else's name is on it
+    (`409 has-signers` otherwise), even if they wrote the proposal. If someone else declared it, the proposal's author may
+    withdraw the declaration whoever has signed (decided 2026-12-12, #153). Withdrawal removes every signature. The page
+    warns the author before removing others' signatures. Like unsign, this works even where the rule bars minority reports.
+    A missing report gives `409 not-minority-report`. Other callers and declarations imported without a declarer give
+    `403 forbidden`. A proposal without an author gives only the declarer withdrawal rights.
   - **No one else's say** (decided 2026-11-21, replacing the 2026-11-20 rule that let the chair remove a signer): the app's rule (background:
-    RONR 51:64–71 gives the chair no power over the minority's report) is that no one, the chair included, removes another's signature or withdraws a report
-    they did not declare. A signature outlives its signer's roster entry (a roster removal must not decide whether a filed report
-    meets its minimum); one that must go regardless changes only by an admin restore.
+    RONR 51:64–71 gives the chair no power over the minority's report) is that only the signer can withdraw an individual
+    signature. The author exception above prevents others from freezing the author's wording indefinitely. Dissenters can
+    file the same text as their own proposal and declare that instead. A signature outlives its signer's roster entry
+    so roster removal cannot decide whether a filed report meets its minimum.
   - **When things change** (decided 2026-11-21): if the decision answered is reconsidered, the declaration and signatures stay, the
     page notes "The decision it answered was reconsidered", signing stays open, and it answers whatever decision is next recorded. If
     the minority report is withdrawn or folded, new signatures stop, existing ones stay shown, and unsign and undeclare still work.
@@ -2221,7 +2225,7 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
   | Role | May |
   |---|---|
   | `alternate`, `nonvoting` | view and comment (on proposals, and on adopted text by a passage question or a suggested wording, §9), and supply a report explanation after the vote for the chair to accept (§5, #65). Two names, one set of permissions: an alternate, or a non-voting member. Neither counts toward a quorum or a vote (a vote cannot be transferred, RONR 45:70; the president, ex officio, is not counted for a quorum, 50:16) unless the organization's rules say otherwise |
-  | `member` | also propose, amend, edit an unlocked draft, record the statuses whose `roles` name `member` (none unless the configuration says so, §5), declare and sign a minority report (and withdraw their own declaration or signature), and be listed in a roll call |
+  | `member` | also propose, amend, edit an unlocked draft, record the statuses whose `roles` name `member` (none unless the configuration says so, §5), declare and sign a minority report, withdraw their own signature or a declaration as declarer or proposal author (§5), and be listed in a roll call |
   | `chair` | also record formal consideration and its committee-authorized release, record every status whose `roles` name the chair (a status without `roles` is the chair's alone), publish an edition, and add, remove, rename and change the role of people in this set (alternate, nonvoting, member), and set the report order (§5) |
   | `admin` (instance-wide flag) | invite a founding chair (below), assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term, export and restore; no committee rights unless also given a role |
 
@@ -4138,8 +4142,10 @@ organization did not choose. Held wording is stored against the member's fingerp
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;
   an instance admin has no committee rights without a role in that set (§10).
 - A minority-report signature and declaration are the caller's own: `declare`, `sign` and `unsign` take no name or id, so no one can
-  add or remove another person's name (the signer and declarer are the verified fingerprint, the name the roster's), and only the
-  declarer can undeclare, once alone on it; the chair has no power over it (RONR 51:64–71). An alternate, another set's chair and an
+  add or remove another person's individual signature (the signer and declarer are the verified fingerprint, the name the roster's).
+  Undeclare checks the declaration again in the batch. For the declarer it checks that no one else has signed, and for the author
+  withdrawing someone else's declaration it checks that the proposer fingerprint still matches the caller (§5). The chair has
+  no special power over it (RONR 51:64–71). An alternate, another set's chair and an
   admin with no role in the set are refused before anything is read, except that an alternate who signed as a member may still withdraw
   their own signature (§5). The declarer's and signers' names are structured identity
   (`redacted` replaces them); a signer's note is free prose and stays. The report order is the chair

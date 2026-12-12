@@ -100,8 +100,9 @@
   {#if mrChanged}<p class="notice" role="status">The wording changed. Close this form and read the proposal again.</p>{/if}
   <p>
     A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on another
-    proposal. You sign it first; others may add their names. Its own text, written like any proposal, is the dissent statement. Only you can
-    remove the declaration, and only while no one else has signed.
+    proposal. The proposal's text is the dissent statement. You sign first and others may add their names. You can withdraw your declaration
+    only while no one else's signature is on it. If someone else wrote this proposal, they can withdraw the declaration and remove all
+    signatures.
   </p>
   <p class="help">The list holds the decided proposals, by number, that are open and are not minority reports themselves.</p>
   <div class="fields">

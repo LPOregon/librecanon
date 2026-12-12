@@ -370,7 +370,7 @@ const WORDS: Record<string, string> = {
   "bad-target": "That proposal cannot be answered by a minority report.",
   "not-decided": "The committee has not decided that proposal.",
   "already-answered": "A minority report already answers this proposal, so it cannot be one itself.",
-  "has-signers": "Others have signed; the declaration stays while their names are on it.",
+  "has-signers": "You can withdraw your declaration once everyone else has withdrawn their signature.",
   "not-minority-report": "This proposal is not a minority report.",
   "not-permitted": "Minority reports are not permitted here.",
   "stale-report":

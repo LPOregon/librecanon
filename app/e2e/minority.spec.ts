@@ -160,6 +160,16 @@ test("a signer sees Withdraw my signature and Change my note, not Sign, and can 
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "unsign" });
 });
 
+test("the author can request withdrawal even when the declarer has the same name", async ({ page }) => {
+  await fixture(page, { declaredBy: "Pat Member", signers: [{ name: "Pat Member" }, { name: "Sam Signer" }] }, (json) => {
+    proposal(json, "2").author = "Pat Member";
+    birthdayParty(json).config.minority_report = { allowed: false };
+  });
+  await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/2");
+  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration" })).toBeVisible();
+});
+
 test("the declarer withdraws the declaration while the only signer; the chair has no control over another's report", async ({ page }) => {
   await fixture(page, { signers: [{ name: "Dee Declarer" }], declaredBy: "Dee Declarer" });
   const sent = await mockWrites(page);

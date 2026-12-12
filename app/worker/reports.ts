@@ -51,10 +51,10 @@ const ACTIONS = ["sign", "unsign", "declare", "undeclare"] as const;
 /**
  * POST /api/proposal/<n>/minority-report {set, action, for?, rev?, note?} (SPEC §5, §10, §20; RONR 51:64-71).
  * - `declare {for, rev, note?}`: a member or chair declares proposal <n> the minority report for the decided top-level proposal `for`, and is its first signer.
- * - `undeclare`: the declarer, once no one else's name is on it; their own signature goes with it.
+ * - `undeclare`: the declarer once no one else has signed, or the proposal's author if someone else declared it. All signatures go with it.
  * - `sign {for, rev, note?, was?}` / `unsign`: the caller's own signature, never a name in the request; `note` is what they do not agree with (51:71), replaced by signing again.
  *   `was` is the note as the signer read it (null: none): a note changed since (another tab) is `stale-report`, not overwritten.
- * The report is its signers' own (51:66): no one, the chair included, removes another's name or withdraws a report they did not declare.
+ * No one, the chair included, can remove another person's individual signature (51:66).
  * Allowed after the text is locked. `declare` and `sign` are refused where the effective rule (the set's over the instance's) bars minority reports.
  */
 export async function minorityReport({ db, member, body, now }: Ctx, params: string[]): Promise<Response> {
@@ -82,7 +82,7 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   const number = Number(params[0]);
   const proposalQuery = db
     .prepare(
-      "SELECT p.id, p.state, p.current_rev, p.parent_id, p.status_id, m.proposal_id IS NOT NULL AS carries, m.for_id, m.declarer_fingerprint, EXISTS (SELECT 1 FROM minority_reports a WHERE a.set_id = p.set_id AND a.for_id = p.id) AS answered FROM proposals p LEFT JOIN minority_reports m ON m.set_id = p.set_id AND m.proposal_id = p.id WHERE p.set_id = ? AND p.number = ?",
+      "SELECT p.id, p.state, p.current_rev, p.parent_id, p.status_id, p.proposer_fingerprint, m.proposal_id IS NOT NULL AS carries, m.for_id, m.declarer_fingerprint, EXISTS (SELECT 1 FROM minority_reports a WHERE a.set_id = p.set_id AND a.for_id = p.id) AS answered FROM proposals p LEFT JOIN minority_reports m ON m.set_id = p.set_id AND m.proposal_id = p.id WHERE p.set_id = ? AND p.number = ?",
     )
     .bind(set, number);
   const [proposalRows, configRows, instanceRows, signedRows, forRows] = (await db.batch([
@@ -169,8 +169,10 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     ];
   } else if (action === "undeclare") {
     if (!carries) return refuse(409, "not-minority-report");
-    if (proposal["declarer_fingerprint"] !== member.fingerprint) return refuse(403, "forbidden");
-    if (signed.some((r) => r["fingerprint"] !== member.fingerprint)) return refuse(409, "has-signers");
+    const declarer = proposal["declarer_fingerprint"];
+    const declaredByMe = declarer === member.fingerprint;
+    if (!declarer || (!declaredByMe && proposal["proposer_fingerprint"] !== member.fingerprint)) return refuse(403, "forbidden");
+    if (declaredByMe && signed.some((r) => r["fingerprint"] !== member.fingerprint)) return refuse(409, "has-signers");
     statements = [
       guard(
         db,
@@ -178,12 +180,13 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
         set,
         proposalId,
         proposal["for_id"],
-        proposal["declarer_fingerprint"],
+        declarer,
       ),
-      // Only while no one else has signed, as read.
       guard(
         db,
-        "NOT EXISTS (SELECT 1 FROM minority_signers WHERE set_id = ? AND proposal_id = ? AND fingerprint <> ?)",
+        declaredByMe
+          ? "NOT EXISTS (SELECT 1 FROM minority_signers WHERE set_id = ? AND proposal_id = ? AND fingerprint <> ?)"
+          : "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND proposer_fingerprint = ?)",
         set,
         proposalId,
         member.fingerprint,

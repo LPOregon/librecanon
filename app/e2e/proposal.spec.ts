@@ -327,6 +327,39 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
   await expect(page.getByLabel("Add a comment")).toBeFocused();
 });
 
+test("the author withdraws another member's signed declaration and can edit again", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR, roles: { "birthday-party": "member" } });
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1"), { locked: true, status: "recommended", statusHistory: [{ id: "1", status: "recommended" }] });
+    const draft = proposal(json, "4.2");
+    if (sent.some((s) => s.path === `/api/proposal/${draft.number}/minority-report` && s.body.action === "undeclare")) return;
+    draft.minorityReport = {
+      for: "1",
+      declaredAt: "2026-12-12T00:00:00Z",
+      declaredBy: "Dee Declarer",
+      signers: [{ name: "Dee Declarer" }, { name: "Sam Signer" }],
+    };
+  });
+  await page.goto("/#/birthday-party/p/4.2");
+  const edit = aside(page).getByRole("button", { name: "Edit", exact: true });
+  const withdraw = aside(page).getByRole("button", { name: "Withdraw the declaration" });
+  await expect(withdraw).toBeVisible();
+  await expect(edit).toHaveCount(0);
+  let warning = "";
+  page.once("dialog", (dialog) => {
+    warning = dialog.message();
+    return dialog.dismiss();
+  });
+  await withdraw.click();
+  expect(warning).toMatch(/remove all signatures/i);
+  expect(sent).toHaveLength(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await withdraw.click();
+  await expect(edit).toBeVisible();
+  expect(sent.map((s) => s.body)).toEqual([{ set: "birthday-party", action: "undeclare" }]);
+});
+
 test("Edit opens the editor on this proposal", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });

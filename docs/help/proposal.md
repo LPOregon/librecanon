@@ -31,7 +31,9 @@ A proposal's history lists its revisions and decisions from the start; it has en
 A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** and pick the decided proposal it answers.
 It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
 Other members can then **Sign** it, and its wording is frozen once declared.
-Only the member who declared it can remove the declaration, and only while no one else has signed it.
+If you declared the report, you can **Withdraw the declaration** only while no one else's signature is on it.
+If another member declared your proposal a minority report, you can withdraw that declaration even after others have signed.
+Withdrawal removes all signatures and lifts the freeze on the wording.
 A held-over item is one the committee put off to a later date without deciding it; it stays open, and its history shows the date.
 
 ## The Report explanation

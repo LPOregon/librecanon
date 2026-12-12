@@ -274,11 +274,11 @@
   const mySignature = $derived(redacted ? undefined : record?.signers.find((s) => s.name === $session?.name));
   const mayUnsign = $derived(!!record && (redacted || mySignature !== undefined));
   const maySign = $derived(!!minority && (redacted || mySignature === undefined));
-  // An import's declaration has no declarer, so no one may withdraw it in the app.
-  const declaredByMe = $derived(
-    !!record &&
-      record.declaredBy !== undefined &&
-      (redacted || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))),
+  // A namesake may have declared the author's proposal. Only the Worker can distinguish that from a self-declaration.
+  const mayUndeclare = $derived(
+    proposing &&
+      !!record?.declaredBy &&
+      (isAuthor || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))),
   );
   // Zone 1 is Stage and decision (the next lifecycle step); zone 2 is Take part and read (SPEC §8 item 3).
   type Action = {
@@ -339,14 +339,16 @@
             post(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" }),
           ),
       });
-    if (proposing && declaredByMe)
+    if (mayUndeclare)
       list.push({
         label: "Withdraw the declaration",
         zone: 2,
-        run: () =>
+        run: () => {
+          if (isAuthor && !window.confirm("Withdraw the declaration and remove all signatures from this minority report?")) return;
           void act("Declaration withdrawn.", (post) =>
             post(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "undeclare" }),
-          ),
+          );
+        },
       });
     if (
       proposing &&
