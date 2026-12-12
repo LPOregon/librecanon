@@ -22,7 +22,7 @@ test("sentences are 0-based data-line spans inside flowing paragraphs", async ({
   await page.goto("/#/birthday-party/text");
   const para = page.locator(".doc p[data-para]").filter({ hasText: "Regular meetings of the Executive Committee" });
   const lines = para.locator(".line");
-  expect(await lines.count()).toBeGreaterThan(1);
+  await expect(lines.nth(1)).toBeVisible();
   const first = Number(await lines.first().getAttribute("data-line"));
   expect(await para.getAttribute("data-para")).toMatch(new RegExp(`^${first}-${first + (await lines.count())}$`));
   expect(await page.locator(".doc .line").evaluateAll((els) => els.every((e) => e.closest("p")))).toBe(true);

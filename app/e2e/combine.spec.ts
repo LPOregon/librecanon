@@ -258,8 +258,9 @@ test("gap stays expanded when the selection changes", async ({ page }) => {
 
 test("changes under the same headings print them once, and Contents stays in Changes only", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.1,4.2");
-  const headings = await page.locator(".doc .context-head").allInnerTexts();
-  expect(headings.length).toBeGreaterThan(0);
+  const contextHeads = page.locator(".doc .context-head");
+  await expect(contextHeads.first()).toBeVisible();
+  const headings = await contextHeads.allInnerTexts();
   expect(headings.filter((h, i) => h === headings[i - 1])).toEqual([]);
   expect(await page.locator(".doc h2.context-head").count()).toBeLessThan(await page.locator(".doc .hunk").count());
   await rail(page)

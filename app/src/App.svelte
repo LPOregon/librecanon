@@ -1,26 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { SAMPLE, sampleAsked } from "../core/sample";
-  import Admin from "./screens/Admin.svelte";
-  import Bylaws from "./screens/Bylaws.svelte";
   import Help, { type HelpPage } from "./Help.svelte";
   import Icon from "./Icon.svelte";
   import Popover from "./Popover.svelte";
   import Seg from "./Seg.svelte";
   import { roleWords } from "../core/members";
-  import Combine from "./screens/Combine.svelte";
-  import Proposal from "./screens/Proposal.svelte";
-  import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
-  import People from "./screens/People.svelte";
-  import PassageIdea from "./screens/PassageIdea.svelte";
-  import Reports from "./screens/Reports.svelte";
   import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
   import { init } from "../core/state";
   import { hashFor, landsItself, parseHash } from "../core/route";
   import { isWithdrawn } from "../core/select";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "../core/theme";
-  import { checkVersion, loadVersion } from "../core/snapshot";
+  import { checkVersion, loadVersion, type SetSnapshot } from "../core/snapshot";
   import { SnapshotRefused } from "../core/snapshotRefused";
   import { readSuggestionDrafts } from "../core/edit/suggestionDraft";
   import { ownedDraftPrefix, signoutClears } from "../core/edit/draft";
@@ -108,7 +100,7 @@
   // After in-app navigation, keyboard and screen-reader users land on the new screen's heading.
   $effect(() => {
     const to = $arrived;
-    if (!to || landsItself(to)) return;
+    if (!to) return;
     const content = document.getElementById("content")!;
     let live = true;
     let from: Element | null = null;
@@ -118,11 +110,12 @@
       if ((at !== content && content.contains(at)) || (at !== from && at !== document.body)) return true;
       const heading = content.querySelector("h1");
       if (!heading) return false;
+      if (landsItself(to) && !heading.hasAttribute("data-screen-load-error")) return true;
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
       return true;
     };
-    // A screen that reads before it has a heading (a passage idea) gets it when it appears.
+    // Wait for the screen's module and any reads it needs before its heading appears.
     const observer = new MutationObserver(() => {
       if (take()) observer.disconnect();
     });
@@ -261,6 +254,34 @@
   {/if}
   {#if !$session?.admin && $session?.founding === ""}<a href="#/admin">Import your document set</a>{/if}
 {/snippet}
+{#snippet loading()}
+  <main role="status" aria-label="Loading">
+    <span class="visually-hidden">Loading…</span>
+    <span class="skeleton is-title" aria-hidden="true"></span>
+    <span class="skeleton is-row" aria-hidden="true"></span>
+    <span class="skeleton is-row" aria-hidden="true"></span>
+    <span class="skeleton is-row" aria-hidden="true"></span>
+    <span class="skeleton is-row" aria-hidden="true"></span>
+  </main>
+{/snippet}
+{#snippet screenFailed()}
+  <main>
+    <div class="empty" role="alert">
+      <h1 class="lead" data-screen-load-error>Couldn’t load this screen.</h1>
+      <p>Check your connection and try again.</p>
+      <button class="btn" onclick={() => window.location.reload()}>Retry</button>
+    </div>
+  </main>
+{/snippet}
+{#snippet admin(activeSet: SetSnapshot | null)}
+  {#await import("./screens/Admin.svelte")}
+    {@render loading()}
+  {:then { default: Admin }}
+    <Admin set={activeSet} />
+  {:catch}
+    {@render screenFailed()}
+  {/await}
+{/snippet}
 <svelte:window onstorage={onStorage} ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
 <a
   class="skip"
@@ -390,14 +411,7 @@
       </div>
     </main>
   {:else if !snap}
-    <main role="status" aria-label="Loading">
-      <span class="visually-hidden">Loading…</span>
-      <span class="skeleton is-title" aria-hidden="true"></span>
-      <span class="skeleton is-row" aria-hidden="true"></span>
-      <span class="skeleton is-row" aria-hidden="true"></span>
-      <span class="skeleton is-row" aria-hidden="true"></span>
-      <span class="skeleton is-row" aria-hidden="true"></span>
-    </main>
+    {@render loading()}
   {:else if r.kind === "picker"}
     <main>
       {#if snap.sets.length === 0}
@@ -441,38 +455,80 @@
       {#if snap.sets.length > 0 && !$session?.admin && $session?.founding === ""}<p><a href="#/admin">Import your document set</a></p>{/if}
     </main>
   {:else if r.kind === "instance"}
-    <Admin set={null} />
+    {@render admin(null)}
   {:else if !set}
     <NotFound />
   {:else}
     <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
     {#key set.id}
       {#if r.kind === "set"}
-        <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} pending={r.filter === "pending"} />
+        {#await import("./screens/Proposals.svelte")}
+          {@render loading()}
+        {:then { default: Proposals }}
+          <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} pending={r.filter === "pending"} />
+        {:catch}
+          {@render screenFailed()}
+        {/await}
       {:else if r.kind === "combine"}
-        <Combine {set} sel={r.sel} passage={r.passage} />
+        {#await import("./screens/Combine.svelte")}
+          {@render loading()}
+        {:then { default: Combine }}
+          <Combine {set} sel={r.sel} passage={r.passage} />
+        {:catch}
+          {@render screenFailed()}
+        {/await}
       {:else if r.kind === "proposal"}
-        {#key r.id}
-          <Proposal {set} id={r.id} activity={r.activity} />
-        {/key}
+        {#await import("./screens/Proposal.svelte")}
+          {@render loading()}
+        {:then { default: Proposal }}
+          {#key r.id}
+            <Proposal {set} id={r.id} activity={r.activity} />
+          {/key}
+        {:catch}
+          {@render screenFailed()}
+        {/await}
       {:else if r.kind === "text"}
-        <Bylaws {set} doc={r.doc} line={r.line} sel={r.sel ?? selForNav} />
+        {#await import("./screens/Bylaws.svelte")}
+          {@render loading()}
+        {:then { default: Bylaws }}
+          <Bylaws {set} doc={r.doc} line={r.line} sel={r.sel ?? selForNav} />
+        {:catch}
+          {@render screenFailed()}
+        {/await}
       {:else if r.kind === "idea"}
-        {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
+        {#await import("./screens/PassageIdea.svelte")}
+          {@render loading()}
+        {:then { default: PassageIdea }}
+          {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
+        {:catch}
+          {@render screenFailed()}
+        {/await}
       {:else if r.kind === "reports"}
-        <Reports
-          {set}
-          snapshot={snap}
-          illustration={r.illustration}
-          edition={r.edition}
-          complete={r.complete}
-          compare={r.compare}
-          canPublish={$session?.roles[set.id] === "chair"}
-        />
+        {#await import("./screens/Reports.svelte")}
+          {@render loading()}
+        {:then { default: Reports }}
+          <Reports
+            {set}
+            snapshot={snap}
+            illustration={r.illustration}
+            edition={r.edition}
+            complete={r.complete}
+            compare={r.compare}
+            canPublish={$session?.roles[set.id] === "chair"}
+          />
+        {:catch}
+          {@render screenFailed()}
+        {/await}
       {:else if r.kind === "admin"}
-        <Admin {set} />
+        {@render admin(set)}
       {:else if r.kind === "people"}
-        <People {set} />
+        {#await import("./screens/People.svelte")}
+          {@render loading()}
+        {:then { default: People }}
+          <People {set} />
+        {:catch}
+          {@render screenFailed()}
+        {/await}
       {/if}
     {/key}
   {/if}

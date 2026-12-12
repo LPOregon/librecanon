@@ -111,6 +111,16 @@ test("a link to a line keeps its own focus", async ({ page }) => {
   await expect(page.locator("#h-40")).toBeFocused();
 });
 
+test("a link to a line focuses the error if Text fails to load", async ({ page }) => {
+  await page.route("**/assets/Bylaws-*.js", (route) => route.abort());
+  await page.goto("/#/birthday-party");
+  await expect(h1(page)).toBeVisible();
+  await page.evaluate(() => {
+    window.location.hash = "#/birthday-party/text?line=40";
+  });
+  await expect(page.getByRole("heading", { name: "Couldn’t load this screen." })).toBeFocused();
+});
+
 for (const signedIn of [false, true]) {
   for (const size of [16, 32]) {
     test(`${signedIn ? "signed in" : "signed out"}, root text ${size}px: no sideways scroll, and Theme and Help are reachable`, async ({

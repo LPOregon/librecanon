@@ -79,6 +79,22 @@ async function settle(page: Page, url: string) {
 }
 
 test.describe("error screens", () => {
+  test("a screen that fails to load can be retried at the same address", async ({ page }) => {
+    let fail = true;
+    await page.route("**/assets/Reports-*.js", (route) => (fail ? route.abort() : route.continue()));
+    await page.goto("/#/birthday-party");
+    const reports = page.getByRole("link", { name: "Reports", exact: true });
+    await reports.click();
+    const error = page.getByRole("heading", { name: "Couldn’t load this screen." });
+    await expect(error).toBeFocused();
+    await expect(reports).toBeVisible();
+
+    fail = false;
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/#\/birthday-party\/reports$/);
+  });
+
   for (const viewport of SIZES) {
     for (const colorScheme of ["light", "dark"] as const) {
       test(`an unreadable record is visible, uncovered and recoverable at ${viewport.width}px, ${colorScheme}`, async ({ page }) => {
@@ -140,6 +156,10 @@ test.describe("loading skeleton", () => {
       await held;
       await route.fallback();
     });
+    const scripts: string[] = [];
+    page.on("request", (request) => {
+      if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
+    });
     await page.goto("/#/birthday-party");
     const loading = page.getByRole("status", { name: "Loading" });
     await expect(loading).toBeVisible();
@@ -158,7 +178,8 @@ test.describe("loading skeleton", () => {
         };
       });
     const before = await boxes();
-    // The throttle is real: the app's script took Slow 4G time to arrive.
+    expect(scripts.some((path) => /\/Proposals-.*\.js$/.test(path))).toBe(false);
+    // The throttle is real: even the shell's scripts incur the emulated network latency.
     const js = await page.evaluate(() =>
       Math.max(
         ...performance
@@ -167,15 +188,18 @@ test.describe("loading skeleton", () => {
           .map((e) => e.duration),
       ),
     );
-    expect(js).toBeGreaterThan(1000);
+    expect(js).toBeGreaterThan(500);
     release();
-    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "The Birthday Party", exact: true })).toBeVisible();
+    expect(scripts.some((path) => /\/Proposals-.*\.js$/.test(path))).toBe(true);
     await page.waitForLoadState("networkidle");
     await info.attach("loaded-390-slow4g", { body: await page.screenshot(), contentType: "image/png" });
     const after = await boxes();
     expect(after, "the skeleton is shaped like the screen that replaces it").toEqual(before);
     const shift = await page.evaluate(() => (window as any).__shift as number);
     expect(shift).toBeLessThan(0.001); // DESIGN §6 asks for none; measured 0.00007 (sub-pixel), where 0.1 is merely "good" CLS
+    await page.getByRole("searchbox", { name: "Find a proposal" }).fill("4.0");
+    await expect(page.locator("a.title")).toHaveAttribute("href", "#/birthday-party/p/4.0");
   });
 });
 

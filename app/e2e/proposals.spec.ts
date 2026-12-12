@@ -328,7 +328,7 @@ test("the reader's views: Mine, Next call, Decided by date and Updated, each a c
 
   // Updated: a proposal this browser opened, changed since.
   await page.goto("/#/birthday-party/p/6");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nominees must attend their nominating convention" })).toBeVisible();
   moved = true;
   await page.goto("/#/birthday-party");
   await page.reload();
