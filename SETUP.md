@@ -66,7 +66,7 @@ For an OpenAI-compatible reviewer, in the dashboard (Workers & Pages › `librec
 
 Everything else is in Admin:
 
-1. Import the bylaws document(s) and the set configuration. On the Workers Free plan, keep each document to about 600 lines (one sentence per line) and split a longer rulebook into several documents.
+1. Import the bylaws document(s) and the set configuration (`config.yml`): **Import a set** offers a starter file to fill in, and Help's Admin page explains each setting under “Importing a set”. On the Workers Free plan, keep each document to about 600 lines (one sentence per line) and split a longer rulebook into several documents.
 2. Set the cycle and convention date, and the minority-report minimum (the page shows where your bylaws mention it; confirm the number).
 3. Assign the chair; the chair adds the members and shares the site link.
 4. **Try the sign-in list once with the Zero Trust policy page open:** add a test member in Admin, watch the address appear on the `librecanon-<org>-members` policy; remove them and watch it go. The command cannot do this for you.

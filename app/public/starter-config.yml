@@ -1,0 +1,42 @@
+# Starter config.yml for a new document set. Replace every value in CAPITALS, save it as config.yml,
+# and choose it together with the document files it lists (Admin > Import a set).
+# Help > Admin > "Importing a set" explains each setting.
+v: 2                          # the format of this file: leave as it is
+id: YOUR-SET-ID               # lower-case letters, digits and hyphens, e.g. state-bylaws; cannot be changed after the import
+name: YOUR ORGANIZATION OR COMMITTEE NAME
+short: SHORT NAME
+cycle: "YEAR"                 # the committee's current cycle, in quotes, e.g. "2027"
+# source: https://example.org/where-the-official-text-is-published
+# convention: { name: NAME OF THE CONVENTION, date: "YYYY-MM-DD" }
+
+# The documents a proposal may amend. One entry per file.
+documents:
+  - id: bylaws                # lower-case letters, digits and hyphens
+    file: YOUR-DOCUMENT.md    # the name of the file you choose with this one
+    title: YOUR DOCUMENT'S TITLE
+    kind: Bylaws              # the word on the site's first tab when the set has one document, e.g. Bylaws or Platform
+    # How the document names and numbers its parts. Leave out when the document is Articles holding Sections.
+    # structure: { level1: Section, level2: Plank, numbering: decimal, level2_marker: N, item_markers: ["a."] }
+    # The vote or notice an amendment needs, shown on each proposal. Leave out if you do not want it shown.
+    # default_rule: { label: Ordinary procedure, detail: Two-thirds vote at a convention. }
+    # amendment_rules:
+    #   - { articles: [II, III], label: Exceptional procedure, detail: Three-fourths vote. }
+
+# The statuses a proposal or an amendment can have. Each kind needs exactly one with default: true.
+#   decided: true        the status is a committee decision
+#   in_package: true     proposals with it go into the Report and Notice
+#   carry_forward: true  New term offers to carry these into the next cycle
+#   enables_fold: true   an amendment with it can be folded into its proposal
+#   roles: [chair]       who may record it (member, chair); leave out for both
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal], decided: true, roles: [chair] }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+  - { id: rejected, label: Rejected, applies_to: [amendment], decided: true, roles: [chair] }
+
+# The headed sections of a proposal's explanation, in order. role is rationale, proviso or notes; leave it out otherwise.
+template:
+  - { heading: Justification, role: rationale, required: true }
+  - { heading: Notes, role: notes }

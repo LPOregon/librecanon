@@ -89,6 +89,19 @@ proposals:
 `;
 
 describe("import-set", () => {
+  it("refuses the starter config until its id is replaced, then imports it", async () => {
+    const starter = read("app/public/starter-config.yml");
+    const refused = await importSet({ config: starter, files: {} });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      problems: ["id must be lower-case letters, digits and hyphens, not starting with a hyphen"],
+    });
+    const config = starter.replace("YOUR-SET-ID", "starter");
+    expect(await (await importSet({ config, files: { "bylaws.md": TEXT } })).json()).toMatchObject({
+      problems: expect.arrayContaining(["bylaws: no file uploaded as YOUR-DOCUMENT.md"]),
+    });
+    expect((await importSet({ config, files: { "YOUR-DOCUMENT.md": TEXT } })).status).toBe(201);
+  });
   it("imports past the legacy heap limit without dropping historical texts", async () => {
     await t.db
       .prepare("UPDATE members SET founding = '' WHERE fingerprint = ?")

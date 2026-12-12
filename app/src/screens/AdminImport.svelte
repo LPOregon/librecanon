@@ -74,6 +74,10 @@
       <code>config.yml</code> and cannot be changed afterwards.
     </p>
   {/if}
+  <p class="help">
+    No <code>config.yml</code> yet? <a href="starter-config.yml" download="config.yml">Download a starter config.yml</a> and replace the values
+    in capitals.
+  </p>
   <div class="fields">
     <label class="field">
       Files <input

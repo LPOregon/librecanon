@@ -65,6 +65,18 @@ Pick a quiet time for a large record: any change while the backup runs cancels i
 
 ## Importing a set
 
+A set is imported from its `config.yml` and one file for each document it lists.
+**Import a set** offers a starter `config.yml`: replace every value in capitals, following the notes beside each line.
+Until its `id` is replaced the import refuses it, and it refuses a document whose file was not chosen with it.
+The file sets:
+
+- **id, name, short, cycle:** the set's address on the site (it cannot be changed later), its full and short names, and the committee's current cycle.
+- **documents:** each document's file, title and `kind`. When a set has one document, the site's first tab carries its kind, such as Bylaws or Platform; otherwise the tab reads Text.
+- **structure:** what the document calls its parts and how it numbers them, such as Articles holding Sections or Sections holding Planks.
+- **default_rule and amendment_rules:** the vote or notice an amendment needs, shown on each proposal that touches the parts named.
+- **statuses:** the words the committee uses for where a proposal or an amendment stands, which of them are decisions, which put a proposal in the Report and Notice, and who may record each.
+- **template:** the headed sections of a proposal's explanation.
+
 Importing a set that already exists replaces it; its old text is kept so its proposals can still be updated.
 Importing `config.yml` alone changes only the configuration: it must list the same documents, and their stored text and the committee's report order are kept.
 A founding chair can import their set again to correct it while it has no proposals and no admin has changed it; a document already imported cannot be dropped from the list.
