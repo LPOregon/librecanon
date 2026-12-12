@@ -50,15 +50,9 @@ Requires Node.js (CI uses 26) and uv.
 ```sh
 npm --prefix app install
 npm --prefix app run dev          # then open /design.html for the design reference
-npm --prefix app test             # unit tests and the Worker tests on a local SQLite stand-in for D1
-npm --prefix app run typecheck
-npm --prefix app run build
-npm --prefix app exec playwright install chromium   # once
-npm --prefix app run e2e          # Playwright, against the built app: build first
-uv run tools/test_bylaws2md.py
 ```
 
-Read [`SPEC.md`](SPEC.md) before changing behaviour and [`docs/design/DESIGN.md`](docs/design/DESIGN.md) before changing a screen. The merge in `app/core/merge/merge.ts` is the only implementation of the merge, and its golden fixtures are never regenerated just to make a test pass. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the rest, including the checks CI runs.
+Read [`SPEC.md`](SPEC.md) before changing behaviour and [`docs/design/DESIGN.md`](docs/design/DESIGN.md) before changing a screen. The merge in `app/core/merge/merge.ts` is the only implementation of the merge, and its golden fixtures are never regenerated just to make a test pass. See the [contributor checklist](CONTRIBUTING.md#checks) for the checks CI runs.
 
 | Path                           | Holds                                                                                                                                                                                                         |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

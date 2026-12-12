@@ -33,13 +33,13 @@ Run these before you submit; CI runs them too:
 
 ```sh
 npm --prefix app install
-npm --prefix app test
+npm --prefix app test             # unit tests and Worker tests on a local SQLite stand-in for D1
 npm --prefix app run typecheck
 npm --prefix app run format:check
 npm --prefix app run knip
 npm --prefix app run build
 npm --prefix app exec playwright install chromium   # once
-npm --prefix app run e2e
+npm --prefix app run e2e          # Playwright tests against the built app
 uv run tools/test_bylaws2md.py
 uv run tools/test_check_release.py
 ```
