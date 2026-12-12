@@ -29,7 +29,7 @@ with steps to reproduce, or suggest fixes to documentation and wording. Good iss
 
 ## Checks
 
-Run these before you submit; CI runs them too (see `CLAUDE.md` for the full command list):
+Run these before you submit; CI runs them too:
 
 ```sh
 npm --prefix app install
