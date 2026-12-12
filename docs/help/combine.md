@@ -1,7 +1,5 @@
 # Combined
 
-*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
-
 Combined shows how the text would read with your selected proposals together.
 
 ## What this view is
@@ -29,5 +27,10 @@ Deciding between them is for the committee or the convention, by their own proce
 
 ## Exporting
 
-Export covers only the current combination.
+**Export** covers only the current combination.
 A downloaded or printed copy is outside the app: it cannot be recalled or updated later.
+
+## Who can read what
+
+Passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a current role on this committee, including later committees.
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included) or **Redacted** (anyone, with the names of authors, commenters, voters, signers and recorders hidden).

@@ -63,6 +63,4 @@ These checks do not certify quorum, voting eligibility, whether something may be
 
 The included documents, illustrative choices and any full text as amended omission reason stay fixed in that edition. Use a later Draft, or a Supplement after Final, for later changes; do not overwrite or replace an existing published edition.
 
-When the printed Final has already gone to delegates, distribute the changed items as a
-stand-alone supplement. Its date, item identifiers and markup must survive grayscale printing.
-Readers can also open the complete package and trace the supplement back to its Final.
+When the printed Final has already gone to delegates, distribute the changed items as a stand-alone supplement. Readers can also open the complete package and trace the supplement back to its Final.

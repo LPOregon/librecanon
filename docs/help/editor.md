@@ -1,7 +1,5 @@
 # Proposing a change
 
-*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
-
 The editor is where you write the words a proposal or amendment would put into the text.
 
 ## What happens here, and what happens in meetings
@@ -18,9 +16,17 @@ The organization's own rules decide whether a change can be adopted, by what vot
 
 ## Filing separate motions
 
-For “50 days’ notice by email,” leave the timing change checked under **In this motion** and untick the delivery change. Choose **Prepare separate motions**. Review the timing draft’s “50 days’ notice by mail” and the delivery draft’s “30 days’ notice by email.” Give each a title and review its wording and reasons. You can revise or remove either draft.
+When your wording makes more than one change to a passage, you can file the changes as separate motions, so the committee can decide each by itself.
+For example, you changed "30 days' notice by mail" to "50 days' notice by email": that is a timing change and a delivery change.
 
-Choose **File 2 motions** to file both. Each filed motion gets its own proposal number and decision. If filing stops partway through, the editor shows the numbers already filed and keeps the remaining drafts. If a response is interrupted, choose **Check the record** before filing or retrying. If the target changed, find your wording under **Review saved motions** on Text.
+1. Under **In this motion**, leave the timing change ticked and untick the delivery change.
+2. Choose **Prepare separate motions**. One draft now reads "50 days' notice by mail" and the other "30 days' notice by email".
+3. Give each draft a title and check its wording and reasons. You can revise or remove either draft.
+4. Choose **File 2 motions**. Each filed motion gets its own proposal number and its own decision.
+
+If filing stops partway through, the editor shows the numbers already filed and keeps the remaining drafts.
+If a response is interrupted, choose **Check the record** before filing again.
+If the text changed while your drafts were waiting, find your wording under **Review saved motions** on Text.
 
 ## Before you save
 

@@ -3741,8 +3741,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   a roster removal, that a posted comment stays and removing a person recalls no copy already made, that the next committee
   reads this one's working record and whole-site backups hold it, that a roll call names each voter and the recorder, not the voter, enters it (a committee that does not publish named votes records a count), and that on `redacted` a name typed into prose
   stays visible (the editor and comment form say this last point too). The pages lead
-  with what the interface cannot show and carry interface how-to only where observation shows it
-  is needed (below).
+  with what the interface cannot show; a proposal's page also gives the usual order of its actions.
 - Publishing help is `docs/publishing.md`. It explains a clean package with all outputs, alternatives
   illustrated by a printed choice or left without a Composite, and overlapping recommendations
   published separately without a Composite. It states that the illustration is not a committee
@@ -3756,9 +3755,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - **Help is available but should not be needed to operate the interface** (decided 2026-11-19;
   #14). Each screen, control, disabled state and stage explains itself in place; the "?" pages
   stay on every screen and lead with what the interface cannot show: the meeting and convention
-  boundary above, scope-of-notice limits and publishing choices. Interface how-to is written
-  last, after watching a first-time committee member use the dev instance: a place they stall is
-  fixed in the interface where it can be, and documented only where it cannot.
+  boundary above, scope-of-notice limits and publishing choices.
 - **No videos** (decided 2026-12-10, #16): the screens still change, the "?" pages and the `/demo/` sample cover the
   need, and the Playwright suites are the end-to-end tests.
 

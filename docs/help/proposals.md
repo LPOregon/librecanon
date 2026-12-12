@@ -1,7 +1,5 @@
 # Proposals
 
-*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
-
 The Proposals list shows every proposal and amendment for this committee, with its status and what it changes.
 A document set is the group of documents the committee works on together, such as the bylaws and the standing rules; the app sometimes just says *set*.
 
@@ -14,15 +12,44 @@ The app records the result of a vote; it does not take the vote, check who could
 A status set here is a label for where a proposal stands.
 It is not a decision unless the committee made that decision in its own way.
 
-## Roles
+## Signing in and roles
+
+To sign in, enter your email address, then the code that is sent to it.
+If you are signed in but not on the committee's list, ask the chair to add the address you signed in with.
 
 - **Chair:** sets statuses, records what was considered and decided, publishes editions and manages the people on this committee.
-- **Member:** proposes and amends wording and is counted in a vote. A committee can open a status to its members in its configuration.
-- **Alternate** and **Non-voting:** read and comment, leave passage comments and suggested wording for a member or the chair to file, and write the explanation for a recommendation after the vote. They do not vote or propose.
+- **Member:** proposes and amends wording and is counted in a vote. The committee's settings can let members set some statuses.
+- **Alternate** and **Non-voting:** read and comment, and leave passage comments and suggested wording for a member or the chair to file. They do not vote or propose.
 
+Anyone with a role can propose the explanation for a recommendation after the vote.
 Your role is shown in the account menu at the top right.
 **People** in the account menu lists everyone who holds a role in this set, the chair first.
-If you are signed in but not on the committee's list, ask the chair to add the address you signed in with.
+
+## Words on this list
+
+- **Status:** a label for where a proposal stands, such as Discussing or Recommended. *Open* on a proposal's page means its author can still revise it; *Under consideration* means it is locked, and the chair can record agreed wording or a member can propose an amendment.
+- **#5, #A, #4.1:** the proposal's id. A letter such as #A is a working id: a name to use while the committee works, not a section or report number.
+- **amends #N** and **alternative to #N:** see *Amend, Edit, Suggest and alternative* on a proposal's help page.
+- **A procedure label**, such as *Exceptional procedure*: marks a proposal that changes an article the bylaws protect with a stricter vote or a delayed start. Its page says the vote needed and where the bylaws say so.
+
+## Finding what concerns you
+
+The chips above the list narrow it, and each shows only while it has something in it.
+**Awaiting decision** lists the open proposals the committee has not decided.
+**Not yet taken up** lists the proposals still being drafted that have suggested wording waiting to be accepted or filed.
+**Mine** lists the proposals you filed and the amendments to them, leaving out any that were withdrawn.
+**Next call** lists what the committee has before it: proposals under consideration and those held over to a date, a date that has passed included.
+**Decided** lists what the committee has decided in the current cycle, each proposal and amendment under the date of its own decision, newest first.
+**Updated** lists the proposals that changed since you last opened them in this browser; opening one takes it off this list.
+
+## Selecting and printing
+
+Selecting proposals here carries them to **Combined**, where you can see how the text would read with them together.
+A selection is your own what-if; it changes nothing for anyone else and records no decision.
+
+**Print** puts the proposals on paper, each with its author, its wording shown as a redline and its reasons.
+If you have selected proposals, **Print** prints only those, and the button says how many; otherwise it prints every proposal in the list as filtered.
+This is for reading before a meeting; the committee's Report and Notice are under **Reports**.
 
 ## What stays on the record
 
@@ -31,29 +58,7 @@ Names in the change history stay after a person leaves the committee's list, and
 You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
 Printed pages, downloaded copies and published editions keep what they held.
 
-## Words on this list
+## Who can read what
 
-- **Status:** a label for where a proposal stands, such as Discussing or Recommended. *Open* on a proposal's page means its author can still revise it; *Under consideration* means it is locked, and the chair can record agreed wording or a member can propose an amendment.
-- **#5, #A, #4.1:** the proposal's id. A letter such as #A is a working id: a name to use while the committee works, not a section or report number.
-- **amends #N** and **alternative to #N:** see *Amend, Edit, Suggest and alternative* on a proposal's help page.
-- **Exceptional procedure:** a proposal that changes an article the bylaws protect with a stricter vote or a delayed start. Its page says the vote needed and where the bylaws say so.
-
-## Finding what concerns you
-
-The chips above the list narrow it, and each shows only while it has something in it.
-**Mine** lists the proposals you filed and the amendments to them, leaving out any that were withdrawn.
-**Next call** lists what the committee has before it: proposals under consideration and those held over to a date, a date that has passed included.
-**Decided** lists what the committee has decided in the current cycle, each proposal and amendment under the date of its own decision, newest first.
-**Updated** lists the proposals that changed since you last opened them in this browser; opening one takes it off this list.
-
-## Selecting proposals
-
-Selecting proposals here carries them to **Combined**, where you can see how the text would read with them together.
-A selection is your own what-if; it changes nothing for anyone else and records no decision.
-
-## Printing a reading packet
-
-**Print** puts the proposals on paper, each with its author, its wording shown as a redline and its reasons.
-If you have selected proposals, **Print** prints only those, and the button says how many; otherwise it prints every proposal in the list as filtered.
-The organization and set names are at the top of every page, with page numbers.
-This is for reading before a meeting; the committee's Report and Notice are under **Reports**.
+Passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a current role on this committee, including later committees.
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included) or **Redacted** (anyone, with the names of authors, commenters, voters, signers and recorders hidden).

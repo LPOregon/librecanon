@@ -76,7 +76,7 @@
   font-size: var(--t-small);
 }
 .demo-point {
-  margin: var(--s-3) 0 0;
+  margin: 0 0 var(--s-3);
 }
 .demo-header {
   display: flex;

@@ -1,7 +1,5 @@
 # Reports
 
-*Who can read what:* passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a role on this committee; everything else follows the site's setting (private, public or redacted), explained under **Who can read what** in Admin's Help.
-
 Reports holds the committee's Report and Notice, the interim record and the published editions.
 The live Report and Notice and the interim record are working copies from the current record; only a published edition is a fixed, dated copy.
 
@@ -30,16 +28,14 @@ These are drafts from the current record, not a published edition.
 They use only wording that is up to date with the current text. Each entry shows the voted wording, the reasons accepted for it, and any minority report that answers it.
 The chair or an admin can update all the recommended proposals with **Update all recommended proposals**.
 
-**Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal's **Report explanation**, where the chair, or the person who filed it, can propose text for the missing heading after the vote. The list is shown to the chair, who publishes; everyone else sees the draft itself.
+**Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal's **Report explanation**, where anyone with a role on this committee can propose text for the missing heading after the vote. The list is shown to the chair, who publishes; everyone else sees the draft itself.
 
 ## The interim record
 
 Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip.
 Either is a copy for keeping, not a published edition, and like any downloaded copy it cannot be recalled later.
-The Word document names the organization and any convention still ahead at the top of every page, numbers its pages and opens with a contents list that Word fills in when you open it.
-Printing the live Report, Notice or full text adds the same names and page numbers.
 
-## Who can read the working record
+## Who can read what
 
-Earlier drafts, committee-only replies and explanation texts waiting for the chair are read only by people with a current role on this committee, including the members of later committees.
-They are included in an admin's whole-site backup.
+Earlier drafts, committee-only replies and explanation texts waiting for the chair are read only by people with a current role on this committee, including later committees.
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included) or **Redacted** (anyone, with the names of authors, commenters, voters, signers and recorders hidden).
