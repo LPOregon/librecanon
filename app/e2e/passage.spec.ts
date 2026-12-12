@@ -386,7 +386,7 @@ test("Propose from Combined carries blank picks", async ({ page }) => {
   await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   await expect(tick(dialog, "4.1")).toBeChecked();
   await expect(field(dialog)).toHaveValue(/no fewer than 10 registered members/);
   await expect(field(dialog)).not.toHaveValue(/\[\[X\]\]/);
@@ -399,7 +399,7 @@ test("an unpicked borrowed blank blocks Save", async ({ page }) => {
   await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   await dialog.getByLabel("Justification").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(
@@ -417,7 +417,7 @@ test("a restored draft from Combined keeps the typing and offers the selection",
     await page.getByRole("radio", { name: "Redline" }).check({ force: true });
     await selectSentence(page, L246);
     await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
-    return page.getByRole("dialog", { name: "Propose a change" });
+    return page.getByRole("region", { name: "Propose a change" });
   };
   let dialog = await open();
   await expect(tick(dialog, "3")).toBeChecked();
@@ -1041,4 +1041,86 @@ test("conforming citation wording is filed only on explicit submission", async (
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["changes"][0]).toMatchObject({ doc: "rules", text: expect.stringContaining(corrected) });
+});
+
+test("source expands and contracts Text coverage", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "3").edits.bylaws = [[240, 249, ["One combined rule."]]];
+  });
+  await signIn(page, CHAIR);
+  const editor = await openPropose(page, L245);
+  const neighbor = page.locator("article.doc[data-doc-id] > p").filter({ hasText: LINES[240]! });
+  await expect(neighbor).toBeVisible();
+  const original = await field(editor).elementHandle();
+  await tick(editor, "3").check();
+  await expect(neighbor).toHaveCount(0);
+  await expect(field(editor)).toHaveValue(/One combined rule/);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("p:visible").filter({ hasText: LINES[240]! })).toHaveCount(1);
+  await page.emulateMedia({ media: "screen" });
+  await tick(editor, "3").uncheck();
+  await expect(neighbor).toBeVisible();
+  expect(await original!.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+for (const [ids, view] of [
+  ["4.2,4.3", "Redline"],
+  ["2", "Redline"],
+  ["2", "Clean"],
+  ["2", "Changes only"],
+] as const) {
+  test(`Combined anchors the adopted paragraph for ${ids} in ${view}`, async ({ page }) => {
+    await signIn(page, CHAIR);
+    await page.goto(`/#/birthday-party/combine?sel=${ids}&passage=bylaws:246`);
+    await page.getByRole("radio", { name: view }).check({ force: true });
+    const original = page.locator('#doc-bylaws > .doc > p[data-para="244-249"]').filter({ hasText: L246 });
+    const conflict = page.locator("#doc-bylaws > .doc > .hunk .conflict");
+    const url = page.url();
+    await expect(original).toBeVisible();
+    if (ids === "4.2,4.3") await expect(conflict).toBeVisible();
+    await selectSentence(page, L246);
+    await page.locator(".selection-menu").getByRole("button", { name: "Propose a change" }).click();
+    const editor = page.getByRole("region", { name: "Propose a change" });
+    await expect(editor).toBeVisible();
+    await expect(original).toBeHidden();
+    const jumper = page.getByRole("group", { name: "Changes", exact: true });
+    await expect(jumper).toHaveCount(0);
+    if (ids === "4.2,4.3") {
+      await expect(conflict).toBeHidden();
+      await expect(editor.locator(".editor-selected .conflict")).toBeVisible();
+      await page.emulateMedia({ media: "print" });
+      await expect(conflict).toBeVisible();
+      await expect(original).toBeVisible();
+      await expect(editor).toBeHidden();
+      await page.emulateMedia({ media: "screen" });
+    } else {
+      await expect(field(editor)).toHaveValue(has(L245));
+      await expect(field(editor)).toHaveValue(has(LINES[248]!));
+    }
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(original).toBeVisible();
+    if (view !== "Clean") await expect(jumper).toBeVisible();
+    if (ids === "4.2,4.3") await expect(conflict).toBeVisible();
+    await expect(page).toHaveURL(url);
+  });
+}
+
+test("Present shortcuts stay off while typing in Combined's inline editor", async ({ page }) => {
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/combine?sel=2&present=1&passage=bylaws:246");
+  await selectSentence(page, L246);
+  await page.locator(".selection-menu").getByRole("button", { name: "Propose a change" }).click();
+  const wording = field(page.getByRole("region", { name: "Propose a change" }));
+  await expect(wording).toBeFocused();
+  await wording.fill("");
+  await page.evaluate(() => {
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      if (this.matches(".hunk, .context-head")) document.body.setAttribute("data-jumped", "");
+      scroll.call(this, options);
+    };
+  });
+  await wording.pressSequentially("np");
+  await expect(wording).toHaveValue("np");
+  await expect(page.locator("body[data-jumped]")).toHaveCount(0);
 });

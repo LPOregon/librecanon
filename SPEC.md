@@ -1726,15 +1726,18 @@ blank of the draft, of a selected proposal or of the target is a Save problem ("
 blank"), so typed or pasted double brackets are never filed as an undefined blank; single
 brackets are ordinary wording.
 
-**In place on Text** (decided 2026-11-29; #25). **Suggest wording** (formerly Propose a change; #119) from a selection in Text
+**In place on Text and Combined** (#25, #68). **Suggest wording** (formerly Propose a change; #119) from a selection in Text
 opens the same editor where the selected paragraphs sat in the document: the paragraphs it covers
 are hidden, the wording field comes first with the motion's preview directly under it, and Cancel
 or Escape restores them and returns focus to the first. The selection's line range, the draft
 key, the merge and the save are unchanged. While it is open the selection menu, the document
 switch, **New proposal** and the floating **Contents** button are hidden, and following a link
-out of the page with typed wording asks first, as Cancel does; the back button is not guarded (the
-wording survives as the draft, the title and explanation do not). Every other entry (Combined,
-Edit, Amend, New proposal, Write the wording, Preview wording) keeps the sheet. Reason: a plain
+out of the page with typed wording asks first, as Cancel does. Back and Forward through numbered
+entries in this app also ask before leaving typed wording or edited metadata. The title and
+explanation are part of a saved local draft when wording has been edited. **Propose a change** from
+an unchanged passage on Combined opens in place over the passage, using Combined’s selected proposals
+and blank picks. Combined’s chosen text remains available in print during editing. **Edit**, **Amend**,
+**New proposal**, **Write the wording** and **Preview wording** use the sheet. A plain
 text field keeps native plain-text input, undo, mobile keyboards and screen-reader behaviour, and
 #9's line-range addressing, while editing where the text sits; a fully editable document
 (`contenteditable`) was not built, since it gives those up for the same result. Whatever the
@@ -1891,7 +1894,7 @@ member to choose wording or reconcile in the wording field.
   than matching quoted text by first-occurrence substring or visible line breaks. Consecutive
   source sentences therefore render as flowing paragraphs (§4) across Text, Combined and Proposal.
   The selected passage opens in the editor's wording field with a live redline as they type; from
-  Text the field opens in place of the passage in the document ("In place on Text" above; #25). "Add a new
+  Text and Combined the field opens in place of the passage in the document (see "In place on Text and Combined"). "Add a new
   section after this one" is available at section ends.
 - **Progressive disclosure** (decided 2026-11-14): initially show current wording, editable wording,
   live redline, title and every explanation field required by the set's template. Optional

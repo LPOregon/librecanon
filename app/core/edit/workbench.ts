@@ -181,7 +181,7 @@ export type PassageView = {
  * the far side of blank lines from the paragraph it belongs beside. Slide it right over blank lines (the lines rotate with it) to the
  * first position that touches the range; null when none does.
  */
-function placedInsertion(
+export function placedInsertion(
   base: readonly string[],
   at: number,
   rep: readonly string[],

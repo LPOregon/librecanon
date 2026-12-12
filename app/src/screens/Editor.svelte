@@ -34,7 +34,7 @@
   import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
   import { hashFor } from "../../core/route";
   import { ensureWorkerSession, mayComment, mayPropose, session } from "../../core/session";
-  import { checkWriteRecord, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
+  import { checkWriteRecord, guardTraversal, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
   import { editsOf } from "../../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../../core/merge/merge";
@@ -133,6 +133,7 @@
     open,
     onClose,
     inPlace = false,
+    onCoverage,
   }: {
     set: SetSnapshot;
     /** The proposal being amended. */
@@ -141,8 +142,9 @@
     proposal?: SnapProposal;
     open: EditOpen;
     onClose: () => void;
-    /** Render where the passage sat in the document instead of in a sheet (Text's Propose a change). */
+    /** Render where the passage sat in Text or Combined. */
     inPlace?: boolean;
+    onCoverage?: (docId: string, range: [number, number]) => void;
   } = $props();
 
   // The proposals borrowed from stay at the revision they were ticked at; a newer one is reviewed before it is used. `set` is the
@@ -428,6 +430,13 @@
       ]),
     ),
   );
+  const firstVisible = $derived(views.get(passages[0]?.key ?? -1)?.visible);
+  const visibleStart = $derived(firstVisible?.[0]);
+  const visibleEnd = $derived(firstVisible?.[1]);
+  $effect(() => {
+    const docId = open.passages[0]?.docId;
+    if (docId && visibleStart !== undefined && visibleEnd !== undefined) untrack(() => onCoverage?.(docId, [visibleStart, visibleEnd]));
+  });
   const offers = $derived.by(() => {
     const found = offersFor(
       set,
@@ -653,16 +662,21 @@
   let agreeDate = $state(new Date().toLocaleDateString("en-CA"));
   let sheetOpen = $state(true);
   let confirmDiscard = $state(false);
+  let initialTitle = untrack(() => title);
+  const initialSections = untrack(() => JSON.stringify(sections));
   // Drafts are deleted only on a decision to discard (or when there is nothing typed): a close that was not asked about keeps them.
   let discarded = false;
   let keepBtn: HTMLButtonElement | undefined = $state();
   // Cancel, Close and Escape on typed wording ask first: the draft is deleted with the editor (unless a save's result is unknown).
-  const beforeClose = (): boolean => {
-    if (accepted || elsewhere || $writeRecovery !== null || !passages.some(typedDirtyNow)) return true;
+  const allowClose = (includeMetadata: boolean): boolean => {
+    if (accepted || elsewhere || $writeRecovery !== null) return true;
+    const metadataChanged = includeMetadata && (title !== initialTitle || JSON.stringify(sections) !== initialSections);
+    if (!metadataChanged && !passages.some(typedDirtyNow)) return true;
     confirmDiscard = true;
     void tick().then(() => keepBtn?.focus());
     return false;
   };
+  const beforeClose = () => allowClose(false);
   const typedDirtyNow = (p: Passage): boolean => typedDirty(p, currentOf(p));
   /** The wording of this passage that goes in this motion: the person's, with any change they left out kept as it was. */
   const motionOf = (p: Passage): string => {
@@ -1254,7 +1268,7 @@
           focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
       });
     if (!inPlace) return;
-    // shortcut: the back button is not guarded; the typed wording survives as the draft. Add a route guard if members lose titles this way.
+    const unregister = guardTraversal(() => allowClose(true));
     // Bubble phase: a link whose own handler already stopped navigation (Skip to content) is not a way out; a modified click opens another tab.
     const guard = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -1262,7 +1276,10 @@
       if (link && !link.getAttribute("href")!.startsWith(`#${uid}`) && !beforeClose()) e.preventDefault();
     };
     document.addEventListener("click", guard);
-    return () => document.removeEventListener("click", guard);
+    return () => {
+      unregister();
+      document.removeEventListener("click", guard);
+    };
   });
   const saveLabel = $derived(
     agreeing
@@ -1866,7 +1883,10 @@
         onclick={() => {
           capturing = false;
           // The idea was titled from the heading above; a proposal is named by its writer.
-          if (title === open.capture?.title) title = "";
+          if (title === open.capture?.title) {
+            title = "";
+            initialTitle = "";
+          }
           requestAnimationFrame(() =>
             focusId(
               !title.trim()

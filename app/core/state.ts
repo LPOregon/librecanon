@@ -33,8 +33,24 @@ export function patchListView(set: string, patch: Partial<ListView>): void {
 export const arrived = atom<Route | null>(null);
 /** How a route was reached. "quiet": the first load, or an edit of the URL in place. "push": a new history entry. "traverse": Back or Forward. */
 type How = "quiet" | "push" | "traverse";
-/** Marks a history entry the app has already shown, which tells Back and Forward from a followed link. */
-const SEEN = { librecanon: true };
+// Positions are relative to a run of known entries. A legacy entry starts a new run because its distance is unknown.
+const newHistoryRun = () => crypto.getRandomValues(new Uint32Array(2)).join("-");
+let historyRun: string | undefined;
+let position = 0;
+let returningFrom: number | undefined;
+const entry = () => {
+  // The Worker imports this module too. Generate the first run ID only when the browser writes history.
+  historyRun ??= newHistoryRun();
+  return { librecanon: true, historyRun, position };
+};
+let allowTraversal: (() => boolean) | undefined;
+
+export function guardTraversal(allow: () => boolean): () => void {
+  allowTraversal = allow;
+  return () => {
+    if (allowTraversal === allow) allowTraversal = undefined;
+  };
+}
 
 let started = false;
 /** The URL the route was last asked to follow, synchronously (the route atom itself updates inside a view transition). */
@@ -81,6 +97,7 @@ function setRoute(next: Route, how: How): void {
 
 /** The one in-app navigation: URL and route change together. A selection edit on the same screen uses "replace"; no transition. */
 export function navigate(next: Route, mode: "push" | "replace" = "push"): void {
+  if (returningFrom !== undefined) return;
   // A late "replace" from a screen already being left (a snapshot refresh mid-transition) must not overwrite the URL that screen was left for.
   if (mode === "replace" && followed) {
     const cur = parseHash(followed);
@@ -88,8 +105,10 @@ export function navigate(next: Route, mode: "push" | "replace" = "push"): void {
   }
   const url = hashFor(next);
   // Compare canonical forms: the browser percent-encodes characters such as `>` in the fragment.
-  if (hashFor(parseHash(window.location.hash || "#/")) !== url)
-    window.history[mode === "push" ? "pushState" : "replaceState"](SEEN, "", url);
+  if (hashFor(parseHash(window.location.hash || "#/")) !== url) {
+    if (mode === "push") position++;
+    window.history[mode === "push" ? "pushState" : "replaceState"](entry(), "", url);
+  }
   accept(next, mode === "push" ? "push" : "quiet");
 }
 
@@ -97,18 +116,50 @@ export function navigate(next: Route, mode: "push" | "replace" = "push"): void {
 export function init(): Promise<void> {
   if (started) return Promise.resolve();
   started = true;
-  window.history.replaceState(SEEN, "");
+  const initial = window.history.state;
+  if (initial?.librecanon === true && typeof initial.historyRun === "string" && Number.isSafeInteger(initial.position)) {
+    historyRun = initial.historyRun;
+    position = initial.position;
+  }
+  window.history.replaceState(entry(), "");
   accept(parseHash(window.location.hash || "#/"), "quiet");
   /** The boot redirect below changes the hash too, but it is still the first load. */
   let redirect = "";
   // hashchange and popstate both fire on most traversals; the second finds the route already current and does nothing.
   const follow = () => {
-    const seen = window.history.state?.librecanon === true;
-    if (!seen) window.history.replaceState(SEEN, "");
-    const next = parseHash(window.location.hash || "#/");
+    const state = window.history.state;
+    const seen = state?.librecanon === true;
+    let next = parseHash(window.location.hash || "#/");
+    if (seen && state.historyRun === historyRun && Number.isSafeInteger(state.position)) {
+      const destination = state.position as number;
+      if (returningFrom !== undefined) {
+        if (destination === position) returningFrom = undefined;
+        else if (destination !== returningFrom) {
+          returningFrom = destination;
+          window.history.go(position - destination);
+        }
+        return;
+      }
+      if (destination !== position && hashFor(next) !== followed && allowTraversal?.() === false) {
+        returningFrom = destination;
+        window.history.go(position - destination);
+        return;
+      }
+      position = destination;
+    } else {
+      returningFrom = undefined;
+      if (seen) {
+        historyRun = newHistoryRun();
+        position = 0;
+      } else position++;
+      window.history.replaceState(entry(), "");
+    }
     // With one set the picker has nothing to choose: replace it (Back must not bounce off it) with the set's text.
     const only = next.kind === "picker" ? singleSet() : undefined;
-    if (only) return window.location.replace(hashFor({ kind: "text", set: only.id }));
+    if (only) {
+      next = { kind: "text", set: only.id };
+      window.history.replaceState(entry(), "", hashFor(next));
+    }
     const url = hashFor(next);
     if (url === followed) return; // the route is set inside a view transition, so it can lag the event that asked for it
     followed = url;
