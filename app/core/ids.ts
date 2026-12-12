@@ -2,6 +2,8 @@
 // Ids are permanent: the caller passes every id ever used in the set, withdrawn ones included, so none is reused.
 
 const LETTER_ID = /^[A-Z]+$/;
+export const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
+export const FILING_KEY = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 const letterValue = (s: string): number => {
   let n = 0;

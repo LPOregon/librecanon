@@ -63,6 +63,40 @@ const expectPrivate = (res: Response) => {
   expect(res.headers.get("content-type")).toContain("application/json");
 };
 
+it("checks a filing only for its author with a current role, even on a public instance", async () => {
+  const key = "11111111-1111-4111-8111-111111111111";
+  const bodyHash = await sha256Hex("draft");
+  const print = await fingerprint(ME, KEY);
+  const other = "other@example.org";
+  const otherPrint = await fingerprint(other, KEY);
+  await setVisibility("public");
+  await addSet(t.db);
+  await addMember(t.db, { fingerprint: print, name: "Author", roles: { "birthday-party": "member" } });
+  await addMember(t.db, { fingerprint: otherPrint, name: "Other", roles: { "birthday-party": "chair" } });
+  await addProposal(t.db, { id: "A", number: 1, changes: {} });
+  await t.db
+    .prepare("UPDATE proposals SET filing_key_hash = ?, filing_body_hash = ?, proposer_fingerprint = ?")
+    .bind(await sha256Hex(key), bodyHash, print)
+    .run();
+  const read = async (email?: string, owner = print, filingKey = key) =>
+    (await handleRead(
+      get("/api/filing?set=birthday-party", email, {
+        headers: { "x-librecanon-owner": await sha256Hex("activity:" + owner), "x-librecanon-filing-key": filingKey },
+      }),
+      deps(),
+    ))!;
+  const mine = await read(ME);
+  expect(mine?.status).toBe(200);
+  expectPrivate(mine);
+  expect(await body(mine)).toEqual({ filing: { id: "A", number: 1, bodyHash } });
+  expect(await body(await read(other, otherPrint))).toEqual({ filing: null });
+  expect((await read(other)).status).toBe(409);
+  expect((await read()).status).toBe(401);
+  expect((await read(ME, print, "bad")).status).toBe(400);
+  await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(print).run();
+  expect((await read(ME)).status).toBe(403);
+});
+
 describe("routing", () => {
   it("ignores paths it does not serve", async () => {
     expect(await handleRead(get("/api/comment", ME), deps())).toBeNull();

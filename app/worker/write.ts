@@ -267,7 +267,7 @@ const ROUTES: Route[] = [
   {
     label: "propose",
     path: /^\/api\/propose$/,
-    keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom"],
+    keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom", "filingKey", "parentRev"],
     maxBytes: 1_300_000,
     run: propose,
   },

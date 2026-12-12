@@ -27,13 +27,13 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { Action } from "svelte/action";
   import { recoveryFocus } from "../recoveryFocus";
   import Toast from "../Toast.svelte";
   import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
   import { hashFor } from "../../core/route";
-  import { ensureWorkerSession, mayComment, mayPropose, session } from "../../core/session";
+  import { ensureWorkerSession, mayComment, mayPropose, session, sessionEpoch } from "../../core/session";
   import { checkWriteRecord, guardTraversal, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
   import { editsOf } from "../../core/merge/difflib";
@@ -80,6 +80,9 @@
   import CitationWarnings from "./CitationWarnings.svelte";
   import EditorSources from "./EditorSources.svelte";
   import EditorReview from "./EditorReview.svelte";
+  import EditorMotions from "./EditorMotions.svelte";
+  import { motionBlanks, motionBody, splitMotion, writtenSections, type Motion } from "../../core/edit/motions";
+  import { checkMotion, fileMotions } from "../../core/edit/fileMotions";
   import { applyChanges, filedBy, filedEntry, wordChanges, type WordChange } from "../../core/edit/changes";
   import type { SnapProposal, SetSnapshot } from "../../core/snapshot";
   import {
@@ -103,6 +106,7 @@
   import {
     amendmentTitle,
     blankNamesIn,
+    checkBlank,
     credit,
     defaultTitle,
     headingText,
@@ -233,14 +237,16 @@
   let nextKey = 0;
   /** Title and sections a restored draft carried; read once by the initial state of both. */
   let restored: SavedDraft | null = null;
-  const makePassage = (seed: Seed): Passage => {
+  const hasGroup = (draft: SavedDraft | null) => !!(draft?.motions || draft?.motionsInvalid);
+  const readPassageDraft = (key: string, doc: string) => readDraft(key, splitlines(working(doc)).length, localStorage);
+  // Opened from a suggestion, an earlier unsent draft on the same lines does not replace it.
+  const savedDraftOf = (seed: Seed) =>
+    open.agree?.suggestion || open.suggestionOffer ? null : readPassageDraft(draftKeyOf(seed), seed.docId);
+  const makePassage = (seed: Seed, saved: SavedDraft | null): Passage => {
     const initial = seed.section ? "" : wordingOf(splitlines(working(seed.docId)), seed.start, seed.end);
     const draft = draftKeyOf(seed);
-    // Opened from a suggestion, the editor starts on the suggestion: an earlier unsent draft on the same lines does not replace it.
-    const saved =
-      open.agree?.suggestion || open.suggestionOffer ? null : readDraft(draft, splitlines(working(seed.docId)).length, localStorage);
     const section = !!seed.section;
-    if (saved && !restored && (saved.title !== undefined || saved.body)) restored = saved;
+    if (saved && !restored && (saved.title !== undefined || saved.body || saved.motions || saved.motionsInvalid)) restored = saved;
     // A restored draft counts as typing, begun from the text the passage is written on.
     const offer = open.suggestionOffer ?? open.agree?.suggestion;
     let suggested: string | null = null;
@@ -268,8 +274,9 @@
       filed: section ? [] : (saved?.filed ?? []),
     };
   };
-  const forget = (p: Passage) => {
+  const forget = (p: Passage, ownGroup = false) => {
     try {
+      if (!ownGroup && hasGroup(readPassageDraft(p.draft, p.seed.docId))) return;
       localStorage.removeItem(p.draft);
     } catch {
       /* ignore */
@@ -283,8 +290,9 @@
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
   const persist = (p: Passage) => {
-    if (accepted || elsewhere || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
+    if (accepted || elsewhere || motions || motionsInvalid || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
     try {
+      if (hasGroup(readPassageDraft(p.draft, p.seed.docId))) return;
       if (!typedDirtyNow(p)) localStorage.removeItem(p.draft);
       else
         localStorage.setItem(
@@ -303,7 +311,58 @@
     }
   };
 
-  let passages = $state<Passage[]>(untrack(() => open.passages.map(makePassage)));
+  const initialDrafts = untrack(() => open.passages.map(savedDraftOf));
+  const groupRestoreBlocked = (initialDrafts.length > 1 || untrack(() => open.refiledFrom !== undefined)) && initialDrafts.some(hasGroup);
+  let passages = $state<Passage[]>(untrack(() => open.passages.map((seed, i) => makePassage(seed, initialDrafts[i] ?? null))));
+  let motions = $state<Motion[] | null>(untrack(() => (groupRestoreBlocked ? null : (restored?.motions ?? null))));
+  const motionsInvalid = groupRestoreBlocked || untrack(() => restored?.motionsInvalid === true);
+  if (untrack(() => motions || motionsInvalid)) capturing = false;
+  const draftOwner = untrack(() => session.get()?.activityOwner);
+  const openedParent = untrack(() => parent);
+  const pinnedMotionTarget = JSON.stringify(
+    Object.keys(lineagePins)
+      .sort()
+      .map((id) => [id, lineagePins[id]!.revision]),
+  );
+  let motionsTarget = $state(untrack(() => restored?.motionTarget ?? (openedParent ? undefined : pinnedMotionTarget)));
+  let editorAlive = true;
+  onDestroy(() => {
+    editorAlive = false;
+  });
+  let motionStorageFailed = $state(false);
+  let motionIssue = $state<{ key: string; message: string; href?: string } | null>(null);
+  let motionStatus = $state("");
+  let motionNeedsRefresh = $state(untrack(() => motions?.some((row) => row.filed) ?? false));
+  let checkedMotion = $state<string | null>(null);
+  let motionButton: HTMLButtonElement | undefined = $state();
+  let motionCloseButton: HTMLButtonElement | undefined = $state();
+  let motionPanel: HTMLElement | undefined = $state();
+  const motionOwnerChanged = $derived(!!$session?.activityOwner && $session.activityOwner !== draftOwner);
+  let motionsSpan = $state<[number, number] | undefined>(untrack(() => restored?.span));
+  let motionsWorking = $state(untrack(() => restored?.text ?? ""));
+  const persistMotions = (rows: Motion[]): boolean => {
+    const passage = passages[0];
+    if (!editorAlive || !passage || !draftOwner || session.get()?.activityOwner !== draftOwner || elsewhere) return false;
+    try {
+      localStorage.setItem(
+        passage.draft,
+        JSON.stringify({
+          span: motionsSpan,
+          text: motionsWorking,
+          title,
+          body: sections,
+          filed: passage.filed,
+          motions: rows,
+          motionTarget: motionsTarget,
+        }),
+      );
+      motionStorageFailed = false;
+      return true;
+    } catch {
+      motionStorageFailed = true;
+      return false;
+    }
+  };
   // Two tabs on one draft would overwrite each other's typing and saves. Storage holds only the draft (SPEC §20), so no lock is kept
   // there: a same-origin channel asks whether another tab has this draft open, and if one answers, this tab is read-only.
   let elsewhere = $state(false);
@@ -346,7 +405,7 @@
   const useSelected = (key: number) => {
     confirmUse = null;
     const gone = passages.find((p) => p.key === key);
-    if (gone) forget(gone);
+    if (gone) forgetOwn(gone);
     passages = passages.map((p) => (p.key === key ? { ...p, text: null, span: null } : p));
     void tick().then(() => focusId(`${uid}-p${key}`));
   };
@@ -358,7 +417,7 @@
   };
   const removePassage = (key: number) => {
     const gone = passages.find((p) => p.key === key);
-    if (gone) forget(gone);
+    if (gone) forgetOwn(gone);
     passages = passages.filter((p) => p.key !== key);
   };
   const order = (a: Passage, b: Passage) =>
@@ -669,6 +728,11 @@
   let keepBtn: HTMLButtonElement | undefined = $state();
   // Cancel, Close and Escape on typed wording ask first: the draft is deleted with the editor (unless a save's result is unknown).
   const allowClose = (includeMetadata: boolean): boolean => {
+    if (motions) {
+      if (busy) return false;
+      return !motionStorageFailed || window.confirm("These changes couldn't be saved in this browser. Close and lose the unsaved changes?");
+    }
+    if (motionsInvalid) return true;
     if (accepted || elsewhere || $writeRecovery !== null) return true;
     const metadataChanged = includeMetadata && (title !== initialTitle || JSON.stringify(sections) !== initialSections);
     if (!metadataChanged && !passages.some(typedDirtyNow)) return true;
@@ -712,6 +776,207 @@
   );
   const toggleChange = (passage: number, change: string, on: boolean) =>
     (included = { ...included, [passage]: { ...included[passage], [change]: on } });
+  const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
+  const canSplit = $derived(
+    passages.length === 1 &&
+      passages[0]?.kind === "wording" &&
+      mayWrite &&
+      !!draftOwner &&
+      !proposal &&
+      !capturing &&
+      !open.idea &&
+      !open.suggestionOffer &&
+      open.refiledFrom === undefined &&
+      !agreeing &&
+      !stale &&
+      !warnThird &&
+      !elsewhere &&
+      !blocked,
+  );
+  const splitReady = $derived(
+    canSplit &&
+      openConflicts.length === 0 &&
+      reviewPassages[0]?.changes.some((c) => c.included) &&
+      reviewPassages[0]?.changes.some((c) => !c.included && c.filedAs === undefined),
+  );
+  const prepareMotions = async () => {
+    const p = passages[0];
+    if (!p || !splitReady) return;
+    if (hasGroup(readPassageDraft(p.draft, p.seed.docId))) {
+      error = "This passage already has separate motions saved. Close it and reopen to continue.";
+      return;
+    }
+    const pair = splitMotion(
+      currentOf(p),
+      {
+        filingKey: crypto.randomUUID(),
+        wording: shown(p),
+        title: title.trim() || (parent ? amendmentTitleFor(parent.id, p) : ""),
+        sections,
+        blanks,
+        competing,
+      },
+      new Set(reviewPassages[0]?.changes.filter((c) => c.included).map((c) => c.key)),
+      p.filed,
+      crypto.randomUUID(),
+    );
+    if (!pair) return;
+    if (parent) pair[1].title = amendmentTitleFor(parent.id, p);
+    motionsWorking = shown(p);
+    motionsSpan = fspan(p);
+    motionsTarget = pinnedMotionTarget;
+    motions = pair;
+    persistMotions(motions);
+    await tick();
+    document.getElementById(uid + "-motions-heading")?.focus();
+  };
+  const returnToPassage = () => {
+    const p = passages[0];
+    if (!p || motionStale || !window.confirm("Return to the working passage and discard the separate drafts?")) return;
+    motions = null;
+    motionStorageFailed = false;
+    forget(p, true);
+    persist(p);
+    void tick().then(() => focusId(uid + "-p" + p.key));
+  };
+  const motionStale = $derived(
+    stale ||
+      motionsTarget !== pinnedMotionTarget ||
+      (openedParent !== undefined && liveTarget(openedParent)?.revision !== openedParent.revision) ||
+      Object.entries(lineagePins).some(([id, pin]) => liveSet.proposals.find((p) => p.id === id)?.revision !== pin.revision),
+  );
+  const motionParentBehind = $derived(blockingParent(openedParent && liveTarget(openedParent)));
+  const remainingMotions = $derived(motions?.filter((row) => !row.filed).length ?? 0);
+  const pendingMotion = $derived(motions?.find((row) => row.pendingHash));
+  const motionRecovery = $derived(motionNeedsRefresh || (!!pendingMotion && checkedMotion !== pendingMotion.filingKey) || blocked);
+
+  const settleMotions = () => {
+    const p = passages[0];
+    if (!p || !motions || motionNeedsRefresh || motions.some((row) => !row.filed) || motionStorageFailed) return;
+    accepted = true;
+    forget(p, true);
+  };
+  const validMotion = (row: Motion, p: Passage): string | undefined => {
+    if (!row.title.trim()) return "Enter a title for this motion.";
+    if (sameWording(row.wording, currentOf(p))) return "The proposed wording is unchanged.";
+    const missing = !openedParent ? missingRequiredHeadings(set.config.template, row.sections) : [];
+    if (open.capture && missing.length) return "Complete the required fields for this motion: " + missing.join(", ") + ".";
+    const defined = new Set(blankNamesIn(currentOf(p)));
+    for (const name of new Set(blankNamesIn(row.wording))) {
+      const blank = row.blanks.find((b) => b.name === name);
+      if (!blank) {
+        if (!defined.has(name)) return "This motion uses an undefined blank. Choose a value or reword it.";
+        continue;
+      }
+      const result = checkBlank(blank);
+      if ("error" in result) return result.error;
+    }
+  };
+  const focusMotionAction = async () => {
+    await tick();
+    if (motionRecovery || !motionIssue) (motionButton ?? motionCloseButton)?.focus();
+    else motionPanel?.querySelector<HTMLElement>("[data-motion-issue]")?.focus();
+  };
+  const submitMotions = async () => {
+    const p = passages[0];
+    const rows = motions;
+    const span = motionsSpan;
+    if (busy || !rows || !p || !span || motionRecovery || !draftOwner || motionStale || !mayWrite || elsewhere || warnThird) return;
+    const epoch = sessionEpoch();
+    const eligible = () =>
+      editorAlive &&
+      sessionEpoch() === epoch &&
+      session.get()?.activityOwner === draftOwner &&
+      !motionStale &&
+      mayWrite &&
+      !elsewhere &&
+      !warnThird &&
+      !motionParentBehind;
+    if (!eligible()) return;
+    motionIssue = null;
+    motionStatus = "";
+    for (const row of rows) {
+      if (row.filed) continue;
+      const message = validMotion(row, p);
+      if (message) {
+        motionIssue = { key: row.filingKey, message };
+        await focusMotionAction();
+        return;
+      }
+    }
+    if (
+      !open.capture &&
+      !openedParent &&
+      rows.some((row) => !row.filed && missingRequiredHeadings(set.config.template, row.sections).length) &&
+      !window.confirm("Some motions are missing reasons required for publication. File anyway?")
+    )
+      return;
+    busy = true;
+    checkedMotion = null;
+    const alreadyFiled = new Set(rows.flatMap((row) => (row.filed ? [row.filed.number] : [])));
+    try {
+      const stop = await fileMotions(
+        rows,
+        (row) => motionBody(set, openedParent, p.seed.docId, working(p.seed.docId), span, row),
+        eligible,
+        persistMotions,
+      );
+      if (!editorAlive || epoch !== sessionEpoch()) return;
+      motionIssue = stop;
+      motionNeedsRefresh = stop?.refresh === true;
+      if (openedParent)
+        for (const row of rows)
+          if (row.filed && !alreadyFiled.has(row.filed.number))
+            void markOwnActivity(set.id, openedParent.number, "amendments", row.filed.number);
+      settleMotions();
+    } finally {
+      busy = false;
+      await focusMotionAction();
+    }
+  };
+  const checkMotionRecord = async () => {
+    if (busy || !motions || !draftOwner || session.get()?.activityOwner !== draftOwner || elsewhere) return;
+    const epoch = sessionEpoch();
+    const row = pendingMotion;
+    busy = true;
+    checkedMotion = null;
+    motionStatus = "";
+    motionIssue = null;
+    try {
+      const result = row ? await checkMotion(set.id, row, draftOwner) : null;
+      await checkWriteRecord();
+      if (!editorAlive || epoch !== sessionEpoch()) return;
+      if ($writeRecovery !== null) throw new Error("record is still pending");
+      motionNeedsRefresh = false;
+      if (row && result === "unseen") {
+        checkedMotion = row.filingKey;
+        motionStatus = motionStale || motionParentBehind ? "No filing found yet." : "No filing found yet. You can retry this submission.";
+      } else if (row && result && typeof result !== "string" && result.different) {
+        const id = result.different.id;
+        motionIssue = {
+          key: row.filingKey,
+          message: "Filing #" + id + " has different wording or details. Your draft is kept below.",
+          href: hashFor({ kind: "proposal", set: set.id, id }),
+        };
+      } else if (row && result && typeof result !== "string" && result.filed) {
+        const filed = result.filed;
+        motions = motions.map((r) => (r.filingKey === row.filingKey ? { ...r, pendingHash: undefined, filed } : r));
+        persistMotions(motions);
+        if (openedParent) void markOwnActivity(set.id, openedParent.number, "amendments", filed.number);
+      } else {
+        persistMotions(motions);
+      }
+      settleMotions();
+    } catch {
+      if (epoch === sessionEpoch()) {
+        motionNeedsRefresh = true;
+        motionStatus = "Couldn't check the record. Try again.";
+      }
+    } finally {
+      busy = false;
+      await focusMotionAction();
+    }
+  };
   // Cancel after a confirmed save still goes where the save leads.
   $effect(() => {
     if (sheetOpen) return;
@@ -720,7 +985,8 @@
     const goTo = after?.goTo;
     // Cancel forgets the unsent wording, unless a save's result is still unknown: then it is the only copy.
     // The draft another tab has open is that tab's to keep or discard.
-    if (!accepted && !elsewhere && $writeRecovery === null && (discarded || !passages.some(typedDirtyNow))) passages.forEach(forgetOwn);
+    if (!motions && !motionsInvalid && !accepted && !elsewhere && $writeRecovery === null && (discarded || !passages.some(typedDirtyNow)))
+      passages.forEach(forgetOwn);
     onClose();
     if (goTo)
       void refreshSnapshot().then(
@@ -994,8 +1260,15 @@
   const addPassage = async (seed: Seed) => {
     adding = false;
     const same = passages.find((p) => touches(p.seed, seed));
+    const saved = same ? null : savedDraftOf(seed);
+    if (hasGroup(saved)) {
+      addedNote = "This passage has separate motions saved. Open it on its own to continue.";
+      await tick();
+      addBtn?.focus();
+      return;
+    }
     addedNote = same ? "That passage is already part of this change." : "";
-    const target = same ?? makePassage(seed);
+    const target = same ?? makePassage(seed, saved);
     if (!same) passages = [...passages, target];
     await tick();
     focusId(`${uid}-p${target.key}${target.kind === "section" ? "-heading" : ""}`);
@@ -1032,13 +1305,10 @@
       // The button is off while the text is stale, but a read can land between the click and here: never write over a revision never seen.
       if (stale) throw new Error("The text changed after you selected this passage. Cancel and select it again.");
       const edited = docs.filter((d) => d.changed).map((d) => ({ doc: d.id, text: d.seeded ?? buildFileText(working(d.id), d.built) }));
-      const written = sections.filter((s) => s.text.trim()).map((s) => ({ heading: s.heading, text: s.text.trim() }));
+      const written = writtenSections(sections);
       // Only a blank whose `[[name]]` is still in a text is kept: one the person typed away is not sent.
       const texts = set.documents.map((d) => docs.find((x) => x.id === d.id)?.built.join("\n") ?? working(d.id));
-      const metaBlanks: Record<string, { label: string; candidates: string[] }> = {};
-      for (const b of blanks)
-        if (texts.some((t) => t.includes(`[[${b.name}]]`)))
-          metaBlanks[b.name] = { label: tidy(b.label) || b.name, candidates: b.options.map(tidy).filter(Boolean) };
+      const metaBlanks = motionBlanks(blanks, texts);
       // An edit of only the title, the explanation or the blanks is a real change; a new proposal or an amendment must change text.
       const metaChanged =
         !!proposal &&
@@ -1245,7 +1515,6 @@
     }
   };
 
-  const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
   const heading = $derived(
     agreeing
       ? `Preview wording · #${proposal?.id}`
@@ -1262,7 +1531,8 @@
   // In place the app around the editor is not inert as it is under the sheet: start in the wording, and a link out asks first, as Cancel does.
   onMount(() => {
     const first = ordered[0];
-    if (inPlace || open.capture || open.passages.some((p) => p.highlight))
+    if (motions || motionsInvalid) void tick().then(() => document.getElementById(uid + "-motions-heading")?.focus());
+    else if (inPlace || open.capture || open.passages.some((p) => p.highlight))
       void tick().then(() => {
         if (!focusHighlight() && (inPlace || open.capture) && first)
           focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
@@ -1314,65 +1584,123 @@
 </script>
 
 {#snippet footer()}
-  <div class="editor-footer">
-    <p>
-      {agreeing
-        ? canRecord
-          ? "Agreed wording is part of the permanent record."
-          : ""
-        : open.idea || capturing
-          ? `Visible only to people with a role in ${set.config.name}.`
-          : "Your name and this wording become part of the permanent record."}{#if $snapshot?.visibility === "redacted" && !open.idea && !capturing && (!agreeing || canRecord)}
-        Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
-    </p>
-    <!-- Beside Save, not at the top of a long sheet: a refusal can arrive seconds after the click, and stays until dismissed or saved again. -->
-    {#if error}<p class="notice" role="alert">
-        <span>{error}</span>
-        <button type="button" class="btn is-plain" onclick={() => (error = null)}>Dismiss</button>
-      </p>{/if}
-    {#if showReasonsAsk}<p class="notice" role="alert">
-        <span>
-          No reasons given. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this proposal
-          meanwhile.
-        </span>
-        <button type="button" class="btn is-plain" onclick={firstEmptyReason}>Add reasons</button>
+  {#if motions || motionsInvalid}
+    <div class="editor-footer">
+      {#if motions && !motionOwnerChanged}
+        <p role="status">
+          {motions.length - remainingMotions} filed · {remainingMotions} remaining.
+          {motionStatus}
+        </p>
+      {/if}
+      <div class="editor-actions">
         <button
           type="button"
           class="btn is-plain"
-          disabled={cannotFile}
+          bind:this={motionCloseButton}
+          disabled={busy}
           onclick={() => {
-            reasonsAsked = false; // the notice goes at once, so a second click cannot file twice
-            void save();
+            if (beforeClose()) sheetOpen = false;
           }}
         >
-          File anyway
+          {motions && !remainingMotions && !motionRecovery ? "Done" : "Close"}
         </button>
-      </p>{/if}
-    <div class="editor-actions">
-      <button
-        class="btn is-plain"
-        type="button"
-        onclick={() => {
-          if (beforeClose()) sheetOpen = false;
-        }}
-      >
-        {agreeing && !canRecord ? "Done" : "Cancel"}
-      </button>
-      {#if !agreeing || canRecord}<button
-          class="btn is-primary"
+        {#if motions && !busy && !motionRecovery && !motionStale && !elsewhere && $session?.activityOwner === draftOwner && !motions.some((row) => row.filed || row.pendingHash)}
+          <button type="button" class="btn is-plain" onclick={returnToPassage}>Return to passage</button>
+        {/if}
+        {#if motions && motionRecovery && !motionOwnerChanged}
+          <button
+            type="button"
+            class="btn is-primary"
+            bind:this={motionButton}
+            disabled={busy || elsewhere || !$session || $session.activityOwner !== draftOwner}
+            onclick={checkMotionRecord}
+          >
+            {pendingMotion ? "Check the record" : "Retry refresh"}
+          </button>
+        {:else if motions && remainingMotions && !motionOwnerChanged}
+          <button
+            type="button"
+            class="btn is-primary"
+            bind:this={motionButton}
+            disabled={busy || motionStale || !!motionParentBehind || !mayWrite || elsewhere || !!warnThird}
+            onclick={submitMotions}
+          >
+            {remainingMotions < motions.length
+              ? "File remaining"
+              : remainingMotions === 1
+                ? "File motion"
+                : "File " + remainingMotions + " motions"}
+          </button>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="editor-footer">
+      <p>
+        {agreeing
+          ? canRecord
+            ? "Agreed wording is part of the permanent record."
+            : ""
+          : open.idea || capturing
+            ? `Visible only to people with a role in ${set.config.name}.`
+            : ""}{#if !agreeing && !open.idea && !capturing}{@render filingNotice()}{:else if agreeing && canRecord && $snapshot?.visibility === "redacted"}
+          Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
+      </p>
+      <!-- Beside Save, not at the top of a long sheet: a refusal can arrive seconds after the click, and stays until dismissed or saved again. -->
+      {#if error}<p class="notice" role="alert">
+          <span>{error}</span>
+          <button type="button" class="btn is-plain" onclick={() => (error = null)}>Dismiss</button>
+        </p>{/if}
+      {#if showReasonsAsk}<p class="notice" role="alert">
+          <span>
+            No reasons given. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this proposal
+            meanwhile.
+          </span>
+          <button type="button" class="btn is-plain" onclick={firstEmptyReason}>Add reasons</button>
+          <button
+            type="button"
+            class="btn is-plain"
+            disabled={cannotFile}
+            onclick={() => {
+              reasonsAsked = false; // the notice goes at once, so a second click cannot file twice
+              void save();
+            }}
+          >
+            File anyway
+          </button>
+        </p>{/if}
+      <div class="editor-actions">
+        <button
+          class="btn is-plain"
           type="button"
-          bind:this={saveBtn}
-          disabled={cannotFile || showReasonsAsk}
           onclick={() => {
-            if (!askReasons) return void save();
-            reasonsAsked = true;
-            firstEmptyReason();
+            if (beforeClose()) sheetOpen = false;
           }}
         >
-          {saveLabel}
-        </button>{/if}
+          {agreeing && !canRecord ? "Done" : "Cancel"}
+        </button>
+        {#if !agreeing || canRecord}<button
+            class="btn is-primary"
+            type="button"
+            bind:this={saveBtn}
+            disabled={cannotFile || showReasonsAsk}
+            onclick={() => {
+              if (!askReasons) return void save();
+              reasonsAsked = true;
+              firstEmptyReason();
+            }}
+          >
+            {saveLabel}
+          </button>{/if}
+      </div>
     </div>
-  </div>
+  {/if}
+{/snippet}
+
+{#snippet filingNotice()}
+  Your name and this wording become part of the permanent record.{#if $snapshot?.visibility === "redacted"}
+    Names are hidden from the public on this site, but a name or email address you type here stays visible.
+  {/if}
 {/snippet}
 
 {#snippet sectionField(s: Section, index: number)}
@@ -1411,10 +1739,12 @@
   {#if elsewhere}<p role="alert">
       This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.
     </p>{/if}
-  {#if stale}<p role="alert">
+  {#if stale || (motions && motionStale)}<p role="alert">
       {agreeing
         ? "This item or its wording changed since you opened the preview. Close it and open it again."
-        : "The text changed after you selected this passage. Cancel and select it again."}
+        : motions
+          ? "The target changed. The remaining motions are kept for review."
+          : "The text changed after you selected this passage. Cancel and select it again."}
     </p>{/if}
   {#if agreeing && proposal}<p class="meta">
       Revision {openedRevision} · {isDecided(liveSet, proposal) ? "decided" : proposal.locked ? "under consideration" : "draft"}
@@ -1445,11 +1775,11 @@
       <button type="button" class="btn is-plain" bind:this={keepBtn} onclick={() => (confirmDiscard = false)}>Keep editing</button>
     </p>
   {/if}
-  {#if uncertain}<p>
+  {#if uncertain && !motions}<p>
       <button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Check the record</button> to see
       whether it was saved. Your wording is kept.
     </p>{/if}
-  {#if refreshFailed}<p>
+  {#if refreshFailed && !motions}<p>
       <button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Retry refresh</button> to show what
       was saved.
     </p>{/if}
@@ -1779,6 +2109,10 @@
   <Toast bind:this={toaster} top silent />
   {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
   <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />
+  {#if canSplit && reviewPassages[0] && reviewPassages[0].changes.filter((c) => c.filedAs === undefined).length > 1}
+    <p class="help">Untick changes to put them in a separate motion. The checked changes go in the first motion.</p>
+    <button type="button" class="btn" disabled={!splitReady} onclick={prepareMotions}>Prepare separate motions</button>
+  {/if}
 {/snippet}
 
 {#snippet preview()}
@@ -1978,6 +2312,40 @@
     </details>{/if}
 {/snippet}
 
+{#snippet motionCards()}
+  <h4 id={uid + "-motions-heading"} tabindex="-1">Review separate motions</h4>
+  {#if motionOwnerChanged}
+    <p role="alert">Sign in with the account that prepared these motions to see them again.</p>
+  {:else if groupRestoreBlocked}
+    <p role="alert">Open the passage with saved separate motions on its own to continue.</p>
+  {:else if motionsInvalid}
+    <p role="alert">The saved motion drafts could not be read. The saved copy is still in this browser.</p>
+  {:else if motions && passages[0]}
+    {#if motionParentBehind}<p role="alert">Update #{motionParentBehind.id} to the adopted text before filing these motions.</p>{/if}
+    {#if motionStorageFailed}<p role="alert">
+        The drafts couldn't be saved in this browser. Keep this editor open to retain your changes.
+      </p>{/if}
+    <div bind:this={motionPanel}>
+      <EditorMotions
+        rows={motions}
+        current={currentOf(passages[0])}
+        target={targetSentence}
+        setId={set.id}
+        issue={motionIssue}
+        stale={motionStale}
+        disabled={elsewhere || $session?.activityOwner !== draftOwner || busy || motionRecovery || motionStale}
+        onChange={(rows) => {
+          motions = rows;
+          motionIssue = null;
+          persistMotions(rows);
+          settleMotions();
+        }}
+      />
+    </div>
+    {#if remainingMotions}<p class="meta">{@render filingNotice()}</p>{/if}
+  {/if}
+{/snippet}
+
 {#if inPlace}
   {#if sheetOpen}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions: Escape closes the in-place editor as it closes the sheet -->
@@ -2006,11 +2374,15 @@
       </header>
       <section aria-label="Proposal editor" class="editor">
         {@render notices()}
-        {@render passagesBlock()}
-        {@render preview()}
-        {@render sourcesBlock()}
-        {@render restA()}
-        {@render restB()}
+        {#if motions || motionsInvalid}
+          {@render motionCards()}
+        {:else}
+          {@render passagesBlock()}
+          {@render preview()}
+          {@render sourcesBlock()}
+          {@render restA()}
+          {@render restB()}
+        {/if}
       </section>
       {@render footer()}
     </section>
@@ -2020,11 +2392,15 @@
   <Sheet bind:open={sheetOpen} wide {beforeClose} title={heading} {footer} actions={help}>
     <section aria-label="Proposal editor" class="editor">
       {@render notices()}
-      {@render sourcesBlock()}
-      {@render passagesBlock()}
-      {@render restA()}
-      {@render preview()}
-      {@render restB()}
+      {#if motions || motionsInvalid}
+        {@render motionCards()}
+      {:else}
+        {@render sourcesBlock()}
+        {@render passagesBlock()}
+        {@render restA()}
+        {@render preview()}
+        {@render restB()}
+      {/if}
     </section>
   </Sheet>
 {/if}

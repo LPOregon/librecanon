@@ -93,8 +93,8 @@ intended wording. Never silently interpret brackets or strike markers as instruc
 and compare it live with two proposals. Have a second member share a newer revision while the first
 has unsaved work. Resolve a genuine conflict, record the committee’s agreed wording and reproduce
 that exact revision and manner in its report. Complete this without re-entering the proposal or
-consulting a separate document. #25 settled the editing surface (§9 In place on Text); #46 covers separate motions before
-filing. To take part of an offered amendment separately, record agreed wording and file the rest as
+consulting a separate document. #25 settled the editing surface (§9 In place on Text). Authors can prepare and file
+separate motions from one passage (§9 Working passage, #46). To take part of an offered amendment separately, record agreed wording and file the rest as
 its own proposal, or offer an amendment striking the disputed part (§5).
 
 ### Document first (decided 2026-12-05; #119)
@@ -1368,8 +1368,16 @@ retries the read only. Each screen owns its draft, focus and feedback.
   gives `409` (or `403` when the role is gone) with nothing written, and the client preserves the
   member's unsaved draft in full. Working letters and numbers are allocated by the app and made safe
   by the unique keys; a collision looks again.
+- **Filing keys (#46).** Each motion uses the ordinary `POST /api/propose` transaction. An optional
+  lowercase UUID v4 `filingKey` identifies that request within its set and author. Keyed amendments
+  include the pinned `parentRev` and check it alongside the base and ancestor guards. The proposal
+  and hashes of the filing key and request JSON commit together. A matching retry returns the original
+  ID, number and filing revision without writing or scheduling review again. Different content under
+  a used key returns `409 filing-key-used`. Archives preserve the optional pair of hashes with the
+  proposal. The snapshot, editions and reports omit both.
 - **No committee text in browser storage:** Confirmed changes come directly from the Worker's D1
-  response; nothing confirmed is written to `localStorage` (§20).
+  response. While separate motions remain open, their draft group keeps proposal IDs and numbers
+  from confirmed filings so authors can resume the group (§20).
 - **1-click portable backups (`librecanon-backup`):** a backup is one JSON object (`{ format:
   "librecanon-backup", v, exportedAt, instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals,
   proposalRevisions, minorityReports, minoritySigners, comments, statusEvents, reportRationales, editions,
@@ -1791,7 +1799,7 @@ is reported as such, not as a reason to discard a saved revision.
 #49 extends this shipped workflow with the continuous draft-plus-selection comparison and shared revision updates in §1.
 
 Decided 2026-11-21 and built in #43. The Editor can start from other proposals' wording: a member ticks proposed changes to the
-passage, reads the result, edits it and files one motion. It is the one Editor (no second surface, route or stored format), and the
+passage, reads the result, edits it and files a motion or prepares separate motions (#46). The same Editor handles both and the
 merge it uses is the same as Combined (§6). It shows the composed sentence with its sources and a review note when the
 edits are independently anchored. Hard conflicts show the reason alongside the resolution status and stay open for the
 member to choose wording or reconcile in the wording field.
@@ -1858,6 +1866,16 @@ member to choose wording or reconcile in the wording field.
   passage, the member's wording, the selection and the stored draft, so the next motion can be filed against the same target. When
   every change was filed, and always for an Edit, it closes and goes to the proposal as before. A refused or uncertain save keeps
   everything.
+- **Separate motions (#46).** On a single working passage select the changes for the first draft,
+  leave the other changes unchecked and choose **Prepare separate motions**. Each draft shows its
+  target, exact changes, resulting wording, title and reasons. Revise or remove each separately.
+  Each resulting text starts from the same target. For “50 days’ notice by email,” timing alone
+  gives “50 days’ notice by mail,” and delivery alone gives “30 days’ notice by email.”
+  **File 2 motions** files each in order under its own proposal number. It stops on refusal,
+  uncertainty or failed refresh. Filed drafts show their links and the rest stay in the editor.
+  On an unknown result, **Check the record** finds the original filing or offers a retry of the
+  same request. **File remaining** skips confirmed motions. A changed target leaves the draft
+  available under **Review saved motions** on Text.
 
 ### Highlight to edit
 
@@ -3334,7 +3352,7 @@ overlapping pair, show what passes together, change a phrase, and retrieve the e
 from the report. Use two sessions to check shared updates and a stale suggestion. Record the result
 on #39 before inviting volunteers.
 
-Protect #25, #45, #47–#49 and #50’s same-sentence merge. Batch filing (#46) and optional passkeys (#30) follow first use; roster
+Protect #25, #45, #46, #47–#49 and #50’s same-sentence merge. Optional passkeys (#30) follow first use. Roster
 re-addressing (#31), the #29 follow-ups and the #28 cleanup have landed (leftovers: #80). #40 remains post-1.0. Public release preparation
 and self-service installation (#16) and unattended updates and one-command setup (#140) have landed, and the repository is public
 (2026-12-10); updater follow-ups are #142 and #149. Structural numbering and citation review (#54, #51) have landed.
@@ -4060,6 +4078,13 @@ organization did not choose. Held wording is stored against the member's fingerp
   Save sends nothing and reads the record. An opaque redirect on the write itself is a signed-out refusal.
   A connection failure after sending a write leaves its result uncertain and requires checking the record before retrying.
   The browser still follows redirects on top-level navigation for sign-in and sign-out.
+- **Separate motion recovery (#46).** The owner’s local draft holds the filing key and a hash of
+  any request awaiting confirmation. The browser checkpoints those before sending. A private,
+  uncached `GET /api/filing?set=…` takes the filing key and activity owner in headers, verifies
+  Access, and checks the current set role and author in the same query. It returns the original
+  ID, number and request hash to that author. A missing receipt allows explicit retry of the
+  same request after the record check. Keep unfiled drafts through refusal and expiry. Explicit
+  sign-out clears the group with other drafts for that owner.
 - Access's login page does not reveal whether an address is on the list (it says a code was sent
   either way), which protects a private committee's membership and can confuse a person who is
   not listed; the onboarding text says so.

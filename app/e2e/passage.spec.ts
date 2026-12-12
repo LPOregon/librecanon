@@ -1,7 +1,7 @@
 // The working passage (SPEC §9): borrow proposed changes into the editor's wording, reconcile conflicts, file one motion.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   chooseSection,
   patchStructuralFixture,
@@ -242,6 +242,208 @@ async function noticeSet(page: Page, extra?: (json: any) => void) {
   });
 }
 const review = (dialog: ReturnType<Page["getByRole"]>) => dialog.getByRole("group", { name: "In this motion" });
+
+async function tabTo(control: Locator) {
+  for (let step = 0; step < 30; step++) {
+    if (await control.evaluate((el) => el.ownerDocument.activeElement === el)) return;
+    await control.page().keyboard.press("Tab");
+  }
+  await expect(control).toBeFocused();
+}
+
+async function prepareMotions(page: Page, keyboard = false) {
+  await noticeSet(page);
+  await signIn(page, CHAIR);
+  const editor = await openPropose(page, NOTICE("30", "mail"));
+  for (const id of ["10", "11", "12"]) await tick(editor, id).check();
+  await field(editor).fill((await field(editor).inputValue()).replace(NOTICE("30", "mail"), NOTICE("50", "email")));
+  await editor.getByLabel("Title").fill("Timing");
+  await editor.getByLabel("Justification").fill("Timing reason.");
+  const delivery = review(editor).getByRole("checkbox", { name: /mail.*email/ });
+  const prepare = editor.getByRole("button", { name: "Prepare separate motions" });
+  if (keyboard) {
+    await delivery.focus();
+    await page.keyboard.press("Space");
+    await expect(delivery).not.toBeChecked();
+    await tabTo(prepare);
+    await page.keyboard.press("Enter");
+  } else {
+    await delivery.uncheck();
+    await prepare.click({ timeout: 5000 });
+  }
+  return editor;
+}
+
+test("separate motions review survives reload and removal", async ({ page }) => {
+  const sent = await mockWrites(page);
+  const editor = await prepareMotions(page);
+  const timing = editor.getByRole("group", { name: "Motion 1", exact: true });
+  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
+  expect((await timing.boundingBox())?.y).toBe((await delivery.boundingBox())?.y);
+  await expect(timing.locator("del")).toHaveText("30");
+  await expect(timing.locator("ins")).toHaveText("50");
+  await expect(timing.getByLabel("Resulting wording")).toContainText(NOTICE("50", "mail"));
+  await expect(delivery.getByLabel("Resulting wording")).toContainText(NOTICE("30", "email"));
+  await delivery.getByLabel("Title").fill("Delivery");
+  const wording = delivery.getByLabel("Wording", { exact: true });
+  await wording.fill((await wording.inputValue()).replace(NOTICE("30", "email"), NOTICE("30", "courier")));
+  await page.reload();
+  await selectSentence(page, NOTICE("30", "mail"));
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await expect(timing.getByLabel("Justification")).toHaveValue("Timing reason.");
+  await expect(delivery.getByLabel("Title")).toHaveValue("Delivery");
+  await expect(delivery.getByLabel("Resulting wording")).toContainText(NOTICE("30", "courier"));
+  page.once("dialog", (dialog) => dialog.accept());
+  await timing.getByLabel("Title").focus();
+  await tabTo(timing.getByRole("button", { name: "Remove motion" }));
+  await page.keyboard.press("Enter");
+  await expect(timing.getByLabel("Title")).toHaveValue("Delivery");
+  await expect(timing.getByLabel("Title")).toBeFocused();
+  expect(sent).toHaveLength(0);
+});
+
+test("separate motions file in one action and retain an individually refused draft", async ({ page }) => {
+  const sent = await mockWrites(page, [
+    { path: "/api/propose", times: 1, json: { id: "A", number: 99 } },
+    { path: "/api/propose", times: 1, status: 409, json: { error: "stale-base" } },
+    { path: "/api/propose", times: 1, json: { id: "C", number: 103 } },
+  ]);
+  const editor = await prepareMotions(page);
+  const timing = editor.getByRole("group", { name: "Motion 1", exact: true });
+  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
+  const file = editor.getByRole("button", { name: "File 2 motions" });
+  await file.click();
+  await expect(delivery.getByRole("alert")).toContainText("Enter a title");
+  expect(sent).toHaveLength(0);
+  await delivery.getByLabel("Title").fill("Delivery");
+  await delivery.getByLabel("Justification").fill("x".repeat(10_001));
+  await file.click();
+  await expect(delivery.getByRole("alert")).toContainText("10,000 characters each");
+  expect(sent).toHaveLength(0);
+  await delivery.getByLabel("Justification").fill("Delivery reason.");
+  await file.click();
+  await expect(timing.getByRole("link", { name: "Go to #A" })).toBeVisible();
+  await expect(delivery.getByRole("alert")).toBeVisible();
+  expect(sent).toHaveLength(2);
+  expect(sent[0]!.body.changes[0].text).toContain(NOTICE("50", "mail"));
+  expect(sent[1]!.body.changes[0].text).toContain(NOTICE("30", "email"));
+  expect(sent[0]!.body.filingKey).not.toBe(sent[1]!.body.filingKey);
+  await expect(delivery.getByLabel("Justification")).toHaveValue("Delivery reason.");
+  await editor.getByRole("button", { name: "File remaining" }).click();
+  await expect(delivery.getByRole("link", { name: "Go to #C" })).toBeVisible();
+  expect(sent).toHaveLength(3);
+  expect(sent[2]!.body).toEqual(sent[1]!.body);
+});
+
+test("separate motions can be reviewed, filed and retried by keyboard at 360px", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const sent = await mockWrites(page, [
+    { path: "/api/propose", times: 1, status: 503, json: { error: "unavailable" } },
+    { path: "/api/propose", times: 1, json: { id: "A", number: 99 } },
+    { path: "/api/propose", times: 1, json: { id: "B", number: 100 } },
+  ]);
+  await page.route("**/api/filing?*", (route) => route.fulfill({ json: { filing: null } }));
+  const editor = await prepareMotions(page, true);
+  const timing = editor.getByRole("group", { name: "Motion 1", exact: true });
+  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
+  await expect(editor.getByRole("heading", { name: "Review separate motions" })).toBeFocused();
+  await tabTo(delivery.getByLabel("Title"));
+  await page.keyboard.insertText("Delivery");
+  await tabTo(delivery.getByLabel("Justification"));
+  await page.keyboard.insertText("Delivery reason.");
+  expect((await timing.boundingBox())!.y).toBeLessThan((await delivery.boundingBox())!.y);
+  const file = editor.getByRole("button", { name: "File 2 motions" });
+  await tabTo(file);
+  await page.keyboard.press("Enter");
+  const check = editor.getByRole("button", { name: "Check the record" });
+  await expect(check).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(editor.getByText(/No filing found yet/)).toBeVisible();
+  expect(sent).toHaveLength(1);
+  await expect(file).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(delivery.getByRole("link", { name: "Go to #B" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Done", exact: true })).toBeFocused();
+  expect(sent).toHaveLength(3);
+  expect(sent[1]!.body).toEqual(sent[0]!.body);
+  expect(sent[2]!.body.filingKey).not.toBe(sent[0]!.body.filingKey);
+  expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("separate motions are still available when an adopted-text revision changes the draft key", async ({ page }) => {
+  const sent = await mockWrites(page);
+  const editor = await prepareMotions(page);
+  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
+  await delivery.getByLabel("Title").fill("Delivery by email");
+  await delivery.getByLabel("Justification").fill("Delivery reason.");
+  await noticeSet(page, (json) => {
+    birthdayParty(json).documents[0].base.sha = createHash("sha256").update("new base").digest("hex");
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Review saved motions" }).click();
+  await page.getByText("Delivery by email · Draft", { exact: true }).click();
+  await expect(page.getByText("Delivery reason.", { exact: true })).toBeVisible();
+  await expect(page.getByText(has(NOTICE("30", "email")))).toBeVisible();
+  expect(sent).toHaveLength(0);
+});
+
+test("adding a passage cannot overwrite separate motions awaiting a record check", async ({ page }) => {
+  await signIn(page, CHAIR);
+  const editor = await openPropose(page, L245);
+  const addBudget = async () => {
+    await editor.getByRole("button", { name: "Add another change" }).click();
+    await chooseSection(editor, "Sec. 1. Budget");
+    await editor.getByRole("button", { name: "Change this section" }).click();
+  };
+  await addBudget();
+  const marker = "Saved group wording.";
+  await editor
+    .getByRole("textbox", { name: /^Your wording/ })
+    .and(page.locator(":focus"))
+    .fill(marker);
+  const [key, saved] = await page.evaluate((marker) => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("librecanon/draft/") && localStorage.getItem(k)?.includes(marker))!;
+    const group = JSON.stringify({
+      ...JSON.parse(localStorage.getItem(key)!),
+      motions: [
+        {
+          filingKey: crypto.randomUUID(),
+          title: "Pending",
+          wording: marker,
+          sections: [],
+          blanks: [],
+          competing: "",
+          pendingHash: "a".repeat(64),
+        },
+      ],
+    });
+    localStorage.setItem(key, group);
+    return [key, group] as const;
+  }, marker);
+  await page.reload();
+  await openPropose(page, L245);
+  await addBudget();
+  await expect(editor.getByText("This passage has separate motions saved. Open it on its own to continue.")).toBeVisible();
+  await expect(editor.getByRole("textbox", { name: /^Your wording/ })).toHaveCount(1);
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
+});
+
+test("a restored motion group with a stale target cannot fall back to ordinary filing", async ({ page }) => {
+  const sent = await mockWrites(page);
+  const editor = await prepareMotions(page);
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("librecanon/draft/") && localStorage.getItem(k)?.includes('"motions"'))!;
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), motionTarget: JSON.stringify([["1", 1]]) }));
+  });
+  await page.reload();
+  await selectSentence(page, NOTICE("30", "mail"));
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await expect(editor.getByRole("alert")).toContainText("The target changed");
+  await expect(editor.getByRole("button", { name: "File 2 motions" })).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "Return to passage" })).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+});
 
 test("50 days’ notice: reword the conflict, file timing alone, then email alone", async ({ page }) => {
   const sent = await mockWrites(page);

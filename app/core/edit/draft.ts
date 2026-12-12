@@ -8,6 +8,8 @@ import type { SetSnapshot, SnapProposal } from "../snapshot";
 
 export type DraftChange = { doc: string; baseSha: string; text: string };
 
+export const PROPOSAL_LIMITS = { title: 120, sections: 10, heading: 80, section: 10_000, textBytes: 1_000_000 } as const;
+
 /** The app supports two levels of amendment: the Worker refuses a third (`third-degree`) and the editor says why. `MAX_CHAIN` is only a data-size limit. */
 export const MAX_AMENDMENT_DEPTH = 2;
 

@@ -70,6 +70,7 @@ function createStaging(db: D1): D1Statement[] {
       [
         ["members", "id", "id", true],
         ["proposals", "number", "number", true],
+        ["proposals", "filing_key", "set_id, proposer_fingerprint, filing_key_hash", true],
         ["passageIdeas", "proposal", "set_id, proposal_id", true],
         ["statusEvents", "proposal", "set_id, proposal_id, id", false],
         ["reportRationales", "lineage", "set_id, proposal_id, decision_id, heading, coalesce(previous_accepted_id, 0)", true],

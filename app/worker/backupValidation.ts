@@ -441,6 +441,15 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
           bad(where + " has an invalid filing revision");
       }
       named(row.proposer_name, where + ".proposer_name");
+      if (
+        (row.filing_key_hash !== null || row.filing_body_hash !== null) &&
+        (row.number === null ||
+          row.filed_rev !== 1 ||
+          row.proposer_fingerprint === null ||
+          !HEX64.test(str(row, "filing_key_hash")) ||
+          !HEX64.test(str(row, "filing_body_hash")))
+      )
+        bad(where + " has an invalid filing key or body hash");
       if (row.passed_first !== null && (row.parent_id !== null || row.number === null || oneLine(row.passed_first, 200) === undefined))
         bad(where + " has an invalid passed_first");
       if (row.parent_id !== null && (!ancestry?.depth || Number(ancestry.depth) > MAX_CHAIN || ancestry.invalid !== 0))

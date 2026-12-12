@@ -6,6 +6,7 @@ import type { DocDef, SetSnapshot } from "../snapshot";
 import { projectNumbering, provisionAt } from "../structuralNumbering";
 import { placesOf, unitWords } from "./sections";
 import type { Seed } from "./selection";
+import { readMotions, type Motion } from "./motions";
 import { LOCAL, type Comparison } from "./workbench";
 
 /** A word-level piece of a passage already filed in an earlier motion from this editor, and the proposal it went into. */
@@ -37,6 +38,9 @@ export type SavedDraft = {
   /** The proposal's Title and written sections (Justification and the like) beside the wording, so a reload gives back the whole draft. */
   title?: string;
   body?: Array<{ heading: string; text: string }>;
+  motions?: Motion[];
+  motionTarget?: string;
+  motionsInvalid?: true;
 };
 
 /** The draft stored under `key`, or null when there is none or it is not one. `lines` is the length of the text it was written on. */
@@ -50,7 +54,21 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
     const filed = (v as { filed?: unknown }).filed;
     const title = (v as { title?: unknown }).title;
     const body = (v as { body?: unknown }).body;
+    const motionRows = (v as { motions?: unknown }).motions;
+    const motionTarget = (v as { motionTarget?: unknown }).motionTarget;
+    const validSpan =
+      Array.isArray(span) &&
+      span.length === 2 &&
+      span.every((n) => Number.isInteger(n) && n >= 0) &&
+      span[0] <= span[1] &&
+      span[1] <= lines;
+    const motions = validSpan && typeof (v as { text?: unknown }).text === "string" ? readMotions(motionRows) : null;
     return {
+      ...(motions
+        ? { motions, ...(typeof motionTarget === "string" && { motionTarget }) }
+        : motionRows !== undefined
+          ? { motionsInvalid: true }
+          : {}),
       ...(typeof title === "string" && { title }),
       ...(Array.isArray(body) && {
         body: body.flatMap((b) =>
@@ -60,11 +78,7 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
       heading: String((v as { heading?: unknown }).heading ?? ""),
       text: String((v as { text?: unknown }).text ?? ""),
       // A span that does not fit the text it was written on is not trusted: the passage falls back to its own lines.
-      ...(Array.isArray(span) &&
-        span.length === 2 &&
-        span.every((n) => Number.isInteger(n) && n >= 0) &&
-        span[0] <= span[1] &&
-        span[1] <= lines && { span: [span[0], span[1]] as [number, number] }),
+      ...(validSpan && { span: [span[0], span[1]] as [number, number] }),
       filed: Array.isArray(filed)
         ? filed.flatMap((f): Filed[] =>
             f &&
