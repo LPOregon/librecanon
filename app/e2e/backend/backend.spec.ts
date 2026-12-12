@@ -246,7 +246,7 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
   await dialog.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("status")).toContainText("Decision recorded.");
   await expect(page.locator(".timeline")).toContainText("Adopted");
-  await expect(page.locator(".timeline")).toContainText("3 yes, 1 no, 0 abstaining");
+  await expect(page.locator(".timeline")).toContainText("3 yes, 1 no, 0 abstain");
   // It is locked now: wording cannot change.
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });
@@ -273,10 +273,10 @@ test("a roll call is checked by the Worker against the real roster, and shows in
   await dialog.getByText("Roll call", { exact: true }).click();
   await dialog.getByLabel("E2E Member").selectOption("yes");
   await dialog.getByLabel("E2E Admin").selectOption("no");
-  await expect(dialog).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstaining.");
+  await expect(dialog).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstain.");
   await dialog.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("status")).toContainText("Decision recorded.");
-  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Adopted 1–1–0");
+  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Adopted 1 yes, 1 no, 0 abstain");
   await page.locator(".timeline summary", { hasText: "Roll call" }).last().click();
   await expect(page.locator(".timeline")).toContainText("E2E Member: yes");
 });
@@ -1380,10 +1380,10 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   await as(page, MEMBER_EMAIL);
   await page.reload();
   await expect(page.getByRole("list", { name: "Placement" })).toContainText(
-    "Remove #6 from the report · removed from the report · carried · 7–2–0",
+    "Remove #6 from the report · removed from the report · carried · 7 yes, 2 no, 0 abstain",
   );
-  await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstaining · Miscopied from the minutes/)).toBeVisible();
-  await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
+  await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstain · Miscopied from the minutes/)).toBeVisible();
+  await expect(page.getByText("9 yes, 2 no, 1 abstain")).toBeVisible();
   await expect(anyButton(page, "Record a placement vote")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
 });

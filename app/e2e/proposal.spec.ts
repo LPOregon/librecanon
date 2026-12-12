@@ -355,6 +355,23 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, body: "Thirty is workable." });
 });
 
+test("withdrawal toast clears the phone action bar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.2");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Withdraw", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Withdraw #4.2" }).click();
+  const toast = page.locator(".toast");
+  await expect(toast).toHaveText("Withdrawn.");
+  const bar = page.locator(".action-bar");
+  await expect(bar).toContainText("Read in context");
+  expect(await toast.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(
+    await bar.evaluate((el) => el.getBoundingClientRect().top),
+  );
+});
+
 test("withdraw asks first", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
@@ -501,6 +518,9 @@ test("the status sheet starts from the current status each time it opens", async
     for (const f of fields) await dlg.getByLabel(f).fill("1");
   };
   await fill();
+  await dlg.getByLabel("Date decided").fill("2099-01-01");
+  await expect(dlg.getByLabel("Date decided")).toHaveAccessibleDescription(/Date decided must be between/);
+  await expect(dlg.getByRole("button", { name: "Record decision" })).toBeDisabled();
   await dlg.getByRole("button", { name: "Cancel" }).click();
   await open();
   await empty();
@@ -549,7 +569,7 @@ test("a refused status keeps what was typed for the next open", async ({ page })
   await expect(dlg.getByLabel("Note")).toHaveValue("Still here.");
 });
 
-test("the last of 40 configured statuses is searchable in the list and status form", async ({ page }) => {
+test("40 configured statuses stay off the list and remain searchable in the status form", async ({ page }) => {
   await patch(page, (json) => {
     const set = birthdayParty(json);
     for (let n = set.config.statuses.length + 1; n <= 40; n++) {
@@ -559,14 +579,8 @@ test("the last of 40 configured statuses is searchable in the list and status fo
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party");
-  const filter = page.getByRole("button", { name: /^Filter by status/ });
-  await filter.press("Enter");
-  const listSearch = page.getByRole("searchbox", { name: "Find a status" });
-  await listSearch.fill("stage 40");
-  await listSearch.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await expect(filter).toHaveText(/Review stage 40/);
-  await expect(page.getByText("No proposals match these filters.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Filter by status|^Review stage/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Awaiting decision 18" })).toBeVisible();
 
   await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Other actions", exact: true }).press("Enter");
@@ -920,7 +934,7 @@ test("history is a timeline", async ({ page }) => {
   for (const text of [
     "Recommended",
     "Recommended · 5 yes",
-    "5 yes, 2 no, 1 abstaining",
+    "5 yes, 2 no, 1 abstain",
     "Maya Chen",
     "9 Nov 2026",
     "ballot B-7",
@@ -978,7 +992,64 @@ test("the stage card reads the lock state", async ({ page }) => {
     "Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment",
   );
   await page.goto("/#/birthday-party/p/1");
-  await expect(stageZone(page)).toContainText("Recommended 7–2–0");
+  await expect(stageZone(page)).toContainText("Recommended 7 yes, 2 no, 0 abstain");
+});
+
+test("an open proposal follows the record without a wording change or comment access", async ({ page }) => {
+  const json = await (await page.request.get("/data/snapshot.json")).json();
+  const p = proposal(json, "2");
+  await page.route("**/api/snapshot", (route) => route.fulfill({ json }));
+  await page.goto("/#/birthday-party/p/2");
+  await expect(stageZone(page)).toContainText("Open: the author may still revise");
+  p.locked = true;
+  json.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(stageZone(page)).toContainText("Under consideration");
+  p.status = "recommended";
+  p.statusHistory = [{ id: "20", status: "recommended", date: new Date().toLocaleDateString("en-CA") }];
+  json.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(stageZone(page)).toContainText("Recommended");
+  await page.goto("/#/birthday-party");
+  await expect(page.getByText("Latest recorded")).toContainText("#2");
+});
+
+test("a member's open proposal follows the record through its one private poll, not a second one", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  const json = await (await page.request.get("/data/snapshot.json")).json();
+  const p = proposal(json, "2");
+  let snapshots = 0;
+  await page.route("**/api/snapshot", (route) => {
+    snapshots++;
+    return route.fulfill({ json });
+  });
+  await page.route("**/api/passage-ideas?*", (route) =>
+    route.fulfill({
+      json: {
+        dataVersion: json.revision,
+        idea: null,
+        revision: 1,
+        wordingFrom: 1,
+        currentRevision: 1,
+        lock: "draft",
+        canEdit: false,
+        canDismiss: false,
+        canResolve: false,
+        canSuggest: false,
+        replies: [],
+        suggestions: [],
+      },
+    }),
+  );
+  await page.goto("/#/birthday-party/p/2");
+  await expect(stageZone(page)).toContainText("Open: the author may still revise");
+  // The poll that says the instance moved is what brings the snapshot in; the snapshot alone is not polled beside it.
+  const before = snapshots;
+  p.locked = true;
+  json.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(stageZone(page)).toContainText("Under consideration");
+  expect(snapshots - before).toBeLessThanOrEqual(1);
 });
 
 test("lifecycle steps live only in Stage and decision, for a role that may record them", async ({ page }) => {
@@ -1143,7 +1214,7 @@ test("a chair's roll call is counted from the roll and sent as the roll", async 
   await expect(dlg.getByLabel("Cy Lund")).toHaveCount(0);
   await dlg.getByLabel("Ada Reyes").selectOption("yes");
   await dlg.getByLabel("Ben Ito").selectOption("no");
-  await expect(dlg).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstaining.");
+  await expect(dlg).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstain.");
   await dlg.getByRole("button", { name: "Record decision" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["roll"]).toEqual([
@@ -1304,7 +1375,7 @@ test("a second roll call starts from the roll the screen shows, not from nothing
   await dlg.getByLabel("Status").selectOption("recommended"); // a reopened sheet starts with no status chosen
   await dlg.getByText("Roll call", { exact: true }).click();
   await expect(dlg.getByLabel("Ada Reyes")).toHaveValue("absent");
-  await expect(dlg).toContainText("Counted from the roll: 0 yes, 0 no, 0 abstaining.");
+  await expect(dlg).toContainText("Counted from the roll: 0 yes, 0 no, 0 abstain.");
   await expect(dlg.getByRole("alert")).toContainText("No votes are counted."); // everyone absent is not a vote
   await expect(dlg.getByRole("button", { name: "Record decision" })).toBeDisabled();
   await dlg.getByLabel("Ada Reyes").selectOption("abstain");
@@ -1506,6 +1577,22 @@ test.describe("phone", () => {
     await page.getByRole("button", { name: "Comment", exact: true }).filter({ visible: true }).click();
     await expect(page.getByLabel("Add a comment")).toBeFocused();
   });
+});
+
+test("Post comment stays uncovered at 200% zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 683, height: 400 });
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.2");
+  await page.locator(".action-bar").getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByLabel("Add a comment").fill("Ready to post");
+  const post = page.getByRole("button", { name: "Post comment" });
+  await expect(post).toBeInViewport({ ratio: 1 });
+  expect(
+    await post.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 2));
+    }),
+  ).toBe(true);
 });
 
 test.describe("tablet", () => {

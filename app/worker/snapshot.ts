@@ -132,6 +132,7 @@ export function considerationEntry(r: Row, wording: Wording | undefined, fromWor
   const authorization = action === "release" || r["note"] != null ? { authorization: s(r["note"]) } : {};
   const from = action === "agree" ? { fromRev: Number(r["from_rev"]), ...(fromWording && { fromWording }) } : {};
   return {
+    id: s(r["id"]),
     action,
     boundRev: Number(r["bound_rev"]),
     ...(wording && { wording }),

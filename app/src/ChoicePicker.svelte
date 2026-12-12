@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export const SEARCHABLE_LIST_SIZE = 10;
+  const SEARCHABLE_LIST_SIZE = 10;
 
   type Choice<T> = { value: T; label: string; detail?: string; pinned?: boolean };
   type Group<T> = { key: number; label: string; options: Choice<T>[] };

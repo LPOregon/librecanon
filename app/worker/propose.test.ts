@@ -653,6 +653,7 @@ describe("POST /api/proposal/<n>/withdraw", () => {
     expect(await events()).toMatchObject([{ event_kind: "withdraw", recorded_date: "2026-11-16" }]);
     expect((await withdraw(1, { action: "restore", expectedRev: 1, date: "2026-11-20" })).status).toBe(400);
     expect((await withdraw(1, { action: "restore", expectedRev: 1, date: "yesterday" })).status).toBe(400);
+    expect(await (await withdraw(1, { action: "restore", expectedRev: 1, date: "2026-11-20" })).json()).toEqual({ error: "bad-date" });
   });
 
   it("withdraws an open draft: state changes, status and lock stay, the event names who", async () => {
@@ -972,6 +973,7 @@ describe("POST /api/proposal/<n>/hold-over", () => {
     await seed();
     await propose();
     expect((await hold({}, PAT)).status).toBe(403);
+    expect(await json(await hold({ date: "2026-11-20" }))).toEqual({ error: "bad-date" });
     for (const over of [{ note: undefined }, { note: " " }, { to: "soon" }, { to: "2026-11-16" }, { to: "2026-02-30" }])
       expect((await hold(over)).status, JSON.stringify(over)).toBe(400);
     await lockIt("A", "decided");

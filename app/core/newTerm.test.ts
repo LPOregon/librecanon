@@ -110,7 +110,7 @@ describe("handoverMarkdown", () => {
       expect(md).toContain(h);
     expect(md).not.toContain("## If time permits");
     expect(md).toContain(`#${a.number} (${a.id})`);
-    expect(md).toContain("Keep · 7–2–0 · 2026-05-01 — Outcome: Not reached");
+    expect(md).toContain("Keep · 7 yes, 2 no, 0 abstain · 2026-05-01 — Outcome: Not reached");
     expect(md).toContain("Reason: Out of scope for this convention");
     expect(md).toContain(`#${c.number} (${c.id}) → #99 (Q)`);
     expect(md).toContain("Fix \\*bold\\* \\[link\\](x) \\<b\\>");

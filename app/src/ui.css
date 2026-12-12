@@ -1547,6 +1547,17 @@ dialog.sheet > .body {
   }
 }
 
+@media (height <= 30rem) {
+  /* Center the field with room below for its help, submit button and bottom navigation. */
+  #comment-field {
+    scroll-margin-bottom: 10rem;
+  }
+  .action-bar.typing,
+  .proposal:has(#comment-field:focus) + .action-bar {
+    position: static;
+  }
+}
+
 /* ---- Text screen ---- */
 
 /* A reading surface's context label, above its title (DESIGN §8). */

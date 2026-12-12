@@ -102,6 +102,9 @@ export function decisionDate(value: unknown, now: string): string | undefined {
   return isDate(value) && value <= tomorrow && value >= EARLIEST ? value : undefined;
 }
 
+/** The refusal for a date outside that window, named so the sheet can say which field (a device clock a day ahead of ours makes a normal-looking date fail). */
+export const badDate = () => refuse(400, "bad-date");
+
 /** The request, or undefined when any part is malformed or a field does not belong to the event. */
 function parse(b: Record<string, unknown>, now: string): Req | undefined {
   const { set, number, event } = b;
@@ -209,7 +212,7 @@ type Above = { id: string; lastEvent: number; reopen?: { statusId: string; recon
 export async function status(ctx: Ctx): Promise<Response> {
   const { db, member, body, now } = ctx;
   const req = parse(body, now);
-  if (!req) return bad();
+  if (!req) return decisionDate(body["date"], now) === undefined ? badDate() : bad();
   const { set, number } = req;
   const chairOnly = req.event !== "status" || req.reconsiders !== undefined;
   if (chairOnly ? member.roles[set] !== "chair" : !mayDo(member, set, "propose")) return refuse(403, "forbidden");

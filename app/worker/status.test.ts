@@ -190,6 +190,17 @@ describe("POST /api/status: ordinary statuses", () => {
     expect(await version()).toBe(1);
   });
 
+  it.each([
+    ["a day too far ahead", "2026-11-19"],
+    ["too long ago", "1999-12-31"],
+    ["not a date", "11/17/2026"],
+  ])("names a date refused for being %s, so the form can say which field", async (_why, date) => {
+    await seed();
+    const res = await status(1, { date });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad-date" });
+  });
+
   it("dates a consideration, reconsideration and release with the day the recorder gives", async () => {
     await seed();
     expect(

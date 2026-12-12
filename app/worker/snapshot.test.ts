@@ -267,6 +267,7 @@ describe("a proposal", () => {
     expect(p?.statusHistory).toEqual([{ id: expect.any(String), status: "discussing", by: "Chair Person", date: "2026-11-10" }]);
     expect(p?.considerationHistory).toEqual([
       {
+        id: expect.any(String),
         action: "begin",
         boundRev: 1,
         wording: expect.objectContaining({ boundRev: 1, edits: "current" }),
@@ -274,6 +275,7 @@ describe("a proposal", () => {
         date: "2026-11-11",
       },
       {
+        id: expect.any(String),
         action: "release",
         boundRev: 1,
         wording: expect.objectContaining({ boundRev: 1, edits: "current" }),

@@ -34,7 +34,7 @@ export const MAX_NOTE = 500;
 
 const statusOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 
-/** The standing decision in words ("Recommended · 7–2–0 · 2026-05-01"), or the status and "undecided". */
+/** The standing decision in words ("Recommended · 7 yes, 2 no, 0 abstain · 2026-05-01"), or the status and "undecided". */
 function decisionText(set: SetSnapshot, p: SnapProposal): string {
   const label = statusOf(set, p.status)?.label ?? p.status;
   const d = standingDecision(set, p);

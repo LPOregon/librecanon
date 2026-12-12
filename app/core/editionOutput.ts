@@ -1,4 +1,4 @@
-import { countOf, mannerText, PLACEMENT_PHRASE } from "./decision";
+import { countOf, tallyWords, mannerText, PLACEMENT_PHRASE } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { subUnitOf } from "./compute";
@@ -89,7 +89,7 @@ export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, 
     const target = p.statusHistory.find((e) => e.id === vote.decision);
     const kind = p.statusHistory.some((e) => e.reconsiders === vote.decision) ? "a reconsidered" : "an earlier";
     const count = target && countOf(target).tally;
-    const which = [target?.date && `of ${fmtLocalDate(target.date)}`, count && `(${dash(count)})`].filter(Boolean).join(" ");
+    const which = [target?.date && `of ${fmtLocalDate(target.date)}`, count && `(${tallyWords(count)})`].filter(Boolean).join(" ");
     return `Placement vote on ${kind} decision${which ? ` ${which}` : ""}${vote.carried ? ", no longer applies" : ""}`;
   }
   if (!vote.carried) return "Placement vote";
@@ -98,8 +98,7 @@ export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, 
     : "Placement vote, replaced by a later placement vote";
 }
 
-const dash = (t: Correction["tally"]) => `${t.yes}–${t.no}–${t.abstain}`;
-const same = (a: Correction["tally"], b: Correction["tally"]) => dash(a) === dash(b);
+const same = (a: Correction["tally"], b: Correction["tally"]) => tallyWords(a) === tallyWords(b);
 const rollText = (roll: Roll) => roll.map((entry) => `${entry.member}: ${entry.vote}`).join(", ");
 /** The votes a corrected roll changed ("Name: yes → no"); empty when none did. */
 function rollChange(was: Roll, now: Roll): string {
@@ -122,7 +121,7 @@ function voteLines(e: Status | PlacementVote, head: (manner: string) => string):
   // The count that stands leads (SPEC §18: the effective count as of publication); a correction is always a count (SPEC §5).
   const first = countOf({ tally: e.tally, roll: e.roll }).tally,
     now = countOf(e); // first: the record without its corrections
-  const count = `${dash(now.tally!)} · corrected${first && !same(first, now.tally!) ? `, first recorded ${dash(first)}` : ""}`;
+  const count = `${tallyWords(now.tally!)} · corrected${first && !same(first, now.tally!) ? `, first recorded ${tallyWords(first)}` : ""}`;
   const lines = [
     head("asAmended" in e && e.asAmended ? `${count} · as amended` : count),
     ...(now.roll && e.roll && rollText(now.roll) === rollText(e.roll)
@@ -138,8 +137,8 @@ function voteLines(e: Status | PlacementVote, head: (manner: string) => string):
     const last = i === list.length - 1;
     const what =
       tally && same(tally, c.tally)
-        ? `Correction kept the count at ${dash(c.tally)}`
-        : `Count corrected ${tally ? `from ${dash(tally)} ` : ""}to ${dash(c.tally)}`;
+        ? `Correction kept the count at ${tallyWords(c.tally)}`
+        : `Count corrected ${tally ? `from ${tallyWords(tally)} ` : ""}to ${tallyWords(c.tally)}`;
     lines.push([what, c.reason, `source ${c.source}`, fmtLocalDate(c.date), c.by, last && "this count stands"].filter(Boolean).join(" · "));
     if (c.roll && roll) {
       const change = rollChange(roll, c.roll);
@@ -264,7 +263,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     heading(view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report", 2),
   );
   if (view === "notice") lines.push("This notice covers: the committee’s proposed amendments and alternatives listed below.");
-  else lines.push("Each proposal is shown against the current text at publication. Vote counts are yes–no–abstain.");
+  else lines.push("Each proposal is shown against the current text at publication.");
   lines.push("Deletions precede insertions in each redline.");
   if (view === "supplement" && browserUrl) {
     const links = editionLinks(e, browserUrl);

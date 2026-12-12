@@ -93,6 +93,11 @@
               : "proposals",
   );
   // The ruleset's accepted selection travels between its screens (SPEC §8); another ruleset's never appears here.
+  let lastSetId = $state<string>();
+  $effect(() => {
+    if (set) lastSetId = set.id;
+  });
+  const returnSet = $derived(snap?.sets.length === 1 ? snap.sets[0] : snap?.sets.find((s) => s.id === lastSetId));
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
   // The badge counts what Combined would open: a remembered id that is no longer an open proposal (a closed term's, a withdrawn one) is not counted.
   const selCount = $derived(
@@ -301,6 +306,12 @@
         </a>
       {/if}
     </nav>
+  {:else if r.kind === "instance" && snap?.sets.length}
+    <a class="btn is-plain" href={returnSet ? hashFor({ kind: "set", set: returnSet.id, sel: $remembered[returnSet.id] }) : "#/"}>
+      {returnSet ? "Back to " + returnSet.config.name : "Document sets"}
+    </a>
+  {/if}
+  {#if set || r.kind === "instance"}
     {#if storedName}
       <button class="avatar" popovertarget="person-menu" aria-label={`Signed in as ${storedName}. Open account menu.`}>
         {initials}
@@ -310,11 +321,11 @@
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
         <button type="button" onclick={leave}>Sign out</button>
       </Popover>
-    {:else if !unlisted}
+    {:else if set && !unlisted}
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
     {/if}
   {/if}
-  {#if !set || !storedName}
+  {#if (!set && r.kind !== "instance") || !storedName}
     <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
     <!-- No ruleset: neither the person menu nor the bar's Sign in is here, so both live in this group (SPEC §8). -->
     {#if !set && !storedName && !unlisted}

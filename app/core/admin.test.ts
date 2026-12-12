@@ -11,7 +11,7 @@ import {
   unknownKeys,
   validateStatuses,
   wordCount,
-  missingRuleWarnings,
+  missingRuleMessages,
 } from "./admin";
 describe("cycleSlug (SPEC §11)", () => {
   it("keeps a plain year", () => {
@@ -310,13 +310,13 @@ describe("front matter on import", () => {
   });
 });
 
-describe("missingRuleWarnings", () => {
+describe("missingRuleMessages", () => {
   it("names each blank committee rule, and says nothing when both are set", () => {
-    expect(missingRuleWarnings(undefined)).toHaveLength(2);
-    expect(missingRuleWarnings({ quorum: { label: "A majority" } })).toEqual([
-      "No committee recommendation rule is set: the decision sheet shows the Robert's Rules default.",
+    expect(missingRuleMessages(undefined)).toHaveLength(2);
+    expect(missingRuleMessages({ quorum: { label: "A majority" } })).toEqual([
+      "Warning: No committee recommendation rule is set: the decision sheet shows the Robert's Rules default.",
     ]);
-    expect(missingRuleWarnings({ quorum: {}, recommendation: {} })).toHaveLength(2);
-    expect(missingRuleWarnings({ quorum: { label: "A" }, recommendation: { label: "B" } })).toEqual([]);
+    expect(missingRuleMessages({ quorum: {}, recommendation: {} })).toHaveLength(2);
+    expect(missingRuleMessages({ quorum: { label: "A" }, recommendation: { label: "B" } })).toEqual([]);
   });
 });

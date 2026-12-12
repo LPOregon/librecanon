@@ -5,7 +5,7 @@ import { IDEA_ID } from "../core/passageIdeas";
 import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Bases, type Draft } from "./propose";
 import { refuse } from "./read";
 import { CONSIDERING_BELOW } from "./lifecycle";
-import { decisionDate } from "./status";
+import { badDate, decisionDate } from "./status";
 import { commitStored, wordingPatch } from "./stored";
 import {
   bump,
@@ -73,7 +73,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     !Array.isArray(body["changes"]) ||
     (body["blanks"] !== undefined && !isObj(body["blanks"]))
   )
-    return bad();
+    return date === undefined ? badDate() : bad();
   // The author cannot record the committee's agreement, and a member of another set cannot record this one's.
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
 

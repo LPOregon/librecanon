@@ -48,7 +48,7 @@ const proposal = (over: Partial<SnapProposal> = {}): SnapProposal => ({
     },
   ],
   considerationHistory: [
-    { action: "release", boundRev: 1, by: "S-consider-by", date: "2026-11-11", authorization: "By consent (prose stays)" },
+    { id: "5", action: "release", boundRev: 1, by: "S-consider-by", date: "2026-11-11", authorization: "By consent (prose stays)" },
   ],
   stateHistory: [{ event: "withdraw", by: "S-state-by", date: "2026-11-13", note: "Superseded (prose stays)" }],
   reportNumber: "7",
@@ -142,7 +142,7 @@ const edition = (): EditionDoc => ({
           roll: [{ member: "S-frozen-roll", vote: "yes" }],
         },
       ],
-      considerationHistory: [{ action: "begin", boundRev: 1, by: "S-frozen-consider-by", date: "2026-11-11" }],
+      considerationHistory: [{ id: "5", action: "begin", boundRev: 1, by: "S-frozen-consider-by", date: "2026-11-11" }],
       minorityReport: {
         for: "B",
         declaredBy: "S-frozen-declarer",
@@ -316,6 +316,7 @@ describe("redactSnapshot, consensus and agreed wording", () => {
     p.statusHistory = [{ id: "8", status: "recommended", by: "S-status-by", consensus: true, boundRev: 2 }];
     p.considerationHistory = [
       {
+        id: "9",
         action: "agree",
         boundRev: 2,
         wording: w(2),
@@ -329,6 +330,7 @@ describe("redactSnapshot, consensus and agreed wording", () => {
     const [out] = redactSnapshot(base).sets[0]!.proposals;
     expect(out?.statusHistory[0]).toMatchObject({ consensus: true, boundRev: 2, by: ANONYMOUS });
     expect(out?.considerationHistory[0]).toEqual({
+      id: "9",
       action: "agree",
       boundRev: 2,
       wording: w(2),

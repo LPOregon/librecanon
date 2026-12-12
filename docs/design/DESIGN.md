@@ -132,8 +132,8 @@ Colour comes from what the status *does*:
 | Decided, not in the report | `decided: true` and the proposal is outside the package or the amendment lacks `enables_fold` | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
 | Withdrawn | closed without merge | `.chip.is-off` (struck through, `--ink-3`) |
 
-A recommendation's placement (SPEC §5) is words inside the same chip, after the vote: “Recommended 9–3–1 · if time
-permits” stays `.chip.is-gold` (it is in the report); “Recommended 9–3–1 · removed from report” is `.chip.is-decided`.
+A recommendation's placement (SPEC §5) is words inside the same chip, after the vote: “Recommended 9 yes, 3 no, 1 abstain · if time
+permits” stays `.chip.is-gold` (it is in the report); “Recommended 9 yes, 3 no, 1 abstain · removed from report” is `.chip.is-decided`.
 A corrected count adds “ · corrected” inside the `.vote` span, so both hide together below 40rem; the chip's `title`
 always holds the full text.
 
@@ -142,9 +142,9 @@ committee does not recommend is settled, not condemned, so its chip is quiet; th
 loud "rejected" look and no red status.
 
 **A decided chip carries its vote** wherever there is room (proposal page, reports, list rows
-at ≥ 40rem): the label, then the outcome in tabular numerals inside the same chip, yes–no–abstain
-with en dashes: “Recommended 9–3–1”, “Recommended · without objection”, “Recommended as
-amended 11–2–0”. The date goes in the meta line or timeline, not the chip. Below 40rem the
+at ≥ 40rem): the label, then the outcome in words inside the same chip, never a bare triple (a
+person misread “1–2–0” aloud): “Recommended 9 yes, 3 no, 1 abstain”, “Recommended · without
+objection”, “Recommended as amended 11 yes, 2 no, 0 abstain”. The date goes in the meta line or timeline, not the chip. Below 40rem the
 chip shows the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`.
 The decision sheet's `.seg` is By consensus, Count, Roll call (chair) and Without objection, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record agreed wording**) is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record agreed wording** for the chair.
 
@@ -161,8 +161,9 @@ need attention (exceptional procedure, behind its base); otherwise plain.
 | `ui-monospace` | `--mono` | Only literal code or tokens in Admin. |
 
 Install with `@fontsource-variable/source-serif-4` and `@fontsource-variable/schibsted-grotesk`
-(dev dependencies; Vite copies the woff2 into the build, same origin). Import only the Latin
-weight-axis files (`wght.css`, `wght-italic.css` for the serif; `wght.css` for the sans).
+(dev dependencies; Vite copies the woff2 into the build, same origin). `app/src/fonts.css` declares the faces itself
+from the packages' Latin weight-axis woff2 files (normal and italic for the serif, normal for the sans); the packages'
+own `wght.css` files are not imported, since they pull in every script.
 Fallback metrics in `tokens.css` (`size-adjust` faces named `"Serif Fallback"` and `"Sans Fallback"`,
 tuned per weight) match the webfonts so the swap does not shift the layout.
 
@@ -433,14 +434,15 @@ or admissibility. Show this in all its reading views without adding a warning pa
 name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”; the first counts what the filters list). A toolbar:
 once the set has an earlier cycle, a “Cycle” `<select>` first (the current one, marked “(current)”, then earlier ones, newest first;
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
-status filter as chips you toggle (“All 15”, then one per proposal status (an amendment's starting status has no chip of its own; “Awaiting decision” counts it); the chips wrap; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
-field filtering title, id and proposer as you type, the section/plank filter (a compact searchable
-picker; below 48rem it shares a row with “Select package” and its value wraps rather than being cut off),
-“Select package” (quiet; disabled with a reason when `0` open proposals are in the package), and
+status filter as chips you toggle (“All 15”, “Awaiting decision”, then the reader's views “Mine”, “Next call”, “Decided” and “Updated” while each counts at least one, and “Withdrawn” once there is one; no chip per configured status, #148; the chips wrap; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
+field filtering title, id, proposer and wording as you type (it selects its text on focus, so typing replaces it; an id typed in full finds that proposal and its amendments; an empty narrowed search offers a plain “Search all proposals” button; the “Showing N of M” line names what it counts), the section/plank filter (a compact searchable
+picker; below 48rem it shares a row with “Select recommended” and its value wraps rather than being cut off),
+“Select recommended” (the chair's or an admin's, as “Set report order”; quiet; disabled with a reason when `0` open proposals are in the package), and
 “New proposal” (quiet; kept compact on `< 48rem` so rows stay visible above `.tray`) for people allowed to propose. Signed-out viewers instead see “Sign in to
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
+Above the rows, when the record has an event from yesterday or today, one quiet `no-print` line “Latest recorded · #id title · what happened” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has a plain “Copy short list” button (one line per item) and a status line says it was copied.
 Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”.
 The tray's action (“Read in context” / “Combine N proposals”) remains the screen's only gold primary button; New proposal does not compete with it.
 
@@ -490,7 +492,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   warnings repeat above the document because the rail is closed in the sheet; the
   toolbar keeps the segmented control and collapses the actions into one “⋯” popover.
 - A change-jumper at the bottom right (`↑ 3 / 12 ↓`, also `p`/`n` keys, named in the buttons' `title` tooltips: “Previous change (p)” / “Next change (n)”) in all layouts.
-- The `.empty` state reads “Nothing selected yet” and offers “Load recommended package” using the Proposals “Select package” rule. When no eligible open proposal is in a package status, disable the action and show the reason in a `.meta` line.
+- The `.empty` state reads “Nothing selected yet” and offers “Load recommended proposals” using the Proposals “Select recommended” rule. When no eligible open proposal is in a package status, disable the action and show the reason in a `.meta` line.
 - Present mode keeps working as it does now; it gets the new type and colours and no further
   design effort for now.
 
@@ -519,6 +521,12 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   proposal under consideration, where it is “Record the committee’s decision”. Only one button on the active layer is gold (an open modal `<dialog>` such as Set
   status / Record decision styles its own submit action `.is-primary`). Actions a role cannot
   take are absent, not disabled.
+- At 200% zoom (a viewport 30rem tall or less, `@media (height <= 30rem)` in `ui.css`) the action bar stops being sticky while a comment is
+  being typed (`.action-bar.typing`, or `#comment-field` focused: it must be the bar that directly follows `.proposal`), so “Post comment” is
+  never under it; once the person leaves the field the bar goes back to the bottom of the viewport (#148). On a phone the “Withdrawn.” toast
+  sits at the top (`Toast top`) so it never covers the bar's “Read in context”.
+- A non-voting member or an alternate sees one `.meta` line under the proposal's head: “You can comment, but your role does not include voting.”
+  A proposal page has no vote button for anyone, so the line says why a member who looks for one finds none.
 - Amendments and alternatives are rows (the same `.row`, as `.no-check`: no check column) with
   their decision chips. A section with nothing in it is absent.
 - The redline retains its “vs parent / vs current” comparison where applicable and shows
@@ -550,9 +558,13 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   **Placement votes and corrected counts (#63).** For the chair, on a recommendation in the package, “Record a placement vote”
   (stage zone) opens a sheet: Question as put, a `.seg` for where the item goes if it carried (Main report / If time permits /
   Removed from the report), a `.seg` Result (Carried / Did not carry, no default), the date, note and ballot fields, and the
-  decision sheet's manner `.seg`, count and roll call. One help line says yes is for the motion as put and the result is stated,
+  decision sheet's manner `.seg`, count and roll call, then the date (fields in the order a recorder speaks: what, how it was decided, the count, when). The
+  date is checked before it is sent (`min` 2000-01-01, `max` today): a date outside that names its field with a `.error` under it, and the Worker's
+  `bad-date` refusal says the same if a device clock disagrees. The footer carries one `.meta` line, tied to the button with `aria-describedby`,
+  naming the first thing that keeps “Record decision” off (status, how it was decided, the count, the date, As amended, or an adopted amendment
+  still to fold). One help line says yes is for the motion as put and the result is stated,
   never worked out from the count. A **Placement** `.timeline` before Wording lists each vote. Each history entry with a count
-  lists its corrections (“Count corrected to 8 yes, 3 no, 1 abstaining · reason · source · by · when”) under the original count,
+  lists its corrections (“Count corrected to 8 yes, 3 no, 1 abstain · reason · source · by · when”) under the original count,
   and for the chair a quiet “Correct the count” opens a sheet with Count / Roll call, Reason and Source (both required) and the
   date. Each sheet has one gold button; a stale write keeps the draft and says someone recorded a change first.
   **Wording timeline and Preview wording (#45).** Below History, a `.timeline` named by its visible “Wording” label lists each
@@ -575,8 +587,9 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   and shows who released it, when and how the committee agreed. A new consideration freezes a new revision.
 - **After a decision** (SPEC §5), ordinary Edit and Withdraw stay absent; there is no generic
   Return to drafting. The aside says “The committee has decided this. It can change by amendment,
-  or if the committee reconsiders it.” The chair then has “Reconsider” as a plain button.
-  On an amendment, the Reconsider sheet adds “This also reopens the decision on #1, since the
+  or if the committee reconsiders it.” The chair then has “Undo this decision” (it records a reconsideration), under the stage zone's plain “Other actions” menu with the
+  chair's other occasional steps (Set status, Record a placement vote); a lone menu item shows as a plain button instead.
+  On an amendment, the reconsideration sheet adds “This also reopens the decision on #1, since the
   wording it amends changes too.” when a decision stands above it. “Mark under consideration” on an
   amendment below a decided level opens a sheet “Mark #2 under consideration?” with the same line
   and a required Note (how the committee agreed to reopen it); elsewhere it stays one click. Both
@@ -686,6 +699,8 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
 48rem it is a sheet opened by a “Sections” `.sel-btn`. A section's result is written under it and scrolled into view: a refusal as a
 `.notice`, a success also in a toast. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
 §10). Sections cover:
+- **Header of the instance page `#/admin`:** the mark, a link back to the last set opened (“Document sets” when none), Theme, Help and the account menu, so the page is never a dead end (#148).
+- **Configuration check:** a missing committee quorum rule reads “Note:” (the decision sheet shows the Robert's Rules default, and nothing is wrong); a missing recommendation rule stays “Warning:”. “Find people who cannot sign in” and “Check sign-in list” show a refusal (for example, the Cloudflare Access connection not being set up) in their own section, beside the buttons pressed.
 - **Members & sign-in list check:** rows with name, a plain-worded role label and what it permits (never the
   bare `chair` / `member` / `alternate` / `nonvoting` tokens; instance admin named separately), and plain action buttons
   on the row (change role, rename, remove behind a confirmation; an email is typed only to add a person), synchronized with the Cloudflare Access sign-in list;
@@ -713,6 +728,8 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
   backup and validated atomic restore (`SPEC.md` §7, §11).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
+Chairs and admins see one `.meta` line with the software version (the first 12 characters, in `--mono`) and its date,
+to quote when asking for help.
 
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
 An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too).
@@ -730,8 +747,9 @@ the optional Composite. Label the Composite as an illustration and show its choi
 When omitted, show the recorded reason in place of its download. The Notice shows committed
 wording, unresolved blanks and candidate lists regardless of the reader’s what-if choices.
 
-“Interim record” in Reports downloads the current reader’s
-snapshot, report and manifest. Label that report “Interim and unofficial”. Show attribution
+Under the live draft, Reports has two plain buttons: “Download interim report (.docx)” and “Download full record (.zip)”
+(the report as Markdown, everything the current reader can read as one JSON file, and a manifest), each explained in a
+`.meta` line. Label that report “Interim and unofficial”. Show attribution
 as supplied by the authorized record. On a redacted instance, free prose can still name
 people. Keep the full instance backup in Admin.
 

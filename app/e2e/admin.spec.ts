@@ -59,7 +59,7 @@ test("Admin shows validation beside the configuration and accepts versioned conf
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("Warning: config.yml has a setting this version does not recognize: v", { exact: true })).toHaveCount(0);
   // The fixture sets neither committee rule: valid, but said.
-  await expect(page.getByText("Warning: No committee quorum rule is set")).toBeVisible();
+  await expect(page.getByText("Note: No committee quorum rule is set")).toBeVisible();
   await expect(page.getByText("Warning: No committee recommendation rule is set")).toBeVisible();
   await expect(page.getByText("No configuration problems found.")).toHaveCount(0);
 });
@@ -68,7 +68,7 @@ test("a chair is told to ask an admin for the committee rules instead of shown t
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("Ask an admin to set the committee's quorum and recommendation rules.")).toBeVisible();
-  await expect(page.getByText("Warning: No committee quorum rule is set")).toHaveCount(0);
+  await expect(page.getByText("Note: No committee quorum rule is set")).toHaveCount(0);
   await expect(page.getByText("No configuration problems found.")).toHaveCount(0);
 });
 
@@ -782,7 +782,7 @@ test("everyone listed can sign in is said when nobody is unmatched; an unconfigu
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
   await expect(page.getByRole("status")).toContainText("Everyone listed can sign in.");
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
-  await expect(page.getByRole("alert")).toContainText("not set up on this site");
+  await expect(page.getByRole("alert")).toContainText("The sign-in list cannot be checked because Cloudflare Access is not set up.");
 });
 
 test("a failed sign-in list read is said plainly, clears the earlier marks, and never blocks a write", async ({ page }) => {
@@ -1336,7 +1336,7 @@ test.describe("New term", () => {
     await expect(close).toBeDisabled();
     await expect(newTerm(page).getByText("Name the new cycle above to close this one.")).toBeVisible();
     await expect(newTerm(page).getByRole("heading", { name: "Recommended" })).toBeVisible();
-    await expect(newTerm(page).getByText("Recommended · 5–1–0 · 2027-03-01")).toBeVisible();
+    await expect(newTerm(page).getByText("Recommended · 5 yes, 1 no, 0 abstain · 2027-03-01")).toBeVisible();
     // A cycle name the set has used is refused before anything is sent.
     await newTerm(page).getByLabel("New cycle").fill("2027");
     await expect(newTerm(page).getByText("This set has used that cycle name before.")).toBeVisible();

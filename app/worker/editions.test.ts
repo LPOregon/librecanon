@@ -399,11 +399,13 @@ it("keeps an earlier edition's count after a correction, and the next edition sh
   ).toBe(201);
   expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
   const [d1, d2] = [await read("draft-1"), await read("draft-2")];
-  expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).toContain("4–1–0");
+  expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).toContain("4 yes, 1 no, 0 abstain");
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).not.toContain("corrected");
-  expect(editionDecisionText(d2.proposals[0]!, d2.proposals[0]!.statusHistory[0]!)).toContain("3–2–0 · corrected");
+  expect(editionDecisionText(d2.proposals[0]!, d2.proposals[0]!.statusHistory[0]!)).toContain("3 yes, 2 no, 0 abstain · corrected");
   expect(diffEditions(d1, d2).changed).toEqual([{ id: "2", reasons: ["decision record changed"] }]);
-  expect(editionOutput(d2, "report", true)).toContain("Count corrected from 4–1–0 to 3–2–0 · Miscopied · source Minutes p. 2");
+  expect(editionOutput(d2, "report", true)).toContain(
+    "Count corrected from 4 yes, 1 no, 0 abstain to 3 yes, 2 no, 0 abstain · Miscopied · source Minutes p. 2",
+  );
   expect(editionOutput(d1, "report", true)).not.toContain("Count corrected");
 });
 
@@ -439,17 +441,21 @@ it("prints the count first recorded, each correction, and which placement applie
   const check = (e: EditionDoc) => {
     expect(e.package).toEqual(["2"]);
     const report = editionOutput(e, "report", false);
-    expect(report).toMatch(/Reconsidered decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0 · 2026-03-01/);
-    expect(report).toMatch(/Count corrected from 7–2–0 to 6–3–0 · Miscopied · source Minutes p\. 2 · [^\n]+ · this count stands/);
     expect(report).toMatch(
-      /Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Move #2\? · removed from the report · carried · 3–2–0/,
+      /Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · corrected, first recorded 7 yes, 2 no, 0 abstain · 2026-03-01/,
     );
-    expect(report).toMatch(/Standing decision · Recommended · 8–1–0/);
-    expect(report).toMatch(/Placement vote in effect · Move #2\? · to the if-time-permits list · carried · 3–2–0/);
+    expect(report).toMatch(
+      /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes p\. 2 · [^\n]+ · this count stands/,
+    );
+    expect(report).toMatch(
+      /Placement vote on a reconsidered decision of 2026-03-01 \(6 yes, 3 no, 0 abstain\), no longer applies · Move #2\? · removed from the report · carried · 3 yes, 2 no, 0 abstain/,
+    );
+    expect(report).toMatch(/Standing decision · Recommended · 8 yes, 1 no, 0 abstain/);
+    expect(report).toMatch(/Placement vote in effect · Move #2\? · to the if-time-permits list · carried · 3 yes, 2 no, 0 abstain/);
   };
   check(await read("draft-1"));
   expect(editionOutput(await read("draft-1"), "report", false)).toContain(
-    "Roll call as first recorded: Roll Voter: yes\n\nCount corrected from 7–2–0 to 6–3–0",
+    "Roll call as first recorded: Roll Voter: yes\n\nCount corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain",
   );
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
   const redacted = await read("draft-1");
@@ -517,7 +523,7 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   expect(d3.cut![0]!.decision).not.toHaveProperty("wording");
   const report = editionOutput(d3, "report", true);
   expect(report).toMatch(
-    /## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4–1–0[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3–2–0[^\n]*\n\nWith its amendments #2\.1 /,
+    /## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4 yes, 1 no, 0 abstain[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3 yes, 2 no, 0 abstain[^\n]*\n\nWith its amendments #2\.1 /,
   );
   const diff = diffEditions(await read("draft-2"), d3);
   expect(diff).toMatchObject({ cut: { "2": "2" }, cutNew: ["2"], cutChanged: [], cutDropped: [] });
@@ -570,7 +576,7 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
   const corrected = await read("supplement-2");
   expect(corrected.supplement?.changed).toEqual(["2"]);
   expect(editionOutput(corrected, "supplement", true)).toMatch(
-    /## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3–2–0 to 3–1–1/,
+    /## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3 yes, 2 no, 0 abstain to 3 yes, 1 no, 1 abstain/,
   );
   expect(editionOutput(corrected, "supplement", true)).not.toContain("Removed from the recommended proposals");
 });
@@ -585,7 +591,7 @@ it("marks a reserve item in the edition and keeps it in the Notice under If time
   expect(notice).toContain("#2");
   expect(notice).toMatch(/#2[^\n]*\n\nIf time permits/);
   expect(editionOutput(d1, "report", true)).toContain(
-    "Placement vote in effect · Move #2? · to the if-time-permits list · carried · 3–2–0",
+    "Placement vote in effect · Move #2? · to the if-time-permits list · carried · 3 yes, 2 no, 0 abstain",
   );
 });
 

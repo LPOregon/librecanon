@@ -398,6 +398,8 @@ const WORDS: Record<string, string> = {
   "tables-invalid": "The list of members is not in a state that is safe to change. Ask an admin.",
   "sign-in-busy": "Another change to the sign-in list is still running. Try again in a minute.",
   "no-admin-in-archive": "That backup would leave nobody as an admin, so it was not restored.",
+  "bad-date":
+    "That date was not accepted. Dates run from 2000 to today. If the date is today's, this device's clock may be ahead: check its date and time.",
   "bad-request":
     "That was not accepted: check what you entered. (For example, text-direction controls and tag characters are invisible and refused.)",
   "invalid-archive": "The backup was not accepted because some of its records are not valid. The details are listed below.",

@@ -780,7 +780,7 @@ describe("restore", { timeout: 60_000 }, () => {
     });
 
     describe("a placement or a correction", () => {
-      /** Event 3 is A's recommendation (9–2–1, revision 1), after its consideration (event 1). Placements and corrections name it, or something else. */
+      /** Event 3 is A's recommendation (9 yes, 2 no, 1 abstain, revision 1), after its consideration (event 1). Placements and corrections name it, or something else. */
       const decided = (c: Archive) => {
         rowsOf(c, "statusEvents").push({
           ...find(c, "statusEvents", { id: 2 }),
@@ -869,7 +869,7 @@ describe("restore", { timeout: 60_000 }, () => {
                   ],
                 },
               ],
-              considerationHistory: [],
+              considerationHistory: [{ id: "6", action: "begin", boundRev: 1, by: "Chris Chair", date: "2026-11-17" }],
               placementHistory: [
                 {
                   id: "4",

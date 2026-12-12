@@ -2,7 +2,7 @@
   import { tuck } from "../tuck";
   import { onDestroy, tick, untrack } from "svelte";
   import type { FieldErrors } from "../../core/fieldProblems";
-  import { missingRuleWarnings, missingRules, unknownKeys, validateStatuses } from "../../core/admin";
+  import { missingRuleMessages, missingRules, unknownKeys, validateStatuses } from "../../core/admin";
   import {
     loadReviewConfig,
     loadRoster,
@@ -121,7 +121,13 @@
   const ACCESS_CHAIR =
     "Adding or removing someone is not set up on this site: its Cloudflare Access settings are missing. Ask an admin. Changing the role of someone already on the list still works.";
   const refusedWords = (r: Parameters<typeof refusalText>[0]) =>
-    r.error === "access-not-configured" ? (isAdmin ? ACCESS_ADMIN : ACCESS_CHAIR) : refusalText(r);
+    r.error === "access-not-configured"
+      ? area === "signin"
+        ? "The sign-in list cannot be checked because Cloudflare Access is not set up."
+        : isAdmin
+          ? ACCESS_ADMIN
+          : ACCESS_CHAIR
+      : refusalText(r);
 
   /**
    * Every action goes through `saveWrite` (stale-tab guard, one POST, one snapshot read). A refusal says why and lists what the Worker
@@ -476,7 +482,7 @@
   });
   // A read that changes nothing: it goes straight to the endpoint, so an answer that cannot be had never blocks the writes with a "check the record".
   const findUnmatched = async () => {
-    area = "people";
+    area = "signin";
     error = notice = null;
     problems = [];
     unmatched = null;
@@ -655,7 +661,7 @@
   const unknown = $derived(!config ? [] : unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
   const rules = $derived(config?.committee_rules as Parameters<typeof missingRules>[0]);
   // Only an admin can set the committee rules, so the chair gets one line to act on instead of the warnings (#144).
-  const configWarnings = $derived([...statusCheck.warnings, ...(isAdmin && config ? missingRuleWarnings(rules) : [])]);
+  const ruleMessages = $derived(isAdmin && config ? missingRuleMessages(rules) : []);
   const chairRulesLine = $derived.by(() => {
     const missing = config && !isAdmin ? missingRules(rules) : [];
     return missing.length ? `Ask an admin to set the committee's ${missing.join(" and ")} ${missing.length > 1 ? "rules" : "rule"}.` : "";
@@ -939,9 +945,10 @@
     <div class="actions">
       <button class="btn is-plain" disabled={busy || blocked} onclick={() => void findUnmatched()}>Find people who cannot sign in</button>
       {#if isAdmin}
-        {@render signInControls("people")}
+        {@render signInControls("signin")}
       {/if}
     </div>
+    {@render report("signin")}
   </section>
 {/snippet}
 
@@ -1008,14 +1015,13 @@
             {#each statusCheck.errors as m, i (i)}
               <p role="alert">{m}</p>
             {/each}
-            {#each configWarnings as w, i (i)}
-              <p>Warning: {w}</p>
-            {/each}
+            {#each statusCheck.warnings as w, i (i)}<p>Warning: {w}</p>{/each}
+            {#each ruleMessages as message, i (i)}<p>{message}</p>{/each}
             {#if chairRulesLine}<p>{chairRulesLine}</p>{/if}
             {#each unknown as k (k)}
               <p>Warning: config.yml has a setting this version does not recognize: {k}</p>
             {/each}
-            {#if statusCheck.errors.length === 0 && configWarnings.length === 0 && !chairRulesLine && unknown.length === 0}<p>
+            {#if statusCheck.errors.length === 0 && statusCheck.warnings.length === 0 && ruleMessages.length === 0 && !chairRulesLine && unknown.length === 0}<p>
                 No configuration problems found.
               </p>{/if}
           </section>

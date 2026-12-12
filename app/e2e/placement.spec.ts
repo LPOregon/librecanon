@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockWrites, patch, proposal, recordAction, signIn } from "./helpers";
 
 type Vote = { placement: "primary" | "reserve" | "cut"; carried: boolean } & Record<string, unknown>;
-/** #2 and #3 recommended 9–2–1 (trap 6a: the fixture has none); #2 also carries the given placement votes and corrections. */
+/** #2 and #3 recommended 9 yes, 2 no, 1 abstain (trap 6a: the fixture has none); #2 also carries the given placement votes and corrections. */
 /** #2 and #3 recommended; #2's decision id is read at each snapshot read, so a test can replace it mid-test. */
 const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = [], decision2 = () => "902") =>
   patch(page, (json) => {
@@ -76,7 +76,9 @@ test("a carried reserve stays gold, says if time permits, and is in the Notice u
   const item = n.locator("article", { has: page.getByRole("heading", { name: /^#2 / }) });
   await expect(item.getByText("If time permits", { exact: true })).toBeVisible();
   await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
-  await expect(page.locator("#report")).toContainText("Placement vote · Move #2? · to the if-time-permits list · carried · 7–2–0");
+  await expect(page.locator("#report")).toContainText(
+    "Placement vote · Move #2? · to the if-time-permits list · carried · 7 yes, 2 no, 0 abstain",
+  );
 });
 
 test("a corrected count shows in the chip, and the history keeps what was first recorded", async ({ page }) => {
@@ -97,9 +99,9 @@ test("a corrected count shows in the chip, and the history keeps what was first 
     ],
   );
   await page.goto("/#/birthday-party/p/2");
-  await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("8–3–1 · corrected");
-  await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
-  await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstaining · Miscopied · source Minutes p\. 2/)).toBeVisible();
+  await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("8 yes, 3 no, 1 abstain · corrected");
+  await expect(page.getByText("9 yes, 2 no, 1 abstain")).toBeVisible();
+  await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstain · Miscopied · source Minutes p\. 2/)).toBeVisible();
 });
 
 test("the placement history lists each vote, and one on a reconsidered decision says so", async ({ page }) => {
@@ -110,7 +112,7 @@ test("the placement history lists each vote, and one on a reconsidered decision 
   await page.goto("/#/birthday-party/p/2");
   const timeline = page.getByRole("list", { name: "Placement" });
   await expect(timeline.getByRole("listitem")).toHaveCount(2);
-  await expect(timeline).toContainText("Move #2? · removed from the report · did not carry · 7–2–0");
+  await expect(timeline).toContainText("Move #2? · removed from the report · did not carry · 7 yes, 2 no, 0 abstain");
   await expect(timeline.getByRole("listitem").nth(1)).toContainText("Applied to a decision that was undone");
 });
 

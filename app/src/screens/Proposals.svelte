@@ -23,6 +23,7 @@
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { isDecided, placementOf, standingDecision } from "../../core/decision";
   import { hashFor } from "../../core/route";
+  import { ownParent } from "../../core/edit/draft";
   import { fmtDate, fmtLocalDate, recordHeader, upcomingConvention } from "../../core/format";
   import { installPageRules } from "../print";
   import Markdown from "../Markdown.svelte";
@@ -56,7 +57,7 @@
   import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../../core/snapshot";
   import { listChanges } from "../listChanges";
   import BehindBadge from "../BehindBadge.svelte";
-  import ChoicePicker, { SEARCHABLE_LIST_SIZE } from "../ChoicePicker.svelte";
+  import ChoicePicker from "../ChoicePicker.svelte";
   import Redline from "../Redline.svelte";
   import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
@@ -102,13 +103,17 @@
   const filter = $derived(
     ["all", "withdrawn", AWAITING_DECISION, DECIDED, NEXT_CALL, UPDATED].includes(view.filter) ||
       (view.filter === MINE && !!$session) || // signed out, nothing is anyone's
-      (view.filter === AWAITING_PICKUP && mayComment($session, set.id) && !privateDenied) ||
-      set.config.statuses.some((s) => s.id === view.filter)
+      (view.filter === AWAITING_PICKUP && mayComment($session, set.id) && !privateDenied)
       ? view.filter
       : "all",
   );
   const section = $derived(view.section);
+  let copyNote = $state("");
+  // Focusing the search box selects its text so new typing replaces it. WebKit drops that selection on the mouseup that ends the click which
+  // focused the box, so that one mouseup is swallowed (a click on an already focused box still places the caret).
+  let swallowMouseup = false;
   const show = (patch: Partial<typeof LIST_VIEW>) => {
+    copyNote = ""; // a note about a copy belongs to the list it was made from
     if (pending && patch.filter && patch.filter !== AWAITING_DECISION) navigate({ kind: "set", set: set.id, sel }, "replace");
     patchListView(set.id, patch);
   };
@@ -117,9 +122,6 @@
   const cycle = $derived(view.cycle !== undefined && view.cycle !== null && cycles.includes(view.cycle) ? view.cycle : set.config.cycle);
   const inView = $derived(cycleProposals(set, cycle));
   const ids = $derived(sel.ids);
-
-  // A chip per proposal status. The status an amendment starts in gets none: "Awaiting decision" already counts undecided amendments.
-  const filterStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal")));
 
   const pick = (next: string[]) =>
     navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next), ...(pending && { filter: "pending" as const }) }, "replace");
@@ -179,8 +181,17 @@
   // Once per snapshot: filters and search never recompute the pairwise merges.
   const conflicts = $derived(conflictMap(set));
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-
+  // What the "Showing" line counts: rows, as the "All" chip does, named by what the list holds.
+  const countable = $derived(visibleProposals(inView, filter === "withdrawn" ? "withdrawn" : "all"));
+  const rowsWord = $derived(countable.some((p) => p.parentId) ? "proposals and amendments" : "proposals");
   const needle = $derived(view.query.trim().replace(/^#/, "").toLowerCase());
+  // A number typed in full is that proposal and its amendments, not every title or wording that happens to contain it ("AE" is not #Y).
+  const exactId = $derived(needle ? countable.find((p) => p.id.toLowerCase() === needle) : undefined);
+  const inTree = (p: SnapProposal, root: SnapProposal): boolean => {
+    let q: SnapProposal | undefined = p;
+    for (let hops = 0; q && hops <= inView.length; hops++, q = ownParent(set, q)) if (q.id === root.id) return true; // the hop bound ends a parent loop
+    return false;
+  };
   const matches = (p: SnapProposal): boolean =>
     needle === "" ||
     p.id.toLowerCase().includes(needle) ||
@@ -189,7 +200,7 @@
     p.body.some((part) => part.text.toLowerCase().includes(needle)) ||
     Object.values(p.edits).some((edits) => edits.some(([, , rep]) => rep.join("\n").toLowerCase().includes(needle)));
   // The search and the article choice narrow the header and every status count, so they always agree with the list.
-  const searched = $derived(inView.filter(matches));
+  const searched = $derived(exactId ? inView.filter((p) => inTree(p, exactId)) : inView.filter(matches));
   const scoped = $derived(section === "" ? searched : searched.filter((p) => keysOf(p).includes(section)));
   const awaitingPickup = $derived(
     new Set(
@@ -238,22 +249,6 @@
   const countOf = (f: string): number => filtered(f).length;
   // Shown once there is something to pick up (or while chosen), so a list with no suggestions has no empty chip.
   const showPickup = $derived(filter === AWAITING_PICKUP || countOf(AWAITING_PICKUP) > 0);
-  // "Awaiting decision" is the open, undecided proposals; when a status chip already lists exactly those (all of them still in the first status), the two read as the same filter.
-  const showAwaiting = $derived.by(() => {
-    if (filter === AWAITING_DECISION) return true;
-    const waiting = filtered(AWAITING_DECISION)
-      .map((p) => p.id)
-      .join();
-    return (
-      waiting !== "" &&
-      !filterStatuses.some(
-        (s) =>
-          filtered(s.id)
-            .map((p) => p.id)
-            .join() === waiting,
-      )
-    );
-  });
   // Proposals per article under the current status and search, counted once rather than per option.
   const perSection = $derived.by(() => {
     const counts = new Map<string, number>();
@@ -273,7 +268,7 @@
         ? "Not yet taken up"
         : filter === "withdrawn"
           ? "Withdrawn"
-          : (VIEWS.find(([id]) => id === filter)?.[1] ?? set.config.statuses.find((s) => s.id === filter)?.label ?? filter),
+          : (VIEWS.find(([id]) => id === filter)?.[1] ?? filter),
   );
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
@@ -316,6 +311,35 @@
     }
     return m;
   });
+  // The newest event recorded (highest row id, so a date the recorder chose cannot reorder it) among those dated today or yesterday:
+  // on a call, which item the committee last acted on. Derived from the record; nothing new is written.
+  const latest = $derived.by(() => {
+    const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString("en-CA");
+    let last: { p: SnapProposal; id: number; label: string } | undefined;
+    for (const p of inView) {
+      for (const event of [...p.statusHistory, ...p.considerationHistory]) {
+        const id = Number(event.id);
+        if ((event.date ?? "") < yesterday || (last && last.id >= id)) continue;
+        const label =
+          "status" in event
+            ? (set.config.statuses.find((s) => s.id === event.status)?.label ?? event.status)
+            : { begin: "Under consideration", release: "Returned to drafting", agree: "Wording agreed" }[event.action];
+        last = { p, id, label };
+      }
+    }
+    return last;
+  });
+
+  async function copyDecisions(key: string, rows: RowItem[]) {
+    const lines = rows.map(({ p }) => `#${p.id} ${p.title} — ${statusChipOf(set, p).def?.label ?? p.status}`);
+    try {
+      await navigator.clipboard.writeText([sectionLabel(key), ...lines].join("\n"));
+      copyNote = `Copied ${sectionLabel(key)}.`;
+    } catch {
+      copyNote = "Could not copy the list. Allow clipboard access and try again.";
+    }
+  }
+
   // Group top-level rows by the chosen article, else the first one touched, in document order; under Decided, by decision date.
   const groups = $derived.by(() => {
     const order: string[] = [];
@@ -583,6 +607,9 @@
       Reading packet: {ids.length > 0 ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its
       wording and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
     </p>
+    {#if latest}<p class="no-print">
+        Latest recorded · <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })}>#{latest.p.id} {latest.p.title}</a> · {latest.label}
+      </p>{/if}
     {#if listNote}<p class="notice is-info" role="status">
         <span>List updated: {listNote}.</span>
         <button type="button" class="btn is-plain" onclick={() => (listNote = "")}>Dismiss</button>
@@ -604,66 +631,42 @@
         options={cycles.map((c) => ({ value: c, label: c === set.config.cycle ? `${c} (current)` : c }))}
       />
     {/if}
-    {#if filterStatuses.length > SEARCHABLE_LIST_SIZE}
-      <ChoicePicker
-        label="Filter by status"
-        searchLabel="Find a status"
-        value={filter}
-        compact
-        onChoose={(id) => show({ filter: id })}
-        options={[
-          { value: "all", label: `All ${countOf("all")}`, pinned: true },
-          { value: AWAITING_DECISION, label: `Awaiting decision ${countOf(AWAITING_DECISION)}` },
-          ...(showPickup ? [{ value: AWAITING_PICKUP, label: `Not yet taken up ${countOf(AWAITING_PICKUP)}` }] : []),
-          ...views.map((v) => ({ value: v.id, label: `${v.label} ${v.n}` })),
-          ...filterStatuses
-            .filter((s) => s.id !== "all" && s.id !== "withdrawn")
-            .map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
-          ...(filter === "withdrawn" || countOf("withdrawn") > 0
-            ? [{ value: "withdrawn", label: `Withdrawn ${countOf("withdrawn")}` }]
-            : []),
-        ]}
-      />
-    {:else}
-      <div class="chips" role="group" aria-label="Filter by status">
-        <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
-          All {countOf("all")}
+    <div class="chips" role="group" aria-label="Filter by status">
+      <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
+        All {countOf("all")}
+      </button>
+      {#if filter === AWAITING_DECISION || countOf(AWAITING_DECISION) > 0}
+        <button type="button" class="chip" aria-pressed={filter === AWAITING_DECISION} onclick={() => toggleFilter(AWAITING_DECISION)}>
+          Awaiting decision {countOf(AWAITING_DECISION)}
         </button>
-        {#if showAwaiting}
-          <button type="button" class="chip" aria-pressed={filter === AWAITING_DECISION} onclick={() => toggleFilter(AWAITING_DECISION)}>
-            Awaiting decision {countOf(AWAITING_DECISION)}
-          </button>
-        {/if}
-        {#if showPickup}
-          <button type="button" class="chip" aria-pressed={filter === AWAITING_PICKUP} onclick={() => toggleFilter(AWAITING_PICKUP)}>
-            Not yet taken up {countOf(AWAITING_PICKUP)}
-          </button>
-        {/if}
-        {#each views as v (v.id)}
-          <button type="button" class="chip" aria-pressed={filter === v.id} onclick={() => toggleFilter(v.id)}>
-            {v.label}
-            {v.n}
-          </button>
-        {/each}
-        {#each filterStatuses as s (s.id)}
-          {#if filter === s.id || countOf(s.id) > 0}
-            <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => toggleFilter(s.id)}>
-              {s.label}
-              {countOf(s.id)}
-            </button>
-          {/if}
-        {/each}
-        {#if filter === "withdrawn" || countOf("withdrawn") > 0}
-          <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
-            Withdrawn {countOf("withdrawn")}
-          </button>
-        {/if}
-      </div>
-    {/if}
+      {/if}
+      {#if showPickup}
+        <button type="button" class="chip" aria-pressed={filter === AWAITING_PICKUP} onclick={() => toggleFilter(AWAITING_PICKUP)}>
+          Not yet taken up {countOf(AWAITING_PICKUP)}
+        </button>
+      {/if}
+      {#each views as v (v.id)}
+        <button type="button" class="chip" aria-pressed={filter === v.id} onclick={() => toggleFilter(v.id)}>
+          {v.label}
+          {v.n}
+        </button>
+      {/each}
+      {#if filter === "withdrawn" || countOf("withdrawn") > 0}
+        <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
+          Withdrawn {countOf("withdrawn")}
+        </button>
+      {/if}
+    </div>
     <span class="spacer"></span>
     <input
       class="input"
       type="search"
+      onmousedown={(event) => (swallowMouseup = document.activeElement !== event.currentTarget)}
+      onmouseup={(event) => {
+        if (swallowMouseup) event.preventDefault();
+        swallowMouseup = false;
+      }}
+      onfocus={(event) => event.currentTarget.select()}
       placeholder="Title, number, person or wording"
       aria-label="Find a proposal"
       bind:value={() => view.query, (query) => show({ query })}
@@ -705,9 +708,8 @@
   <!-- The empty state below has its own Clear filters, so this line is only for a list that still has rows. -->
   {#if shown.length > 0 && (filter !== "all" || view.query !== "" || section !== "")}
     <p class="no-print" role="status">
-      Showing {shown.filter((p) => !p.parentId).length} of {visibleProposals(inView, filter === "withdrawn" ? "withdrawn" : "all").filter(
-        (p) => !p.parentId,
-      ).length} proposals, narrowed to {[
+      Showing {shown.length} of {countable.length}
+      {rowsWord}, narrowed to {[
         filter !== "all" ? filterName : "",
         view.query !== "" ? `a search for “${view.query}”` : "",
         section !== "" ? sectionShort(section) : "",
@@ -720,6 +722,11 @@
 
   {#if shown.length === 0 && !(filter === UPDATED && owner === undefined)}
     <div class="empty">
+      {#if needle && (section || filter !== "all")}
+        <button type="button" class="btn is-plain" onclick={() => show({ filter: "all", section: "" })}>
+          Search all proposals for “{view.query}”
+        </button>
+      {/if}
       {#if inView.length === 0}
         <p class="lead">Nothing has been proposed {cycle === set.config.cycle ? "yet" : `in ${cycle}`}.</p>
       {:else if section !== "" && !inView.some((p) => keysOf(p).includes(section))}
@@ -748,9 +755,13 @@
         Retry
       </button>
     </p>{/if}
+  {#if filter === DECIDED && copyNote}<p role="status">{copyNote}</p>{/if}
   {#each groups as g (g.key)}
     <section class="no-print">
       <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>
+      {#if filter === DECIDED}<button type="button" class="btn is-plain" onclick={() => copyDecisions(g.key, g.rows)}>
+          Copy short list
+        </button>{/if}
       <ul class="rows">
         {#each g.rows as r (r.p.id)}
           {@render row(r.p, r.child)}

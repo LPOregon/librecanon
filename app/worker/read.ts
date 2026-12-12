@@ -355,7 +355,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     blanks: blanks(p.blanks),
     statusHistory: p.statusHistory.map(status),
     considerationHistory: p.considerationHistory.map((entry) => ({
-      ...pick(entry, ["action", "boundRev", "wording", "fromRev", "fromWording", "by", "date", "authorization"]),
+      ...pick(entry, ["id", "action", "boundRev", "wording", "fromRev", "fromWording", "by", "date", "authorization"]),
       ...(entry.wording && { wording: wording(entry.wording) }),
       ...(entry.fromWording && { fromWording: wording(entry.fromWording) }),
     })),

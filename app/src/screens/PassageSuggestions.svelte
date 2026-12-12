@@ -538,6 +538,9 @@
     >
       {draft ? "Resume your draft" : "Suggest wording"}
     </button>
+    <p class="help">
+      Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide.
+    </p>
   {/if}
   {#if message && !opened}<p class="notice" role="status">{message}</p>{/if}
   {#each record.suggestions as suggestion (suggestion.suggestionId)}

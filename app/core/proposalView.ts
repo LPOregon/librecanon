@@ -29,8 +29,14 @@ export function heldOver(set: SetSnapshot, p: SnapProposal): { to: string; note?
 }
 
 /** Before the committee at its next call: open and undecided, and either under consideration or held over to a date. */
-export const onForNextCall = (set: SetSnapshot, p: SnapProposal): boolean =>
-  p.state === "open" && !isDecided(set, p) && (p.locked || heldOver(set, p) !== null);
+export function onForNextCall(set: SetSnapshot, p: SnapProposal): boolean {
+  if (p.state !== "open" || isDecided(set, p)) return false;
+  if (p.locked) return true;
+  for (let q: SnapProposal | undefined = p; q; q = ownParent(set, q)) {
+    if (heldOver(set, q)) return true;
+  }
+  return false;
+}
 
 /** Filed under `name`, or an amendment (at any depth) to a proposal that was. Names are what the snapshot shows, so a redacted instance matches nothing. */
 export function isMine(set: SetSnapshot, p: SnapProposal, name: string | undefined): boolean {

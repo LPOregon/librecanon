@@ -557,7 +557,9 @@ describe("POST /api/proposal/<n>/agree", () => {
     it("refuses a bad date or note (400)", async () => {
       await pending();
       for (const extra of [{ date: "2026-13-40" }, { date: "1999-01-01" }, { note: "a\nb" }, { note: "" }, { note: "x".repeat(501) }]) {
-        expect((await agree(1, { ...(await wording()), ...extra })).status, JSON.stringify(extra)).toBe(400);
+        const res = await agree(1, { ...(await wording()), ...extra });
+        expect(res.status, JSON.stringify(extra)).toBe(400);
+        if ("date" in extra) expect(await res.json(), JSON.stringify(extra)).toEqual({ error: "bad-date" });
       }
     });
   });

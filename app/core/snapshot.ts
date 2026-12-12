@@ -183,6 +183,8 @@ export type RationaleView = {
 export type StatusEntry = { /** Stringified `status_events.id`: what a reconsideration names. */ id: string; status: string } & Recorded;
 
 export type ConsiderationEntry = {
+  /** Stringified `status_events.id`: which event came last. */
+  id: string;
   action: "begin" | "release" | "agree";
   boundRev: number;
   wording?: Wording;

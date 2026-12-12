@@ -57,7 +57,7 @@ describe("stageOf", () => {
     const e = entry({ tally: { yes: 7, no: 2, abstain: 0 } });
     expect(stageOf(set(), prop({ status: "recommended", locked: true, statusHistory: [e] }))).toEqual({
       kind: "decided",
-      text: "Recommended 7–2–0",
+      text: "Recommended 7 yes, 2 no, 0 abstain",
       entry: e,
     });
   });
@@ -85,7 +85,7 @@ describe("mannerText", () => {
     expect(mannerText(entry({ consensus: true, asAmended: true }))).toBe("by consensus · as amended");
   });
   it("is the tally alone when nothing else is recorded", () => {
-    expect(mannerText(entry({ tally: { yes: 7, no: 2, abstain: 0 } }))).toBe("7–2–0");
+    expect(mannerText(entry({ tally: { yes: 7, no: 2, abstain: 0 } }))).toBe("7 yes, 2 no, 0 abstain");
   });
   it("is empty for no count", () => {
     expect(mannerText(entry())).toBe("");
@@ -126,7 +126,7 @@ describe("rollTally", () => {
       ]),
     ).toEqual({ yes: 2, no: 1, abstain: 0 });
   });
-  it("is 0–0–0 when everyone is absent", () => {
+  it("counts nothing when everyone is absent", () => {
     expect(rollTally([{ member: "a", vote: "absent" }])).toEqual({ yes: 0, no: 0, abstain: 0 });
   });
 });
@@ -221,11 +221,11 @@ describe("corrected counts", () => {
   it("takes the latest of two corrections, and says the count was corrected", () => {
     const e = entry({ tally: { yes: 9, no: 2, abstain: 1 }, corrections: [fix("7", 7), fix("8", 8)] });
     expect(countOf(e)).toEqual({ tally: { yes: 8, no: 3, abstain: 1 }, corrected: true });
-    expect(mannerText(e)).toBe("8–3–1 · corrected");
+    expect(mannerText(e)).toBe("8 yes, 3 no, 1 abstain · corrected");
   });
   it("keeps the recorded count when nothing was corrected", () => {
     expect(countOf(entry({ tally: { yes: 9, no: 2, abstain: 1 } }))).toEqual({ tally: { yes: 9, no: 2, abstain: 1 }, corrected: false });
-    expect(mannerText(entry({ tally: { yes: 9, no: 2, abstain: 1 } }))).toBe("9–2–1");
+    expect(mannerText(entry({ tally: { yes: 9, no: 2, abstain: 1 } }))).toBe("9 yes, 2 no, 1 abstain");
   });
 });
 

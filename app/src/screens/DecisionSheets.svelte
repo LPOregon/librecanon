@@ -4,7 +4,7 @@
   // rule (DESIGN §3); every write goes through the screen's `act`, so its busy, error and recovery handling stay in one place.
   import { tick, untrack } from "svelte";
   import { loadRoster, refusalText, type Person, type WriteRequest } from "../../core/client";
-  import { countOf, guidanceOf, rollTally, standingDecision, type Guidance } from "../../core/decision";
+  import { countOf, guidanceOf, rollTally, standingDecision, tallyWords, type Guidance } from "../../core/decision";
   import { conflictMap } from "../../core/report";
   import { ownParent } from "../../core/edit/draft";
   import { hashFor } from "../../core/route";
@@ -60,6 +60,9 @@
   let countTouched = $state(false);
   /** Today's date as the person's own calendar has it (the Worker accepts a day ahead of UTC for this). */
   const today = () => new Date().toLocaleDateString("en-CA");
+  const dateInvalid = $derived(stDate !== "" && (stDate < "2000-01-01" || stDate > today() || stDate.length !== 10));
+  // What the Worker accepts too, so a date it would refuse is never sent: it names the field here instead of closing the sheet on a bare refusal.
+  const dateProblem = "must be between 2000-01-01 and today";
   let relNote = $state("");
   let holdTo = $state("");
   let altPicked = $state<string[]>([]);
@@ -537,7 +540,17 @@
 
 {#snippet recordFields(dateLabel: string)}
   <label class="field">
-    {dateLabel} <input class="input" type="date" max={today()} value={stDate} oninput={(e) => (stDate = e.currentTarget.value)} />
+    {dateLabel}
+    <input
+      class="input"
+      type="date"
+      min="2000-01-01"
+      max={today()}
+      aria-invalid={dateInvalid ? true : undefined}
+      aria-describedby={dateInvalid ? "rec-date-error" : undefined}
+      value={stDate}
+      oninput={(e) => (stDate = e.currentTarget.value)}
+    />{#if dateInvalid}<span class="error" id="rec-date-error" aria-hidden="true">{dateLabel} {dateProblem}.</span>{/if}
   </label>
   <label class="field">
     Note (optional) <input
@@ -595,7 +608,7 @@
       </label>
     {/each}
     {@const t = rollTally(rollNow)}
-    <p class="meta">Counted from the roll: {t.yes} yes, {t.no} no, {t.abstain} abstaining.</p>
+    <p class="meta">Counted from the roll: {tallyWords(t)}.</p>
   {/if}
 {/snippet}
 {#snippet countFields()}
@@ -662,7 +675,7 @@
   <button
     type="button"
     class="btn is-primary"
-    disabled={busy || blocked || !statusId || !!(countErr.yes || countErr.no || countErr.abs)}
+    disabled={busy || blocked || dateInvalid || !statusId || !!(countErr.yes || countErr.no || countErr.abs)}
     onclick={() => submitStatus(proposal)}
   >
     Set status
@@ -729,7 +742,6 @@
       nativeForShortList
       onChoose={(id) => (stId = id)}
     />
-    {@render recordFields("Date decided")}
     <p class="meta" aria-hidden="true">How it was decided</p>
     <Seg
       label="How it was decided"
@@ -743,6 +755,7 @@
       ]}
     />
     {@render mannerFields()}
+    {@render recordFields("Date decided")}
     <label class="field">
       <span>
         <input
@@ -790,11 +803,29 @@
   </div>
 </Sheet>
 {#snippet decisionFooter()}
+  <!-- The one reason the button is off, in the order the fields come, beside the button and named by it (the sheet scrolls, the fields may be out of sight). -->
+  {@const why = !statusId
+    ? "Choose a status."
+    : !decisionOk
+      ? manner === ""
+        ? "Choose how it was decided."
+        : noVotes
+          ? "No votes are counted."
+          : "Complete the vote count or roll call."
+      : dateInvalid
+        ? `Date decided ${dateProblem}.`
+        : amendedUnconfirmed
+          ? unfolded.length
+            ? `Fold ${unfolded.map((c) => "#" + c.id).join(", ")} first, or keep As amended.`
+            : "Keep or clear As amended."
+          : ""}
+  {#if why}<span class="meta" id="decision-why">{why}</span>{/if}
   <button type="button" class="btn is-plain" onclick={() => (decisionOpen = false)}>Cancel</button>
   <button
     type="button"
     class="btn is-primary"
-    disabled={busy || blocked || !statusId || !decisionOk || amendedUnconfirmed}
+    aria-describedby={why ? "decision-why" : undefined}
+    disabled={busy || blocked || dateInvalid || !statusId || !decisionOk || amendedUnconfirmed}
     onclick={() => submitDecision(proposal)}
   >
     Record decision
@@ -885,7 +916,6 @@
         { value: "lost", label: "Did not carry" },
       ]}
     />
-    {@render recordFields("Date of the vote")}
     <Seg
       label="How it was decided"
       name="placement-manner"
@@ -898,6 +928,7 @@
       ]}
     />
     {@render mannerFields()}
+    {@render recordFields("Date of the vote")}
   </div>
 </Sheet>
 {#snippet placeFooter()}
@@ -905,7 +936,7 @@
   <button
     type="button"
     class="btn is-primary"
-    disabled={busy || blocked || !placeQuestion.trim() || placeTo === "" || placeResult === "" || !decisionOk}
+    disabled={busy || blocked || dateInvalid || !placeQuestion.trim() || placeTo === "" || placeResult === "" || !decisionOk}
     onclick={() => submitPlacement(proposal)}
   >
     Record placement vote
@@ -950,10 +981,13 @@
       Date of the correction <input
         class="input"
         type="date"
+        min="2000-01-01"
         max={today()}
+        aria-invalid={dateInvalid ? true : undefined}
+        aria-describedby={dateInvalid ? "corr-date-error" : undefined}
         value={stDate}
         oninput={(e) => (stDate = e.currentTarget.value)}
-      />
+      />{#if dateInvalid}<span class="error" id="corr-date-error" aria-hidden="true">Date of the correction {dateProblem}.</span>{/if}
     </label>
   </div>
 </Sheet>
@@ -962,7 +996,13 @@
   <button
     type="button"
     class="btn is-primary"
-    disabled={busy || blocked || !corrReason.trim() || !corrSource.trim() || (manner !== "tally" && manner !== "roll") || !decisionOk}
+    disabled={busy ||
+      blocked ||
+      dateInvalid ||
+      !corrReason.trim() ||
+      !corrSource.trim() ||
+      (manner !== "tally" && manner !== "roll") ||
+      !decisionOk}
     onclick={() => submitCorrection(proposal)}
   >
     Correct the count

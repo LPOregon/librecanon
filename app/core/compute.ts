@@ -115,7 +115,7 @@ export const ruleRank = (set: SetSnapshot, label: string): number => {
 export function articlesTouched(baseLines: string[], edits: Edit[], unit?: string): Touched[] {
   const out: Touched[] = [];
   const seen = new Set<string>();
-  for (const [i1, i2] of edits) {
+  for (const [i1, i2, replacement] of edits) {
     let start = Math.max(0, Math.min(i1, baseLines.length));
     const end = Math.max(start, Math.min(i2, baseLines.length));
     // A strike often starts at the blank line above the section it removes; that line belongs to the section above, which is not touched.
@@ -142,10 +142,10 @@ export function articlesTouched(baseLines: string[], edits: Edit[], unit?: strin
         out.push({ article, section, ...(unit && section && { unit }) });
       }
     };
-    // An edit that begins on a heading is about that heading's section, not the one above it.
-    if (!(start < end && /^#{2,3} /.test(baseLines[start]!))) emit();
-    for (let n = start; n < end; n++) {
-      const line = baseLines[n]!;
+    // An insertion beginning with a heading creates its own provision at the anchor.
+    const inserted = i1 === i2 && /^#{2,3} /.test(replacement.find((line) => line.trim()) ?? "");
+    if (!inserted && !(start < end && /^#{2,3} /.test(baseLines[start]!))) emit();
+    for (const line of inserted ? replacement : baseLines.slice(start, end)) {
       if (line.startsWith("## ")) {
         article = articleToken(line);
         section = "";

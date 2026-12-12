@@ -576,7 +576,7 @@ rule("9 · a filter or search that survives leaving the screen is shown and clea
     const total = await page.locator(".rows > li").count();
     const nav = page.getByRole("navigation", { name: "Main" });
     const narrowings = [
-      ["the Discussing filter", () => page.getByRole("button", { name: /^Discussing \d+$/ }).click()],
+      ["the Awaiting decision filter", () => page.getByRole("button", { name: /^Awaiting decision \d+$/ }).click()],
       ["the search box", () => page.getByRole("searchbox").fill("minutes")],
     ] as const;
     const out: string[] = [];

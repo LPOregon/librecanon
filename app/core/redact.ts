@@ -106,6 +106,7 @@ const status = (e: StatusEntry): StatusEntry => ({
 });
 
 const consideration = (e: ConsiderationEntry): ConsiderationEntry => ({
+  id: e.id,
   action: e.action,
   boundRev: e.boundRev,
   ...(e.wording !== undefined && { wording: wording(e.wording) }),

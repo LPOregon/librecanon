@@ -252,7 +252,7 @@ async function boundWording(
 function historyAdd(db: D1, set: string, path: string, r: Recorded, wording?: Wording): D1Statement {
   return r.event["event_kind"] === "status"
     ? append(db, `${path}.statusHistory`, statusEntry({ ...r.event, id: 0 }, wording), { set, proposal: r.id })
-    : append(db, `${path}.considerationHistory`, considerationEntry(r.event, wording, undefined));
+    : append(db, `${path}.considerationHistory`, considerationEntry({ ...r.event, id: 0 }, wording, undefined), { set, proposal: r.id });
 }
 
 /**
@@ -714,7 +714,7 @@ export const wordingPatch =
     if (agreed) {
       const bound = await wording(rev, draft.changes, draft.blanks, parent === null && eff.results.length === 0);
       const from = await wording(oldRev, before, oldBlanks, false);
-      out.push(append(db, `${path}.considerationHistory`, considerationEntry(agreed, bound, from)));
+      out.push(append(db, `${path}.considerationHistory`, considerationEntry({ ...agreed, id: 0 }, bound, from), { set, proposal: id }));
     }
     return patched(ctx, engine, [...own.statements(), ...out, ...keptTexts(db, setPathOf(path), kept)], held.revision);
   };

@@ -47,7 +47,7 @@ const seed = async () => {
 };
 const decide = (status = "recommended", tally: unknown = T921, n = 1) =>
   call("/api/status", { set: "birthday-party", number: n, event: "status", status, expectedRev: 1, tally }, CHAIR);
-/** A seeded set whose proposal #1 stands recommended 9–2–1; returns that decision's event id. */
+/** A seeded set whose proposal #1 stands recommended 9 yes, 2 no, 1 abstain; returns that decision's event id. */
 const recommended = async () => {
   await seed();
   const res = await decide();
@@ -294,6 +294,7 @@ describe("POST /api/proposal/<n>/placement", () => {
     ["an unknown placement", async () => place(1, { placement: "held" }), 400, "bad-request"],
     ["no outcome", async () => place(1, { carried: undefined }), 400, "bad-request"],
     ["two manners", async () => place(1, { withoutObjection: true }), 400, "bad-request"],
+    ["a date more than a day ahead", async () => place(1, { date: "2026-11-20" }), 400, "bad-date"],
   ])("refuses %s, writing nothing", async (_, send, code, error) => {
     await recommended();
     const before = [await count("status_events"), await version()];
@@ -430,6 +431,7 @@ describe("POST /api/proposal/<n>/correction", () => {
       "not-found",
     ],
     ["an event that is not there", async () => correct(1, { corrects: 99 }), 404, "not-found"],
+    ["a date more than a day ahead", async () => correct(1, { corrects: 1, date: "2026-11-20" }), 400, "bad-date"],
     [
       "a decision by general consent",
       async () => (

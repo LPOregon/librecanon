@@ -352,6 +352,7 @@ describe("refusalText", () => {
     );
     expect(refusalText({ status: 400, error: "bad-yaml" })).toMatch(/aliases/);
     expect(refusalText({ status: 400, error: "bad-request" })).toMatch(/text-direction/);
+    expect(refusalText({ status: 400, error: "bad-date" })).toMatch(/date.*clock/s);
     expect(refusalText({ status: 418, error: "<script>" })).toBe("The change was refused (418).");
   });
 });

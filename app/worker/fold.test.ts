@@ -102,7 +102,9 @@ const stack = async (adopt = true) => {
 describe("POST /api/proposal/<n>/fold", () => {
   it("dates the fold with the day the chair gives, and refuses a date more than a day ahead", async () => {
     await stack();
-    expect((await fold(2, { date: "2026-11-20" })).status).toBe(400);
+    const ahead = await fold(2, { date: "2026-11-20" });
+    expect(ahead.status).toBe(400);
+    expect(await ahead.json()).toEqual({ error: "bad-date" });
     expect((await fold(2, { date: "2026-11-16" })).status).toBe(201);
     expect(await one("SELECT recorded_date FROM status_events WHERE event_kind = 'fold'")).toEqual({ recorded_date: "2026-11-16" });
   });

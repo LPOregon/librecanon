@@ -110,7 +110,7 @@ test("the live report retains a vote with no bound wording and withholds its unr
   });
   await page.goto("/#/birthday-party/reports");
   const report = page.locator("#report");
-  await expect(report.getByText("7–1–0")).toBeVisible();
+  await expect(report.getByText("7 yes, 1 no, 0 abstain")).toBeVisible();
   await expect(report.getByText("Exact wording not recorded")).toBeVisible();
   await expect(report).not.toContainText("Unverified draft wording.");
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
@@ -147,7 +147,7 @@ test("the live Report and Notice show the package", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^#2 / })).toBeVisible();
   await expect(page.locator("#report").getByText("Recommended").first()).toBeVisible();
-  await expect(page.locator("#report").getByText("9–3–1").first()).toBeVisible();
+  await expect(page.locator("#report").getByText("9 yes, 3 no, 1 abstain").first()).toBeVisible();
   await expect(page.locator("#report").getByText("Exact recommended wording.", { exact: true })).toBeVisible();
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   const notice = page.locator("#notice");
@@ -172,7 +172,7 @@ test("a package proposal decided by consensus shows that manner in the Report, n
   });
   await page.goto("/#/birthday-party/reports");
   await expect(page.locator("#report").getByText("by consensus").first()).toBeVisible();
-  await expect(page.locator("#report").getByText("9–3–1")).toHaveCount(0);
+  await expect(page.locator("#report").getByText("9 yes, 3 no, 1 abstain")).toHaveCount(0);
 });
 
 test("Before you publish lists what is left and the full text opens on the package", async ({ page }) => {
@@ -691,21 +691,27 @@ test("an edition lists each item removed from the report with the recommendation
   await page.goto("/#/birthday-party/reports/draft-1");
   await expect(page.getByRole("heading", { name: "Removed from the report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
-  await expect(page.getByText(/Standing decision · Recommended · 9–3–1/)).toBeVisible();
+  await expect(page.getByText(/Standing decision · Recommended · 9 yes, 3 no, 1 abstain/)).toBeVisible();
   await expect(
     page.getByText(
-      /Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1–2–0 · corrected, first recorded 2–1–0/,
+      /Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1 yes, 2 no, 0 abstain · corrected, first recorded 2 yes, 1 no, 0 abstain/,
     ),
   ).toBeVisible();
   await expect(page.getByText("Roll call as first recorded: Ann: yes, Bo: yes, Cy: no")).toBeVisible();
   await expect(page.getByText("Roll call corrected: Bo: yes → no")).toBeVisible();
   // A packaged item: the corrected count leads, the first one is kept, and the cut on the replaced decision no longer applies.
-  await expect(page.getByText(/Reconsidered decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0/)).toBeVisible();
   await expect(
-    page.getByText(/Count corrected from 7–2–0 to 6–3–0 · Miscopied · source Minutes · [^·]+ · Chair · this count stands/),
+    page.getByText(/Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · corrected, first recorded 7 yes, 2 no, 0 abstain/),
   ).toBeVisible();
   await expect(
-    page.getByText(/Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Remove #8 for time\?/),
+    page.getByText(
+      /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes · [^·]+ · Chair · this count stands/,
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      /Placement vote on a reconsidered decision of 2026-03-01 \(6 yes, 3 no, 0 abstain\), no longer applies · Remove #8 for time\?/,
+    ),
   ).toBeVisible();
   await expect(page.getByText(/Placement vote in effect · Move #8 later\?/)).toBeVisible();
   await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();

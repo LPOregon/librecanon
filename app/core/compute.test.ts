@@ -219,6 +219,13 @@ it("reports headings consumed by edits while preserving insertion boundaries", (
   ).toEqual([{ article: "I", section: "" }]);
 });
 
+it("cites a new plank instead of the preceding insertion anchor", () => {
+  const base = ["## Article I", "### 1.24 Gambling", "Body"];
+  const touched = articlesTouched(base, [[3, 3, ["", "### 1.25 Right to Repair", "Text"]]], "Plank");
+  expect(touched).toEqual([{ article: "I", section: "1.25 Right to Repair", unit: "Plank" }]);
+  expect(shortCite(touched[0]!)).toContain("Plank 1.25");
+});
+
 it("preserves terminal newline when rebasing", () => {
   expect(rebaseProposal("a\nb", "A\nb", "a\nB\n").text).toBe("A\nB\n");
   expect(rebaseProposal("a\nb", "A\nb", "a\nB").text).toBe("A\nB");

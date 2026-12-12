@@ -17,6 +17,7 @@
   import MinoritySheets from "./MinoritySheets.svelte";
   import DecisionSheets from "./DecisionSheets.svelte";
   import { loadPassages } from "../../core/passageClient";
+  import { isWorkerSnapshot } from "../../core/snapshot";
   import { watchPassage } from "../../core/passageUpdates";
   import type { SuggestionRange, PassageRecord, WordingSuggestion } from "../../core/passageIdeas";
   import PassageSuggestions from "./PassageSuggestions.svelte";
@@ -43,6 +44,7 @@
     rollTally,
     stageOf,
     standingDecision,
+    tallyWords,
     type BoundWording,
     type Guidance,
   } from "../../core/decision";
@@ -527,6 +529,22 @@
   const discussionSet = $derived(set.id);
   const discussionNumber = $derived(p?.number);
   let suggestionPanel = $state<PassageSuggestions>();
+  const liveRecord = $derived(isWorkerSnapshot($snapshot));
+  // Whoever may comment already polls the page's private record below, and that read says when the instance moved: one poll per page, not two
+  // (SPEC §15). Everyone else, and a page for a proposal the snapshot does not hold yet ("No such proposal"), follows the snapshot itself.
+  const privateRead = $derived(discussionNumber !== undefined && mayComment($session, discussionSet));
+  $effect(() => {
+    if (!liveRecord || privateRead) return;
+    let mounted = true;
+    const refresh = (alive = () => mounted) => readPassively(undefined, alive);
+    if (!untrack(() => p)) void refresh().catch(() => {}); // a proposal the snapshot lacks is read at once; one it holds waits for the first tick
+    const stop = watchPassage(refresh);
+    return () => {
+      mounted = false;
+      stop();
+    };
+  });
+
   let discussionError = $state(false);
   let discussionLoading = $state(false);
   let privateDiscussion = $state.raw<PassageRecord | null>(null);
@@ -546,6 +564,8 @@
     const read = async (alive = () => mounted) => {
       const seq = ++issued;
       const current = () => mounted && alive() && seq === issued && session.get() === who;
+      // This read is the page's only poll (`privateRead`): when it cannot say the instance moved, the snapshot is read in its place.
+      const follow = () => (isWorkerSnapshot(snapshot.get()) ? readPassively(undefined, alive).catch(() => {}) : undefined);
       let next: PassageRecord | null;
       try {
         next = await loadPassages(setId, { number }, current);
@@ -554,6 +574,7 @@
           discussionError = true;
           discussionLoading = false;
         }
+        await follow();
         throw error;
       }
       if (!current()) return;
@@ -561,12 +582,14 @@
       discussionLoading = false;
       if (!next) {
         privateDiscussion = null;
+        await follow();
         return;
       }
       if (next.dataVersion < version) return;
       version = next.dataVersion;
       privateDiscussion = next;
-      if (p?.revision !== next.currentRevision) await readPassively(undefined, alive);
+      // The instance moved past the record this page holds (a status, a decision, a wording): read it, so the page never lags the list.
+      if (next.dataVersion > (snapshot.get()?.revision ?? 0)) await follow();
     };
     readDiscussion = read;
     void read().catch(() => {});
@@ -901,6 +924,9 @@
     />
     <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
+      {#if role === "nonvoting" || role === "alternate"}<p class="meta no-print">
+          You can comment, but your role does not include voting.
+        </p>{/if}
       {#if minority}<p class="label">
           Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>
             #{proposal.minorityReport!.for}
@@ -1136,7 +1162,7 @@
         {:else if discussionLoading}
           <p role="status">Loading suggested wording…</p>
         {/if}
-        {#if privateDiscussion}
+        {#if privateDiscussion && (!proposal.folded || privateDiscussion.suggestions.length || privateDiscussion.pendingDraft)}
           {#if newSuggestions.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("suggestions")}>
               Mark suggested wording read
             </button>{/if}
@@ -1384,8 +1410,9 @@
                   {s.reconsiders === undefined ? labelById(s.status) : "Decision undone"}
                 </strong>{#if s.reconsiders !== undefined}{" · took back the decision"}{#if decisionDate(s.reconsiders)}{" of "}{fmtDate(
                       decisionDate(s.reconsiders)!,
-                    )}{/if}{/if}{#if takenBack.has(s.id)}{" · reconsidered later"}{/if}{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no,
-                  {s.tally.abstain} abstaining{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
+                    )}{/if}{/if}{#if takenBack.has(s.id)}{" · reconsidered later"}{/if}{#if s.tally}{" · "}{tallyWords(
+                    s.tally,
+                  )}{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
                 />
                 {#if meta.length > 0}<span class="meta">{meta.join(" · ")}</span>{/if}
                 {#if s.note}<br /><span class="meta">{s.note}</span>{/if}
@@ -1479,6 +1506,7 @@
                     aria-label={`View earlier wording, revision ${c.fromRev}`}
                     onclick={() =>
                       viewWording(`Earlier wording · revision ${c.fromRev}`, {
+                        id: c.id,
                         action: "begin",
                         by: c.by,
                         date: c.date,
@@ -1543,7 +1571,7 @@
         {/if}
       </aside>
     </div>
-    <div class="tray action-bar">
+    <div class="tray action-bar" class:typing>
       {#if inCommittee || primary}
         {#if primary}
           <button
@@ -1588,9 +1616,7 @@
     )}
       {#each e.corrections ?? [] as c (c.id)}
         <p class="meta">
-          Count corrected to {c.tally.yes} yes, {c.tally.no} no, {c.tally.abstain} abstaining · {c.reason} · source {c.source} · {c.by} · {fmtDate(
-            c.date,
-          )}
+          Count corrected to {tallyWords(c.tally)} · {c.reason} · source {c.source} · {c.by} · {fmtDate(c.date)}
         </p>
       {/each}
       {#if isChair && (e.tally || e.roll)}
@@ -1687,7 +1713,7 @@
       />
     {/if}
     <ProposalComparison bind:this={comparisonSheet} {set} {proposal} {owner} {wordingRev} />
-    <Toast bind:this={toaster} />
+    <Toast bind:this={toaster} top={narrow} />
   </main>
 {/if}
 

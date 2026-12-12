@@ -194,6 +194,7 @@ it("prints a decision by consensus and each agreed wording with who recorded it,
   first.statusHistory = [{ id: "7", status: "recommended", date: "2026-11-20", by: "Recorder Hidden", boundRev: 6, consensus: true }];
   first.considerationHistory = [
     {
+      id: "6",
       action: "agree",
       fromRev: 4,
       boundRev: 5,
@@ -351,7 +352,7 @@ it("keeps a recommendation removed from the report under other proposals, marks 
   );
   expect(pkg).toContain("- Placement Voter — yes");
   expect(pkg).toContain(
-    "Placement vote: Move \\#1 to the reserve list? — to the if-time-permits list, carried (3–1–0), 2026-11-21, recorded by Recorder Hidden.",
+    "Placement vote: Move \\#1 to the reserve list? — to the if-time-permits list, carried (3 yes, 1 no, 0 abstain), 2026-11-21, recorded by Recorder Hidden.",
   );
 });
 

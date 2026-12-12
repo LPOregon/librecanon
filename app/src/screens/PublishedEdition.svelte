@@ -417,7 +417,7 @@
     {:else}
       <h2>{view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report"}</h2>
       {#if view === "notice"}<p>This notice covers: the committee’s proposed amendments and alternatives listed below.</p>
-      {:else}<p>Each proposal is shown against the current text at publication. Vote counts are yes–no–abstain.</p>{/if}
+      {:else}<p>Each proposal is shown against the current text at publication.</p>{/if}
       <p>Strikethrough marks deletions. Underlining marks insertions.</p>
       {#each items.filter((p) => !p.minorityReport) as p (p.id)}{@render proposal(current, p, view === "notice")}{/each}
       {#if view !== "notice"}

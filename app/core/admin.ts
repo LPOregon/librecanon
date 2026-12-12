@@ -38,8 +38,10 @@ export function missingRules(rules: { quorum?: { label?: string }; recommendatio
   return (["quorum", "recommendation"] as const).filter((k) => !rules?.[k]?.label);
 }
 
-export const missingRuleWarnings = (rules: Parameters<typeof missingRules>[0]): string[] =>
-  missingRules(rules).map((k) => `No committee ${k} rule is set: the decision sheet shows the Robert's Rules default.`);
+export const missingRuleMessages = (rules: Parameters<typeof missingRules>[0]): string[] =>
+  missingRules(rules).map(
+    (k) => `${k === "quorum" ? "Note" : "Warning"}: No committee ${k} rule is set: the decision sheet shows the Robert's Rules default.`,
+  );
 
 /** Unknown config keys are warnings so typos get noticed (SPEC.md §15). */
 export function unknownKeys(obj: Record<string, unknown>, known: string[]): string[] {

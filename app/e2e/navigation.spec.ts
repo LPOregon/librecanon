@@ -26,13 +26,13 @@ const returns = [
 for (const { by, go } of returns) {
   test(`${by} restores the search, status and row`, async ({ page }) => {
     await page.goto("/#/birthday-party");
-    await page.getByRole("button", { name: /^Discussing \d+$/ }).click();
+    await page.getByRole("button", { name: /^Awaiting decision \d+$/ }).click();
     await search(page).fill("minutes");
     await title(page, "2").click();
     await expect(h1(page)).toBeFocused();
     await go(page);
     await expect(search(page)).toHaveValue("minutes");
-    await expect(page.getByRole("button", { name: /^Discussing \d+$/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: /^Awaiting decision \d+$/ })).toHaveAttribute("aria-pressed", "true");
     await expect(title(page, "2")).toBeFocused();
     await expect(title(page, "2")).toBeInViewport();
   });

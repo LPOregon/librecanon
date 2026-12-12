@@ -64,6 +64,7 @@ test("the list's views: mine takes my proposals and amendments to them; next cal
   const deeper = make({ id: "1a1", author: "Cy", parentId: "1a" });
   expect([mine, amendment, deeper, held].map((p) => isMine(set, p, "Ann"))).toEqual([true, true, true, false]);
   expect(isMine(set, mine, undefined)).toBe(false);
+  expect(onForNextCall(set, make({ id: "2a", parentId: "2" }))).toBe(true);
   expect(heldOver(set, held)).toEqual({ to: "2027-01-14", note: "numbers" });
   expect([decided, restored].map((p) => heldOver(set, p))).toEqual([null, null]);
   expect([mine, held, considering, decided, restored].map((p) => onForNextCall(set, p))).toEqual([false, true, true, false, false]);

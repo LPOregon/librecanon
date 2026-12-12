@@ -6,7 +6,7 @@ import { deriveState, standingDecision, type EventKind, type StateEvent, type St
 import type { TemplateEntry } from "../core/snapshot";
 import type { D1 } from "./d1";
 import { refuse } from "./read";
-import { castIn, countedOf, decisionDate, rollOf, rosterNames, tallyOf, type Roll, type Tally } from "./status";
+import { badDate, castIn, countedOf, decisionDate, rollOf, rosterNames, tallyOf, type Roll, type Tally } from "./status";
 import { commitStored, placementPatch } from "./stored";
 import { bump, commit, created, guard, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
@@ -90,7 +90,7 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
     (body["ballot"] !== undefined && ballot === undefined) ||
     (body["note"] !== undefined && note === undefined)
   )
-    return bad();
+    return date === undefined ? badDate() : bad();
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
   const number = Number(numberText);
 
@@ -253,7 +253,7 @@ export async function correction(ctx: Ctx, [numberText]: string[]): Promise<Resp
     (body["roll"] !== undefined && !roll) ||
     (!tally && !roll)
   )
-    return bad();
+    return date === undefined ? badDate() : bad();
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
   const number = Number(numberText);
   const counted = countedOf(tally, roll)!;

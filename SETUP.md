@@ -85,6 +85,7 @@ No secrets and no email addresses in it.
 | Item | Where / who |
 |---|---|
 | Cloudflare account owner and second operator | |
+| Instance admins (by name or office), and who takes the admin flag when they leave | |
 | Instance address and visibility | |
 | Engine release (the version `/api/version` reports), environment, date installed and date last verified | |
 | Where `FINGERPRINT_KEY` is kept, and who can read it | |

@@ -5,7 +5,7 @@
 // proposal's state, never its status or lock.
 import { refuse } from "./read";
 import { alternativesRefusal, parseAlternatives } from "./propose";
-import { decisionDate, isDate } from "./status";
+import { badDate, decisionDate, isDate } from "./status";
 import {
   MAY,
   NOT_DECLARED,
@@ -60,7 +60,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
     return refuse(400, "bad-request");
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
   const date = decisionDate(body["date"], now);
-  if (date === undefined) return refuse(400, "bad-request");
+  if (date === undefined) return badDate();
 
   const check = async (): Promise<Response | Row> => {
     const row = await db
@@ -175,8 +175,8 @@ export async function holdOver(ctx: Ctx, [numberText]: string[]): Promise<Respon
   const to = body["to"];
   const note = oneLine(body["note"], 500);
   const date = decisionDate(body["date"], now);
-  if (typeof set !== "string" || !SET_ID.test(set) || !isDate(to) || note === undefined || date === undefined || to < date)
-    return refuse(400, "bad-request");
+  if (date === undefined) return badDate();
+  if (typeof set !== "string" || !SET_ID.test(set) || !isDate(to) || note === undefined || to < date) return refuse(400, "bad-request");
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
   const check = async (): Promise<Response | Row> => {
     const row = await db

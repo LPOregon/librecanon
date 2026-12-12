@@ -218,7 +218,13 @@
   // Summary line.
   const nConflicts = $derived(docs.reduce((n, d) => n + d.result.segments.filter((s) => s.kind === "conflict").length, 0));
   const stateText = $derived(
-    mergeIds.length === 0 ? "Nothing combined" : combined.status === "clean-ordered" ? "Combined in automatic order" : "Combined cleanly",
+    mergeIds.length === 0
+      ? "Nothing combined"
+      : combined.status === "clean-ordered"
+        ? "Combined in automatic order"
+        : altWarnings.length
+          ? "Combined"
+          : "Combined cleanly",
   );
   const recommendedIds = $derived(packageIds(set));
   const conflictName = $derived.by(() => {

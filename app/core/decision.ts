@@ -18,10 +18,13 @@ export function countOf(e: Counted): { tally?: Recorded["tally"]; roll?: Recorde
   return { ...(tally && { tally }), ...(e.roll && { roll: e.roll }), corrected: false };
 }
 
-/** "7–2–0", "without objection", "by consensus", or "", with " · corrected" after a corrected count and " · as amended" when recorded. */
+/** A count in words, never a bare triple: nobody should have to remember which number is yes ("7 yes, 2 no, 0 abstain"). */
+export const tallyWords = (t: { yes: number; no: number; abstain: number }): string => `${t.yes} yes, ${t.no} no, ${t.abstain} abstain`;
+
+/** "7 yes, 2 no, 0 abstain", "without objection", "by consensus", or "", with " · corrected" after a corrected count and " · as amended" when recorded. */
 export function mannerText(e: Counted & Pick<Recorded, "consensus" | "withoutObjection" | "asAmended">): string {
   const { tally, corrected } = countOf(e);
-  const count = tally ? `${tally.yes}–${tally.no}–${tally.abstain}${corrected ? " · corrected" : ""}` : "";
+  const count = tally ? `${tallyWords(tally)}${corrected ? " · corrected" : ""}` : "";
   const base = e.consensus ? "by consensus" : e.withoutObjection ? "without objection" : count;
   return e.asAmended ? (base ? `${base} · as amended` : "as amended") : base;
 }

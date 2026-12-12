@@ -1,4 +1,4 @@
-import { countOf, mannerText, PLACEMENT_PHRASE, placementOf } from "./decision";
+import { countOf, mannerText, PLACEMENT_PHRASE, placementOf, tallyWords } from "./decision";
 import { markdownToDocx } from "./docx";
 import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
@@ -37,7 +37,7 @@ const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
 const corrected = (list: Correction[] | undefined): string[] =>
   (list ?? []).map(
     (c) =>
-      `Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstain by ${inline(c.by)} on ${dateText(c.date)}. Reason: ${inline(c.reason)}. Source: ${inline(c.source)}.`,
+      `Count corrected to ${tallyWords(c.tally)} by ${inline(c.by)} on ${dateText(c.date)}. Reason: ${inline(c.reason)}. Source: ${inline(c.source)}.`,
   );
 
 export function passageText(lines: string[], empty: string): string {
@@ -81,7 +81,7 @@ function proposalDetails(
     lines.push(`Decision: ${status(set, decision.status)}${decision.asAmended ? " as amended" : ""}`);
     if (decision.withoutObjection) lines.push("Vote: without objection");
     if (decision.consensus) lines.push("Manner: by consensus");
-    if (tally) lines.push(`Tally: ${tally.yes} yes, ${tally.no} no, ${tally.abstain} abstain`);
+    if (tally) lines.push(`Tally: ${tallyWords(tally)}`);
     if (counted.roll?.length) lines.push("Roll call:\n\n" + counted.roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
     lines.push(...corrected(decision.corrections));
     if (decision.by) lines.push(`Recorded by: ${inline(decision.by)}`);

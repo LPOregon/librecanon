@@ -17,9 +17,9 @@ const rowOf = (page: Page, id: string) =>
 test("filter and select", async ({ page }) => {
   await page.goto("/#/birthday-party");
   await expect(page.getByRole("heading", { name: "The Birthday Party" })).toBeVisible();
-  const discussing = page.getByRole("button", { name: /^Discussing \d+$/ });
-  await discussing.click();
-  await expect(discussing).toHaveAttribute("aria-pressed", "true");
+  const awaiting = page.getByRole("button", { name: /^Awaiting decision \d+$/ });
+  await awaiting.click();
+  await expect(awaiting).toHaveAttribute("aria-pressed", "true");
   const row = page.locator("li", { has: page.locator('a.title[href="#/birthday-party/p/4.2"]') });
   await expect(row).toBeVisible();
   await row.getByRole("checkbox", { name: "Select #4.2" }).check();
@@ -103,21 +103,41 @@ test("chips filter, count and clear", async ({ page }) => {
   const all = page.getByRole("button", { name: "All 18", exact: true });
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".head > h1 + .meta")).toHaveText(/^18 proposals/);
-  // A status nobody holds has no chip; the chip for the one everyone holds filters and clears.
-  await expect(page.getByRole("button", { name: /^Recommended\b/ })).toHaveCount(0);
-  const discussingFirst = page.getByRole("button", { name: "Discussing 18", exact: true });
-  await expect(discussingFirst).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByRole("button", { name: /^Awaiting decision\b/ })).toHaveCount(0); // it would equal Discussing 18
+  await expect(page.getByRole("button", { name: /^Discussing/ })).toHaveCount(0);
+  const awaiting = page.getByRole("button", { name: "Awaiting decision 18", exact: true });
+  await expect(awaiting).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("zzzz no such proposal");
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
   // Clicking the active status chip again returns to All.
-  const discussing = page.getByRole("button", { name: "Discussing 18", exact: true });
-  await discussing.click();
-  await discussing.click();
+  await awaiting.click();
+  await awaiting.click();
   await expect(all).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the search box selects its text on the first click only, and its clear control still clears", async ({ page }) => {
+  await page.goto("/#/birthday-party");
+  const search = page.getByRole("searchbox", { name: "Find a proposal" });
+  const selected = () => search.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0));
+  await search.fill("waiting period");
+  await page.getByRole("heading", { level: 1 }).click(); // out of the box
+  // First click: everything is selected, and the mouseup that ends the click does not drop it.
+  await search.click();
+  expect(await selected()).toBe("waiting period");
+  // A later click on the focused box places the caret instead.
+  await search.click({ position: { x: 20, y: 10 } });
+  expect(await selected()).toBe("");
+  // A double-click selects one word.
+  await search.dblclick({ position: { x: 20, y: 10 } });
+  expect(await selected()).toBe("waiting");
+  // The browser's own clear control, pressed while the box is not focused, still empties it.
+  await page.getByRole("heading", { level: 1 }).click();
+  const box = (await search.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2); // the clear control sits about 20px in from the right edge
+  await page.mouse.click(box.x + box.width - 20, box.y + box.height / 2);
+  await expect(search).toHaveValue("");
 });
 
 test("withdrawn rows are listed only under Withdrawn and cannot be selected", async ({ page }) => {
@@ -235,8 +255,6 @@ test("the header count follows the active filter, amendments included", async ({
   await page.goto("/#/birthday-party");
   const count = page.locator(".head > h1 + .meta");
   await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
-  await page.getByRole("button", { name: "Discussing 17", exact: true }).click();
-  await expect(count).toHaveText(/^17 proposals/);
   // The amendment's starting status gets no chip of its own, and an empty Withdrawn gets none: Awaiting decision counts it.
   await expect(page.getByRole("button", { name: /^Pending/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Withdrawn/ })).toHaveCount(0);
@@ -244,6 +262,13 @@ test("the header count follows the active filter, amendments included", async ({
   await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
   await expect(count).toContainText("18 in all, amendments counted");
   await expect(rowOf(page, "4.2")).toBeVisible();
+  // A number typed in full finds that proposal and its amendments, and says what the count is of.
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("4.0");
+  await expect(rowOf(page, "4.0")).toBeVisible();
+  await expect(rowOf(page, "4.2")).toBeVisible();
+  await expect(page.locator("a.title")).toHaveCount(2);
+  await expect(page.getByText(/Showing 2 of 18\s+proposals and amendments/)).toBeVisible();
 });
 
 test("the reader's views: Mine, Next call, Decided by date and Updated, each a chip only while it has something", async ({ page }) => {
@@ -273,6 +298,16 @@ test("the reader's views: Mine, Next call, Decided by date and Updated, each a c
   await expect(page.locator("a.title")).toHaveCount(4);
   await expect(rowOf(page, "4.4")).toBeVisible();
 
+  const search = page.getByRole("searchbox", { name: "Find a proposal" });
+  await search.fill("#5");
+  await page.getByRole("button", { name: /Search all proposals/ }).click();
+  await expect(page.locator("a.title")).toHaveCount(1);
+  await expect(rowOf(page, "5")).toBeVisible();
+  // A click on the box selects what is in it, so typing replaces the old search instead of being appended to it.
+  await search.click();
+  await page.keyboard.type("4.2");
+  await expect(search).toHaveValue("4.2");
+  await search.clear();
   await chip("Next call 2").click();
   await expect(rowOf(page, "4.2")).toBeVisible();
   await expect(rowOf(page, "5")).toContainText("Held over to");
@@ -281,6 +316,12 @@ test("the reader's views: Mine, Next call, Decided by date and Updated, each a c
   // Decided reads by meeting, newest first; an amendment sits under its own decision's date, not its proposal's.
   await chip("Decided 4").click();
   await expect(heads).toHaveCount(2);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy short list" }).first().click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.split("\n")).toHaveLength(3);
+  expect(copied).toContain("#3 ");
+  expect(copied).toContain("#7 ");
   await expect(heads.nth(0)).toContainText(/Decided .*3 Dec.* 2026.*2$/s);
   await expect(heads.nth(1)).toContainText(/Decided .*19 Nov.* 2026.*2$/s);
   await expect(page.locator(".head > h1 + .meta")).toContainText("Decided only");
