@@ -22,6 +22,8 @@ One command, `npx librecanon setup`, makes everything from your terminal. The pa
 npx librecanon setup --org mycommittee --admin-name "Pat Admin"
 ```
 
+It then asks for the first admin's email address (the input is not shown): the address is never given on the command line.
+
 It is safe to repeat: every part checks what is already there and changes nothing that is in place. It prints one line per part, in this order:
 
 1. **database**: creates the D1 database `librecanon-mycommittee` and applies the schema.
