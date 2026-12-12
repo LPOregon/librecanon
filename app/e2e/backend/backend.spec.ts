@@ -2066,3 +2066,58 @@ for (const winner of ["Timing", "Delivery"] as const) {
     );
   });
 }
+
+test("an admin deletes a set from the app: the Worker removes it with everything it owns, and another set stays", async ({
+  page,
+  request,
+}) => {
+  const setUp = async (id: string) => {
+    const config = `v: 2
+id: ${id}
+name: ${id} Committee
+short: ${id}
+cycle: "2027"
+documents:
+  - { id: platform, file: platform.md, title: Platform, kind: Platform }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+    const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", {
+      config,
+      files: { "platform.md": "# Platform\n\nWe like cake.\n" },
+    });
+    expect(imported.status(), await imported.text()).toBe(201);
+    const seeded = await post(request, ADMIN_EMAIL, "/api/admin/seed", {
+      seed: `set: ${id}\nproposals:\n  - id: "P1"\n    title: Pie\n    justification: Cake alone is not enough.\n    edits:\n      - { find: "We like cake.", replace: "We like cake and pie." }\n`,
+    });
+    expect(seeded.status(), await seeded.text()).toBe(201);
+  };
+  await setUp("doomed");
+  await setUp("kept");
+  const sets = async () =>
+    (
+      (await (
+        await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
+      ).json()) as {
+        sets: Array<{ id: string }>;
+      }
+    ).sets.map((s) => s.id);
+  expect(await sets()).toEqual(expect.arrayContaining(["doomed", "kept"]));
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/admin");
+  await page.getByLabel("Set to delete").selectOption("doomed");
+  await page.getByRole("button", { name: "Delete…" }).click();
+  const sheet = page.getByRole("dialog", { name: "Delete doomed?" });
+  await sheet.getByLabel("Type doomed to confirm").fill("doomed");
+  await sheet.getByRole("button", { name: "Delete doomed" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Deleted doomed." })).toBeVisible();
+  const left = await sets();
+  expect(left).not.toContain("doomed");
+  expect(left).toContain("kept");
+  // Gone for the Worker too, not only from the page: a second delete finds nothing.
+  const again = await post(request, ADMIN_EMAIL, "/api/admin/delete-set", { set: "doomed", expectedDataVersion: 1 });
+  expect(again.status()).toBe(404);
+});

@@ -1339,6 +1339,16 @@ describe("clear-set", () => {
     expect(await count("member_roles")).toBe(1);
     expect(await readDrift(t.db)).toMatchObject({ step: "tidy" });
   });
+
+  it("answers with the record version that delete-set then accepts: the Delete a set screen sends one after the other", async () => {
+    const asked = { set: "mini", expectedDataVersion: (await dump()).version };
+    const cleared = await act(clear);
+    expect(cleared.status).toBe(201);
+    expect((await call("/api/admin/delete-set", asked, ROOT, withAccess())).status).toBe(409);
+    const { dataVersion } = await json(cleared);
+    const res = await call("/api/admin/delete-set", { set: "mini", expectedDataVersion: dataVersion }, ROOT, withAccess());
+    expect([res.status, await t.db.prepare("SELECT 1 FROM sets WHERE id = 'mini'").first()]).toEqual([201, null]);
+  });
 });
 
 describe("re-address and reveal: one person, a new address", () => {

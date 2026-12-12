@@ -420,6 +420,7 @@ const WORDS: Record<string, string> = {
   "already-admin": "That person is already an instance admin, who can import any set.",
   "set-exists": "A set with that id already exists. Choose another id in config.yml, or ask an admin to replace it.",
   "not-empty": "This set already has proposals, so only an admin can change it from here.",
+  "has-people": "Someone still holds a role in this set. Remove its people first.",
   "not-found": "That could not be found. It may have been removed.",
   "unknown-alternative": "One of the alternatives named is not in this document set.",
   "too-large": "That is too large to save.",

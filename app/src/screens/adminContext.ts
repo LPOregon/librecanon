@@ -32,6 +32,8 @@ export type AdminContext = {
   unmark(e: Event): void;
   refusedWords(r: Parameters<typeof refusalText>[0]): string;
   toast(label: string): void;
+  /** After `clear-set` answered: reads the roster again and returns the sign-in list's part of the answer (a failed step, a large removal held back) for the notice. */
+  clearedPeople(data: Record<string, unknown>): Promise<string>;
   /** A founding chair's import or seed changes what they may do: read the rights again, keep the focus. */
   followGrant(): Promise<void>;
 };

@@ -1054,3 +1054,185 @@ describe("the seed files of the repository", () => {
     ]);
   });
 });
+
+describe("delete-set", () => {
+  const FP = "a".repeat(64);
+  const del = async (set: string, over: Record<string, unknown> = {}, as = ROOT, d = deps()) =>
+    call("/api/admin/delete-set", { set, expectedDataVersion: await version(), ...over }, as, d);
+  /** Every table that carries a `set_id`, so a table added later without a delete here fails the test below. */
+  const scoped = async () =>
+    (
+      await t.db
+        .prepare(
+          "SELECT m.name AS name FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' AND p.name = 'set_id' ORDER BY m.name",
+        )
+        .all<{ name: string }>()
+    ).results.map((r) => r.name);
+  const owned = async (set: string) =>
+    Object.fromEntries(
+      await Promise.all(
+        (await scoped()).map(async (name) => [
+          name,
+          (await one<{ n: number }>(`SELECT count(*) AS n FROM ${name} WHERE set_id = ?`, set)).n,
+        ]),
+      ),
+    );
+  /** One row of each kind the seed does not write, on the set's first proposal and its first document. */
+  const fill = async (set: string) => {
+    const { id, rev } = await one<{ id: string; rev: number }>(
+      "SELECT id, current_rev AS rev FROM proposals WHERE set_id = ? ORDER BY number LIMIT 1",
+      set,
+    );
+    const other = await one<{ id: string }>("SELECT id FROM proposals WHERE set_id = ? AND id <> ? ORDER BY number LIMIT 1", set, id);
+    const doc = await one<{ id: string; sha: string }>("SELECT id, sha FROM documents WHERE set_id = ? LIMIT 1", set);
+    await t.db.batch(
+      [
+        ["INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES (?, ?, 'Pat', 'Hm.', 'n')", [set, id]],
+        [
+          "INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES (?, 'e', 'E', 'draft', 'Pat', 'n', '{}')",
+          [set],
+        ],
+        [
+          "INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES (?, 1, 'done', 'r', 'm', '[]', 'ok', 'n', 'n', 'n')",
+          [set],
+        ],
+        [
+          "INSERT INTO passage_ideas (idea_id, set_id, proposal_id, doc_id, base_sha, start_line, end_line, question) VALUES (?, ?, ?, ?, ?, 0, 1, 'Why?')",
+          [`i-${set}`, set, id, doc.id, doc.sha],
+        ],
+        [
+          "INSERT INTO passage_suggestions (suggestion_id, set_id, proposal_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_fingerprint, author_name, created_at) VALUES (?, ?, ?, ?, ?, 'x', 0, 1, 'a', 'b', ?, 'Pat', 'n')",
+          [`s-${set}`, set, id, rev, doc.id, FP],
+        ],
+        ["INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES (?, ?, ?, 'n')", [set, other.id, id]],
+        [
+          "INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES (?, ?, ?, 'Pat', 'n')",
+          [set, other.id, FP],
+        ],
+        [
+          "INSERT INTO status_events (set_id, proposal_id, status_id, recorder_name, created_at) VALUES (?, ?, 'discussing', 'Pat', 'n')",
+          [set, id],
+        ],
+        [
+          "INSERT INTO report_rationales (set_id, proposal_id, decision_id, bound_rev, heading, text, submitter_name, submitted_at) VALUES (?, ?, (SELECT max(id) FROM status_events), ?, 'H', 'T', 'Pat', 'n')",
+          [set, id, rev],
+        ],
+        ["INSERT OR IGNORE INTO snapshot_paths (set_id, id, path) VALUES (?, ?, '/x')", [set, id]],
+        [
+          "INSERT OR IGNORE INTO snapshot_edits (set_id, proposal_id, rev, doc_id, edits_json, eol) VALUES (?, ?, ?, ?, '[]', 1)",
+          [set, id, rev, doc.id],
+        ],
+      ].map(([sql, params]) => t.db.prepare(sql as string).bind(...(params as unknown[]))),
+    );
+  };
+  const both = async () => {
+    for (const [dir, file] of [
+      ["birthday-party", "seed/birthday-party-2027.yml"],
+      ["lp-national", "seed/lp-national-2026-test.yml"],
+    ] as const) {
+      expect((await importSet(files(dir))).status).toBe(201);
+      expect((await seed(read(file))).status).toBe(201);
+      await fill(dir);
+    }
+  };
+  const exists = async (set: string) => (await t.db.prepare("SELECT 1 AS ok FROM sets WHERE id = ?").bind(set).first()) !== null;
+
+  it("removes the set and every row it owns, and leaves the other set as it was", async () => {
+    await both();
+    await t.db.prepare("UPDATE members SET founding = 'birthday-party' WHERE name = 'Pat Member'").run();
+    const before = { gone: await owned("birthday-party"), kept: await owned("lp-national") };
+    for (const [table, n] of Object.entries(before.gone))
+      if (table !== "member_roles") expect(n, `${table} has a row to delete`).toBeGreaterThan(0);
+    const was = await version();
+    const res = await del("birthday-party");
+    expect(res.status).toBe(201);
+    expect(await json(res)).toEqual({ ok: true, set: "birthday-party", dataVersion: was + 1 });
+    expect(await exists("birthday-party")).toBe(false);
+    expect(Object.values(await owned("birthday-party")).every((n) => n === 0)).toBe(true);
+    expect(await owned("lp-national")).toEqual(before.kept);
+    expect(await exists("lp-national")).toBe(true);
+    expect((await one<{ founding: string | null }>("SELECT founding FROM members WHERE name = 'Pat Member'")).founding).toBeNull();
+    expect(await version()).toBe(was + 1);
+  });
+
+  it("can be imported again afterwards", async () => {
+    expect((await importSet(files("birthday-party"))).status).toBe(201);
+    expect((await del("birthday-party")).status).toBe(201);
+    expect((await importSet(files("birthday-party"))).status).toBe(201);
+    expect(await exists("birthday-party")).toBe(true);
+  });
+
+  it("refuses while anyone still holds a role in the set (409 has-people) and changes nothing", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    await makeChair();
+    const was = await version();
+    const res = await del("mini");
+    expect(res.status).toBe(409);
+    expect((await json(res))["error"]).toBe("has-people");
+    expect(await exists("mini")).toBe(true);
+    expect(await count("member_roles")).toBe(1);
+    expect(await version()).toBe(was);
+  });
+
+  it("answers an unknown set with 404 and a malformed body with 400", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    expect((await del("nowhere")).status).toBe(404);
+    for (const over of [
+      { set: 3 },
+      { set: "Not A Set" },
+      { expectedDataVersion: "1" },
+      { expectedDataVersion: 1.5 },
+      { expectedDataVersion: undefined },
+    ])
+      expect((await del("mini", over)).status).toBe(400);
+    expect(await exists("mini")).toBe(true);
+  });
+
+  it.each([
+    ["a member", PAT],
+    ["a chair", CHAIR],
+  ])("refuses %s who is not an admin (403) before reading the body", async (_, as) => {
+    expect((await importSet(mini())).status).toBe(201);
+    await makeChair();
+    expect((await call("/api/admin/delete-set", {}, as)).status).toBe(403);
+    expect((await del("mini", {}, as)).status).toBe(403);
+    expect(await exists("mini")).toBe(true);
+  });
+
+  it("refuses a record that moved since the admin looked (409) and changes nothing", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    const seen = await version();
+    expect((await seed(SEED)).status).toBe(201);
+    const res = await del("mini", { expectedDataVersion: seen });
+    expect(res.status).toBe(409);
+    expect((await json(res))["error"]).toBe("conflict");
+    expect(await exists("mini")).toBe(true);
+    expect(await count("proposals")).toBe(2);
+  });
+
+  it("a moved record is told before has-people, so nothing downstream runs against a record the admin never saw", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    await makeChair();
+    const seen = await version();
+    expect((await seed(SEED)).status).toBe(201);
+    const res = await del("mini", { expectedDataVersion: seen });
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "conflict"]);
+    expect(await exists("mini")).toBe(true);
+    expect(await count("member_roles")).toBe(1);
+  });
+
+  it("a person given a role after sign-in was read is a conflict (409 has-people), and the set stays", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    const raced = afterBatch(t.db, 1, () => makeChair());
+    const res = await del("mini", {}, ROOT, deps({ db: raced }));
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "has-people"]);
+    expect(await exists("mini")).toBe(true);
+  });
+
+  it("an admin demoted after sign-in was read is refused (403) and nothing is deleted", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    const raced = afterBatch(t.db, 1, () => t.db.prepare("UPDATE members SET admin = 0 WHERE name = 'Ruth Root'").run());
+    expect((await del("mini", {}, ROOT, deps({ db: raced }))).status).toBe(403);
+    expect(await exists("mini")).toBe(true);
+  });
+});

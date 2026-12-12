@@ -231,6 +231,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
   },
   "worker/admin.ts": {
     "prepare(Object.keys)": 1,
+    table: 1,
   },
   "worker/agree.ts": {
     CONSIDERING_BELOW: 1,

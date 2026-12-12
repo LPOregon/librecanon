@@ -1,4 +1,4 @@
-// The admin endpoints of the Worker (SPEC.md §7, §10, §12, §15): import a set, seed it. Admin (`members.admin = 1`), or the holder of a
+// The admin endpoints of the Worker (SPEC.md §7, §10, §12, §15): import a set, seed it, delete it. Admin (`members.admin = 1`), or the holder of a
 // founding-chair grant within it (§10); asserted again INSIDE the write transaction (as the role is for the other writes), so a demotion takes effect at once.
 // Each is one db.batch, guards first; a request refused by a check made beforehand changes nothing, and a lost race fails whole.
 import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
@@ -450,4 +450,55 @@ export async function importDocument({ db, member, body, now }: Ctx): Promise<Re
     changed: true,
     dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null,
   });
+}
+
+/** What a set owns, child before parent so each DELETE passes its foreign-key checks. Its people (`member_roles`) are not here: they leave through `clear-set`. */
+const SET_TABLES = [
+  "passage_suggestions",
+  "comments",
+  "passage_ideas",
+  "minority_signers",
+  "minority_reports",
+  "report_rationales",
+  "status_events",
+  "snapshot_edits",
+  "snapshot_paths",
+  "proposal_revisions",
+  "reviews",
+  "proposals",
+  "editions",
+  "base_texts",
+  "documents",
+] as const;
+
+/**
+ * POST /api/admin/delete-set {set, expectedDataVersion}: delete a set and everything it owns (SPEC §7, §15). `expectedDataVersion` is the record
+ * the admin saw. While anyone still holds a role in the set it is refused `409 has-people`: `clear-set` (members.ts) removes them first.
+ */
+export async function deleteSet({ db, member, body, now }: Ctx): Promise<Response> {
+  const { set, expectedDataVersion } = body;
+  if (typeof set !== "string" || !SET_ID.test(set) || typeof expectedDataVersion !== "number" || !Number.isSafeInteger(expectedDataVersion))
+    return refuse(400, "bad-request");
+  const done = await commit(db, [
+    adminGuard(db, member.fingerprint),
+    guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set),
+    guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expectedDataVersion),
+    guard(db, "NOT EXISTS (SELECT 1 FROM member_roles WHERE set_id = ?)", set),
+    ...SET_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE set_id = ?`).bind(set)),
+    db.prepare("DELETE FROM sets WHERE id = ?").bind(set),
+    endFounding(db, set),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) {
+    const refusal = await lost(db, member.fingerprint);
+    if (refusal.status !== 409) return refusal;
+    if (!(await db.prepare("SELECT 1 FROM sets WHERE id = ?").bind(set).first())) return refuse(404, "not-found");
+    // A record that moved is told before its people: the screen's next step (`clear-set`) would otherwise run against a record the admin never saw.
+    const live = await db.prepare("SELECT data_version AS v FROM instance_settings WHERE id = 1").first<{ v: number }>();
+    if (live?.v !== expectedDataVersion) return refusal;
+    if (await db.prepare("SELECT 1 FROM member_roles WHERE set_id = ?").bind(set).first()) return refuse(409, "has-people");
+    return refusal;
+  }
+  return created({ set, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
 }

@@ -248,6 +248,7 @@ describe("what the grant opens", () => {
       "restore/start",
       "new-term",
       "import-document",
+      "delete-set",
       "committee-settings",
       "review-settings",
       "review-test",

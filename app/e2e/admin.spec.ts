@@ -388,6 +388,101 @@ test("import needs the set's config.yml and sends it with the document files", a
   expect(sent[0]!.body).toEqual({ config: "v: 2\nid: birthday-party\n", files: { "bylaws.md": "# Bylaws\nOne.\n" } });
 });
 
+test.describe("delete a set", () => {
+  const open = async (page: import("@playwright/test").Page) => {
+    await page.goto("/#/admin");
+    await page.getByLabel("Set to delete").selectOption("birthday-party");
+    await page.getByRole("button", { name: "Delete…" }).click();
+    return page.getByRole("dialog", { name: "Delete birthday-party?" });
+  };
+  const confirm = async (sheet: import("@playwright/test").Locator) => {
+    await sheet.getByLabel("Type birthday-party to confirm").fill("birthday-party");
+    await sheet.getByRole("button", { name: "Delete birthday-party" }).click();
+  };
+
+  test("needs the set chosen and its id typed, reminds of a backup, and sends the record version it was shown", async ({ page }) => {
+    await signIn(page, admin);
+    const sent = await mockWrites(page);
+    await page.goto("/#/admin");
+    await expect(page.getByText("download one under Backup first")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Delete…" })).toBeDisabled();
+    const sheet = await open(page);
+    const go = sheet.getByRole("button", { name: "Delete birthday-party" });
+    await expect(go).toBeDisabled();
+    await sheet.getByLabel("Type birthday-party to confirm").fill("birthday");
+    await expect(go).toBeDisabled();
+    await sheet.getByLabel("Type birthday-party to confirm").fill("birthday-party");
+    await expect(go).toBeEnabled();
+    await go.click();
+    await expect(page.getByRole("status").filter({ hasText: "Deleted birthday-party." })).toBeVisible();
+    expect(sent.map((s) => s.path)).toEqual(["/api/admin/delete-set"]);
+    expect(sent[0]!.body).toEqual({ set: "birthday-party", expectedDataVersion: expect.any(Number) });
+    await expect(page.getByLabel("Set to delete")).toHaveValue("");
+  });
+
+  test("a set that still has people clears them first, then deletes", async ({ page }) => {
+    await signIn(page, admin);
+    const sent = await mockWrites(page, [
+      { path: "/api/admin/delete-set", status: 409, json: { error: "has-people" }, times: 1 },
+      { path: "/api/members", json: { ok: true, dataVersion: 7 } },
+    ]);
+    await confirm(await open(page));
+    await expect(page.getByRole("status").filter({ hasText: "Its people were removed first" })).toBeVisible();
+    expect(sent.map((s) => s.path)).toEqual(["/api/admin/delete-set", "/api/members", "/api/admin/delete-set"]);
+    // The people are cleared against the record the admin was shown, so a record that moved meanwhile stops before anyone is removed.
+    expect(sent[1]!.body).toEqual({
+      action: "clear-set",
+      set: "birthday-party",
+      expectedDataVersion: (sent[0]!.body as { expectedDataVersion: number }).expectedDataVersion,
+    });
+    expect(sent[2]!.body).toEqual({ set: "birthday-party", expectedDataVersion: 7 });
+  });
+
+  test("a refusal says why in plain words and keeps the set", async ({ page }) => {
+    await signIn(page, admin);
+    const sent = await mockWrites(page, [
+      { path: "/api/admin/delete-set", status: 409, json: { error: "conflict" }, times: 1 },
+      { path: "/api/admin/delete-set", status: 409, json: { error: "has-people" }, times: 1 },
+      { path: "/api/members", status: 503, json: { error: "access-not-configured" } },
+    ]);
+    await confirm(await open(page));
+    await expect(page.getByRole("alert")).toContainText("Another change landed first.");
+    await confirm(await open(page));
+    await expect(page.getByRole("alert")).toContainText("The set was not deleted");
+    await expect(page.getByRole("alert")).toContainText("Cloudflare Access");
+    expect(sent.map((s) => s.path)).toEqual(["/api/admin/delete-set", "/api/admin/delete-set", "/api/members"]);
+    await expect(page.getByLabel("Set to delete")).toHaveValue("birthday-party");
+  });
+
+  test("people removed but the delete refused: says which step was refused and that the people are gone", async ({ page }) => {
+    await signIn(page, admin);
+    const sent = await mockWrites(page, [
+      { path: "/api/admin/delete-set", status: 409, json: { error: "has-people" }, times: 1 },
+      { path: "/api/members", json: { ok: true, dataVersion: 7 } },
+      { path: "/api/admin/delete-set", status: 409, json: { error: "conflict" }, times: 1 },
+    ]);
+    await confirm(await open(page));
+    await expect(page.getByRole("alert")).toContainText("Its people were removed, but birthday-party was not deleted.");
+    await expect(page.getByRole("alert")).toContainText("Another change landed first.");
+    expect(sent.map((s) => s.path)).toEqual(["/api/admin/delete-set", "/api/members", "/api/admin/delete-set"]);
+    await expect(page.getByLabel("Set to delete")).toHaveValue("birthday-party");
+  });
+
+  test("is on the instance page only: a set's Admin page points there", async ({ page }) => {
+    await signIn(page, admin);
+    await page.goto("/#/birthday-party/admin");
+    await expect(page.getByText("deleting a set are on")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Delete a set" })).toHaveCount(0);
+  });
+
+  test("a chair is not offered it", async ({ page }) => {
+    await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+    await page.goto("/#/admin");
+    await expect(page.getByText("Only an admin can use this page.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Delete a set" })).toHaveCount(0);
+  });
+});
+
 test("restore is guarded by an explicit tick and by the file being a backup", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockRestore(page);

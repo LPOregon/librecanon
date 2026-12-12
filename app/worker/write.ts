@@ -25,7 +25,7 @@ import {
   type WriteDeps,
 } from "./writeKit";
 import { commentPatch, commitStored } from "./stored";
-import { importDocument, importSet, seed, mayFoundImport, mayFoundSeed } from "./admin";
+import { deleteSet, importDocument, importSet, seed, mayFoundImport, mayFoundSeed } from "./admin";
 import { stageStart, stageChunk, stageSeal, stageCancel, stageValidate, stageFinish, MAX_CHUNK_BYTES } from "./backupStage";
 import { exportStart, exportPage, exportEnd } from "./backupPages";
 import { committeeSettings } from "./committee";
@@ -375,6 +375,14 @@ const ROUTES: Route[] = [
     run: status,
   },
   // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.
+  {
+    label: "admin-delete-set",
+    path: /^\/api\/admin\/delete-set$/,
+    keys: ["set", "expectedDataVersion"],
+    maxBytes: 1_000,
+    admin: true,
+    run: deleteSet,
+  },
   {
     label: "admin-import-document",
     path: /^\/api\/admin\/import-document$/,

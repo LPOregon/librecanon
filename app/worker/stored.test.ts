@@ -1064,6 +1064,21 @@ describe("reading the stored body", () => {
     await expectStale();
   });
 
+  it("an admin's delete-set leaves the body stale, and the next read serves and stores a body without that set", async () => {
+    await read({ engine: "engine-a" });
+    expect((await held())!.body).toContain('"id":"other"');
+    await t.db.prepare("DELETE FROM member_roles WHERE set_id = 'other'").run();
+    await ok(
+      await call("/api/admin/delete-set", { set: "other", expectedDataVersion: await version() }, ADMIN, deps({ engine: "engine-a" })),
+    );
+    await expectStale();
+    const res = await read({ engine: "engine-a" });
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain('"id":"other"');
+    await expectCurrent();
+    expect((await held())!.body).not.toContain('"id":"other"');
+  });
+
   it("does not store a body too large for a D1 row; reads assemble and writes still save", async () => {
     const big = "x".repeat(20_000);
     for (let i = 0; i < Math.ceil(MAX_BODY / 20_000) + 1; i++) await addComment(t.db, { proposal: "A", body: big });

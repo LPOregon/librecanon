@@ -1635,7 +1635,7 @@ may remember a selection in memory for the same ruleset only.
 7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set: only the Instance part, which then begins with the instance's people, so an empty instance can invite a founding chair or another admin (with no set there is no role to give) and import its first set; the holder of a founding grant (§10) sees there only **Import a set** while the grant is pending, and **Import a set** and **Seed proposals** here and on that set's page while the set they founded has no filed proposal and no admin has changed it; hence the set id `admin` is reserved) — the committee's list (add, remove, change roles: the chair for
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
-   rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
+   rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), delete a set (`POST /api/admin/delete-set`), configuration check, New
    term (`POST /api/admin/import-document`, `POST /api/admin/new-term`), and 1-click portable `.json.gz` backup export
    (`/api/admin/export/*`) and restore (`/api/admin/restore/*`) (§7, §10, §11, §15, §19). An
    action a person's role does not allow is not shown, and the Worker refuses it regardless.
@@ -1643,7 +1643,7 @@ may remember a selection in memory for the same ruleset only.
    people of the set as a **roster table** (name, plain role label and what it permits; change
    role, rename and remove act on a row, removal behind a confirmation; an email is typed only to
    add a person, §10) and the **committee settings** form (§15). **Instance** holds instance
-   settings, machine review, import and seed, on `#/admin` only (decided 2026-12-10, from the second simulated round: the set page names them in one line that links there); backup and restore and New term stay on the set page. Making or removing an admin asks for confirmation first. The configuration check also tells, without
+   settings, machine review, import, seed and **Delete a set**, on `#/admin` only (decided 2026-12-10, from the second simulated round: the set page names them in one line that links there; Delete a set decided 2026-12-12, #157); backup and restore and New term stay on the set page. Making or removing an admin asks for confirmation first. The configuration check also tells, without
    refusing anything, when the committee quorum or recommendation rule is blank (#94): a blank quorum is a **Note** (the decision sheet shows the Robert's Rules default, and nothing is wrong), a blank recommendation rule a **Warning**. **Find people who cannot sign in** and **Check sign-in list** show a refusal, such as the Cloudflare Access connection not being set up, beside their own buttons, in words for the person who must act (#148). The instance page `#/admin` has the same header as every page: the mark, a link back to the last set opened, Theme, Help and the account menu. The configuration check, **Find people who cannot sign in** and **Check
    sign-in list** (admin) stay in Committee, where a chair sees them today. Visibility is
    chosen from plain-worded choices that state what `redacted` hides and keeps (§15 Visibility).
@@ -2154,11 +2154,11 @@ There is no second mode and no member path around the Worker.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
   record formal consideration or its release, record agreed wording (chair only), publish an edition, change the roster, and the
-  admin's import, seed, configuration, new-term, export and restore), each
+  admin's import, seed, delete-set, configuration, new-term, export and restore), each
   checking the caller's role for the set it touches, binding the exact revision it acts on, and
   executing atomically. It never forwards an arbitrary request. It changes adopted documents
-  only through an admin's import (`import-set`, or `import-document` at New term), and replaces instance state only
-  through a validated admin restore.
+  only through an admin's import (`import-set`, or `import-document` at New term), removes a set only through an admin's
+  `delete-set` (§12), and replaces instance state only through a validated admin restore.
 - **Requests.** Every write is a `POST` with a JSON body, a same-origin `Origin` header and only the
   listed fields; anything else is refused. A write names its set, and the Worker checks that the
   proposal belongs to that set before it applies the role. Mutating writes carry the
@@ -2559,6 +2559,19 @@ or a status a proposal or recorded decision uses, or changes what a status in us
 decides, which kind it applies to, the default of its kind): each proposal's recorded events must
 still give the status and lock it holds (§5). Both endpoints are for admins only and refuse anyone
 else before reading the body.
+`POST /api/admin/delete-set {set, expectedDataVersion}` (admin only, `403` before the body is read; **Admin › Delete a set** on `#/admin`, #157)
+deletes a set and every row that carries its `set_id` (proposals and their revisions, comments, passage ideas and suggestions, status events,
+report rationales, minority reports and signers, editions, reviews, adopted and base texts, the stored snapshot's rows for it), then the set,
+in one batch, children first. Guarded inside the transaction by the caller still being an admin, the set existing, `data_version` still
+`expectedDataVersion` (the record the admin saw) and **no `member_roles` row left for the set**, then it adds one to `data_version` and ends a
+founding grant for the set. Refusals: `403` (not an admin, or demoted meanwhile), `404 not-found` (no such set), `409 has-people` (someone still
+holds a role in it), `409 conflict` (the record moved), `400 bad-request`. The endpoint never touches the roster, `member_roles` or the Access
+list: the screen first sends `clear-set` (§10), held to the same `expectedDataVersion`, when the first attempt answers `has-people`, then the delete with the new
+`dataVersion`. A moved record is answered `conflict` before `has-people`, so the people are never cleared against a record the admin did not see. The screen shows the
+sign-in list's part of `clear-set`'s answer as New term does (a failed step, a large removal held for confirmation), reads the roster again, and says which step was
+refused in plain words, including that the people were already removed when only the delete was refused; without a Cloudflare Access connection a set that still
+has people cannot be deleted. The confirmation counts filed proposals and names drafts. Admins and people with a role in another set stay. The admin is reminded to download a backup first and
+types the set's id to confirm; nothing else is asked, and a chair cannot delete a set.
 `npm --prefix app run fixtures` writes the golden merge fixtures from the TypeScript (§6, §13).
 
 `seed/birthday-party-2027.yml` is a fictional fixture with the shape of a real committee's work: the
@@ -3190,6 +3203,8 @@ so the committees run on separate timelines and start new terms separately.
 - **Shared: reading.** `visibility` and the sign-in list cover the whole instance, so everyone
   listed for either committee can read both.
 - **Shared: admins and the database.** One Admin screen, one D1 database, one write budget (§7).
+- **Removing a set.** An admin deletes a set from Admin › Delete a set (§7, §12): the set and all it owns go, the other sets are untouched,
+  and its people leave first through `clear-set` (§10). The set id can be imported again afterwards.
 
 Committees that need different readers run separate instances.
 
@@ -3284,8 +3299,9 @@ and skips deployment if `main` has moved. Everything is found by name (`sandbox`
 - **Unpinned engine.** A dev instance may run any engine build freely. Production instances deploy a pinned release with a verified hash.
 - **Local loop.** `npm run dev` against a local D1, with no deploy in the loop.
 - **Seeding and scenarios.** Admin › Seed with the seed YAML (§12); the import validates it.
-- **Reset.** There is no reset tool, and none is planned: the sandbox's data is replaced by restoring a backup in Admin (§7; a repeated seed import skips the proposals already there, §12),
-  and the throwaway instance is deleted and rebuilt by `tools/throwaway.sh`.
+- **Reset.** There is no reset tool, and none is planned. The sandbox keeps a clean baseline backup and is reset on demand, not on a schedule:
+  all of it by restoring that backup in Admin (§7), or one set by Admin › Delete a set (§12), importing it again and seeding it (a repeated
+  seed import skips the proposals already there, §12). The throwaway instance is deleted and rebuilt by `tools/throwaway.sh`.
 - **Local real-Worker end-to-end** (`npm --prefix app run e2e:backend`, built). A fresh local D1 and
   `wrangler dev --local` serve the built app behind a stub Access (`app/e2e/backend/`: a signing key at
   `/cdn-cgi/access/certs` and a token per email). It runs the real Worker for sign-in refusals, set import
@@ -3294,7 +3310,7 @@ and skips deployment if `main` has moved. Everything is found by name (`sandbox`
 - **Live verification.** There is no automated end-to-end run through a real Access sign-in, and none is planned: an emailed code
   cannot be scripted. The path is covered in parts: `e2e:backend` (above) runs the real Worker, role checks, writes and snapshot
   on a local D1 behind a stub Access; `tools/throwaway.sh setup-test` and `restore-test` run setup, the updater and a backup
-  round trip on a live account; the sandbox, seeded with the 24 proposals of the two sets, is where the operator signs in for real.
+  round trip on a live account; the sandbox, seeded with the 30 proposals of the two sets, is where the operator signs in for real.
   Adding a person on a live Access instance was verified by hand (#38); Sign out where Access covers only `/api/*` is not yet (#72).
 
 ### Licensing
@@ -3979,8 +3995,8 @@ organization did not choose. Held wording is stored against the member's fingerp
 
 - No ordinary member holds a credential beyond their Access session. The Worker checks the caller's role for the set, writes
   only where §10 allows, and never forwards an arbitrary request. It changes adopted documents
-  only through an admin's import (`import-set`, or `import-document` at New term), and replaces instance state only
-  through a validated admin restore.
+  only through an admin's import (`import-set`, or `import-document` at New term), removes a set only through an admin's
+  `delete-set` (§12), and replaces instance state only through a validated admin restore.
 - **Who can still change data directly:** whoever controls the Cloudflare account (dashboard,
   API tokens, `wrangler`) can read and write D1 and deploy Worker code. D1 keeps no
   member-visible history of its own. Normal proposal and status writes append revision and
@@ -4027,6 +4043,9 @@ organization did not choose. Held wording is stored against the member's fingerp
   privileged operators can alter it. Attribution
   rests on the Worker having checked the role and written the attested name at the time, plus the
   append-only revision and status-event log. Editor-name fields are claims; a name does not prove human intent.
+- An admin's delete-set (§12) or restore (§7) removes records, including a set's revisions, comments, status events and minority-report
+  signatures; the app's "permanent" wording describes what members and chairs can do, not an admin. A backup downloaded beforehand is the
+  only copy.
 
 ### Information disclosure
 

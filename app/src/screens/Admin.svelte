@@ -22,6 +22,7 @@
   import Toast from "../Toast.svelte";
   import AdminBackup from "./AdminBackup.svelte";
   import AdminCommittee from "./AdminCommittee.svelte";
+  import AdminDeleteSet from "./AdminDeleteSet.svelte";
   import AdminImport from "./AdminImport.svelte";
   import AdminInstance from "./AdminInstance.svelte";
   import AdminReview from "./AdminReview.svelte";
@@ -120,13 +121,17 @@
     "Adding or removing someone needs this instance's Cloudflare Access connection, which is not set up. The Cloudflare account holder sets it up in the Cloudflare dashboard: the Worker's CF_ACCOUNT_ID and CF_ACCESS_POLICY_ID variables and its CF_ACCESS_TOKEN secret (SETUP.md). Changing the role of someone already on the list still works, and so does giving them a first role.";
   const ACCESS_CHAIR =
     "Adding or removing someone is not set up on this site: its Cloudflare Access settings are missing. Ask an admin. Changing the role of someone already on the list still works.";
+  const DELETE_SET_ACCESS =
+    "The set was not deleted: removing the people who still hold a role in it needs this instance's Cloudflare Access connection, which is not set up (SETUP.md).";
   const refusedWords = (r: Parameters<typeof refusalText>[0]) =>
     r.error === "access-not-configured"
       ? area === "signin"
         ? "The sign-in list cannot be checked because Cloudflare Access is not set up."
-        : isAdmin
-          ? ACCESS_ADMIN
-          : ACCESS_CHAIR
+        : area === "delete-set"
+          ? DELETE_SET_ACCESS
+          : isAdmin
+            ? ACCESS_ADMIN
+            : ACCESS_CHAIR
       : refusalText(r);
 
   /**
@@ -597,6 +602,12 @@
     unmark,
     refusedWords,
     toast: (label) => toaster?.show(label),
+    clearedPeople: async (data) => {
+      confirmTidy = false;
+      const note = signInNote(data);
+      await loadPeople();
+      return note;
+    },
     followGrant,
   };
 
@@ -622,6 +633,7 @@
             ...(reviewSection?.listed() ? [["admin-review", "Machine review"] as const] : []),
             ["admin-import", "Import a set"] as const,
             ["admin-seed", "Seed proposals"] as const,
+            ["admin-delete-set", "Delete a set"] as const,
           ]),
       ["admin-backup", "Backup"],
       ...(set ? [["admin-new-term", "New term"] as const] : []),
@@ -1056,8 +1068,13 @@
             <AdminImport {ctx} {report} {founded} />
 
             <AdminSeed {ctx} {report} />
+
+            <AdminDeleteSet {ctx} {report} />
           {:else}
-            <p>Instance settings, machine review, importing a set and seeding proposals are on <a href="#/admin">the instance page</a>.</p>
+            <p>
+              Instance settings, machine review, importing a set, seeding proposals and deleting a set are on
+              <a href="#/admin">the instance page</a>.
+            </p>
           {/if}
 
           <AdminBackup bind:this={backupSection} bind:taken={backupTaken} {ctx} {report} />

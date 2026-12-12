@@ -714,6 +714,9 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
   `texts/*.md` documents (`SPEC.md` §4, §15). The config alone is accepted when the documents are unchanged (#24).
 - **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §12) with inline validation
   errors before anything is written.
+- **Delete a set** (instance page only, #157): a chosen set, a backup reminder in `.help`, and a `.btn.is-danger` “Delete…” that opens a Sheet
+  naming the set and its proposal count and asking for its id to be typed; the confirming `.btn.is-danger` stays off until it matches.
+  A refusal, or a step that answers one (people cleared first), is written under the section in plain words.
 - **New term** (`SPEC.md` §11, §19): a numbered `<ol>`, each step opening after the preceding step's “Done: …” line.
   1. Download a restore-point backup.
   2. Import or mark each published document unchanged.
