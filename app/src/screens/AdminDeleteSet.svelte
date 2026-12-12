@@ -52,8 +52,7 @@
   <h3 id="admin-delete-set" tabindex="-1">Delete a set</h3>
   <p class="help">
     Deletes a set with its proposals, comments, decisions, editions and adopted texts. This cannot be undone except by restoring a backup,
-    so download one under Backup first. If anyone still holds a role in the set, they are removed from it first; anyone left with no role
-    leaves the roster and the sign-in list.
+    so download one under Backup first. Anyone left with no role leaves the roster and the sign-in list.
   </p>
   <div class="fields">
     <label class="field">

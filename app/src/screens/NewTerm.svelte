@@ -18,7 +18,7 @@
     type Row,
   } from "../../core/newTerm";
   import { refreshSnapshot, snapshot } from "../../core/state";
-  import { ENGINE_VERSION, type EditionDoc, type SetSnapshot } from "../../core/snapshot";
+  import { type EditionDoc, type SetSnapshot } from "../../core/snapshot";
   import { guidanceOf } from "../../core/decision";
   import { ruleFor } from "../../core/minority";
   import { sha256Hex } from "../../core/hash";
@@ -140,7 +140,7 @@
   let convName = $state("");
   let convDate = $state("");
   let confirmOpen = $state(false);
-  type Progress = { id: string; archiveVersion?: number; engine?: string; rules?: string };
+  type Progress = { id: string; archiveVersion?: number; rules?: string };
   const setId = untrack(() => set.id); // Admin keys this component by set id.
   const resumeKey = `librecanon/new-term/${setId}`;
   const finishedKey = `${resumeKey}/finished`;
@@ -156,7 +156,6 @@
   const archiveVersion = $derived(closed && progressOf(closed.id).archiveVersion);
   const phase = $derived(closed?.cleared ? "cleared" : archiveVersion != null ? "archived" : "closed");
   let clearOpen = $state(false);
-  const engineChecked = $derived(closed && progressOf(closed.id).engine === ENGINE_VERSION);
   const minority = $derived($snapshot && ruleFor($snapshot, set));
   const rulesShown = $derived(
     JSON.stringify([minority, guidanceOf(set), set.config.documents.map((doc) => [doc.title, doc.amendment_rules, doc.default_rule])]),
@@ -303,7 +302,7 @@
   };
 
   const startAnother = () => {
-    if (!closed?.cleared || !chairAssigned || !engineChecked || !rulesChecked) return;
+    if (!closed?.cleared || !chairAssigned || !rulesChecked) return;
     finished = closed.id;
     try {
       localStorage.setItem(finishedKey, finished);
@@ -373,9 +372,8 @@
   <li>
     <h4>Import the published text</h4>
     <p class="help">
-      Paste each document as the organization published it, or choose its file. Never type the convention's changes in by hand: only the
-      published text says what was adopted. Text copied from a PDF is put back together: page numbers and cover lines are taken out, broken
-      lines are joined, and articles and sections become headings. Check the result before importing.
+      Paste each document as the organization published it, or choose its file. Never type the convention's changes in by hand. Check the
+      result before importing.
     </p>
     {#if closed && !allDone}
       <p>Done: every document is imported or unchanged.</p>
@@ -512,10 +510,8 @@
   <li>
     <h4>Close the cycle</h4>
     <p class="help">
-      Every open proposal closes with this cycle; note what became of each. Choose Carry for one the new committee should take up: it
-      becomes a new proposal in the new cycle that cites this one, and is brought up to date with Update. A closed proposal keeps its
-      decisions, placement and number as recorded. What you note is part of the record: anyone who can read the proposals sees it in the
-      proposal's history and in a carried proposal's origin.
+      Every open proposal closes with this cycle; note what became of each. Choose Carry for one the new committee should take up. What you
+      note is part of the record: anyone who can read the proposals sees it.
     </p>
     {#if closed}
       <p>
@@ -549,7 +545,7 @@
       </div>
       <p class="help">
         Closing {set.config.cycle}{conv ? `; last convention: ${conv.name}, ${conv.date}` : ""}. Leave the next convention blank if it is
-        not set yet. The committee's quorum and recommendation rules stay as they are; change them in Committee settings.
+        not set yet.
       </p>
       <datalist id="nt-notes">
         {#each OUTCOME_NOTES as n (n)}<option value={n}></option>{/each}
@@ -613,26 +609,11 @@
     {#if at === "clear" || (at === "" && phase === "cleared")}{@render report(AREA)}{/if}
   </li>
   <li>
-    <h4>Check for a newer release</h4>
-    <p class="help">
-      Releases fix bugs and improve the app. If a newer one exists, update this site to it before the new committee starts, so the software
-      does not change in the middle of a term.
-    </p>
-    {#if closed && phase === "cleared"}
-      <p>Running release: <code>{ENGINE_VERSION}</code></p>
-      {#if engineChecked}
-        <p>Done: release checked.</p>
-      {:else}
-        <button class="btn" onclick={() => remember({ ...progressOf(closed.id), engine: ENGINE_VERSION })}>Release checked</button>
-      {/if}
-    {/if}
-  </li>
-  <li>
     <h4>Re-confirm rules and assign the incoming chair</h4>
     <p class="help">
       The rules below carry over from the last term. Read each one and its basis, then name the chair who will run the new committee.
     </p>
-    {#if closed && engineChecked}
+    {#if closed && phase === "cleared"}
       <dl>
         {#if minority}
           <dt>Minority-report minimum</dt>

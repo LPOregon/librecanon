@@ -22,6 +22,7 @@ The committee's record keeps only a fingerprint of the address. The address itse
 
 Removing a person ends their role on this committee at once.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
+Renaming someone changes only later records: earlier records keep the name they were written with.
 Printed pages, downloaded copies and published editions keep what they held.
 If the sign-in list falls out of step with the committee's list, Admin says so until **Check sign-in list** finds that they match.
 
@@ -58,12 +59,31 @@ On every setting, committee working material, such as passage comments, suggeste
 A backup holds the whole site's record, including every committee's working material.
 Keep it private, and keep it somewhere other than Cloudflare, so the record survives if the site or its account is lost.
 A downloaded backup cannot be recalled: anyone who has a copy has everything in it.
+It holds names and unpublished work whatever the site's visibility, and it is not encrypted; it never holds an email address or a key.
+Machine-review suggestions are not in a backup, and a restore clears them.
+Pick a quiet time for a large record: any change while the backup runs cancels it.
+
+## Importing a set
+
+Importing a set that already exists replaces it; its old text is kept so its proposals can still be updated.
+Importing `config.yml` alone changes only the configuration: it must list the same documents, and their stored text and the committee's report order are kept.
+A founding chair can import their set again to correct it while it has no proposals and no admin has changed it; a document already imported cannot be dropped from the list.
+
+## Deleting a set
+
+Deleting a set removes its proposals, comments, decisions, editions and adopted texts.
+Anyone who still holds a role in the set is removed from it first.
 
 ## Starting a new term
 
 Start a new term by importing the officially published amended text; the app never edits the adopted text itself.
+Only the published text says what was adopted, so never type the convention's changes in by hand.
+Text copied from a PDF is put back together: page numbers and cover lines are taken out, broken lines are joined, and articles and sections become headings.
 Before you import, open the list of passages that would change and check it against what the convention adopted.
 A backup you downloaded from Backup on the same page counts as the new term's restore point, as long as nothing has changed since you took it.
 When the cycle closes, note what became of each proposal: its page then shows that note, and a link to the proposal it was carried forward as.
+A carried proposal becomes a new proposal in the new cycle that cites the old one, and is brought up to date with **Update**.
+A closed proposal keeps its decisions, placement and number as recorded.
+The committee's quorum and recommendation rules stay as they are; change them in **Committee settings**.
 After a new term, everyone with a current role can read the earlier committee's working record, so the next committee can pick up its work.
 An outgoing member whose role is cleared loses that access; the cycle archive downloaded at the new term keeps all of it.

@@ -1617,7 +1617,7 @@ may remember a selection in memory for the same ruleset only.
    `#/<set>/reports/latest` the newest. Reports is the **official-package hub** and is always in
    the navigation, including before the first edition (decided 2026-11-19; #26 built, then #13). A line above the live draft says what the page is for, and each package proposal lists its reasons (each template heading with its accepted explanation) and the minority reports an edition would print (`publishableMinority`, the same filter `freezeEdition` uses): with no edition
    it shows the live draft preview of the Report and Notice for the effective package (§5) (a **Report** / **Notice** switch under a
-   "Live draft from the current record — not a published edition." line, with Print), the interim record
+   "Live draft from the current record — not a published edition." line, which links to the latest edition once one is published, with Print), the interim record
    download (#12; the page says the .zip holds the report as Markdown, everything the reader can read as one JSON file and a manifest with the date and a checksum of those two) and the chair's **Publish edition…**; the live
    preview omits the Interactions appendix that a published edition carries. With nothing in the package it says why
    (naming the statuses that put a proposal there, or that none does) and links to Proposals. While a package proposal
@@ -2916,7 +2916,7 @@ writes chooses the engine version.
     and keeps its tag only when its `resources.script.etag` equals the live version's.
   Signing releases with a key held off GitHub is deferred (#141).
 - No person approves an update inside the app, and there is no "upgrade" button: an admin has
-  nothing to judge it by. New term's engine step shows the running engine version, and Admin shows chairs and admins the
+  nothing to judge it by. Admin shows chairs and admins the
   software version and the date of its commit, so an old one is visible. There is no notice that a hand-deployed
   engine is behind the latest release (#16 closed without one); an instance that updates itself shows
   chairs and admins the updater's own notice instead (an update taken back, updates failing, the updater stopped, set up again).

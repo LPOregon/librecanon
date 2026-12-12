@@ -226,7 +226,12 @@
   <main class:print-composite={view === "composite" && !illustrated.problem && behind.length === 0}>
     <h1 class="no-print">Reports</h1>
     <h1 class="print-only">{set.config.name}: Reports</h1>
-    <p class="meta">Live draft from the current record — not a published edition.</p>
+    <p class="meta">
+      Live draft from the current record — not a published edition.
+      {#if history.length}<span class="no-print">
+          The published one is the <a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>latest edition</a>.
+        </span>{/if}
+    </p>
     <p class="no-print">
       This page drafts the committee’s Report and Notice from the recommended proposals. {#if !canPublish}It shows the draft itself.{:else if entries.length > 0}First
         comes what to settle before publishing, then the published editions and downloads, then the draft itself.{:else}Once proposals are
@@ -285,7 +290,7 @@
           {/if}
         {/if}
         {#if todoCount > blockers}
-          <h3>Leaves the full text open or doubtful</h3>
+          <h3>Can publish, but the full text is not settled</h3>
           {#if todo.overlaps.length}
             <section aria-label="Overlapping changes">
               <h4>Overlapping changes</h4>
@@ -411,10 +416,7 @@
         Download full record (.zip)
       </button>
     </p>
-    <p class="meta no-print">
-      The .zip holds the report as Markdown, everything you can read on this site as one JSON file, and a manifest with the date and a
-      checksum of each of those two.
-    </p>
+
     <p class="meta no-print">
       {entries.length
         ? "The DOCX includes the recommended wording and an index of the other proposals and amendments."

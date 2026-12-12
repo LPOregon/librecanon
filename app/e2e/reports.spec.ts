@@ -34,6 +34,19 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
   await expect.poll(() => page.title()).toMatch(/^Reports · /);
 });
 
+test("once an edition is published, the live draft's line links to the latest edition", async ({ page }) => {
+  await patch(page, (json) => {
+    json.sets
+      .find((s: { id: string }) => s.id === "birthday-party")
+      .editions.push({ slug: "final", name: "Final report", designation: "final", date: "2026-11-24", publishedBy: "Chair" });
+  });
+  await page.goto("/#/birthday-party/reports");
+  await expect(page.getByText(/Live draft from the current record/).getByRole("link", { name: "latest edition" })).toHaveAttribute(
+    "href",
+    "#/birthday-party/reports/latest",
+  );
+});
+
 test("the interim report links to pending proposals and live prints keep the edition label", async ({ page }) => {
   await patch(page, pack);
   await page.goto("/#/birthday-party/reports");
@@ -119,7 +132,6 @@ test("the live report retains a vote with no bound wording and withholds its unr
   await expect(notice.getByText("No recommended proposal has verified wording for notice.")).toBeVisible();
   await expect(notice).not.toContainText("Unverified draft wording.");
   const download = page.waitForEvent("download");
-  await expect(page.getByText("The .zip holds the report as Markdown")).toBeVisible();
   await page.getByRole("button", { name: "Download full record (.zip)" }).click();
   const files = readStoredZip(await readFile(await (await download).path()));
   expect(files["report.md"]).toContain("Exact wording not recorded");

@@ -123,9 +123,11 @@
     "Adding or removing someone is not set up on this site: its Cloudflare Access settings are missing. Ask an admin. Changing the role of someone already on the list still works.";
   const DELETE_SET_ACCESS =
     "The set was not deleted: removing the people who still hold a role in it needs this instance's Cloudflare Access connection, which is not set up (SETUP.md).";
+  // A sign-in list check reports wherever its button sits, so the refusal wording follows the action, not the area.
+  let checking = false;
   const refusedWords = (r: Parameters<typeof refusalText>[0]) =>
     r.error === "access-not-configured"
-      ? area === "signin"
+      ? checking || area === "signin"
         ? "The sign-in list cannot be checked because Cloudflare Access is not set up."
         : area === "delete-set"
           ? DELETE_SET_ACCESS
@@ -464,9 +466,11 @@
   /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
   const mayAct = (p: Person) => isAdmin || (p.role !== null && p.role !== "chair" && !p.admin);
   const tidy = async (where = "people") => {
+    checking = true;
     const data = await run(where, "Sign-in list checked.", (post) =>
       post("/api/members", { action: "tidy", confirm: held > 0 && confirmTidy }),
     );
+    checking = false;
     const s = data?.["signIn"] as { tidied?: number; held?: number; missing?: number } | undefined;
     if (data) {
       held = s?.held ?? 0;
@@ -722,20 +726,23 @@
       {set
         ? `The people of ${set.config.name}, and what each may do.`
         : "Everyone on this instance's list. A role in an existing set is given on that set's Admin page."} Adding or removing someone here also
-      updates the sign-in list. Earlier records keep the name they were written with, so renaming someone changes only later records. Change address
-      gives someone a new sign-in address and keeps their roles and what they wrote.
+      updates the sign-in list.
     </p>
     {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
     {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
-    {#if drift}<p class="notice">
-        The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtLocalDate(
-          drift.since,
-        )}. {drift.step === "held"
-          ? "An admin must choose Check sign-in list and confirm the large removal."
-          : isAdmin
-            ? "Choose Check sign-in list."
-            : "Ask an admin to choose Check sign-in list."}
-      </p>{/if}
+    {#if drift}<div class="notice">
+        <span>
+          The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtLocalDate(
+            drift.since,
+          )}. {drift.step === "held"
+            ? "An admin must choose Check sign-in list and confirm the large removal."
+            : isAdmin
+              ? "Choose Check sign-in list."
+              : "Ask an admin to choose Check sign-in list."}
+        </span>
+        <!-- The control the notice names sits in it; its result shows under the table, by the notice. -->
+        {#if isAdmin}{@render signInControls("people")}{/if}
+      </div>{/if}
     {#if roster}
       <table class="roster">
         <thead>
@@ -885,8 +892,7 @@
 
     <h4>{addLabel}</h4>
     <p class="help">
-      {set ? "Add a new person" : "Invite someone"} by email address. Email and name are both required. The address is used once to put them on
-      the sign-in list and is never stored.
+      {set ? "Add a new person" : "Invite someone"} by email address. The address is used once to put them on the sign-in list and is never stored.
     </p>
     <div class="fields">
       <label class="field">
@@ -956,7 +962,7 @@
     </div>
     <div class="actions">
       <button class="btn is-plain" disabled={busy || blocked} onclick={() => void findUnmatched()}>Find people who cannot sign in</button>
-      {#if isAdmin}
+      {#if isAdmin && !drift}
         {@render signInControls("signin")}
       {/if}
     </div>
@@ -1189,6 +1195,10 @@
 <style>
   .admin {
     max-width: 68rem;
+  }
+  /* The sign-in notice holds a button and a tick box: they drop under its words on a narrow screen. */
+  .notice {
+    flex-wrap: wrap;
   }
   .part {
     margin-top: var(--s-8);

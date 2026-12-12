@@ -111,10 +111,7 @@
       void confirm();
     }}
   >
-    <p class="help">
-      An edition is a fixed, dated copy of the Report and Notice. Draft editions can follow one another. Final is published once; after it,
-      a Supplement adds or corrects something.
-    </p>
+    <p class="help">An edition is a fixed, dated copy of the Report and Notice. Final is published once.</p>
     <label>
       Designation
       <select bind:value={designation}>

@@ -60,21 +60,18 @@
   <h3 id="admin-import" tabindex="-1">Import a set</h3>
   {#if ctx.isAdmin}
     <p class="help">
-      Choose the set's <code>config.yml</code> together with every document file it lists. Importing a set that already exists replaces it;
-      its old text is kept so its proposals can still be updated. To change only the configuration (statuses, rules, titles), choose
-      <code>config.yml</code> alone. It must list the same documents; their stored text and the committee's report order are kept.
+      Choose the set's <code>config.yml</code> together with every document file it lists. Importing a set that already exists replaces it.
+      To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone.
     </p>
   {:else if founded}
     <p class="help">
       To correct your import, choose <code>config.yml</code> (with the id <code>{founded.id}</code>) together with every document file it
-      lists, or alone to change only the configuration. You can do this while the set has no proposals and no admin has changed it. A
-      document already imported cannot be dropped from the list.
+      lists, or alone to change only the configuration.
     </p>
   {:else}
     <p class="help">
       Choose the set's <code>config.yml</code> together with every document file it lists. The set must be new; its id comes from
-      <code>config.yml</code> and cannot be changed afterwards. While it has no proposals and no admin has changed it, you can import it again
-      to correct it.
+      <code>config.yml</code> and cannot be changed afterwards.
     </p>
   {/if}
   <div class="fields">

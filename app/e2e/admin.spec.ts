@@ -1243,7 +1243,8 @@ test("a sign-in list out of step with the committee list stays flagged until a c
   await expect(banner).toContainText("Choose Check sign-in list.");
   const before = reads;
   drift = null;
-  await page.getByRole("button", { name: "Check sign-in list" }).click();
+  // The button the notice names is in the notice, not below the form.
+  await page.locator(".notice").getByRole("button", { name: "Check sign-in list" }).click();
   await expect(page.getByRole("status")).toContainText("1 person on the list cannot sign in: choose Find people who cannot sign in.");
   await expect.poll(() => reads).toBeGreaterThan(before);
   await expect(banner).toHaveCount(0);
@@ -1283,6 +1284,19 @@ test("a held check tells a chair that an admin must confirm it", async ({ page }
   );
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("An admin must choose Check sign-in list and confirm the large removal.")).toBeVisible();
+});
+
+test("a check from the notice, refused because Access is not set up, says the list cannot be checked", async ({ page }) => {
+  await signIn(page, admin);
+  await page.route(/\/api\/members\?/, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { people: [], drift: { since: "2026-12-01T00:00:00.000Z", step: "tidy" } } })
+      : route.fallback(),
+  );
+  await mockWrites(page, [{ path: "/api/members", status: 503, json: { error: "access-not-configured" } }]);
+  await page.goto("/#/birthday-party/admin");
+  await page.locator(".notice").getByRole("button", { name: "Check sign-in list" }).click();
+  await expect(page.getByRole("alert")).toContainText("The sign-in list cannot be checked because Cloudflare Access is not set up.");
 });
 
 test("a change refused because another is still running says to try again", async ({ page }) => {
@@ -1582,7 +1596,6 @@ test.describe("New term", () => {
     await expect(scope.getByText("Done: committee roles cleared.")).toBeVisible();
     await expect(page.getByRole("row", { name: /Bea Member/ })).toHaveCount(0);
     await expect(page.getByRole("row", { name: /Ada Admin/ })).toBeVisible();
-    await scope.getByRole("button", { name: "Release checked" }).click();
     await expect(scope.getByText("Minority-report minimum", { exact: true })).toBeVisible();
     await expect(scope.getByText(/Basis: Three-fourths vote/)).toBeVisible();
     await scope.getByRole("button", { name: "Rules re-confirmed" }).click();

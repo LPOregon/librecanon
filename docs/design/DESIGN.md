@@ -726,8 +726,7 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
      **Close the cycle…** uses `.btn.is-danger` and a Sheet naming the counts.
   4. Download the cycle ZIP before clearing roles. Its help says to keep it private and outside Cloudflare.
   5. Clear roles with a danger button and Sheet. Held sign-in removals use the People confirmation and check controls.
-  6. Show the running engine version and acknowledge the engine check.
-  7. List the current rules and their bases as read-only text, link to Committee settings, and link to People to add the chair.
+  6. List the current rules and their bases as read-only text, link to Committee settings, and link to People to add the chair.
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
   backup and validated atomic restore (`SPEC.md` §7, §11).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
@@ -735,7 +734,7 @@ Chairs and admins see one `.meta` line with the software version (the first 12 c
 to quote when asking for help.
 
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
-An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too).
+An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too); once an edition is published the line links to the latest edition (the link does not print).
 A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip
 and vote, then current and proposed text. When the package holds items carried to be ratified (passed first, SPEC §5) as well as new ones,
 both views list it in two parts, each an `h2` before its first item: the passed-first items under their status label (“To ratify”), then

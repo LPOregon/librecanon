@@ -1858,7 +1858,6 @@ statuses:
   await expect(page.getByRole("row", { name: /Incoming Chair/ })).toBeVisible();
   const handoff = await page.context().newPage();
   await handoff.goto(`/#/${set}/admin`);
-  await handoff.getByRole("button", { name: "Release checked", exact: true }).click();
   await handoff.getByRole("button", { name: "Rules re-confirmed", exact: true }).click();
   await expect(handoff.getByText("Done: rules re-confirmed and incoming chair assigned.")).toBeVisible();
   await handoff.getByRole("button", { name: "Start another new term" }).click();
