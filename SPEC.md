@@ -1604,7 +1604,7 @@ may remember a selection in memory for the same ruleset only.
    sees a standing banner saying the address is not on the committee's list, with **Sign out**
    (also on a private instance, where the same refusal denies the snapshot, so no "couldn't read the record" screen replaces it);
    Sign in is never a control that does nothing and is present on every screen while signed out, the set picker included (the not-on-list banner's **Sign out** takes its place for an unlisted visitor), and the address is never stored or shown. The
-   person menu shows the roster name, the role in the active set with one line on what it permits
+   person menu shows the roster name, the role in the active set
    (plain labels, not the role tokens; the admin flag is named separately, and where no set
    is active (the set picker, an unknown route), only the name and the admin flag show), Theme, and **Sign out**. Sign out, after one confirmation when
    unsaved wording exists, removes the browser's

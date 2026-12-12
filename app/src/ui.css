@@ -1248,6 +1248,7 @@ dialog.sheet > .body {
 }
 /* A reason a menu item is unavailable, stated inline above the items. */
 .menu > .meta {
+  display: block;
   max-width: 18rem;
   padding: var(--s-2) var(--s-3);
 }

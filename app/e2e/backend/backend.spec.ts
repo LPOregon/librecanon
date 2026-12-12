@@ -428,7 +428,6 @@ test("a chair renames and re-roles a person from the roster without typing an em
   await page.getByRole("button", { name: /signed in as cleo chair/i }).click();
   await expect(page.locator("#person-menu")).toContainText("Cleo Chair");
   await expect(page.locator("#person-menu")).toContainText(/Chair in .+\./);
-  await expect(page.locator("#person-menu")).toContainText("Runs the committee");
   await page.keyboard.press("Escape");
   const row = (name: string) => page.getByRole("table").getByRole("row", { name: new RegExp(name) });
   await expect(row("Ravi Roster")).toContainText("Member");

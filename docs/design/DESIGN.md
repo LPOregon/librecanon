@@ -253,7 +253,7 @@ phone (< 48rem)
   before it, at every width (the bar’s gap is one `--bar-gap`), from 48 to 64rem that gap is `--s-3`, so the set name keeps room beside the nav, and below 30rem
   the wordmark shows the § mark alone (its text stays as the link’s name), so a signed-out phone bar fits.
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, opening a
-  popover with the name (and “Admin” when the admin flag is set), the role in the active set in plain words with one line on what it permits, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
+  popover with the name (and “Admin” when the admin flag is set), the role in the active set in plain words, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
   and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8). On a screen with no set, the Theme menu holds the name, the admin flag and Sign out; when signed out, a quiet
   theme control sits beside “Sign in”.
 - **Document title**: `document.title` updates with the route and set (`“#4.1 Require a minimum turnout… · The Birthday Party — LibreCanon”`,

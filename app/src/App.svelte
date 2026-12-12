@@ -254,7 +254,6 @@
   {#if set}
     {#if myRole}
       <span class="meta">{myRole.label} in {set.config.name}.</span>
-      <span class="meta">{myRole.permits}</span>
     {:else}
       <span class="meta">No role in {set.config.name}.</span>
     {/if}
