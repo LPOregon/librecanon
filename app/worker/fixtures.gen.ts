@@ -1,4 +1,4 @@
-// Writes the golden fixtures under fixtures/<set>/ from the TypeScript merge, the only implementation (CLAUDE.md "Ground truth"):
+// Writes the golden fixtures under fixtures/<set>/ from the TypeScript merge, the only implementation:
 // each proposal's text per document, combos.json, rebase.json with its rebase/ texts, and seed-import.json (the result of the real seed import).
 // Run with `npm run fixtures`, then READ THE DIFF: it is the review of whatever rule changed. A scenario that misses its `expect` fails here.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

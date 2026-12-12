@@ -1,5 +1,5 @@
 // Route helpers: hash <-> Route mapping.
-// Framework-neutral: no Svelte or CSS imports (CLAUDE.md core rule).
+// Framework-neutral: no Svelte or CSS imports.
 import type { ActivitySection } from "./proposalActivity";
 import { IDEA_ID } from "./passageIdeas";
 import type { Selection } from "./select";

@@ -46,7 +46,7 @@ uv run tools/test_check_release.py
 
 CI also runs the Worker tests against a local D1 (`test:workerd`), the end-to-end tests against a real local Worker (`e2e:backend`, `e2e:lived-in`), the project website's tests (`e2e:site`) and a release build. Run those yourself only when your change touches that code.
 
-Never regenerate the golden fixtures just to make a test pass; see "Ground truth" in `CLAUDE.md`.
+Never regenerate the golden fixtures just to make a test pass. After a rule change, review the fixture diff line by line (see `SPEC.md` §13).
 
 ## Pull requests
 

@@ -1209,7 +1209,7 @@ test.describe("New term", () => {
     await patch(page, (snapshot) => {
       const birthdayPartySet = snapshot.sets.find((set: { id: string }) => set.id === "birthday-party");
       birthdayPartySet.config.convention = { name: "2027 Convention", date: "2027-04-17" };
-      // The fixture has no proposal in a package status (CLAUDE.md trap 6a): #5 (id 2) is recommended, so the close list has a Recommended group.
+      // The fixture has no proposal in a package status. Mark #5 (id 2) as recommended so the close list has a Recommended group.
       const two = birthdayPartySet.proposals.find((p: { id: string }) => p.id === "2");
       Object.assign(two, {
         status: "recommended",

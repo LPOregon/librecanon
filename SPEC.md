@@ -15,7 +15,7 @@ emailed code, and the Worker writes atomically to D1 for them (§10). A 1-click 
 archive export and restore in `Admin` provides off-Cloudflare backups (§7, §11).
 
 Name: **LibreCanon**. Visual design is governed by `docs/design/DESIGN.md` (§8); the working reference is
-`app/design.html`. (An earlier design canvas on claude.ai is superseded.)
+`app/design.html`.
 LibreCanon is built **once** as an engine and run by **many organizations**, each in a Cloudflare
 instance it controls (state and local LP affiliates, the LP Radical Caucus, others). §15 defines that
 split; read it before §3. The project began with the Libertarian Party of Oregon's bylaws committee (§1);
@@ -152,7 +152,7 @@ that takes proposals in from the committee's document (#119).
 | Merge | Three-way merge with same-sentence composition in the browser and Worker (§6). |
 | Merge implementation | `app/core/merge/` (TypeScript), the only one. `fixtures/<set>/combos.json` and `rebase.json` are golden files it wrote; a test fails on any difference (§13). |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. |
-| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any other request; an open passage editor then re-reads it every 10 seconds, less often once the record has been quiet (§9 Shared revisions, cost in #55). Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (§10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. Measured 2026-11-21 (`vite build`, #11): JS 361.40 KB raw / 118.06 KB gzipped (over the 100 KB target, accepted under the rule above); CSS 36.63 KB raw / 8.39 KB gzipped; woff2 fonts 149.25 KB total (under 200 KB). |
+| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any other request; an open passage editor then re-reads it every 10 seconds, less often once the record has been quiet (§9 Shared revisions, cost in #55). Measure with `vite build` on every release and record the number. Design for the people using the app. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (§10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. Measured 2026-11-21 (`vite build`, #11): JS 361.40 KB raw / 118.06 KB gzipped (over the 100 KB target, accepted under the rule above); CSS 36.63 KB raw / 8.39 KB gzipped; woff2 fonts 149.25 KB total (under 200 KB). |
 
 ## 3. Repo layout
 
@@ -163,13 +163,11 @@ instance on Cloudflare.
 
 ```
 SPEC.md                         this file
-CLAUDE.md                       working notes for coding sessions (local, gitignored)
 texts/<set>/<file>.md           reference adopted text (base) of each document in the set, one file
                                 per `documents:` entry of config.yml
 texts/<set>/config.yml          set metadata, current cycle, `documents:` with each one's rules
 docs/                           end-user docs; help pages (§18);
-                                docs/design/DESIGN.md governs visual design (§8);
-                                docs/superpowers/ holds working specs and plans (local, gitignored)
+                                docs/design/DESIGN.md governs visual design (§8)
 seed/birthday-party-2027.yml    a fictional party's proposals as exact edits (test fixture)
 seed/lp-national-2026-test.yml  LP national multi-document test seed (§17)
 seed/lprc-test.yml              LPRC Platform test seed: invented edits to a long Plank document (§17)

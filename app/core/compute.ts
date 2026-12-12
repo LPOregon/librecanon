@@ -72,7 +72,7 @@ const SECTION_NUM = /^(?:\d+|[IVXLC]+|[A-Z])(?:\.[\dA-Za-z]+)*(?:\([\dA-Za-z]+\)
 const DASH = /\s+[–—-]\s+/;
 const isNumberedArticle = (a: string) => /^(?:[IVXLC]+|\d+)$/.test(a);
 // The heading's own label word ("Section", "Sec.", "Plank") only when a number follows ("Secretary" is a word, not a label).
-// The word comes from the heading, so a Plank document is cited as a plank and never as a section (CLAUDE.md trap 7).
+// The word comes from the heading, so a Plank document is cited as a plank and never as a section.
 const LABEL = /^([A-Za-z]+)\.?\s+(?=\d|[IVXLC]+\b)/;
 const unitWord = (w: string) => (/^sec(?:tion)?\.?$/i.test(w) ? "Section" : w);
 const labelOf = (section: string, fallback = "Section"): { unit: string; bare: string } => {

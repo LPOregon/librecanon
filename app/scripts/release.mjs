@@ -38,7 +38,7 @@ sh("npx", ["vite", "build", "--outDir", join(dir, "dist"), "--emptyOutDir", "-l"
 rmSync(join(dir, "dist", "data"), { recursive: true, force: true }); // the demo and test fixture is never part of a site (SPEC §10)
 
 // Database steps (SPEC §15): every app/worker/steps/*.sql but base.sql, in name order, as statements. The base is what they start from:
-// the frozen base.sql once it exists, else schema.sql, so an in-place schema edit changes it (CLAUDE.md "Pre-release").
+// the frozen base.sql once it exists, else schema.sql, so an in-place schema edit changes it.
 const stepsDir = join(app, "worker/steps");
 const stepFiles = existsSync(stepsDir)
   ? readdirSync(stepsDir)
