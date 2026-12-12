@@ -347,7 +347,7 @@ the national committee's is Problem, Solution, Benefit, Proviso (proviso).
 **Rationales after passage (#65).** Anyone with a role in the set may supply the report explanation
 for one heading the template designates `role: rationale`, an alternate or non-voting member included
 (decided 2026-11-28): a draft is a volunteer's text the chair reviews, not a vote, so it needs no seat's
-authority (#64 seats alternates for votes only). The Worker accepts any role, but the page offers the box only to the chair and the proposal's
+authority (planned #64 seats alternates for votes only). The Worker accepts any role, but the page offers the box only to the chair and the proposal's
 author (decided 2026-12-10, second simulated round); on a redacted instance, where the author is not shown, every member who may propose is
 offered it. It is offered on a top-level proposal whose standing decision
 puts it in the package (`POST /api/proposal/<n>/rationale {set, decision, revision, heading, expected,
@@ -414,7 +414,7 @@ statuses:
   someone who may record none of the statuses, and the Worker refuses the write (`403 forbidden`).
   The fixture set names the chair on `recommended`,
   `not-recommended`, `adopted`, `rejected` and `ratify`: every status that decides
-  something or puts a proposal in the package. #64 permits explicitly delegated
+  something or puts a proposal in the package. Planned (#64): explicitly delegated
   transcription of external decisions in that set (§10).
 - **Decision meaning is explicit** (decided 2026-11-14): `decided: true` means the status records a
   substantive committee decision; absent or false means an ordinary workflow status. `roles`
@@ -525,17 +525,17 @@ statuses:
   row is never updated, and already published editions keep the count they published. A change in
   the committee's actual decision requires its own decision record.
 - **Who records them.** The set's chair alone records placement votes and corrections, as for
-  consideration, reconsideration and agreed wording. #64 extends both to a designated secretary.
+  consideration, reconsideration and agreed wording. Planned (#64): both extend to a designated secretary.
 - **Where the vote happened.** Whether a vote outside a meeting (an email ballot, say) is valid is
   the organization's rule, not the app's; the app makes no claim about it. The `ballot` reference is
   a pointer to the record, not proof that the vote was authorized or valid. (Background: under RONR a
   committee acts at a meeting with a quorum unless its bylaws authorize otherwise, 9:30, 51:2.)
-- **External question in progress (#62).** At consideration, identify the exact question and
-  revision. The recorder may supply its external ballot reference, sponsors and closing time with
-  zone. List each outstanding question by working ID, title and reference. Copy a plain-text notice
-  and a stable link to the bound wording for an email thread, agenda or chat. Separate the motion
-  from any illustrative combined result. A returning reader sees the cited version and the recorded
-  result when available. Use existing sign-in and visibility checks. The committee conducts and
+- **External question in progress (planned, #62).** At consideration, the exact question and
+  revision will be identified. The recorder may supply its external ballot reference, sponsors and closing time with
+  zone. Each outstanding question will be listed by working ID, title and reference. A plain-text notice
+  and a stable link to the bound wording can be copied for an email thread, agenda or chat. The motion
+  stays separate from any illustrative combined result. A returning reader will see the cited version and the recorded
+  result when available. Existing sign-in and visibility checks apply. The committee conducts and
   closes its own ballot. Sponsor counts, time limits and vote eligibility come from its rules.
 - **A decision binds exact wording** (decided 2026-11-14). Every new substantive decision
   (`decided: true`) or formal consideration (`event_kind = 'consider'`) on a proposal or amendment
@@ -673,7 +673,7 @@ statuses:
   refuses a name that is not on it (`400 unknown-member`). When a roll is present the tally is computed from it (`absent` counts toward none of the
   three) and a stored `tally` that disagrees is ignored. The roll is what the recorder entered, not
   each member's own act; the app still runs no ballot. In-app ballots, one vote per signed-in
-  member, are a later version (§17). #64 extends this recorder-entered roll to a seated alternate
+  member, are a later version (§17). Planned (#64): this recorder-entered roll extends to a seated alternate
   under the set’s rules (§10). Until then a committee may record the sourced aggregate.
 - **Minority reports.** The minimum number of dissenting members needed to file a minority
   report is the organization's rule, set in D1 `instance_settings.minority_report_json` (`minSigners`,
@@ -788,9 +788,9 @@ statuses:
   listed follow the listed ones by number, which is also the order when the list is absent. The sheet lists the package only
   (top-level recommended items, items to ratify first), and saving keeps the stored place of any other open top-level proposal (so one recommended again later returns to its place, ahead of those recommended for the first time). Nothing is ordered automatically by size or kind. Member ranking to
   inform the order is v1.1 (§17).
-  For committees using external ranking tools, #66 exports a worksheet keyed by working ID. The
-  chair can paste the agreed ID sequence, see changed positions and omissions, and confirm against
-  the same package and order. Refuse stale or invalid input atomically. Scores, ties, suggested
+  For committees using external ranking tools, planned #66 exports a worksheet keyed by working ID. The
+  chair will be able to paste the agreed ID sequence, see changed positions and omissions, and confirm against
+  the same package and order. Stale or invalid input will be refused atomically. Scores, ties, suggested
   combinations and public polling are advisory. Combining two items creates a separately decided
   proposal which cites both working IDs.
 - **Children** = proposals whose `parent_id` is this proposal's `id`.
@@ -2086,8 +2086,7 @@ decision date, which the app may send (a real `YYYY-MM-DD`, at most one day ahea
 which defaults to the day of recording (UTC). Text fields (`note`, `ballot`) are one line.
 ### Formal consideration
 
-The chair for the set may record Mark under consideration or Return to drafting (§5). #64 also
-lets a designated recorder mark the exact revision put to an external ballot. Release stays with the chair.
+The chair for the set may record Mark under consideration or Return to drafting (§5). Planned (#64): a designated recorder will also be able to mark the exact revision put to an external ballot. Release stays with the chair.
 Both append a consideration event validated against the current D1 state; neither changes the
 set's outcome vocabulary.
 Begin preserves the exact revision and base confirmed by the chair, as `bound_rev` (§5). Release names that pending
@@ -2222,13 +2221,13 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
   There is no reader role. On a `public` instance anyone views without signing in; on a
   `private` one only the people in these tables get in. The Worker checks the role for the set
   being written, so two committees in one instance are separated for writing (§15, Several sets).
-- **Designated recorder (#64, target for committees using a separate secretary).** The chair
+- **Designated recorder (planned, #64; for committees using a separate secretary).** The chair
   may designate or revoke a member of the set to transcribe external questions, decisions and
-  clerical corrections. Attribute each entry to its actual recorder. This grant covers recording
+  clerical corrections. Each entry is attributed to its actual recorder. This grant covers recording
   only. Roster management, publishing and changing motion wording keep their existing role checks.
-  Where the committee supplies its seating rule, record a seated alternate and the seat filled on
-  that roll call. Count the seat once, retain the source and preserve the membership of the set
-  across ballots. A later permanent appointment uses the ordinary roster change.
+  Where the committee supplies its seating rule, a seated alternate and the seat filled are recorded on
+  that roll call. The seat counts once, the source is retained and the membership of the set
+  is preserved across ballots. A later permanent appointment uses the ordinary roster change.
 - **The sign-in list follows the tables.** Adding or removing a person must also change the
   Cloudflare Access policy, and a chair does that without touching Cloudflare: the Worker
   changes the instance's one committee policy (its id is a Worker setting) with its
@@ -2568,7 +2567,7 @@ notice sentence. Every name, rule and argument in it is invented.
   decided wording from the snapshot alone; an unresolvable binding says so and shows no text.
 - Formal consideration (§5, §9): informal discussion leaves a draft editable; only the set's chair
   may record its committee-authorized release. The chair, or a designated recorder for an
-  external ballot once #64 ships, may freeze the confirmed revision. Release requires
+  external ballot once #64 (planned) ships, may freeze the confirmed revision. Release requires
   authorization, preserves the earlier wording, permits drafting again, and is refused after a
   substantive decision. A stale client cannot bypass the lock through Edit, Withdraw, blank changes
   or Update. Members may propose amendments without unlocking the parent; an authorized fold records
@@ -3430,14 +3429,14 @@ An affiliate chooses its own procedures and dates.
 - **Between meetings.** A Platform secretary had to reconcile four threads about one plank.
   The maker distinguished its ballot wording from the reading if another proposal also passed.
   Bylaws circulated several numbered questions at once and members reported access failures on
-  proposal links. #62 covers finding the external question and sharing its exact revision. #64
-  lets the secretary record the result once for use in minutes and reports, including which seat
+  proposal links. Planned #62 covers finding the external question and sharing its exact revision. Planned #64
+  would let the secretary record the result once for use in minutes and reports, including which seat
   an alternate filled when a named roll is needed.
   [Platform clarification](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/jd7eoZ5UzxA) · [Ballot wording](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/SNplclU6Fe0) · [Bylaws access problem](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/2r2Dlrgp2u8) · [Secretary’s results](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/cX12tAmAU3c)
 - **Recommendation and priority.** Bylaws held a separate vote on cutting a recommendation and
   used a worksheet to reconcile working IDs and proposed combinations. Platform compared its
   committee ranking with a membership survey. Record the motion actually voted on (#63), import
-  the agreed order (#66) and label lower-priority recommendations that delegates may hear if time
+  the agreed order (planned, #66) and label lower-priority recommendations that delegates may hear if time
   permits (#13). A draft merger or advisory score changes neither underlying decision.
   [Bylaws removal ballot](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/M2q0e40jNes) · [Ordering worksheet](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/rA36aNqYxOY) · [Platform order and overlap](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/50MEPF38coY)
 - **Preparing the packet.** Bylaws asked volunteers to draft rationales after passage. Platform
@@ -3574,9 +3573,9 @@ numbers below are LP-specific and belong in an instance's configuration, never i
   the report.
 - **Already covered:** changes after publication go out as supplements (§18 editions, `supplement-1`).
 - **Seen and declined (decided 2026-11-13):** cosponsors as a gate on late proposals, and a cutoff after
-  which only items already noticed are in order. The engine imposes neither gate. #62 allows the recorder to include the reported sponsors
+  which only items already noticed are in order. The engine imposes neither gate. Planned #62 allows the recorder to include the reported sponsors
   and closing time in the circulated notice. Revisit only when an organization asks.
-- **Formal amendments** remain available (§5). #64 covers recording an alternate seated on an
+- **Formal amendments** remain available (§5). Planned #64 covers recording an alternate seated on an
   external ballot. In-app voting remains v1.1.
 
 v1.1:
@@ -4037,7 +4036,7 @@ organization did not choose. Held wording is stored against the member's fingerp
   a signed-in person holding a role in the set reads its names and roles only, even on a `redacted` instance, where the committee knowing
   its own members is not the disclosure `redacted` guards against (outsiders); still no id, admin flag or grant, nothing for a person
   with no role in that set, never in the snapshot, editions, downloads or reports, and authority is re-read in the same batch as the list. For a
-  designated recorder (#64), expose only the set-scoped seat and member choices needed to
+  designated recorder (planned, #64), expose only the set-scoped seat and member choices needed to
   transcribe the roll. Recheck the grant on read and write. Keep administrative roster fields
   private and redact structured sponsor, voter and substitute identities in published records.
 - **Drafts on a shared device.** Explicit sign-out clears unsaved wording from the browser and open sibling tabs
