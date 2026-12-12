@@ -1928,6 +1928,31 @@ test("the history entry opens the same wording", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText(BOUND);
 });
 
+test("an open wording sheet follows a refreshed snapshot", async ({ page }) => {
+  const json = await (await page.request.get("/data/snapshot.json")).json();
+  const archivedSha = "1".repeat(64);
+  bound(json, {
+    baseShas: { bylaws: archivedSha },
+    edits: { bylaws: { baseSha: archivedSha, edits: [[0, 1, [BOUND]]] } },
+  });
+  await page.route("**/api/snapshot", (route) => route.fulfill({ json }));
+  await page.goto("/#/birthday-party/p/1");
+  const opener = aside(page)
+    .locator(".timeline")
+    .getByRole("button", { name: /^View (wording decided|decided wording)/ });
+  await opener.click();
+  const dlg = page.getByRole("dialog", { name: /^Wording decided/ });
+  await expect(dlg).toContainText("Exact wording unavailable");
+
+  birthdayParty(json).baseTexts = { [archivedSha]: "Earlier wording.\n" };
+  json.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(dlg).toContainText(BOUND);
+  await page.keyboard.press("Escape");
+  await expect(dlg).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
 test("a decision with no binding says the wording was not recorded", async ({ page }) => {
   await patch(page, (json) => {
     bound(json);

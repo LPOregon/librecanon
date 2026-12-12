@@ -16,6 +16,7 @@
   import CommentForm from "./CommentForm.svelte";
   import MinoritySheets from "./MinoritySheets.svelte";
   import DecisionSheets from "./DecisionSheets.svelte";
+  import ViewWordingSheet from "./ViewWordingSheet.svelte";
   import { loadPassages } from "../../core/passageClient";
   import { isWorkerSnapshot } from "../../core/snapshot";
   import { watchPassage } from "../../core/passageUpdates";
@@ -33,7 +34,6 @@
   import { articlesTouched, procedureFor, statusChipOf, subUnitOf } from "../../core/compute";
   import { conflictMap, decidedAgainst } from "../../core/report";
   import {
-    boundWording,
     countOf,
     droppedByReopening,
     guidanceOf,
@@ -45,14 +45,13 @@
     stageOf,
     standingDecision,
     tallyWords,
-    type BoundWording,
     type Guidance,
   } from "../../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../../core/minority";
   import Seg from "../Seg.svelte";
   import { effectiveText, newBaseText, ownParent, thirdDegreeWarning } from "../../core/edit/draft";
-  import { changedSeeds, type Seed } from "../../core/edit/selection";
-  import { MAX_SUGGESTION_CHARS } from "../../core/edit/suggestionTarget";
+  import { changedSeeds } from "../../core/edit/selection";
+  import { changedPhrase, suggestionSpan, suggestionText } from "../../core/edit/proposalSuggestion";
   import { selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
@@ -60,7 +59,6 @@
   import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, upcomingConvention } from "../../core/format";
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
-  import { textBlocks } from "../../core/outline";
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../../core/select";
   import { hashFor } from "../../core/route";
@@ -77,13 +75,12 @@
     STATE_WORDS,
   } from "../../core/proposalView";
   import { countOk as countOkOf, countReason, noVotes as noVotesOf, voteCount as voteCountOf } from "../../core/voteForm";
-  import type { ConsiderationEntry, Correction, Placement, SetSnapshot, StateEvent, StatusEntry } from "../../core/snapshot";
+  import type { Correction, Placement, SetSnapshot, StateEvent, StatusEntry } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
   import ProcBadge from "../ProcBadge.svelte";
-  import Sheet from "../Sheet.svelte";
   import StatusChip from "../StatusChip.svelte";
   import Toast from "../Toast.svelte";
   import Editor, { justFiled, type EditOpen } from "./Editor.svelte";
@@ -115,6 +112,7 @@
   let printing = $state(false); // a phone prints the background lines too, not the folded summary
   let minoritySheets = $state<MinoritySheets>();
   let decisionSheets = $state<DecisionSheets>();
+  let wordingSheet = $state<ViewWordingSheet>();
   let primaryBtn: HTMLButtonElement | undefined = $state();
   let recoverBtn: HTMLButtonElement | undefined = $state();
   // The message that explains a recovery goes when the recovery does, even if another screen's read cleared it.
@@ -136,9 +134,6 @@
   // A confirmed save whose snapshot read failed: nothing to write again, only the read to retry.
   const refreshFailed = $derived($writeRecovery === "refresh");
   let error = $state<string | null>(null);
-  // The wording a decision or consideration bound, open in a sheet (SPEC §5): read from the snapshot, never today's wording.
-  let viewing = $state<{ title: string; entry: StatusEntry | ConsiderationEntry } | null>(null);
-  let viewingOpen = $state(false);
   let toaster: { show: (text: string) => void } | undefined = $state();
   $effect(() => {
     const toast = toaster;
@@ -432,7 +427,9 @@
   // One gold button per layer (DESIGN §3): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
   const minorityOpen = $derived(minoritySheets?.isOpen() ?? false);
   const decisionSheetOpen = $derived(decisionSheets?.isOpen() ?? false);
-  const dialogOpen = $derived(decisionSheetOpen || minorityOpen || viewingOpen || edit !== null || choosing !== null || fresh !== null);
+  const dialogOpen = $derived(
+    decisionSheetOpen || minorityOpen || wordingSheet?.isOpen() || edit !== null || choosing !== null || fresh !== null,
+  );
   const typing = $derived(commentForm?.typing() ?? false);
   const pagePrimary = $derived(!dialogOpen && !typing);
   const stage = $derived(p ? stageOf(set, p) : null);
@@ -448,13 +445,6 @@
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
 
   const decidedStatus = $derived(new Set(set.config.statuses.filter((d) => d.decided === true).map((d) => d.id)));
-  const viewWording = (title: string, e: StatusEntry | ConsiderationEntry): void => {
-    if (!p) return;
-    viewing = { title, entry: e };
-    viewingOpen = true;
-  };
-  // Derived, so a refresh that lands while the sheet is open updates it.
-  const viewed = $derived<BoundWording | null>(viewing && p ? boundWording(set, p, viewing.entry) : null);
   // The wording the committee froze, while the proposal is under consideration (a release returns it to drafting).
   const considered = $derived(
     p && stage?.kind === "considering" ? p.considerationHistory.findLast((e) => e.action === "begin" || e.action === "agree") : undefined,
@@ -600,64 +590,10 @@
     };
   });
 
-  function suggestionText(proposal: SnapProposal, docId: string): string {
-    if (!privateDiscussion?.pendingDraft) return effectiveText(set, proposal, docId);
-    const saved = privateDiscussion.pendingDraft.changes.find((change) => change.docId === docId);
-    const parent = ownParent(set, proposal);
-    return saved?.text ?? (parent ? effectiveText(set, parent, docId) : (set.documents.find((doc) => doc.id === docId)?.base.text ?? ""));
-  }
-
-  function suggestionSpan(proposal: SnapProposal): Seed | undefined {
-    const parent = ownParent(set, proposal);
-    if (proposal.parentId !== undefined && !parent) return;
-    for (const { id: docId } of set.documents) {
-      const lines = splitlines(suggestionText(proposal, docId));
-      let shift = 0;
-      const changes = editsOf(splitlines(newBaseText(set, parent, docId)), lines).flatMap(([from, to, replacement]) => {
-        const start = from + shift;
-        shift += replacement.length - (to - from);
-        return replacement.length ? [{ start, end: start + replacement.length }] : [];
-      });
-      if (!changes.length) continue;
-      // A changed paragraph before a changed heading: the page button offers the wording, not the heading's markup.
-      const found = textBlocks(lines)
-        .map((block) => {
-          const start = block.kind === "para" ? block.start : block.line;
-          return { para: block.kind === "para", start, end: start + (block.kind === "para" ? block.lines.length : 1) };
-        })
-        .filter(
-          ({ start, end }) =>
-            changes.some((range) => range.start < end && start < range.end) &&
-            lines.slice(start, end).join("\n").length <= MAX_SUGGESTION_CHARS,
-        );
-      const first = found.find((block) => block.para) ?? found[0];
-      if (first) return { docId, start: first.start, end: first.end };
-    }
-  }
-
-  // shortcut: a phrase that spans inline markup (**bold**, a link) never matches the raw line and falls back to the finder.
-  /** The one changed line that holds the selected words: a redline's changed sentences carry no source line to read the selection from. */
-  function changedPhrase(proposal: SnapProposal, docId: string, lines: string[], phrase: string) {
-    if (!phrase) return;
-    const parent = ownParent(set, proposal);
-    let shift = 0;
-    const hits: Array<{ start: number; end: number; startColumn: number; endColumn: number }> = [];
-    for (const [from, to, replacement] of editsOf(splitlines(newBaseText(set, parent, docId)), lines)) {
-      const start = from + shift;
-      shift += replacement.length - (to - from);
-      for (let i = start; i < start + replacement.length; i++) {
-        const column = lines[i]!.indexOf(phrase);
-        if (column >= 0 && lines[i]!.indexOf(phrase, column + 1) < 0)
-          hits.push({ start: i, end: i + 1, startColumn: column, endColumn: column + phrase.length });
-      }
-    }
-    return hits.length === 1 ? hits[0] : undefined;
-  }
-
   function suggestFromRange(proposal: SnapProposal, docId: string, selection: Range) {
     if (!privateDiscussion?.canSuggest || privateDiscussion.currentRevision !== proposal.revision || !suggestionPanel?.ready()) return;
     const revision = privateDiscussion.revision;
-    const source = suggestionText(proposal, docId);
+    const source = suggestionText(set, proposal, docId, privateDiscussion?.pendingDraft);
     const lines = splitlines(source);
     const rendered = displayDocs.find((doc) => doc.def.id === docId);
     const renderedLines = rendered?.result.segments.flatMap((segment) =>
@@ -707,7 +643,7 @@
       selection.startContainer.parentElement?.closest(".hunk") === selection.endContainer.parentElement?.closest(".hunk")
         ? { start: from.index, end: to.index + 1, startColumn: from.column, endColumn: to.column }
         : sameSource && inChange(selection.startContainer) && inChange(selection.endContainer)
-          ? changedPhrase(proposal, docId, lines, phrase)
+          ? changedPhrase(newBaseText(set, ownParent(set, proposal), docId), lines, phrase)
           : undefined;
     return {
       label: "Suggest wording",
@@ -748,12 +684,13 @@
   function offerWording(suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) {
     if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision) return false;
     const baseSha = set.documents.find((d) => d.id === range.docId)?.base.sha;
+    const { pendingDraft } = privateDiscussion;
     const parent: SnapProposal = {
       ...p,
       behind: undefined,
-      blanks: privateDiscussion.pendingDraft?.blanks ?? p.blanks,
+      blanks: pendingDraft?.blanks ?? p.blanks,
       edits: Object.fromEntries(
-        set.documents.map((doc) => [doc.id, editsOf(splitlines(doc.base.text), splitlines(suggestionText(p!, doc.id)))]),
+        set.documents.map((doc) => [doc.id, editsOf(splitlines(doc.base.text), splitlines(suggestionText(set, p!, doc.id, pendingDraft)))]),
       ),
     };
     edit = {
@@ -1173,7 +1110,7 @@
             target={{ number: proposal.number }}
             record={privateDiscussion}
             proposalLabel={`#${proposal.id} · ${proposal.title}`}
-            defaultSpan={privateDiscussion.canSuggest ? suggestionSpan(proposal) : undefined}
+            defaultSpan={privateDiscussion.canSuggest ? suggestionSpan(set, proposal, privateDiscussion.pendingDraft) : undefined}
             read={async () => {
               await readDiscussion();
               await tick();
@@ -1189,7 +1126,7 @@
               return true;
             }}
             updating={privateDiscussion.currentRevision !== proposal.revision}
-            textOf={(docId) => suggestionText(proposal, docId)}
+            textOf={(docId) => suggestionText(set, proposal, docId, privateDiscussion?.pendingDraft)}
             onAmend={canAmend ? () => startEdit("amend") : undefined}
             onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined}
             onPreview={isChair && proposal.state === "open" && !decided && privateDiscussion.revision === proposal.revision
@@ -1302,7 +1239,7 @@
                 type="button"
                 class="btn is-plain"
                 aria-label={e.date ? `View wording decided ${fmtDate(e.date)}` : "View decided wording"}
-                onclick={() => viewWording(decidedTitle(e), e)}
+                onclick={() => wordingSheet?.open(decidedTitle(e), e)}
               >
                 View decided wording
               </button>
@@ -1311,7 +1248,7 @@
             {/if}
           {:else if considered}
             {@const c = considered}
-            <button type="button" class="btn is-plain" onclick={() => viewWording("Wording under consideration", c)}>
+            <button type="button" class="btn is-plain" onclick={() => wordingSheet?.open("Wording under consideration", c)}>
               View wording under consideration
             </button>
           {/if}
@@ -1430,7 +1367,7 @@
                     type="button"
                     class="btn is-plain"
                     aria-label={s.date ? `View wording decided ${fmtDate(s.date)}` : "View decided wording"}
-                    onclick={() => viewWording(decidedTitle(s), s)}
+                    onclick={() => wordingSheet?.open(decidedTitle(s), s)}
                   >
                     View decided wording
                   </button>
@@ -1489,7 +1426,7 @@
                     class="btn is-plain"
                     aria-label={`View wording, revision ${c.boundRev}, ${fmtDate(c.date)}`}
                     onclick={() =>
-                      viewWording(
+                      wordingSheet?.open(
                         c.action === "agree"
                           ? `Wording agreed · revision ${c.boundRev}`
                           : `Wording under consideration · revision ${c.boundRev}`,
@@ -1505,11 +1442,7 @@
                     class="btn is-plain"
                     aria-label={`View earlier wording, revision ${c.fromRev}`}
                     onclick={() =>
-                      viewWording(`Earlier wording · revision ${c.fromRev}`, {
-                        id: c.id,
-                        action: "begin",
-                        by: c.by,
-                        date: c.date,
+                      wordingSheet?.open(`Earlier wording · revision ${c.fromRev}`, {
                         boundRev: c.fromRev!,
                         ...(c.fromWording && { wording: c.fromWording }),
                       })}
@@ -1643,42 +1576,7 @@
       bind:error
     />
     <MinoritySheets bind:this={minoritySheets} {set} {proposal} {redacted} {mySignature} signable={!!minority} {act} {busy} {blocked} />
-    <Sheet bind:open={viewingOpen} title={viewing?.title ?? ""} footer={viewFooter} wide>
-      {#if viewed}
-        {@const v = viewed}
-        {#if v.kind === "unrecorded"}
-          <p>Exact wording not recorded</p>
-        {:else if v.kind === "unavailable"}
-          <p>Exact wording unavailable</p>
-        {:else}
-          {#if v.docs.length === 0}<p>No changes to the text</p>{/if}
-          {#each v.docs as d (d.docId)}
-            {@const result = mergeEdits(d.base, [[proposal.id, [...d.edits]]])}
-            <section data-doc-id={d.docId}>
-              <h3>{v.docs.length > 1 ? `Changes: ${titleOf(d.docId)}` : "Changes"}</h3>
-              <Redline
-                base={d.base}
-                segments={result.segments}
-                mode="changes-only"
-                blanks={v.blanks}
-                titles={{ [proposal.id]: proposal.title }}
-              />
-            </section>
-          {/each}
-          {#if Object.keys(v.blanks).length > 0}
-            <section>
-              <h3>Blanks</h3>
-              <ul>
-                {#each Object.values(v.blanks) as b (b.label)}<li>{b.label}: {b.candidates.join(", ")}</li>{/each}
-              </ul>
-            </section>
-          {/if}
-        {/if}
-      {/if}
-    </Sheet>
-    {#snippet viewFooter()}
-      <button type="button" class="btn is-primary" onclick={() => (viewingOpen = false)}>Close</button>
-    {/snippet}
+    <ViewWordingSheet bind:this={wordingSheet} {set} {proposal} />
     {#if fresh}
       <Editor {set} open={fresh} onClose={() => (fresh = null)} />
     {/if}
