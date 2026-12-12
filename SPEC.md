@@ -4005,7 +4005,11 @@ organization did not choose. Held wording is stored against the member's fingerp
   account is used for nothing else; it holds no D1 permission of its own (the updater has its own D1 binding for database steps), but because it can deploy any code with any binding it reaches every database in the account through a Worker. The updater has no
   public address, no `workers.dev` route and no preview URL: it runs on a daily schedule and calls its own entrypoint, which answers only Workers of the same account that bind it, and whoever can do that already holds deploy rights. Whoever can publish a release in the engine repository can ship any Worker code to every instance that updates itself;
   the waiting period is the only control (7 days, 14 with a database step, 48 hours for a release marked as a security fix), so
-  publishing authority is as sensitive as the credential it reaches. During the wait the publisher can withdraw the release (delete it
+  publishing authority is as sensitive as the credential it reaches. That authority belongs to every owner of the engine
+  repository's GitHub organization, not only to the maintainer who releases: an owner sits above the `release` environment's required
+  reviewer and the tag rules, so an owner kept for continuity, who does not maintain the engine, holds it too (accepted 2026-12-12).
+  Every owner account must use two-factor authentication; a signature from a key held off GitHub (#141) would take those accounts
+  out of this trust. During the wait the publisher can withdraw the release (delete it
   or mark it a pre-release); after it, a bad release is caught only by the health check and the rollback, which see a Worker that fails
   to answer, not one that answers wrongly. The updater never trusts a date in a release; it counts the wait from its own first sight.
   A file whose SHA-256 differs from the list is refused; the hash proves only that the download was not altered on the way. Database

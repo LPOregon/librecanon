@@ -149,6 +149,7 @@ describe("librecanon: other commands and usage", () => {
       ["frobnicate", "--org", "acme"],
       ["setup"],
       ["setup", "--org", "Bad Name"],
+      ["setup", "--org", "acme-updater"], // would take the name of acme's updater
       ["setup", "--org", "acme", "--visibility", "open"],
       ["deploy", "--org", "acme"],
       ["setup", "--org", "acme", "--nope"],

@@ -31,7 +31,8 @@ const USAGE = `usage: librecanon <command> --org <name>
   deploy  --feed DIR    (development only: deploys a locally built feed)
 Reads CLOUDFLARE_API_TOKEN (and CLOUDFLARE_ACCOUNT_ID when the token sees more than one account) from the environment.`;
 
-const SLUG = /^[a-z0-9][a-z0-9-]{1,30}$/;
+// Not `<org>-updater`: its Worker would take the name of <org>'s updater (workers.ts updaterName) and replace it.
+const SLUG = /^(?!.*-updater$)[a-z0-9][a-z0-9-]{1,30}$/;
 const RELEASE_URL = /^https:\/\/[^\s?#"]+\/$/; // the folder holding release.json: the updater appends the file name
 const FIRST_DEPLOY_WAIT = "the first deploy has not happened yet: run setup again (it resumes where it stopped)";
 
@@ -69,7 +70,8 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (positionals.length !== 1 || !["setup", "access", "check", "deploy"].includes(command!))
     throw new Usage("give one command: setup, access, check or deploy");
   const org = v.org ?? "";
-  if (!SLUG.test(org)) throw new Usage("--org is the organization's short name: 2 to 31 lowercase letters, digits or hyphens");
+  if (!SLUG.test(org))
+    throw new Usage("--org is the organization's short name: 2 to 31 lowercase letters, digits or hyphens, not ending in -updater");
   const visibility = v.visibility as Visibility | undefined;
   if (visibility && !["private", "public", "redacted"].includes(visibility)) throw new Usage("--visibility is private, public or redacted");
   if (command === "deploy" && !v.feed) throw new Usage("deploy needs --feed DIR");
