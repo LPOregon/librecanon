@@ -35,10 +35,14 @@ export const arrived = atom<Route | null>(null);
 type How = "quiet" | "push" | "traverse";
 // Positions are relative to a run of known entries. A legacy entry starts a new run because its distance is unknown.
 const newHistoryRun = () => crypto.getRandomValues(new Uint32Array(2)).join("-");
-let historyRun = newHistoryRun();
+let historyRun: string | undefined;
 let position = 0;
 let returningFrom: number | undefined;
-const entry = () => ({ librecanon: true, historyRun, position });
+const entry = () => {
+  // The Worker imports this module too. Generate the first run ID only when the browser writes history.
+  historyRun ??= newHistoryRun();
+  return { librecanon: true, historyRun, position };
+};
 let allowTraversal: (() => boolean) | undefined;
 
 export function guardTraversal(allow: () => boolean): () => void {
