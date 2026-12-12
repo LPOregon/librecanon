@@ -168,6 +168,7 @@ const TYPES = {
   ico: "image/x-icon",
   png: "image/png",
   webmanifest: "application/manifest+json",
+  yml: "text/yaml",
 };
 const site = {};
 const dist = join(dir, "dist");
