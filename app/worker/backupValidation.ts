@@ -539,7 +539,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         // Only read to check a wording-only idea; the live API refuses one with neither a question nor a change.
         select(
           "proposalRevisions",
-          "set_id = ? AND proposal_id = ? AND rev = (SELECT current_rev FROM proposals WHERE set_id = ? AND id = ?)",
+          "set_id = ? AND proposal_id = ? AND rev = (SELECT current_rev FROM " + table("proposals") + " WHERE set_id = ? AND id = ?)",
           [set, proposalId, set, proposalId],
           "changes_json",
         ),

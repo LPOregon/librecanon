@@ -407,7 +407,7 @@ rule("3 · the header counts equal the rows under the current filter", undefined
   const bad = filters.flatMap((f) => {
     expect(f.header, `${where({ role: f.role, screen: f.filter })} header`).not.toBe("");
     const got = {
-      rows: num(/(\d+) proposals?/, f.header),
+      rows: num(/(\d+) proposals?/, f.header) + num(/(\d+) amendments?/, f.header), // amendments are rows too, counted apart
       recommended: num(/(\d+) recommended/, f.header),
       conflicted: num(/(\d+) in conflict/, f.header),
     };

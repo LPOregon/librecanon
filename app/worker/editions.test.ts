@@ -56,6 +56,42 @@ beforeEach(async () => {
   await actor(chair, { "birthday-party": "chair" });
 });
 
+it("publishes an edition covering a proposal under an exceptional procedure that a backup can restore", async () => {
+  const text = "# Bylaws\n\n## Article II – Purposes\n\nTwenty days.\n";
+  await addSet(t.db, "strict", {
+    documents: [
+      {
+        id: "bylaws",
+        file: "bylaws.md",
+        title: "Bylaws",
+        amendment_rules: [{ articles: ["II"], label: "Exceptional procedure", detail: "Three-fourths." }],
+      },
+    ],
+    statuses: [
+      { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+      { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
+      { id: "recommended", label: "Recommended", applies_to: ["proposal"], in_package: true, decided: true },
+    ],
+  });
+  await setDocument(t.db, "strict", "bylaws", text);
+  await addProposal(t.db, {
+    set: "strict",
+    id: "9",
+    number: 9,
+    changes: { bylaws: text.replace("Twenty", "Thirty") },
+    status: "recommended",
+    lock: "decided",
+  });
+  await addStatusEvent(t.db, { set: "strict", proposal: "9", status: "recommended", boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } });
+  await actor("strict@example.org", { strict: "chair" }, true);
+  expect((await publish({ set: "strict", expectedRevision: await version() }, "strict@example.org")).status).toBe(201);
+  const stored = await t.db.prepare("SELECT snapshot_json FROM editions WHERE set_id = 'strict'").first<{ snapshot_json: string }>();
+  expect(stored!.snapshot_json).toContain('"procedure":{"label":"Exceptional procedure","detail":"Three-fourths."}');
+  expect((await restore(await exportArchive("strict@example.org"), "strict@example.org")).status).toBe(201);
+  const back = (await (await handleRead(new Request(`${ORIGIN}/api/editions/strict/draft-1`), deps()))!.json()) as EditionDoc;
+  expect(back.proposals[0]!.procedure).toEqual({ label: "Exceptional procedure", detail: "Three-fourths." });
+});
+
 it("never freezes a machine review into an edition", async () => {
   await t.db
     .prepare(

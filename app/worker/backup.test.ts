@@ -141,6 +141,34 @@ describe("export", () => {
 
 // The staged restore takes a few round trips per archive, and many tests here restore more than one.
 describe("restore", { timeout: 60_000 }, () => {
+  it("restores a wording-only passage idea whose proposal exists only in the archive", async () => {
+    await build();
+    const archive = await exported();
+    const idea = "11111111-1111-4111-8111-111111111111";
+    const d = find(archive, "proposals", { id: "D" });
+    const rev = find(archive, "proposalRevisions", { proposal_id: "D", rev: 1 });
+    const base = (JSON.parse(rev["changes_json"] as string) as { baseSha: string }[])[0]!.baseSha;
+    rowsOf(archive, "proposals").push({ ...d, id: "~" + idea, number: null, filed_rev: null, current_rev: 1 });
+    rowsOf(archive, "proposalRevisions").push({ ...rev, proposal_id: "~" + idea, reason: "create" });
+    rowsOf(archive, "passageIdeas").push({
+      idea_id: idea,
+      set_id: "mini",
+      proposal_id: "~" + idea,
+      doc_id: "bylaws",
+      base_sha: base,
+      start_line: 2,
+      end_line: 3,
+      question: "", // wording-only: the check reads the proposal's current revision, which must be the archive's
+      quote: null,
+      resolved_by: null,
+      resolved_at: null,
+    });
+    await t.reset();
+    await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
+    const res = await restore(archive);
+    expect([res.status, await res.text()]).toEqual([201, expect.any(String)]);
+  });
+
   it("round trip: export, wipe, restore gives the same snapshot (revision aside), a proposal that is behind included", async () => {
     await build();
     const before = await snapshot();

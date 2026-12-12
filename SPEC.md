@@ -177,6 +177,7 @@ fixtures/<set>/                 <doc>/<id>.md (each proposal's full text of each
 fixtures/lived-in.sql           a lived-in database for the invariant crawl (`e2e:lived-in`, §13)
 tools/bylaws2md.py              PDF text -> Markdown importer (pdftotext -layout input)
 tools/check_release.py          refuses a release folder whose page and Worker versions differ (§15)
+tools/lived_in_backup.py        puts the lived-in fixture's set into an Admin backup: a test instance's baseline to restore
 app/worker/fixture.gen.ts       writes the static data/snapshot.json fixture through the real Worker (offline/demo/tests)
 app/worker/fixtures.gen.ts      `npm run fixtures`: writes the golden merge, rebase and seed-import fixtures from the TypeScript
 app/                            the Vite + Svelte 5 app; `core/` is framework-free

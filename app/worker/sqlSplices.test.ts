@@ -300,7 +300,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     '+ table("comments")': 1,
     '+ table("passageIdeas")': 1,
     '+ table("proposalRevisions")': 1,
-    '+ table("proposals")': 4,
+    '+ table("proposals")': 5,
     "+ table(name)": 6,
     '+ terms.join(" ")': 1,
     "+ where": 1,

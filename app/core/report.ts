@@ -299,7 +299,8 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording
     p: { ...p, body: reportBody(set, p) },
     decision,
     placement,
-    procedure: top?.label ? top : null,
+    // Label and detail only: an edition freezes this, and restore refuses any other key (the live badge's `exceptional` flag is one).
+    procedure: top?.label ? { label: top.label, ...(top.detail !== undefined && { detail: top.detail }) } : null,
     passages,
     ...(numberingProblems.length && { numberingProblems }),
     ...(single?.citations.length && { citations: single.citations }),
