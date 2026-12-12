@@ -4,6 +4,7 @@ import { cycleCloseOf, type CycleClose } from "./newTerm";
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
 // tells the person to check the record before trying again.
 import { noteVersion } from "./passageUpdates";
+import { PROPOSAL_ID } from "./ids";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
 import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
@@ -28,6 +29,38 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 /** The Worker refuses the write if Access now names someone else. */
 export const ownerHeader = (owner = session.get()?.activityOwner ?? null): Record<string, string> =>
   owner ? { "x-librecanon-owner": owner } : {};
+
+export async function readFiling(
+  set: string,
+  filingKey: string,
+  owner: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; number: number; bodyHash: string } | null> {
+  const res = await fetchImpl(`/api/filing?${new URLSearchParams({ set })}`, {
+    cache: "no-store",
+    redirect: "manual",
+    signal: AbortSignal.timeout(30_000),
+    headers: { ...ownerHeader(owner), "x-librecanon-filing-key": filingKey },
+  });
+  if (!res.ok) throw new Error("Couldn't check the filing. Try again.");
+  const data: unknown = await res.json();
+  const filing = isObj(data) ? data["filing"] : undefined;
+  if (filing === null) return null;
+  if (isObj(filing)) {
+    const { id, number, bodyHash } = filing;
+    if (
+      typeof id === "string" &&
+      PROPOSAL_ID.test(id) &&
+      typeof number === "number" &&
+      Number.isSafeInteger(number) &&
+      number > 0 &&
+      typeof bodyHash === "string" &&
+      /^[a-f0-9]{64}$/.test(bodyHash)
+    )
+      return { id, number, bodyHash };
+  }
+  throw new Error("Couldn't check the filing. Try again.");
+}
 
 /**
  * POST a JSON body. A 2xx answers `{ ok: true, data }`; a 4xx answers `{ ok: false, refusal }`, and the caller keeps the person's draft.
@@ -370,6 +403,7 @@ const WORDS: Record<string, string> = {
     "Your wording no longer matches the suggestion you reviewed, or no longer changes its document. Reopen the suggestion, or continue without it.",
   "suggestion-reviewed": "This suggestion has already been reviewed.",
   "text-unchanged": "The proposed wording is unchanged.",
+  "filing-key-used": "This draft has a filing on record with different wording or details. Check the record before proceeding.",
   "visibility-changed": "Who can read filed proposals changed. Review the audience before filing.",
 
   "third-degree":

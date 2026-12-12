@@ -17,6 +17,7 @@ import {
   loadReviewConfig,
   loadCommittee,
   loadRoster,
+  readFiling,
   refusalText,
   requestReview,
   saveWrite,
@@ -44,6 +45,19 @@ const accessRedirect: typeof fetch = async (_url, init) => {
     ok: { value: false },
   });
 };
+
+it("only treats a valid empty filing check as absent", async () => {
+  const read = (reply: typeof fetch) => readFiling("mini", "key", "owner", reply);
+  for (const reply of [answer(503, {}), accessRedirect, answer(200, "{"), answer(200, {}), answer(200, { filing: { number: -1 } })])
+    await expect(read(reply)).rejects.toThrow();
+  await expect(
+    read(async (url, init) => {
+      expect(url).toBe("/api/filing?set=mini");
+      expect(new Headers(init?.headers).get("x-librecanon-filing-key")).toBe("key");
+      return answer(200, { filing: null })(url, init);
+    }),
+  ).resolves.toBeNull();
+});
 
 describe("send", () => {
   it("posts JSON and returns what a 2xx says", async () => {

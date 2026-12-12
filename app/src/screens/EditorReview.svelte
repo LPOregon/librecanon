@@ -8,12 +8,16 @@
     target,
     passages,
     canChoose = true,
+    showChanges = false,
+    choiceLabel = "Include in this motion",
     onToggle,
   }: {
     target: string;
     canChoose?: boolean;
     passages: Array<{ key: number; label: string; changes: ReviewChange[] }>;
-    onToggle: (passage: number, change: string, included: boolean) => void;
+    showChanges?: boolean;
+    choiceLabel?: string;
+    onToggle?: (passage: number, change: string, included: boolean) => void;
   } = $props();
 
   const quote = (s: string) => `“${s.trim()}”`;
@@ -31,28 +35,33 @@
 
 <div class="editor-review" role="group" aria-label="In this motion">
   <p>{target}</p>
-  {#if choice}
+  {#if choice || showChanges}
     {#each passages as p (p.key)}
       {#if p.changes.length > 0}
         <ul class="editor-changes" aria-label={p.label}>
           {#each p.changes as c (c.key)}
             <li>
-              <label>
-                <input
-                  class="check"
-                  type="checkbox"
-                  aria-label={`Include in this motion: ${describe(c)}`}
-                  checked={c.included}
-                  disabled={c.filedAs !== undefined}
-                  onchange={(e) => onToggle(p.key, c.key, e.currentTarget.checked)}
-                />
-                <span>
+              {#snippet wording()}<span>
                   {c.lead}
                   {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
                   {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}
                   {c.tail}
-                </span>
-              </label>
+                </span>{/snippet}
+              {#if choice}
+                <label>
+                  <input
+                    class="check"
+                    type="checkbox"
+                    aria-label={`${choiceLabel}: ${describe(c)}`}
+                    checked={c.included}
+                    disabled={c.filedAs !== undefined}
+                    onchange={(e) => onToggle?.(p.key, c.key, e.currentTarget.checked)}
+                  />
+                  {@render wording()}
+                </label>
+              {:else}
+                {@render wording()}
+              {/if}
               {#if c.filedAs}<span class="meta">Filed as #{c.filedAs}</span>{/if}
             </li>
           {/each}

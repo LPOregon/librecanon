@@ -95,6 +95,40 @@ it("leaves live rows intact on a late constraint failure and finishes a valid up
   expect(await json(repeat)).toEqual(await json(first));
 });
 
+it("restores a filing receipt and refuses an archive with only one hash", async () => {
+  const set = "birthday-party";
+  const config = readFileSync(new URL("../../texts/birthday-party/config.yml", import.meta.url), "utf8");
+  expect((await call("/api/admin/import-set", { config, files: { "bylaws.md": "One.\n" } }, ROOT)).status).toBe(201);
+  const baseSha = await setDocument(t.db, set, "bylaws", "One.\n");
+  await t.db
+    .prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, 'chair')")
+    .bind(await fingerprint(ROOT, KEY), set)
+    .run();
+  const draft = {
+    set,
+    title: "Keyed motion",
+    sections: [],
+    changes: [{ doc: "bylaws", baseSha, text: "Two.\n" }],
+    filingKey: "11111111-1111-4111-8111-111111111111",
+  };
+  const response = await call("/api/propose", draft, ROOT);
+  expect(response.status).toBe(201);
+  const first = await json(response);
+  const archive = await exportArchive(ROOT);
+  const rows = archive.proposals as Record<string, unknown>[];
+  expect(rows[0]?.filing_key_hash).toMatch(/^[a-f0-9]{64}$/);
+  await upload({ ...archive, proposals: rows.map((row) => ({ ...row, filing_body_hash: null })) });
+  expect(await json(await validate())).toMatchObject({ problems: [expect.stringContaining("invalid filing key or body hash")] });
+  await transfer("cancel", { session: ID });
+  await upload(archive);
+  expect((await validate()).status).toBe(200);
+  expect((await transfer("finish", { session: ID })).status).toBe(201);
+  const replay = await call("/api/propose", draft, ROOT);
+  expect(replay.status).toBe(201);
+  expect(await json(replay)).toMatchObject({ id: first.id, number: first.number, revision: 1 });
+  expect((await exportArchive(ROOT)).proposals).toEqual(rows);
+});
+
 it.each(["comments", "revisions"])(
   "round-trips a gzip backup over 10 MB of %s",
   async (heavy) => {

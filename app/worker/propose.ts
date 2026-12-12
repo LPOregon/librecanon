@@ -1,9 +1,9 @@
 // POST /api/propose and POST /api/proposal/<number>/edit (SPEC.md §5, §9). Each is one transaction. What a writer relied on
 // (the revision it saw, the text it was written on) is re-checked INSIDE that transaction by guards, so a write that lost a
 // race fails whole and changes nothing; the checks made beforehand only choose which refusal to explain it with.
-import { MAX_AMENDMENT_DEPTH } from "../core/edit/draft";
+import { MAX_AMENDMENT_DEPTH, PROPOSAL_LIMITS } from "../core/edit/draft";
 import { deriveState, type StatusConfig } from "../core/deriveState";
-import { nextAmendment, nextLetter } from "../core/ids";
+import { FILING_KEY, PROPOSAL_ID, nextAmendment, nextLetter } from "../core/ids";
 import { inputProblems } from "../core/merge/blank-lines";
 import { splitlines } from "../core/merge/merge";
 import type { D1, D1Statement } from "./d1";
@@ -31,10 +31,6 @@ import {
   type Ctx,
 } from "./writeKit";
 
-const MAX_TITLE = 120;
-const MAX_SECTIONS = 10;
-const MAX_HEADING = 80;
-const MAX_SECTION = 10_000;
 const MAX_BLANKS = 10;
 const MAX_LABEL = 200;
 const MAX_CANDIDATES = 20;
@@ -42,10 +38,10 @@ const MAX_CANDIDATE = 100;
 const MAX_CONDITION = 200;
 const MAX_ALTERNATIVES = 20;
 const MAX_DOCS = 10;
-export const MAX_TEXT = 1_000_000; // bytes of text over all documents of one revision: a D1 row holds at most 2 MB
+export const MAX_TEXT = PROPOSAL_LIMITS.textBytes; // bytes of text over all documents of one revision: a D1 row holds at most 2 MB
 const BLANK_NAME = /^[A-Za-z][A-Za-z0-9]{0,15}$/;
 const SHA = /^[0-9a-f]{64}$/;
-export const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
+export { PROPOSAL_ID };
 export const MAX_CHAIN = 10; // ancestors an amendment may have: generated ids grow with depth, and a parent chain is read in one query
 
 export type Change = { docId: string; baseSha: string; text: string };
@@ -86,13 +82,13 @@ export function parseBlanks(v: unknown): Draft["blanks"] | undefined {
 
 /** The writer's draft, or undefined when any part is malformed. The author's id, status, lock and set are never taken from it. */
 export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false): Draft | undefined {
-  const title = line(b["title"], MAX_TITLE);
-  if (!title || !Array.isArray(b["sections"]) || b["sections"].length > MAX_SECTIONS) return undefined;
+  const title = line(b["title"], PROPOSAL_LIMITS.title);
+  if (!title || !Array.isArray(b["sections"]) || b["sections"].length > PROPOSAL_LIMITS.sections) return undefined;
   const sections: Draft["sections"] = [];
   for (const s of b["sections"]) {
     if (!isObj(s) || Object.keys(s).length !== 2) return undefined;
-    const heading = line(s["heading"], MAX_HEADING);
-    const body = block(s["text"], MAX_SECTION);
+    const heading = line(s["heading"], PROPOSAL_LIMITS.heading);
+    const body = block(s["text"], PROPOSAL_LIMITS.section);
     if (heading === undefined || heading.startsWith("#") || body === undefined) return undefined;
     sections.push({ heading, text: body });
   }
@@ -270,6 +266,8 @@ export async function propose(ctx: Ctx): Promise<Response> {
   const set = body["set"];
   const parentNumber = body["parent"];
   const refiledFrom = body["refiledFrom"];
+  const filingKey = body["filingKey"];
+  const parentRev = body["parentRev"];
   const draft = parseDraft(body);
   if (
     typeof set !== "string" ||
@@ -287,9 +285,35 @@ export async function propose(ctx: Ctx): Promise<Response> {
   )
     return bad();
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
+  if (
+    (filingKey !== undefined &&
+      (typeof filingKey !== "string" ||
+        !FILING_KEY.test(filingKey) ||
+        refiledFrom !== undefined ||
+        body["suggestionOffer"] !== undefined)) ||
+    (filingKey !== undefined && parentNumber !== undefined
+      ? typeof parentRev !== "number" || !Number.isSafeInteger(parentRev) || parentRev < 1
+      : parentRev !== undefined)
+  )
+    return bad();
+  const keyHash = typeof filingKey === "string" ? await sha256Hex(filingKey) : null;
+  const bodyHash = keyHash === null ? null : await sha256Hex(JSON.stringify(body));
 
   // Each round of simultaneous proposers lets one take the next letter; the rest look again. A committee is small.
   for (let attempt = 0; attempt < 12; attempt++) {
+    if (keyHash !== null) {
+      const previous = await db
+        .prepare(
+          "SELECT p.id, p.number, p.filing_body_hash AS bodyHash, i.data_version AS dataVersion FROM proposals p CROSS JOIN instance_settings i WHERE i.id = 1 AND p.set_id = ? AND p.proposer_fingerprint = ? AND p.filing_key_hash = ?",
+        )
+        .bind(set, member.fingerprint, keyHash)
+        .first<{ id: string; number: number; bodyHash: string; dataVersion: number }>();
+      if (previous) {
+        if (!(await roleStill(db, member.fingerprint, set, MAY.propose))) return refuse(403, "forbidden");
+        if (previous.bodyHash !== bodyHash) return refuse(409, "filing-key-used");
+        return created({ id: previous.id, number: previous.number, revision: 1, dataVersion: previous.dataVersion });
+      }
+    }
     const offer = await prepareSuggestionOffer(ctx, set, parentNumber, draft);
     if (offer instanceof Response) return offer;
     const setRow = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
@@ -320,6 +344,8 @@ export async function propose(ctx: Ctx): Promise<Response> {
       (bases.chain.length > MAX_AMENDMENT_DEPTH ? refuse(400, "third-degree") : null) ??
       (bases.chain.length >= MAX_CHAIN ? refuse(400, "too-deep") : null) ??
       (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ??
+      (parentRev !== undefined && bases.chain[0]?.rev !== parentRev ? refuse(409, "stale-revision") : null) ??
+      (parentRev !== undefined && bases.behind ? refuse(409, "stale-base") : null) ??
       (offer ? null : baseRefusal(draft.changes, bases)) ??
       (await alternativesRefusal(db, set, draft.alternatives));
     if (refusal) return refusal;
@@ -350,7 +376,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
           setRow.config_json,
         ), // the cycle and default status it is filed under: a term close lands first, or this looks again
         ...(offer?.guards ?? []),
-        ...(offer ? [] : baseGuards(db, set, draft.changes, bases)),
+        ...(offer ? [] : baseGuards(db, set, draft.changes, bases, parentRev !== undefined)),
         ...(parent
           ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL)", set, parent.id)]
           : []),
@@ -359,9 +385,9 @@ export async function propose(ctx: Ctx): Promise<Response> {
           : []),
         db
           .prepare(
-            "INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?)",
+            "INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at, filing_key_hash, filing_body_hash) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?, ?, ?)",
           )
-          .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now),
+          .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now, keyHash, bodyHash),
         revisionRow(db, set, id, 1, "create", ctx, draft, { origin, report: null }),
         ...(offer ? [offer.link(id)] : []),
         bump(db, now),

@@ -16,6 +16,12 @@ The organization's own rules decide whether a change can be adopted, by what vot
 - If other proposals change the same passage, the editor shows their changes beside yours so you can see how they combine. Choosing them for comparison does not change their wording.
 - Unsaved wording is kept on this device until you save or discard it. Signing out discards it.
 
+## Filing separate motions
+
+For “50 days’ notice by email,” leave the timing change checked under **In this motion** and untick the delivery change. Choose **Prepare separate motions**. Review the timing draft’s “50 days’ notice by mail” and the delivery draft’s “30 days’ notice by email.” Give each a title and review its wording and reasons. You can revise or remove either draft.
+
+Choose **File 2 motions** to file both. Each filed motion gets its own proposal number and decision. If filing stops partway through, the editor shows the numbers already filed and keeps the remaining drafts. If a response is interrupted, choose **Check the record** before filing or retrying. If the target changed, find your wording under **Review saved motions** on Text.
+
 ## Before you save
 
 Your name and your wording become part of the permanent record, visible to everyone who can read this committee's proposals.

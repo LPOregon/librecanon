@@ -1,4 +1,5 @@
 import { cycleCloseOf } from "../core/newTerm";
+import { FILING_KEY, PROPOSAL_ID } from "../core/ids";
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
 // (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
@@ -29,7 +30,6 @@ import { readReview } from "./review";
 import { adminReviewRead } from "./reviewSettings";
 import { assembleSnapshot } from "./snapshot";
 import { PLACEHOLDER_ENGINE, readStored, storeSnapshot, storingEngine } from "./storedBody";
-import { PROPOSAL_ID } from "./propose";
 import { SET_ID, isObj, memberOf, oneLine, type Member } from "./writeKit";
 import { driftOf, driftStatement } from "./signInState";
 
@@ -813,8 +813,31 @@ async function readRevisions(params: URLSearchParams, deps: ReadDeps, allowed: A
   }
 }
 
+async function filing(request: Request, deps: ReadDeps): Promise<Response> {
+  const set = new URL(request.url).searchParams.get("set");
+  const key = request.headers.get("x-librecanon-filing-key");
+  if (!set || !SET_ID.test(set) || !key || !FILING_KEY.test(key)) return refuse(400, "bad-request");
+  const who = await deps.verify(request);
+  if (who instanceof Response) return privately(who);
+  try {
+    const print = await deps.fingerprint(who.email);
+    if (request.headers.get("x-librecanon-owner") !== (await sha256Hex("activity:" + print))) return refuse(409, "identity-changed");
+    const row = await deps.db
+      .prepare(
+        "SELECT p.id, p.number, p.filing_body_hash AS bodyHash FROM member_roles m LEFT JOIN proposals p ON p.set_id = m.set_id AND p.proposer_fingerprint = m.fingerprint AND p.filing_key_hash = ? WHERE m.fingerprint = ? AND m.set_id = ?",
+      )
+      .bind(await sha256Hex(key), print, set)
+      .first<{ id: string | null; number: number | null; bodyHash: string | null }>();
+    if (!row) return refuse(403, "forbidden");
+    return new Response(JSON.stringify({ filing: row.id === null ? null : row }), { headers: PRIVATE });
+  } catch {
+    return unavailable("filing");
+  }
+}
+
 async function respond(request: Request, deps: ReadDeps): Promise<Response | null> {
   const path = new URL(request.url).pathname;
+  if (path === "/api/filing") return request.method === "GET" ? filing(request, deps) : refuse(405, "method-not-allowed", { allow: "GET" });
   if (path === "/api/passage-ideas/activity" && (request.method === "GET" || request.method === "HEAD"))
     return readSuggestionActivity(request, deps);
   if (path === "/api/proposal-wording" && (request.method === "GET" || request.method === "HEAD"))

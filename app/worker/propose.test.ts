@@ -136,6 +136,68 @@ const lockIt = (id: string, lock: string) =>
 const setState = (id: string, state: string) =>
   t.db.prepare("UPDATE proposals SET state = ? WHERE set_id = 'birthday-party' AND id = ?").bind(state, id).run();
 
+describe("keyed filings", () => {
+  const filingKey = "11111111-1111-4111-8111-111111111111";
+
+  it("commits once under concurrency and replays the original receipt after edits", async () => {
+    await seed();
+    const before = await version();
+    const responses = await Promise.all([propose({ filingKey }), propose({ filingKey })]);
+    expect(responses.map((res) => res.status)).toEqual([201, 201]);
+    const [first, second] = await Promise.all(responses.map(json));
+    expect(second).toMatchObject({ id: first!.id, number: first!.number, revision: 1 });
+    expect(await count("proposals")).toBe(1);
+    expect(await version()).toBe(before + 1);
+    expect((await edit(Number(first!.number), { title: "New title" })).status).toBe(201);
+    expect(await json(await propose({ filingKey }))).toMatchObject({ id: first!.id, number: first!.number, revision: 1 });
+    expect(await version()).toBe(before + 2);
+    expect(await json(await propose({ filingKey, title: "Other" }))).toMatchObject({ error: "filing-key-used" });
+    expect((await propose({ filingKey }, ALT)).status).toBe(403);
+    expect((await propose({ filingKey }, LEE)).status).toBe(201);
+  });
+
+  it("refuses an amendment after its parent changes only its title", async () => {
+    await seed();
+    const parent = (await json(await propose()))["number"];
+    expect(
+      (await edit(Number(parent), { title: "New title", changes: [await change("bylaws", BASE.replace("One.", "Uno."))] })).status,
+    ).toBe(201);
+    const changes = [await change("bylaws", BASE.replace("One.", "Un."), BASE.replace("One.", "Uno."))];
+    const response = await propose({ filingKey, parent, parentRev: 1, changes });
+    expect(response.status).toBe(409);
+    expect(await json(response)).toMatchObject({ error: "stale-revision" });
+    expect(await count("proposals")).toBe(1);
+    expect((await propose({ filingKey, parent, parentRev: 2, changes })).status).toBe(201);
+  });
+
+  it("refuses a keyed amendment when the adopted text moves behind its parent during filing", async () => {
+    await seed();
+    const parent = (await json(await propose()))["number"];
+    const versionBefore = await version();
+    const db = afterRead("SELECT id FROM proposals WHERE set_id", () =>
+      setDocument(t.db, "birthday-party", "bylaws", BASE.replace("Two.", "New two.")),
+    );
+    const res = await call(
+      "/api/propose",
+      {
+        set: "birthday-party",
+        parent,
+        parentRev: 1,
+        filingKey,
+        title: "Amendment",
+        sections: [],
+        changes: [await change("bylaws", BASE.replace("One.", "Un."), BASE.replace("One.", "Uno."))],
+      },
+      PAT,
+      deps({ db }),
+    );
+    expect(res.status).toBe(409);
+    expect(await json(res)).toEqual({ error: "stale-base" });
+    expect(await count("proposals")).toBe(1);
+    expect(await version()).toBe(versionBefore);
+  });
+});
+
 describe("a filing that overlaps a term close", () => {
   it("is not stored open in the old cycle: it looks again and files under the cycle the set is in now", async () => {
     await seed();

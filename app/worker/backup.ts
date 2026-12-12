@@ -77,6 +77,8 @@ export const TABLES: Record<string, Table> = {
       lock_state: "t",
       current_rev: "i",
       passed_first: "t?",
+      filing_key_hash: "t?",
+      filing_body_hash: "t?",
       created_at: "t",
       updated_at: "t",
     },
@@ -275,6 +277,8 @@ const idOf = (r: Row, cols: readonly string[]): string => cols.map((c) => str(r,
 export const HEX64 = /^[0-9a-f]{64}$/;
 
 export function normalizeBackupRow(table: string, row: unknown): unknown {
+  if (table === "proposals" && isObj(row) && !("filing_key_hash" in row) && !("filing_body_hash" in row))
+    return { ...row, filing_key_hash: null, filing_body_hash: null };
   return table === "passageSuggestions" && isObj(row) && !("start_column" in row) && !("end_column" in row)
     ? { ...row, start_column: null, end_column: null }
     : row;

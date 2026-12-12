@@ -29,6 +29,7 @@
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
   import NewProposal from "./NewProposal.svelte";
+  import SavedMotions from "./SavedMotions.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
@@ -710,6 +711,11 @@
             You have {unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`} of wording in this browser. Select the same passage again,
             or Edit or Amend the same proposal again, to carry on.
           </p>{/if}
+        {#if unsent > 0 && !edit && $session?.activityOwner}
+          {#key set.id + "/" + $session.activityOwner}
+            <div class="no-print"><SavedMotions setId={set.id} owner={$session.activityOwner} /></div>
+          {/key}
+        {/if}
         {#if !edit}<div class="new-proposal no-print"><NewProposal {set} docId={cur.id} /></div>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
           <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>

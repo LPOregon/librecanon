@@ -103,10 +103,18 @@ CREATE TABLE proposals (
   current_rev INTEGER NOT NULL,
   -- The cycle whose convention passed this wording the first time (SPEC §5, §19): set only by New term's carry. Its wording never changes.
   passed_first TEXT CHECK (passed_first IS NULL OR (length(trim(passed_first)) > 0 AND parent_id IS NULL AND number IS NOT NULL)),
+  filing_key_hash TEXT,
+  filing_body_hash TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (set_id, id),
   CHECK (parent_id IS NULL OR parent_id <> id),
+  CHECK (
+    (filing_key_hash IS NULL AND filing_body_hash IS NULL)
+    OR (number IS NOT NULL AND filed_rev = 1 AND proposer_fingerprint IS NOT NULL
+      AND filing_key_hash IS NOT NULL AND length(filing_key_hash) = 64 AND filing_key_hash NOT GLOB '*[^0-9a-f]*'
+      AND filing_body_hash IS NOT NULL AND length(filing_body_hash) = 64 AND filing_body_hash NOT GLOB '*[^0-9a-f]*')
+  ),
   CHECK (
     (number IS NULL AND filed_rev IS NULL AND id LIKE '~%' AND parent_id IS NULL AND state = 'open' AND lock_state = 'draft')
     OR (number IS NOT NULL AND filed_rev IS NOT NULL AND filed_rev BETWEEN 1 AND current_rev AND id NOT LIKE '~%')
@@ -115,6 +123,8 @@ CREATE TABLE proposals (
   -- Deferred: a proposal and its revision are inserted in one batch, and the check runs at commit.
   FOREIGN KEY (set_id, id, current_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
+
+CREATE UNIQUE INDEX proposal_filing_keys ON proposals (set_id, proposer_fingerprint, filing_key_hash) WHERE filing_key_hash IS NOT NULL;
 
 -- Append-only: rows are inserted with rev = 1, 2, ... and never changed.
 CREATE TABLE proposal_revisions (

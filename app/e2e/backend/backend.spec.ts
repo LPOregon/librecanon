@@ -1941,3 +1941,128 @@ proposals:
   ).toMatchObject({ admin: false, roles: { founded: "chair" }, founding: "founded" });
   expect((await post(request, FOUNDER, "/api/admin/export/start", {})).status()).toBe(403);
 });
+
+for (const winner of ["Timing", "Delivery"] as const) {
+  test("separate motions can be decided independently with " + winner + " recommended", async ({ page, request }) => {
+    const set = "motion-" + winner.toLowerCase();
+    const author = set + "@e2e.example";
+    const notice = "Members shall receive 30 days’ notice by mail.";
+    const working = "Members shall receive 50 days’ notice by email.";
+    const timing = "Members shall receive 50 days’ notice by mail.";
+    const delivery = "Members shall receive 30 days’ notice by email.";
+    const config = [
+      "v: 2",
+      "id: " + set,
+      "name: Filing Committee " + winner,
+      "short: Filing",
+      'cycle: "2027"',
+      "documents:",
+      "  - { id: bylaws, file: bylaws.md, title: Bylaws }",
+      "statuses:",
+      "  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }",
+      "  - { id: pending, label: Pending, applies_to: [amendment], default: true }",
+      "  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }",
+      "  - { id: rejected, label: Rejected, applies_to: [proposal], decided: true, roles: [chair] }",
+      "template:",
+      "  - { heading: Justification, role: rationale, required: true }",
+      "",
+    ].join("\n");
+    const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", {
+      config,
+      files: { "bylaws.md": "# Bylaws\n\n## Article I. Notice\n\n" + notice + "\n" },
+    });
+    expect(imported.status(), await imported.text()).toBe(201);
+    sql("INSERT INTO members (fingerprint, name, created_at) VALUES ('" + fingerprint(author) + "', 'Motion Author', '2026-12-11')");
+    sql(
+      "INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('" +
+        fingerprint(author) +
+        "', '" +
+        set +
+        "', 'member'), ('" +
+        fingerprint(ADMIN_EMAIL) +
+        "', '" +
+        set +
+        "', 'chair')",
+    );
+    const readSet = async (): Promise<SetSnapshot> => {
+      const res = await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, author) } });
+      expect(res.status()).toBe(200);
+      return (await res.json()).sets.find((s: SetSnapshot) => s.id === set);
+    };
+    await as(page, author);
+    await page.goto("/#/" + set + "/text/bylaws");
+    const open = async () => {
+      await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+      await selectSentence(page, notice);
+      await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+    };
+    await open();
+    await fileNow(page);
+    const editor = page.getByRole("region", { name: "Propose a change" });
+    await editor
+      .getByRole("textbox", { name: /^Your wording/ })
+      .first()
+      .fill(working);
+    await editor.getByRole("checkbox", { name: /mail.*email/ }).uncheck();
+    await editor.getByLabel("Title").fill("Timing");
+    await editor.getByLabel("Justification").fill("Review time.");
+    await editor.getByRole("button", { name: "Prepare separate motions" }).click();
+    const first = editor.getByRole("group", { name: "Motion 1", exact: true });
+    const second = editor.getByRole("group", { name: "Motion 2", exact: true });
+    await second.getByLabel("Title").fill("Delivery");
+    await second.getByLabel("Justification").fill("Reliable delivery.");
+
+    if (winner === "Timing") {
+      await page.route(
+        "**/api/propose",
+        async (route) => {
+          const committed = await route.fetch();
+          expect(committed.status(), await committed.text()).toBe(201);
+          await route.abort("failed");
+        },
+        { times: 1 },
+      );
+    }
+    await editor.getByRole("button", { name: "File 2 motions" }).click();
+    if (winner === "Timing") {
+      await expect(editor.getByRole("button", { name: "Check the record" })).toBeFocused();
+      expect((await readSet()).proposals).toHaveLength(1);
+      await page.reload();
+      await open();
+      await editor.getByRole("button", { name: "Check the record" }).click();
+      await expect(first.getByRole("link", { name: "Go to #A" })).toBeVisible();
+      expect((await readSet()).proposals).toHaveLength(1);
+      await expect(second.getByLabel("Justification")).toHaveValue("Reliable delivery.");
+      await editor.getByRole("button", { name: "File remaining" }).click();
+    }
+    await expect(first.getByRole("link", { name: "Go to #A" })).toBeVisible();
+    await expect(second.getByRole("link", { name: "Go to #B" })).toBeVisible();
+    const filed = (await readSet()).proposals;
+    expect(filed).toHaveLength(2);
+    expect(new Set(filed.map((p) => p.number)).size).toBe(2);
+    expect(filed.every((p) => p.parentId === undefined)).toBe(true);
+    const kept = filed.find((p) => p.title === winner)!;
+    const other = filed.find((p) => p.number !== kept.number)!;
+    for (const [proposal, status] of [
+      [other, "rejected"],
+      [kept, "recommended"],
+    ] as const) {
+      const result = await post(request, ADMIN_EMAIL, "/api/status", {
+        set,
+        number: proposal.number,
+        event: "status",
+        status,
+        expectedRev: 1,
+        tally: status === "recommended" ? { yes: 4, no: 0, abstain: 0 } : { yes: 0, no: 4, abstain: 0 },
+      });
+      expect(result.status(), await result.text()).toBe(201);
+      if (status === "rejected") expect((await readSet()).proposals.find((p) => p.id === kept.id)?.status).toBe("discussing");
+    }
+    const decided = await readSet();
+    expect(decided.proposals.map((p) => p.status).sort()).toEqual(["recommended", "rejected"]);
+    const recommended = decided.proposals.filter((p) => p.status === "recommended").map((p) => p.id);
+    expect(mergedLines(splitlines(decided.documents[0]!.base.text), combineSet(decided, recommended).perDoc.bylaws!)).toContain(
+      winner === "Timing" ? timing : delivery,
+    );
+  });
+}
