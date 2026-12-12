@@ -134,11 +134,12 @@ test("a link out asks before dropping typed wording", async ({ page }) => {
   await expect(page).toHaveURL(/#\/birthday-party(\?|$)/);
 });
 
-test("back button keeps the wording draft", async ({ page }) => {
+test("Back can reopen the wording draft after a direct route change", async ({ page }) => {
   await signIn(page, MEMBER);
   await openOnQuorum(page);
   await field(page).fill("Kept as the draft.");
   await page.goto("/#/birthday-party/proposals");
+  await expect(region(page)).toHaveCount(0);
   await page.goBack();
   await selectSentence(page, QUORUM);
   await menu(page).getByRole("button", { name: "Suggest wording" }).click();
@@ -365,3 +366,71 @@ test("a document switch while editing in place closes it without flashing a shee
   expect(await page.evaluate(() => (window as any).sawSheet)).toBe(false);
   expect(await drafts(page)).toBe(1);
 });
+
+test("print mid-edit restores adopted text once", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Private draft.");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("p:visible").filter({ hasText: QUORUM })).toHaveCount(1);
+  await expect(field(page)).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await expect(field(page)).toHaveValue("Private draft.");
+});
+
+test("Back keeps metadata and Forward still works", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("navigation", { name: "Main" }).locator('a[href^="#/birthday-party/text"]').click();
+  await selectSentence(page, QUORUM);
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
+  const url = page.url();
+  await field(page).fill("Typed wording.");
+  await region(page).getByLabel("Title").fill("My title");
+  await region(page).getByLabel("Justification").fill("My reason");
+  await page.goBack();
+  const keep = region(page).getByRole("button", { name: "Keep editing" });
+  await expect(keep).toBeFocused();
+  await expect(page).toHaveURL(url);
+  await keep.click();
+  await expect(region(page).getByLabel("Title")).toHaveValue("My title");
+  await expect(region(page).getByLabel("Justification")).toHaveValue("My reason");
+  await expect(field(page)).toHaveValue("Typed wording.");
+  await page.goBack();
+  await expect(keep).toBeFocused();
+  await expect(page).toHaveURL(url);
+  await region(page).getByRole("button", { name: "Discard wording" }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/birthday-party(\?|$)/);
+  await page.goForward();
+  await expect(page).toHaveURL(url);
+});
+
+for (const label of ["Title", "Justification"]) {
+  test(`metadata alone guards Back and Forward for ${label}`, async ({ page }) => {
+    await signIn(page, MEMBER);
+    await page.goto("/#/birthday-party");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.locator('a[href^="#/birthday-party/text"]').click();
+    await expect(page.locator("article.doc").first()).toBeVisible();
+    const url = page.url();
+    await nav.getByRole("link", { name: "Proposals" }).click();
+    await expect(page).toHaveURL(/#\/birthday-party(\?|$)/);
+    await page.goBack();
+    await expect(page).toHaveURL(url);
+    await selectSentence(page, QUORUM);
+    await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+    await page.getByRole("button", { name: "File as a proposal now" }).click();
+    const input = region(page).getByLabel(label);
+    await input.fill("Keep this");
+    for (const delta of [-1, 1]) {
+      await page.evaluate((step) => history.go(step), delta);
+      const keep = region(page).getByRole("button", { name: "Keep editing" });
+      await expect(keep).toBeFocused();
+      await expect(page).toHaveURL(url);
+      await keep.click();
+      await expect(input).toHaveValue("Keep this");
+    }
+  });
+}

@@ -43,6 +43,7 @@
   const porcupineVisit = Math.random() < 0.25;
 
   let edit = $state<EditOpen | null>(null);
+  let coverage = $state<{ docId: string; range: [number, number] } | null>(null);
   let printedAt = $state(new Date());
   // The document's own `adopted:` line (its front matter, written by the import: SPEC §4, §19).
   // The front matter's `adopted:` value, as composeDocument (core/admin.ts) writes it: a JSON string, or YAML's plain or single-quoted one.
@@ -197,11 +198,12 @@
     if (status === "clean-ordered") return `${lead} They combine in automatic order.${cards}${hint}`;
     return `${lead} They combine cleanly.${cards}${hint}`;
   });
-  // Text's Propose a change opens where the passage sat: the document is cut around the blocks the selection touches.
-  // shortcut: only the seed's lines are hidden; if ticked sources grow the span past them, neighbouring paragraphs show twice. Pass the span up if that matters.
+  // Suggest wording opens where the passage sat, between the surrounding blocks.
   const cut = $derived.by(() => {
     const seed = edit?.passages[0];
-    return seed && seed.docId === cur.id && seed.start < seed.end ? seed : null;
+    if (!seed || seed.docId !== cur.id || seed.start >= seed.end) return null;
+    const [start, end] = coverage?.docId === seed.docId ? coverage.range : [seed.start, seed.end];
+    return { start, end };
   });
   const spanOf = (b: (typeof blocks)[number]): [number, number] =>
     b.kind === "heading" ? [b.line, b.line + 1] : [b.start, b.start + b.lines.length];
@@ -210,7 +212,9 @@
   const covered = $derived(cut ? blocks.filter((b) => spanOf(b)[1] > cut.start && spanOf(b)[0] < cut.end) : []);
   /** Close the editor; from in place, focus goes back to the first block it covered. */
   const closeEditor = async () => {
-    const first = cut ? blocks.find((b) => spanOf(b)[1] > cut.start) : undefined;
+    const seed = cut ? edit?.passages[0] : undefined;
+    const first = seed ? blocks.find((b) => spanOf(b)[1] > seed.start) : undefined;
+    coverage = null;
     edit = null;
     await tick();
     // Read the drafts again once the editor is gone: a Discard deletes its draft as it closes, after `edit` already changed.
@@ -226,7 +230,10 @@
   };
   // A document switch from outside (the back button) closes the editor; the typed wording stays as the draft.
   $effect(() => {
-    if (edit && edit.passages[0] && edit.passages[0].docId !== cur.id) edit = null;
+    if (edit && edit.passages[0] && edit.passages[0].docId !== cur.id) {
+      coverage = null;
+      edit = null;
+    }
   });
   const showDoc = (id: string) => {
     cameFrom = null;
@@ -296,6 +303,7 @@
         0,
         120,
       ) ?? "";
+    coverage = null;
     edit = {
       passages: [seed],
       capture: {
@@ -649,6 +657,7 @@
           pick,
           docId: cur.id,
           propose: (seed) => {
+            coverage = null;
             edit = { passages: [seed] };
           },
           ask: askAt,
@@ -746,7 +755,7 @@
         </article>
       {/if}
       {#if cut && edit}
-        <Editor {set} inPlace open={edit} onClose={closeEditor} />
+        <Editor {set} inPlace open={edit} onClose={closeEditor} onCoverage={(docId, range) => (coverage = { docId, range })} />
         <div class="doc print-only">
           {#each covered as b, i (i)}{@render block(b, true)}{/each}
         </div>

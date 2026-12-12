@@ -25,6 +25,7 @@
     type RedlineMode,
   } from "../core/redline";
   import { composedText, conflictText } from "../core/compute";
+  import { placedInsertion } from "../core/edit/workbench";
   import { tokens, type Segment } from "../core/merge/merge";
   import { blocksOf, paragraphAt, textBlocks, type TextBlock } from "../core/outline";
   import type { Snippet } from "svelte";
@@ -56,6 +57,9 @@
     parentRelative = false,
     conflictLabel = undefined,
     conflictActions = undefined,
+    editorAnchor,
+    coverage,
+    editor,
   }: {
     base: string[];
     segments: Segment[];
@@ -88,6 +92,9 @@
     conflictLabel?: (s: Extract<Changed, { kind: "conflict" }>) => string;
     /** What follows a conflict block's versions (the editor's choice of a version). */
     conflictActions?: Snippet<[Extract<Changed, { kind: "conflict" }>]>;
+    editorAnchor?: [number, number];
+    coverage?: [number, number];
+    editor?: Snippet;
   } = $props();
 
   /** Expanded gaps (changes-only), keyed by the gap's first base line: reassigned, never mutated in place. */
@@ -157,6 +164,31 @@
     if ((i === 0 || i === pieces.length - 1) && (proposalView || visibleRanges)) return false;
     return base.slice(Math.max(p.start, body), p.end).some((l) => l.trim() !== "" && !l.startsWith("# "));
   };
+
+  const gapOpen = (start: number, end: number): boolean =>
+    expanded.has(start) || (focusBaseLine !== undefined && start <= focusBaseLine && focusBaseLine < end);
+  const clean = $derived(mode === "clean" ? cleanPieces(base, segments) : []);
+  // The slot follows the original base fragment. Only the surrounding blocks react to coverage changes.
+  const editorAt = $derived.by(() => {
+    if (!editor || !editorAnchor) return undefined;
+    const [start, end] = editorAnchor;
+    const runs =
+      mode === "clean"
+        ? clean.flatMap((s) => (s.kind === "base" ? [s.base] : []))
+        : pieces.flatMap((p, i): Array<[number, number]> =>
+            p.kind === "base" && (mode !== "changes-only" || (isGap(i) && gapOpen(p.start, p.end))) ? [[p.start, p.end]] : [],
+          );
+    for (const [from, to] of runs) {
+      if (from >= end || to <= start) continue;
+      const block = blocksOf(base, Math.max(from, body), to).find(
+        (b) => b.kind === "para" && b.start < end && b.start + b.lines.length > start,
+      );
+      if (block?.kind === "para") return block.start;
+    }
+  });
+  const covered = (start: number, end: number, insertion?: string[]): boolean =>
+    !!coverage &&
+    (start === end ? !!insertion && placedInsertion(base, start, insertion, coverage) !== null : start < coverage[1] && end > coverage[0]);
 
   /** The article and section headings above a change that starts partway into them, numbered as earlier changes leave them. */
   const contextOf = (h: Hunk): string[] => {
@@ -240,6 +272,7 @@
 )}
   {@const anchor = source && idPrefix ? (plainHeadingIds ? `h-${b.line}` : `${idPrefix}-h-${b.line}`) : undefined}
   {#if b.level === 2}<h2
+      class:editor-covered={source && covered(b.line, b.line + 1)}
       id={anchor}
       data-line={source ? b.line : undefined}
       data-suggestion-line={suggestionLine}
@@ -249,6 +282,7 @@
       {@render marks(lineParts(b.text, blankOwners), owners)}
     </h2>
   {:else}<h3
+      class:editor-covered={source && covered(b.line, b.line + 1)}
       id={anchor}
       data-line={source ? b.line : undefined}
       data-suggestion-line={suggestionLine}
@@ -282,7 +316,9 @@
       )}
     {:else}
       {@const whole = source ? paraOf.get(b.start) : undefined}
+      {#if source && editor && b.start === editorAt}{@render editor()}{/if}
       <p
+        class:editor-covered={source && covered(b.start, b.start + b.lines.length)}
         data-para={whole ? `${whole[0]}-${whole[1]}` : undefined}
         data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}
       >
@@ -356,10 +392,17 @@
   {/each}
 {/snippet}
 
-{#snippet conflictBlock(s: Extract<Changed, { kind: "conflict" }>)}
+{#snippet conflictBlock(s: Extract<Changed, { kind: "conflict" }>, hidden = false)}
   {@const reason = conflictText(s.reason, participants(s))}
   {@const label = conflictLabel ? conflictLabel(s) : reason}
-  <div class="conflict" role="group" aria-label={label} tabindex="-1" data-owners={s.sides.map((side) => side.id).join(" ")}>
+  <div
+    class="conflict"
+    class:editor-covered={hidden}
+    role="group"
+    aria-label={label}
+    tabindex="-1"
+    data-owners={s.sides.map((side) => side.id).join(" ")}
+  >
     <div class="heading"><Icon name="conflict" />{label}</div>
     {#if label !== reason}<p class="meta">{reason}</p>{/if}
     {#each s.ambiguous ?? [] as location (location.line)}
@@ -400,13 +443,16 @@
 {#snippet hunkBlock(h: Hunk, index: number, headed = proposalView)}
   {@const insertion = proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit")}
   {@const context = insertion ? insertionContext(base, h.baseStart) : null}
+  {@const hidden = h.segments.some((s) => covered(...s.base, s.kind === "edit" ? s.lines : undefined))}
   {#if headed}
     {#each contextOf(h) as line, i (i)}
-      {#if line.startsWith("### ")}<h3 class="context-head">{line.slice(4)}</h3>{:else}<h2 class="context-head">{line.slice(3)}</h2>{/if}
+      {#if line.startsWith("### ")}<h3 class="context-head" class:editor-covered={hidden}>{line.slice(4)}</h3>
+      {:else}<h2 class="context-head" class:editor-covered={hidden}>{line.slice(3)}</h2>{/if}
     {/each}
   {/if}
   <div
     class="hunk"
+    class:editor-covered={hidden}
     data-composed={h.segments.some((s) => s.kind === "edit" && s.composed) ? "" : undefined}
     class:conflict-only={h.segments.every((s) => s.kind === "conflict")}
     id={idPrefix ? `${idPrefix}-${index}` : undefined}
@@ -461,11 +507,13 @@
 {/snippet}
 
 <div class="doc">
+  {#if editor && editorAt === undefined}{@render editor()}{/if}
   {#if mode === "clean"}
-    {#each cleanPieces(base, segments) as s, i (i)}
+    {#each clean as s, i (i)}
       {#if s.kind === "changed"}
         <div
           class="changed"
+          class:editor-covered={covered(...s.base, s.lines)}
           data-composed={s.composed ? "" : undefined}
           data-base-start={s.base[0]}
           data-base-end={s.base[1]}
@@ -475,7 +523,7 @@
         </div>
       {:else if s.kind === "conflict"}
         <!-- One conflict display in every view: an unmarked clean passage would read as the outcome. -->
-        {@render conflictBlock(s)}
+        {@render conflictBlock(s, covered(...s.base))}
       {:else}
         {@render flow(base, Math.max(s.base[0], body), s.base[1], [], true)}
       {/if}
@@ -485,12 +533,13 @@
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index, needsHeadings(i))}
       {:else if isGap(i)}
-        {#if expanded.has(piece.start) || (focusBaseLine !== undefined && piece.start <= focusBaseLine && focusBaseLine < piece.end)}
+        {#if gapOpen(piece.start, piece.end)}
           {@render flow(base, Math.max(piece.start, body), piece.end, [], true)}
           {#if expanded.has(piece.start)}
             <button
               type="button"
               class="gap gap-hide btn is-plain no-print"
+              disabled={!!editor}
               onclick={() => {
                 const next = new Set(expanded);
                 next.delete(piece.start);
@@ -501,7 +550,12 @@
             </button>
           {/if}
         {:else}
-          <button type="button" class="gap btn is-plain" onclick={() => (expanded = new Set(expanded).add(piece.start))}>
+          <button
+            type="button"
+            class="gap btn is-plain"
+            disabled={!!editor}
+            onclick={() => (expanded = new Set(expanded).add(piece.start))}
+          >
             · {gapLabel(Math.max(piece.start, body), piece.end)} ·
           </button>
         {/if}
@@ -519,6 +573,12 @@
 </div>
 
 <style>
+  @media screen {
+    .editor-covered {
+      display: none;
+    }
+  }
+
   .insertion-context {
     color: var(--ink-2);
   }

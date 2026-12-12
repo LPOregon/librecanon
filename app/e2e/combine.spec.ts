@@ -596,7 +596,14 @@ test("Combined selection passes exact captured rule text to editor", async ({ pa
       return selection.toString();
     });
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(quoted);
+  const editor = page.getByRole("region", { name: "Propose a change" });
+  await expect(editor.getByLabel("Your wording").first()).toHaveValue(quoted);
+  await expect(editor.getByLabel("Your wording").first()).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".doc").filter({ has: editor })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator(".doc p").first()).toBeFocused();
 });
 
 for (const mobile of [false, true]) {

@@ -72,6 +72,8 @@
   let mode = $state<RedlineMode>(single ? "redline" : "changes-only");
   let withdrawnNote = $state<string[]>([]);
   let edit = $state<(EditOpen & { parent?: SnapProposal }) | null>(null);
+  const inlineSeed = $derived(edit?.parent ? undefined : edit?.passages[0]);
+  let coverage = $state<[number, number]>();
   let sheetOpen = $state(false);
   let railQuery = $state("");
   let current = $state(-1); // index of the change the reader is at; -1 before the first
@@ -87,12 +89,15 @@
     ...(cur.order && { order: [...cur.order] as [string, string] }),
   });
 
-  const write = (next: Selection) => navigate({ kind: "combine", set: set.id, sel: next }, "replace");
+  const write = (next: Selection) => {
+    if (!inlineSeed) navigate({ kind: "combine", set: set.id, sel: next }, "replace");
+  };
 
   // Withdrawn proposals cannot be selected (SPEC.md §5): a shared link naming one drops it, cleans the URL
   // in place and keeps a "#x was withdrawn" notice until the reader moves to any other selection.
   let cleanedTo = "";
   $effect(() => {
+    if (inlineSeed) return;
     const { ids: kept, dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
     if (dropped.length > 0) {
       withdrawnNote = withdrawnNoteFor(dropped);
@@ -196,6 +201,15 @@
       };
     }),
   );
+  // Keep the opening document and view while the editor still follows live proposals for revision notices.
+  let editingView = $state.raw<{ doc: (typeof docs)[number]; mode: RedlineMode; selection: Selection }>();
+  $effect(() => {
+    if (editingView && editingView.selection !== sel) {
+      edit = null;
+      editingView = undefined;
+      coverage = undefined;
+    }
+  });
   const worst = $derived(
     docs
       .map((d) => d.proc)
@@ -259,7 +273,7 @@
   const changeIds = $derived(hunkIds.filter((id) => id.startsWith("hunk-")));
 
   const present = $derived(!!cur.present);
-  const jumpable = $derived(!present && mode !== "clean" && changeIds.length > 0);
+  const jumpable = $derived(!inlineSeed && !present && mode !== "clean" && changeIds.length > 0);
 
   /** Where to scroll for a change: the first of the headings printed above it, so they stay on screen. */
   const landing = (el: Element): Element => {
@@ -386,7 +400,7 @@
     return t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable;
   };
   $effect(() => {
-    if (present) return;
+    if (!jumpable) return;
     const onKey = (e: KeyboardEvent) => {
       // A modal (Help, the editor) covers the page: its keys are not for the document behind it.
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e) || document.querySelector("dialog[open]")) return;
@@ -398,7 +412,7 @@
   });
 
   $effect(() => {
-    if (!present) return;
+    if (!present || inlineSeed) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "n" && e.key !== "p") return;
       const cur2 = hunkIds.findIndex((id) => {
@@ -499,6 +513,19 @@
     } else manualLink = url;
   };
   const share = () => copyUrl(window.location.href);
+  const redlineMode = $derived(present ? "changes-only" : mode === "clean" && numberingBlocked ? "redline" : mode);
+  async function closeEditor() {
+    const seed = inlineSeed;
+    edit = null;
+    coverage = undefined;
+    editingView = undefined;
+    if (!seed) return;
+    await tick();
+    const target = document.getElementById(`doc-${seed.docId}`)?.querySelector<HTMLElement>(`p[data-para^="${seed.start}-"]`);
+    if (!target) return;
+    target.tabIndex = -1;
+    target.focus();
+  }
   const passageActions = (pick: SelectionHit) => {
     const actions = selectionActions({
       set,
@@ -506,6 +533,10 @@
       pick,
       docId: set.documents[0]!.id,
       propose: (seed) => {
+        const doc = docs.find((d) => d.def.id === seed.docId);
+        if (!doc) return;
+        editingView = { doc, mode: redlineMode, selection: sel };
+        coverage = undefined;
         edit = { passages: [seed], sources: localSources() };
       },
       amend: (parent, passages) => {
@@ -673,7 +704,12 @@
     <p class="meta">
       {softText(docTitle(set, s.doc), s.a, s.b)}
       {#if s.swappable}
-        <button type="button" class="btn is-plain no-print" onclick={() => write({ ...cur, order: swapped ? undefined : [s.a, s.b] })}>
+        <button
+          type="button"
+          class="btn is-plain no-print"
+          disabled={!!inlineSeed}
+          onclick={() => write({ ...cur, order: swapped ? undefined : [s.a, s.b] })}
+        >
           {swapped ? "Restore order" : "Swap order"}
         </button>
       {/if}
@@ -708,7 +744,10 @@
 
 {#snippet documents()}
   <CitationWarnings {set} warnings={combined.citations} />
-  {#each docs as d (d.def.id)}
+  {#each docs as live (live.def.id)}
+    {@const view = editingView?.doc.def.id === live.def.id ? editingView : undefined}
+    {@const d = view?.doc ?? live}
+    {@const seed = inlineSeed?.docId === d.def.id ? inlineSeed : undefined}
     <section id={`doc-${d.def.id}`} data-doc-id={d.def.id}>
       <h2 class="doc-title">{docTitle(set, d.def.id)}</h2>
       {#if d.proc.label && set.documents.length > 1}
@@ -731,19 +770,26 @@
         <Redline
           base={d.base}
           segments={d.segments}
-          mode={present ? "changes-only" : mode === "clean" && numberingBlocked ? "redline" : mode}
+          mode={view?.mode ?? redlineMode}
           scopedBlanks={blanks}
           scopedPicks={cur.blanks}
-          onScopedPick={pick}
-          onDrop={drop}
+          onScopedPick={inlineSeed ? undefined : pick}
+          onDrop={inlineSeed ? undefined : drop}
           {titles}
           linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
           idPrefix={`hunk-${d.def.id}`}
           focusBaseLine={passage?.doc === d.def.id ? passage.line : undefined}
+          editorAnchor={seed ? [seed.start, seed.end] : undefined}
+          coverage={seed ? (coverage ?? [seed.start, seed.end]) : undefined}
+          editor={seed ? inlineEditor : undefined}
         />
       {/if}
     </section>
   {/each}
+{/snippet}
+
+{#snippet inlineEditor()}
+  {#if edit}<Editor {set} open={edit} inPlace onClose={closeEditor} onCoverage={(_, range) => (coverage = range)} />{/if}
 {/snippet}
 
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
@@ -752,17 +798,8 @@
 {PRINT_CSS}
   </style>
   <RecoveryBar />
-  <EditPopover {set} sourceIds={cur.ids} resolve={passageActions} />
-  {#if edit}
-    <Editor
-      {set}
-      parent={edit.parent}
-      open={edit}
-      onClose={() => {
-        edit = null;
-      }}
-    />
-  {/if}
+  {#if !edit}<EditPopover {set} sourceIds={cur.ids} resolve={passageActions} />{/if}
+  {#if edit?.parent}<Editor {set} parent={edit.parent} open={edit} onClose={closeEditor} />{/if}
   <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
   <p class="meta">{illustrationNotice}</p>
   {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}
@@ -770,7 +807,7 @@
 
   {#if present}
     <div class="toolbar no-print">
-      <button type="button" class="btn" onclick={togglePresent}>Stop presenting</button>
+      <button type="button" class="btn" disabled={!!inlineSeed} onclick={togglePresent}>Stop presenting</button>
     </div>
     {#if effIds.length === 0}
       {@render emptyState()}
@@ -779,24 +816,24 @@
     {/if}
     {@render warnings()}
     {@render orderNotes()}
-    {#if effIds.length > 0}{@render documents()}{/if}
+    {#if effIds.length > 0 || inlineSeed}{@render documents()}{/if}
   {:else}
     <div class="workspace">
-      <aside class="rail no-print" aria-label="Selection">
+      <aside class="rail no-print" aria-label="Selection" inert={!!inlineSeed}>
         {@render railBody()}
       </aside>
       <div>
-        {#if effIds.length === 0}
+        {#if effIds.length === 0 && !inlineSeed}
           {@render emptyState()}
           <div class="only-narrow">{@render warnings()}</div>
         {:else}
           <div class="sticky-tools no-print">
             <div class="toolbar">
-              <Seg label="View" name="view" options={VIEWS} bind:value={mode} />
+              <Seg label="View" name="view" options={VIEWS} bind:value={mode} disabled={!!inlineSeed} />
               <span class="spacer"></span>
               <button type="button" class="btn is-plain only-wide" onclick={share}>Share</button>
               <button type="button" class="btn is-plain only-wide" popovertarget="export-menu">Export</button>
-              <button type="button" class="btn is-plain only-wide" onclick={togglePresent}>Present</button>
+              <button type="button" class="btn is-plain only-wide" disabled={!!inlineSeed} onclick={togglePresent}>Present</button>
               <button type="button" class="btn is-plain is-icon only-narrow" popovertarget="more-menu" aria-label="More actions">
                 <Icon name="more" />
               </button>
@@ -805,7 +842,9 @@
             <Popover id="more-menu">
               <button type="button" popovertarget="more-menu" popovertargetaction="hide" onclick={share}>Share</button>
               {@render exportItems("more-menu")}
-              <button type="button" popovertarget="more-menu" popovertargetaction="hide" onclick={togglePresent}>Present</button>
+              <button type="button" popovertarget="more-menu" popovertargetaction="hide" disabled={!!inlineSeed} onclick={togglePresent}>
+                Present
+              </button>
             </Popover>
             {@render summaryLine()}
           </div>
@@ -816,7 +855,9 @@
       </div>
     </div>
 
-    <button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}>Selection · {cur.ids.length}</button>
+    <button type="button" class="btn sel-btn no-print" disabled={!!inlineSeed} use:tuck onclick={() => (sheetOpen = true)}>
+      Selection · {cur.ids.length}
+    </button>
     <Sheet bind:open={sheetOpen} title="Selection">
       {@render railBody()}
     </Sheet>

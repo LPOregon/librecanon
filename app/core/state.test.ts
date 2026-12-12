@@ -43,7 +43,7 @@ function stubWindow() {
       location.hash = url;
     }
   };
-  const history = { state: null as unknown, pushState: write("push"), replaceState: write("replace") };
+  const history = { state: null as unknown, pushState: write("push"), replaceState: write("replace"), go: vi.fn() };
   vi.stubGlobal("window", { location, history, addEventListener: vi.fn(), scrollTo: vi.fn() });
   return calls;
 }
@@ -57,10 +57,10 @@ async function booted(hash = "#/") {
   loadSnapshot.mockResolvedValue(fixture(1, "a"));
   const state = await import("./state");
   await state.init();
-  const go = (to: string, how: "follow" | "back") => {
+  const go = (to: string, how: "follow" | "back" | { [key: string]: unknown }) => {
     window.location.hash = to;
-    (window.history as { state: unknown }).state = how === "back" ? { librecanon: true } : null;
-    handlers[0]!();
+    (window.history as { state: unknown }).state = typeof how === "object" ? how : how === "back" ? { librecanon: true } : null;
+    for (const handler of handlers) handler();
   };
   return { state, go };
 }
@@ -550,6 +550,29 @@ describe("foreground and passive reads share one view of who may read", () => {
 
 describe("entering a screen", () => {
   const list = { kind: "set", set: "a", sel: { ids: [], blanks: {} } } as const;
+
+  it("restores an interrupted traversal without accepting a route or prompting twice", async () => {
+    const { state, go } = await booted("#/a?sel=1");
+    const initial = window.history.state;
+    state.navigate({ kind: "proposal", set: "a", id: "2" });
+    const previous = window.history.state;
+    state.navigate({ kind: "text", set: "a" });
+    const current = window.history.state;
+    const allow = vi.fn(() => false);
+    const unregister = state.guardTraversal(allow);
+
+    go("#/a/p/2", previous);
+    go("#/a?sel=1", initial);
+    go("#/a/text", current);
+    expect(allow).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(window.history.go).mock.calls).toEqual([[1], [2]]);
+    expect(state.route.get()).toMatchObject({ kind: "text", set: "a" });
+    expect(state.remembered.get()["a"]?.ids).toEqual(["1"]);
+
+    unregister();
+    go("#/a/p/2", previous);
+    expect(state.route.get()).toMatchObject({ kind: "proposal", id: "2" });
+  });
 
   it("the first load, the single-set redirect and a selection edit enter nothing", async () => {
     const { state, go } = await booted();
