@@ -24,6 +24,8 @@ Members, chairs and admins never need a GitHub account. They sign in with an ema
 
 An organization runs LibreCanon on its own Cloudflare account: one Worker (the server), one D1 database and Cloudflare Access. The Cloudflare free plan is enough for a committee, and no GitHub repository is needed. Follow [SETUP.md](SETUP.md): one command, `npx librecanon setup`, which needs only Node.js.
 
+Organizations that want to review every change before deploying it can maintain a fork and manage their own release process.
+
 This repository is the engine. The app holds no organization-specific values. `texts/birthday-party`, `seed/birthday-party-2027.yml` and `fixtures/birthday-party-2027` are a fictional party's public test fixtures, and `texts/lp-national` and its seed are public test fixtures too (the Libertarian Party's published national bylaws).
 
 ## Privacy and security
