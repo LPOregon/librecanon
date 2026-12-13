@@ -69,7 +69,7 @@
 </script>
 
 {#if ($session?.admin || mayComment($session, set.id)) && current.length > 1}
-  <button class="btn" type="button" disabled={busy} onclick={show}>Committee ranking</button>
+  <button class="btn is-plain" type="button" disabled={busy} onclick={show}>Committee ranking</button>
   <Sheet bind:open title="Committee ranking" {footer}>
     {#if error}<p role="alert" class="notice">{error}</p>{/if}
     {#if view}

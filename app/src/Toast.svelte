@@ -19,6 +19,13 @@
 </script>
 
 <!-- The live region exists before its text does, so screen readers announce the change. -->
-<div role={silent ? undefined : "status"} aria-live={silent ? undefined : "polite"} aria-hidden={silent || undefined}>
+<div class="live" role={silent ? undefined : "status"} aria-live={silent ? undefined : "polite"} aria-hidden={silent || undefined}>
   {#if text}<div class="toast" class:is-top={top}>{text}</div>{/if}
 </div>
+
+<style>
+  /* Out of the flow: an empty live region must not take a slot (and a gap) in a toolbar or any other flex row. Absolute, not fixed: fixed would start a stacking context and put the toast under the app bar. */
+  .live {
+    position: absolute;
+  }
+</style>

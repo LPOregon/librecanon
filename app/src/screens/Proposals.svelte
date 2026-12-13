@@ -689,22 +689,25 @@
         ]}
       />
     </div>
-    {#if isChair}<button
-        type="button"
-        class="btn"
-        onclick={selectPackage}
-        disabled={!hasPackage}
-        title={hasPackage ? undefined : NO_PACKAGE}
-      >
-        Select recommended{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}
-      </button>{/if}
+    <!-- Every action in one group after the filters, so it wraps as a unit and never interleaves with them. -->
+    <div class="toolbar">
+      {#if isChair}<button
+          type="button"
+          class="btn is-plain"
+          onclick={selectPackage}
+          disabled={!hasPackage}
+          title={hasPackage ? undefined : NO_PACKAGE}
+        >
+          Select recommended{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}
+        </button>{/if}
+      {#key [set.id, $session?.activityOwner].join("/")}<Ranking {set} />{/key}
+      <ReportOrder {set} />
+      {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
+          Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
+        </button>{/if}
+      <NewProposal {set} onClosed={() => draftsRead++} />
+    </div>
     <UpdateAll {set} scope="all" />
-    {#key [set.id, $session?.activityOwner].join("/")}<Ranking {set} />{/key}
-    <ReportOrder {set} />
-    <NewProposal {set} onClosed={() => draftsRead++} />
-    {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
-        Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
-      </button>{/if}
   </div>
 
   <!-- The empty state below has its own Clear filters, so this line is only for a list that still has rows. -->
@@ -839,7 +842,7 @@
   .head > .meta {
     margin: var(--s-2) 0 0;
   }
-  /* Filters on a row of their own; the search, the article filter and the actions follow, so a wrap never splits a group. The search takes the free width and shows its whole hint. */
+  /* Filters on a row of their own; then the search and the article filter, then the actions as one group that wraps whole. The search takes the free width, so the actions end at the right edge when they fit beside it. */
   .toolbar > .chips {
     flex: 1 1 100%;
   }
@@ -852,7 +855,6 @@
     }
     .toolbar > .input {
       flex: 1 1 18rem;
-      max-width: 28rem;
     }
   }
   /* The search field takes the toolbar's free width; the article filter stays its natural size. */
@@ -861,7 +863,7 @@
     min-width: 0;
     max-width: 11rem;
   }
-  /* Phone: the article filter and Select recommended share a row, and the filter's value wraps there rather than being cut off. */
+  /* Phone: the article filter takes the width its row has left, and its value wraps there rather than being cut off. */
   @media (width < 48rem) {
     .article-filter {
       flex: 1 1 8rem;

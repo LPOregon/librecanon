@@ -71,7 +71,7 @@
 </script>
 
 {#if may && current.length > 1}
-  <button type="button" class="btn" onclick={show}>Set report order</button>
+  <button type="button" class="btn is-plain" onclick={show}>Set report order</button>
 {/if}
 <Sheet bind:open title="Set report order" {footer}>
   <p class="help">

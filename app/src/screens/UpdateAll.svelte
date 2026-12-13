@@ -67,15 +67,17 @@
 </script>
 
 {#if (canUpdate && hasBehind) || busy || result || $writeRecovery === "refresh" || $writeRecovery === "uncertain"}
-  <div class="no-print">
+  <div class="update no-print">
     {#if canUpdate && hasBehind}
-      <button type="button" class="btn" disabled={busy || refreshing || $writeRecovery !== null} onclick={run}>
-        {scope === "package" ? "Update all recommended proposals" : "Update all behind proposals"}
-      </button>
-      <p class="help">
-        {scope === "package" ? "The recommended proposals are the ones the committee put in the Report and Notice. " : ""}Updating brings
-        the wording of each proposal that is behind the current text up to date.
-      </p>
+      <div class="toolbar">
+        <button type="button" class="btn" disabled={busy || refreshing || $writeRecovery !== null} onclick={run}>
+          {scope === "package" ? "Update all recommended proposals" : "Update all behind proposals"}
+        </button>
+        <p class="meta">
+          {scope === "package" ? "The recommended proposals are the ones the committee put in the Report and Notice. " : ""}Updating brings
+          the wording of each proposal that is behind the current text up to date.
+        </p>
+      </div>
     {/if}
     <div role="status">
       {#if busy}
@@ -104,3 +106,13 @@
     {#if refreshError}<p role="alert">{refreshError}</p>{/if}
   </div>
 {/if}
+
+<style>
+  /* A row of its own wherever it sits, including as the last row of the Proposals toolbar. */
+  .update {
+    width: 100%;
+  }
+  .update .meta {
+    margin: 0;
+  }
+</style>

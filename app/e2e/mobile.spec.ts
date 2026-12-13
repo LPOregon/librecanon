@@ -30,7 +30,7 @@ test("the Proposals toolbar fits without sideways page scroll", async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const filter = (await page.getByRole("button", { name: /^Filter by article/ }).boundingBox())!;
   const pkg = (await page.getByRole("button", { name: /^Select recommended/ }).boundingBox())!;
-  expect(Math.abs(filter.y - pkg.y)).toBeLessThan(filter.height); // they share a row
+  expect(pkg.y).toBeGreaterThanOrEqual(filter.y + filter.height); // the chair's action group is wider than the space beside the filter, so it wraps whole below it, never among the filters
 });
 
 // The filter's value is readable without opening it, and no status chip is cut off.

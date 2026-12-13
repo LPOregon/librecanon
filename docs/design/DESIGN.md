@@ -436,9 +436,10 @@ once the set has an earlier cycle, a “Cycle” `<select>` first (the current o
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
 status filter as chips you toggle (“All 15”, “Awaiting decision”, then the reader's views “Mine”, “Next call”, “Decided” and “Updated” while each counts at least one, and “Withdrawn” once there is one; no chip per configured status, #148; the chips wrap; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
 field filtering title, id, proposer and wording as you type (it selects its text on focus, so typing replaces it; an id typed in full finds that proposal and its amendments; an empty narrowed search offers a plain “Search all proposals” button; the “Showing N of M” line names what it counts), the section/plank filter (a compact searchable
-picker; below 48rem it shares a row with “Select recommended” and its value wraps rather than being cut off),
-“Select recommended” (the chair's or an admin's, as “Set report order”; quiet; disabled with a reason when `0` open proposals are in the package), and
-“New proposal” (quiet; kept compact on `< 48rem` so rows stay visible above `.tray`) for people allowed to propose. Signed-out viewers instead see “Sign in to
+picker; below 48rem its value wraps rather than being cut off), then the actions as one group of plain buttons (`.btn.is-plain`, all alike) that wraps whole and never interleaves with the filters; the search takes the free width, so when the group fits beside it the group ends at the right edge:
+“Select recommended” (the chair's or an admin's, as “Set report order”; disabled with a reason when `0` open proposals are in the package), “Committee ranking”, “Set report order”, “Print”, and
+“New proposal” (kept compact on `< 48rem` so rows stay visible above `.tray`) for people allowed to propose.
+While a proposal is behind the current text, the chair's and an admin's “Update all behind proposals” (outlined, with one `.meta` sentence of explanation beside it, below it when narrow) is the toolbar's last row, never among the actions; Reports shows its “Update all recommended proposals” the same way. Signed-out viewers instead see “Sign in to
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
