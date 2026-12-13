@@ -81,6 +81,14 @@ test.describe("without JavaScript", () => {
   });
 });
 
+test("the not-found page is styled from any depth and links home", async ({ page }) => {
+  await page.goto("./404.html");
+  await expect(page.getByRole("heading", { name: "You’re off the chart." })).toBeVisible();
+  await expect(page.locator(".chart .diamond")).toHaveCSS("fill", "none");
+  await expect(page.getByRole("link", { name: "Back to the start" })).toHaveAttribute("href", "./");
+  expect(await page.evaluate(() => document.baseURI)).toMatch(/\/librecanon\/$/);
+});
+
 // The hosted sample runs the real app on the fixture, read-only, beside the page.
 test("the sample opens on Combined, says it is read-only, and a sign-in tap stays put", async ({ page }) => {
   await page.goto("./");

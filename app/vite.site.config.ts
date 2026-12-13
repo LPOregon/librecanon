@@ -143,6 +143,7 @@ function renderDemo() {
     "<!-- organization -->": escape(config.name),
     "<!-- rows -->": rows,
     "%SITE_URL%": pageUrl,
+    "%SITE_PATH%": new URL(pageUrl).pathname,
   };
 }
 
@@ -150,13 +151,16 @@ export default defineConfig({
   root: fileURLToPath(site),
   base: "./",
   publicDir: false,
-  build: { outDir: "../dist-site", emptyOutDir: true },
+  build: {
+    outDir: "../dist-site",
+    emptyOutDir: true,
+    rollupOptions: { input: ["index.html", "404.html"].map((name) => fileURLToPath(new URL(name, site))) },
+  },
   server: { fs: { allow: [fileURLToPath(new URL(".", import.meta.url))] } },
   plugins: [
     {
       name: "librecanon-marketing",
-      transformIndexHtml(html, { filename }) {
-        if (filename !== fileURLToPath(new URL("index.html", site))) return html;
+      transformIndexHtml(html) {
         return Object.entries(renderDemo()).reduce((result, [key, value]) => result.replaceAll(key, () => value), html);
       },
       generateBundle() {

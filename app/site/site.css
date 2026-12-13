@@ -295,8 +295,9 @@
   content: counter(step) ". ";
   color: var(--ink-2);
 }
-.cycle + h3 {
-  margin-top: var(--s-5);
+.band > p,
+.gets {
+  max-width: var(--measure);
 }
 .gets {
   margin: var(--s-3) 0 0;
@@ -308,6 +309,19 @@
 .cycle p {
   color: var(--ink-2);
   margin: var(--s-1) 0 0;
+}
+/* 404.html: the drawing's rules from src/screens/NotFound.svelte, whose styles are scoped to the component. */
+.chart .diamond {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5px;
+}
+.chart .axis {
+  stroke: var(--ink);
+  stroke-width: 1px;
+}
+.chart .dot {
+  fill: var(--gold);
 }
 .run p + p {
   margin-top: var(--s-3);
