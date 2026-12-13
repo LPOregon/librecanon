@@ -30,6 +30,8 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # no uv.lock or requirements: the tools carry PEP 723 metadata, so there is nothing to key a cache on
       - run: npm --prefix app ci
       # The Python tools that remain (tools carry PEP 723 metadata); the merge itself is TypeScript, tested in `npm test`.
       - run: uv run tools/test_bylaws2md.py
