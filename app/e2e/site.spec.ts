@@ -60,6 +60,8 @@ test("the shared draft and the independent plank preview show the same proposals
   const property =
     "We respect the right of those who own or rent private property to decide whether and on what terms firearms may be carried there.";
   await expect(page.locator(".margin-note strong")).toHaveText(["Bob", "Alice", "Val"]);
+  await expect(page.locator(".draft-page ins.val").last()).toContainText("lawful");
+  await expect(page.locator(".draft-page ins.alice").first()).toContainText("nonviolent");
   await expect(page.locator(".draft-page ins.alice").last()).toContainText(property);
   for (const mask of [3, 7, 6, 4, 5, 1, 0, 2]) {
     for (const i of [0, 1, 2]) {
@@ -69,11 +71,13 @@ test("the shared draft and the independent plank preview show the same proposals
     await expect(visible).toHaveAttribute("data-state", String(mask));
     if (mask === 6 || mask === 7) {
       await expect(visible).toContainText("Alice’s and Val’s edits conflict");
+      await expect(visible).toContainText("Alice proposes “nonviolent” and Val proposes “lawful.”");
     } else {
-      const scope = mask & 4 ? "federal laws restricting the lawful" : "all laws restricting the peaceful";
+      const scope = mask & 4 ? "federal" : "all";
+      const qualifier = mask & 2 ? "nonviolent" : mask & 4 ? "lawful" : "peaceful";
       const acts = mask & 2 ? "ownership, possession, and carrying" : "possession and use";
       await expect(visible.locator(".passage")).toHaveText(
-        `We support the ${mask & 1 ? "immediate " : ""}repeal of ${scope} ${acts} of firearms.${mask & 2 ? " " + property : ""}`,
+        `We support the ${mask & 1 ? "immediate " : ""}repeal of ${scope} laws restricting the ${qualifier} ${acts} of firearms.${mask & 2 ? " " + property : ""}`,
       );
     }
   }

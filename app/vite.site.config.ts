@@ -33,7 +33,7 @@ function renderPlank() {
   const text = "We support the repeal of all laws restricting the peaceful possession and use of firearms.";
   const sides: [string, string[]][] = [
     ["Bob", [text.replace("repeal", "immediate repeal")]],
-    ["Alice", [text.replace("possession and use", "ownership, possession, and carrying") + " " + property]],
+    ["Alice", [text.replace("peaceful possession and use", "nonviolent ownership, possession, and carrying") + " " + property]],
     ["Val", [text.replace("all", "federal").replace("peaceful", "lawful")]],
   ];
   return Array.from({ length: 1 << sides.length }, (_, mask) => {
@@ -43,7 +43,7 @@ function renderPlank() {
     const result = lines
       ? `<p class="demo-summary">${names ? `As amended by ${names}` : "Current plank"}</p><p class="passage">${escape(lines.join(" "))}</p>`
       : `<p class="demo-summary">Alice’s and Val’s edits conflict</p>
-         <p>Val replaces “peaceful” with “lawful,” and Alice rewrites the words that follow. Switch off either proposal to read the other version.</p>`;
+         <p>Both replace “peaceful.” Alice proposes “nonviolent” and Val proposes “lawful.” Switch off either proposal to read the other version.</p>`;
     return `<div class="demo-state" data-state="${mask}"${mask === combined ? "" : " hidden"}>${result}</div>`;
   }).join("");
 }
