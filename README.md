@@ -13,6 +13,7 @@ LibreCanon stores every proposal as a precise change to one base text. Any combi
 - **Proposals and amendments** filed as exact edits to the adopted text, with reasons, comments, suggested wording and a revision history.
 - **Combined** shows the text with the proposals you select made together, with conflicts side by side. It is a what-if view: it changes nothing for anyone else.
 - **Decisions** recorded by the chair: how each item was decided (consensus, count, roll call or without objection), the order of the report, placement votes, minority reports.
+- **Committee ranking**: each member ranks the proposals in the package, the committee sees the median, mean and left-out count for each, and the chair can sort the report order by the result.
 - **Reports and Notice** built from the committee's recommended proposals (the Notice is the formal text of the proposed changes, as sent to delegates), with a checklist of what is left to settle before publishing. The interim report downloads as a Word document.
 - **Editions**: fixed, dated Draft, Final and Supplement copies of the Report and Notice, each with a permanent link, printable and downloadable as Markdown, plain text or Word.
 - **New term**: after a convention, import the officially published amended text and start the next cycle.
