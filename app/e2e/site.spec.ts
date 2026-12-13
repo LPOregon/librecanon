@@ -6,9 +6,9 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   const demo = page.locator(".demo");
   await expect(demo).toBeVisible();
   expect((await demo.boundingBox())!.x).toBeCloseTo((await hero.boundingBox())!.x, 0);
-  const controls = page.getByRole("group", { name: "Proposals to combine" });
+  const controls = page.getByRole("group", { name: "Proposals to combine", exact: true });
   const buttons = controls.getByRole("button");
-  const visible = page.locator("[data-state]:visible");
+  const visible = page.locator(".demo [data-state]:visible");
   await expect(buttons).toHaveCount(3);
   await expect(visible).toHaveAttribute("data-state", "3");
   const controlsBox = (await controls.boundingBox())!;
@@ -22,7 +22,6 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   await expect(page.getByRole("link", { name: "Set it up" })).toHaveAttribute("href", /SETUP\.md$/);
   await expect(page).toHaveTitle(/(?=.*bylaws)(?=.*platform)(?=.*party)/i);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /(?=.*bylaws)(?=.*platform)(?=.*party)/i);
-  await expect(page.locator(".comparison .row .status")).toHaveClass([/^status chip$/, /is-gold/, /is-decided/]);
   await expect(page.locator("img")).toHaveCount(0);
 
   for (const [index, pressed, mask] of [
@@ -53,18 +52,46 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   }
 });
 
+test("the shared draft and the independent plank preview show the same proposals", async ({ page }) => {
+  await page.goto("./");
+  const panel = page.locator(".plank");
+  const visible = panel.locator("[data-state]:visible");
+  const buttons = panel.getByRole("button");
+  const property =
+    "We respect the right of those who own or rent private property to decide whether and on what terms firearms may be carried there.";
+  await expect(page.locator(".margin-note strong")).toHaveText(["Bob", "Alice", "Val"]);
+  await expect(page.locator(".draft-page ins.alice").last()).toContainText(property);
+  for (const mask of [3, 7, 6, 4, 5, 1, 0, 2]) {
+    for (const i of [0, 1, 2]) {
+      const button = buttons.nth(i);
+      if (((await button.getAttribute("aria-pressed")) === "true") !== Boolean(mask & (1 << i))) await button.click();
+    }
+    await expect(visible).toHaveAttribute("data-state", String(mask));
+    if (mask === 6 || mask === 7) {
+      await expect(visible).toContainText("Alice’s and Val’s edits conflict");
+    } else {
+      const scope = mask & 4 ? "federal laws restricting the lawful" : "all laws restricting the peaceful";
+      const acts = mask & 2 ? "ownership, possession, and carrying" : "possession and use";
+      await expect(visible.locator(".passage")).toHaveText(
+        `We support the ${mask & 1 ? "immediate " : ""}repeal of ${scope} ${acts} of firearms.${mask & 2 ? " " + property : ""}`,
+      );
+    }
+  }
+  await expect(page.locator(".demo [data-state]:visible")).toHaveAttribute("data-state", "3");
+});
+
 test("the conflict fits 360px and respects reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
   await page.goto("./");
   const wordmark = (await page.locator(".site-header .wordmark").boundingBox())!;
   const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
-  const controls = (await page.getByRole("group", { name: "Proposals to combine" }).boundingBox())!;
-  const results = (await page.locator("[data-state]:visible").boundingBox())!;
+  const controls = (await page.getByRole("group", { name: "Proposals to combine", exact: true }).boundingBox())!;
+  const results = (await page.locator(".demo [data-state]:visible").boundingBox())!;
   expect(title.x).toBeCloseTo(wordmark.x, 0);
   expect(results.y).toBeGreaterThan(controls.y + controls.height);
   await page.getByRole("button", { name: /Sixty-day/ }).click();
-  await expect(page.locator("[data-state]:visible")).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".demo [data-state]:visible")).toHaveCSS("animation-name", "none");
   await expect(page.locator(".conflict:visible")).toHaveCount(1);
   expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(360);
 });
@@ -74,9 +101,10 @@ test.describe("without JavaScript", () => {
 
   test("the clean combination is visible and controls are hidden", async ({ page }) => {
     await page.goto("./");
-    await expect(page.locator("[data-state]:visible")).toHaveAttribute("data-state", "3");
-    await expect(page.locator("[data-state]:visible ins").filter({ hasText: "forty-five" }).last()).toBeVisible();
-    await expect(page.getByRole("group", { name: "Proposals to combine" })).toHaveCount(0);
+    await expect(page.locator(".demo [data-state]:visible")).toHaveAttribute("data-state", "3");
+    await expect(page.locator(".demo [data-state]:visible ins").filter({ hasText: "forty-five" }).last()).toBeVisible();
+    await expect(page.getByRole("group", { name: "Proposals to combine", exact: true })).toHaveCount(0);
+    await expect(page.locator(".plank .passage:visible")).toContainText("those who own or rent private property");
     await expect(page.locator(".demo-hint:visible")).toHaveCount(0);
   });
 });

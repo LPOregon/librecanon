@@ -2,19 +2,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { defineConfig } from "vite";
-import { merge, splitlines, statusOf, type MergeResult } from "./core/merge/merge";
+import { merge, mergedLines, splitlines, statusOf, type MergeResult } from "./core/merge/merge";
 import { diffWithBlanks, headingContext } from "./core/redline";
 import { validateSetConfig } from "./core/setConfig";
 
 const site = new URL("./site/", import.meta.url);
 const pageUrl = "https://lporegon.github.io/librecanon/";
 const ids = ["4.4", "4.2", "4.3"];
-// Display-only statuses for the comparison panel: the seed has no decisions, and no tally is invented.
-const shown: Record<string, { id: string; chip: string }> = {
-  "4.4": { id: "discussing", chip: "chip" },
-  "4.2": { id: "recommended", chip: "chip is-gold" },
-  "4.3": { id: "not-recommended", chip: "chip is-decided" },
-};
 const combined = 3;
 
 type Proposal = { id: string; title: string; edits: { find: string; replace: string }[] };
@@ -32,6 +26,28 @@ function redline(before: string[], after: string[]) {
     .join("");
 }
 
+const property =
+  "We respect the right of those who own or rent private property to decide whether and on what terms firearms may be carried there.";
+
+function renderPlank() {
+  const text = "We support the repeal of all laws restricting the peaceful possession and use of firearms.";
+  const sides: [string, string[]][] = [
+    ["Bob", [text.replace("repeal", "immediate repeal")]],
+    ["Alice", [text.replace("possession and use", "ownership, possession, and carrying") + " " + property]],
+    ["Val", [text.replace("all", "federal").replace("peaceful", "lawful")]],
+  ];
+  return Array.from({ length: 1 << sides.length }, (_, mask) => {
+    const chosen = sides.filter((_, index) => selected(mask, index));
+    const lines = mergedLines([text], merge([text], chosen));
+    const names = chosen.map(([name]) => name).join(" + ");
+    const result = lines
+      ? `<p class="demo-summary">${names ? `As amended by ${names}` : "Current plank"}</p><p class="passage">${escape(lines.join(" "))}</p>`
+      : `<p class="demo-summary">Alice’s and Val’s edits conflict</p>
+         <p>Val replaces “peaceful” with “lawful,” and Alice rewrites the words that follow. Switch off either proposal to read the other version.</p>`;
+    return `<div class="demo-state" data-state="${mask}"${mask === combined ? "" : " hidden"}>${result}</div>`;
+  }).join("");
+}
+
 function renderDemo() {
   const seed = load(read("seed/birthday-party-2027.yml")) as { proposals: Proposal[] };
   const { config, errors } = validateSetConfig(load(read("texts/birthday-party/config.yml")));
@@ -39,12 +55,6 @@ function renderDemo() {
 
   const doc = config.documents.find(({ id }) => id === "bylaws");
   if (!doc) throw new Error("Marketing demo needs the fixture document");
-  const label = (id: string) => {
-    const status = config.statuses.find((s) => s.id === shown[id]?.id && s.applies_to.includes("proposal"));
-    if (!shown[id] || !status) throw new Error(`Marketing demo needs a proposal status for #${id}`);
-    return status.label;
-  };
-
   const source = read(`texts/birthday-party/${doc.file}`);
   const base = splitlines(source);
   const proposals = ids.map((id) => {
@@ -128,20 +138,13 @@ function renderDemo() {
         `<button class="btn" type="button" data-toggle="${1 << i}" aria-pressed="${selected(combined, i)}" aria-controls="demo-results"><span class="id">#${escape(id)}</span> ${escape(title)}</button>`,
     )
     .join("");
-  const rows = proposals
-    .map(
-      ({ id, title }) =>
-        `<li class="row no-check"><span class="id">#${escape(id)}</span><span class="title">${escape(title)}</span><span class="status ${shown[id]!.chip}">${escape(label(id))}</span></li>`,
-    )
-    .join("");
-
   return {
     "<!-- document -->": escape(doc.title),
     "<!-- heading -->": escape(heading.replace(/^#{2,3} /, "")),
     "<!-- toggles -->": toggles,
     "<!-- states -->": states.map(renderState).join(""),
-    "<!-- organization -->": escape(config.name),
-    "<!-- rows -->": rows,
+    "<!-- property -->": escape(property),
+    "<!-- plank -->": renderPlank(),
     "%SITE_URL%": pageUrl,
     "%SITE_PATH%": new URL(pageUrl).pathname,
   };
