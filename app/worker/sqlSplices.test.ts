@@ -327,7 +327,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     scope: 2,
     table: 3,
     uncleared: 2,
-    'whole ? "" : " AND set_id = ?"': 1,
+    'whole ? "" : " AND set_id = ?"': 2,
   },
   "worker/passageIdeas.ts": {
     PENDING_EVENT: 2,
@@ -346,6 +346,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     'ids.map(() => "?").join(",")': 1,
     'withText ? ", text" : ""': 1,
   },
+  "worker/rankings.ts": { access: 2 },
   "worker/rationale.ts": {
     'BESIDE.map(() => "?").join(", ")': 1,
     COLUMNS: 2,

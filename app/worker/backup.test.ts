@@ -286,11 +286,14 @@ describe("restore", { timeout: 60_000 }, () => {
         .bind(NOW, NOW, NOW),
       t.db.prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 2)").bind(print, NOW),
     ]);
+    await t.db.prepare("INSERT INTO rankings SELECT id, lower(hex(zeroblob(32))), '[]','[]','now' FROM sets").run();
     const archive = await exported();
+    expect(archive).not.toHaveProperty("rankings");
     expect(Object.keys(archive).filter((k) => /review|usage/i.test(k))).toEqual([]);
     expect(JSON.stringify(archive)).not.toContain("No problems found.");
     const settings = await t.db.prepare("SELECT * FROM review_settings").first();
     expect((await restore(archive)).status).toBe(201);
+    expect(await count("rankings")).toBe(0);
     expect(await count("reviews")).toBe(0);
     expect(await count("review_usage")).toBe(0);
     expect(await t.db.prepare("SELECT * FROM review_settings").first()).toEqual(settings);

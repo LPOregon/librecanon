@@ -3,6 +3,7 @@
 // the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
+import { saveRanking } from "./rankings";
 import { sha256Hex } from "../core/hash";
 import { isSafeName } from "../core/members";
 import { privately, refuse } from "./read";
@@ -432,6 +433,7 @@ const ROUTES: Route[] = [
     maxBytes: 10_000,
     run: minorityReport,
   },
+  { label: "rankings", path: /^\/api\/rankings$/, keys: ["set", "order", "out"], maxBytes: 24_000, run: saveRanking },
   { label: "report-order", path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   // Members and chairs of the proposal's set: the handler checks the role.
   { label: "review", path: /^\/api\/review$/, keys: ["set", "number", "expectedRev"], maxBytes: 2_000, run: postReview },

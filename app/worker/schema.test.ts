@@ -70,6 +70,7 @@ describe("schema.sql", () => {
       "passage_suggestions",
       "proposal_revisions",
       "proposals",
+      "rankings",
       "report_rationales",
       "review_settings",
       "review_usage",

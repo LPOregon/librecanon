@@ -6,7 +6,7 @@ import { sha256Hex as sha } from "../core/hash";
 import { openBackupDownload, restoreBackup } from "../core/backupTransfer";
 import { packageCycleArchive, type CycleArchive } from "../core/newTerm";
 import { packageList } from "../core/report";
-import { addMember, addProposal, addStatusEvent } from "./seedD1";
+import { addSet, addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, NOW, afterBatch, json, writeKit } from "./testkit";
 import { meteredDb } from "./writeKit";
@@ -415,6 +415,8 @@ describe("new-term: what a close records", () => {
   });
 
   it("clears the report order and the set's machine reviews, and keeps other sets' reviews", async () => {
+    await addSet(t.db, "other", { statuses: [] });
+    await t.db.prepare("INSERT INTO rankings SELECT id, lower(hex(zeroblob(32))), '[]','[]','now' FROM sets").run();
     const cfg = await config();
     await t.db
       .prepare("UPDATE sets SET config_json = ? WHERE id = 'mini'")
@@ -428,6 +430,8 @@ describe("new-term: what a close records", () => {
       .run();
     expect((await close(await body())).status).toBe(201);
     expect(await config()).not.toHaveProperty("report_order");
+    expect(await count("rankings WHERE set_id = 'other'")).toBe(1);
+    expect(await count("rankings WHERE set_id = 'mini'")).toBe(0);
     expect(await count("reviews WHERE set_id = 'mini'")).toBe(0);
   });
 

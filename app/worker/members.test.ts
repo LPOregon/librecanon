@@ -358,8 +358,13 @@ describe("remove", () => {
 
   it("keeps a person who holds a role elsewhere on the list, and removes only the role", async () => {
     await act({ action: "add", email: PAT, name: "Pat Member", set: "other", role: "member" }, OTHER_CHAIR);
+    await t.db
+      .prepare("INSERT INTO rankings SELECT set_id,fingerprint,'[]','[]','now' FROM member_roles WHERE fingerprint=?")
+      .bind(await fp(PAT))
+      .run();
     access.log = [];
     expect((await act({ action: "remove", email: PAT, set: "mini" }, CHAIR)).status).toBe(201);
+    expect((await t.db.prepare("SELECT set_id FROM rankings").all()).results).toEqual([{ set_id: "other" }]);
     expect(await rolesOf(PAT)).toEqual({ other: "member" });
     expect(access.emails).toContain(PAT);
   });
@@ -518,6 +523,18 @@ describe("set-role and set-admin", () => {
       expect(await rolesOf(PAT)).toEqual({ mini: role });
     }
     expect(access.log).toEqual([]);
+  });
+
+  it("clears a ranking when the member loses the vote, and no one else's", async () => {
+    const put = async (email: string) =>
+      t.db
+        .prepare("INSERT INTO rankings VALUES ('mini',?,'[]','[]','now')")
+        .bind(await fp(email))
+        .run();
+    await put(PAT);
+    await put(CHAIR);
+    expect((await act({ action: "set-role", email: PAT, set: "mini", role: "alternate" }, CHAIR)).status).toBe(201);
+    expect((await t.db.prepare("SELECT fingerprint FROM rankings").all()).results).toEqual([{ fingerprint: await fp(CHAIR) }]);
   });
 
   it("will not let a chair name a chair, change a chair, or act in another set", async () => {
@@ -1362,7 +1379,7 @@ describe("re-address and reveal: one person, a new address", () => {
   const readd = async (who: string, to: string, as = ROOT, d = withAccess()) =>
     act({ action: "re-address", id: await idOf(who), email: to }, as, d);
   const reveal = async (who: string, as = ROOT, d = withAccess()) => act({ action: "reveal", id: await idOf(who) }, as, d);
-  const KEYED_ONE = new Set(["minority_signers.fingerprint", "review_usage.fingerprint"]);
+  const KEYED_ONE = new Set(["rankings.fingerprint", "minority_signers.fingerprint", "review_usage.fingerprint"]);
   const counts = async (email: string) => ({ roles: await rolesOf(email), member: await memberOf(email) });
 
   describe("who may", () => {
@@ -1429,7 +1446,12 @@ describe("re-address and reveal: one person, a new address", () => {
   describe("re-address", () => {
     it("puts the new address on the policy first, then moves the row, then takes the old address off", async () => {
       const id = await idOf(PAT);
+      await t.db
+        .prepare("INSERT INTO rankings VALUES ('mini',?,'[]','[]','now')")
+        .bind(await fp(PAT))
+        .run();
       const res = await readd(PAT, NEWER);
+      expect(await t.db.prepare("SELECT fingerprint FROM rankings").first()).toEqual({ fingerprint: await fp(NEWER) });
       expect(res.status).toBe(201);
       expect(access.atWrite[0]).toEqual({ members: 4 }); // the first write (the new address) found the tables as they were
       expect(access.emails.sort()).toEqual([ROOT, CHAIR, OTHER_CHAIR, NEWER].sort());
@@ -1506,11 +1528,11 @@ describe("re-address and reveal: one person, a new address", () => {
         )
         .bind(old)
         .run();
-      // Every column but the two keyed ones is set to the old fingerprint; the keyed ones carry a former member's rows under the new one.
+      await t.db.prepare("INSERT INTO rankings VALUES ('mini',?,'[]','[]','now'),('mini',?,'[]','[]','now')").bind(old, next).run();
+      // Every column but the keyed ones is set to the old fingerprint; the keyed ones carry a former member's rows under the new one.
       for (const c of REWRITTEN) {
         const [table, column] = c.split(".") as [string, string];
-        if (c !== "minority_signers.fingerprint" && c !== "review_usage.fingerprint")
-          await t.db.prepare(`UPDATE ${table} SET ${column} = ?`).bind(old).run();
+        if (!KEYED_ONE.has(c)) await t.db.prepare(`UPDATE ${table} SET ${column} = ?`).bind(old).run();
       }
       await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Pat Member'").bind(old).run();
       await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Former Member'").bind(next).run();
@@ -1527,7 +1549,7 @@ describe("re-address and reveal: one person, a new address", () => {
       expect((await readd(PAT, NEWER)).status).toBe(201);
       for (const c of REWRITTEN) {
         expect([c, await n(c, old)]).toEqual([c, 0]);
-        // The two keyed tables hold one row per person, so the new address's own row stands in for the old one's.
+        // The keyed tables hold one row per person, so the new address's own row stands in for the old one's.
         expect([c, await n(c, next)]).toEqual([c, KEYED_ONE.has(c) ? 1 : before[c]]);
       }
       expect(

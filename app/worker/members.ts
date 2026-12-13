@@ -52,11 +52,12 @@ export const REWRITTEN = [
   "report_rationales.submitter_fingerprint",
   "report_rationales.acceptor_fingerprint",
   "minority_reports.declarer_fingerprint",
+  "rankings.fingerprint",
   "minority_signers.fingerprint",
   "review_usage.fingerprint",
 ] as const;
-/** The two tables with the fingerprint in their key: a person already counted or signed under the new address keeps one row (SPEC §10). */
-const KEYED = new Set(["minority_signers.fingerprint", "review_usage.fingerprint"]);
+/** Tables keyed by fingerprint: a person already recorded under the new address keeps one row (SPEC §10). */
+const KEYED = new Set(["rankings.fingerprint", "minority_signers.fingerprint", "review_usage.fingerprint"]);
 
 type Req = {
   action: string;
@@ -308,6 +309,7 @@ export async function members(ctx: Ctx): Promise<Response> {
         guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set),
         ...(transition === undefined ? [] : [guard(db, `EXISTS (SELECT 1 FROM sets WHERE ${pending})`, set, transition)]),
         ...(expected === undefined ? [] : [guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expected)]),
+        db.prepare("DELETE FROM rankings WHERE set_id = ?").bind(set),
         db.prepare("DELETE FROM member_roles WHERE set_id = ?").bind(set),
         endUnchaired(db, set!),
         db.prepare(
@@ -607,6 +609,9 @@ export async function members(ctx: Ctx): Promise<Response> {
       held === undefined
         ? db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)
         : db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ? AND set_id = ?").bind(req.role, print, set),
+      ...(req.role === "alternate" || req.role === "nonvoting"
+        ? [db.prepare("DELETE FROM rankings WHERE fingerprint = ? AND set_id = ?").bind(print, set)]
+        : []),
       endUnchaired(db, set!),
       bump(db, now),
       readVersion(db),
@@ -636,6 +641,7 @@ export async function members(ctx: Ctx): Promise<Response> {
       ...(whole
         ? []
         : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
+      db.prepare(`DELETE FROM rankings WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
       db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
       // minority_signers stay: a signature outlives the roster entry (SPEC §5).
       ...(gone ? [db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(print)] : []),

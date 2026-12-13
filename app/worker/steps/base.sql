@@ -329,6 +329,16 @@ CREATE TABLE minority_signers (
   FOREIGN KEY (set_id, proposal_id) REFERENCES minority_reports (set_id, proposal_id)
 ) STRICT;
 
+-- A member's own ranking of the package (SPEC §5 Report order): advisory, committee-only. Not in the admin archive; a restore deletes every row.
+CREATE TABLE rankings (
+  set_id TEXT NOT NULL REFERENCES sets (id) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
+  ranked TEXT NOT NULL,   -- JSON array of proposal ids, best first
+  left_out TEXT NOT NULL, -- JSON array of proposal ids the member would leave out
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (set_id, fingerprint)
+) STRICT;
+
 CREATE TABLE editions (
   set_id TEXT NOT NULL REFERENCES sets (id),
   slug TEXT NOT NULL CHECK (length(slug) > 0 AND slug NOT GLOB '*[^a-z0-9-]*' AND slug GLOB '[a-z0-9]*'),

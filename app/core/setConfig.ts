@@ -4,6 +4,9 @@
 // dropped and reported (a typo should be noticed, not block an import).
 import { CONFIG_FORMAT_V, type SetConfig } from "./snapshot";
 
+/** A proposal id as `report_order` and a member ranking carry it. */
+export const isReportId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/.test(id);
+
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const KINDS = ["proposal", "amendment"] as const;
 /** The roles that may record a status. `alternate` and `nonvoting` may only comment (SPEC §10), so a status reserved to them could never be recorded. */
@@ -175,11 +178,7 @@ export function validateSetConfig(raw: unknown): ConfigResult {
   }
   if (
     raw["report_order"] !== undefined &&
-    !(
-      Array.isArray(raw["report_order"]) &&
-      raw["report_order"].length <= 500 &&
-      raw["report_order"].every((id) => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/.test(id))
-    )
+    !(Array.isArray(raw["report_order"]) && raw["report_order"].length <= 500 && raw["report_order"].every(isReportId))
   )
     bad("report_order must be a list of proposal ids");
   if (raw["minority_report"] !== undefined) {

@@ -3,6 +3,7 @@ import { FILING_KEY, PROPOSAL_ID } from "../core/ids";
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
 // (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
+import { readRankings } from "./rankings";
 import { editionBaseShas } from "../core/edition";
 import { sha256Hex } from "../core/hash";
 import { isSafeName } from "../core/members";
@@ -844,6 +845,7 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
     return readWordingComparison(request, deps);
   // Only the read of /api/members is here; its POST is the write route's.
   if (path === "/api/passage-ideas" && (request.method === "GET" || request.method === "HEAD")) return readPassageIdeas(request, deps);
+  if (path === "/api/rankings" && (request.method === "GET" || request.method === "HEAD")) return readRankings(request, deps);
   if (path === "/api/report-rationales" && (request.method === "GET" || request.method === "HEAD")) return readRationales(request, deps);
   // Only the read of /api/review is here; its POST is the write route's.
   if (path === "/api/review") return request.method === "GET" || request.method === "HEAD" ? readReview(request, deps) : null;

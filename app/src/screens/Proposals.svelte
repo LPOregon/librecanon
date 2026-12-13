@@ -17,6 +17,7 @@
   import ProposalActivity from "./ProposalActivity.svelte";
   import UpdateAll from "./UpdateAll.svelte";
   import NewProposal from "./NewProposal.svelte";
+  import Ranking from "./Ranking.svelte";
   import ReportOrder from "./ReportOrder.svelte";
   import { conflictMap, conflictsWith } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
@@ -698,6 +699,7 @@
         Select recommended{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}
       </button>{/if}
     <UpdateAll {set} scope="all" />
+    {#key [set.id, $session?.activityOwner].join("/")}<Ranking {set} />{/key}
     <ReportOrder {set} />
     <NewProposal {set} onClosed={() => draftsRead++} />
     {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>

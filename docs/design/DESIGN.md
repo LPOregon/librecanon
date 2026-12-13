@@ -612,6 +612,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   member who has not signed (primary for that member until they sign). On the committee's
   proposal: a line under the meta, “A minority report has been filed: #12”. In lists the
   row's meta line begins “Minority report on #4”. No special colour.
+- **Committee ranking.** Show named ranks, median, mean and Would leave out in a table stacked below 40rem. My ranking shares the order list with a Would leave out divider. Sort by committee ranking fills the report order draft.
 - **Report order.** On Proposals, the chair's toolbar has “Set report order”: the package
   becomes a numbered list with a drag handle icon and move up/down buttons per row (both; the
   buttons are the keyboard path; the whole row drags), with Save (primary) and Cancel. Others see the package in

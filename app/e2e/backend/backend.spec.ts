@@ -1307,6 +1307,49 @@ template:
   await page.pdf({ path: testInfo.outputPath("draft.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
 
   const b = await recommend("Choose a different deadline", "thirty", "Alternative deadline rationale.");
+  const proposals = "/#/" + set + "/proposals";
+  const ranking = page.getByRole("button", { name: "Committee ranking" });
+  await as(page, MEMBER_EMAIL);
+  await page.goto(proposals);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "New proposal" })).toHaveCount(0);
+  await expect(ranking).toHaveCount(0);
+  expect(
+    (
+      await request.get("/api/rankings?set=" + set, { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } })
+    ).status(),
+  ).toBe(403);
+  await as(page, ADMIN_EMAIL);
+  await page.reload();
+  await page.getByRole("button", { name: "Set report order" }).click();
+  await expect(page.getByRole("button", { name: "Sort by committee ranking" })).toBeDisabled();
+  await expect(page.getByText("No member has ranked the package yet.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await as(page, readerEmail);
+  await page.reload();
+  await ranking.click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Move #" + a + " down").click();
+  await sheet.getByLabel("Move #" + a + " down").click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  expect((await post(request, ADMIN_EMAIL, "/api/rankings", { set, order: [b, a], out: [] })).status()).toBe(201);
+  await as(page, ADMIN_EMAIL);
+  await page.reload();
+  await ranking.click();
+  await expect(sheet.getByRole("columnheader")).toHaveCount(6);
+  await expect(sheet.locator("tbody tr").first()).toContainText("Choose a different deadline");
+  await expect(sheet.locator("tbody tr").last().locator("td").last()).toHaveText("1");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Set report order" }).click();
+  await sheet.getByRole("button", { name: "Sort by committee ranking" }).click();
+  await expect(sheet.locator("li").first()).toContainText("Choose a different deadline");
+  const served = await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
+  expect((await served.json()).sets.find((s: SetSnapshot) => s.id === set).config.report_order).toBeUndefined();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Set report order" }).click();
+  await expect(sheet.locator("li").first()).toContainText("Extend the deadline");
+  await page.keyboard.press("Escape");
   await publish("final", "Convention packet", "final");
   await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Full text as amended omitted.*incompatible changes/)).toBeVisible();

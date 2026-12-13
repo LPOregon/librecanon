@@ -49,6 +49,10 @@ A selection is your own what-if; it changes nothing for anyone else and records 
 
 **Print** puts the proposals on paper, each with its author, its wording shown as a redline and its reasons.
 If you have selected proposals, **Print** prints only those, and the button says how many; otherwise it prints every proposal in the list as filtered.
+**Committee ranking** appears when the package has at least two top-level proposals. Members and chairs can drag items or use the arrows in **My ranking**. Move items you would omit below **Would leave out**, then save. Everyone on the committee and site admins can see your name and ranking. Missing items count as last place. Only explicit omissions count toward Would leave out.
+
+In **Set report order**, the chair or admin can choose **Sort by committee ranking**. Lower medians come first, then lower means. Items to ratify stay first. Adjust the draft and choose **Save** to apply it.
+
 This is for reading before a meeting; the committee's Report and Notice are under **Reports**.
 
 ## What stays on the record

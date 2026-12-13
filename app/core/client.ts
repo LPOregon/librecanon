@@ -3,6 +3,7 @@ import { cycleCloseOf, type CycleClose } from "./newTerm";
 // as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
 // tells the person to check the record before trying again.
+import type { Ranking } from "./ranking";
 import { noteVersion } from "./passageUpdates";
 import { PROPOSAL_ID } from "./ids";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
@@ -584,4 +585,19 @@ export async function saveWrite(
   setPrivateRecovery();
   writeRecovery.set(null);
   return { kind: "saved", data: out.data };
+}
+
+export type RankingsView = { rankings: Ranking[]; mine: Omit<Ranking, "name"> | null };
+export async function loadRankings(set: string, fetchImpl: typeof fetch = fetch): Promise<RankingsView | null> {
+  const response = await fetchImpl("/api/rankings?" + new URLSearchParams({ set }), {
+    cache: "no-store",
+    redirect: "manual",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (response.ok && !response.headers.get("content-type")?.includes("json")) return null;
+  if (!response.ok) throw new Error("Couldn’t load rankings.");
+  const data = await response.json();
+  if (!Array.isArray(data?.rankings)) throw new Error("Invalid rankings.");
+  return data;
 }

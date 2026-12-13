@@ -1092,6 +1092,7 @@ describe("delete-set", () => {
     );
   /** One row of each kind the seed does not write, on the set's first proposal and its first document. */
   const fill = async (set: string) => {
+    await t.db.prepare("INSERT INTO rankings SELECT id, lower(hex(zeroblob(32))), '[]','[]','now' FROM sets WHERE id = ?").bind(set).run();
     const { id, rev } = await one<{ id: string; rev: number }>(
       "SELECT id, current_rev AS rev FROM proposals WHERE set_id = ? ORDER BY number LIMIT 1",
       set,

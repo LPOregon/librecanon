@@ -789,13 +789,12 @@ statuses:
   the committee's to set, by hand: `report_order: ["4", "7", "2"]` in the set's configuration, changed by
   the chair from the Proposals screen ("Set report order", drag or move up/down, `POST /api/report-order {set, expected, order}`, built in #10: the chair of the set or an admin; it writes `report_order` only, through the shared set-config validator and the stale-read `409` of committee settings, §15; decided 2026-11-20: per-proposal `report_number` lives on append-only revisions and stays an import/seed field). Package proposals not
   listed follow the listed ones by number, which is also the order when the list is absent. The sheet lists the package only
-  (top-level recommended items, items to ratify first), and saving keeps the stored place of any other open top-level proposal (so one recommended again later returns to its place, ahead of those recommended for the first time). Nothing is ordered automatically by size or kind. Member ranking to
-  inform the order is v1.1 (§17).
-  For committees using external ranking tools, planned #66 exports a worksheet keyed by working ID. The
-  chair will be able to paste the agreed ID sequence, see changed positions and omissions, and confirm against
-  the same package and order. Stale or invalid input will be refused atomically. Scores, ties, suggested
-  combinations and public polling are advisory. Combining two items creates a separately decided
-  proposal which cites both working IDs.
+  (top-level recommended items, items to ratify first), and saving keeps the stored place of any other open top-level proposal (so one recommended again later returns to its place, ahead of those recommended for the first time). Nothing is ordered automatically by size or kind.
+  **Committee ranking** (#66) lets each member or chair submit My ranking for the live top-level package.
+  Removed IDs drop out and positions close up. Unranked items and explicit omissions score last, with only
+  explicit omissions counted under Would leave out. Sort by ascending median (average the middle pair),
+  then mean, then current report order. Sort by committee ranking fills the chair’s or admin’s draft within
+  each part, ratifications first. Only Save in Set report order changes the order.
 - **Children** = proposals whose `parent_id` is this proposal's `id`.
 
 Selecting a child automatically includes its ancestors (`closeSelection`, shown as "included via #x")
@@ -1400,7 +1399,7 @@ retries the read only. Each screen owns its draft, focus and feedback.
   private passage record and the first filed revision. `instanceSettings` is the one row, the other
   tables are lists of rows, and each row has exactly the table's columns under their own names (a test
   keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
-  The derived snapshot tables (#97) are not in the archive, and a restore empties them. The three machine-review tables (#70) are not in the archive: a restore deletes every `reviews` and `review_usage` row and
+  Rankings are excluded and cleared by restore. The derived snapshot tables (#97) are not in the archive, and a restore empties them. The three machine-review tables (#70) are not in the archive: a restore deletes every `reviews` and `review_usage` row and
   leaves `review_settings` as it is (unless the archive closes an open instance to `private`, which turns machine review off and clears
   `confirmed_host` until an admin confirms the private-instance warning). Nor is `sign_in_state` (#77): a restore keeps its lease and,
   when the Access settings are there, sets its out-of-step marker (`restore`) in the same batch. Nor are `schema_steps` and `update_status` (#140): they record what the engine's updater did to this database, so a restore leaves both as they are.
@@ -2014,7 +2013,7 @@ a refusal clears them without offering a retry. Private suggestion identity and 
 of public snapshots, editions and links.
 
 Report explanations supplied after the vote (§5, #65) have their own committee-only read,
-`GET /api/report-rationales?set=&number=`, under the same rules: a current role in the set in every
+`POST /api/rankings {set, order, out}` replaces the voting member’s own ranking (500 distinct proposal IDs total) without changing data_version. `GET /api/rankings?set=` returns named voting members’ rankings and the caller’s own lists to any set role or admin, private, no-store. See also `GET /api/report-rationales?set=&number=`, under the same rules: a current role in the set in every
 visibility mode, `private, no-store`, no fingerprint. The Proposal page reads it, and checks for others'
 submissions with the passage watcher.
 
@@ -2485,7 +2484,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
      visible in the past cycle's view (the Proposals list's **Cycle** picker) while all revisions, decisions, placement
      and editions stay intact in D1 (§5). The proposals the admin chooses are carried forward as new ones (§19 step 3).
      The same transaction sets the new cycle (its slug must be new to the set: `409 cycle-used`; Committee settings and Admin import refuse any change of cycle while a filed proposal sits under the held one, or to a slug a filed proposal already uses: New term is how a set moves on) and the next convention
-     through the Committee settings validator, clears the chair's report order and deletes the set's machine reviews.
+     through the Committee settings validator, clears the chair's report order and deletes the set’s rankings and machine reviews.
      It is bound to the `data_version` the list was read at, so any write landing after that (a status, a proposal, a
      second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`). The same transaction
      saves the set's latest close receipt, outgoing proposal identifiers and live report. The close is refused if the frozen report
@@ -2562,7 +2561,7 @@ still give the status and lock it holds (§5). Both endpoints are for admins onl
 else before reading the body.
 `POST /api/admin/delete-set {set, expectedDataVersion}` (admin only, `403` before the body is read; **Admin › Delete a set** on `#/admin`, #157)
 deletes a set and every row that carries its `set_id` (proposals and their revisions, comments, passage ideas and suggestions, status events,
-report rationales, minority reports and signers, editions, reviews, adopted and base texts, the stored snapshot's rows for it), then the set,
+report rationales, minority reports and signers, editions, rankings, reviews, adopted and base texts, the stored snapshot's rows for it), then the set,
 in one batch, children first. Guarded inside the transaction by the caller still being an admin, the set existing, `data_version` still
 `expectedDataVersion` (the record the admin saw) and **no `member_roles` row left for the set**, then it adds one to `data_version` and ends a
 founding grant for the set. Refusals: `403` (not an admin, or demoted meanwhile), `404 not-found` (no such set), `409 has-people` (someone still
@@ -3071,7 +3070,7 @@ or `redacted` one, everything outside `/api/*` (the static app) and the four ope
 `GET /api/version`, `GET /api/editions/*`, `GET /api/proposal-wording`) must **not** be gated by Cloudflare
 Access, and every other `/api/*` path must be. There is one rule, not a list of protected routes to keep in
 step with `read.ts`: an Access application covers `/api/*` (so new committee routes such as
-`/api/passage-ideas`, `/api/report-rationales` and `/api/review`, which refuse a request without a verified
+`/api/passage-ideas`, `/api/report-rationales`, `/api/rankings` and `/api/review`, which refuse a request without a verified
 `Cf-Access-Jwt-Assertion`, are covered without a setup change), and a second application with a Bypass
 policy covers exactly those four paths and nothing else. Access matches paths, not methods: the Bypass lets
 any method through, and the Worker refuses anything but `GET` and `HEAD` there. The Worker still enforces
@@ -3379,7 +3378,7 @@ and self-service installation (#16) and unattended updates and one-command setup
 **Release checklist for the first public tag** (#140). `release.mjs` refuses a `vN.N.N` tag while `app/worker/steps/base.sql` is absent, so
 a pipeline-test tag cannot publish an immutable npm version and a feed with no frozen base. At that tag, once:
 `cp app/worker/schema.sql app/worker/steps/base.sql` (from then on a test requires base plus steps to produce `schema.sql`, and a schema
-change is a step); the operator makes a personal npm account with WebAuthn two-factor sign-in, publishes a placeholder `librecanon@0.0.0` by hand,
+change within a release line is a step. The base was re-frozen for v0.10.0 with rankings, requiring fresh setup from v0.9.0); the operator makes a personal npm account with WebAuthn two-factor sign-in, publishes a placeholder `librecanon@0.0.0` by hand,
 and adds this repository's `release.yml` with environment `release` as the package's trusted publisher, allowing `npm stage publish` only. Each
 release then stages its version, and the operator approves it with `npm stage approve` and two-factor sign-in (the OIDC identity cannot), a
 second human gate after the `release` environment approval.
@@ -3408,7 +3407,7 @@ The committee-flexibility assessment’s remaining proposals have these disposit
   another proposal edits old §4 and a third passage cites it. Toggle the insertion and verify the
   edited provision, displayed number, reference warning and printed wording both ways. Repeat for
   deletion. Use a fixture when the first agenda contains no structural change.
-- Member ranking and authorized in-app ballots stay in §17’s v1.1 scope. The chair can order items
+- Member ranking shipped in #66. Authorized in-app ballots stay in §17’s v1.1 scope. The chair can order items
   and record an external ballot under the existing rules. Transport selection for live revision
   updates belongs to #49; keep existing D1, access, rendering and merge-parity guarantees.
 - In #52, follow one actual handoff from email or the meeting agenda to the exact motion and back
@@ -3475,8 +3474,8 @@ An affiliate chooses its own procedures and dates.
   [Platform clarification](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/jd7eoZ5UzxA) · [Ballot wording](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/SNplclU6Fe0) · [Bylaws access problem](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/2r2Dlrgp2u8) · [Secretary’s results](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/cX12tAmAU3c)
 - **Recommendation and priority.** Bylaws held a separate vote on cutting a recommendation and
   used a worksheet to reconcile working IDs and proposed combinations. Platform compared its
-  committee ranking with a membership survey. Record the motion actually voted on (#63), import
-  the agreed order (planned, #66) and label lower-priority recommendations that delegates may hear if time
+  committee ranking with a membership survey. Record the motion actually voted on (#63), use
+  committee ranking to set the order (#66) and label lower-priority recommendations that delegates may hear if time
   permits (#13). A draft merger or advisory score changes neither underlying decision.
   [Bylaws removal ballot](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/M2q0e40jNes) · [Ordering worksheet](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/rA36aNqYxOY) · [Platform order and overlap](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/50MEPF38coY)
 - **Preparing the packet.** Bylaws asked volunteers to draft rationales after passage. Platform
@@ -3596,7 +3595,7 @@ numbers below are LP-specific and belong in an instance's configuration, never i
   against current text, with a standing note that the report does not account for other proposals; the
   committee recommends several on one plank. → §5 `condition`, no bar on recommending alternatives.
 - **The committee sets the order of consideration itself** (Convention Rule 5.2), in practice by members
-  scoring items and the secretary averaging. → §5 `report_order` by hand; member ranking in v1.1.
+  scoring items and the secretary averaging. → §5 `report_order` by hand; member ranking built in #66.
 - **Minority reports:** four or more Platform Committee members (two for Bylaws and Rules), printed in a
   separate section or supplement. → §5 per-set `minority_report`, own section in the report.
 - **Report format:** current wording / proposed amendment / if adopted will read; rationale (Problem /
@@ -3622,8 +3621,6 @@ v1.1:
 - **Floor sequence** view: apply the package in report order and show, after each adoption,
   which later proposals still apply cleanly — what delegates face when an earlier proposal
   passes.
-- Member ranking: each member ranks proposals in the app; mean and median shown; the chair
-  sets the report order.
 - An in-app ballot that permits alternates must honor the same seat-specific authority and
   single count as the external record (§10, #64).
 - **In-app ballots** (needs the write broker, §10): the chair opens and closes a ballot on a
@@ -4051,6 +4048,7 @@ organization did not choose. Held wording is stored against the member's fingerp
 ### Information disclosure
 
 - A wording suggestion's id and author stay committee-only when the chair records it as agreed: the `agree` event, snapshot, editions and interim report name the recorder, never the suggestion or its author.
+- Member rankings (`rankings`) are keyed by set and fingerprint. Only current set roles and admins read names and rankings. Rankings stay out of snapshots, editions, logs and archives. Restore clears all rows. New term, roster clearing and set deletion clear the set. Losing voting rights clears that member’s ranking in the set.
 - A report rationale supplied after the vote (#65) stays committee-only until the chair accepts it, and its submitter stays committee-only after: the snapshot, interim report and ordinary downloads carry only the accepted text the Report uses, editions the text accepted when they were published, each with the acceptor's name and time only (`redacted` hides the name). Pending and superseded text and every submitter are read through `GET /api/report-rationales` (a current role in the set, every visibility, `private, no-store`, no fingerprint) and travel only in the admin backup.
 - An unfiled passage idea's wording reaches a browser only through the committee-only `GET /api/passage-ideas?doc=` read (`changes`, for a caller with a role in the set), and the Suggestion card that draws it is local state: its id and wording are never in the Text URL, a remembered view, print, the snapshot, editions or exports (§9, #119 S8). Filing an idea is the author's or the chair's; the Worker re-checks the role, the revision and the visibility at the write.
 - On private instances, operators must cover the static site with Access. The Worker

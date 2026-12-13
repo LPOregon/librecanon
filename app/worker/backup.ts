@@ -521,6 +521,7 @@ export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisib
     guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", live),
     // Machine reviews and their usage counts are not in the archive: a restore clears them; review_settings stays as it is,
     // except when the archive closes an open instance to private, where review turns off until an admin confirms the private warning.
+    db.prepare("DELETE FROM rankings"),
     db.prepare("DELETE FROM reviews"),
     db.prepare("DELETE FROM review_usage"),
     // The members tables are replaced and the Access policy is not: the sign-in list may now be out of step, which Admin says until a clean

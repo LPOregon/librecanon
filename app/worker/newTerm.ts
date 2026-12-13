@@ -256,6 +256,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     ...carries,
     db.prepare("UPDATE sets SET config_json = ?, new_term_json = ?, updated_at = ? WHERE id = ?").bind(configJson, archiveJson, now, set),
     // Machine reviews of the finished cycle do not carry into the new term.
+    db.prepare("DELETE FROM rankings WHERE set_id = ?").bind(set),
     db.prepare("DELETE FROM reviews WHERE set_id = ?").bind(set),
     endFounding(db, set),
     bump(db, now),

@@ -643,6 +643,39 @@ test.describe("Set report order", () => {
     await expect(page.getByRole("button", { name: "Set report order" })).toBeVisible();
   });
 
+  test("an uncertain ranking save checks the private record", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "member" } });
+    await withPackage(page);
+    let reads = 0;
+    await page.route("**/api/rankings*", (route) => {
+      if (route.request().method() === "POST") return route.abort();
+      reads++;
+      return route.fulfill({ json: { rankings: [], mine: null } });
+    });
+    await page.goto("/#/birthday-party");
+    await page.getByRole("button", { name: "Committee ranking" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(/Close this sheet and choose/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Check the record" }).click();
+    await expect.poll(() => reads).toBe(2);
+  });
+  test("the committee grid reads the live package: a ranked item that left it has no row and the ranks close up", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "member" } });
+    await withPackage(page);
+    // #9 is no longer in the package; #2 is left out, so it scores last.
+    await page.route("**/api/rankings*", (route) =>
+      route.fulfill({ json: { rankings: [{ name: "Alex", order: ["9", "3", "1"], out: ["2"] }], mine: null } }),
+    );
+    await page.goto("/#/birthday-party");
+    await page.getByRole("button", { name: "Committee ranking" }).click();
+    const rows = page.getByRole("dialog").locator("tbody tr");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0).locator("td").first()).toHaveText("1");
+    await expect(rows.nth(1).locator("td").first()).toHaveText("2");
+    await expect(rows.nth(2).locator("td").first()).toHaveText("–");
+    await expect(rows.nth(2).locator("td").last()).toHaveText("1");
+  });
   test("a refused save keeps the order and says why", async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": "chair" } });
     await withPackage(page);

@@ -464,6 +464,7 @@ const SET_TABLES = [
   "snapshot_edits",
   "snapshot_paths",
   "proposal_revisions",
+  "rankings",
   "reviews",
   "proposals",
   "editions",

@@ -273,7 +273,7 @@ test.beforeAll(async ({ browser, request }) => {
 
       await take(SET, "Proposals");
       filters.push(...(await filterRows(page, role)));
-      dialogs.push(...(await openDialogs(page, role, "Proposals", [/^Set report order$/, /^New proposal$/])));
+      dialogs.push(...(await openDialogs(page, role, "Proposals", [/^Committee ranking$/, /^Set report order$/, /^New proposal$/])));
       await help("Proposals");
 
       for (const id of ids) {
