@@ -705,7 +705,11 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
     .getByRole("textbox", { name: /^Your wording/ })
     .first()
     .fill(second);
+  const written = b.page.waitForResponse("**/api/proposal/*/edit");
   await edit.getByRole("button", { name: "Save edit" }).click();
+  const saved = await written;
+  expect(saved.status(), await saved.text()).toBe(201);
+  expect(await saved.json()).toMatchObject({ id, revision: 2 });
   await expect(edit).toBeHidden();
   await a.context.setOffline(false);
   await expect(group.getByText(`Using revision 1 of #${id}. Revision 2 is available.`)).toBeVisible();
