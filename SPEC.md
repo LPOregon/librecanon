@@ -3290,9 +3290,10 @@ committee data.
 **Deployment.** The shared dev site is an ordinary instance (slug `sandbox`: Worker
 `librecanon-sandbox`, its own D1 database, Access application, sign-in policy and `FINGERPRINT_KEY`),
 set up once with `librecanon setup`, exactly as an organization would. `app/wrangler.toml` holds no instance's ids.
-When all CI checks pass on a push to `main`, the deployment workflow builds the release folder from the tested commit and validates it with
+Pushes confined to `app/site/`, the site and sample Vite configs, `.github/workflows/ci.yml`, or `.github/workflows/pages.yml` run CI but skip sandbox deployment.
+For other pushes to `main`, once all CI checks pass, the deployment workflow builds the release folder from the tested commit and validates it with
 `tools/check_release.py`. It checks the live `main` ref immediately before `npm/setup.js deploy --org sandbox --feed feed`
-and skips deployment if `main` has moved. Everything is found by name (`sandbox`), so there is no stored list of the instance's ids, and the deploy token serves this deployment alone.
+and skips deployment if `main` differs outside those files. Everything is found by name (`sandbox`), so there is no stored list of the instance's ids, and the deploy token serves this deployment alone.
 
 **Dev-only allowances.**
 

@@ -1,6 +1,6 @@
 name: Deploy sandbox
 
-# CI calls this for a main push after all checks pass. The sandbox is an ordinary instance, set up once with `npx librecanon setup` (SETUP.md);
+# CI calls this after all checks pass on a main push that changes sandbox inputs. The sandbox is an ordinary instance, set up once with `npx librecanon setup` (SETUP.md);
 # the deploy finds its parts by name, so no ids are kept anywhere. A commit build is not updated by the updater, so this deploys it, first rebuilding the database's tables from `schema.sql` (rows kept) when that changed (SPEC.md §15).
 # CLOUDFLARE_API_TOKEN is a secret of the `sandbox` environment, which only main may use (#135). The caller must still pass it by
 # name: GitHub resolves an environment secret in a called workflow only when the caller passes it, and then the environment's value wins.
@@ -38,16 +38,16 @@ jobs:
       - run: npm --prefix app run release -- "$RUNNER_TEMP/release"
       - run: uv run tools/check_release.py "$RUNNER_TEMP/release"
       - name: Deploy the release to the sandbox instance
-        working-directory: ${{ runner.temp }}/release
         run: |
-          if ! main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha // empty') || [ -z "$main_sha" ]; then
-            echo "::error::Could not read the current main commit"
-            exit 1
-          fi
-          if [ "$main_sha" != "$GITHUB_SHA" ]; then
-            echo "::notice::Skipping sandbox deployment: main moved to $main_sha"
+          # A later push confined to Pages or CI skips deployment, so it must not strand this release.
+          git -c credential.helper='!gh auth git-credential' fetch --no-tags --depth=1 origin refs/heads/main
+          bash tools/sandbox-unchanged.sh "$GITHUB_SHA" FETCH_HEAD || {
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+            echo "::notice::Skipping sandbox deployment because sandbox inputs changed on main"
             exit 0
-          fi
+          }
+          cd "$RUNNER_TEMP/release"
           node npm/setup.js deploy --org sandbox --feed feed
         env:
           GH_TOKEN: ${{ github.token }}
