@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { load } from "js-yaml";
@@ -49,7 +49,7 @@ test("cancels superseded PR runs while each main push keeps a CI run", () => {
 
 test("deploys only a main push that passed every CI job", () => {
   expect(ci.jobs["deploy"]).toMatchObject({
-    if: "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+    if: "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.static.outputs.sandbox_unchanged != 'true'",
     uses: "./.github/workflows/deploy.yml",
   });
   expect(ci.jobs["deploy"]?.needs?.toSorted()).toEqual(checks);
@@ -91,13 +91,13 @@ test("passes the checked PR head as the atomic merge precondition", () => {
 });
 
 test.each([
-  { scenario: "main matches", mainSha: sha, lookupStatus: "0", status: 0, deploys: true },
-  { scenario: "main moved", mainSha: "2".repeat(40), lookupStatus: "0", status: 0, deploys: false },
-  { scenario: "the lookup fails", mainSha: sha, lookupStatus: "1", status: 1, deploys: false },
-  { scenario: "the lookup returns no SHA", mainSha: "", lookupStatus: "0", status: 1, deploys: false },
-])("checks the live main ref before deploying when $scenario", ({ mainSha, lookupStatus, status, deploys }) => {
+  { scenario: "main has the same sandbox inputs", diffStatus: "0", status: 0, deploys: true },
+  { scenario: "main changed sandbox inputs", diffStatus: "1", status: 0, deploys: false },
+  { scenario: "the comparison fails", diffStatus: "128", status: 128, deploys: false },
+])("compares sandbox inputs with live main before deploying when $scenario", ({ diffStatus, status, deploys }) => {
   const step = deploy.jobs["deploy"]?.steps?.find(({ run }) => run?.includes("setup.js deploy"));
   const directory = mkdtempSync(join(tmpdir(), "deploy-workflow-"));
+  mkdirSync(join(directory, "release"));
   try {
     const result = spawnSync(
       "/bin/bash",
@@ -105,11 +105,8 @@ test.each([
         "-e",
         "-c",
         `
-      gh() {
-        test "$*" = "api repos/test/repo/git/ref/heads/main --jq .object.sha // empty" || return 2
-        printf '%s\\n' "$MAIN_SHA"
-        return "$LOOKUP_STATUS"
-      }
+      git() { test "$*" = "-c credential.helper=!gh auth git-credential fetch --no-tags --depth=1 origin refs/heads/main"; }
+      bash() { test "$*" = "tools/sandbox-unchanged.sh $GITHUB_SHA FETCH_HEAD" || return 2; return "$DIFF_STATUS"; }
       node() { printf '%s\\n' "$*"; }
       ${step?.run}
     `,
@@ -120,8 +117,8 @@ test.each([
         env: {
           GITHUB_REPOSITORY: "test/repo",
           GITHUB_SHA: sha,
-          MAIN_SHA: mainSha,
-          LOOKUP_STATUS: lookupStatus,
+          RUNNER_TEMP: directory,
+          DIFF_STATUS: diffStatus,
         },
       },
     );
