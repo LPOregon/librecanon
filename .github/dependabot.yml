@@ -8,3 +8,7 @@ updates:
     directory: /app
     schedule:
       interval: weekly
+    groups:
+      # The checker only runs on some TypeScript versions, so they must move together.
+      typecheck:
+        patterns: [typescript, svelte-check-native]
