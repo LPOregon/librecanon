@@ -47,8 +47,8 @@
     "knip": "6.57.0",
     "prettier": "^3.10.3",
     "prettier-plugin-svelte": "^4.2.0",
-    "svelte-check-native": "^1.13.0",
-    "typescript": "^7.0.2",
+    "svelte-check-native": "^2.1.0",
+    "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2",
     "wrangler": "^4.176.1"
