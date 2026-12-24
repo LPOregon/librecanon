@@ -3,6 +3,7 @@
   "entry": ["e2e/**/*.ts", "updater/index.ts"],
   "project": ["src/**/*.{ts,svelte}", "core/**/*.ts", "worker/**/*.ts", "e2e/**/*.ts", "test/**/*.ts", "site/**/*.ts", "updater/**/*.ts", "setup/**/*.ts"],
   // Exceptions, each with its reason:
-  // the two fonts are read by path from src/fonts.css (a url(), not an import); @types/js-yaml types an import knip cannot attribute.
-  "ignoreDependencies": ["@fontsource-variable/schibsted-grotesk", "@fontsource-variable/source-serif-4", "@types/js-yaml"],
+  // the two fonts are read by path from src/fonts.css (a url(), not an import); @types/js-yaml types an import knip cannot attribute;
+  // @sveltejs/ts-content-mapper is named only in tsconfig.svelte.json's "contentMappers".
+  "ignoreDependencies": ["@fontsource-variable/schibsted-grotesk", "@fontsource-variable/source-serif-4", "@types/js-yaml", "@sveltejs/ts-content-mapper"],
 }

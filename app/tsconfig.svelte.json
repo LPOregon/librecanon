@@ -1,0 +1,5 @@
+{
+  // TS 7.1 reads .svelte files through this mapper. It is kept out of tsconfig.json because plain tsc refuses it without --runExternalCode.
+  "extends": "./tsconfig.json",
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]
+}

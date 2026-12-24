@@ -11,4 +11,4 @@ updates:
     groups:
       # The checker only runs on some TypeScript versions, so they must move together.
       typecheck:
-        patterns: [typescript, svelte-check-native]
+        patterns: [typescript, svelte-check-native, "@sveltejs/ts-content-mapper"]
