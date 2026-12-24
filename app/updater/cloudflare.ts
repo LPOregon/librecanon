@@ -83,10 +83,12 @@ export async function uploadVersion(
   o: { version: string; inherit: string[]; assetsJwt?: string },
 ): Promise<string> {
   const assets = o.assetsJwt ? { assets: { ...(up.metadata.assets as object), jwt: o.assetsJwt } } : {};
+  // A release declares bindings the site may lack (a new variable); one it already has keeps the instance's value.
+  const declared = up.metadata.bindings.filter((b) => !o.inherit.includes(b.name));
   const metadata = {
     ...up.metadata,
     annotations: { "workers/tag": o.version },
-    bindings: [...up.metadata.bindings, ...o.inherit.map((name) => ({ type: "inherit", name }))],
+    bindings: [...declared, ...o.inherit.map((name) => ({ type: "inherit", name }))],
     ...assets,
   };
   const form = new FormData();

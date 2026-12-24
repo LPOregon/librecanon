@@ -47,15 +47,20 @@ type Binding = { type: string; name: string; [k: string]: unknown };
 const text = (name: string, value: string): Binding => ({ type: "plain_text", name, text: value });
 
 export async function putSecret(c: Cf, script: string, name: string, value: string): Promise<void> {
-  await c("PUT", `/workers/scripts/${script}/secrets`, { name, text: value, type: "secret_text" }).catch((e: Error) => {
-    // 10215: after the updater rolled a release back, the newest version is not the live one and Cloudflare refuses secrets (seen 2026-12-10)
-    if (/\b10215\b/.test(e.message))
-      throw new SetupError(
-        `Cloudflare refuses a secret on ${script} after a rollback: run setup again once the updater has deployed a release`,
-      );
-    throw e;
-  });
+  await c("PUT", `/workers/scripts/${script}/secrets`, { name, text: value, type: "secret_text" }).catch(
+    rolledBack("10215", "a secret", script),
+  );
 }
+
+/** After the updater rolled a release back, the newest version is not the live one and Cloudflare refuses a secret (10215, seen 2026-12-10)
+ *  or a settings change (10214, seen 2026-12-24). */
+const rolledBack = (code: string, what: string, script: string) => (e: Error) => {
+  if (new RegExp(`\\b${code}\\b`).test(e.message))
+    throw new SetupError(
+      `Cloudflare refuses ${what} on ${script} after a rollback: run setup again once the updater has deployed a release`,
+    );
+  throw e;
+};
 
 export async function secretNames(c: Cf, script: string): Promise<Set<string>> {
   const list: { name: string }[] = await c("GET", `/workers/scripts/${script}/secrets`).catch((e: { status?: number }) => {
@@ -132,10 +137,10 @@ async function patchBindings(c: Cf, script: string, live: { bindings: Binding[] 
   const bindings: Binding[] = [...live.bindings.filter((b) => !names.has(b.name)).map((b) => ({ type: "inherit", name: b.name })), ...want];
   const form = new FormData();
   form.append("settings", new Blob([JSON.stringify({ bindings })], { type: "application/json" }));
-  await c("PATCH", `/workers/scripts/${script}/settings`, form);
+  await c("PATCH", `/workers/scripts/${script}/settings`, form).catch(rolledBack("10214", "a binding change", script));
 }
 
-/** A new site gets the placeholder with every binding the release will need (the updater inherits bindings by name and cannot add them).
+/** A new site gets the placeholder with every binding the release will need (the updater inherits bindings by name and can add only plain variables).
  *  A running site keeps its code and is changed only when a binding differs. A running site not bound to this database (it was deleted and made
  *  new: the site's records went with the old one) is put back to the placeholder, so the updater deploys the release at once, as for any fresh
  *  site. That is decided from the site's own DB binding, so a run that was interrupted after making the database still resets on the next. */

@@ -120,7 +120,7 @@ There is no update by hand: the updater is the one way code reaches the site. De
 
 **What the updater cannot do** (known limits):
 
-- A release cannot add a binding or a variable to either Worker: every binding is copied from the running version. Such a release is marked as needing a fresh setup, or comes with a note to run `npx librecanon setup --org <org>` again.
+- A release can add a plain variable to the site, but cannot change or remove one the site already has, and cannot add a secret or a resource (database, KV namespace and the like). A release that needs one of those is marked as needing a fresh setup, or comes with a note to run `npx librecanon setup --org <org>` again.
 - It cannot update a site deployed from a commit (not a release), and it never goes back to an older release.
 - The updater reads releases from GitHub's release downloads, which need a public repository. The package records its own release address. A host that redirects a download more than twice is not supported; the updater does not count the hops, so a third one is not refused but can leave a run without the calls it needs to finish (it is finished by the next run).
 - If a new updater release itself cannot run, nothing detects it: `check` warns when the updater's last run is more than two days old, and then you run `setup` again.
@@ -143,7 +143,7 @@ D1 keeps 7 days of point-in-time history on the Workers Free plan (`wrangler d1 
 
 ## Rotating and leaving
 
-After the updater has rolled a release back (Admin says so), `wrangler secret put` on the site is refused with "the latest version of your Worker isn't currently deployed", because the removed release is still the newest version uploaded. The Cloudflare API refuses the same secret calls `npx librecanon setup` makes, so if setup needs to put one then (a lost key or token), it stops and says to run it again once the updater has deployed a release. For the machine-review secrets, wait until then too.
+After the updater has rolled a release back (Admin says so), `wrangler secret put` on the site is refused with "the latest version of your Worker isn't currently deployed", because the removed release is still the newest version uploaded. The Cloudflare API refuses the same secret calls `npx librecanon setup` makes, so if setup needs to put one then (a lost key or token), or to change a binding (a new database or Access setting), it stops and says to run it again once the updater has deployed a release. For the machine-review secrets, wait until then too. **Do not follow the suggestions in Cloudflare's error message** (deploy the latest version first, or use `wrangler versions secret put`): the latest version is the release the updater removed, and both build on it. Its dashboard suggestion is untested and may do the same.
 
 - **Setup token (`librecanon-<org>-setup`):** create a new one whenever you need to run the command again; delete it afterwards.
 - **The worker token (`librecanon-<org>-worker`) and the updater token (`librecanon-<org>-updater`):** to re-mint one, delete it in the dashboard (Manage account › Account API tokens) and run `setup` again with a new setup token: it notices the token is gone, mints a new one and stores it as the Worker secret.

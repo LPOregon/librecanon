@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { statements } from "./statements.mts"; // shared with worker/steps.test.ts, which checks the same statements
+import { vars } from "./vars.mts";
 
 const app = resolve(import.meta.dirname, "..");
 const repo = resolve(app, "..");
@@ -28,6 +29,8 @@ if (process.env.RELEASE_TAG && !existsSync(join(app, "worker/steps/base.sql")))
     "app/worker/steps/base.sql is missing: freeze the schema (cp app/worker/schema.sql app/worker/steps/base.sql) before a release tag",
   );
 if (!/^[\w.-]+$/.test(version)) throw new Error("RELEASE_TAG may hold only letters, digits, dot, underscore and hyphen");
+// The site's [vars] travel with the release, and the updater adds those an instance lacks; the updater itself takes none. Read here so a bad one fails before the build.
+const siteVars = vars(join(app, "wrangler.toml"));
 const sh = (cmd, args, cwd = app) => execFileSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } }); // no macOS ._ files in the tar
 
 const dir = join(out, name); // the working folder: the built site, the Worker and the updater, before they go into the feed
@@ -204,7 +207,7 @@ writeFileSync(
         metadata: {
           main_module: "index.js",
           ...compat,
-          bindings: [{ type: "assets", name: "ASSETS" }],
+          bindings: [{ type: "assets", name: "ASSETS" }, ...siteVars],
           assets: { config: { run_worker_first: engine.run_worker_first, _headers: readFileSync(join(dist, "_headers"), "utf8") } },
         },
       },

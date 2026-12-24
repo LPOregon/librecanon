@@ -288,6 +288,8 @@ export function fakeCloudflare(opts: FakeOpts = {}): {
           deployments: [{ id: "d", created_on: String(1000 + state.count), versions: [{ version_id: s.live, percentage: 100 }] }],
         });
       if (what === "settings" && method === "PATCH") {
+        // as the real API (2026-12-24): no settings change while the newest version is not the live one
+        if (s.versions.length && s.versions.at(-1)!.id !== s.live) return fail(400, 10214, "the latest version isn't currently deployed");
         // a binding sent as {type:"inherit"} keeps the one already there; every other one is replaced
         const sent: FakeBinding[] = JSON.parse(await ((init?.body as FormData).get("settings") as Blob).text()).bindings ?? [];
         const kept = new Map(live(s).bindings.map((b) => [b.name, b]));

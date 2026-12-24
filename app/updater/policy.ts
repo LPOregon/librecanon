@@ -1,6 +1,11 @@
 // The decision, pure: what one run does about a release (#140, Decisions 2 to 4, 7). No I/O, no Cloudflare imports.
 
-export type Upload = { file: string; sha256: string; module: string; metadata: Record<string, unknown> & { bindings: object[] } };
+export type Upload = {
+  file: string;
+  sha256: string;
+  module: string;
+  metadata: Record<string, unknown> & { bindings: { type: string; name: string }[] };
+};
 export type SiteFile = { hash: string; size: number; type: string; file: string; sha256: string };
 export type SchemaStep = { id: string; sql: string[] }; // not `Step`: index.ts's entrypoint class is `Step`
 export type Release = {

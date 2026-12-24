@@ -386,6 +386,39 @@ describe("a run that decides nothing", () => {
 // ---- the deploy ----
 
 describe("a release that is due", () => {
+  it("adds a variable the release declares, and keeps the instance's own value of one it already has", async () => {
+    const h = harness();
+    const plain = (name: string) => ({ type: "plain_text", name, text: "from the release" });
+    h.f.release.app.metadata.bindings.push(plain("NEW_VAR"), plain("WRITE_LIMIT"));
+    h.w.files.set("release.json", JSON.stringify(h.f.release));
+    h.seen(8);
+    expect(await h.run()).toMatchObject({ outcome: "deployed" });
+    expect(app(h).find((c) => c.path.includes("/versions?"))!.metadata!.bindings).toEqual([
+      { type: "assets", name: "ASSETS" },
+      plain("NEW_VAR"),
+      { type: "inherit", name: "DB" },
+      { type: "inherit", name: "WRITE_LIMIT" },
+      { type: "inherit", name: "FINGERPRINT_KEY" },
+    ]);
+  });
+
+  it("declares a rolled-back release's variable again in the next one, since the live version lacks it", async () => {
+    const h = harness();
+    const added = { type: "plain_text", name: "NEW_VAR", text: "from the release" };
+    h.f.release.app.metadata.bindings.push(added);
+    h.w.files.set("release.json", JSON.stringify(h.f.release));
+    h.seen(8);
+    h.badAfter();
+    expect(await h.run()).toMatchObject({ outcome: "rolled back" });
+    h.w.health = (d) => ({ status: 200, body: { engine: d.engine } });
+    h.w.files.set("release.json", JSON.stringify({ ...h.f.release, version: "v1.2.5" }));
+    h.seen(8);
+    expect(await h.run()).toMatchObject({ outcome: "deployed" });
+    const uploads = app(h).filter((c) => c.path.includes("/versions?"));
+    expect(uploads).toHaveLength(2);
+    expect(uploads[1]!.metadata!.bindings).toContainEqual(added);
+  });
+
   it("deploys in order", async () => {
     const h = harness();
     h.seen(8);

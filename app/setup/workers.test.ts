@@ -156,14 +156,18 @@ describe("a Worker's tag is the tag of its last code upload", () => {
     expect((await liveVersion(w.c, "librecanon-acme"))?.tag).toBe("placeholder");
   });
 
-  it("a secret put after a rollback is refused with a message that says to wait for the next release", async () => {
+  it("a secret put or binding change after a rollback is refused with a message that says to wait for the next release", async () => {
     const w = world();
     await ensureSite(w.c, "acme", "db-1", ACCESS, engine);
-    const first = site(w).live;
     w.release("librecanon-acme", "v1.0.0");
+    const first = site(w).live; // a running release: setup patches it, where it would upload the placeholder again
+    w.release("librecanon-acme", "v1.0.1");
     site(w).live = first;
     await expect(putSecret(w.c, "librecanon-acme", "FINGERPRINT_KEY", "k".repeat(64))).rejects.toThrow(
-      /after a rollback: run setup again once the updater/,
+      /a secret on librecanon-acme after a rollback: run setup again once the updater/,
+    );
+    await expect(ensureSite(w.c, "acme", "db-1", { ...ACCESS, aud: "aud-2" }, engine)).rejects.toThrow(
+      /a binding change on librecanon-acme after a rollback: run setup again once the updater/,
     );
   });
 

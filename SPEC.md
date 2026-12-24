@@ -2892,12 +2892,20 @@ writes chooses the engine version.
   - **Updating itself.** The updater updates last, from the same release, and only after the site is healthy. Nothing checks the
     new updater's health, so an updater release that cannot run leaves the instance at that release until the operator runs
     `librecanon setup` again (it installs the package's updater when the Worker's is older); `check` warns when it has not run for two days.
-  - **Known limits.** A release cannot add a binding or a variable to either Worker (bindings are inherited from the deployed
-    version); such a release is marked `reinstall` or ships with a note to run the setup step again. D1 Time Travel (always on) stays
-    an operator's tool: a restore discards every write made since.
+  - **Variables.** `[vars]` in the site Worker's `wrangler.toml` go into the release list as plain-text bindings. The updater
+    adds each one the running version lacks; a name it already has keeps the instance's value, so a release cannot change or remove one.
+    The updater Worker gets none (`setup` uploads it with its own bindings): a constant it needs goes in its code.
+  - **Known limits.** A release cannot add a secret or a resource binding (D1, KV, R2, rate limit, service) to either Worker:
+    the release build declares only the site's assets and variables, every binding the deployed version names is inherited
+    (Cloudflare takes its value from the newest upload), and a release that needs more is marked `reinstall` or ships with a
+    note to run the setup step again. D1 Time Travel (always on) stays an
+    operator's tool: a restore discards every write made since.
     After a rollback any secret put on the site's Worker (`wrangler secret put`, and the REST call setup uses: 400, Cloudflare error
-    10215, confirmed 2026-12-10) is refused until the newest uploaded version is the live one again (the next release the updater takes).
-    Setup puts a secret only when one is missing or a token is made again, and then says to run it again after that release.
+    10215, confirmed 2026-12-10) or change to its settings (400, 10214, seen 2026-12-24) is refused until the newest uploaded
+    version is the live one again (the next release the updater takes). Setup puts a secret only when one is missing or a token is
+    made again, and changes bindings only when one differs, and then says to run it again after that release.
+    Cloudflare also refuses to delete the latest version (409, 10339, seen 2026-12-24). Copying the previous version through the
+    beta Workers API was not pursued (pre-release; it adds a second automatic deployment after a failed one).
   - **The notice.** The updater records its last run in KV and one row in `update_status` (neither is part of a backup nor changed
     by a restore). Chairs and admins (never the snapshot) see in Admin when a release was installed and removed again, when the
     updater has failed three days running, when the site must be set up again, or when the updater has not reported for two days
