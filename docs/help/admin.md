@@ -18,7 +18,8 @@ The adopted text changes only when the organization adopts amendments; Admin imp
 ## People
 
 Adding a person gives them a role on this committee, tied to the email address they sign in with.
-The committee's record keeps only a fingerprint of the address. The address itself is on the site's sign-in list in Cloudflare, which only the person who runs the site's Cloudflare account can see.
+The committee's record keeps only a fingerprint of the address. The address itself is on the site's sign-in list in Cloudflare.
+The person who runs the site's Cloudflare account can see that list, and **Change address** shows one person's address to a chair or admin.
 
 Removing a person ends their role on this committee at once.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.

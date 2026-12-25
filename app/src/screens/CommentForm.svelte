@@ -204,8 +204,7 @@
       setCommentDraft($session?.activityOwner, setId, proposal.number, text, !replying && mode !== "uncertain");
     }}
   />
-  <p class="help" id="comment-support">A comment shows support or concern; it is not a proposal and can’t be voted on.</p>
-  <p class="help">
+  <p class="help" id="comment-support">
     {readersLine($snapshot?.visibility)}
     {withdrawLine($snapshot?.visibility)}{#if redacted}
       A name or email address you type here stays visible.{/if}

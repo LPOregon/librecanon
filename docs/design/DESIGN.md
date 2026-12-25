@@ -825,6 +825,10 @@ Motion explains a change of state; it never entertains. All durations and curves
   here; try again.”
 - Sentence case, no exclamation marks, no “please”, no “successfully”.
 - Counts are exact and agree in number (“1 proposal”, “3 proposals”).
+- A `.help` line earns its place: it warns of what the action does or who will read what is typed, says what
+  a field needs or why a control is off, or reports where things stand. A definition (“A blank is…”) or a
+  comparison of two controls goes to the “?” page, with a `title` tooltip on the control where its name is
+  not enough (`SPEC.md` §18). Never a tooltip alone: a phone shows none.
 - Dates: “12 Nov 2026”; relative (“3 days ago”) only for the last week.
 
 ## 11. Never

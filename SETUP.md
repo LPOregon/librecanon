@@ -4,7 +4,7 @@ LibreCanon runs on **your own Cloudflare account**: one Worker, one D1 database 
 
 One command, `npx librecanon@<version> setup`, makes everything from your terminal. The package is the engine only (no committee data); `npx` fetches it from the npm registry, and the Worker's own code then comes from the engine's published release.
 
-**Name the version.** The command runs on your computer holding a token that can make any other token in your account, so run a version you chose: copy the package name from this page (a mistyped name fetches somebody else's package) and take the version from the engine's [releases page](https://github.com/LPOregon/librecanon/releases), without the `v` (release `v0.10.0` is `librecanon@0.10.0`). A published version cannot be changed afterwards; without a version, `npx` runs whatever was published last.
+**Name the version.** The command runs on your computer holding a token that can make any other token in your account, so run a version you chose: copy the package name from this page (a mistyped name fetches somebody else's package) and take the version from the engine's [releases page](https://github.com/LPOregon/librecanon/releases), without the `v` (release `v0.10.0` is `librecanon@0.10.0`). Before you run it, open that version's page on npmjs.com and look at **Provenance**: it should name the `LPOregon/librecanon` repository, `release.yml` and the same commit as the release's tag; if it is missing or names anything else, do not run it. A published version cannot be changed afterwards; without a version, `npx` runs whatever was published last.
 
 ## Before you start
 
@@ -52,9 +52,9 @@ The command takes over the existing application and policy, keeping the addresse
 
 A new instance is **private**: Access covers the whole site. *Start private — you can open up later. The reverse is not true: once proposals are public, mirrors and search caches keep them public.*
 
-To open it, first choose `public` or `redacted` (which strips names) under Who can read in Admin, then run `npx librecanon access --org <org> --visibility public` (or `redacted`) so the Access setup changes at the same time. Opening up needs two Access applications: one on `/api/*`, and one with a Bypass policy for exactly `/api/snapshot`, `/api/version`, `/api/editions/*` and `/api/proposal-wording`. The command makes both. Changing visibility later means changing Access too: `access --visibility private` closes the site again and removes the Bypass application. Without `--visibility`, `access` keeps what it set last.
+To open it, first choose `public` or `redacted` (which strips names) under Who can read in Admin, then run `npx librecanon@<version> access --org <org> --visibility public` (or `redacted`) so the Access setup changes at the same time. Opening up needs two Access applications: one on `/api/*`, and one with a Bypass policy for exactly `/api/snapshot`, `/api/version`, `/api/editions/*` and `/api/proposal-wording`. The command makes both. Changing visibility later means changing Access too: `access --visibility private` closes the site again and removes the Bypass application. Without `--visibility`, `access` keeps what it set last.
 
-The address defaults to `librecanon-<org>.<your-subdomain>.workers.dev`. The edge cache may do nothing on `workers.dev`; for a public instance use a custom domain: add the domain to the Worker in the dashboard, then run `npx librecanon access --org <org> --hostname <domain>`, which also turns the `workers.dev` address off. The command does not remember a custom domain: pass `--hostname <domain>` again on every later `setup` or `access` run. Without it the command stops before changing anything and names the address it would have dropped.
+The address defaults to `librecanon-<org>.<your-subdomain>.workers.dev`. The edge cache may do nothing on `workers.dev`; for a public instance use a custom domain: add the domain to the Worker in the dashboard, then run `npx librecanon@<version> access --org <org> --hostname <domain>`, which also turns the `workers.dev` address off. The command does not remember a custom domain: pass `--hostname <domain>` again on every later `setup` or `access` run. Without it the command stops before changing anything and names the address it would have dropped.
 
 ### Passkeys (optional)
 
@@ -116,13 +116,13 @@ Record the outcome and anything unresolved on the handover page, never a credent
 
 Before and after a deploy the updater asks the site's health check (`/api/health`). If the new version does not answer, it puts the previous version back, gives the release up after the third failure, and shows chairs and admins a notice in Admin. A release that changes the database brings its changes with it as small additive steps, each applied all or nothing before the deploy; an old version keeps working on the changed database, so going back is safe. Members who have the app open are asked to reload before they save.
 
-`npx librecanon check --org <org>` shows when the updater last ran and whether the site was healthy then. The Admin notices: *rolled back* means a release was installed and removed again because the site did not answer, and the site is running the earlier version; *failing* means the updater has been unable to update for three days, and `check` shows why; the *set up again* notice has its own section below.
+`npx librecanon@<version> check --org <org>` shows when the updater last ran and whether the site was healthy then. The Admin notices: *rolled back* means a release was installed and removed again because the site did not answer, and the site is running the earlier version; *failing* means the updater has been unable to update for three days, and `check` shows why; the *set up again* notice has its own section below.
 
 There is no update by hand: the updater is the one way code reaches the site. Deleting the updater Worker (see Rotating and leaving) stops all updates.
 
 **What the updater cannot do** (known limits):
 
-- A release can add a plain variable to the site, but cannot change or remove one the site already has, and cannot add a secret or a resource (database, KV namespace and the like). A release that needs one of those is marked as needing a fresh setup, or comes with a note to run `npx librecanon setup --org <org>` again.
+- A release can add a plain variable to the site, but cannot change or remove one the site already has, and cannot add a secret or a resource (database, KV namespace and the like). A release that needs one of those is marked as needing a fresh setup, or comes with a note to run `npx librecanon@<version> setup --org <org>` again.
 - It cannot update a site deployed from a commit (not a release), and it never goes back to an older release.
 - The updater reads releases from GitHub's release downloads, which need a public repository. The package records its own release address. A host that redirects a download more than twice is not supported; the updater does not count the hops, so a third one is not refused but can leave a run without the calls it needs to finish (it is finished by the next run).
 - If a new updater release itself cannot run, nothing detects it: `check` warns when the updater's last run is more than two days old, and then you run `setup` again.

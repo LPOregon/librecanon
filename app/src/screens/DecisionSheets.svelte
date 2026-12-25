@@ -349,7 +349,7 @@
     </p>
     {@render countFields()}
   {:else if manner === "roll"}
-    <p class="help">A roll call records each member's vote by name. Leave anyone who was not there as Absent.</p>
+    <p class="help">Leave anyone who was not there as Absent.</p>
     {#each rollPeople as person (person.id)}
       <label class="field">
         {person.name}
@@ -442,9 +442,8 @@
 <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
   <div class="fields">
     <p class="help">
-      A placement vote is a vote on where a recommended item sits in the report: the main report, the if-time-permits list, or out. Type the
-      motion as the members voted on it and its count. Yes is for the motion, which may be to remove the item. State the result; it is not
-      worked out from the count.
+      Type the motion as the members voted on it and its count. Yes is for the motion, which may be to remove the item. State the result; it
+      is not worked out from the count.
     </p>
     <label class="field">
       Question as put <input

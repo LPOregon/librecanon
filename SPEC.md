@@ -1885,7 +1885,7 @@ found, it counts as sent; not found, the words can be sent again under the same 
 its id, which the Worker answers with what it already filed.
 If the proposal changed underneath, the send is refused and the words are kept.
 
-Beside the **Suggest wording** button on a proposal page one help line says how it differs from **Amend**: "Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide." (#148: a member could not tell the two apart.) An unfiled idea is drawn as a card under its
+The **Suggest wording** button on a proposal page says in its tooltip how it differs from **Amend**: "Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide." The proposal's help page says the same (#148: a member could not tell the two apart; a tooltip and the help page, not a line on the screen, since 2026-12-25, §18). An unfiled idea is drawn as a card under its
 heading, labelled **Suggested wording** (**Comment** where it has no wording), visible only to people
 with a role in the set. Where it has wording on the current text, or holds an open wording suggestion
 there (the list read carries the newest one as `suggestion: { range, replacement }`), the card shows
@@ -3981,6 +3981,12 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   #14). Each screen, control, disabled state and stage explains itself in place; the "?" pages
   stay on every screen and lead with what the interface cannot show: the meeting and convention
   boundary above, scope-of-notice limits and publishing choices.
+- **A line of help stays on the screen only when the person needs it to act** (decided 2026-12-25): it warns of what
+  the action does (what it freezes, removes or cannot undo, and who will read what is typed), says what a field
+  needs or why a control is off, or reports where things stand. A line that only says what a thing is, or how two
+  controls differ, goes to that screen's "?" page; where a control's name is not enough, the control also carries
+  the short version as a `title` tooltip. A tooltip is an extra and never the only place something is said: a
+  phone shows none.
 - **No videos** (decided 2026-12-10, #16): the screens still change, the "?" pages and the `/demo/` sample cover the
   need, and the Playwright suites are the end-to-end tests.
 

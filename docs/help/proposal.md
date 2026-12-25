@@ -56,7 +56,7 @@ This page also has, for the chair:
 - **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If the author has left the committee, the chair answers instead. If it is declined, a voting member or the chair can still ask the committee to decide, which files it as an amendment.
 - **An amendment** has its own wording and its own decision. It shows *amends #N* and joins the proposal's wording only if it is adopted and folded in. **Amend** here files one in the full editor.
 - **An alternative to #N** is a separate proposal: the committee chooses between it and #N, one or the other. To file one, start a new proposal in the full editor and pick **Competing version of**.
-- **A comment** is a remark in the discussion; it is part of the permanent record.
+- **A comment** is a remark in the discussion: it shows support or concern, is not a proposal and can't be voted on. It is part of the permanent record.
 
 ## Minority reports and held-over items
 

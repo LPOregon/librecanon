@@ -380,9 +380,6 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   const post = page.getByRole("button", { name: "Post comment" });
   await expect(post).toBeDisabled();
-  await expect(page.getByLabel("Add a comment")).toHaveAccessibleDescription(
-    "A comment shows support or concern; it is not a proposal and can’t be voted on.",
-  );
   await expect(page.getByText(/it stays readable\./)).toHaveCount(1);
   await page.getByLabel("Add a comment").fill("Thirty is workable.");
   await post.click();

@@ -613,7 +613,7 @@
     <p class="notice">{w}</p>
   {/each}
   {#if Object.values(blanks).some((b) => Object.keys(b).length)}<p class="help">
-      A blank is a figure or name the proposal leaves open. Choose a value from the list in the wording to see the text filled in.
+      Choose a value from the list in the wording to see the text filled in.
     </p>{/if}
   {#if citationsPaused}
     <p class="notice">

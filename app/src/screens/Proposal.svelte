@@ -960,7 +960,7 @@
           />
         {/if}
         {#if Object.keys(proposal.blanks ?? {}).length}<p class="help">
-            A blank is a figure or name the proposal leaves open. Choose a value from the list in the wording to see the text filled in.
+            Choose a value from the list in the wording to see the text filled in.
           </p>{/if}
         {#each displayDocs as d (d.def.id)}
           <section data-doc-id={d.def.id}>

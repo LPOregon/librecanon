@@ -2127,11 +2127,17 @@
     >
       Add another change
     </button>
-    <button class="btn" type="button" disabled={passages.length === 0} onclick={openCard}>Make a blank</button>
+    <button
+      class="btn"
+      type="button"
+      title="A blank is a gap the convention fills in by choosing between options, such as an amount."
+      disabled={passages.length === 0}
+      onclick={openCard}
+    >
+      Make a blank
+    </button>
   </div>
-  <p class="help">
-    A blank is a gap the convention fills in by choosing between options, such as an amount. Select the words, then choose Make a blank.
-  </p>
+  <p class="help">To make a blank, select the words, then choose Make a blank.</p>
   {#if adding}
     <div class="editor-card" id={`${uid}-add`} role="group" aria-label="Add another change">
       <Chooser
@@ -2256,16 +2262,17 @@
     </label>
     {#if mode === "new" && !open.idea}
       <label class="field">
-        Competing version of<select class="input" value={competing} onchange={(e) => (competing = e.currentTarget.value)}>
+        Competing version of<select
+          class="input"
+          title="A competing version is a separate proposal the committee chooses between, one or the other. Amend changes another proposal's wording."
+          value={competing}
+          onchange={(e) => (competing = e.currentTarget.value)}
+        >
           <option value="">None: this stands on its own</option>
           {#each liveSet.proposals.filter((x) => !x.parentId && x.state === "open") as x (x.id)}
             <option value={x.id}>#{x.id} {x.title}</option>
           {/each}
         </select>
-        <span class="help">
-          Amend changes another proposal's wording; a competing version is a separate proposal the committee chooses between, one or the
-          other.
-        </span>
       </label>
     {/if}
     {#if missingFields.length && proposal}<p class="help">
@@ -2285,9 +2292,7 @@
   {/if}
   <details bind:open={blanksOpen}>
     <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
-    {#if blanks.length === 0}<p class="help">
-        A blank is a gap the convention fills in by choosing between options. Select the words and use Make a blank.
-      </p>{/if}
+    {#if blanks.length === 0}<p class="help">None yet. Select the words and use Make a blank.</p>{/if}
     {#each blanks as b, i (b.name)}
       {@const lp = problemFor(`${uid}-blank-${i}-label`)}
       <fieldset class="field">

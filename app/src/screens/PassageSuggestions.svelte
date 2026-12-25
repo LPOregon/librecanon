@@ -537,6 +537,7 @@
     <button
       type="button"
       class="btn"
+      title={`Suggest wording offers text for the author or chair to use.${mayPropose($session, set.id) ? " Amend files a separate proposal for the committee to decide." : ""}`}
       disabled={!ready()}
       onclick={(event) => {
         if (!draft || !origin?.isConnected) origin = event.currentTarget;
@@ -552,10 +553,6 @@
     >
       {draft ? "Resume your draft" : "Suggest wording"}
     </button>
-    <p class="help">
-      Suggest wording offers text for the author or chair to use. {#if mayPropose($session, set.id)}
-        Amend files a separate proposal for the committee to decide.{/if}
-    </p>
   {/if}
   {#if message && !opened}<p class="notice" role="status">{message}</p>{/if}
   {#each record.suggestions as suggestion (suggestion.suggestionId)}

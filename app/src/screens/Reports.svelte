@@ -437,7 +437,6 @@
     {#if history.length}
       <section class="no-print" aria-label="Published editions">
         <h2>Published editions</h2>
-        <p class="help">Each edition is a fixed, dated copy of the Report and Notice. Later changes go in a new edition.</p>
         <p><a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>Latest edition</a></p>
         <ul>
           {#each history as item (item.slug)}

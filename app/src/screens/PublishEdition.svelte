@@ -111,7 +111,7 @@
       void confirm();
     }}
   >
-    <p class="help">An edition is a fixed, dated copy of the Report and Notice. Final is published once.</p>
+    <p class="help">Final is published once.</p>
     <label>
       Designation
       <select bind:value={designation}>
