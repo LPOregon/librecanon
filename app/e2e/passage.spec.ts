@@ -992,7 +992,7 @@ for (const choice of ["keep", "accept"] as const) {
     await dialog.getByRole("button", { name: "Propose", exact: true }).click();
     await expect.poll(() => sent.length).toBe(1);
     const body = sent[0]!.body;
-    // Filing from an idea asks for a title; fileNow typed one.
+    // Filing from an idea asks for a title; the test typed one.
     expect(body["title"]).toBe("Filed from the text");
     const text = body["changes"][0].text as string;
     expect(text).toContain(chosen);
