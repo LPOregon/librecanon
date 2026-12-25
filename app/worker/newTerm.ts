@@ -36,9 +36,11 @@ type Open = {
 
 const bad = () => refuse(400, "bad-request");
 
+/** Open proposals one close can take. */
+const MAX_ROWS = 2000;
 /** The admin's choice for each row, or undefined when any is malformed or a number repeats. */
 function parseRows(v: unknown): Choice[] | undefined {
-  if (!Array.isArray(v) || v.length > 2000) return undefined;
+  if (!Array.isArray(v)) return undefined;
   const out: Choice[] = [];
   for (const r of v) {
     if (!isObj(r) || Object.keys(r).some((k) => !["number", "outcome", "note", "ratifyStatus"].includes(k))) return undefined;
@@ -60,6 +62,7 @@ function parseRows(v: unknown): Choice[] | undefined {
 export async function newTerm(ctx: Ctx): Promise<Response> {
   const { db, member, body, now } = ctx;
   const { set, expectedDataVersion, expected } = body;
+  if (Array.isArray(body["rows"]) && body["rows"].length > MAX_ROWS) return refuse(409, "too-many-open");
   const rows = parseRows(body["rows"]);
   if (
     typeof set !== "string" ||

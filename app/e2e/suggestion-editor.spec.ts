@@ -129,6 +129,29 @@ test("reviewing a suggestion on the current wording shows no review box already 
   await expect(review.getByRole("button", { name: "Accept reviewed wording" })).toBeEnabled();
 });
 
+test("a suggestion cannot be accepted or reviewed while an amendment is under consideration, and says why", async ({ page }) => {
+  await signIn(page);
+  let suggestions: unknown[] = [];
+  await page.route("**/api/passage-ideas?*", (route) =>
+    route.fulfill({ json: { ...discussion, canEdit: true, canDismiss: true, amendmentPending: true, suggestions } }),
+  );
+  await page.route("**/api/wording-suggestions", (route) => {
+    const { suggestionId, sourceRev, range, replacement } = route.request().postDataJSON();
+    suggestions = [{ suggestionId, sourceRev, range, replacement, excerpt: "x", author: "Ines", disposition: "open" }];
+    return route.fulfill({ status: 201, json: { ok: true, dataVersion: 1 } });
+  });
+  await page.goto(proposalPath);
+  await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+  const field = sheet.getByLabel("Replacement wording");
+  await field.fill((await field.inputValue()).replaceAll("forty-five", "sixty"));
+  await sheet.getByRole("button", { name: "Save suggested wording" }).click();
+  const saved = page.locator("article[id^='wording-']");
+  await expect(saved.getByText("This can be accepted once the amendment under consideration is decided.")).toBeVisible();
+  await expect(saved.getByRole("button", { name: /^(Accept|Review)/ })).toHaveCount(0);
+  await expect(saved.getByRole("button", { name: /^(Decline|Dismiss)/ })).toBeVisible();
+});
+
 /** Selects `phrase` inside the first paragraph that contains `inside`, as a mouse selection would. */
 async function selectIn(page: Page, inside: string, phrase: string) {
   await page

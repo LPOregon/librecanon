@@ -571,7 +571,9 @@
   </button>
 {/snippet}
 <Sheet bind:open={withdrawOpen} title="{wdAction === 'restore' ? 'Restore' : 'Withdraw'} #{proposal.id}?" footer={withdrawFooter}>
-  {#if wdAction === "withdraw"}<p>It stays in the record, marked withdrawn, and its amendments go with it. You can restore it later.</p>
+  {#if wdAction === "withdraw"}<p>
+      It stays in the record, marked withdrawn, and its amendments go with it. You can restore it later in this cycle.
+    </p>
   {:else}<p>It returns to the list with the status and wording it had when it was withdrawn. Its history shows both steps.</p>{/if}
   {#if !isAuthor}
     <p class="help">Say why you are acting on someone else's draft.</p>

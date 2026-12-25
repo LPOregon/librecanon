@@ -59,7 +59,7 @@ This is for reading before a meeting; the committee's Report and Notice are unde
 
 Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
-You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
+You can withdraw your own comment: it is marked "Withdrawn by author". On a private site its text stays readable, folded away; on a public or redacted site the text is no longer shown. The committee's backup keeps it.
 Printed pages, downloaded copies and published editions keep what they held.
 
 ## Who can read what

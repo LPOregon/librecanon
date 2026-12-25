@@ -1,5 +1,6 @@
 <script lang="ts">
   // A proposal's comments inside its note on the Text screen (SPEC §9): read, write and withdraw where the words are.
+  import { withdrawAsk } from "../core/proposalView";
   import { refusalText, saveWrite } from "../core/client";
   import { fmtDateTime, fmtRelative } from "../core/format";
   import { markActivity, markVisit } from "../core/proposalActivity";
@@ -78,7 +79,9 @@
       <span class="name">{c.by}</span>
       <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
     </header>
-    {#if c.withdrawnAt}
+    {#if c.withdrawnAt && !c.body}
+      <p class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</p>
+    {:else if c.withdrawnAt}
       <details>
         <summary class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</summary>
         {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
@@ -90,7 +93,7 @@
       {#if may && c.id !== undefined && (redacted || c.by === $session?.name)}
         {@const id = c.id}
         {#if asking === id}
-          <p role="alert">Withdraw this comment? It stays in the record, marked withdrawn by author, and cannot be edited.</p>
+          <p role="alert">{withdrawAsk($snapshot?.visibility)}</p>
           <div class="toolbar">
             <button type="button" class="btn" disabled={blocked} onclick={() => void withdraw(id)}>Withdraw comment</button>
             <button type="button" class="btn is-plain" onclick={() => (asking = null)}>Cancel</button>

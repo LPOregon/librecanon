@@ -12,7 +12,7 @@
   import { loadPassages } from "../core/passageClient";
   import { hashFor } from "../core/route";
   import { markOwnActivity } from "../core/proposalActivity";
-  import { readersLine } from "../core/proposalView";
+  import { readersLine, withdrawLine } from "../core/proposalView";
   import { ensureWorkerSession, session, sessionEpoch } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { refreshSnapshot, snapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
@@ -423,7 +423,7 @@
   {#if main === "idea"}
     <p class="meta">The chair sees this under Waiting for you and can file it as a proposal{redacted ? "" : ", crediting you"}.</p>
   {:else if !d.target}
-    <p class="meta">{readersLine($snapshot?.visibility)} You can withdraw it, but it stays readable.</p>
+    <p class="meta">{readersLine($snapshot?.visibility)} {withdrawLine($snapshot?.visibility)}</p>
   {:else if agree}
     <p class="meta">
       {main ? "Record as agreed wording" : "This"} replaces the wording of #{p?.id} and records that the committee agreed it.

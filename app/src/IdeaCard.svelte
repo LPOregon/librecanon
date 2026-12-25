@@ -54,7 +54,7 @@
     return () => (live = false);
   });
 
-  const wording = $derived(!!idea.changes?.length && !idea.filed);
+  const wording = $derived((!!idea.changes?.length || !!idea.worded) && !idea.filed);
   const own = $derived(!!record?.mine);
   /** A comment's title is its first line: open, the whole comment says it once. */
   const repeats = $derived(open && !!record?.idea?.question.replace(/\s+/g, " ").trim().startsWith(idea.title));
@@ -70,7 +70,7 @@
 
 <div class="margin-card" data-proposal-id={idea.ideaId}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
-    <span class="meta">{idea.author} · {idea.changes?.length ? "Suggested wording" : "Comment"}</span>
+    <span class="meta">{idea.author} · {wording ? "Suggested wording" : "Comment"}</span>
     {#if !repeats}<span class="note-title">{idea.title}</span>{/if}
     <span class="meta">
       {idea.replyCount ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt

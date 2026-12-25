@@ -433,6 +433,9 @@ const WORDS: Record<string, string> = {
   "not-found": "That could not be found. It may have been removed.",
   "unknown-alternative": "One of the alternatives named is not in this document set.",
   "too-large": "That is too large to save.",
+  "too-many-lines": "This wording has too many lines to save: the limit is twice the adopted document's lines plus 200.",
+  "too-many-ideas":
+    "There are already 20 open comments and suggested wordings by this person on this document. Resolve or take back one first.",
   decided: "It has been decided, so that cannot change.",
   folded: "It has been folded into its parent.",
   "out-of-package": "This proposal is no longer recommended.",
@@ -453,10 +456,12 @@ const WORDS: Record<string, string> = {
   "parent-closed": "A proposal it amends is closed.",
   "amendment-locked": "The vote on an amendment of it is open.",
   "not-withdrawn": "It is not withdrawn.",
+  "cycle-over": "Its cycle has closed, so it can’t be restored. Propose it again in this cycle.",
   conflict: "Another change landed first. Reload and try again.",
   "address-in-use": "That address already belongs to someone on the list.",
   "term-incomplete": "Finish the previous new term (clear its committee's roles) before closing another cycle.",
-  "cycle-report-too-large": "The frozen cycle report is too large to store. The cycle remains open.",
+  "cycle-report-too-large":
+    "The report of this cycle is too large to store, usually because of long comments and reasons. Posted comments cannot be shortened, so ask authors to shorten long reasons in proposals still being drafted, then try again. The cycle remains open.",
   "invalid-backup-file": "That file is not a backup, or it is incomplete.",
   "backup-interrupted": "The backup transfer was interrupted, and the live record was not changed. Try again.",
   "backup-version-changed": "The records changed during export. Download the backup again.",
@@ -467,6 +472,8 @@ const WORDS: Record<string, string> = {
   "term-advanced": "This new term has already moved on. Check the current record.",
   "archive-changed": "The record changed after the archive was downloaded. Download the cycle archive again before clearing roles.",
   "rows-changed": "The open proposals changed since this list was read. Check the list again.",
+  "too-many-open":
+    "More than 2,000 proposals are open, which is more than one close can take. Decided ones count and cannot be withdrawn; withdraw undecided ones no longer wanted, then try again.",
   "cycle-used":
     "The cycle cannot be changed this way: filed proposals sit under the current cycle, or that cycle name was used before. To move on, start a new term with an unused name.",
   "passed-first":

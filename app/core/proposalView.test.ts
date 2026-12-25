@@ -1,5 +1,16 @@
 import { expect, test } from "vitest";
-import { decidedTitle, eligibleStatuses, heldOver, histMeta, isMine, latestRecorded, onForNextCall, readersLine } from "./proposalView";
+import {
+  decidedTitle,
+  eligibleStatuses,
+  heldOver,
+  histMeta,
+  isMine,
+  latestRecorded,
+  onForNextCall,
+  readersLine,
+  withdrawLine,
+  withdrawAsk,
+} from "./proposalView";
 import type { SnapProposal } from "./snapshot";
 import type { SetSnapshot, StatusEntry } from "./snapshot";
 
@@ -78,6 +89,11 @@ test("the list's views: mine takes my proposals and amendments to them; next cal
 test("the readers of a post follow the site's setting", () => {
   expect(readersLine("public")).toBe("Anyone can read this, with your name.");
   expect(readersLine("redacted")).toBe("Anyone can read this, without your name.");
+  expect(withdrawAsk("private")).toContain("It stays in the record");
+  for (const v of ["public", "redacted"] as const) expect(withdrawAsk(v)).toContain("Its words are hidden while anyone can read this site");
+  expect(withdrawLine("private")).toBe("You can withdraw it, but it stays readable.");
+  for (const v of ["public", "redacted"] as const)
+    expect(withdrawLine(v)).toBe("You can withdraw it, which hides its words while anyone can read this site.");
   expect(readersLine("private")).toBe("Only people on this site’s sign-in list can read this, with your name.");
 });
 

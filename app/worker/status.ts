@@ -417,7 +417,11 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (def?.decided === true && !current) return refuse(409, "stale-revision");
     if (amending) return refuse(409, "amendment-pending");
     if (def?.decided === true && unverified) return refuse(409, "base-unavailable");
+    // A result with no vote open cannot change a decided text: opening the vote is what reopens the decision above (SPEC §5).
+    const above = def?.decided === true && derived.lock !== "considering" ? (await ancestors()).filter((a) => a.open) : [];
+    if (above.some((a) => a.reopen)) return refuse(409, "parent-decided");
     return plan({
+      above,
       statusId: req.status!,
       boundRev: def?.decided === true ? row.current_rev : null,
       asAmended: req.asAmended ?? folded !== null,

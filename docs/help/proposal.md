@@ -26,7 +26,7 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 
 The chair's next step is shown on the proposal, here and in its note on Text, one step at a time.
 
-1. **Open.** The author can change the wording, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later.
+1. **Open.** The author can change the wording, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later in the same cycle.
 2. **Vote open.** The chair chooses **Open the vote** when the committee takes it up. The wording is frozen: a change goes in as an amendment, or the chair records it as the wording the committee agreed. **Close the vote** lets the author change it again without a decision.
 3. **Decided.** After the committee decides in its meeting, the chair chooses the outcome and how it was decided. The record keeps both, with the exact wording.
 4. **Reported.** A recommended proposal needs its Report explanation (below) before an edition can be published.
@@ -80,7 +80,7 @@ That text explains the recommendation; it never changes the wording that was vot
 Your comment stays on the record, and everyone who can read this committee's proposals can read it.
 Your name is shown with it, unless the site hides names.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
-You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
+You can withdraw your own comment: it is marked "Withdrawn by author". On a private site its text stays readable, folded away; on a public or redacted site the text is no longer shown. The committee's backup keeps it.
 Printed pages, downloaded copies and published editions keep what they held.
 
 ## Who can read what

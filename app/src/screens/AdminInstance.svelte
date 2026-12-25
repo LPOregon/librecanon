@@ -104,6 +104,9 @@
         </div>
       {/each}
     </fieldset>
+    {#if visibility === "private" && $snapshot && $snapshot.visibility !== "private"}
+      <p class="help">Once private, everyone on the committee's list can again read the words of comments their authors withdrew.</p>
+    {/if}
     {#if opening}
       <!-- The label's text stays on one line: the e2e spec finds it by a regex over the label's text, which a wrapped line breaks. -->
       <!-- prettier-ignore -->

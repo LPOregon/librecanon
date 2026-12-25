@@ -357,7 +357,8 @@ text}`). Amendments and declared minority reports are not eligible (`400`; `409 
 minority report keeps the words its signers signed. The submission is bound to the standing decision
 (`status_events.id`), the revision that decision voted, the exact heading, and the acceptance it would
 replace (`expected`, 0 for none); its text (at most 10,000 characters, a body section's limit) never
-changes. The set's chair accepts one as written (`POST /api/proposal/<n>/rationale/accept {set, id,
+changes. A person's new submission for the same decision and heading replaces their own one still waiting, so accepting the
+replaced one is `404` (decided 2026-12-25, #186). The set's chair accepts one as written (`POST /api/proposal/<n>/rationale/accept {set, id,
 decision, revision}`); acceptance takes no text and no authorship from the client. Both writes recheck
 the role, an open proposal, the same decision standing (no event since other than a placement vote or
 a count correction), the same set configuration and the same latest acceptance inside the guarded
@@ -629,7 +630,7 @@ statuses:
   3. **Vote not open:** **Open the vote** and **Hold over**, with "Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed."
   4. **Vote open:** one button per outcome (the set's deciding statuses, `eligibleStatuses`), then **Hold over** and **Close the vote**.
   A result between meetings is therefore recorded only while the vote is open, so members have seen the frozen wording first. The Worker still accepts a decided status on an item whose
-  vote is not open; the app sends one only in a meeting (below). An outcome opens a short form: **Decided on**, **Ballot or meeting** (optional), then **Without objection**, **By consensus**, or a count with
+  vote is not open; the app sends one only in a meeting (below). Below a standing decision it refuses one (`409 parent-decided`, checked again in the batch), because only **Open the vote** reopens that decision (#187). An outcome opens a short form: **Decided on**, **Ballot or meeting** (optional), then **Without objection**, **By consensus**, or a count with
   **Record count**; each of the three records at once. It names a competing proposal already in the package. Everyone who can read the note sees, in words and without names, that the vote is
   open and since when, the result, a hold-over, and what was recorded earlier; the full record says who.
 - **The meeting** (decided 2026-12-25, #183). On Text the chair presses **Start meeting** and a bar at the bottom walks through what is left to decide, one item at a time.
@@ -690,7 +691,8 @@ statuses:
   decision lock.
 - **A withdrawn proposal can be restored** by its author or the chair while its cycle is open: the
   Worker sets `proposals.state = 'open'`, appends a `'restore'` event, and returns it with the
-  status and lock state it had. Its history shows both events. A person other than the author who
+  status and lock state it had. Once the set is in another cycle (told apart by slug, §11: a relabel is the same cycle) the restore is refused (`409 cycle-over`, checked again in the batch; #187)
+  and the app does not offer it. Its history shows both events. A person other than the author who
   withdraws or restores a draft (in practice the chair) must say why in a note, so the history shows
   why someone else acted on the author's draft; the Worker refuses it without one (`400 note-required`,
   an audit-trail rule).
@@ -897,6 +899,12 @@ All merge and redline computation is pure TypeScript (`app/core/merge/*`), share
 browser and the Worker (`/api/snapshot`).
 
 ### Inputs
+
+**Length (decided 2026-12-25, #186).** A document in a proposal, amendment or idea has at most twice the adopted document's lines plus 200
+(`413 too-many-lines`), checked on every write of wording: propose, edit, agree, an idea's capture, edit and filing, and suggesting,
+offering or accepting a wording suggestion. Folding, rebasing, carrying into a new term and importing are not checked, so they can leave
+longer wording, and its next edit must fit. Each rebuild of the snapshot diffs the wording against the adopted text, and that work grows with both line counts. The limit
+bounds the work; it does not make the worst case cheap on a long document.
 
 For a selection, take each selected proposal's **full text at its current revision** (a child's
 text already includes its parent's changes). Base = each document's adopted text in D1 `documents`
@@ -1296,7 +1304,7 @@ writer or restore cannot store text no reader can parse; `snapshot_body.body` (n
 9. **`comments`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`,
    `author_fingerprint`, `author_name`, `quote` (nullable, verbatim with newlines), `body`
    (verbatim), `created_at`, `committee_only` (default 0), a private reply UUID for internal replies, and on ordinary comments only
-   `reply_to` (the public comment answered) and `withdrawn_at` (the author's withdraw; text kept, §9).
+   `reply_to` (the public comment answered) and `withdrawn_at` (the author's withdraw; the row keeps the text, §9).
    The snapshot selects ordinary comments.
 10. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
    `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'agree' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed' | 'placement' | 'correction'`),
@@ -2063,7 +2071,7 @@ member to choose wording or reconcile in the wording field.
 
 **Comment where you read (decided 2026-12-24; #181).** A comment is written and read on Text, without leaving the paragraph.
 - **On a proposal:** its open note shows its comments and the field. The line above Post names who can read it by the instance's visibility (`readersLine`, `core/proposalView.ts`; decided 2026-12-25, #184),
-  then “You can withdraw it, but it stays readable.” Private: “Only people on this site’s sign-in list can read this, with your name.” Public: “Anyone can read this, with your name.”
+  then, on a private instance, “You can withdraw it, but it stays readable.” and on any other “You can withdraw it, which hides its words while anyone can read this site.” Private: “Only people on this site’s sign-in list can read this, with your name.” Public: “Anyone can read this, with your name.”
   Redacted: “Anyone can read this, without your name.”, since a member is served the same stripped names. Its author can withdraw it (below).
 - **On adopted text:** a box under the paragraph, with the selected words quoted. The line reads “Only people on the committee will see this,
   with your name. It stays on the record.” There is no title field: the title is the comment's first line cut to 120 characters. After Post
@@ -2126,7 +2134,8 @@ preserve all characters outside the target. The author can accept or dismiss whi
 with no author fingerprint (a seeded or imported one), or whose author is no longer a member or the chair, has no author to do it,
 so the set's chair accepts or dismisses its suggestions on the same terms; while the author can answer, the chair cannot
 (decided 2026-12-05, #112; departed authors 2026-12-24, #181). An author who gets the role back answers again.
-Acceptance appends a revision and records the suggestion disposition together. Concurrent
+Acceptance appends a revision and records the suggestion disposition together. It is refused with `409 amendment-pending` while an
+amendment to the proposal, at any level below, is under consideration, as agreed wording is (§5; #187); the screens then say so in place of Accept, and declining stays. Concurrent
 suggestions retain their individual source wording. When the source changes during composition
 or review, retain unsent replacement wording, identify the earlier target and require a fresh
 comparison and explicit review against the current target. Pending suggestions can open an
@@ -2180,8 +2189,10 @@ in the full admin archive.
   names the one it answers ("replying to Name"). Anyone who may comment may reply; a reply to a comment on another proposal, a
   private reply or a missing comment is `404`.
 - **Withdraw** (`POST /api/comment/withdraw {set, id}`; 2026-12-09) is the author's alone, while they still hold a role in the set:
-  it stamps `withdrawn_at` once. The text stays in the record (and in exports and the snapshot, as `withdrawnAt`) under
-  "Withdrawn by author", folded away; there is no edit and no undo. Anyone else's withdraw, a second one, or one on a private
+  it stamps `withdrawn_at` once. The row and a backup keep the text. On a private instance the snapshot serves it, folded away under
+  "Withdrawn by author"; on a public or redacted one the snapshot, and every report made from it afterwards, has the
+  comment with an empty body and no quote (decided 2026-12-25, #187). An instance made private again serves the words to its members, and
+  Admin says so before the change is saved. There is no edit and no undo. Anyone else's withdraw, a second one, or one on a private
   reply is `404`. Redaction keeps `replyTo` and `withdrawnAt`, which carry no identity. Withdraw asks for an inline
   confirmation first.
 - **Withdraw a wording suggestion** (`POST /api/wording-suggestions/:id/withdraw {set}`; 2026-12-09) mirrors it: the author's
@@ -2193,6 +2204,9 @@ in the full admin archive.
   asks for an inline confirmation first.
 - **An unfiled idea always holds a question or wording.** Editing one, or accepting a suggestion on one, so that it would hold
   neither is `409 needs-wording`; a backup holding such an idea would be refused on restore.
+- **At most 20 open ideas per person on a document** (decided 2026-12-25, #186): the next one, or reopening a resolved one, is
+  `409 too-many-ideas`. Filed and resolved ideas do not count, and a resent capture is answered as before. The document's list sends an open
+  idea's wording; for a resolved one it says only that there is some (`worded`), and the full record carries it.
 - The editor sends selected wording as an editable Markdown blockquote in `body`.
   The API also accepts a separate `quote` field and renders it for comments that use it.
 - Comments render through the single Markdown component, no raw HTML (§10, §20).
@@ -2580,7 +2594,7 @@ listed in the D1 members tables acts within their role, and **Sign in** / write 
 permanent-record notice inline (acknowledged on the session's first write, or shown directly
 above the submit action): "Your name, proposals and comments are permanent and visible to
 everyone who can read this committee's proposals. Names in the change history stay after you
-leave the committee's list." Under the comment box the notice is one short line (who can read it, and whether with the writer's name, by the site's visibility; then "You can withdraw it, but it stays readable."); the full wording is in Help (`docs/help/proposal.md`, What stays on the record). A posted comment's text is never removed: its author can withdraw it (§9), which folds it away under "Withdrawn by author" and keeps the text in the record, so no notice offers removal (decided 2026-11-30; withdraw added 2026-12-09). Minority-report signatures (§5) are part of that record once their signer leaves the roster. The wording holds for every `visibility` value.
+leave the committee's list." Under the comment box the notice is one short line (who can read it, and whether with the writer's name, by the site's visibility; then what withdrawing does, §9); the full wording is in Help (`docs/help/proposal.md`, What stays on the record). A posted comment's text is never deleted: its author can withdraw it (§9), which marks it "Withdrawn by author" and, on a public or redacted instance, stops serving its words; the database and backups keep them, so no notice offers deletion (decided 2026-11-30; withdraw added 2026-12-09, words withheld 2026-12-25). Minority-report signatures (§5) are part of that record once their signer leaves the roster. The wording holds for every `visibility` value.
 A person who is signed in but not in the tables sees the standing not-on-list banner with **Sign out**
 (§8, Sign-in; #21), never a Cloudflare error.
 
@@ -2650,7 +2664,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
      The same transaction sets the new cycle (its slug must be new to the set: `409 cycle-used`; Committee settings and Admin import refuse any change of cycle while a filed proposal sits under the held one, or to a slug a filed proposal already uses: New term is how a set moves on) and the next convention
      through the Committee settings validator, clears the chair's report order and deletes the set’s rankings and machine reviews.
      It is bound to the `data_version` the list was read at, so any write landing after that (a status, a proposal, a
-     second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`). The same transaction
+     second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`), at most 2,000 of them (`409 too-many-open`). The same transaction
      saves the set's latest close receipt, outgoing proposal identifiers and live report. The close is refused if the frozen report
      exceeds the D1 row limit. Admin can resume the archive by receipt
      after reload, a lost response or a cycle rename. A pending receipt prevents a second close. The admin export holds the
@@ -4148,7 +4162,7 @@ The permanent-record notice, optional tally-only recording and limited deletion 
 apply across snapshots, editions, archives and browser copies. `redacted` is only
 structured-identity stripping, including roll calls and any newly added identity fields; free prose,
 links and contextual clues can still identify people. That includes a name typed by hand after `@` in a public comment (only the picker
-withholds names there, §9) and the text of a withdrawn comment, which is still served. Audit every output's projection rather than
+withholds names there, §9). A withdrawn comment's text is not served there or on a public instance (§9); copies made before keep it. Audit every output's projection rather than
 assuming a private instance makes a public export safe. Removal stops future authorized access within
 the documented bounds; it cannot retract downloaded records or previously public data.
 

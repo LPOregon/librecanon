@@ -3,6 +3,7 @@
 // that transaction (not from a list read beforehand), so an amendment proposed or a write landing meanwhile cannot be missed
 // or make the withdrawal fail. A recorded decision (adopted or rejected) stays as it is. Withdraw and restore change the
 // proposal's state, never its status or lock.
+import { cycleSlug } from "../core/admin";
 import { refuse } from "./read";
 import { alternativesRefusal, parseAlternatives } from "./propose";
 import { badDate, decisionDate, isDate } from "./status";
@@ -31,6 +32,8 @@ type Row = {
   lock_state: string;
   status_id: string;
   current_rev: number;
+  cycle?: string | null;
+  set_cycle?: string | null;
 };
 
 /** The ids below a proposal, at any depth (?1 = set, ?2 = proposal id). */
@@ -65,7 +68,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   const check = async (): Promise<Response | Row> => {
     const row = await db
       .prepare(
-        "SELECT id, parent_id, proposer_fingerprint, state, lock_state, status_id, current_rev FROM proposals WHERE set_id = ? AND number = ?",
+        `SELECT id, parent_id, proposer_fingerprint, state, lock_state, status_id, current_rev, cycle, (SELECT json_extract(config_json, '$.cycle') FROM sets WHERE id = proposals.set_id) AS set_cycle FROM proposals WHERE set_id = ? AND number = ?`,
       )
       .bind(set, Number(numberText))
       .first<Row>();
@@ -75,6 +78,8 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
     if (row.proposer_fingerprint !== member.fingerprint && note === undefined) return refuse(400, "note-required");
     if (action === "restore") {
       if (row.state !== "withdrawn") return refuse(409, "not-withdrawn");
+      // By slug, as Committee settings tells cycles apart: a relabel is not another cycle.
+      if (cycleSlug(row.cycle ?? "") !== cycleSlug(row.set_cycle ?? "")) return refuse(409, "cycle-over");
       if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
       // Every ancestor, not only the parent: an adopted amendment can stay open between a withdrawn proposal and its withdrawn amendment.
       if (await db.prepare(CLOSED_ABOVE).bind(set, row.id).first()) return refuse(409, "parent-closed");
@@ -148,6 +153,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
           row.status_id,
         ), // the same item the right and the event were judged on, not another that holds the number after a backup restore
         guard(db, `NOT EXISTS (${CLOSED_ABOVE})`, set, row.id),
+        guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.cycle') IS ?)", set, row.set_cycle ?? null),
         event("restore"),
         setState("open"),
         bump(db, now),

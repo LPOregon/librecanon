@@ -161,6 +161,12 @@ describe("POST /api/proposal/<n>/agree", () => {
     expect(await lastEvent()).toMatchObject({ event_kind: "status", bound_rev: 2, consensus: 1 });
   });
 
+  it("refuses agreed wording over the line limit", async () => {
+    await pending();
+    const over = await agree(1, await wording(AGREED + "Line.\n".repeat(300)));
+    expect([over.status, await json(over)]).toEqual([413, { error: "too-many-lines" }]);
+  });
+
   it("refuses to agree wording on a declared minority report", async () => {
     await pending();
     await addProposal(t.db, { set: "birthday-party", id: "Z", number: 9, changes: {} });

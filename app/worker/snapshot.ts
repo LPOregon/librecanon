@@ -38,12 +38,14 @@ export const WORDING_REV =
 export const REVISED_AT =
   "(SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree'))";
 
+/** With `comments`: its words are served. A withdrawn one's only on a private instance (SPEC §20); the row and the backup keep them. */
+export const SERVED = "(comments.withdrawn_at IS NULL OR EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = 'private'))";
 const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
   `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${REVISED_AT} AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
-  "SELECT id, set_id, proposal_id, author_name, quote, body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
+  `SELECT id, set_id, proposal_id, author_name, CASE WHEN ${SERVED} THEN quote END AS quote, CASE WHEN ${SERVED} THEN body ELSE '' END AS body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id`,
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
   // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
@@ -56,7 +58,7 @@ const QUERIES = [
   // The revisions a decision or consideration bound (SPEC §5): their wording is served beside the entry.
   "SELECT r.set_id, r.proposal_id, r.rev, r.blanks_json, r.changes_json FROM proposal_revisions r JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id AND r.rev >= p.filed_rev WHERE EXISTS (SELECT 1 FROM status_events e WHERE e.set_id = r.set_id AND e.proposal_id = r.proposal_id AND (e.bound_rev = r.rev OR e.from_rev = r.rev))",
   // The current acceptance per decision and heading only (SPEC §5): a replaced or pending one and whoever supplied any are committee-only (§20).
-  "SELECT r.id, r.set_id, r.proposal_id, r.decision_id, r.bound_rev, r.heading, r.text, r.acceptor_name, r.accepted_at FROM report_rationales r WHERE r.id = (SELECT MAX(x.id) FROM report_rationales x WHERE x.set_id = r.set_id AND x.proposal_id = r.proposal_id AND x.decision_id = r.decision_id AND x.heading = r.heading AND x.accepted_at IS NOT NULL) ORDER BY r.id",
+  "SELECT r.id, r.set_id, r.proposal_id, r.decision_id, r.bound_rev, r.heading, r.text, r.acceptor_name, r.accepted_at FROM report_rationales r WHERE r.accepted_at IS NOT NULL AND r.id = (SELECT MAX(x.id) FROM report_rationales x WHERE x.set_id = r.set_id AND x.proposal_id = r.proposal_id AND x.decision_id = r.decision_id AND x.heading = r.heading AND x.accepted_at IS NOT NULL) ORDER BY r.id",
 ] as const;
 
 const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]> => {

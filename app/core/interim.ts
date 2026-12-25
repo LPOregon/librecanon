@@ -138,7 +138,7 @@ function proposalDetails(
       `${reply ? `Reply to ${inline(reply.by)}` : "Comment"} by ${inline(c.by)} — ${dateText(c.createdAt)}${c.withdrawnAt ? " (withdrawn by author)" : ""}`,
     );
     if (c.quote) lines.push("Quoted text:\n\n" + block(c.quote));
-    lines.push(block(c.body));
+    if (c.body) lines.push(block(c.body));
   }
   if (p.minorityReport) {
     const { for: target, declaredBy, declaredAt, signers } = p.minorityReport;

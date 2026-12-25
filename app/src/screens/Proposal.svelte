@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cycleSlug } from "../../core/admin";
   import {
     activityChanged,
     activityLabel,
@@ -67,6 +68,7 @@
     heldOver as heldOverOf,
     histMeta,
     STATE_WORDS,
+    withdrawAsk,
   } from "../../core/proposalView";
   import type { Correction, Placement, SetSnapshot, StatusEntry } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
@@ -387,7 +389,7 @@
         danger: true,
         run: () => decisionSheets?.openWithdraw("withdraw"),
       });
-    if ((isAuthor || isChair) && proposal.state === "withdrawn") {
+    if ((isAuthor || isChair) && proposal.state === "withdrawn" && cycleSlug(proposal.cycle ?? "") === cycleSlug(set.config.cycle ?? "")) {
       list.push({
         label: "Restore",
         zone: 2,
@@ -1126,8 +1128,10 @@
                   {#if answered}<a class="meta" href={`#comment-${c.replyTo}`}>replying to {answered.by}</a>{/if}
                   <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
                 </header>
-                <!-- A withdrawn comment keeps its text in the record, folded away (SPEC §9). -->
-                {#if c.withdrawnAt}
+                <!-- A withdrawn comment keeps its text in the record: folded away on a private site, not served on any other (SPEC §9). -->
+                {#if c.withdrawnAt && !c.body}
+                  <p class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</p>
+                {:else if c.withdrawnAt}
                   <details>
                     <summary class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</summary>
                     {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
@@ -1156,7 +1160,7 @@
                     </div>
                     {#if confirmWithdraw === id}
                       <p role="alert" class="no-print">
-                        Withdraw this comment? It stays in the record, marked withdrawn by author, and cannot be edited.
+                        {withdrawAsk($snapshot?.visibility)}
                         <button
                           type="button"
                           class="btn"

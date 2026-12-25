@@ -523,7 +523,9 @@ async function ideasOf(page: Page, me: string, answers: Array<201 | "lost"> = []
   });
   await page.route("**/api/passage-ideas?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
-    if (query.has("doc")) return route.fulfill({ json: { dataVersion: 1, ideas } });
+    // As the Worker sends it: a resolved idea says that it holds wording, not what the wording is.
+    const listed = ideas.map(({ changes, ...i }) => (i.resolvedAt ? { ...i, ...(changes.length && { worded: true }) } : { ...i, changes }));
+    if (query.has("doc")) return route.fulfill({ json: { dataVersion: 1, ideas: listed } });
     const idea = ideas.find((i) => i.ideaId === query.get("idea"));
     if (!idea) return route.fallback();
     const canFile = me === "Jeanne Sato";

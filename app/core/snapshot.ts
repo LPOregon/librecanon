@@ -209,7 +209,7 @@ export type StateEvent = {
   to?: string;
 };
 
-/** `replyTo`: the id of the public comment this one answers; `withdrawnAt`: when its author withdrew it, its text kept (SPEC §9). */
+/** `replyTo`: the id of the public comment this one answers; `withdrawnAt`: when its author withdrew it, its text kept in the row and the backup, and served only on a private instance (SPEC §9). */
 export type SnapComment = {
   id?: number;
   by: string;

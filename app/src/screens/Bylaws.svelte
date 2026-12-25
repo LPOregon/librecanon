@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cycleSlug } from "../../core/admin";
   import { tuck } from "../tuck";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { flushSync, tick, untrack } from "svelte";
@@ -720,7 +721,7 @@
         date: new Date().toLocaleDateString("en-CA"),
       }),
     );
-    const done = action === "withdraw" ? `#${p.id} withdrawn. You can restore it from “Yours”.` : `#${p.id} restored.`;
+    const done = action === "withdraw" ? `#${p.id} withdrawn. You can restore it from “Yours” in this cycle.` : `#${p.id} restored.`;
     const failed = (text: string, unsettled = false) => (problem = { id: p.id, action, text, unsettled });
     if (out.kind === "saved") {
       toaster?.show(done);
@@ -1570,9 +1571,11 @@
                   · no reason yet{/if}
                 {#if p.state === "withdrawn"}
                   · withdrawn
-                  <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void setWithdrawn(p, "restore")}>
-                    Restore
-                  </button>
+                  {#if cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
+                    <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void setWithdrawn(p, "restore")}>
+                      Restore
+                    </button>
+                  {/if}
                 {/if}
               </span>
             {/each}

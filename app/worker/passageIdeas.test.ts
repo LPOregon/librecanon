@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex as setSha } from "../core/hash";
 import { buildInterimRecord } from "../core/interim";
 import type { Snapshot } from "../core/snapshot";
@@ -288,6 +288,86 @@ it("files the same item and its exact saved wording once", async () => {
   ]);
 });
 
+const ideaNo = (n: number) => `82468298-f890-4fd7-9b51-${String(n).padStart(12, "0")}`;
+const resolve = (ideaId: string, resolved: boolean, as?: string, d = deps()) =>
+  call(`${route}/${ideaId}/resolve`, { set: "birthday-party", resolved }, as, d);
+
+it("refuses a person's 21st open idea on a document, answers a resent one, and counts a reopened one", async () => {
+  for (let n = 1; n <= 20; n++) expect((await capture({ ideaId: ideaNo(n) })).status).toBe(201);
+  const over = await capture({ ideaId: ideaNo(21) });
+  expect([over.status, await json(over)]).toEqual([409, { error: "too-many-ideas" }]);
+  expect((await capture({ ideaId: ideaNo(20) })).status).toBe(201);
+  expect((await call(route, { set: "birthday-party", ideaId: ideaNo(30), anchor: anchor(), title: "T", question: "Q?" }, lee)).status).toBe(
+    201,
+  );
+  expect((await resolve(ideaNo(1), true)).status).toBe(201);
+  expect((await capture({ ideaId: ideaNo(21) })).status).toBe(201);
+  const reopened = await resolve(ideaNo(1), false);
+  expect([reopened.status, await json(reopened)]).toEqual([409, { error: "too-many-ideas" }]);
+});
+
+describe("the last place under the idea limit", () => {
+  // The check alone: the batch's guard has the same condition, and a wrapped statement cannot join a batch.
+  const ROOM = "SELECT CASE WHEN (SELECT COUNT(*) FROM passage_ideas";
+  const between = (action: () => Promise<unknown>) =>
+    deps({ db: afterRead((sql) => sql.startsWith(ROOM) && sql.endsWith("ELSE 0 END AS ok"), action) });
+  const open = () =>
+    t.db
+      .prepare("SELECT COUNT(*) AS n FROM passage_ideas WHERE resolved_at IS NULL")
+      .first<{ n: number }>()
+      .then((r) => r!.n);
+  beforeEach(async () => {
+    for (let n = 1; n <= 19; n++) expect((await capture({ ideaId: ideaNo(n) })).status).toBe(201);
+  });
+
+  it("goes to one of two new ideas", async () => {
+    const lost = await call(
+      route,
+      { set: "birthday-party", ideaId: ideaNo(21), anchor: anchor(), title: "Timing", question: "Q?" },
+      pat,
+      between(() => capture({ ideaId: ideaNo(20) })),
+    );
+    expect([lost.status, await json(lost)]).toEqual([409, { error: "too-many-ideas" }]);
+    expect(await open()).toBe(20);
+  });
+
+  it("goes to a new idea before a reopened one", async () => {
+    expect((await resolve(ideaNo(1), true)).status).toBe(201);
+    expect((await capture({ ideaId: ideaNo(20) })).status).toBe(201);
+    const lost = await resolve(
+      ideaNo(1),
+      false,
+      pat,
+      between(() => capture({ ideaId: ideaNo(21) })),
+    );
+    expect([lost.status, await json(lost)]).toEqual([409, { error: "too-many-ideas" }]);
+    expect(await open()).toBe(20);
+  });
+
+  it("answers a reopening sent twice as done, both times", async () => {
+    expect((await resolve(ideaNo(1), true)).status).toBe(201);
+    expect((await capture({ ideaId: ideaNo(20) })).status).toBe(201);
+    const twice = await resolve(
+      ideaNo(1),
+      false,
+      pat,
+      between(() => resolve(ideaNo(1), false)),
+    );
+    expect([twice.status, await json(twice)]).toMatchObject([201, { ideaId: ideaNo(1), resolved: false }]);
+    expect(await open()).toBe(20);
+  });
+});
+
+it("lists a resolved idea as worded without sending its wording", async () => {
+  expect((await capture({ draft: worded(with45()) })).status).toBe(201);
+  const listed = async () => ((await json(await get("doc=bylaws", pat))) as { ideas: Record<string, unknown>[] }).ideas[0]!;
+  expect(await listed()).toHaveProperty("changes");
+  expect(await listed()).not.toHaveProperty("worded");
+  expect((await resolve(IDEA, true)).status).toBe(201);
+  expect(await listed()).toMatchObject({ worded: true });
+  expect(await listed()).not.toHaveProperty("changes");
+});
+
 it("lists a question's newest open wording suggestion for its card, and drops it once dismissed", async () => {
   expect((await capture()).status).toBe(201);
   const suggest = (suggestionId: string, replacement: string) =>
@@ -305,6 +385,48 @@ it("lists a question's newest open wording suggestion for its card, and drops it
       201,
     );
   expect(await listed()).not.toHaveProperty("suggestion");
+});
+
+it.each(["resolved", "filed"])("lists no suggested wording for a %s idea", async (state) => {
+  expect((await capture()).status).toBe(201);
+  const body = { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range: anchor() };
+  expect((await call("/api/wording-suggestions", { ...body, replacement: "Allow 50 days." }, alex)).status).toBe(201);
+  const listed = async () => ((await json(await get("doc=bylaws", pat))) as { ideas: Record<string, unknown>[] }).ideas[0];
+  expect(await listed()).toHaveProperty("suggestion");
+  if (state === "resolved") expect((await resolve(IDEA, true)).status).toBe(201);
+  else {
+    expect((await edit(1, with45())).status).toBe(201);
+    expect((await file(2)).status).toBe(201);
+    const later = { target: { number: 1 }, suggestionId: SECOND, sourceRev: 3, range: { ...anchor(), sha: await setSha(with45()) } };
+    const res = await call("/api/wording-suggestions", { ...body, ...later, replacement: "Allow 60 days." }, alex);
+    expect(res.status, await res.clone().text()).toBe(201);
+  }
+  expect(await listed()).not.toHaveProperty("suggestion");
+});
+
+it("refuses an idea's wording over the line limit", async () => {
+  expect((await capture()).status).toBe(201);
+  const over = await edit(1, BASE + "Line.\n".repeat(300));
+  expect([over.status, await json(over)]).toEqual([413, { error: "too-many-lines" }]);
+  const long = BASE + "Line.\n".repeat(300);
+  const captured = await capture({ ideaId: ideaNo(1), draft: worded(long) });
+  expect([captured.status, await json(captured)]).toEqual([413, { error: "too-many-lines" }]);
+  // Stored before the adopted text was shortened, say.
+  expect((await edit(1, with45())).status).toBe(201);
+  await t.db.prepare("UPDATE proposal_revisions SET changes_json = json_set(changes_json, '$[0].text', ?) WHERE rev = 2").bind(long).run();
+  const filed = await file(2);
+  expect([filed.status, await json(filed)]).toEqual([413, { error: "too-many-lines" }]);
+});
+
+it("says that an amendment under consideration holds up accepting", async () => {
+  expect((await capture({ draft: worded(with45()) })).status).toBe(201);
+  expect((await file(1)).status).toBe(201);
+  const changes = [{ doc: "bylaws", baseSha: await setSha(with45()), text: with45().replace("45", "50") }];
+  const amended = await call("/api/propose", { set: "birthday-party", parent: 1, title: "Fifty", sections: [], changes }, lee);
+  expect(amended.status, await amended.clone().text()).toBe(201);
+  expect(await detail()).not.toHaveProperty("amendmentPending");
+  await t.db.prepare("UPDATE proposals SET lock_state = 'considering' WHERE parent_id IS NOT NULL").run();
+  expect(await detail()).toMatchObject({ amendmentPending: true });
 });
 
 it("lets the author alone withdraw an open suggestion, once, keeping its text and marking it withdrawn", async () => {

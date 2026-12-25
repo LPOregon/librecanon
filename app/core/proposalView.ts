@@ -156,3 +156,13 @@ export const readersLine = (visibility: Visibility | undefined): string =>
     : visibility === "redacted"
       ? "Anyone can read this, without your name."
       : "Anyone can read this, with your name.";
+/** The question before a comment is withdrawn (SPEC §9). */
+export const withdrawAsk = (visibility: Visibility | undefined): string =>
+  visibility === "private"
+    ? "Withdraw this comment? It stays in the record, marked withdrawn by author, and cannot be edited."
+    : "Withdraw this comment? Its words are hidden while anyone can read this site, it stays marked withdrawn by author, and this cannot be undone.";
+/** What withdrawing a comment does to its words, for the line under a comment box (SPEC §9). */
+export const withdrawLine = (visibility: Visibility | undefined): string =>
+  visibility === "private"
+    ? "You can withdraw it, but it stays readable."
+    : "You can withdraw it, which hides its words while anyone can read this site.";

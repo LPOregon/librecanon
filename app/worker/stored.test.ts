@@ -257,6 +257,27 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     expect(reply).not.toHaveProperty("withdrawnAt");
   });
 
+  it.each(["public", "redacted"])("a withdrawn comment on a %s instance, without its words", async (visibility) => {
+    await t.db.prepare("UPDATE instance_settings SET visibility = ?, data_version = data_version + 1").bind(visibility).run();
+    await prime();
+    const { id } = (await patched(() => comment(1, { quote: "One." }))) as { id: number };
+    await patched(() => call("/api/comment/withdraw", { set: SET, id }, LEE));
+    const [c] = (await expectCurrent()).sets[1]!.proposals[0]!.comments;
+    expect(c).toMatchObject({ id, body: "", withdrawnAt: expect.any(String) });
+    expect(c).not.toHaveProperty("quote");
+    expect(await t.db.prepare("SELECT quote, body FROM comments").first()).toEqual({ quote: "One.", body: "Said so." });
+  });
+
+  it("a comment withdrawn while private, whose words go once anyone can read the site", async () => {
+    const { id } = (await patched(() => comment(1, { quote: "One." }))) as { id: number };
+    await patched(() => call("/api/comment/withdraw", { set: SET, id }, LEE));
+    await t.db.prepare("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1").run();
+    await prime();
+    const [c] = (await expectCurrent()).sets[1]!.proposals[0]!.comments;
+    expect(c).toMatchObject({ id, body: "" });
+    expect(c).not.toHaveProperty("quote");
+  });
+
   it("filing: a proposal, amendments two deep, and each amendment's stored edit list", async () => {
     await patched(() => propose({ rules: say("Beta.", "Bravo.") }));
     await patched(() => propose({ bylaws: say("Two.", "Dos.") }, 1));

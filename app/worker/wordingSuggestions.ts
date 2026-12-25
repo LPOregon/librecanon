@@ -1,3 +1,4 @@
+import { CONSIDERING_BELOW } from "./lifecycle";
 import { applySuggestion } from "../core/edit/suggestionTarget";
 import { linesOfWording } from "../core/edit/split";
 import { sha256Hex } from "../core/hash";
@@ -16,7 +17,7 @@ import {
   targetOf,
   type PassageTarget,
 } from "./passageIdeas";
-import { baseGuards, baseRefusal, chainBases, MAX_TEXT, revisionRow, type Draft } from "./propose";
+import { baseGuards, chainBases, lengthRefusal, MAX_TEXT, revisionRow, staleRefusal, type Draft } from "./propose";
 import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
@@ -125,6 +126,8 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
   const source = await wordingAt(ctx, set, target, range, replacement);
   if (source instanceof Response) return source;
   if (source.excerpt === replacement) return refuse(409, "text-unchanged");
+  const long = lengthRefusal([{ docId: range.docId, baseSha: source.base, text: source.nextText }], source.bases);
+  if (long) return long;
   return finishWrite(
     ctx,
     set,
@@ -258,6 +261,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   // Accepting changes the wording, which a passed-first proposal keeps as the convention passed it (SPEC §5, R13); dismissing does not.
   if (target.passed_first !== null) return refuse(409, "passed-first");
   if (await isDeclared(db, set, target.id)) return refuse(409, "minority-report");
+  if (await db.prepare(CONSIDERING_BELOW).bind(set, target.id).first()) return refuse(409, "amendment-pending");
   // Relating alternatives leaves the wording as it was (SPEC §5): a suggestion written before it still applies.
   if (
     (reviewedRange && reviewedRange.docId !== suggestion.doc_id) ||
@@ -268,7 +272,8 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);
   if (source instanceof Response) return source;
   const { draft, wording, nextText, bases, base } = source;
-  const refusal = baseRefusal(draft.changes, bases);
+  // The length is checked on the result alone: a suggestion may shorten wording that is over the limit.
+  const refusal = staleRefusal(draft.changes, bases);
   if (refusal) return refusal;
   if (nextText === wording || !nextText.trim()) return refuse(409, "text-unchanged");
   if (inputProblems(splitlines(nextText)).length) return bad();
@@ -276,6 +281,8 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (nextText !== bases.text.get(range.docId)) draft.changes.push({ docId: range.docId, baseSha: base, text: nextText });
   if (draft.changes.length > 10 || draft.changes.reduce((total, c) => total + byteLength(c.text), 0) > MAX_TEXT)
     return refuse(413, "too-large");
+  const long = lengthRefusal(draft.changes, bases);
+  if (long) return long;
   if (draft.changes.length === 0 && (target.number !== null || target.question === "")) return refuse(409, "needs-wording");
   const revision = expectedRev + 1;
   const saved = await finishWrite(
@@ -285,6 +292,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
     [
       ...sameTarget,
       guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND ${NOT_DECLARED})`, set, target.id),
+      guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, target.id),
       unreviewed,
       ...baseGuards(db, set, [...draft.changes, { docId: range.docId, baseSha: base, text: nextText }], bases),
       revisionRow(db, set, target.id, revision, "edit", ctx, draft, { origin: target.origin_text, report: target.report_number }),

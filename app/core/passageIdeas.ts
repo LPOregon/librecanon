@@ -56,8 +56,10 @@ export type IdeaSummary = {
   /** Replies by people with a role, from the list read only (absent when none). */
   replyCount?: number;
   filed: { id: string; number: number } | null;
-  /** The unfiled wording for this document, from the list read only. */
+  /** The unfiled wording for this document, from the list read only; a resolved idea has `worded` instead. */
   changes?: { docId: string; baseSha: string; text: string }[];
+  /** A resolved idea that holds wording, which only its full record carries. */
+  worded?: true;
   /** An idea with no wording: its newest open wording suggestion, from the list read only, so the card can show the change. */
   suggestion?: { range: SuggestionRange; replacement: string };
 };
@@ -102,6 +104,8 @@ export type PassageRecord = {
   proposer: "self" | "other" | null;
   /** May write an idea's wording and accept suggestions: the author, or the set's chair where none can answer (SPEC §9). */
   canEdit: boolean;
+  /** Set while an amendment below is under consideration: no suggestion can be accepted until it is decided (SPEC §9). */
+  amendmentPending?: true;
   canDismiss: boolean;
   /** May file this idea as a proposal: its author, or the set's chair (SPEC §9). */
   canFile: boolean;

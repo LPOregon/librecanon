@@ -108,8 +108,8 @@ const edit = async (n: number, over: Record<string, unknown> = {}, as = PAT, d?:
     as,
     d,
   );
-const withdraw = (n: number, over: Record<string, unknown> = {}, as = PAT) =>
-  call(`/api/proposal/${n}/withdraw`, { set: "birthday-party", expectedRev: 1, action: "withdraw", ...over }, as);
+const withdraw = (n: number, over: Record<string, unknown> = {}, as = PAT, d = deps()) =>
+  call(`/api/proposal/${n}/withdraw`, { set: "birthday-party", expectedRev: 1, action: "withdraw", ...over }, as, d);
 
 const seed = async () => {
   await addSet(t.db, "birthday-party", { cycle: "2027", statuses: STATUSES });
@@ -366,6 +366,16 @@ describe("POST /api/propose", () => {
     await seed();
     expect((await propose(over as Record<string, unknown>)).status).toBe(400);
     expect(await count("proposals")).toBe(0);
+  });
+
+  it("takes wording up to twice the adopted lines plus 200, and refuses more", async () => {
+    await seed();
+    const lines = (n: number) => Array.from({ length: n }, (_, k) => `Line ${k}.`).join("\n") + "\n";
+    const most = 2 * (BASE.split("\n").length - 1) + 200;
+    const over = await propose({ changes: [await change("bylaws", lines(most + 1))] });
+    expect([over.status, await json(over)]).toEqual([413, { error: "too-many-lines" }]);
+    expect(await count("proposals")).toBe(0);
+    expect((await propose({ changes: [await change("bylaws", lines(most))] })).status).toBe(201);
   });
 
   it("refuses a document the set does not have, and the same document twice", async () => {
@@ -976,6 +986,31 @@ describe("POST /api/proposal/<n>/withdraw", () => {
         await setState("A", state);
         expect(await json(await restore(1)), state).toEqual({ error: "not-withdrawn" });
       }
+    });
+
+    it("refuses to restore once the set is in another cycle, and when it moves on after the check", async () => {
+      const move = (cycle: string) =>
+        t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', ?) WHERE id = 'birthday-party'").bind(cycle).run();
+      await seed();
+      await move("2027 Term");
+      await propose();
+      await withdraw(1);
+      const raced = await withdraw(
+        1,
+        { action: "restore" },
+        PAT,
+        deps({
+          db: afterRead(
+            (sql) => sql.startsWith("WITH RECURSIVE a(id)"),
+            () => move("2029"),
+          ),
+        }),
+      );
+      expect([raced.status, await json(raced)]).toEqual([409, { error: "cycle-over" }]);
+      expect(await json(await restore(1))).toEqual({ error: "cycle-over" });
+      // The same slug is the same cycle, relabelled.
+      await move("2027 term");
+      expect((await restore(1)).status).toBe(201);
     });
 
     it("refuses to restore an amendment while its parent is withdrawn", async () => {

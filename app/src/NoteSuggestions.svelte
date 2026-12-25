@@ -287,6 +287,8 @@
       {#if !s.offeredId}
         {#if !fits(s)}
           <p class="meta">#{p.id} changed since this was suggested. <a href={full}>Open it to compare</a></p>
+        {:else if record?.canEdit && isOpen(s) && record.amendmentPending}
+          <p class="meta">This can be accepted once the amendment under consideration is decided.</p>
         {:else if record?.canEdit && isOpen(s)}
           <p class="meta">Accepting makes this the wording of {record.proposer === "self" ? "your " : ""}#{p.id}.</p>
         {/if}
@@ -311,7 +313,7 @@
         {:else}
           <div class="toolbar">
             {#if isOpen(s) && record?.canDismiss}
-              {#if record.canEdit && fits(s)}
+              {#if record.canEdit && !record.amendmentPending && fits(s)}
                 <button type="button" class="btn" disabled={blocked} onclick={() => void review(s, "accept")}>Accept</button>
               {/if}
               <!-- One's own is withdrawn, not declined. -->

@@ -767,6 +767,23 @@ describe("POST /api/status: amendments under consideration", () => {
     expect((await status(1, { status: "recommended", expectedRev: 1 }, CHAIR)).status).toBe(201);
   });
 
+  it("refuses a result on an amendment below a standing decision until its vote is opened, also when that decision lands after the check", async () => {
+    await seedAmendments();
+    const decided = () => status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    const raced = await status(
+      2,
+      { status: "adopted", expectedRev: 1 },
+      CHAIR,
+      deps({
+        db: afterRead((sql) => sql.startsWith("SELECT id, event_kind, status_id, reconsiders_event_id FROM status_events"), decided),
+      }),
+    );
+    expect([raced.status, await json(raced)]).toEqual([409, { error: "parent-decided" }]);
+    expect(await json(await adopt(2))).toEqual({ error: "parent-decided" });
+    expect((await status(2, { status: "pending" }, CHAIR)).status).toBe(201);
+    expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "draft" });
+  });
+
   it("reconsiders an amendment while another to the same wording is under consideration", async () => {
     await seedAmendments();
     await adopt(2);

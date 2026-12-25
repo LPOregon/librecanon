@@ -205,6 +205,12 @@ describe("new-term: who may close a cycle, and races", () => {
     expect(await count("proposals")).toBe(5);
   });
 
+  it("says so when more proposals are open than one close can take", async () => {
+    const rows = Array.from({ length: 2001 }, (_, n) => ({ number: n + 1, outcome: "close" }));
+    const res = await close(await body({ rows }));
+    expect([res.status, await json(res)]).toEqual([409, { error: "too-many-open" }]);
+  });
+
   it("refuses rows that do not list exactly the open proposals (409 rows-changed)", async () => {
     const before = await state();
     for (const rows of [

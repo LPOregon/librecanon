@@ -174,7 +174,13 @@ export async function submitRationale(ctx: Ctx, [numberText]: string[]): Promise
       "INSERT INTO report_rationales (set_id, proposal_id, decision_id, bound_rev, heading, text, submitter_fingerprint, submitter_name, submitted_at, previous_accepted_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(set, c.row.id, decision, revision, heading, words, member.fingerprint, member.name, now, expected === 0 ? null : expected);
-  const statements = [...guards(ctx, set, MAY.comment, c, heading, expected), insert, bump(db, now), readVersion(db)];
+  // One waiting submission per person and heading: a new one replaces their last (SPEC §5).
+  const replace = db
+    .prepare(
+      "DELETE FROM report_rationales WHERE set_id = ? AND proposal_id = ? AND decision_id = ? AND heading = ? AND submitter_fingerprint = ? AND accepted_at IS NULL",
+    )
+    .bind(set, c.row.id, decision, heading, member.fingerprint);
+  const statements = [...guards(ctx, set, MAY.comment, c, heading, expected), replace, insert, bump(db, now), readVersion(db)];
   const done = await commitStored(ctx, statements, revisionOnly(ctx)); // unaccepted text is committee-only: the snapshot is unchanged
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, MAY.comment))) return refuse(403, "forbidden");

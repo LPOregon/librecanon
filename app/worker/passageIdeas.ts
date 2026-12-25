@@ -1,3 +1,4 @@
+import { CONSIDERING_BELOW } from "./lifecycle";
 import { deriveState, type Lock, type StatusConfig } from "../core/deriveState";
 import { nextLetter } from "../core/ids";
 import { namesReader } from "../core/mentions";
@@ -19,7 +20,22 @@ import { alternativesRefusal, baseGuards, baseRefusal, chainBases, parseDraft, r
 import { privately, refuse, type ReadDeps } from "./read";
 import { scheduleAutoReview } from "./review";
 import { commitStored, filingPatch, revisionOnly, type Patch } from "./stored";
-import { MAY, SET_ID, bump, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, text, type Ctx } from "./writeKit";
+import {
+  MAY,
+  SET_ID,
+  bump,
+  created,
+  guard,
+  holds,
+  isObj,
+  mayDo,
+  oneLine,
+  readVersion,
+  roleGuard,
+  roleStill,
+  text,
+  type Ctx,
+} from "./writeKit";
 
 const HEX_SHA = /^[0-9a-f]{64}$/;
 const NUMBER = /^[1-9]\d{0,9}$/;
@@ -149,7 +165,14 @@ type SuggestionRow = {
 type SummaryRow = Pick<
   PassageTarget,
   "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at" | "quote"
-> & { idea_id: string; earlier_text?: string | null; changes_json?: string; reply_count?: number; suggestion_json?: string | null };
+> & {
+  idea_id: string;
+  earlier_text?: string | null;
+  changes_json?: string | null;
+  worded?: number;
+  reply_count?: number;
+  suggestion_json?: string | null;
+};
 const PENDING_EVENT =
   "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
 /** With `proposals p`: its proposer is a member or the chair of the set. */
@@ -198,13 +221,14 @@ function anchorOf(row: Pick<SummaryRow, "doc_id" | "base_sha" | "start_line" | "
 
 function summary(row: SummaryRow): IdeaSummary {
   const anchor = anchorOf(row);
-  // Only the list read passes changes_json: an unfiled idea's wording for this document (SPEC §20).
+  // Only the list read passes changes_json: an open unfiled idea's wording for this document (SPEC §20). A resolved one says only that it has some.
   const wording =
     row.number === null && row.changes_json
       ? (JSON.parse(row.changes_json) as Draft["changes"])
           .filter((c) => c.docId === row.doc_id)
           .map(({ docId, baseSha, text }) => ({ docId, baseSha, text }))
       : [];
+  const worded = row.worded === 1;
   const earlierExcerpt = row.earlier_text ? excerptOf(row.earlier_text, anchor) : undefined;
   return {
     ideaId: row.idea_id,
@@ -217,7 +241,8 @@ function summary(row: SummaryRow): IdeaSummary {
     ...(row.reply_count && { replyCount: row.reply_count }),
     ...(earlierExcerpt && { earlierExcerpt }),
     ...(wording.length && { changes: wording }),
-    ...(!wording.length && row.suggestion_json && { suggestion: suggestionOf(row.suggestion_json) }),
+    ...(worded && { worded }),
+    ...(!wording.length && !worded && row.suggestion_json && { suggestion: suggestionOf(row.suggestion_json) }),
   };
 }
 
@@ -285,11 +310,11 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         signed,
         db
           .prepare(
-            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.quote, i.resolved_at, b.text AS earlier_text, r.changes_json, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
-            (SELECT json_object('doc_id', s.doc_id, 'source_sha', s.source_sha, 'start_line', s.start_line, 'end_line', s.end_line, 'start_column', s.start_column, 'end_column', s.end_column, 'replacement', s.replacement)
+            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.quote, i.resolved_at, b.text AS earlier_text, CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN r.changes_json END AS changes_json, p.number IS NULL AND i.resolved_at IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(r.changes_json) e WHERE json_extract(e.value, '$.docId') = i.doc_id) AS worded, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
+            CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN (SELECT json_object('doc_id', s.doc_id, 'source_sha', s.source_sha, 'start_line', s.start_line, 'end_line', s.end_line, 'start_column', s.start_column, 'end_column', s.end_column, 'replacement', s.replacement)
               FROM passage_suggestions s WHERE s.set_id = p.set_id AND s.proposal_id = p.id AND s.doc_id = i.doc_id AND s.source_rev <= p.current_rev
               AND NOT EXISTS (SELECT 1 FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev > s.source_rev AND w.rev <= p.current_rev AND w.reason <> 'relate')
-              AND s.reviewed_at IS NULL AND s.applied_rev IS NULL AND s.offered_id IS NULL ORDER BY s.rowid DESC LIMIT 1) AS suggestion_json
+              AND s.reviewed_at IS NULL AND s.applied_rev IS NULL AND s.offered_id IS NULL ORDER BY s.rowid DESC LIMIT 1) END AS suggestion_json
           FROM passage_ideas i JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id
           JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
           JOIN documents d ON d.set_id = i.set_id AND d.id = i.doc_id
@@ -377,6 +402,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       };
     }
     const canDismiss = canDraft && reviewsSuggestions(row, print, auth.role) && row.lock_state === "draft" && row.state === "open";
+    const canEdit = canDismiss && row.passed_first === null && row.declared === 0;
     const result: PassageRecord = {
       dataVersion: auth.dataVersion,
       idea: ideaDetail,
@@ -387,7 +413,8 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
       proposer: chairAnswers(row) ? null : row.proposer_fingerprint === print ? "self" : "other",
       // A passed-first item's wording stays as the convention passed it, and a declared minority report's as its signers signed it (SPEC §5): no edit and no suggestion to accept.
-      canEdit: canDismiss && row.passed_first === null && row.declared === 0,
+      canEdit,
+      ...(canEdit && (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first()) && { amendmentPending: true as const }),
       canDismiss,
       // Filing is the author's or the set's chair's (SPEC §9), not the chair-only-when-authorless rule of editing.
       canFile:
@@ -462,6 +489,11 @@ export async function finishWrite(
   return created({ ...data, dataVersion: out.results.at(-1)?.results?.[0]?.["dataVersion"] });
 }
 
+/** Open ideas one person may have on a document (SPEC §9): each one's wording is sent with every read of the list. */
+const MAX_OPEN_IDEAS = 20;
+/** With set, document and person: that person is below the limit there. */
+const ROOM_FOR_IDEA = `(SELECT COUNT(*) FROM passage_ideas i JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id WHERE i.set_id = ? AND i.doc_id = ? AND p.proposer_fingerprint = ? AND p.number IS NULL AND i.resolved_at IS NULL) < ${MAX_OPEN_IDEAS}`;
+
 export async function captureIdea(ctx: Ctx): Promise<Response> {
   const { db, body, now, member } = ctx;
   const set = writeSet(ctx, "comment");
@@ -515,19 +547,22 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   }
   const config = await setInfo(db, set);
   if (!config) return refuse(404, "not-found");
+  const room = [set, anchor.docId, member.fingerprint];
+  if (!(await holds(db, [ROOM_FOR_IDEA, room]))) return refuse(409, "too-many-ideas");
   const id = `~${ideaId}`;
   const bases = wording ? await chainBases(db, set, null, true) : undefined;
   const refusal = wording && bases ? baseRefusal(wording.changes, bases) : null;
   if (refusal) return refusal;
   // Wording equal to the base would draw an Idea card that shows nothing.
   if (wording && bases && !changed(wording.changes, bases).length) return refuse(409, "needs-wording");
-  return finishWrite(
+  const done = await finishWrite(
     ctx,
     set,
     "comment",
     [
       docGuard(db, set, anchor),
       configGuard(db, set, config.raw),
+      guard(db, ROOM_FOR_IDEA, ...room),
       ...(wording && bases ? baseGuards(db, set, wording.changes, bases) : []),
       db
         .prepare(
@@ -546,6 +581,10 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
     ],
     { ideaId, revision: 1 },
   );
+  const stored = "EXISTS (SELECT 1 FROM passage_ideas WHERE idea_id = ?)";
+  if (done.status === 409 && !(await holds(db, [ROOM_FOR_IDEA, room])) && !(await holds(db, [stored, [ideaId]])))
+    return refuse(409, "too-many-ideas");
+  return done;
 }
 
 /** The changes that differ from the text they are written on, in more than a trailing newline. */
@@ -737,9 +776,13 @@ export async function resolveIdea(ctx: Ctx, [ideaId]: string[]): Promise<Respons
   if (!target) return refuse(404, "not-found");
   if (target.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
   if (resolved === (target.resolved_at !== null)) return created({ ideaId, resolved });
+  // Reopening counts against its author's limit too, or resolving and reopening would pass it.
+  const room =
+    !resolved && target.number === null && target.proposer_fingerprint ? [set, target.doc_id, target.proposer_fingerprint] : null;
+  if (room && !(await holds(db, [ROOM_FOR_IDEA, room]))) return refuse(409, "too-many-ideas");
   const authority =
     target.proposer_fingerprint === member.fingerprint ? targetGuard(db, set, target) : roleGuard(db, member.fingerprint, set, ["chair"]);
-  return finishWrite(
+  const done = await finishWrite(
     ctx,
     set,
     "comment",
@@ -752,12 +795,18 @@ export async function resolveIdea(ctx: Ctx, [ideaId]: string[]): Promise<Respons
         set,
         target.resolved_at,
       ),
+      ...(room ? [guard(db, ROOM_FOR_IDEA, ...room)] : []),
       db
         .prepare("UPDATE passage_ideas SET resolved_at = ?, resolved_by = ? WHERE idea_id = ? AND set_id = ?")
         .bind(resolved ? now : null, resolved ? member.name : null, ideaId, set),
     ],
     { ideaId, resolved },
   );
+  if (done.status !== 409) return done;
+  // The same request sent twice at once: the other one did it.
+  const after = await targetOf(db, set, ideaId!);
+  if (after && resolved === (after.resolved_at !== null)) return created({ ideaId, resolved });
+  return room && !(await holds(db, [ROOM_FOR_IDEA, room])) ? refuse(409, "too-many-ideas") : done;
 }
 
 export async function readSuggestionActivity(request: Request, deps: ReadDeps): Promise<Response> {

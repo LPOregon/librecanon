@@ -135,6 +135,8 @@ export type Bases = {
   ancestorBases: Map<string, string>;
   /** Some ancestor was written on a base that has since moved: it is behind itself (SPEC §5). */
   behind: boolean;
+  /** Newlines in each adopted text: what `lengthRefusal` measures a draft against. */
+  lines: Map<string, number>;
   /** Each document's text as an amendment now has to be written on it; read only when asked for (`withText`). */
   text: Map<string, string>;
 };
@@ -142,7 +144,11 @@ export type Bases = {
 /** The hash each document's new text must have been written on: the nearest ancestor's own text, else the adopted text. */
 export async function chainBases(db: D1, set: string, parentId: string | null, withText = false): Promise<Bases> {
   const [docsResult, chainResult] = (await db.batch([
-    db.prepare(`SELECT id, sha${withText ? ", text" : ""} FROM documents WHERE set_id = ?`).bind(set),
+    db
+      .prepare(
+        `SELECT id, sha, length(text) - length(replace(text, char(10), '')) AS lines${withText ? ", text" : ""} FROM documents WHERE set_id = ?`,
+      )
+      .bind(set),
     // The whole ancestor chain, nearest first, in one query.
     db
       .prepare(
@@ -153,6 +159,7 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const docs = (docsResult?.results ?? []).map((d) => ({ id: String(d["id"]), sha: String(d["sha"]), text: String(d["text"] ?? "") }));
   const fromAdopted = new Map(docs.map((d) => [d.id, d.sha]));
+  const lines = new Map((docsResult?.results ?? []).map((d) => [String(d["id"]), Number(d["lines"])]));
   const rows = chainResult?.results ?? [];
   const chain: Bases["chain"] = rows.map((r) => ({ id: String(r["id"]), rev: Number(r["current_rev"]), state: String(r["state"]) }));
   const expected = new Map(fromAdopted);
@@ -175,17 +182,29 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
     fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))),
     ancestorBases: new Map([...fromAdopted].filter(([doc]) => covered.has(doc))),
     behind,
+    lines,
     text,
   };
 }
 
+/**
+ * The refusal for wording with far more lines than the adopted text (SPEC §6), or null. Every read of the snapshot after a change diffs it
+ * against that text, and the work grows with both line counts.
+ */
+export const lengthRefusal = (changes: Change[], bases: Bases): Response | null =>
+  changes.some((c) => splitlines(c.text).length > 2 * (bases.lines.get(c.docId) ?? 0) + 200) ? refuse(413, "too-many-lines") : null;
+
 /** The refusal for a draft that is not written on the current base, or null. */
-export function baseRefusal(changes: Change[], bases: Bases): Response | null {
+export function staleRefusal(changes: Change[], bases: Bases): Response | null {
   if (changes.some((c) => !bases.adopted.has(c.docId))) return refuse(400, "unknown-document");
   if (changes.some((c) => bases.expected.get(c.docId) !== c.baseSha)) return refuse(409, "stale-base");
   if (bases.chain.some((a) => a.state !== "open")) return refuse(409, "parent-closed");
   return null;
 }
+
+/** The same, and for wording over the limit. */
+export const baseRefusal = (changes: Change[], bases: Bases): Response | null =>
+  staleRefusal(changes, bases) ?? lengthRefusal(changes, bases);
 
 /** Guards for what the base check relied on: each ancestor still at the revision seen, each adopted document still at its hash. */
 export function baseGuards(db: D1, set: string, changes: Change[], bases: Bases, requireCurrentAncestors = false): D1Statement[] {
@@ -348,7 +367,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
       (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ??
       (parentRev !== undefined && bases.chain[0]?.rev !== parentRev ? refuse(409, "stale-revision") : null) ??
       (parentRev !== undefined && bases.behind ? refuse(409, "stale-base") : null) ??
-      (offer ? null : baseRefusal(draft.changes, bases)) ??
+      (offer ? lengthRefusal(draft.changes, bases) : baseRefusal(draft.changes, bases)) ??
       (await alternativesRefusal(db, set, draft.alternatives));
     if (refusal) return refusal;
 

@@ -112,8 +112,11 @@
   const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
   const showSubmit = $derived(!!selected && !choosing && !updating && !stale);
   const showAmend = $derived(!!form && !form.suggestion && !!onAmend);
+  /** Accepting waits while an amendment is under consideration; offering, previewing and declining do not. */
+  const held = $derived(!!record.amendmentPending && !!form?.suggestion && !form.offer && !form.preview);
   const canSave = $derived(
     showSubmit &&
+      !held &&
       !!excerpt.trim() &&
       !needsReview &&
       !$writeRecovery &&
@@ -606,7 +609,9 @@
         {/if}
       {/if}
       {#if suggestion.disposition === "open" && !suggestion.offeredId}
-        {#if record.canEdit}
+        {#if record.canEdit && record.amendmentPending}
+          {@render heldReason()}
+        {:else if record.canEdit}
           {#if onWording(suggestion)}
             {#if confirmAccept === suggestion.suggestionId}
               <!-- There is no undo: a later revision is the way back, so the change is confirmed first. -->
@@ -688,6 +693,10 @@
     </article>
   {/each}
 </section>
+
+{#snippet heldReason()}
+  <p class="meta">This can be accepted once the amendment under consideration is decided.</p>
+{/snippet}
 
 {#snippet offerButton(suggestion: WordingSuggestion)}
   <button
@@ -791,6 +800,7 @@
         {set.config.documents.find((doc) => doc.id === selected?.docId)?.title}{location ? ` · ${location}` : ""} · Revision {form.revision}
       </p>
       <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
+      {#if held}{@render heldReason()}{/if}
       <form
         id={formId}
         onsubmit={(event) => {

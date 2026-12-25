@@ -353,3 +353,55 @@ describe("the amendment that carries a suggestion", () => {
     expect((await t.db.prepare("SELECT current_rev FROM proposals WHERE id = 'A'").first())?.["current_rev"]).toBe(1);
   });
 });
+
+it("is not accepted while an amendment to the proposal is under consideration, also when its vote opens after the check", async () => {
+  expect((await offer(sam)).status).toBe(201);
+  const other = "82468298-f890-4fd7-9b51-52c97dab8acf";
+  const body = { set: SET, target: { number: 1 }, suggestionId: other, sourceRev: 1, range, replacement: "Allow 55 days." };
+  expect((await call("/api/wording-suggestions", body, lee)).status).toBe(201);
+  const accept = (d = deps()) => call(`/api/wording-suggestions/${other}/review`, { set: SET, action: "accept", expectedRev: 1 }, pat, d);
+  const open = () => t.db.prepare("UPDATE proposals SET lock_state = 'considering' WHERE parent_id IS NOT NULL").run();
+  const raced = await accept(deps({ db: afterRead((sql) => sql.startsWith("WITH RECURSIVE d(id)"), open) }));
+  expect([raced.status, await json(raced)]).toEqual([409, { error: "conflict" }]);
+  const refused = await accept();
+  expect([refused.status, await json(refused)]).toEqual([409, { error: "amendment-pending" }]);
+  expect(await t.db.prepare("SELECT current_rev FROM proposals WHERE number = 1").first()).toEqual({ current_rev: 1 });
+});
+
+describe("the line limit", () => {
+  const LONG = "Line.\n".repeat(300);
+  const other = "82468298-f890-4fd7-9b51-52c97dab8acf";
+  const suggest = (over: Record<string, unknown>) =>
+    call("/api/wording-suggestions", { set: SET, target: { number: 1 }, suggestionId: other, sourceRev: 1, range, ...over }, lee);
+
+  it("refuses a suggestion, an offer and an acceptance whose wording would pass it", async () => {
+    expect(await answer(await suggest({ replacement: LONG.trimEnd() }))).toEqual([413, "too-many-lines"]);
+    // Stored before the adopted text was shortened, say.
+    await t.db.prepare("UPDATE passage_suggestions SET replacement = ? WHERE suggestion_id = ?").bind(LONG.trimEnd(), ID).run();
+    const offered = await call(
+      "/api/propose",
+      {
+        set: SET,
+        parent: 1,
+        title: "Fifty",
+        sections: [],
+        changes: [{ doc: "bylaws", baseSha: range.sha, text: PROPOSED.replace("Allow 45 days.\n", LONG) }],
+        suggestionOffer: { suggestionId: ID, expectedRev: 1, range },
+      },
+      lee,
+    );
+    expect(await answer(offered)).toEqual([413, "too-many-lines"]);
+    expect(await answer(await review("accept"))).toEqual([413, "too-many-lines"]);
+    expect(await row()).toMatchObject({ applied_rev: null, reviewed_by: null });
+  });
+
+  it("accepts a suggestion that brings stored wording back under it", async () => {
+    const text = "# Bylaws\n\n" + LONG;
+    await t.db.prepare("UPDATE proposal_revisions SET changes_json = json_set(changes_json, '$[0].text', ?)").bind(text).run();
+    const whole = { docId: "bylaws", sha: await sha256Hex(text), start: 2, end: 302 };
+    const sent = await suggest({ range: whole, replacement: "Allow 50 days." });
+    expect(sent.status, await sent.clone().text()).toBe(201);
+    const res = await call(`/api/wording-suggestions/${other}/review`, { set: SET, action: "accept", expectedRev: 1 }, pat);
+    expect(res.status, await res.clone().text()).toBe(201);
+  });
+});

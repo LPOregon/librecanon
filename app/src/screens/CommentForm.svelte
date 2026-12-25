@@ -5,7 +5,7 @@
   // from rendering. The screen shares its `busy` and `error` with the other writes, and asks this form whether it is being typed in.
   import { untrack } from "svelte";
   import { markActivity, markOwnActivity } from "../../core/proposalActivity";
-  import { readersLine } from "../../core/proposalView";
+  import { readersLine, withdrawLine } from "../../core/proposalView";
   import { loadCommittee, mentionNotice, refusalText, saveWrite } from "../../core/client";
   import type { Person } from "../../core/mentions";
   import { sessionEpoch, session } from "../../core/session";
@@ -206,7 +206,8 @@
   />
   <p class="help" id="comment-support">A comment shows support or concern; it is not a proposal and can’t be voted on.</p>
   <p class="help">
-    {readersLine($snapshot?.visibility)} You can withdraw it, but it stays readable.{#if redacted}
+    {readersLine($snapshot?.visibility)}
+    {withdrawLine($snapshot?.visibility)}{#if redacted}
       A name or email address you type here stays visible.{/if}
   </p>
   <button

@@ -439,3 +439,19 @@ describe("stale and competing requests", () => {
     expect(await json(await read(PAT))).toMatchObject({ rationales: [{ state: "stale" }] });
   });
 });
+
+it("replaces the same person's waiting submission, and leaves others' and accepted ones", async () => {
+  const decision = await recommended();
+  const first = await created(await submit(decision));
+  const other = await created(await submit(decision, { text: "Pat's words." }, PAT));
+  const second = await created(await submit(decision, { text: "Better words." }));
+  const left = await t.db.prepare("SELECT id, text FROM report_rationales ORDER BY id").all();
+  expect(left.results).toEqual([
+    { id: other, text: "Pat's words." },
+    { id: second, text: "Better words." },
+  ]);
+  expect((await accept(first, decision)).status).toBe(404);
+  expect((await accept(second, decision)).status).toBe(201);
+  await created(await submit(decision, { text: "Third.", expected: second }));
+  expect(await count("report_rationales")).toBe(3);
+});

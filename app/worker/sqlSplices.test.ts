@@ -330,6 +330,8 @@ const REVIEWED: Record<string, Record<string, number>> = {
     'whole ? "" : " AND set_id = ?"': 2,
   },
   "worker/passageIdeas.ts": {
+    "prepare(CONSIDERING_BELOW)": 1,
+    MAX_OPEN_IDEAS: 1,
     PENDING_EVENT: 2,
     PROPOSER_VOTES: 2,
     SUGGESTIONS: 1,
@@ -375,6 +377,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
   },
   "worker/snapshot.ts": {
     REVISED_AT: 1,
+    SERVED: 2,
     WORDING_REV: 1,
     "prepare(q)": 1,
   },
@@ -390,6 +393,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     CLAIMED: 3,
     NOW_AT: 2,
     REVISED_AT: 1,
+    SERVED: 2,
     WORDING_REV: 1,
     empty: 1,
     expression: 1,
@@ -413,6 +417,8 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "prepare(sql)": 3,
   },
   "worker/wordingSuggestions.ts": {
+    CONSIDERING_BELOW: 1,
+    "prepare(CONSIDERING_BELOW)": 1,
     NOT_DECLARED: 2,
     PROPOSER_VOTES: 1,
   },
