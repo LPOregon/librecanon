@@ -23,7 +23,7 @@ Members, chairs and admins never need a GitHub account. They sign in with an ema
 
 ## Run your own
 
-An organization runs LibreCanon on its own Cloudflare account: one Worker (the server), one D1 database and Cloudflare Access. The Cloudflare free plan is enough for a committee, and no GitHub repository is needed. Follow [SETUP.md](SETUP.md): one command, `npx librecanon setup`, which needs only Node.js.
+An organization runs LibreCanon on its own Cloudflare account: one Worker (the server), one D1 database and Cloudflare Access. The Cloudflare free plan is enough for a committee, and no GitHub repository is needed. Follow [SETUP.md](SETUP.md): one command, `npx librecanon@<version> setup`, which needs only Node.js.
 
 Organizations that want to review every change before deploying it can maintain a fork and manage their own release process.
 

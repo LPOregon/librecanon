@@ -1,6 +1,7 @@
 // The one comment being written on the adopted text (SPEC §9). Its id is made when the box opens and kept until a send is answered, so
 // pressing Post again after a lost answer, or after a reload, cannot save it twice.
 import type { WriteRequest } from "../core/client";
+import { cutText } from "../core/format";
 import type { SetSnapshot } from "../core/snapshot";
 import { readCommentDrafts, storeCommentDraft, textComment, type TextComment } from "../core/state";
 
@@ -48,9 +49,6 @@ export function forgetComment(c: TextComment): void {
   if (textComment.get()?.ideaId === c.ideaId) textComment.set(null);
   if (restoreComment(c.owner, c.set)?.ideaId === c.ideaId) storeCommentDraft(keyOf(c.owner, c.set), undefined);
 }
-
-/** The first `max` characters, never half of a pair. */
-export const cutText = (text: string, max: number): string => text.slice(0, max).replace(/[\ud800-\udbff]$/, "");
 
 /** The comment's first line names it in lists. The Worker refuses these breaks in a title, and `\s` does not cover them all. */
 export const titleOf = (body: string): string => {

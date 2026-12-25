@@ -159,7 +159,7 @@ export async function planSeed(
       if (!touched.has(doc) || text === base.get(doc)) continue;
       const problems = [
         ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),
-        ...(HIDDEN.test(text) ? ["contains a text-direction control or a tag character"] : []),
+        ...(HIDDEN.test(text) ? ["contains a text-direction control, a tag character or half of a surrogate pair"] : []),
         ...inputProblems(splitlines(text)),
       ];
       for (const m of problems) fail(`${doc}: ${m}`);

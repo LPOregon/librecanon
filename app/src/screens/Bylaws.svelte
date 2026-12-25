@@ -19,7 +19,7 @@
     type Standing,
   } from "../../core/edit/inline";
   import { isDecided } from "../../core/decision";
-  import { fmtLocalDate } from "../../core/format";
+  import { cutText, fmtLocalDate } from "../../core/format";
   import { shownUnits, textBlocks, tocOf } from "../../core/outline";
   import { groupHunks } from "../../core/redline";
   import { hashFor } from "../../core/route";
@@ -63,7 +63,7 @@
   import IdeaCard from "../IdeaCard.svelte";
   import { commentOn } from "../commentOn";
   import { markAt, paint, rangeOf, type Mark } from "../commentMarks";
-  import { cutText, forgetComment, openComment, restoreComment } from "../textComment";
+  import { forgetComment, openComment, restoreComment } from "../textComment";
   import { activityChanged, activityOwner, forgetPrivateActivity, markNewest, readActivity, readNewest } from "../../core/proposalActivity";
   import { updatedProposals } from "../../core/waiting";
   import { change, forget, isDirty, keyOf, restore, type How } from "../textDraft";
@@ -317,6 +317,14 @@
   const hide = (ids: string[]) => hiddenChanges.set({ ...hiddenChanges.get(), [set.id]: [...new Set([...storedHidden(), ...ids])] });
   const unhide = (ids: string[]) =>
     hiddenChanges.set({ ...hiddenChanges.get(), [set.id]: storedHidden().filter((id) => !ids.includes(id)) });
+  const showOnly = (id: string) => {
+    hide(drawn.map((d) => d.id).filter((other) => other !== id));
+    toaster?.show(`Only #${id} is shown in the text.`);
+  };
+  const showAll = () => {
+    unhide([...hiddenIds]);
+    toaster?.show("Every change is shown in the text.");
+  };
   const authorOf = (id: string) => set.proposals.find((p) => p.id === id)?.author ?? "";
 
   // One note is drawn per passage its proposal changes, so what is open is a passage and a proposal together.
@@ -1280,8 +1288,11 @@
     {/if}
   </Popover>
   {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
-  {@render thread(b.line, b.line + 1)}
-  {@render cards(b.line)}
+  {@render thread(
+    b.line,
+    b.line + 1,
+    ideaCards.filter((i) => headingOf(i.anchor.start) === b.line),
+  )}
 {/snippet}
 
 <!-- The keyboard's and a finger's way to type on a paragraph; a mouse just clicks the words. -->
@@ -1375,17 +1386,6 @@
   {/if}
 {/snippet}
 
-{#snippet cards(line: number)}
-  {@const sketches = ideaCards.filter((i) => headingOf(i.anchor.start) === line)}
-  {#if sketches.length > 0}
-    <div class="cards no-print">
-      {#each sketches as idea (idea.ideaId)}
-        {@render card(idea)}
-      {/each}
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet card(idea: IdeaSummary)}
   <IdeaCard setId={set.id} {idea} open={openIdeas.has(idea.ideaId)} onToggle={() => toggleIdea(idea.ideaId)} onChanged={() => refetch++}>
     {#each sketchOf(idea) as part, k (k)}
@@ -1394,10 +1394,11 @@
   </IdeaCard>
 {/snippet}
 
-<!-- What is said about the lines [start, end): the comment being written, then the comments there. -->
-{#snippet thread(start: number, end: number)}
+<!-- What is said about the lines [start, end): the comment being written, then the comments there, then a heading's `sketches`. One `.cards`
+  for all of it: on a wide screen every `.cards` of a heading takes the same grid cell, so a second one would cover the first. -->
+{#snippet thread(start: number, end: number, sketches: IdeaSummary[] = [])}
   {@const here = atPassage(start, end)}
-  {@const said = here.filter((i) => !i.filed)}
+  {@const said = [...here.filter((i) => !i.filed), ...sketches]}
   {@const writing = commenting && !commentLost && start < commenting.end && commenting.end <= end ? commenting : null}
   {#if writing || said.length}
     <div class="cards no-print">
@@ -1540,7 +1541,7 @@
           <p class="meta no-print">
             {count} proposed {count === 1 ? "change is" : "changes are"} shown in the text.
             {#if hiddenIds.size}
-              <button type="button" class="btn is-plain" onclick={() => unhide([...hiddenIds])}>{hiddenIds.size} hidden. Show all</button>
+              <button type="button" class="btn is-plain" onclick={showAll}>{hiddenIds.size} hidden. Show all</button>
             {/if}
           </p>
         {/if}
@@ -1671,7 +1672,8 @@
                       onWrite={() => void writeIn(u.first, p)}
                       toast={(text) => toaster?.show(text)}
                       onHide={() => (hiddenIds.has(p.id) ? unhide([p.id]) : hide([p.id]))}
-                      onShowOnly={() => hide(drawn.map((d) => d.id).filter((id) => id !== p.id))}
+                      onShowOnly={drawn.length > 1 ? () => showOnly(p.id) : undefined}
+                      onShowAll={hiddenIds.size && drawn.length - hiddenIds.size === 1 ? showAll : undefined}
                       busy={!!$writeRecovery}
                       problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
                       onWithdraw={isOwn(p, typist) && p.state === "open" && !p.locked ? () => void setWithdrawn(p, "withdraw") : undefined}

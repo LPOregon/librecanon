@@ -2,6 +2,7 @@
 // change gets, the one-line reason, and who may type on whose wording. Pure; no Svelte.
 import { articlesTouched, citeParts } from "../compute";
 import { isDecided, placedInPackage } from "../decision";
+import { cutText } from "../format";
 import { mergeEdits, splitlines, type Edit } from "../merge/merge";
 import { HEADING, textBlocks, tocOf, touchedHeadings } from "../outline";
 import { heldNow } from "../proposalView";
@@ -114,7 +115,7 @@ export function changeTitle(set: SetSnapshot, docId: string, start: number, befo
       : side;
   const what = !was ? `add ${quoted(now)}` : !now ? `strike ${quoted(was)}` : `${quoted(padded(was))} to ${quoted(padded(now))}`;
   const title = `${place ? `${place}: ` : ""}${what}${changes.length > 1 ? ` and ${changes.length - 1} more` : ""}`;
-  return title.length > 120 ? `${title.slice(0, 119)}…` : title;
+  return title.length > 120 ? `${cutText(title, 119)}…` : title;
 }
 
 /** The body section the one-line reason goes under: the first required one, else the first. */

@@ -51,3 +51,6 @@ export function recordHeader(organization: string | undefined, config: { name: s
   const conv = upcomingConvention(config);
   return [...new Set([organization, config.name, conv && `${conv.name}, ${fmtDate(conv.date)}`].filter(Boolean))].join(" · ");
 }
+
+/** The first `max` characters, never half of a pair. */
+export const cutText = (text: string, max: number): string => text.slice(0, max).replace(/[\ud800-\udbff]$/, "");

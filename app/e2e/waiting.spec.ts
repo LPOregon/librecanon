@@ -201,7 +201,7 @@ test("what changed since the last visit is listed and counted, and Mark all as s
   await expect(since(page)).toHaveCount(0);
   const seven = page.locator('.notes .margin-card[data-proposal-id="7"]').first();
   await seven.locator(".note-head").click();
-  await expect(seven.getByRole("link", { name: "Full record" })).toBeVisible();
+  await expect(seven.getByRole("link", { name: "Open proposal" })).toBeVisible();
   later = true;
   await page.reload();
   // #7 was opened and has a new comment; #3a was filed since.

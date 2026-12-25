@@ -520,12 +520,7 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   const refusal = wording && bases ? baseRefusal(wording.changes, bases) : null;
   if (refusal) return refusal;
   // Wording equal to the base would draw an Idea card that shows nothing.
-  if (
-    wording &&
-    bases &&
-    wording.changes.every((c) => splitlines(c.text).join("\n") === splitlines(bases.text.get(c.docId) ?? "").join("\n"))
-  )
-    return refuse(409, "needs-wording");
+  if (wording && bases && !changed(wording.changes, bases).length) return refuse(409, "needs-wording");
   return finishWrite(
     ctx,
     set,
@@ -553,6 +548,10 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   );
 }
 
+/** The changes that differ from the text they are written on, in more than a trailing newline. */
+const changed = (changes: Draft["changes"], bases: Awaited<ReturnType<typeof chainBases>>): Draft["changes"] =>
+  changes.filter((c) => splitlines(c.text).join("\n") !== splitlines(bases.text.get(c.docId) ?? "").join("\n"));
+
 /** A resent capture is the same request only when its wording is the stored first revision's. */
 const sameWording = (stored: Draft, sent: Draft | undefined): boolean =>
   JSON.stringify([stored.sections, stored.changes]) === JSON.stringify([sent?.sections ?? [], sent?.changes ?? []]);
@@ -575,12 +574,15 @@ export async function editIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
   const { set, row, expectedRev } = target;
   if (row.number !== null) return refuse(409, "already-filed");
   if (row.rev !== expectedRev) return refuse(409, "stale-revision");
-  const draft = parseDraft(ctx.body, true);
-  if (!draft) return bad();
+  const sent = parseDraft(ctx.body, true);
+  if (!sent) return bad();
   const { db, now } = ctx;
-  const bases = await chainBases(db, set, null);
-  const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives));
+  const bases = await chainBases(db, set, null, true);
+  const refusal = baseRefusal(sent.changes, bases) ?? (await alternativesRefusal(db, set, sent.alternatives));
   if (refusal) return refusal;
+  const draft = { ...sent, changes: changed(sent.changes, bases) };
+  // An idea holds a question or wording: one with neither says nothing, and a backup holding it would not restore.
+  if (draft.changes.length === 0 && row.question === "") return refuse(409, "needs-wording");
   const revision = row.rev + 1;
   return finishWrite(
     ctx,
@@ -629,7 +631,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
     const bases = await chainBases(db, set, null, true);
     const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives));
     if (refusal) return refusal;
-    const changes = draft.changes.filter((c) => splitlines(c.text).join("\n") !== splitlines(bases.text.get(c.docId) ?? "").join("\n"));
+    const changes = changed(draft.changes, bases);
     if (changes.length === 0) return refuse(409, "needs-wording");
     const config = await setInfo(db, set);
     if (!config) return refuse(404, "not-found");

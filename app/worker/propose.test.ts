@@ -352,6 +352,8 @@ describe("POST /api/propose", () => {
     ["a text-direction control in the title", { title: "Fee \u202E" }],
     ["a tag character in a section", { sections: [{ heading: "H", text: "x\u{E0067}" }] }],
     ["a text-direction control in a candidate", { blanks: { Fee: { label: "x", candidates: ["$50\u202E05$"] } } }],
+    ["half of a surrogate pair in the title", { title: "Fee \uD83D" }],
+    ["half of a surrogate pair in the text", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "# T\n\nOne\uDE00two.\n" }] }],
     ...["\u202E", "\u2066", "\u{E0067}"].map((ch): [string, Record<string, unknown>] => [
       `a text-direction control or tag character U+${ch.codePointAt(0)!.toString(16).toUpperCase()} in the text`,
       { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: `# T\n\nOne${ch}two.\n` }] },

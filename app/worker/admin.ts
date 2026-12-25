@@ -79,7 +79,7 @@ function documentProblems(text: string): string[] {
     ...(text.trim() === "" ? ["is empty"] : []),
     ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []),
     ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),
-    ...(HIDDEN.test(text) ? ["contains a text-direction control or a tag character"] : []),
+    ...(HIDDEN.test(text) ? ["contains a text-direction control, a tag character or half of a surrogate pair"] : []),
     ...inputProblems(splitlines(text)),
     ...(frontMatter(text) ? [] : ["has front matter that is not a mapping"]),
     ...frontTooLong(text),

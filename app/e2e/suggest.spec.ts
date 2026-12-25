@@ -369,7 +369,7 @@ test("an answer on wording that moved says so, and one after the session ended i
   await toText(page);
   await openNote(page);
   await part(page).getByRole("button", { name: "Accept" }).click();
-  await expect(part(page)).toContainText("#7 changed since this was suggested. Open the full record to compare.");
+  await expect(part(page)).toContainText("#7 changed since this was suggested. Open the proposal to compare.");
   await part(page).getByRole("button", { name: "Accept" }).click();
   await expect(page.getByRole("button", { name: /open account menu/i })).toHaveCount(0);
   await expect(page.getByText("#7 now has")).toHaveCount(0);

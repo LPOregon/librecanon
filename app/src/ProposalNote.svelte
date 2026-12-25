@@ -32,6 +32,7 @@
     onToggle,
     onHide,
     onShowOnly,
+    onShowAll,
     onWithdraw,
     onChange,
     barred,
@@ -59,7 +60,10 @@
     competes: string[];
     onToggle: () => void;
     onHide: () => void;
-    onShowOnly: () => void;
+    /** Absent when no other change is drawn in the document. */
+    onShowOnly?: () => void;
+    /** Set while this is the only change shown: puts the others back. */
+    onShowAll?: () => void;
     /** Present for the person's own open proposal. */
     onWithdraw?: () => void;
     /** Present for whoever may type on this wording. */
@@ -185,7 +189,7 @@
       <div class="toolbar">
         {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}
         {#if onWithdraw}
-          {#if pending.undecided.length}<a class="btn is-plain" href={href(p.id)}>Withdraw on the full record</a>
+          {#if pending.undecided.length}<a class="btn is-plain" href={href(p.id)}>Open proposal to withdraw</a>
           {:else}<button type="button" class="btn is-plain" disabled={busy} onclick={onWithdraw}>Withdraw</button>{/if}
         {/if}
       </div>
@@ -194,10 +198,13 @@
     {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
     <div class="toolbar">
       {#if !off}
-        {#if !hidden}<button type="button" class="btn is-plain" onclick={onShowOnly}>Show only this</button>{/if}
+        {#if !hidden && (onShowAll || onShowOnly)}
+          <!-- One button, so focus stays on it: hiding what is off screen changes nothing else here. -->
+          <button type="button" class="btn is-plain" onclick={onShowAll ?? onShowOnly}>{onShowAll ? "Show all" : "Show only this"}</button>
+        {/if}
         <button type="button" class="btn is-plain" onclick={onHide}>{hidden ? "Show in the text" : "Hide"}</button>
       {/if}
-      <a class="btn is-plain" href={href(p.id)}>Full record</a>
+      <a class="btn is-plain" href={href(p.id)}>Open proposal</a>
     </div>
   {/if}
   {#if pending.undecided.length || (open && amendments.length)}

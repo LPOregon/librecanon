@@ -54,3 +54,9 @@ describe("committeeFieldErrors", () => {
     expect(Object.keys(committeeFieldErrors(bad, { convName: "Annual", convDate: "" }))).toEqual(["committee-conv-date"]);
   });
 });
+
+it("refuses half of a surrogate pair in a configuration's text, and keeps a whole emoji", () => {
+  const named = (name: string) => validateSetConfig({ name }).errors.filter((e) => e.startsWith("name"));
+  expect(named("Party \u{1F600}")).toEqual([]);
+  expect(named("Party \uD83D")).toHaveLength(1);
+});

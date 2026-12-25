@@ -90,7 +90,7 @@ test("dragging over words, or following a link, starts no draft", async ({ page 
   await expect(field(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await note(page, "7").locator(".note-head").click();
-  await note(page, "7").getByRole("link", { name: "Full record" }).click();
+  await note(page, "7").getByRole("link", { name: "Open proposal" }).click();
   await expect(page).toHaveURL(/\/p\/7$/);
   await page.goBack();
   await expect(page.locator(".doc .line").first()).toBeVisible();

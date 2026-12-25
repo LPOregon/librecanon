@@ -188,7 +188,7 @@
         if (why === "signed-out") session.set(null);
         error =
           why === "stale-suggestion" || why === "stale-revision" || why === "suggestion-wording-changed"
-            ? `#${p.id} changed since this was suggested. Open the full record to compare.`
+            ? `#${p.id} changed since this was suggested. Open the proposal to compare.`
             : refusalText(out.refusal);
         const seen = await read().then(
           () => true,

@@ -32,9 +32,11 @@ const MAX_DOCUMENTS = 20;
 const MAX_TEMPLATE = 10;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Text-direction overrides and isolates (they can make wording read differently from what it says) and tag characters (invisible): refused in wording, never stored (SPEC §20). The England, Scotland and Wales flag emoji are made of tags: the price of refusing them. Half of a surrogate pair is refused too: UTF-8 cannot hold it, so it would be stored as another character than the one hashed (with the `u` flag a whole pair does not match). */
+export const HIDDEN = /[\u202A-\u202E\u2066-\u2069\uD800-\uDFFF\u{E0000}-\u{E007F}]/u;
 /** A non-empty single-line string of at most `max` characters. */
 const line = (v: unknown, max = 200): v is string =>
-  typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\r\n\u0000\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/u.test(v);
+  typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\r\n\u0000]/.test(v) && !HIDDEN.test(v);
 
 type ConfigResult = { config: SetConfig; errors: []; ignored: string[] } | { config?: undefined; errors: string[]; ignored: string[] };
 

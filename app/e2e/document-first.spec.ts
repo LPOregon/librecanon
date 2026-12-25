@@ -87,7 +87,7 @@ test("an open note shows the proposal's comments", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await openNote(page, "7");
   await expect(card(page, "7").locator(".comment")).toContainText("Fine by me.");
-  await expect(card(page, "7").getByRole("link", { name: "Full record" })).toHaveAttribute("href", "#/birthday-party/p/7");
+  await expect(card(page, "7").getByRole("link", { name: "Open proposal" })).toHaveAttribute("href", "#/birthday-party/p/7");
 });
 
 test("a selection inside a change offers Comment and no Amend", async ({ page }) => {
@@ -118,6 +118,23 @@ test("notes on proposals for the same words name each other, and Show only this 
   await expect(page.locator('.doc [data-owners~="5-alt"]').first()).toBeVisible();
 });
 
+test("Show only this answers in the note, where nothing else in view changes, and gives the way back", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  await openNote(page, "8");
+  const marks = page.locator(".doc ins, .doc del");
+  const all = await marks.count();
+  await card(page, "8").getByRole("button", { name: "Show only this" }).click();
+  await expect(page.getByText("Only #8 is shown in the text.")).toBeVisible();
+  const back = card(page, "8").getByRole("button", { name: "Show all" });
+  await expect(back).toBeFocused();
+  expect(await marks.count()).toBeLessThan(all);
+  await back.click();
+  await expect(page.getByText("Every change is shown in the text.")).toBeVisible();
+  await expect(page.getByText("Only #8 is shown in the text.")).toHaveCount(0);
+  await expect(marks).toHaveCount(all);
+  await expect(card(page, "8").getByRole("button", { name: "Show only this" })).toBeFocused();
+});
+
 test("drawing the changes leaves every heading its contents anchor", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await expect(page.locator(".doc ins").first()).toBeVisible();
@@ -136,7 +153,7 @@ test.describe("on a phone", () => {
       c.locator(".note-head"),
       c.getByRole("button", { name: "Show only this" }),
       c.getByRole("button", { name: "Hide" }),
-      c.getByRole("link", { name: "Full record" }),
+      c.getByRole("link", { name: "Open proposal" }),
     ]) {
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
@@ -179,6 +196,23 @@ test("a saved idea shows as an Idea card with its redline, and no trace in Combi
   await expect(idea).not.toContainText("11111111");
   await page.goto("/#/birthday-party/combine");
   await expect(page.getByText("one-third")).toHaveCount(0);
+});
+
+test("a comment on a section that already has a card is written above it, not under it", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await mockIdea(page);
+  await page.goto("/#/birthday-party/text");
+  const card = page.locator(".margin-card", { hasText: "Quorum idea" });
+  await expect(card).toBeVisible();
+  const head = page.locator(".sec-head", { has: card });
+  await head.getByRole("button", { name: /^Comment on / }).click();
+  const box = head.getByRole("region", { name: "Your comment" });
+  await box.getByRole("textbox", { name: "Comment" }).click(); // fails when something covers it
+  await page.keyboard.type("Why this number?");
+  await expect(box.getByRole("textbox", { name: "Comment" })).toHaveValue("Why this number?");
+  const [above, below] = [(await box.boundingBox())!, (await card.boundingBox())!];
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
 });
 
 test("a question with no wording is an Idea card too, with a link to it and no redline", async ({ page }) => {

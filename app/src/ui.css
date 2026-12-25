@@ -1849,6 +1849,9 @@ textarea.is-long {
   .doc > .sec-head > :not(.cards) {
     grid-column: 1;
   }
+  .doc > .sec-head > .btn {
+    justify-self: start;
+  }
 }
 
 /* ---- Print ---- */

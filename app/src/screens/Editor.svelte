@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { cutText } from "../../core/format";
   import { atom } from "nanostores";
   import type { Seed } from "../../core/edit/selection";
   import type { PassageRecord } from "../../core/passageIdeas";
@@ -1366,7 +1367,7 @@
           `#${behindParent.id} is behind: update it first (its author, the chair or an admin can), then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`,
         );
       const first = ordered[0];
-      const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";
+      const fallback = first ? (first.kind === "section" ? first.heading.trim() : cutText(first.initial.split("\n")[0]!, 80)) : "";
       const firstFiled = ordered.find((p) => sectionsFiled.includes(p) || filing.some((change) => change.passage === p.key));
       const name =
         title.trim() ||

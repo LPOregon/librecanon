@@ -618,7 +618,7 @@ bar as you scroll, by scroll position against the same landing line a jump uses,
 proposal redlined in place, and a note in the margin beside each changed passage. A note is a
 hairline `--line` card on `--surface` with `--r-2`: folded, its head is author, `#id` in mono and the
 title; open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
-the wording”, “Withdraw”; “Show only this”, “Hide”, “Full record”). Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
+the wording”, “Withdraw”; “Show only this”, or “Show all” while it is the only one shown, “Hide”, “Open proposal”). Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
 Its head carries a chip once there is something to say: “Vote open”, “Held over” or the decision. Open, the same is said in `.meta` lines to everyone, and the chair's step
 follows (#182). Each amendment is a row in its proposal's note, never a card: `#id`, chip, its words as a redline, its lines and its own step. A proposal decided against, or removed from the
 report, is not drawn in the text but keeps its note, which says “Not shown in the text: the committee decided against it.” and has no “Show only this” or “Hide”.

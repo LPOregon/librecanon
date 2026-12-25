@@ -1,6 +1,7 @@
 // What the editor knows about one passage it is changing, apart from the screen: the saved-draft reader, the section's wording, the
 // titles it proposes, and the checks on a blank. Pure functions over their arguments (no runes, no stores), so each is tested alone.
 import { articlesTouched, shortCite, subUnitOf } from "../compute";
+import { cutText } from "../format";
 import { FILING_KEY } from "../ids";
 import { splitlines } from "../merge/merge";
 import type { DocDef, SetSnapshot } from "../snapshot";
@@ -157,7 +158,7 @@ export function amendmentTitle(
     provisionAt(numbering, at)?.adoptedLabel?.replace(/[.:]$/, "") ||
     placesOf(lines).findLast((place) => place.line <= at)?.text ||
     docTitle;
-  return `${title}: ${label.slice(0, 80).trimEnd()}`;
+  return `${title}: ${cutText(label, 80).trimEnd()}`;
 }
 
 /** Who a comparison's wording came from, for the line under it. `againstId` is the proposal the editor is written against. */

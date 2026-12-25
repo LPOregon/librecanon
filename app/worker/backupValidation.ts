@@ -30,7 +30,7 @@ import type { D1, D1Statement } from "./d1";
 import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { MAX_CHAIN, PROPOSAL_ID } from "./propose";
 import { editionDoc } from "./read";
-import { HIDDEN, SET_ID, byteLength, isObj, oneLine, text } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, SET_ID, byteLength, isObj, oneLine, text } from "./writeKit";
 
 const REVISION_INDEX = "backup_validation_revisions";
 /**
@@ -371,7 +371,8 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
     } else if (name === "documents" || name === "baseTexts") {
       const document = name === "documents";
       if ((await sha256Hex(str(row, "text"))) !== row.sha) bad(where + " text does not match its hash");
-      if (HIDDEN.test(str(row, "text"))) bad(where + " text holds a text-direction control or a tag character");
+      if (HIDDEN.test(str(row, "text"))) bad(where + " text holds a text-direction control, a tag character or half of a surrogate pair");
+      if (LINE_BREAKS.test(str(row, "text"))) bad(where + " text holds a line break other than a newline");
       if (document) {
         if (byteLength(str(row, "text")) > 1_000_000) bad(where + " is longer than 1,000,000 bytes");
         const [config, base] = await related([configStmt, baseStmt(row.id, row.sha, "1")]);
@@ -581,15 +582,16 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         !HEX64.test(str(row, "author_fingerprint")) ||
         str(row, "replacement").length > 20_000 ||
         str(row, "replacement").includes("\u0000") ||
+        HIDDEN.test(str(row, "replacement")) ||
+        LINE_BREAKS.test(str(row, "replacement")) ||
+        (row.withdrawn === 1 && (row.reviewed_by === null || row.applied_rev !== null || row.offered_id !== null)) ||
         (row.applied_rev !== null &&
           !(
             applied &&
             (applied.reason === "agree" ||
               (applied.reason === "edit" && applied.editor_name === row.reviewed_by && applied.created_at === row.reviewed_at))
           )) ||
-        (row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.applied_rev !== null)) ||
-        // Only its author withdraws a suggestion, and the withdraw route records them as its reviewer (SPEC §9).
-        (row.withdrawn === 1 && row.reviewed_by !== row.author_name)
+        (row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.applied_rev !== null))
       ) {
         bad(where + " has invalid target or revision references");
       } else {
@@ -680,7 +682,8 @@ function revisionChanges(row: Row): { docId: string; text: string }[] | undefine
         isObj(change) &&
         onlyKeys(change, ["docId", "baseSha", "text"]) &&
         [change.docId, change.baseSha, change.text].every((value) => typeof value === "string") &&
-        !HIDDEN.test(change.text as string),
+        !HIDDEN.test(change.text as string) &&
+        !LINE_BREAKS.test(change.text as string),
     )
   )
     return undefined;

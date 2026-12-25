@@ -276,7 +276,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (nextText !== bases.text.get(range.docId)) draft.changes.push({ docId: range.docId, baseSha: base, text: nextText });
   if (draft.changes.length > 10 || draft.changes.reduce((total, c) => total + byteLength(c.text), 0) > MAX_TEXT)
     return refuse(413, "too-large");
-  if (target.number !== null && draft.changes.length === 0) return refuse(409, "needs-wording");
+  if (draft.changes.length === 0 && (target.number !== null || target.question === "")) return refuse(409, "needs-wording");
   const revision = expectedRev + 1;
   const saved = await finishWrite(
     ctx,

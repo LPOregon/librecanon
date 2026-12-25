@@ -26,7 +26,7 @@ test("a proposal decided against keeps its note and is not drawn or counted", as
   await expect(marks(page, "1")).toHaveCount(0);
   await note(page, "1").locator(".note-head").click();
   await expect(note(page, "1")).toContainText("Not shown in the text: the committee decided against it.");
-  await expect(note(page, "1").getByRole("link", { name: "Full record", exact: true })).toBeVisible();
+  await expect(note(page, "1").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
   for (const name of ["Hide", "Show only this", "Change the wording"])
     await expect(note(page, "1").getByRole("button", { name })).toHaveCount(0);
 });
@@ -41,9 +41,9 @@ test("a link to the note of a proposal decided against opens it, and it no longe
   });
   await toText(page, "?note=1");
   await page.reload();
-  await expect(note(page, "1").getByRole("link", { name: "Full record", exact: true })).toBeVisible();
+  await expect(note(page, "1").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
   await note(page, "5").locator(".note-head").click();
-  await expect(note(page, "5").getByRole("link", { name: "Full record", exact: true })).toBeVisible();
+  await expect(note(page, "5").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
   await expect(note(page, "5")).not.toContainText("Competes with");
 });
 
@@ -94,7 +94,7 @@ const openNote = async (page: Page, id: string, who = CHAIR) => {
   await toText(page);
   await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
   await note(page, id).locator(".note-head").click();
-  await expect(note(page, id).getByRole("link", { name: "Full record", exact: true })).toBeVisible();
+  await expect(note(page, id).getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
 };
 const statuses = (sent: Array<{ path: string; body: Record<string, any> }>) =>
   sent.filter((s) => s.path === "/api/status").map((s) => s.body);
@@ -337,7 +337,7 @@ test("a member whose role a status names records it, only while the vote is open
   await openNote(page, "1", MEMBER);
   await expect(step(page, "1").getByRole("button")).toHaveText(["To ratify"]);
   await note(page, "2").locator(".note-head").click();
-  await expect(note(page, "2").getByRole("link", { name: "Full record", exact: true })).toBeVisible();
+  await expect(note(page, "2").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
   await expect(step(page, "2")).toHaveCount(0);
 });
 

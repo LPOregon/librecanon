@@ -405,7 +405,7 @@ const WORDS: Record<string, string> = {
   "stale-base": "The text this was written on has changed. Your text is kept: reload and check it.",
   "parent-behind": "Its parent is behind the adopted text. Its author, the chair or an admin can update it first.",
   "confirm-required": "Opening the instance needs your explicit confirmation.",
-  "needs-wording": "Save wording that changes the adopted text before filing.",
+  "needs-wording": "This needs wording that changes the adopted text.",
   "already-filed": "This idea has already been filed.",
   "idea-resolved": "This was resolved or taken back. Reopen it before filing it.",
   "stale-suggestion": "The target wording changed. Review the suggestion against the current wording.",

@@ -123,6 +123,88 @@ it("exports and restores a wording-only capture, whose question is empty", async
   expect(await json(await restore(bare))).toMatchObject({ error: "invalid-archive" });
 }, 20_000);
 
+// Every ordinary write must leave a committee whose backup restores (#185).
+const restores = async () => {
+  const restored = await restore(await exportArchive(pat));
+  expect(restored.status, await restored.clone().text()).toBe(201);
+};
+
+it("refuses an edit that would leave an idea with neither question nor wording", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const emptied = () =>
+    call(`${route}/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, title: "Timing", sections: [], changes: [] });
+  const refused = await emptied();
+  expect([refused.status, await json(refused)]).toEqual([409, { error: "needs-wording" }]);
+  // What the editor sends when the adopted wording is typed back: the document, unchanged.
+  const typedBack = await edit(1, BASE);
+  expect([typedBack.status, await json(typedBack)]).toEqual([409, { error: "needs-wording" }]);
+  expect(await detail()).toMatchObject({ idea: { revision: 1 } });
+  await restores();
+}, 20_000);
+
+it("lets an idea with a question lose its wording", async () => {
+  expect((await capture({ draft: worded(with45()) })).status).toBe(201);
+  const emptied = await call(`${route}/${IDEA}/edit`, {
+    set: "birthday-party",
+    expectedRev: 1,
+    title: "Timing",
+    sections: [],
+    changes: [],
+  });
+  expect(emptied.status, await emptied.clone().text()).toBe(201);
+  await restores();
+}, 20_000);
+
+it("refuses to accept a suggestion that would empty an idea with no question", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const range = { ...anchor(), sha: await setSha(with45()) };
+  const suggested = await call(
+    "/api/wording-suggestions",
+    { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range, replacement: "Allow 30 days." },
+    lee,
+  );
+  expect(suggested.status, await suggested.clone().text()).toBe(201);
+  const refused = await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 1, action: "accept" });
+  expect([refused.status, await json(refused)]).toEqual([409, { error: "needs-wording" }]);
+  expect(await detail()).toMatchObject({ idea: { revision: 1 }, suggestions: [{ disposition: "open" }] });
+  await restores();
+}, 20_000);
+
+it("restores a suggestion withdrawn by someone since renamed", async () => {
+  expect((await capture()).status).toBe(201);
+  const suggested = await call(
+    "/api/wording-suggestions",
+    { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range: anchor(), replacement: "Allow 50 days." },
+    alex,
+  );
+  expect(suggested.status).toBe(201);
+  const { id } = (await t.db.prepare("SELECT id FROM members WHERE name = 'Alex Alternate'").first<{ id: number }>())!;
+  const renamed = await call("/api/members", { action: "rename", id, name: "Alex Newname" });
+  expect(renamed.status, await renamed.clone().text()).toBeLessThan(300);
+  expect((await call(`/api/wording-suggestions/${FIRST}/withdraw`, { set: "birthday-party" }, alex)).status).toBe(201);
+  expect(await detail()).toMatchObject({
+    suggestions: [{ author: "Alex Alternate", reviewedBy: "Alex Newname", disposition: "withdrawn" }],
+  });
+  await restores();
+}, 20_000);
+
+it("refuses half of a surrogate pair in a question, a reply and a suggestion, and keeps a whole emoji", async () => {
+  expect((await capture({ question: "Why \uD83D?" })).status).toBe(400);
+  expect((await capture({ title: "Why \uDE00" })).status).toBe(400);
+  expect((await capture({ question: "Why \u{1F600}?" })).status).toBe(201);
+  expect((await call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId: REPLY, body: "So \uD83D." })).status).toBe(400);
+  const suggested = await call("/api/wording-suggestions", {
+    set: "birthday-party",
+    target: { ideaId: IDEA },
+    suggestionId: FIRST,
+    sourceRev: 1,
+    range: anchor(),
+    replacement: "Allow \uDE00 days.",
+  });
+  expect(suggested.status).toBe(400);
+  await restores();
+}, 20_000);
+
 it("refuses a capture with neither question nor wording, and one whose wording has a stale base", async () => {
   expect((await capture({ question: undefined })).status).toBe(400);
   expect((await capture({ question: undefined, draft: { sections: [], changes: [] } })).status).toBe(400);

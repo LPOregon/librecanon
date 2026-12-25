@@ -560,6 +560,9 @@
     gap: var(--s-4);
     max-width: 40rem;
   }
+  .picker ~ p {
+    margin-top: var(--s-4);
+  }
   .picker a {
     display: block;
     padding: var(--s-5);

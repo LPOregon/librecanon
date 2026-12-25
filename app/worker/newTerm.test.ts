@@ -646,9 +646,11 @@ describe("new-term: what a close records", () => {
   }, 120_000);
 
   it("preserves large escaped historical values during rollover", async () => {
+    // Every character doubles in JSON; an earlier adopted text is the largest value the routes can store.
+    const text = '"\\'.repeat(490_000);
     await t.db
-      .prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', ?, ?)")
-      .bind('"\\'.repeat(600_000), NOW)
+      .prepare("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('mini', 'bylaws', ?, ?)")
+      .bind(await sha(text), text)
       .run();
     expect((await close(await body())).status).toBe(201);
     expect(await exportArchive(ROOT)).toHaveProperty("proposals");

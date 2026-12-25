@@ -534,7 +534,7 @@ describe("restore", { timeout: 60_000 }, () => {
     ])("must also hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
     });
-    it("takes a suggestion withdrawn by its author, and refuses one marked withdrawn by anyone else, and takes a declined one that was offered", async () => {
+    it("takes a withdrawn suggestion whatever name its author withdrew it under, refuses hidden characters in one, and takes a declined one that was offered", async () => {
       const source = rowsOf(a, "proposalRevisions").find((r) => r["proposal_id"] === "A" && r["rev"] === 1)!;
       const own = (JSON.parse(String(source["changes_json"])) as { docId: string; text: string }[])[0]!;
       const sourceSha = await sha(own.text);
@@ -566,11 +566,44 @@ describe("restore", { timeout: 60_000 }, () => {
               ...more,
             }),
         );
-      await refused(withdrawnBy("Chris Chair"), /passageSuggestions\[1\] has invalid target or revision references/);
+      // Half of a surrogate pair is not here: SQLite stores it as replacement characters, so the validator never meets one in a column.
+      for (const replacement of ["Un\u202E.", "Un\u{E0067}."])
+        await refused(withdrawnBy("Pat Member", { replacement }), /passageSuggestions\[1\] has invalid target or revision references/);
       expect((await restore(withdrawnBy("Pat Member"))).status).toBe(201);
+      // A name recorded at the time: its author may have been renamed between suggesting and withdrawing (#185).
+      expect((await restore(withdrawnBy("Pat Newname"))).status).toBe(201);
       // Declined by someone else, then put to the committee: both stay.
       const offered = withdrawnBy("Chris Chair", { withdrawn: 0, offered_id: "A.a1" });
       expect((await restore(offered)).status).toBe(201);
+      for (const more of [{ replacement: "Un.\u2028Deux." }, { reviewed_by: null, reviewed_at: null }])
+        await refused(withdrawnBy("Pat Member", more), /has invalid target or revision references/);
+    });
+    it("is refused with a character the comment route refuses", async () => {
+      for (const more of [{ body: "Fee: $50\u202E05$" }, { quote: "\u202E" }])
+        await refused(
+          tampered(a, (c) => void Object.assign(find(c, "comments", { committee_only: 0 }), more)),
+          /invalid body or quote/,
+        );
+    });
+    it("is refused with a line break other than a newline in a document or a revision", async () => {
+      const text = "# Mini Bylaws\n\nOne.\u2028Two.\n";
+      const hash = await sha(text);
+      await refused(
+        tampered(a, (c) => {
+          Object.assign(find(c, "documents", { id: "bylaws" }), { text, sha: hash });
+          rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text });
+        }),
+        /documents\[1\] text holds a line break other than a newline/,
+      );
+      await refused(
+        tampered(a, (c) => {
+          const rev = find(c, "proposalRevisions", { proposal_id: "A", rev: 1 });
+          const changes = JSON.parse(String(rev["changes_json"])) as { text: string }[];
+          changes[0]!.text = changes[0]!.text.replace(/\n$/, "\u2028\n");
+          rev["changes_json"] = JSON.stringify(changes);
+        }),
+        /proposalRevisions\[\d+\]/,
+      );
     });
     it("is refused as an amendment more than ten deep", async () => {
       const chain = tampered(a, (c) => {
@@ -652,7 +685,7 @@ describe("restore", { timeout: 60_000 }, () => {
             rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text })
           ),
         ),
-        /documents\[1\] text holds a text-direction control or a tag character/,
+        /documents\[1\] text holds a text-direction control, a tag character/,
       );
     });
     describe("agreed wording and consensus", () => {

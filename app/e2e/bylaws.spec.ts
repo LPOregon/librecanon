@@ -56,7 +56,7 @@ test("view the bylaws text", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "The Birthday Party Bylaws" })).toBeVisible();
   const note = page.locator('.margin-card[data-proposal-id="4.2"]').first();
   await note.getByRole("button").first().click();
-  await expect(note.getByRole("link", { name: "Full record" })).toHaveAttribute("href", "#/birthday-party/p/4.2");
+  await expect(note.getByRole("link", { name: "Open proposal" })).toHaveAttribute("href", "#/birthday-party/p/4.2");
 });
 
 test("head: context label, one title, the count line, no switch for one document", async ({ page }) => {

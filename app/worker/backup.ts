@@ -495,7 +495,10 @@ export function checkBackupComment(where: string, c: Row, target: Row | undefine
   if (c["committee_only"] === 1) {
     if (!hasIdea || !IDEA_ID.test(str(c, "reply_id")) || !text(c["body"], 20_000) || c["quote"] !== null)
       bad(`${where}: invalid private reply`);
-  } else if (target?.["number"] == null) bad(`${where}: belongs to no filed proposal`);
+  } else {
+    if (target?.["number"] == null) bad(`${where}: belongs to no filed proposal`);
+    if (!text(c["body"], 20_000) || (c["quote"] !== null && !text(c["quote"], 5_000))) bad(`${where}: invalid body or quote`);
+  }
   named(`${where}: author_name`, c["author_name"], bad);
 }
 

@@ -1585,6 +1585,10 @@
     .print-only {
       display: none;
     }
+    /* The switch sat flush on the "Wording" heading under it. */
+    #proposal-wording :global(.seg) {
+      margin-bottom: var(--s-4);
+    }
   }
   /* Buttons and the wording-view switches only act on the page; the page prints what they chose. */
   @media print {
