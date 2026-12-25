@@ -43,7 +43,7 @@ When something needs putting right:
 
 Each of these, and **Close the vote**, asks for a reason, which stays in the history. **Correct the record** also asks where the right count is written down.
 
-**Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow.
+**Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow. It appears only when there is another status to choose.
 
 This page also has, for the chair:
 

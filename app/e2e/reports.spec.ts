@@ -770,6 +770,31 @@ test("two statuses in the report may carry the same label", async ({ page }) => 
   await expect(standing(page).first()).toHaveText("Where things stand: 1 Recommended, 1 Recommended, 16 still to decide.");
 });
 
+test("with nothing undecided, the Report says so, and says it differently while something is held over or the set is empty", async ({
+  page,
+}) => {
+  let held = false;
+  let empty = false;
+  await patch(page, (json) => {
+    const set = birthdayParty(json);
+    set.proposals = empty ? [] : [proposal(json, "2"), proposal(json, "6")];
+    if (empty) return;
+    pack(json, "2");
+    if (held) proposal(json, "6").stateHistory = [{ event: "held-over", by: "Chair", date: "2026-12-20", to: "2099-01-03" }];
+    else pack(json, "6");
+  });
+  await page.goto("/#/birthday-party/reports");
+  await expect(standing(page).first()).toHaveText("Where things stand: 2 Recommended, nothing left to decide.");
+  held = true;
+  await page.reload();
+  await expect(standing(page).first()).toHaveText(
+    "Where things stand: 1 Recommended, nothing else to decide, 1 held over (#6 until 3 Jan 2099).",
+  );
+  empty = true;
+  await page.reload();
+  await expect(standing(page).first()).toHaveText("Where things stand: no proposals yet.");
+});
+
 test("with nothing recommended, the Report says it fills in as decisions are recorded", async ({ page }) => {
   await page.goto("/#/birthday-party/reports");
   await expect(standing(page)).toHaveText([

@@ -5,6 +5,9 @@ import { failSnapshot, birthdayParty, mockWrites, patch, proposal, recordAction,
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Wren Ashby";
 
+/** A second undecided stage: the fixture has one, and Set status is offered only when there is another to choose. */
+const addStage = (json: any) => birthdayParty(json).config.statuses.push({ id: "review", label: "In review", applies_to: ["proposal"] });
+
 test("open one, see the proposed wording", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   await expect(page.getByRole("heading", { level: 1, name: "Waiting period for voting members" })).toBeVisible();
@@ -305,6 +308,7 @@ test("sections with nothing in them are absent", async ({ page }) => {
 });
 
 test("not joined: no actions, one way in", async ({ page }) => {
+  await patch(page, addStage);
   await page.goto("/#/birthday-party/p/4.2");
   for (const name of ["Comment", "Amend", "Edit", "Set status", "Withdraw", "Post comment"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -314,6 +318,7 @@ test("not joined: no actions, one way in", async ({ page }) => {
 });
 
 test("joined actions: one gold button, Comment focuses the field", async ({ page }) => {
+  await patch(page, addStage);
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
@@ -480,9 +485,7 @@ test("the status sheet starts from the current status each time it opens", async
   const date = dlg.getByLabel(/^Date/);
   const fields = [/^Note \(optional\)/, /^Ballot reference \(optional\)/, /^Yes\b/, /^No\b/, /^Abstentions\b/] as const;
   const today = new Date().toLocaleDateString("en-CA");
-  await patch(page, (json) => {
-    birthdayParty(json).config.statuses.push({ id: "review", label: "In review", applies_to: ["proposal"] });
-  });
+  await patch(page, addStage);
   await page.reload();
   await open();
   const initial = await dlg.getByLabel("Status").inputValue();
@@ -511,6 +514,7 @@ test("the status sheet starts from the current status each time it opens", async
 });
 
 test("focus returns to Set status once the status is saved", async ({ page }) => {
+  await patch(page, addStage);
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
@@ -521,6 +525,7 @@ test("focus returns to Set status once the status is saved", async ({ page }) =>
 });
 
 test("a refused status keeps what was typed for the next open", async ({ page }) => {
+  await patch(page, addStage);
   await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "stale-revision" } }]);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
@@ -818,6 +823,7 @@ test("a member's open proposal follows the record through its one private poll, 
 });
 
 test("lifecycle steps live only in Stage and decision, for a role that may record them", async ({ page }) => {
+  await patch(page, addStage);
   await signIn(page); // a chair
   await page.goto("/#/birthday-party/p/4.2");
   await expect(step(page, "4.2").getByRole("button", { name: "Open the vote", exact: true })).toBeVisible();
@@ -829,6 +835,7 @@ test("lifecycle steps live only in Stage and decision, for a role that may recor
 });
 
 test("a member sees no chair-only step in Stage and decision", async ({ page }) => {
+  await patch(page, addStage);
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/4.2");
   await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
@@ -837,9 +844,13 @@ test("a member sees no chair-only step in Stage and decision", async ({ page }) 
   await expect(stageZone(page).getByRole("button")).toHaveCount(0);
 });
 
-test("a member is offered Set status once a status names members", async ({ page }) => {
+test("a member is offered Set status once a status names members and the proposal has another", async ({ page }) => {
+  await mockWrites(page);
+  let status = "review";
   await patch(page, (json) => {
+    addStage(json);
     birthdayParty(json).config.statuses.find((st) => st.id === "discussing")!.roles = ["member", "chair"];
+    proposal(json, "4.2").status = status;
   });
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/4.2");
@@ -848,6 +859,19 @@ test("a member is offered Set status once a status names members", async ({ page
   await expect(sheet.locator("option")).toHaveText(["Discussing"]); // the one status that names members
   await expect(sheet).not.toContainText("Any member");
   await expect(step(page, "4.2")).toHaveCount(0);
+  // Once it has that status there is nothing for a member to choose: the button goes, and focus lands on the page.
+  status = "discussing";
+  await sheet.getByRole("button", { name: "Set status", exact: true }).click();
+  await expect(page.locator("main")).toBeFocused();
+  await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await expect(stageZone(page).getByRole("button")).toHaveCount(0);
+});
+
+test("Set status is not offered when the current status is the only one to choose", async ({ page }) => {
+  await signIn(page); // a chair
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(step(page, "4.2").getByRole("button", { name: "Open the vote", exact: true })).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Set status", exact: true })).toHaveCount(0);
 });
 
 test("Read in context opens Combined with this proposal, or adds it to a selection", async ({ page }) => {
@@ -876,6 +900,7 @@ test("the header shows when it was revised, its condition and its origin", async
 });
 
 test("Escape on the Set status sheet leaves focus on its button", async ({ page }) => {
+  await patch(page, addStage);
   await signIn(page);
   await page.goto("/#/birthday-party/p/4.2");
   await recordAction(page, "Set status");
@@ -965,6 +990,7 @@ test("a decided proposal with no standing entry offers no way to record another 
     d.locked = true;
     d.status = "recommended";
     d.statusHistory = [];
+    addStage(json);
   });
   await signIn(page);
   await page.goto("/#/birthday-party/p/1");
@@ -1023,6 +1049,7 @@ test("unknown proposal is an empty state", async ({ page }) => {
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test("actions collapse into a bar with one gold button and a More menu", async ({ page }) => {
+    await patch(page, addStage);
     await mockWrites(page);
     await signIn(page, { name: AUTHOR });
     await page.goto("/#/birthday-party/p/4.2");
@@ -1088,6 +1115,7 @@ test("Edit is the author's alone: a chair who is not the author may withdraw but
 });
 
 test("an alternate may comment but not amend, edit, set a status or withdraw", async ({ page }) => {
+  await patch(page, addStage);
   await mockWrites(page);
   await signIn(page, { name: "Alt Person", roles: { "birthday-party": "alternate" } });
   await page.goto("/#/birthday-party/p/4.2");
@@ -1099,6 +1127,7 @@ test("an alternate may comment but not amend, edit, set a status or withdraw", a
 test("a decision binds the revision on screen; an ordinary status carries none", async ({ page }) => {
   await patch(page, (json) => {
     Object.assign(proposal(json, "4.2"), { revision: 3, locked: true });
+    addStage(json);
   });
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
@@ -1117,6 +1146,7 @@ test("a decision binds the revision on screen; an ordinary status carries none",
 });
 
 test("the Set status sheet marks a count that is not a whole number on its field", async ({ page }) => {
+  await patch(page, addStage);
   await signIn(page);
   await page.goto("/#/birthday-party/p/4.2");
   await recordAction(page, "Set status");
@@ -1267,6 +1297,7 @@ test("a confirmed comment whose refresh fails is cleared, reported saved, and of
 });
 
 test("one gold button per layer: Comment, then Post comment, then the dialog's submit", async ({ page }) => {
+  await patch(page, addStage);
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");

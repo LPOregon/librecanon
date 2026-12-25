@@ -413,7 +413,8 @@ statuses:
   may (decided 2026-12-10, second simulated round: members were offered **Set status** and
   **Record the committee's decision** that only a chair uses; before that, absent meant member or
   chair); `roles: [member, chair]` opens a status to members. The page offers no result and no
-  **Set status** to someone who may record none of the statuses, and the Worker refuses the write
+  **Set status** to someone who may record none of the statuses, or only the one the proposal already has
+  (decided 2026-12-25, #184), and the Worker refuses a status the role may not record
   (`403 forbidden`). Someone who is not the chair and whose role a deciding status names sees only the
   outcome buttons, and only while the vote is open (decided 2026-12-24, #182); an amendment they record as adopted waits for the chair to fold it.
   The fixture set names the chair on `recommended`,
@@ -1671,7 +1672,7 @@ may remember a selection in memory for the same ruleset only.
    (naming the statuses that put a proposal there, or that none does) and links to Proposals. While a package proposal
    is behind it shows **Behind the current text** with a link to each, instead of either document. The Notice view lives here, not in
    Combined's Export. **Where things stand** comes first, for every reader, on screen
-   and in print (decided 2026-12-24, #182): how many top-level proposals are in the report under each status, still to decide, with the undecided amendments counted beside them by the agenda's own test (`toDecide`, `core/meeting.ts`: "3 still to decide, and 2 amendments"; #184), how many have the vote open, and what is held over until when.
+   and in print (decided 2026-12-24, #182): how many top-level proposals are in the report under each status, still to decide, with the undecided amendments counted beside them by the agenda's own test (`toDecide`, `core/meeting.ts`: "3 still to decide, and 2 amendments"; with none left, "nothing left to decide", or "nothing else to decide" before what is held over, or "no proposals yet" in an empty set; #184), how many have the vote open, and what is held over until when.
    Then it separates what stops publishing (behind the current text, a required field missing, wording that cannot be verified: "The report cannot be published yet")
    from what leaves the text unsettled though it can be published (a blank left to fill, competing versions that "compete and are both in the report", "all" for three or more
    and never a status's label, since a set may name several in-report statuses, and changes to the same words: "It can be published, but the text is not settled"; decided 2026-12-25, #182). Each number links to the note, or to the full record when the text draws no note for it. A **Before you publish** section at the top of the live draft (decided 2026-12-06, #117; not on a published
@@ -2225,7 +2226,7 @@ text, files anything, changes a status, moves `data_version` or blocks a save, a
 
 **Preview wording.** Any member or the chair can open the wording of an open item in the preview (the editor in `agree` mode: typed from the item's own wording, selected changes feed only the comparison). The page's button reads **Record as agreed wording** for the chair on an undecided item and **Preview wording** otherwise (#109). On an undecided item the chair also sees a **Committee agreement** fieldset (note, date) and **Record as agreed wording**, the only gold button; everyone else, and anyone on a decided item, sees “preview only”. The proposal page's **Wording** timeline lists each consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with **View wording** and **View earlier wording**) and release.
 
-**Set status** marks a stage that decides nothing: pick a status (none is preselected; the sheet says "Choose a status" and keeps its button off until one is chosen) that
+**Set status** marks a stage that decides nothing: pick a status (the current one is preselected, else the first the person may record) that
 applies to the kind and that the person's role may record (§5), then optionally a note, a ballot reference and a count (a non-numeric count is marked), with a date, today by default and not later.
 A result is recorded in the chair's step (§5): the outcome, then without objection (`withoutObjection`), by consensus (`consensus`) or a count (yes and no as whole numbers, abstain blank meaning 0;
 empty fields and a count of zeros are marked and not sent). A `decided` status with no manner is `400 manner-required` (§5). Appends

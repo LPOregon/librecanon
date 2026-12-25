@@ -109,8 +109,13 @@
   );
   const standing = $derived(standingOf(set));
   const amendmentWords = $derived(`${standing.amendments.length} ${standing.amendments.length === 1 ? "amendment" : "amendments"}`);
-  // "3 still to decide, and 2 amendments"; with no proposal left, "2 amendments still to decide".
-  const toDecideWords = $derived(standing.undecided.length || (standing.amendments.length ? amendmentWords : "none"));
+  // "3 still to decide, and 2 amendments"; with no proposal left, "2 amendments still to decide". An item held over is named after it.
+  const toDecideWords = $derived.by(() => {
+    const left = standing.undecided.length || (standing.amendments.length ? amendmentWords : null);
+    if (left !== null) return `${left} still to decide`;
+    if (set.proposals.length === 0) return "no proposals yet";
+    return standing.held.length ? "nothing else to decide" : "nothing left to decide";
+  });
   const moreAmendments = $derived(standing.undecided.length && standing.amendments.length ? `, and ${amendmentWords}` : "");
   const unsettledText = $derived(todo.blanks.length + todo.alternatives.length + todo.overlaps.length > 0);
   // A number in the standing opens the proposal's note in the text, where the chair's step is; an amendment, or a proposal that changes no text, has none.
@@ -257,7 +262,7 @@
     <section aria-label="Where things stand">
       <p>
         <strong>Where things stand:</strong>
-        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{toDecideWords} still to decide{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
+        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
               ? ", "
               : ""}{@render note(p.id)}{` until ${fmtDate(to)}`}{/each}){/if}.
       </p>

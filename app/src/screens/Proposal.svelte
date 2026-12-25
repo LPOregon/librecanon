@@ -373,7 +373,7 @@
       list.push({ label: records ? "Record as agreed wording" : "Preview wording", zone: records ? 1 : 2, run: () => startEdit("agree") });
     if (isAuthor && open && !proposal.locked && !passedFirst && !frozen)
       list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
-    if (proposing && open && !decidedLock && eligible.length > 0)
+    if (proposing && open && !decidedLock && eligible.some((s) => s.id !== p?.status))
       list.push({ id: "status", label: "Set status", zone: 1, run: () => decisionSheets?.openStatus() });
     if (isChair && open && placementOf(set, proposal) !== null)
       list.push({ label: "Record a placement vote", zone: 1, run: () => decisionSheets?.openPlacement() });
