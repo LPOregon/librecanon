@@ -184,7 +184,7 @@ test("Amend names the target as included and marks the current side", async ({ p
   await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
-  await expect(dialog.getByText("Included with #4.2")).toBeVisible();
+  await expect(dialog.getByText("The wording you are writing on")).toBeVisible();
   await expect(tick(dialog, "4.2")).toHaveCount(0);
   await tick(dialog, "4.3").check();
   await expect(dialog.getByRole("radio", { name: "Use #4.3’s wording" })).toBeVisible();
@@ -497,7 +497,7 @@ test("50 days’ notice: reword the conflict, file timing alone, then email alon
   expect(sent[0]!.body).not.toHaveProperty("parent");
   expect(sent[0]!.body["changes"][0].text).toContain(NOTICE("50", "mail"));
   // Filed as #A; the editor stays, with the working passage intact and the filed change marked.
-  await expect(dialog.getByText("Filed as #A.")).toBeVisible();
+  await expect(dialog.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   await expect(dialog.getByRole("link", { name: "Go to #A" })).toBeVisible();
   await expect(review(dialog).getByRole("checkbox", { name: /30.*50/ })).toBeDisabled();
   await expect(review(dialog).getByText("Filed as #A", { exact: true })).toBeVisible();
@@ -585,7 +585,7 @@ test("Amend from Combined carries the selection and leaves Combined alone", asyn
   await page.locator(".selection-menu").getByRole("button", { name: "Amend #4.3", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.3" });
   await expect(tick(dialog, "4.2")).toBeChecked();
-  await expect(dialog.getByText("Included with #4.3")).toBeVisible();
+  await expect(dialog.getByText("The wording you are writing on")).toBeVisible();
   await expect(dialog.locator(".editor-selected .conflict")).toHaveAttribute("data-owners", "4.2 4.3");
   const hash = await page.evaluate(() => location.hash);
   const requests: string[] = [];
@@ -678,7 +678,7 @@ test("a new section filed in a staying save is not filed again", async ({ page }
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["changes"][0].text).toContain("A whole new rule.");
-  await expect(dialog.getByText("Filed as #A.")).toBeVisible();
+  await expect(dialog.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   await expect(dialog.getByLabel("Section heading")).toHaveCount(0);
 });
 
@@ -759,7 +759,7 @@ test("after a staying save the member's own motion is not offered as a source", 
     .uncheck();
   await dialog.getByLabel("Justification").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  await expect(dialog.getByText("Filed as #A.")).toBeVisible();
+  await expect(dialog.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   await expect(tick(dialog, "A")).toHaveCount(0);
 });
 
@@ -774,7 +774,7 @@ test("a reload does not offer a filed change for filing again", async ({ page })
     .uncheck();
   await dialog.getByLabel("Justification").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  await expect(dialog.getByText("Filed as #A.")).toBeVisible();
+  await expect(dialog.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   await page.reload();
   await page
     .getByRole("button", { name: "Change this" })
@@ -1400,6 +1400,6 @@ test("a key written by another tab outlives typing, goes with Propose, and not w
   await editor.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["filingKey"]).toBe(KEY);
-  await expect(editor.getByText("Filed as #A.")).toBeVisible();
+  await expect(editor.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   expect((await storedDrafts(page)).join()).not.toContain(KEY);
 });

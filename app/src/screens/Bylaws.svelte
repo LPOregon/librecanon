@@ -646,7 +646,8 @@
   function changeWording(p: SnapProposal, start: number, end: number) {
     const how = typeOn(set, p, cur.id, [start, end], typist);
     if (!how) return;
-    if (how.inPlace) return openDraft(start, end, p);
+    // An empty range is wording the proposal only adds: there is no paragraph of the text to type on.
+    if (how.inPlace && end > start) return openDraft(start, end, p);
     // A suggestion that cannot be typed in place is made on the proposal's own page.
     if (!how.save && !how.agree && !how.amend) return navigate({ kind: "proposal", set: set.id, id: p.id });
     // This document first: the editor opens on the screen that holds its first passage.
@@ -661,6 +662,10 @@
     const block = blocks
       .slice(u.first, u.last + 1)
       .find((b) => b.kind === "para" && shownEdits.get(p.id)?.some((e) => touchesHunk(e, { start: spanOf(b)[0], end: spanOf(b)[1] })));
+    // What it only adds (a sentence, a paragraph, a section) is its wording, not the paragraph the words were added beside:
+    // an empty range, which opens the full editor on the added words alone (as it did before notes sat beside that paragraph).
+    const mine = (shownEdits.get(p.id) ?? []).filter((e) => e[0] >= u.lo && e[1] <= u.hi);
+    if (mine.length && mine.every((e) => e[0] === e[1])) return [mine[0]![0], mine[0]![0]];
     return block ? spanOf(block) : [u.lo, u.hi];
   };
   async function discardDraft() {
@@ -916,10 +921,12 @@
       return;
     }
     const key = noteKey(unit, root);
-    // The note of the item before closes, unless the chair had it open already.
+    // The note of the item before closes, unless the chair had it open already (one on this item's own paragraph closes all the same: below).
     const open = new Set(openNotes);
     if (itemNote !== null && itemNote !== key) open.delete(itemNote);
     itemNote = open.has(key) && itemNote !== key ? null : key;
+    // Another note open on the same paragraph would stand above this one and push it off the screen: the bar's item is the one shown.
+    for (const k of open) if (k !== key && k.startsWith(`${cur.id}:${unit}:`)) open.delete(k);
     openNotes = open.add(key);
     await tick();
     const row = document.querySelector(`[data-unit="${unit}"]`);
@@ -1014,7 +1021,7 @@
     const url = new URL(hashFor({ kind: "text", set: set.id, doc: cur.id, line }), window.location.href).href;
     if (await copyLink(url)) {
       manualLink = null;
-      toaster?.show("Link copied");
+      toaster?.show("Link copied.");
     } else manualLink = { line, url };
   }
   // The comment being written on this text: this person's, and not while the full editor is open.
@@ -1171,6 +1178,19 @@
   });
   // Where the page was before a Contents jump, so one button can return there (the address bar holds no scroll position).
   let cameFrom = $state<number | null>(null);
+  // The way back is put away once the reader has gone back by themselves: it stayed over the text long after it meant anything.
+  $effect(() => {
+    const from = cameFrom;
+    if (from === null) return;
+    let away = false;
+    const seen = () => {
+      const near = Math.abs(window.scrollY - from) < window.innerHeight / 2;
+      if (!near) away = true;
+      else if (away) cameFrom = null;
+    };
+    window.addEventListener("scroll", seen, { passive: true });
+    return () => window.removeEventListener("scroll", seen);
+  });
   const goBack = () => {
     if (cameFrom !== null) {
       const top = cameFrom;
@@ -1199,17 +1219,24 @@
     current = line;
   };
 
+  /** The link's place already gone to: a reload of the data (a comment posted further down) must not go there again. */
+  let landed = "";
   $effect(() => {
     const at = line;
     const docId = cur.id;
-    if (at === undefined) return;
+    if (at === undefined) {
+      landed = ""; // the link was left: following it again goes there again
+      return;
+    }
     let alive = true;
     void tick().then(() => {
-      if (!alive) return;
+      if (!alive || landed === `${docId}:${at}`) return;
       const target = document.getElementById(`h-${at}`) ?? document.querySelector<HTMLElement>(`[data-line="${at}"]`);
       if (!target || target.closest("[data-doc-id]")?.getAttribute("data-doc-id") !== docId) return;
+      landed = `${docId}:${at}`;
       target.tabIndex = -1;
-      target.scrollIntoView({ block: "center" });
+      // A heading opens what the link is to, so it goes to the top; a line is read with what is round it.
+      target.scrollIntoView({ block: target.id ? "start" : "center" });
       target.focus({ preventScroll: true });
     });
     return () => {

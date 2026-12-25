@@ -28,7 +28,6 @@ ins::before {
 
 .id {
   font: 600 var(--t-small) / 1.5 var(--sans);
-  font-variant-numeric: tabular-nums;
   color: var(--ink);
   text-decoration: none;
   white-space: nowrap;
@@ -387,17 +386,16 @@ a.meta:focus-visible {
 }
 .chip > .vote {
   font-weight: 500;
-  font-variant-numeric: tabular-nums;
 }
 .chip.is-warn {
   border-color: transparent;
   background: var(--warn-bg);
   color: var(--warn);
 }
+/* Greyed, not struck: a line through "Withdrawn" read as the withdrawal being cancelled. */
 .chip.is-off {
   border-color: var(--line);
   color: var(--ink-3);
-  text-decoration: line-through;
 }
 /* A chip that filters (a <button> or a label around a radio). */
 button.chip,
@@ -488,6 +486,14 @@ label.chip:has(:checked) {
 .check:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+/* A tick box with its words beside it: the box stays level with the first line when the words wrap. */
+.tick-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  min-height: var(--control-h);
+  padding-block: var(--s-2);
 }
 
 /* ---- Segmented control: radios in a track ---- */
@@ -731,8 +737,9 @@ label.chip:has(:checked) {
 }
 .row.is-compact > .title {
   font: 500 var(--t-small) / 1.4 var(--sans);
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
+  /* One line cut a title to two words in the narrow rail. */
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 @media (pointer: coarse) {
   .row.is-compact {
@@ -866,6 +873,18 @@ label.chip:has(:checked) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Room for a focus ring's sides, which the scrolling edge would cut off. */
+  margin-inline: calc(-1 * var(--s-1));
+  padding-inline: var(--s-1);
+}
+/* The list scrolls under its heading instead of slicing it. */
+.rail .rail-list > .label:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 0;
+  padding-bottom: var(--s-2);
+  background: var(--surface);
 }
 .rail-foot {
   flex: none;
@@ -907,7 +926,9 @@ label.chip:has(:checked) {
   position: sticky;
   top: var(--bar-h);
   z-index: 5;
-  padding-block: var(--s-3);
+  /* Wider than the column by a focus ring, so the ring of a field scrolled under it does not show at its sides. */
+  margin: 0 calc(-1 * var(--s-2)) var(--s-4);
+  padding: var(--s-3) var(--s-2);
   background: var(--paper);
   border-bottom: 1px solid var(--line);
 }
@@ -917,7 +938,7 @@ label.chip:has(:checked) {
   }
 }
 /* A jump from Contents lands its heading under the "Back to where you were" bar, not behind it. */
-.sticky-tools ~ .doc [id^="h-"] {
+.sticky-tools ~ .doc :is([id^="h-"], .change-card, .change-field) {
   scroll-margin-top: calc(var(--control-h) + 2 * var(--s-3));
 }
 
@@ -982,6 +1003,14 @@ label.chip:has(:checked) {
   background: var(--del-bg);
   color: var(--del-fg);
   text-decoration: line-through;
+}
+/* Only a space is struck: unmarked, or it shows as a stray pink sliver. */
+.doc del.is-space {
+  background: none;
+  text-decoration: none;
+}
+.doc del.is-space::before {
+  content: none;
 }
 /* Screen readers hear which wording is struck or inserted; generated text stays out of copy and
    paste. The leading space keeps "thirty" from running into "Inserted:" where runs meet. */
@@ -1173,6 +1202,12 @@ dialog.sheet[open] {
 }
 dialog.sheet > .body {
   min-height: 0;
+  overscroll-behavior: contain;
+}
+/* A wheel or swipe on the sheet's header, footer or backdrop must not move the page behind it. */
+html:has(dialog.sheet[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable; /* the page does not jump sideways where a scrollbar takes up width */
 }
 @starting-style {
   dialog.sheet[open] {
@@ -1186,6 +1221,10 @@ dialog.sheet > .body {
     position: fixed;
     inset: auto auto calc(var(--nav-h, 0px) + var(--s-5)) 50%;
     translate: -50% 0;
+  }
+  /* Opened from the bar above the tabs: it stands on the bar, not over its buttons. */
+  .tray > [popover].menu {
+    bottom: calc(var(--nav-h, 0px) + var(--control-h) + var(--s-6) + var(--s-3));
   }
   dialog.sheet,
   dialog.sheet.is-wide {
@@ -1214,6 +1253,10 @@ dialog.sheet > .body {
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--shadow);
+}
+/* A switch among a menu's rows starts where their words start. */
+.menu > .seg {
+  margin: var(--s-1) var(--s-3);
 }
 .menu > :is(a, button),
 .menu > #more-actions > button {
@@ -1267,6 +1310,9 @@ dialog.sheet > .body {
   bottom: calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-5));
   z-index: 40;
   translate: -50% 0;
+  /* Centred from the middle, it would otherwise shrink to half the window and wrap a short line four times on a phone. */
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--s-4));
   padding: var(--s-3) var(--s-4);
   border-radius: var(--r-2);
   background: var(--ink);
@@ -1280,6 +1326,12 @@ dialog.sheet > .body {
 /* Inside a sheet or editor the bottom edge is the footer: the toast sits at the top, where the writer is looking. */
 .toast.is-top {
   inset-block: var(--s-5) auto;
+}
+/* On a phone the bottom-left corner holds the floating Contents button: the toast sits above it. */
+@media (width < 48rem) {
+  .toast:not(.is-top) {
+    bottom: calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-8));
+  }
 }
 @starting-style {
   .toast {
@@ -1610,6 +1662,11 @@ dialog.sheet > .body {
 .proposal .field {
   max-width: 60ch;
 }
+/* A field's help line under it is as wide as the field, not the page. */
+.proposal .field ~ .help {
+  max-width: 60ch;
+  font-size: var(--t-small);
+}
 
 /* The proposer's argument is not rule text: sans, at a reading measure (DESIGN §8). */
 .argument {
@@ -1637,6 +1694,10 @@ dialog.sheet > .body {
   }
   .action-bar {
     display: flex;
+  }
+  /* While a form on the page is being filled in, the bar would lie over its fields: the comment box keeps its own rule below. */
+  .proposal:has(:is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus:not(#comment-field)) + .action-bar {
+    display: none;
   }
 }
 
@@ -1864,6 +1925,12 @@ dialog.sheet > .body {
   color: inherit;
   text-align: left;
   cursor: pointer;
+  /* The whole top of the card opens it, not only its words. */
+  display: block;
+  width: 100%;
+}
+.note-audience {
+  display: block;
 }
 .note-title {
   color: var(--ink);
@@ -1883,6 +1950,18 @@ dialog.sheet > .body {
 .margin-card .comment {
   margin-bottom: var(--s-2);
 }
+/* Under a paragraph with no margin notes the box had the whole row: it is as wide as the text it is about. */
+.comment-box {
+  max-width: var(--measure);
+}
+/* A plain button's words start where the card's text starts: its padding indented it, which read as a jumble beside the boxed ones. */
+.margin-card .btn.is-plain {
+  padding-inline: var(--s-1);
+}
+/* Only the one at the start of its row: pulled back beside a neighbour it would crowd it. */
+.margin-card .btn.is-plain:first-child {
+  margin-inline-start: calc(-1 * var(--s-1) - 1px);
+}
 .margin-card blockquote {
   margin: 0;
   padding-left: var(--s-3);
@@ -1895,6 +1974,19 @@ dialog.sheet > .body {
 }
 .versions-menu {
   font-family: var(--sans);
+}
+/* Boxed and no taller than the line: bare, it read as words of the rule and pushed the lines apart. */
+.versions-menu > .btn {
+  margin-inline: var(--s-1);
+  padding-inline: var(--s-2);
+  border-color: var(--line-strong);
+  font-size: var(--t-micro);
+}
+/* A mouse gets the small button; touch keeps the 44 px one below. */
+@media (pointer: fine) {
+  .versions-menu > .btn {
+    min-height: var(--s-5);
+  }
 }
 .versions,
 .version,
@@ -1947,7 +2039,8 @@ textarea.is-long {
   font-family: var(--sans);
   user-select: none;
 }
-.para-tools:not(.is-open, :focus-within) {
+/* Shown for the keyboard only: focus sent back here after a mouse press on Discard must not leave a stray button in the text. */
+.para-tools:not(.is-open, :has(:focus-visible)) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2113,6 +2206,10 @@ textarea.is-long {
   display: grid;
   gap: var(--s-2);
   min-width: 0;
+}
+/* The reset above also removes the editor's own gap between its parts. */
+.editor > * + .editor-sources {
+  margin-top: var(--s-5);
 }
 .editor-sources > legend,
 .editor-choice > legend {

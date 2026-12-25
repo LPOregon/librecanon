@@ -6,7 +6,8 @@ const CHAIR = { name: "Chris Chair", roles: { "birthday-party": "chair" } };
 const MEMBER = { name: "Pat Member", roles: { "birthday-party": "member" } };
 const ID = "4.2";
 
-const dialogOf = (page: import("@playwright/test").Page) => page.getByRole("dialog", { name: `Preview wording · #${ID}` });
+const dialogOf = (page: import("@playwright/test").Page) =>
+  page.getByRole("dialog", { name: new RegExp(`^(Preview|Record agreed) wording · #${ID}$`) });
 const open = async (page: import("@playwright/test").Page) => {
   await page.goto(`/#/birthday-party/p/${ID}`);
   // The chair's button on an undecided item names the task; everyone else previews.
@@ -30,6 +31,8 @@ test("the chair previews wording and records it as agreed in one write, with no 
   await open(page);
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
+  // The chair's sheet is named for what it does; a member's is a preview (below).
+  await expect(page.getByRole("dialog", { name: `Record agreed wording · #${ID}`, exact: true })).toBeVisible();
   await expect(dialog.getByText("vote open")).toBeVisible();
   await expect(
     dialog.getByText(`Recording replaces the wording of #${ID} with what the committee agreed; it does not decide #${ID}.`),
@@ -140,6 +143,7 @@ test("a member can preview the wording but cannot record it", async ({ page }) =
   await signIn(page, MEMBER);
   await open(page);
   const dialog = dialogOf(page);
+  await expect(page.getByRole("dialog", { name: `Preview wording · #${ID}`, exact: true })).toBeVisible();
   await expect(page.locator("button", { hasText: /^Record as agreed wording$/ })).toHaveCount(0);
   await expect(dialog.getByText("Preview only: the committee's chair records agreed wording.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Record as agreed wording" })).toHaveCount(0);

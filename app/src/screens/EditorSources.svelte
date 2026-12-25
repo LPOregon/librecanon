@@ -2,6 +2,7 @@
   // The proposals a member can borrow wording from for the passage(s) in the Editor (SPEC §9 Working passage). A local selection only:
   // it makes no request and never touches the route.
   import { tick } from "svelte";
+  import { voteOpen } from "../../core/decision";
   import type { SourceUpdate } from "../../core/edit/passageSources";
   import type { Offer, Sources } from "../../core/edit/workbench";
   import type { SetSnapshot } from "../../core/snapshot";
@@ -18,9 +19,15 @@
     passageLabels = [],
     onAccept = () => false,
     many,
+    locked = false,
+    fills = true,
     onChange,
   }: {
     set: SetSnapshot;
+    /** The wording cannot change now (a vote on an amendment to it is open): the ticks are off. */
+    locked?: boolean;
+    /** A tick puts that proposal's wording in the field: not where the wording is typed afresh, or once something is typed. */
+    fills?: boolean;
     offers: Offer[];
     sources: Sources;
     /** Declared alternatives ticked together (Combined's own sentences). */
@@ -81,6 +88,7 @@
 
 <fieldset class="editor-sources">
   <legend>{many ? "Proposed changes to these passages" : "Proposed changes to this passage"}</legend>
+  {#if fills && !locked && offers.some((o) => o.state === "selectable")}<p class="help">Tick one to start from its wording as well.</p>{/if}
   {#each alternatives as w (w)}<p class="help">{w}</p>{/each}
   {#if offers.length === 0}
     <p class="help">No other proposal changes this passage.</p>
@@ -102,6 +110,7 @@
                 id={`${uid}-pick-${o.id}`}
                 type="checkbox"
                 checked={sources.ids.includes(o.id)}
+                disabled={locked}
                 onchange={(e) => toggle(o.id, e.currentTarget.checked)}
               />
               <span class="visually-hidden">Select #{o.id}</span>
@@ -110,9 +119,10 @@
           <span class="id">#{o.id}</span>
           <span class="title" title={p?.title}>{p?.title}</span>
           <span class="meta">
-            {#if o.state === "included"}Included with #{o.via}
+            {#if o.state === "included"}{o.via === o.id ? "The wording you are writing on" : `Included with #${o.via}`}
             {:else if o.state === "left-out"}Behind the current text and in conflict with it. Update it first.
-            {:else}{set.config.statuses.find((x) => x.id === p?.status)?.label ?? p?.status}{#if fresh.includes(o.id)}
+            {:else}{(p && voteOpen(set, p)) ||
+                (set.config.statuses.find((x) => x.id === p?.status)?.label ?? p?.status)}{#if fresh.includes(o.id)}
                 · New since you opened this{/if}{/if}
           </span>
         </li>

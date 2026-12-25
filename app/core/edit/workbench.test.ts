@@ -362,7 +362,7 @@ describe("an insertion the merge slid over blank lines", () => {
     const P = fake("P", [[4, 4, ["Parent insertion.", ""]]]);
     const s = { ...set, proposals: [P] } as SetSnapshot;
     const { v } = view({ set: s, ids: [], range: [4, 6], target: P });
-    expect(v.current).toBe("Parent insertion.\n");
+    expect(v.current).toBe("Parent insertion."); // the blank line that sets it off is not wording
     expect(v.wording).toBe(v.current);
     expect(sameWording("\nParent insertion.", v.current)).toBe(true);
   });

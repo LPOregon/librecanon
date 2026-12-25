@@ -509,7 +509,7 @@
   const copyUrl = async (url: string) => {
     if (await copyLink(url)) {
       manualLink = "";
-      toaster?.show("Link copied");
+      toaster?.show("Link copied.");
     } else manualLink = url;
   };
   const share = () => copyUrl(window.location.href);
@@ -563,7 +563,7 @@
   };
   const copyText = () => {
     if (mergedReason) return;
-    void copy(cleanText(), "Text copied", "Couldn’t copy the text");
+    void copy(cleanText(), "Text copied.", "Couldn’t copy the text.");
   };
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
 </script>
@@ -892,6 +892,10 @@
 </main>
 
 <style>
+  /* "Select all" starts where the rows start, not centred over them. */
+  .actions {
+    justify-items: start;
+  }
   .print-warning {
     display: none;
   }

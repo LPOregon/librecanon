@@ -482,7 +482,7 @@
       </section>
     {/if}
 
-    <p class="no-print">
+    <p class="no-print toolbar">
       <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("docx")}>
         {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
       </button>

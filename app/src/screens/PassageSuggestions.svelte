@@ -91,7 +91,7 @@
   let savedId = $state("");
   let focusedSavedId = "";
   let passageOpen = $state(false);
-  let shownPassage = $state<{ heading: string; before: string; selection: string; after: string; revision: number }>();
+  let shownPassage = $state<{ heading: string; before: string; selection: string; replacement: string; after: string; revision: number }>();
   const excerpt = $derived(selected ? (applySuggestion(source, selected, "")?.excerpt ?? "") : "");
   const location = $derived(
     selected
@@ -265,6 +265,7 @@
         ? [...lines.slice(Math.max(0, start - 1), start), lines[start]?.slice(0, startColumn ?? 0)].join(" ").trimStart()
         : "",
       selection: suggestion.excerpt,
+      replacement: suggestion.replacement,
       after: current
         ? [lines[end - 1]?.slice(endColumn ?? lines[end - 1]?.length ?? 0), lines[end]]
             .filter((line) => line !== undefined)
@@ -529,31 +530,35 @@
     Suggested wording{record.suggestions.length ? ` (${record.suggestions.length})` : ""}{unseen ? ` · ${unseen} new` : ""}
   </h2>
   {#if success}<p role="status">{success}</p>{/if}
-  {#if savedId && onAmend}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={onAmend}>Amend</button>{/if}
-  {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
-    <button type="button" class="btn is-plain" onclick={showSaved}> View saved wording </button>
-  {/if}
-  {#if record.canSuggest}
-    <button
-      type="button"
-      class="btn"
-      title={`Suggest wording offers text for the author or chair to use.${mayPropose($session, set.id) ? " Amend files a separate proposal for the committee to decide." : ""}`}
-      disabled={!ready()}
-      onclick={(event) => {
-        if (!draft || !origin?.isConnected) origin = event.currentTarget;
-        // Suggesting again starts from the person's own open suggestion on this revision, not the original words (a new one is saved).
-        const own = draft
-          ? undefined
-          : record.suggestions.findLast((s) => s.mine && s.disposition === "open" && !s.offeredId && onWording(s));
-        if (!own) return void open();
-        void open(undefined, false, false, own.range.docId, own.range).then(() => {
-          if (form && !form.suggestion && selected) replacement = own.replacement;
-        });
-      }}
-    >
-      {draft ? "Resume your draft" : "Suggest wording"}
-    </button>
-  {/if}
+  <!-- Decided, with nothing suggested and nothing to press: the heading alone says so. -->
+  {#if !record.canSuggest && record.suggestions.length === 0}<p class="meta">None.</p>{/if}
+  <div class="toolbar head-actions">
+    {#if savedId && onAmend}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={onAmend}>Amend</button>{/if}
+    {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
+      <button type="button" class="btn is-plain" onclick={showSaved}> View saved wording </button>
+    {/if}
+    {#if record.canSuggest}
+      <button
+        type="button"
+        class="btn"
+        title={`Suggest wording offers text for the author or chair to use.${mayPropose($session, set.id) ? " Amend files a separate proposal for the committee to decide." : ""}`}
+        disabled={!ready()}
+        onclick={(event) => {
+          if (!draft || !origin?.isConnected) origin = event.currentTarget;
+          // Suggesting again starts from the person's own open suggestion on this revision, not the original words (a new one is saved).
+          const own = draft
+            ? undefined
+            : record.suggestions.findLast((s) => s.mine && s.disposition === "open" && !s.offeredId && onWording(s));
+          if (!own) return void open();
+          void open(undefined, false, false, own.range.docId, own.range).then(() => {
+            if (form && !form.suggestion && selected) replacement = own.replacement;
+          });
+        }}
+      >
+        {draft ? "Resume your draft" : "Suggest wording"}
+      </button>
+    {/if}
+  </div>
   {#if message && !opened}<p class="notice" role="status">{message}</p>{/if}
   {#each record.suggestions as suggestion (suggestion.suggestionId)}
     <article class="comment" id={`wording-${suggestion.suggestionId}`} tabindex="-1">
@@ -671,9 +676,10 @@
             Open in preview
           </button>
         {/if}
-      {:else if suggestion.mine && isDeclined(suggestion)}
-        {#if onOffer && record.canSuggest}{@render offerButton(suggestion)}{/if}
-        {#if owner && "number" in target && target.number !== undefined && !left.has(suggestion.suggestionId)}
+      {:else if isDeclined(suggestion)}
+        <!-- The suggester's own to put to the committee (SPEC §9, Answering a suggestion). -->
+        {#if suggestion.mine && onOffer && record.canSuggest}{@render offerButton(suggestion)}{/if}
+        {#if suggestion.mine && owner && "number" in target && target.number !== undefined && !left.has(suggestion.suggestionId)}
           <button
             type="button"
             class="btn is-plain"
@@ -899,7 +905,14 @@
 <Sheet bind:open={passageOpen} title="Suggested wording in passage" wide>
   {#if shownPassage}
     <p class="meta">{shownPassage.heading} · Revision {shownPassage.revision}</p>
-    <div class="doc"><p>{shownPassage.before}<mark>{shownPassage.selection}</mark>{shownPassage.after}</p></div>
+    <!-- The words it would replace, struck, then the suggested ones: the sheet shows the suggestion where it would sit. -->
+    <div class="doc">
+      <p>
+        {shownPassage.before}{#if shownPassage.selection}<del>{shownPassage.selection}</del>{/if}{#if shownPassage.replacement}<ins>
+            {shownPassage.replacement}
+          </ins>{/if}{shownPassage.after}
+      </p>
+    </div>
     <button
       type="button"
       class="btn"
@@ -913,6 +926,10 @@
 </Sheet>
 
 <style>
+  /* The heading's buttons stand clear of the heading above and of the first suggestion's author line below. */
+  .head-actions:has(> *) {
+    margin-block: var(--s-2) var(--s-4);
+  }
   .comment:focus {
     outline: 2px solid var(--focus);
     outline-offset: var(--s-1);

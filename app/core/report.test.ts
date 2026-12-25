@@ -153,6 +153,15 @@ describe("conflict counts", () => {
     expect(conflictMap(decided).get("a")).toEqual([]);
     expect(conflictMap(decided, "b").get("b")).toEqual(["a"]);
   });
+  it("leaves out a rejected amendment, so its sibling no longer conflicts with it", () => {
+    const two = withProposals(s, [
+      mk(s, "a", 1, "A"),
+      mk(s, "k1", 2, "K1", { parentId: "a", status: "rejected", locked: true } as Partial<SnapProposal>),
+      mk(s, "k2", 3, "K2", { parentId: "a", status: "pending" }),
+    ]);
+    expect(conflictMap(two).has("k1")).toBe(false);
+    expect(conflictMap(two).get("k2")).toEqual([]);
+  });
   it("keeps an adopted amendment in conflict detection, since it joins the package with its parent", () => {
     const withKid = withProposals(s, [
       recommend(mk(s, "a", 1, "A")),

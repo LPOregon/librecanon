@@ -45,9 +45,11 @@ export function moveTo(order: string[], id: string, to: number): string[] {
   return out;
 }
 
-/** A top-level proposal the committee decided against (decided, not in the package; an amendment is never settled this way, since an adopted one joins the package with its parent). */
-export const decidedAgainst = (set: SetSnapshot, p: SnapProposal): boolean =>
-  p.parentId === undefined && isDecided(set, p) && set.config.statuses.find((x) => x.id === p.status)?.in_package !== true;
+/** An item the committee decided against: a proposal decided and not in the package, or an amendment decided and not adopted. */
+export const decidedAgainst = (set: SetSnapshot, p: SnapProposal): boolean => {
+  const def = set.config.statuses.find((x) => x.id === p.status);
+  return isDecided(set, p) && (p.parentId === undefined ? def?.in_package !== true : def?.enables_fold !== true);
+};
 
 /** Hard conflicts between open proposals, optionally limited to pairs involving one proposal. */
 export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, string[]> {

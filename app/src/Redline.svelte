@@ -16,6 +16,7 @@
     separated,
     contentStart,
     removedHeadingOf,
+    renamedOnly,
     renumberedFrom,
     type BlankDef,
     type BlankPart,
@@ -126,6 +127,11 @@
   type Piece = { kind: "base"; start: number; end: number } | { kind: "hunk"; hunk: Hunk; index: number };
 
   /** Changed runs (via tested `groupHunks`) with the base runs between them. */
+  /** Each change drawn to the change drawn before it. */
+  const hunkAbove = $derived.by(() => {
+    const shown = pieces.flatMap((x) => (x.kind === "hunk" ? [x.hunk] : []));
+    return new Map(shown.map((h, k) => [h, shown[k - 1]] as const));
+  });
   const pieces = $derived.by(() => {
     const hunks = proposed ? proposedHunks(base, segments) : groupHunks(segments);
     const out: Piece[] = [];
@@ -442,7 +448,17 @@
   {@const context = insertion ? insertionContext(base, h.baseStart) : null}
   {@const hidden = h.segments.some((s) => covered(...s.base, s.kind === "edit" ? s.lines : undefined))}
   {#if headed}
-    {#each contextOf(h) as line, i (i)}
+    <!-- A heading the change before this one has just shown as renamed is not printed a second time above the next change. -->
+    {@const above = hunkAbove.get(h)}
+    {@const articleOf = (x: Hunk) => contextOf(x).filter((line) => line.startsWith("## "))}
+    <!-- Only under the same article: another article's section of the same name is a different heading. -->
+    {@const said =
+      above && renumberedFrom(base, above).length && articleOf(above).join("\n") === articleOf(h).join("\n")
+        ? above.segments.flatMap((s) => (s.kind === "edit" ? s.lines : []))
+        : []}
+    <!-- Changes only: the article the change before this one stands under is not printed again above its next section. -->
+    {@const article = mode === "changes-only" && above ? articleOf(above) : []}
+    {#each contextOf(h).filter((line) => !said.includes(line) && !article.includes(line)) as line, i (i)}
       {#if line.startsWith("### ")}<h3 class="context-head" class:editor-covered={hidden}>{line.slice(4)}</h3>
       {:else}<h2 class="context-head" class:editor-covered={hidden}>{line.slice(3)}</h2>{/if}
     {/each}
@@ -491,7 +507,8 @@
           Passage removed{removedHeading ? `: ${removedHeading}` : ""}.
         </p>{/if}
       {@const was = renumberedFrom(base, h)}
-      {#if was.length}<p class="meta">Renumbered (was {was.join("; ")}).</p>{/if}
+      {@const renamed = renamedOnly(base, h)}
+      {#if was.length}<p class="meta">{renamed ? "Renamed" : "Renumbered"} (was {was.join("; ")}).</p>{/if}
     {:else}
       {#each h.segments as s, j (s.kind + ":" + j)}
         {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}

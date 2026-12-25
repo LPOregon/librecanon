@@ -21,7 +21,7 @@ const selectNode = (page: import("@playwright/test").Page, selector: string) =>
 test("sentences are 0-based data-line spans inside flowing paragraphs", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   const para = page.locator(".doc p[data-para]").filter({ hasText: "Regular meetings of the Executive Committee" });
-  const lines = para.locator(".line");
+  const lines = para.locator(".line[data-line]"); // a sentence a proposal adds has no line of the text
   await expect(lines.nth(1)).toBeVisible();
   const first = Number(await lines.first().getAttribute("data-line"));
   expect(await para.getAttribute("data-para")).toMatch(new RegExp(`^${first}-${first + (await lines.count())}$`));

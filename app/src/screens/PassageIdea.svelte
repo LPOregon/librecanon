@@ -258,11 +258,13 @@
         <Markdown text={part.text} />
       {/each}
       {#if idea.resolvedBy}
-        <p class="meta">{wording && idea.resolvedBy === idea.author ? "Taken back" : "Resolved"} by {idea.resolvedBy}.</p>
+        <p class="meta">
+          {!idea.filed && (wording || !record.replies.length) && idea.resolvedBy === idea.author ? "Taken back" : "Resolved"} by {idea.resolvedBy}.
+        </p>
       {/if}
       {#if record.canResolve}
         <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={resolveThread}>
-          {idea.resolvedAt ? "Reopen" : wording && record.mine ? "Take back" : "Mark resolved"}
+          {idea.resolvedAt ? "Reopen" : record.mine && !idea.filed && (wording || !record.replies.length) ? "Take back" : "Mark resolved"}
         </button>
       {/if}
       {#each record.replies as item (item.replyId)}
@@ -282,7 +284,8 @@
       </form>
     </section>
     <section>
-      <h2>Suggested wording</h2>
+      <!-- Not the heading the section below has: this is the comment's own wording, which can be filed; those are others' answers to it. -->
+      <h2>Wording to file as a proposal</h2>
       {#if idea.draft.changes.length > 0}{@render draftText(idea.draft)}{/if}
       {#if idea.filed}
         <a class="btn" href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id })}>Open proposal #{idea.filed.id}</a>

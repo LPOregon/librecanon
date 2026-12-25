@@ -616,16 +616,14 @@
     instead.
   </p>
   {#each set.proposals.filter((x) => x.id !== proposal.id && !x.parentId && (x.state === "open" || altPicked.includes(x.id))) as x (x.id)}
-    <label class="field">
-      <span>
-        <input
-          type="checkbox"
-          checked={altPicked.includes(x.id)}
-          onchange={(e) => (altPicked = e.currentTarget.checked ? [...altPicked, x.id] : altPicked.filter((a) => a !== x.id))}
-        />
-        #{x.id}
-        {x.title}
-      </span>
+    <label class="tick-row">
+      <input
+        class="check"
+        type="checkbox"
+        checked={altPicked.includes(x.id)}
+        onchange={(e) => (altPicked = e.currentTarget.checked ? [...altPicked, x.id] : altPicked.filter((a) => a !== x.id))}
+      />
+      <span>#{x.id} {x.title}</span>
     </label>
   {/each}
 </Sheet>

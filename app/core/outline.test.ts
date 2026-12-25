@@ -170,4 +170,18 @@ describe("shownUnits", () => {
     expect(shownUnits(blocks, [{ baseStart: 4, baseEnd: 7 }])[0]).toMatchObject({ first: 1, last: 2 });
     expect(shownUnits(blocks, [{ baseStart: 20, baseEnd: 20 }])[0]).toMatchObject({ first: 3, last: 3 });
   });
+  it("a changed heading and a change in the paragraph under it are one unit", () => {
+    expect(
+      shownUnits(blocks, [
+        { baseStart: 1, baseEnd: 2 },
+        { baseStart: 3, baseEnd: 4 },
+      ]),
+    ).toEqual([{ first: 0, last: 1, lo: 1, hi: 5, hunks: [0, 1] }]);
+  });
+  it("an insertion in the gap before a heading closes the block before it, not the heading", () => {
+    const two = [...blocks, { kind: "heading", level: 2, text: "B", line: 11 }] as import("./outline").TextBlock[];
+    expect(shownUnits(two, [{ baseStart: 10, baseEnd: 10 }])).toEqual([{ first: 3, last: 3, lo: 8, hi: 11, hunks: [0] }]);
+    // Right against the heading there is no line of its own to take: it stays with the heading.
+    expect(shownUnits(two, [{ baseStart: 11, baseEnd: 11 }])[0]).toMatchObject({ first: 4 });
+  });
 });

@@ -290,6 +290,8 @@
       !p.minorityReport &&
       !thirdDegreeWarning(p.depth),
   );
+  // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item that is not a minority report, can record it.
+  const records = $derived(isChair && !decidedLock && record === null);
   const actions = $derived.by((): Action[] => {
     if (!p) return [];
     const proposal = p;
@@ -363,8 +365,7 @@
           };
         },
       });
-    // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it, so the chair's is named for that.
-    const records = isChair && !decidedLock && !frozen;
+    // The chair's button is named for what it does.
     if (proposing && open && !passedFirst)
       list.push({ label: records ? "Record as agreed wording" : "Preview wording", run: () => startEdit("agree") });
     if (isAuthor && open && !proposal.locked && !passedFirst && !frozen) list.push({ label: "Edit", run: () => startEdit("edit") });
@@ -683,10 +684,13 @@
     return p ? readActivity(owner, set.id, p.number) : {};
   });
   const wordingRev = $derived(p?.wordingRevision ?? p?.revision ?? 0);
-  const commentIds = $derived(p?.comments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id])) ?? []);
-  const suggestionIds = $derived(privateDiscussion?.suggestions.map((suggestion) => suggestion.suggestionId));
+  /** Only wording still waiting, as the list counts it: one already answered is not news. */
+  const suggestionIds = $derived(privateDiscussion?.suggestions.filter((s) => s.disposition === "open").map((s) => s.suggestionId));
   const amendmentIds = $derived(children.map((child) => child.number));
-  const newComments = $derived(commentIds.length === p?.comments.length ? unseenItems(commentIds, seen.comments) : []);
+  /** The comments that count: a withdrawn one stays in the record and out of the number. */
+  const liveComments = $derived(p?.comments.filter((c) => !c.withdrawnAt) ?? []);
+  const commentIds = $derived(liveComments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id])));
+  const newComments = $derived(commentIds.length === liveComments.length ? unseenItems(commentIds, seen.comments) : []);
   const newSuggestions = $derived(unseenItems(suggestionIds ?? [], seen.suggestions));
   const newAmendments = $derived(unseenItems(amendmentIds, seen.amendments));
   const wordingNew = $derived(seen.wording !== undefined && seen.wording < wordingRev);
@@ -751,7 +755,7 @@
   $effect(() => {
     if (!p || !owner) return;
     markActivity(owner, set.id, p.number, "wording", wordingRev, true);
-    if (commentIds.length === p.comments.length) markActivity(owner, set.id, p.number, "comments", commentIds, true);
+    if (commentIds.length === liveComments.length) markActivity(owner, set.id, p.number, "comments", commentIds, true);
     markActivity(owner, set.id, p.number, "amendments", amendmentIds, true);
     if (suggestionIds) markActivity(owner, set.id, p.number, "suggestions", suggestionIds, true);
   });
@@ -897,7 +901,8 @@
       <!-- On a phone these background lines fold away, so the wording is nearer the top of the page (#146). -->
       <details class="head-more" open={!narrow || printing}>
         <summary class="only-narrow">About this proposal</summary>
-        {#if proc.label && proc.detail}<p class="meta">{proc.label}: {proc.detail}</p>{/if}
+        <!-- The tag above names the procedure; this line says what it requires. -->
+        {#if proc.label && proc.detail}<p class="meta">{proc.detail}</p>{/if}
         {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
         {#if proposal.passedFirst}<p class="meta">
             Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
@@ -919,7 +924,7 @@
       set={set.id}
       id={proposal.id}
       wording={wordingNew ? wordingRev : undefined}
-      comments={activityLabel("comment", proposal.comments.length, newComments.length)}
+      comments={activityLabel("comment", liveComments.length, newComments.length)}
       suggestions={suggestionIds && activityLabel("suggested wording", suggestionIds.length, newSuggestions.length)}
       amendments={activityLabel("amendment", children.length, newAmendments.length)}
       onOpen={(section) => void openActivity(section)}
@@ -1107,9 +1112,7 @@
         {/if}
         <section>
           <h2 id="proposal-comments" tabindex="-1">
-            Discussion{proposal.comments.length ? ` (${proposal.comments.length})` : ""}{newComments.length
-              ? ` · ${newComments.length} new`
-              : ""}
+            Discussion{liveComments.length ? ` (${liveComments.length})` : ""}{newComments.length ? ` · ${newComments.length} new` : ""}
           </h2>
           {#if newComments.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("comments")}>
               Mark comments read
@@ -1212,6 +1215,8 @@
       <aside aria-label="Actions and history">
         <section class="zone" aria-label="Stage and decision" tabindex="-1">
           <p class="stage">{stage?.text}</p>
+          <!-- Said here too: on a phone the line under the title is a long way above the buttons it explains. -->
+          {#if heldOver && !heldOver.past}<p class="meta">Held over to {fmtDate(heldOver.to)}.</p>{/if}
           {#if stage?.kind === "decided" && stage.entry}
             {@const e = stage.entry}
             {#if e.boundRev !== undefined}
@@ -1552,7 +1557,7 @@
         title={choosing === "edit"
           ? `Edit #${proposal.id}`
           : choosing === "agree"
-            ? `Preview wording · #${proposal.id}`
+            ? `${records ? "Record agreed wording" : "Preview wording"} · #${proposal.id}`
             : `Amend #${proposal.id}`}
         {set}
         textOf={(d) => effectiveText(set, proposal, d)}

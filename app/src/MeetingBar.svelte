@@ -80,6 +80,7 @@
   });
 
   // The bar's height, for what else sits at the bottom edge and for how far the page scrolls to show something.
+  let agendaButton = $state<HTMLButtonElement>();
   let height = $state(0);
   $effect(() => {
     document.documentElement.style.setProperty("--meeting-h", `${height}px`);
@@ -123,7 +124,11 @@
     return false;
   }
   const goTo = async (id: string | null) => {
-    if (id !== m.cur && (await leave())) await move(id);
+    // The item already in the bar: the list has done its work all the same.
+    if (id === m.cur) {
+      agenda = false;
+      agendaButton?.focus(); // the button pressed is gone with the list
+    } else if (await leave()) await move(id);
   };
   const next = async () => {
     if (await leave()) await move(after(m.cur, leftToDecide(recordNow(), m, today())));
@@ -165,7 +170,19 @@
   }
 </script>
 
-<section class="meeting-bar no-print" aria-label="Meeting" bind:offsetHeight={height}>
+<!-- Escape shuts the list of items, as it does a menu; the button that opened it keeps the focus or gets it back. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (the key is caught from the buttons inside) -->
+<section
+  class="meeting-bar no-print"
+  aria-label="Meeting"
+  bind:offsetHeight={height}
+  onkeydown={(e) => {
+    // Only from the list or its button: Escape in the reason field is that field's own.
+    if (e.key !== "Escape" || !agenda || !(e.target as Element).closest("#meeting-agenda, [aria-controls='meeting-agenda']")) return;
+    agenda = false;
+    agendaButton?.focus();
+  }}
+>
   {#if last}
     <p class="meta">
       Last recorded: #{last.p.id}, {last.label}.
@@ -181,9 +198,10 @@
       class="btn"
       aria-expanded={agenda}
       aria-controls={agenda ? "meeting-agenda" : undefined}
+      bind:this={agendaButton}
       onclick={() => (agenda = !agenda)}
     >
-      Go to item
+      {agenda ? "Close the list" : "Go to item"}
     </button>
     {#if agenda}
       <ol class="agenda" id="meeting-agenda">
@@ -296,6 +314,24 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--s-2) var(--s-3);
+  }
+  /* Previous, Next and End keep the bar's right edge, on whichever line they land: a longer title no longer moves them about. */
+  .line > .toolbar {
+    margin-inline-start: auto;
+  }
+  /* One row on a phone; the narrowest (under 360 px) may wrap rather than run off the edge. */
+  @media (22.5rem <= width < 48rem) {
+    .line > .toolbar {
+      flex-wrap: nowrap;
+    }
+  }
+  @media (width < 48rem) {
+    .line > .toolbar {
+      gap: var(--s-1);
+    }
+    .meeting-bar :global(.btn) {
+      padding-inline: var(--s-2);
+    }
   }
   .what {
     flex: 1 1 var(--tools-h);

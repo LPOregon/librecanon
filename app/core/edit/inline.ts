@@ -106,7 +106,9 @@ export function changeTitle(set: SetSnapshot, docId: string, start: number, befo
   const changes = wordChanges(before, after).filter((c) => c.before.trim() !== c.after.trim());
   const first = changes[0];
   if (!first) return place;
-  const [was, now] = [first.before.trim(), first.after.trim()];
+  // Half a hyphenated word changed ("one-fourth" to "one-half"): the title quotes the whole word.
+  const glued = first.before.trim() && first.after.trim() && /\w-$/.test(first.lead) ? first.lead.split(/\s+/).at(-1)! : "";
+  const [was, now] = [glued + first.before.trim(), glued + first.after.trim()];
   // A short replacement borrows the words that follow, so "one" reads as "one thousand dollars".
   const padded = (side: string) =>
     wordsOf(side).length < 3

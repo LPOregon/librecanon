@@ -71,6 +71,7 @@
     >
       {#if piece.kind === "parts"}
         {#each piece.parts as part, k (k)}{#if gapBefore(piece.parts, k)}{" "}{/if}{#if part.change === "del"}<del
+              class:is-space={part.tokens.every((t) => !("blank" in t) && t.text.trim() === "")}
               data-owners={part.owners.join(" ")}
             >
               {@render words(part.tokens)}

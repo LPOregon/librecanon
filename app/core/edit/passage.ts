@@ -153,6 +153,8 @@ export function amendmentTitle(
 ): string {
   const title = `Amendment to #${id}`;
   if (at === undefined) return title;
+  // A passage that opens on the blank line setting it off is named for what follows, not for the provision the blank line closes.
+  while (at < lines.length - 1 && !lines[at]!.trim()) at++;
   const numbering = projectNumbering([...lines], structure, { segments: [{ kind: "base", base: [0, lines.length] }], soft: [] });
   const label =
     provisionAt(numbering, at)?.adoptedLabel?.replace(/[.:]$/, "") ||

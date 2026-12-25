@@ -223,6 +223,10 @@ h3 + p {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* A page title or the page itself takes focus only so a screen reader starts there: a ring round it reads as a text field. */
+:is(h1, main)[tabindex="-1"]:focus-visible {
+  outline: none;
+}
 
 main {
   max-width: 90rem;

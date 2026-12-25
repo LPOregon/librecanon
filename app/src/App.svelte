@@ -305,7 +305,18 @@
     {:else}
       <span class="set-name" title={set.config.name}>{set.config.name}</span>
     {/if}
-    <nav class="nav" aria-label="Main">
+    <!-- Pressing the tab one is already on goes to the top of it, as a phone's tab bar does: its address does not change, so nothing else would happen. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the links inside take the keys) -->
+    <nav
+      class="nav"
+      aria-label="Main"
+      onclick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // opening it elsewhere leaves this page where it is
+        const link = (e.target as Element).closest("a");
+        if (link?.getAttribute("aria-current") === "page" && link.getAttribute("href")!.split("?")[0] === location.hash.split("?")[0])
+          scrollTo({ top: 0 });
+      }}
+    >
       <a href={hashFor({ kind: "text", set: set.id })} aria-current={tab === "text" ? "page" : undefined}>
         <Icon name="text" />
         {textLabel}

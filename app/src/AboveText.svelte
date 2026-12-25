@@ -120,10 +120,12 @@
   const folded = (list: readonly unknown[], which: "waiting" | "updated", at: number) =>
     at >= 4 && list.length > 5 && unfolded[which] !== set.id;
   const dones = () => [...(group?.querySelectorAll<HTMLElement>("li:not([hidden]) > [data-done]") ?? [])];
-  /** For a mention that needs no answer; a comment there clears it by itself. */
-  async function finish(w: Extract<Waiting, { kind: "mention" | "idea-mention" }>, button: HTMLButtonElement) {
+  /** For a mention that needs no answer (a comment there clears it by itself), or a declined suggestion its writer leaves at that. */
+  async function finish(w: Extract<Waiting, { kind: "mention" | "idea-mention" | "declined" }>, button: HTMLButtonElement) {
     const at = dones().indexOf(button);
     if (w.kind === "mention") markActivity(owner, set.id, proposalOf(w.proposal).number, "mentions", [w.comment]);
+    // The same mark as Leave it on the suggestion itself: read, and not taken further.
+    else if (w.kind === "declined") markActivity(owner, set.id, proposalOf(w.proposal).number, "left", [w.suggestionId]);
     else markIdeaMention(owner, set.id, w.ideaId, w.at);
     // The pressed button leaves with its line: the next Done takes the focus, or the group once none is left.
     cleared = true;
@@ -163,7 +165,7 @@
           {#if i === 4 && waiting.length > 5}{@render fold(waiting.length - 4, "waiting")}{/if}
           <li class="waiting-line" hidden={folded(waiting, "waiting", i)}>
             <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
-            {#if w.kind === "mention" || w.kind === "idea-mention"}
+            {#if w.kind === "mention" || w.kind === "idea-mention" || w.kind === "declined"}
               <button
                 type="button"
                 class="btn is-plain"

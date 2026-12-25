@@ -130,7 +130,7 @@ Colour comes from what the status *does*:
 | Undecided | `decided` absent or false, regardless of `roles` | `.chip` (outline, `--ink-2` text) |
 | Decided, in the report | `decided: true`, plus effective package placement for a proposal (SPEC §5, #63) or `enables_fold` for an amendment | `.chip.is-gold` (gold fill, black text) |
 | Decided, not in the report | `decided: true` and the proposal is outside the package or the amendment lacks `enables_fold` | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
-| Withdrawn | closed without merge | `.chip.is-off` (struck through, `--ink-3`) |
+| Withdrawn | closed without merge | `.chip.is-off` (greyed, `--ink-3`; not struck, which read as the withdrawal being cancelled) |
 
 A recommendation's placement (SPEC §5) is words inside the same chip, after the vote: “Recommended 9 yes, 3 no, 1 abstain · if time
 permits” stays `.chip.is-gold` (it is in the report); “Recommended 9 yes, 3 no, 1 abstain · removed from report” is `.chip.is-decided`.
@@ -146,7 +146,7 @@ at ≥ 40rem): the label, then the outcome in words inside the same chip, never 
 person misread “1–2–0” aloud): “Recommended 9 yes, 3 no, 1 abstain”, “Recommended · without
 objection”, “Recommended as amended 11 yes, 2 no, 0 abstain”. The date goes in the meta line or timeline, not the chip. Below 40rem the
 chip shows the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`.
-A decision's manner is one button each in the chair's step (§8, Proposal); a placement vote's is a `.seg`, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
+A decision's manner is one button each in the chair's step (§8, Proposal); a placement vote's is a `.seg`, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode (titled “Record agreed wording · #N” for the chair on an undecided item, “Preview wording · #N” otherwise), with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -157,7 +157,7 @@ need attention (exceptional procedure, behind its base); otherwise plain.
 |---|---|---|
 | Source Serif 4 (variable, roman + italic) | `--serif` | Rule text, redlines, quotations, proposal titles, page titles. |
 | Schibsted Grotesk (variable) | `--sans` | All interface text. |
-| the sans with `font-variant-numeric: tabular-nums` | `.id` | Proposal ids, counts, section numbers. No monospace face. |
+| the sans, 600 | `.id` | Proposal ids, counts, section numbers. No monospace face, and not tabular: “#1.a1” drew with gaps. |
 | `ui-monospace` | `--mono` | Only literal code or tokens in Admin. |
 
 Install with `@fontsource-variable/source-serif-4` and `@fontsource-variable/schibsted-grotesk`
@@ -303,7 +303,7 @@ sans 500 `--t-small`, radius `--r-1`.
 Chips do not wrap internally and never exceed one line; long status labels truncate with an
 ellipsis and a `title`.
 
-**Id `.id`**: sans 600 tabular, `--ink`, with `#`. In lists it sits in a fixed 3.5rem column so
+**Id `.id`**: sans 600, `--ink`, with `#`. In lists it sits in a fixed 3.5rem column so
 titles align, and links to the proposal (no resting gold underline in rows; `--ink` underline on hover).
 
 **Field `.field`**: label above (sans 500 `--t-small`), control 40 px (44 touch), `--paper`
@@ -318,7 +318,7 @@ thumb with `--shadow`. Replaces every `<select>` that has four or fewer options 
 
 **Checkbox `.check`**: a native `<input type="checkbox">` restyled with `appearance: none`:
 20 px box, `--line-strong` outline; checked = `--gold` fill with a black tick. The label is
-the whole row where a row is selectable.
+the whole row where a row is selectable. A tick with its label in a list of choices is `label.tick-row`: box and words side by side, the box at the first line, `--control-h` tall.
 
 **Row `.row`** (proposal row, the most repeated object; make it perfect):
 
@@ -412,8 +412,8 @@ Phone here is < 48rem, the same breakpoint as the sheet. (The chip's vote hides 
 that one is about room in a list row, not the phone layout, and is deliberately different.)
 
 **Toast `.toast`**: bottom centre (above the phone nav), `--ink` ground, `--paper` text,
-`--r-2`, one line, 6 s, `role="status"`. Copy confirmations say what was copied (“Link copied”).
-Inside a sheet or the editor it takes `.is-top` (top centre), because the bottom edge there is the footer: “Filed as #4”, “Saved”.
+`--r-2`, one line, 6 s, `role="status"`. Copy confirmations say what was copied (“Link copied.”). Every toast is a sentence and ends with a full stop.
+Inside a sheet or the editor it takes `.is-top` (top centre), because the bottom edge there is the footer: “Filed as #4.”, “Saved.”.
 
 **Empty `.empty`**: a serif sentence in `--t-title` `--ink-2`, one sans line, optionally one
 button. Left-aligned at the top of the content area, not centred on the screen, no illustration.
@@ -641,7 +641,7 @@ plain “…” at the end of its line, at every width.
 
 **The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above
 the bottom edge (and the phone nav), so that at the end of the page it stands below the last paragraph. In reading order: the last result with plain “Undo”; the counter “Item 3 of 21 · 2 decided” as `.meta` text; “Go to item” as `.btn`, which
-opens the agenda below itself; the item in one sentence; its step; then plain “Previous item”, “Next item” as `.btn`, plain “End meeting”. One line at 1360 px, wrapping below that; an open form takes lines of its own.
+opens the agenda below itself and reads “Close the list” while it is open (Escape closes it too); the item in one sentence; its step; then plain “Previous item”, “Next item” as `.btn`, plain “End meeting”. One line at 1360 px, wrapping below that; an open form takes lines of its own.
 It is at most 50dvh high and scrolls inside. No gold in it, though on the current item the change card's gold button is “Record as agreed wording”, and it comes first: the 3 px gold rule beside the current paragraph is the meeting's one mark in the text. The toast and the phone's “Contents” button stand above it,
 and what is focused or typed in the text scrolls clear of it. After each move focus goes to the item's sentence, and after “Dismiss” to “Start meeting”. The list “For the minutes” stands under the title between two `--line` hairlines:
 a plain list, “Copy for the minutes” as `.btn`, plain “Resume meeting”, “Dismiss” and “Open the report”. Neither prints.
@@ -705,8 +705,8 @@ not a separate wizard. Open existing optional content and controls for blanks us
 validation opens sections with errors. Collapsing a section never discards its content.
 Every configured section remains available; working ids stay automatic, with no Id field.
 Cancel, Close and Escape on typed wording ask “Discard what you typed?” (Discard wording / Keep editing) before closing.
-**Working passage** (#43; SPEC §9). Above the passages a **Proposed changes to this passage** fieldset lists the proposals that change
-it as compact rows (checkbox, `#id`, title, status; “Included with #x” for the target and its ancestors; “Behind the current text and in conflict with it. Update it first.” on a disabled row), with **Select all** and **Clear** (Clear unticks and keeps blank picks and order); with none it says “No
+**Working passage** (#43; SPEC §9). Below the passages (the field to type in comes first: 2026-12-25, two people on a phone never reached it) a **Proposed changes to this passage** fieldset lists the proposals that change
+it as compact rows (checkbox, `#id`, title, status; “The wording you are writing on” for the target and “Included with #x” for its ancestors; “Behind the current text and in conflict with it. Update it first.” on a disabled row), with **Select all** and **Clear** (Clear unticks and keeps blank picks and order); with none it says “No
 other proposal changes this passage.”. When a ticked proposal contributes, the passage gains a **Selected changes** `details`
 holding Redline with Combined's conflict block, whose heading says what is left (“Choose a version or reword it”, “Reconciled here:
 …”, “Reconciled in your wording”) and a **Wording for this passage** radio group (one radio per side, plus “Keep the current wording”
@@ -903,7 +903,7 @@ Review checklist (builder first, then the reviewer):
 - [ ] Every value is a token; no literals in scoped styles except layout fractions and `ch`/`rem` grid tracks.
 - [ ] Rule text is serif at `--t-read` within `--measure`; interface text is sans.
 - [ ] One `--t-display`; heading levels are in order (`h1` once, no skipped levels).
-- [ ] Aligned: ids in one column, titles on one left edge, numbers tabular.
+- [ ] Aligned: ids in one column, titles on one left edge, counts in a column tabular.
 - [ ] 390 px: no horizontal scroll, nothing truncated without a way to read it, targets ≥ 44 px (including the wordmark, set-name link and avatar), bottom nav clear of content.
 - [ ] Dark theme looked at, not assumed: contrast holds, gold is not garish, washes are visible.
 - [ ] Keyboard: tab order follows reading order, focus ring always visible, Esc closes overlays, focus returns.

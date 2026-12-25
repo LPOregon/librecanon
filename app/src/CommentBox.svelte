@@ -160,7 +160,7 @@
     people={people.filter((p) => p.name !== $session?.name)}
     onPick={(body) => patchComment(c.ideaId, { body })}
   />
-  <p class="help">Only people on the committee will see this, with your name. It stays on the record.</p>
+  <p class="help">Only people on the committee will see this, with your name. You can take it back, but it stays readable.</p>
   {#if c.again}<p class="notice" role="status">
       An earlier version of this comment is already on the record. Post adds these words as another comment.
     </p>{/if}

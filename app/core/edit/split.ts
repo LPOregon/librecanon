@@ -71,6 +71,9 @@ export function wordingOf(lines: readonly string[], start: number, end: number):
       open = true;
     }
   }
+  // The blank line that sets the range off from its neighbours is not wording: `spliceRange` puts it back.
+  while (out[0] === "") out.shift();
+  while (out.at(-1) === "") out.pop();
   return out.join("\n");
 }
 
@@ -97,6 +100,11 @@ export function spliceRange(base: readonly string[], start: number, end: number,
   if (s === e && body.length > 0) {
     if (s > 0 && base[s - 1]!.trim() !== "") body.unshift("");
     if (e < base.length && base[e]!.trim() !== "") body.push("");
+  }
+  // A range that carried the blank line setting it off (an inserted section's own leading blank) keeps it: the wording has none of its own.
+  if (s < e && body.length > 0) {
+    if (base[s]!.trim() === "" && s > 0 && base[s - 1]!.trim() !== "") body.unshift("");
+    if (base[e - 1]!.trim() === "" && e < base.length && base[e]!.trim() !== "") body.push("");
   }
   const before = base.slice(0, s);
   const after = base.slice(e);

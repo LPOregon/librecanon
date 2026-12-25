@@ -74,14 +74,15 @@
     {#if !repeats}<span class="note-title">{idea.title}</span>{/if}
     <span class="meta">
       {idea.replyCount ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt
-        ? wording && record?.idea?.resolvedBy === idea.author
+        ? !idea.filed && (wording || !idea.replyCount) && record?.idea?.resolvedBy === idea.author
           ? " · Taken back"
           : " · Resolved"
         : ""}
     </span>
+    <!-- Inside the head: under it the line read as the first words of the comment, and a tap on it did nothing. -->
+    <span class="meta note-audience">Only people on the committee</span>
   </button>
   {@render children?.()}
-  <p class="meta">Only people on the committee</p>
   {#if open}
     {#if record}
       {#if record.idea?.quote}<blockquote>{record.idea.quote}</blockquote>{/if}
@@ -104,7 +105,7 @@
       {/if}
       {#if record?.canResolve}
         <button type="button" class="btn is-plain" disabled={$writeRecovery !== null} onclick={() => void resolve()}>
-          {idea.resolvedAt ? "Reopen" : wording && own ? "Take back" : "Mark resolved"}
+          {idea.resolvedAt ? "Reopen" : own && !idea.filed && (wording || !record.replies.length) ? "Take back" : "Mark resolved"}
         </button>
       {/if}
       <a class="btn is-plain" href={hashFor({ kind: "idea", set: setId, ideaId: idea.ideaId })}>Reply on the full record</a>

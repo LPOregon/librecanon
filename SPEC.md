@@ -1631,7 +1631,7 @@ may remember a selection in memory for the same ruleset only.
    2026-12-05, #119; redrawn 2026-12-24, #180).
    - **Drawn** means every open proposal not decided against, recommended ones included. An
      amendment is never drawn in the text: its proposal's note has a row for it.
-   - **Decided against** (decided 2026-12-24, #182). A proposal the committee decided against, or removed from the report by a placement
+   - **Decided against** (decided 2026-12-24, #182). An amendment decided and not adopted counts as decided against as well, so it no longer shows as a conflict with its proposal (2026-12-25). A proposal the committee decided against, or removed from the report by a placement
      vote, is not drawn but keeps its note, which says so, without **Show only this** or **Hide**: a result recorded by mistake is
      reopened where it was recorded.
    - **View switch.** **With proposed changes** (the default) and **Adopted text only**
@@ -1819,7 +1819,7 @@ entries in this app also ask before leaving typed wording or edited metadata. Th
 explanation are part of a saved local draft when wording has been edited. **Propose a change** from
 an unchanged passage on Combined opens in place over the passage, using Combined’s selected proposals
 and blank picks. Combined’s chosen text remains available in print during editing. **Edit**, **Amend**,
-**New proposal**, **Write the wording** and **Preview wording** use the sheet. A plain
+**New proposal**, **Write the wording** and **Preview wording** use the sheet (titled “Record agreed wording · #N” where the chair can record, “Preview wording · #N” otherwise). A plain
 text field keeps native plain-text input, undo, mobile keyboards and screen-reader behaviour, and
 #9's line-range addressing, while editing where the text sits; a fully editable document
 (`contenteditable`) was not built, since it gives those up for the same result. Whatever the
@@ -1941,7 +1941,7 @@ member to choose wording or reconcile in the wording field.
   secondary amendment never makes that secondary a parent (§5). Changing target means cancelling and choosing Amend elsewhere.
 - **Sources.** A fieldset lists every open proposal, not withdrawn and with no withdrawn ancestor, that changes the passage (a
   replacement overlapping it, or an insertion inside it or at its edge that does not begin a new section). The target and its
-  ancestors read "Included with #x" and cannot be ticked; a proposal behind the current text and in conflict with it is listed and
+  ancestors cannot be ticked: the target reads "The wording you are writing on", an ancestor "Included with #x"; a proposal behind the current text and in conflict with it is listed and
   disabled. Select all and Clear are offered. Opened from Combined, the editor starts with a **local copy** of Combined's selection,
   blank picks and insertion order; otherwise nothing is ticked. The selection is browser-local: ticking, choosing, swapping order and
   typing make no request, change no route and never write Combined's saved selection.
@@ -2084,9 +2084,9 @@ member to choose wording or reconcile in the wording field.
   then, on a private instance, “You can withdraw it, but it stays readable.” and on any other “You can withdraw it, which hides its words while anyone can read this site.” Private: “Only people on this site’s sign-in list can read this, with your name.” Public: “Anyone can read this, with your name.”
   Redacted: “Anyone can read this, without your name.”, since a member is served the same stripped names. Its author can withdraw it (below).
 - **On adopted text:** a box under the paragraph, with the selected words quoted. The line reads “Only people on the committee will see this,
-  with your name. It stays on the record.” There is no title field: the title is the comment's first line cut to 120 characters. After Post
+  with your name. You can take it back, but it stays readable.” There is no title field: the title is the comment's first line cut to 120 characters. After Post
   the person stays on Text and the comment is a folding card under its paragraph, with **Reply on the full record** and **Mark resolved**
-  (**Take back** on one's own suggested wording, below). The open card says the words once: it hides a title that only repeats the comment's first line, and shows suggested wording's reason.
+  (**Take back** on one's own suggested wording or unanswered comment, below). The open card says the words once: it hides a title that only repeats the comment's first line, and shows suggested wording's reason.
 - **Name someone:** `@` and the start of a name offers the people holding a role in the set, and `@chair`; picking one writes the whole name.
   `@` counts at the start of the text or after white space, and the longest matching name wins. On a `redacted` instance a public comment
   offers only `@chair`, since a typed name would be public; a committee-only comment offers names. The toast after posting says who will find it.
@@ -2108,7 +2108,7 @@ in Contents, and **Mark all as seen**. Nothing is emailed and nothing is stored 
 zero-based, end-exclusive range pinned to the adopted SHA, plus the words selected (`quote`, up to 5,000 characters): the thread quotes
 those, not the whole passage, and without a selection it quotes the passage's first line cut to about 200 characters (2026-12-09). The title and stable private link are
 discoverable on another signed-in device. The author or chair can resolve the thread; on the author's own unfiled suggested wording
-the button reads **Take back** and the thread “Taken back by <name>.” **Reopen** undoes either. A resolved idea cannot be filed, by the chair either, until it is reopened (`409 idea-resolved`; decided 2026-12-25, #184). **Show
+and on their own comment nobody has answered (2026-12-25, a member looked for a way to take a remark back and did not read **Mark resolved** as one), the button reads **Take back**, and the thread then reads “Taken back by <name>.” (an idea already filed as a proposal keeps **Mark resolved**: the proposal stands) **Reopen** undoes either. A resolved idea cannot be filed, by the chair either, until it is reopened (`409 idea-resolved`; decided 2026-12-25, #184). **Show
 resolved** on Text finds it again with its replies and attribution. A changed adopted base keeps
 the original excerpt and asks the author to select a current passage.
 

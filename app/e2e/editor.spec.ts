@@ -170,6 +170,12 @@ test("an edit says the wording waits while the vote on an amendment to it is ope
   await expect(dialog.getByRole("alert")).toContainText("The vote on an amendment to this wording is open.");
   await expect(dialog.getByText("The vote on #9, an amendment to this wording, is open.")).toBeVisible();
   await expect(dialog.getByLabel("Your wording").first()).toHaveValue("My retained draft.");
+  // Locked wording: nothing that changes it is on offer, and the words typed before the vote opened can be put back.
+  await expect(dialog.getByLabel("Your wording").first()).toHaveAttribute("readonly", "");
+  await expect(dialog.getByRole("button", { name: "Add another change" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Put the wording back" }).click();
+  await expect(dialog.getByLabel("Your wording").first()).not.toHaveValue("My retained draft.");
+  await expect(dialog.getByRole("button", { name: "Put the wording back" })).toHaveCount(0);
 });
 
 test("a 401 during edit signs the person out and preserves the draft", async ({ page }) => {

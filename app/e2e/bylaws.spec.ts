@@ -114,7 +114,7 @@ test("printing adopted text identifies the edition and leaves out editing contro
 
 test("a note stands beside each paragraph an open proposal changes", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
-  await expect(noteIds(page, "Regular meetings of the Executive Committee")).toHaveText(["#7"]);
+  await expect(noteIds(page, "Regular meetings of the Executive Committee")).toHaveText(["#2", "#7", "#9"]);
   const note = page.locator('.margin-card[data-proposal-id="7"]');
   await expect(note.locator(".note-title")).toHaveText(/meeting notices to every sustaining and emeritus member/i);
   await page.goto("/#/lp-national/text/special-rules");

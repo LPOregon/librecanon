@@ -4,6 +4,7 @@ import {
   cleanPieces,
   contentStart,
   removedHeadingOf,
+  renamedOnly,
   renumberedFrom,
   diffWithBlanks,
   sentenceDiff,
@@ -351,6 +352,18 @@ describe("a strike that starts at the blank line above its section", () => {
     expect(renumberedFrom(base, renumber)).toEqual(["Sec. 5. Term"]);
     expect(renumberedFrom(base, hunk)).toEqual([]);
     expect(renumberedFrom(base, groupHunks([{ kind: "edit", base: [4, 5], lines: [], from: ["C"] }])[0]!)).toEqual([]);
+  });
+  it("calls a heading renamed when its number stays or it has none, renumbered when the number changes", () => {
+    const change = (was: string, now: string) => {
+      const lines = ["## Art I", was, "", "Text."];
+      return renamedOnly(lines, groupHunks([{ kind: "edit", base: [1, 2], lines: [now], from: ["C"] }])[0]!);
+    };
+    expect(change("### Sec. 5. Term", "### Sec. 4. Term")).toBe(false);
+    expect(change("### Sec. 5. Term", "### Sec. 5. Tenure")).toBe(true);
+    expect(change("### 4. Quorum", "### 4. Attendance")).toBe(true);
+    expect(change("## Article XI – Dues", "## Article XI – Fees")).toBe(true);
+    expect(change("## Article XI – Dues", "## Article XII – Dues")).toBe(false);
+    expect(change("### Preamble", "### Introduction")).toBe(true);
   });
 });
 

@@ -15,7 +15,7 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 
 - **Report:** the committee's recommendations to the convention, one entry per recommended proposal, with the reasons the chair accepted for each heading.
 - **Notice:** the advance announcement of the proposed changes, with their wording. Its *This notice covers* line lists the proposals it covers: a change offered later from the floor may not go beyond them.
-- **Recommended proposals:** the list of proposals the committee chose to put in the Report and Notice, in the order it set.
+- **Recommended proposals:** the list of proposals the committee chose to put in the Report and Notice, in the order it set. The chair sets that order on **Proposals**, with **Set report order**, which appears once two or more proposals are recommended.
 - **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints under the proposal it answers.
 - **Edition:** a fixed, dated copy of the Report and Notice, kept as it was when published. Later changes go in a new edition.
 - **Draft, Final and Supplement:** editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something.

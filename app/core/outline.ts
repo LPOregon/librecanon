@@ -102,20 +102,29 @@ export function shownUnits(blocks: TextBlock[], hunks: { baseStart: number; base
   hunks.forEach((h, index) => {
     let first = blocks.findIndex((b) => span(b)[1] > h.baseStart);
     if (first < 0) first = blocks.length - 1;
+    // Words added between two blocks, the next of them a heading, close what comes before: a section added at the end of an article is
+    // not drawn on the next article's heading.
+    const back = h.baseStart === h.baseEnd && first > 0 && blocks[first]!.kind === "heading" && span(blocks[first]!)[0] > h.baseStart;
+    if (back) first--;
     let last = first;
     while (last + 1 < blocks.length && span(blocks[last + 1]!)[0] < h.baseEnd) last++;
+    // The range of lines takes in the blank line the words were added at, or they would belong to no unit.
+    const end = back ? h.baseStart + 1 : h.baseEnd;
     const prev = units.at(-1);
-    if (prev && first <= prev.last) {
+    // A changed heading and a change in the paragraph right under it are one place: beside one another they showed one proposal's
+    // note twice.
+    const under = !!prev && first === prev.last + 1 && blocks.slice(prev.first, prev.last + 1).every((b) => b.kind === "heading");
+    if (prev && (first <= prev.last || under)) {
       prev.last = Math.max(prev.last, last);
       prev.lo = Math.min(prev.lo, h.baseStart);
-      prev.hi = Math.max(prev.hi, h.baseEnd, span(blocks[prev.last]!)[1]);
+      prev.hi = Math.max(prev.hi, end, span(blocks[prev.last]!)[1]);
       prev.hunks.push(index);
     } else
       units.push({
         first,
         last,
         lo: Math.min(h.baseStart, span(blocks[first]!)[0]),
-        hi: Math.max(h.baseEnd, span(blocks[last]!)[1]),
+        hi: Math.max(end, span(blocks[last]!)[1]),
         hunks: [index],
       });
   });

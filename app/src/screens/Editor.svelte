@@ -184,6 +184,8 @@
   const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
   const pendingBelow = $derived(proposal && votedBelow(liveSet, proposal));
   const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
+  /** The wording and its blanks cannot be saved while that vote is open (the Worker refuses): the fields are locked, not refused after typing. */
+  const frozen = $derived(mode === "edit" && !!pendingBelow);
   const uid = $props.id();
 
   // The text a passage is written on: the adopted text, the amended proposal's, or the edited proposal's own. Taken when the passage
@@ -785,6 +787,10 @@
     return false;
   };
   const beforeClose = () => allowClose(false);
+  /** The wording as the proposal has it, dropping what was typed: the way out when the fields are locked (`frozen`). */
+  const putWordingBack = () => {
+    passages = open.passages.map((seed) => makePassage(seed, null));
+  };
   const typedDirtyNow = (p: Passage): boolean => typedDirty(p, currentOf(p));
   /** The wording of this passage that goes in this motion: the person's, with any change they left out kept as it was. */
   const motionOf = (p: Passage): string => {
@@ -1473,7 +1479,7 @@
       submitted = false;
       error = null;
       filedNote = { id: filedId, href: hashFor({ kind: "proposal", set: set.id, id: filedId }) };
-      toaster?.show(`Filed as #${filedId}`);
+      toaster?.show(`Filed as #${filedId}.`);
       return true;
     };
     const epoch = sessionEpoch();
@@ -1566,7 +1572,7 @@
 
   const heading = $derived(
     agreeing
-      ? `Preview wording · #${proposal?.id}`
+      ? `${canRecord ? "Record agreed wording" : "Preview wording"} · #${proposal?.id}`
       : open.idea
         ? "Write the wording"
         : proposal
@@ -1790,7 +1796,11 @@
         on the proposal’s page.
         {#if proposal?.behind}The text this was written on has also changed: choose Update to the current text there (it may be under More)
           before you save anything here.{/if}{/if}
-    </p>{/if}
+    </p>
+    <!-- Wording typed before the vote opened (a restored draft) cannot be typed back out of a locked field. -->
+    {#if frozen && passages.some(dirty)}<p>
+        <button type="button" class="btn" disabled={busy} onclick={putWordingBack}>Put the wording back</button>
+      </p>{/if}{/if}
   {#if elsewhere}<p role="alert">
       This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.
     </p>{/if}
@@ -1869,6 +1879,8 @@
       passageLabels={wordingPassages.map((p) => `Change ${ordered.indexOf(p) + 1}`)}
       onAccept={acceptUpdate}
       many={wordingPassages.length > 1}
+      locked={frozen}
+      fills={!agreeing && !passages.some(typedDirtyNow)}
       onChange={chooseSources}
     />
   {/if}
@@ -1920,7 +1932,17 @@
             <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map((owner) => "#" + owner).join(", ")})` : ""}</p>
           {/each}
         {/if}
-        {#if v && v.current && !inPlace}<blockquote class="editor-quote">{v.current.split("\n").map(plainLine).join("\n")}</blockquote>{/if}
+        {#if v && v.current && !inPlace}
+          <!-- Folded: the field below starts as the same words, and an open grey copy above it was taken for the place to type. -->
+          <details class="editor-selected">
+            <summary>
+              Compare with {against ? `the wording of #${against.id}` : "the wording now"}{#if many}<span class="visually-hidden">
+                  for change {n + 1}
+                </span>{/if}
+            </summary>
+            <blockquote class="editor-quote">{v.current.split("\n").map(plainLine).join("\n")}</blockquote>
+          </details>
+        {/if}
         {#if v && against}
           <!-- What the target's wording started from: the adopted text over the lines this passage covers. -->
           <details class="editor-selected editor-adopted">
@@ -2009,7 +2031,7 @@
               id={`${uid}-p${p.key}-heading`}
               aria-required="true"
               value={p.heading}
-              readonly={busy}
+              readonly={busy || frozen}
               aria-invalid={hp ? true : undefined}
               aria-describedby={hp ? `${uid}-p${p.key}-heading-error` : undefined}
               oninput={(e) => change(p.key, { heading: e.currentTarget.value })}
@@ -2023,7 +2045,7 @@
               class="is-rule"
               use:track={p.key}
               value={p.text ?? ""}
-              readonly={elsewhere || busy || card?.passage === p.key}
+              readonly={elsewhere || busy || frozen || card?.passage === p.key}
               onpaste={pastePlain}
               aria-required="true"
               aria-invalid={tp ? true : undefined}
@@ -2041,7 +2063,7 @@
               class="is-rule"
               use:track={p.key}
               value={shown(p)}
-              readonly={elsewhere || busy || card?.passage === p.key}
+              readonly={elsewhere || busy || frozen || card?.passage === p.key}
               onpaste={pastePlain}
               oninput={(e) => change(p.key, { text: e.currentTarget.value })}
               rows={4}></textarea>
@@ -2051,7 +2073,9 @@
           {#if v && p.text !== null && p.from !== v.wording && !agreeing}
             <p role="status" class="help">
               The selected changes now read differently here.
-              <button type="button" class="btn is-plain" onclick={() => (confirmUse = p.key)}>Use the selected changes’ wording</button>
+              <button type="button" class="btn is-plain" disabled={frozen} onclick={() => (confirmUse = p.key)}>
+                Use the selected changes’ wording
+              </button>
               <button type="button" class="btn is-plain" onclick={() => keepMine(p.key)}>Keep my wording</button>
             </p>
             {#if confirmUse === p.key}
@@ -2102,6 +2126,7 @@
             class="btn is-plain"
             type="button"
             id={`${uid}-p${p.key}-remove`}
+            disabled={frozen}
             onclick={() => {
               removePassage(p.key);
               void tick().then(() => addBtn?.focus());
@@ -2123,6 +2148,7 @@
       bind:this={addBtn}
       aria-expanded={adding}
       aria-controls={`${uid}-add`}
+      disabled={frozen}
       onclick={() => (adding = !adding)}
     >
       Add another change
@@ -2131,7 +2157,7 @@
       class="btn"
       type="button"
       title="A blank is a gap the convention fills in by choosing between options, such as an amount."
-      disabled={passages.length === 0}
+      disabled={passages.length === 0 || frozen}
       onclick={openCard}
     >
       Make a blank
@@ -2303,7 +2329,7 @@
             aria-invalid={lp ? true : undefined}
             aria-describedby={lp ? `${uid}-blank-${i}-label-error` : undefined}
             value={b.label}
-            readonly={busy}
+            readonly={busy || frozen}
             oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))}
           />
         </label>
@@ -2317,7 +2343,7 @@
               aria-invalid={bp ? true : undefined}
               aria-describedby={bp ? `${uid}-blank-${i}-0-error` : undefined}
               value={o}
-              readonly={busy}
+              readonly={busy || frozen}
               oninput={(e) =>
                 (blanks = blanks.map((x, j) =>
                   j === i ? { ...x, options: x.options.map((y, m) => (m === k ? e.currentTarget.value : y)) } : x,
@@ -2326,6 +2352,7 @@
             {#if b.options.length > 1}<button
                 class="btn is-plain"
                 type="button"
+                disabled={frozen}
                 onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: x.options.filter((_, m) => m !== k) } : x)))}
               >
                 Remove option {k + 1}
@@ -2336,6 +2363,7 @@
         <button
           class="btn is-plain"
           type="button"
+          disabled={frozen}
           onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: [...x.options, ""] } : x)))}
         >
           Add an option
@@ -2428,9 +2456,9 @@
       {#if motions || motionsInvalid}
         {@render motionCards()}
       {:else}
-        {@render sourcesBlock()}
         {@render passagesBlock()}
         {@render restA()}
+        {@render sourcesBlock()}
         {@render preview()}
         {@render restB()}
       {/if}

@@ -99,6 +99,10 @@ describe("amendmentTitle", () => {
     expect(amendmentTitle("7", lines, structure, 5, "Bylaws")).toContain("Amendment to #7: ");
     expect(amendmentTitle("7", ["plain"], structure, 0, "Bylaws")).toBe("Amendment to #7: Bylaws");
   });
+  it("names the section a passage opens when it starts on the blank line before it", () => {
+    const two = [...lines, "", "### Section 2. Seal", "The seal."];
+    expect(amendmentTitle("7", two, structure, 6, "Bylaws")).toContain("Section 2");
+  });
   it("cuts a long label to 80 characters", () => {
     expect(amendmentTitle("7", ["plain"], structure, 0, "x".repeat(200)).length).toBe("Amendment to #7: ".length + 80);
   });

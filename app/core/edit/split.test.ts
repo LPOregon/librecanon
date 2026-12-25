@@ -31,6 +31,11 @@ describe("isShortItem (bylaws2md.py:106)", () => {
 });
 
 describe("spliceRange", () => {
+  it("keeps the blank line an inserted section brought with it when its wording is replaced", () => {
+    const withNew = ["A.", "", "### Sec. 6", "", "Three.", "", "## Next"];
+    expect(spliceRange(withNew, 1, 5, "### Sec. 6\n\nFour.")).toEqual(["A.", "", "### Sec. 6", "", "Four.", "", "## Next"]);
+    expect(spliceRange(withNew, 2, 6, "### Sec. 6\n\nFour.")).toEqual(["A.", "", "### Sec. 6", "", "Four.", "", "## Next"]);
+  });
   it("strikes a section with empty wording without leaving two blank lines, a blank first line or a blank last line", () => {
     const base = ["# T", "", "A.", "", "### Sec. 2", "", "B.", "", "### Sec. 3", "", "C."];
     expect(spliceRange(base, 4, 7, "")).toEqual(["# T", "", "A.", "", "### Sec. 3", "", "C."]);

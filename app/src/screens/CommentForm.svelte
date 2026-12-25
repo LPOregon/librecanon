@@ -164,7 +164,7 @@
   }
 </script>
 
-<div>
+<div class="comment-form">
   {#if replying}
     <p class="meta">
       Replying to {replying.by}
@@ -225,3 +225,23 @@
     <p class="notice" role="status">Your comment was saved, but the page could not refresh.</p>
   {/if}
 </div>
+
+<style>
+  /* One column the width of a comment: the privacy line sits clear of the box and no wider than it. */
+  .comment-form {
+    display: grid;
+    justify-items: start;
+    gap: var(--s-3);
+    max-width: 60ch;
+  }
+  .comment-form > .field {
+    justify-self: stretch;
+  }
+  .comment-form > :global(*) {
+    margin-block: 0;
+  }
+  .help {
+    font-size: var(--t-small);
+    color: var(--ink-2);
+  }
+</style>

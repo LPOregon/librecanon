@@ -127,7 +127,7 @@ const bar = (page: Page) => page.getByRole("region", { name: "Meeting", exact: t
 const press = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true }).click();
 const what = (page: Page) => bar(page).locator(".what");
 const counter = (page: Page) => bar(page).locator(".meta", { hasText: / decided$/ });
-const agenda = (page: Page) => bar(page).getByRole("button", { name: "Go to item" });
+const agenda = (page: Page) => bar(page).getByRole("button", { name: /^(Go to item|Close the list)$/ });
 const minutes = (page: Page) => page.getByRole("region", { name: /^For the minutes/ });
 const note = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
 const toText = async (page: Page, query = "") => {
@@ -270,6 +270,16 @@ test("the meeting survives a reload, and the agenda jumps", async ({ page }) => 
   await agenda(page).click();
   await expect(agenda(page)).toHaveAttribute("aria-expanded", "true");
   await expect(bar(page).getByRole("listitem").nth(1).getByRole("button")).toHaveAttribute("aria-current", "true");
+  // Escape shuts the list, and so does picking the item already in the bar; the button keeps the focus both times.
+  await page.keyboard.press("Escape");
+  await expect(agenda(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(agenda(page)).toBeFocused();
+  await agenda(page).click();
+  await bar(page).getByRole("listitem").nth(1).getByRole("button").click();
+  await expect(agenda(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(agenda(page)).toBeFocused();
+  await expect(what(page)).toContainText("#2");
+  await agenda(page).click();
   await bar(page).getByRole("listitem").nth(2).getByRole("button").click();
   await expect(what(page)).toContainText("#3");
   await expect(what(page)).toBeFocused();

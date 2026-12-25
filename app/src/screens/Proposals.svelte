@@ -448,17 +448,22 @@
     const seen = readActivity(owner, set.id, proposal.number);
     const suggestionIds =
       privateActivity && privateActivity.who === $session && privateActivity.setId === set.id
-        ? privateActivity.byNumber.get(proposal.number)?.map((s) => s.id)
+        ? // Only wording still waiting: one already accepted or declined is not news in the list.
+          privateActivity.byNumber
+            .get(proposal.number)
+            ?.filter((s) => s.open)
+            .map((s) => s.id)
         : undefined;
-    const commentIds = proposal.comments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id]));
+    const live = proposal.comments.filter((c) => !c.withdrawnAt);
+    const commentIds = live.flatMap((comment) => (comment.id === undefined ? [] : [comment.id]));
     const children = set.proposals.filter((p) => p.parentId === proposal.id).map((p) => p.number);
     const wording = proposal.wordingRevision ?? proposal.revision;
     return {
       wording: seen.wording !== undefined && seen.wording < wording ? wording : undefined,
       comments: activityLabel(
         "comment",
-        proposal.comments.length,
-        commentIds.length === proposal.comments.length ? unseenItems(commentIds, seen.comments).length : 0,
+        live.length,
+        commentIds.length === live.length ? unseenItems(commentIds, seen.comments).length : 0,
       ),
       suggestions:
         suggestionIds && activityLabel("suggested wording", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
@@ -596,7 +601,7 @@
       Reading packet: {ids.length > 0 ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its
       wording and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
     </p>
-    {#if latest}<p class="no-print">
+    {#if latest}<p class="meta no-print">
         Latest recorded · <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })}>#{latest.p.id} {latest.p.title}</a> · {latest.label}{latest.date
           ? ` · ${fmtDate(latest.date)}`
           : ""}
@@ -702,15 +707,17 @@
 
   <!-- The empty state below has its own Clear filters, so this line is only for a list that still has rows. -->
   {#if shown.length > 0 && (filter !== "all" || view.query !== "" || section !== "")}
-    <p class="no-print" role="status">
-      Showing {shown.length} of {countable.length}
-      {rowsWord}, narrowed to {[
-        filter !== "all" ? filterName : "",
-        view.query !== "" ? `a search for “${view.query}”` : "",
-        section !== "" ? sectionShort(section) : "",
-      ]
-        .filter(Boolean)
-        .join(", ")}.
+    <p class="meta no-print toolbar" role="status">
+      <span>
+        Showing {shown.length} of {countable.length}
+        {rowsWord}, narrowed to {[
+          filter !== "all" ? filterName : "",
+          view.query !== "" ? `a search for “${view.query}”` : "",
+          section !== "" ? sectionShort(section) : "",
+        ]
+          .filter(Boolean)
+          .join(", ")}.
+      </span>
       <button type="button" class="btn is-plain" onclick={clearFilters}>Clear filters</button>
     </p>
   {/if}

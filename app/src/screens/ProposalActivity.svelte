@@ -57,6 +57,8 @@
     flex-wrap: wrap;
     gap: var(--s-1) var(--s-3);
     align-items: baseline;
+    /* Clear of the view switch below: the links sat on its top edge. */
+    margin-bottom: var(--s-3);
   }
   .wording {
     flex: 0 0 100%;

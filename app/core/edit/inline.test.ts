@@ -109,6 +109,9 @@ describe("changeTitle", () => {
   it("cuts a long side, counts further changes and stays within 120 characters", () => {
     expect(title(246, "may not vote", "are welcome to watch from the gallery")).toContain("“are welcome to watch from…”");
     expect(changeTitle(fixture, DOC, 246, "a b c d e f g", "x b c d e f y")).toBe("Article XI: “a b c” to “x b c” and 1 more");
+    expect(changeTitle(fixture, DOC, 246, "is one-fourth of its members", "is one-half of its members")).toBe(
+      "Article XI: “one-fourth of its” to “one-half of its”",
+    );
     expect(title(246, "may not vote", `${"x".repeat(200)}`)).toHaveLength(120);
     const emoji = [0, 1].map((n) => title(246, "may not vote", "x".repeat(n) + "\u{1F600}".repeat(100)));
     for (const cut of emoji) expect(cut).not.toMatch(/[\uD800-\uDFFF]/u);

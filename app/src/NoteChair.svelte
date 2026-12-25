@@ -654,9 +654,18 @@
     padding-block: 0;
     border-block: 0;
   }
+  /* Its button groups run on as one line of buttons: each group on a line of its own took half a phone's screen. */
+  .step.is-bar > .toolbar {
+    display: contents;
+  }
   .step.is-bar:has(form),
   .is-bar form {
     flex: 1 0 100%;
+  }
+  /* The reason takes the room left on its line: a fixed width cut a short reason off. */
+  .is-bar form :global(.field:has(input[type="text"])) {
+    flex: 1 1 calc(var(--s-8) * 4);
+    max-width: var(--measure);
   }
   .is-bar form {
     display: flex;

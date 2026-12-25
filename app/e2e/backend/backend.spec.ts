@@ -983,7 +983,7 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     await page.goto(`/#/${SET}/p/${second.id}`);
     await page.getByRole("button", { name: "Open in preview" }).click();
     await page.getByRole("dialog", { name: "Review suggested wording" }).getByRole("button", { name: "Open chair preview" }).click();
-    const preview = page.getByRole("dialog", { name: `Preview wording · #${second.id}` });
+    const preview = page.getByRole("dialog", { name: `Record agreed wording · #${second.id}`, exact: true });
     await expect(preview.getByText("Suggested by Agree Peer.")).toBeVisible();
     await expect(preview.getByLabel("Your wording").first()).toHaveValue(/Alpha Beta Gamma agreed/);
     await preview.getByLabel(/^Note \(optional\)/).fill("Agreed in the meeting.");

@@ -165,7 +165,9 @@ test("a comment on adopted words is written under them, posted once, and stays o
   const sent = await answerPosts(page, keep);
   await toText(page);
   await askQuorum(page);
-  await expect(textBox(page)).toContainText("Only people on the committee will see this, with your name. It stays on the record.");
+  await expect(textBox(page)).toContainText(
+    "Only people on the committee will see this, with your name. You can take it back, but it stays readable.",
+  );
   await expect(textBox(page).locator("blockquote")).toHaveText(QUORUM);
   await expect(textBox(page).getByRole("button", { name: "Post" })).toBeDisabled();
   await words(page).pressSequentially("Is this enough, @Wren Ashby?\nWe rarely have it.");
@@ -297,7 +299,7 @@ test.describe("with a finger", () => {
   });
 });
 
-test("the author marks a comment resolved from its card", async ({ page }) => {
+test("the author takes back an unanswered comment from its card", async ({ page }) => {
   await signIn(page, MEMBER);
   const { ideas, keep } = await mockIdeas(page, "Jon Bell");
   await answerPosts(page, keep);
@@ -310,7 +312,7 @@ test("the author marks a comment resolved from its card", async ({ page }) => {
   await words(page).fill("Settled?");
   await textBox(page).getByRole("button", { name: "Post" }).click();
   const card = page.locator(".margin-card", { hasText: "Settled?" });
-  await card.getByRole("button", { name: "Mark resolved" }).click();
+  await card.getByRole("button", { name: "Take back" }).click();
   await expect(card).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Show resolved" })).toBeVisible();
 });
@@ -663,7 +665,7 @@ test("reading the list again does not read an open comment's thread again", asyn
   await words(page).fill("First.");
   await textBox(page).getByRole("button", { name: "Post" }).click();
   const first = page.locator(".margin-card", { hasText: "First." });
-  await expect(first.getByRole("button", { name: "Mark resolved" })).toBeVisible();
+  await expect(first.getByRole("button", { name: "Take back" })).toBeVisible();
   const reads: string[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/passage-ideas?")) reads.push(new URL(r.url()).searchParams.get("idea") ?? "list");
@@ -671,7 +673,7 @@ test("reading the list again does not read an open comment's thread again", asyn
   await askQuorum(page);
   await words(page).fill("Second.");
   await textBox(page).getByRole("button", { name: "Post" }).click();
-  await expect(page.locator(".margin-card", { hasText: "Second." }).getByRole("button", { name: "Mark resolved" })).toBeVisible();
+  await expect(page.locator(".margin-card", { hasText: "Second." }).getByRole("button", { name: "Take back" })).toBeVisible();
   expect(reads).toContain("list");
   // The list and the second comment's own thread, not the first's.
   expect(reads.filter((r) => r !== "list")).toHaveLength(1);

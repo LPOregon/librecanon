@@ -152,6 +152,18 @@ export function renumberedFrom(base: string[], h: Hunk): string[] {
   return h.segments.every(renumbers) ? h.segments.flatMap((s) => base.slice(...s.base).map((l) => l.replace(HEADING_LINE, ""))) : [];
 }
 
+/** The number a heading carries ("XI" of "Article XI – Dues", "4." of "4. Quorum"); empty where it has none ("Preamble"). */
+const headingNumber = (l: string): string =>
+  l
+    .replace(HEADING_LINE, "")
+    .split(/\s+/)
+    .slice(0, 2)
+    .find((w) => /\d|^[IVXLCDM]+\b/.test(w)) ?? "";
+/** A heading change that keeps every number: a renaming, not a renumbering (a heading with no number can only be renamed). */
+export const renamedOnly = (base: string[], h: Hunk): boolean =>
+  renumberedFrom(base, h).length > 0 &&
+  h.segments.every((s) => s.kind === "edit" && s.lines.every((l, i) => headingNumber(l) === headingNumber(base[s.base[0] + i] ?? "")));
+
 /** One piece of the clean text: an untouched base run, one block (paragraph or heading) of the merged text that a change touches, or a conflict. */
 export type CleanPiece =
   | { kind: "base"; base: [number, number] }
