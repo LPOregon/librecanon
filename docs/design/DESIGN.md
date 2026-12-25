@@ -443,7 +443,7 @@ While a proposal is behind the current text, the chair's and an admin's “Updat
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
-Above the rows, when the record has an event from yesterday or today, one quiet `no-print` line “Latest recorded · #id title · what happened” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has a plain “Copy short list” button (one line per item) and a status line says it was copied.
+Above the rows, when the record has an event, one quiet `no-print` line “Latest recorded · #id title · what happened, date” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has a plain “Copy short list” button (one line per item) and a status line says it was copied.
 Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”.
 The tray's action (“Read in context” / “Combine N proposals”) remains the screen's only gold primary button; New proposal does not compete with it.
 
@@ -618,19 +618,19 @@ bar as you scroll, by scroll position against the same landing line a jump uses,
 proposal redlined in place, and a note in the margin beside each changed passage. A note is a
 hairline `--line` card on `--surface` with `--r-2`: folded, its head is author, `#id` in mono and the
 title; open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
-the wording”, “Withdraw”; “Show only this”, “Hide”, “Full record”). Only an open note takes height.
+the wording”, “Withdraw”; “Show only this”, “Hide”, “Full record”). Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
 Its head carries a chip once there is something to say: “Vote open”, “Held over” or the decision. Open, the same is said in `.meta` lines to everyone, and the chair's step
 follows (#182). Each amendment is a row in its proposal's note, never a card: `#id`, chip, its words as a redline, its lines and its own step. A proposal decided against, or removed from the
 report, is not drawn in the text but keeps its note, which says “Not shown in the text: the committee decided against it.” and has no “Show only this” or “Hide”.
 Below the margin breakpoint notes sit under their paragraph. Competing proposals show each version
 stacked under “N proposed versions” with `.conflict`. Under the title: one `.meta` status line
-(#115) and one hint line, then “Waiting for you” and “Since your last visit” (plain links, #181), then “Yours” (the reader's own proposals, “no reason yet”, Restore), no
+(#115) and one hint line, then “Waiting for you” and “Since your last visit” (plain links, #181; a mention has a plain “Done” after it), then “Yours” (the reader's own proposals, “no reason yet”, Restore), no
 panel. The view switch is a segmented control, “With proposed changes” | “Adopted text only”, with a
 plain “Report” link beside it; several documents get their own segmented control for 2–4, a labelled
 native select for 5 or more, above the title.
 
 **The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above
-the bottom edge (and the phone nav), so that at the end of the page it stands below the last paragraph. In reading order: the last result with plain “Undo”; the counter “Item 3 of 21 · 2 decided”, which
+the bottom edge (and the phone nav), so that at the end of the page it stands below the last paragraph. In reading order: the last result with plain “Undo”; the counter “Item 3 of 21 · 2 decided” as `.meta` text; “Go to item” as `.btn`, which
 opens the agenda below itself; the item in one sentence; its step; then plain “Previous item”, “Next item” as `.btn`, plain “End meeting”. One line at 1360 px, wrapping below that; an open form takes lines of its own.
 It is at most 50dvh high and scrolls inside. No gold in it, though on the current item the change card's gold button is “Record as agreed wording”, and it comes first: the 3 px gold rule beside the current paragraph is the meeting's one mark in the text. The toast and the phone's “Contents” button stand above it,
 and what is focused or typed in the text scrolls clear of it. After each move focus goes to the item's sentence, and after “Dismiss” to “Start meeting”. The list “For the minutes” stands under the title between two `--line` hairlines:
@@ -752,7 +752,7 @@ to quote when asking for help.
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
 An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too); once an edition is published the line links to the latest edition (the link does not print).
 **Where things stand** comes next, for everyone and in print (#182): plain sentences, no heading, box or colour.
-The first counts what is in the report by status, what is still to decide (and how many with the vote open) and what is held over until when.
+The first counts what is in the report by status, what is still to decide, amendments counted apart (and how many with the vote open) and what is held over until when.
 The second says what stops publication, the third what leaves the text unsettled; each number links to its note in the text.
 With nothing in the report it says “Nothing is in the report yet. It fills in as the chair records decisions.”
 A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip

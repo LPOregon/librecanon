@@ -15,6 +15,7 @@
     extras,
     after,
     idPrefix = "",
+    current,
   }: {
     blocks: DrawnBlock[];
     base: string[];
@@ -27,6 +28,8 @@
     after?: Snippet<[number]>;
     /** Set when this draws somewhere other than the document itself: no heading anchors or text ranges. */
     idPrefix?: string;
+    /** The meeting's item: where versions compete, its own is drawn. */
+    current?: string;
   } = $props();
 
   let openStacks = $state<Set<string>>(new Set());
@@ -50,6 +53,13 @@
         {t.blank}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
+{#snippet version(
+  piece: DrawnPiece,
+  side: { lines: string[] },
+)}{#each separated(sentenceDiff(base.slice(...piece.base), side.lines)) as part, k (k)}{#if part.change === "del"}<del>
+        {@render words(part.tokens)}
+      </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}{/snippet}
+
 {#snippet pieces(b: DrawnBlock, key: number)}
   <!-- No stray whitespace between these: the paragraph's textContent is what a selection quotes and counts occurrences in. -->
   {#each b.pieces as piece, i (i)}{@const ids = owners(piece)}{#if i > 0}{" "}{/if}<span
@@ -69,7 +79,10 @@
             </ins>{:else}{@render words(part.tokens)}{/if}{/each}
       {:else}
         {@const stack = `${key}:${i}`}
-        <span class="contested" data-owners={ids.join(" ")}>{@render words(lineParts(base.slice(...piece.base).join(" ")))}</span>
+        {@const now = piece.sides.find((s) => s.id === current)}
+        <span class="contested" data-owners={now?.id ?? ids.join(" ")}>
+          {#if now}{@render version(piece, now)}{:else}{@render words(lineParts(base.slice(...piece.base).join(" ")))}{/if}
+        </span>
         <span class="versions-menu no-print">
           <button type="button" class="btn is-plain" aria-expanded={openStacks.has(stack)} onclick={() => toggle(stack)}>
             {piece.sides.length} proposed versions
@@ -82,11 +95,7 @@
           <span class="version" data-owners={side.id}>
             <span class="meta">{authorOf(side.id)} · <span class="id">#{side.id}</span></span>
             <span class="version-text">
-              {#each separated(sentenceDiff(base.slice(...piece.base), side.lines)) as part, k (k)}{#if part.change === "del"}<del>
-                    {@render words(part.tokens)}
-                  </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(
-                    part.tokens,
-                  )}{/if}{/each}
+              {@render version(piece, side)}
             </span>
             {#if onShowOnly}
               <button

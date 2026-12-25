@@ -916,6 +916,10 @@ label.chip:has(:checked) {
     top: 0;
   }
 }
+/* A jump from Contents lands its heading under the "Back to where you were" bar, not behind it. */
+.sticky-tools ~ .doc [id^="h-"] {
+  scroll-margin-top: calc(var(--control-h) + 2 * var(--s-3));
+}
 
 /* ---- Document and redline ---- */
 
@@ -1685,6 +1689,21 @@ dialog.sheet > .body {
   background: var(--gold);
 }
 
+/* Beside notes taller than itself, the paragraph stays in view while they scroll. One taller than the window pins with its last
+   lines in view (`--cell-h`, cellHeight.ts). Short windows, and a paragraph being typed on, keep still. */
+@media screen and (height >= 40rem) {
+  @container (width >= 52rem) {
+    .doc .text-row > .text-cell:not(:has(textarea)) {
+      --pin: calc(var(--bar-h) + var(--s-3));
+      position: sticky;
+      top: min(var(--pin), calc(100vh - var(--cell-h, 0px) - var(--meeting-h, 0px) - var(--s-3)));
+    }
+    .sticky-tools ~ .doc .text-row > .text-cell:not(:has(textarea)) {
+      --pin: calc(var(--bar-h) + var(--control-h) + 3 * var(--s-3));
+    }
+  }
+}
+
 .notes,
 .cards {
   display: flex;
@@ -1778,6 +1797,12 @@ dialog.sheet > .body {
 .change-preview {
   font: 400 var(--t-body) / 1.5 var(--serif);
   color: var(--ink);
+}
+/* A whole section can be in the field, so it grows with its words. */
+textarea.is-long {
+  field-sizing: content;
+  min-height: calc(4 * 1.5em + 2 * var(--s-2));
+  max-height: 45dvh;
 }
 /* Under a paragraph: out of sight until the keyboard reaches it or a finger touches the paragraph. */
 .para-tools {

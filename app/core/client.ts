@@ -407,6 +407,7 @@ const WORDS: Record<string, string> = {
   "confirm-required": "Opening the instance needs your explicit confirmation.",
   "needs-wording": "Save wording that changes the adopted text before filing.",
   "already-filed": "This idea has already been filed.",
+  "idea-resolved": "This was resolved or taken back. Reopen it before filing it.",
   "stale-suggestion": "The target wording changed. Review the suggestion against the current wording.",
   "suggestion-wording-changed":
     "Your wording no longer matches the suggestion you reviewed, or no longer changes its document. Reopen the suggestion, or continue without it.",

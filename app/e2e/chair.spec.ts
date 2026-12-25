@@ -1072,6 +1072,13 @@ test("an amendment that changes this document and another shows its words and na
   const words = row(page, "2", "1").locator("p").first();
   await expect(words.locator("ins").first()).toBeVisible();
   await expect(words).toContainText("Also changes Convention Rules.");
+  // The words stand in their sentence: something unchanged is drawn around the change.
+  const unchanged = await words.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll("ins, del, .id, .chip").forEach((n) => n.remove());
+    return copy.textContent!.replace("Also changes Convention Rules.", "").trim();
+  });
+  expect(unchanged).not.toBe("");
 });
 
 test("on the full record, a lost answer is checked and focus returns to the step", async ({ page }) => {

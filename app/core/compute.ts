@@ -11,7 +11,7 @@ import {
   type Segment,
   type SoftConflict,
 } from "./merge/merge";
-import { placedInPackage, placementOf } from "./decision";
+import { placedInPackage, placementOf, voteOpen } from "./decision";
 import type { DocStructure, Placement, SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 /** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
@@ -201,8 +201,9 @@ export function statusChipOf(
   p: SnapProposal,
 ): { def: StatusDef | null; entry: StatusEntry | null; placement: Placement | null } {
   const def = set.config.statuses.find((s) => s.id === p.status) ?? null;
+  const voting = voteOpen(set, p);
   return {
-    def,
+    def: def && voting ? { ...def, label: voting } : def,
     entry: p.statusHistory.filter((h) => h.status === p.status).at(-1) ?? null,
     // An amendment has no placement of its own, but it leaves the report with an ancestor that was removed.
     placement: placementOf(set, p)?.placement ?? (def?.in_package === true && !placedInPackage(set, p, proposalsById(set)) ? "cut" : null),

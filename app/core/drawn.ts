@@ -3,7 +3,7 @@ import { ITEM } from "./edit/split";
 import { editsOf } from "./merge/difflib";
 import { tokens, type Edit, type Segment } from "./merge/merge";
 import { HEADING, plainLine } from "./outline";
-import { editBlocks, lineParts, type BlankPart } from "./redline";
+import { editBlocks, gathered, lineParts, type BlankPart } from "./redline";
 
 export type OwnedPart = { change: "same" | "del" | "ins"; tokens: BlankPart[]; owners: string[] };
 
@@ -46,7 +46,7 @@ function ownedWords(base: string, sides: ReadonlyArray<{ id: string; line: strin
     pos = Math.max(pos, i2);
   }
   push("same", words.slice(pos), []);
-  return out;
+  return gathered(out, (a, b) => a.owners.join() === b.owners.join());
 }
 
 /** Cut a redline at its blank lines. `offset` is the adopted line, counted from the edit's start, where each paragraph begins. */

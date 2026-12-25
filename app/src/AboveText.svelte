@@ -1,11 +1,12 @@
 <script lang="ts">
   // The lines above the text (SPEC §9): what someone else put to this person, and what changed since they last looked.
+  import { tick } from "svelte";
   import { loadCommittee } from "../core/client";
   import { ownParent } from "../core/edit/draft";
   import { fmtDate } from "../core/format";
   import type { SuggestionActivity } from "../core/passageClient";
   import type { IdeaSummary } from "../core/passageIdeas";
-  import { activityChanged, markVisit, readActivity, readIdeaMentions } from "../core/proposalActivity";
+  import { activityChanged, markActivity, markIdeaMention, markVisit, readActivity, readIdeaMentions } from "../core/proposalActivity";
   import { heldOver } from "../core/proposalView";
   import { hashFor } from "../core/route";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
@@ -109,6 +110,18 @@
     const inNote = w.kind === "vote-open" || w.kind === "held-over-due" || w.kind === "not-folded";
     return inNote && top !== w.proposal ? { proposal: top, amendment: w.proposal } : { proposal: w.proposal };
   };
+  /** For a mention that needs no answer; a comment there clears it by itself. */
+  let group = $state<HTMLElement>();
+  const dones = () => [...(group?.querySelectorAll("button") ?? [])];
+  async function finish(w: Extract<Waiting, { kind: "mention" | "idea-mention" }>, button: HTMLButtonElement) {
+    const at = dones().indexOf(button);
+    if (w.kind === "mention") markActivity(owner, set.id, proposalOf(w.proposal).number, "mentions", [w.comment]);
+    else markIdeaMention(owner, set.id, w.ideaId, w.at);
+    // The pressed button leaves with its line: the next Done takes the focus, or the group once none is left.
+    await tick();
+    const left = dones();
+    (left[at] ?? left.at(-1) ?? group)?.focus();
+  }
   function follow(event: MouseEvent, at: Parameters<typeof reach>[0]) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (reach(at)) event.preventDefault();
@@ -116,10 +129,15 @@
 </script>
 
 {#if waiting}
-  <div class="toolbar no-print" role="group" aria-label="Waiting for you">
+  <div class="toolbar no-print" role="group" aria-label="Waiting for you" tabindex="-1" bind:this={group}>
     <span class="meta">Waiting for you</span>
     {#each waiting as w (`${w.kind}:${"ideaId" in w ? w.ideaId : w.proposal}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`)}
       <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
+      {#if w.kind === "mention" || w.kind === "idea-mention"}
+        <button type="button" class="btn is-plain" aria-label={`Done: ${label(w)}`} onclick={(e) => void finish(w, e.currentTarget)}>
+          Done
+        </button>
+      {/if}
     {:else}
       {#if !unread && suggestions}<span class="meta">Nothing is waiting for you.</span>{/if}
     {/each}

@@ -3,14 +3,15 @@
   import { tick, untrack } from "svelte";
   import { loadCommittee, refusalText, saveWrite, type CommitteePerson } from "../core/client";
   import { isDecided } from "../core/decision";
-  import { wordChanges } from "../core/edit/changes";
   import { effectiveText, newChanges } from "../core/edit/draft";
   import { changeTitle, suggestTo } from "../core/edit/inline";
-  import { applySuggestion } from "../core/edit/suggestionTarget";
+  import { linesOfWording } from "../core/edit/split";
+  import { applySuggestion, suggestionLines } from "../core/edit/suggestionTarget";
   import { adoptedRange } from "../core/edit/workbench";
   import { loadPassages, type SuggestionActivity } from "../core/passageClient";
   import type { PassageRecord, WordingSuggestion } from "../core/passageIdeas";
   import { activityChanged, markActivity, markOwnActivity, readActivity } from "../core/proposalActivity";
+  import { separated, sentenceDiff, type BlankPart } from "../core/redline";
   import { hashFor } from "../core/route";
   import { loadSession, mayComment, mayPropose, session } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
@@ -145,6 +146,14 @@
     ...new Set((record?.suggestions ?? []).filter((s) => (s.appliedRev ?? -1) >= record!.wordingFrom).map((s) => s.author)),
   ]);
   const applied = (s: WordingSuggestion) => applySuggestion(effectiveText(set, p, s.range.docId), s.range, s.replacement);
+  /** Its words in their whole sentence; only the words it names once that sentence has changed. */
+  const drawn = (s: WordingSuggestion) => {
+    const { before, after } = (fits(s) && suggestionLines(effectiveText(set, p, s.range.docId), s.range, s.replacement)) || {
+      before: s.excerpt,
+      after: s.replacement,
+    };
+    return separated(sentenceDiff(linesOfWording(before), linesOfWording(after)));
+  };
   const canAsk = (s: WordingSuggestion) =>
     p.state === "open" && !isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport && !p.behind && fits(s);
 
@@ -247,6 +256,10 @@
   {#if canAsk(s)}<button type="button" class="btn is-plain is-wrap" disabled={blocked} onclick={() => void ask(s)}>{words}</button>{/if}
 {/snippet}
 
+{#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
+        {t.blank}
+      </span>{:else}{t.text}{/if}{/each}{/snippet}
+
 <section class="suggestions" aria-label={`Suggested wording for #${p.id}`} tabindex="-1" bind:this={section}>
   {#each credited as name (name)}<p class="meta">This wording was suggested by {name}.</p>{/each}
   {#each shown as s (s.suggestionId)}
@@ -267,10 +280,9 @@
         <p class="meta">{s.author} suggested a change{isDeclined(s) ? ` · Declined by ${s.reviewedBy}` : ""}</p>
       {/if}
       <p>
-        {#each wordChanges(s.excerpt, s.replacement) as c (c.key)}
-          {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
-          {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}{" "}
-        {/each}
+        {#each drawn(s) as part, i (i)}{#if part.change === "del"}<del>
+              {@render words(part.tokens)}
+            </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}
       </p>
       {#if !s.offeredId}
         {#if !fits(s)}

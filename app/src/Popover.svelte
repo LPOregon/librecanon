@@ -17,10 +17,15 @@
   }
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: the links inside are the controls; Enter on one clicks it. -->
 <div
   {id}
   class="menu"
   popover
+  onclick={(e) => {
+    // A link here changes the page under the menu without a reload, so the menu closes itself.
+    if ((e.target as Element).closest("a[href]")) e.currentTarget.hidePopover();
+  }}
   ontoggle={(e) => {
     const el = e.currentTarget as HTMLElement;
     if (el.matches(":popover-open")) place(el);

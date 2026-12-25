@@ -1,8 +1,9 @@
 // The meeting (SPEC §5): its agenda and its minutes, read from the record. The browser keeps only where the chair is. Pure.
 import { boundWording, isDecided, mannerText, placedInPackage, standingDecision, tallyWords } from "./decision";
-import { ownParent } from "./edit/draft";
+import { applyEdits, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
-import { heldOver } from "./proposalView";
+import { plainLine } from "./outline";
+import { heldOver, latestRecorded } from "./proposalView";
 import type { ConsiderationEntry, SetSnapshot, SnapProposal } from "./snapshot";
 
 /** `since`: the last event before it began; `last`: the decision Undo reaches; `until`: the last event when it ended. */
@@ -14,15 +15,7 @@ export const IN_ERROR = "Recorded in error";
 const find = (set: SetSnapshot, id: string) => set.proposals.find((p) => p.id === id);
 const defOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 
-export function lastEvent(set: SetSnapshot): number {
-  let last = 0;
-  for (const p of set.proposals)
-    for (const e of [...p.statusHistory, ...p.considerationHistory, ...p.stateHistory, ...(p.placementHistory ?? [])]) {
-      last = Math.max(last, Number(e.id));
-      if ("corrections" in e) for (const c of e.corrections ?? []) last = Math.max(last, Number(c.id));
-    }
-  return last;
-}
+export const lastEvent = (set: SetSnapshot): number => latestRecorded(set, set.proposals)?.id ?? 0;
 
 const against = (set: SetSnapshot, p: SnapProposal): boolean =>
   isDecided(set, p) && !(p.parentId === undefined ? placedInPackage(set, p) : defOf(set, p.status)?.enables_fold === true);
@@ -31,6 +24,10 @@ const ancestors = (set: SetSnapshot, p: SnapProposal): SnapProposal[] => {
   const parent = ownParent(set, p);
   return parent ? [parent, ...ancestors(set, parent)] : [];
 };
+
+/** Still for the committee to decide: open, undecided, and not under something closed or decided against. */
+export const toDecide = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.state === "open" && !isDecided(set, p) && !ancestors(set, p).some((a) => a.state !== "open" || against(set, a));
 
 /** Where a proposal first changes the documents, in the set's order; one with no place comes last. */
 function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
@@ -42,8 +39,8 @@ function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
 export function agendaOf(set: SetSnapshot, today: string): string[] {
   const wanted = new Set<string>();
   for (const p of set.proposals) {
+    if (!toDecide(set, p)) continue;
     const above = ancestors(set, p);
-    if (p.state !== "open" || isDecided(set, p) || above.some((a) => a.state !== "open" || against(set, a))) continue;
     const held = heldOver(set, p);
     // One with its vote open, or under another amendment, blocks what is above it even while held over.
     if (held && held.to > today && !p.locked && above.length < 2) continue;
@@ -98,23 +95,50 @@ export function foldPending(set: SetSnapshot, id: string): boolean {
   return !!parent && p.state === "open" && isDecided(set, p) && !against(set, p) && !isDecided(set, parent) && !parent.minorityReport;
 }
 
-/** The decision Undo would reopen: the last one recorded from the bar, while it stands and is not folded in. */
+/** The decision Undo would reopen: the last one recorded from the bar, while it stands, is not folded in, and no hold or agreed wording came after it. */
 export function undoable(set: SetSnapshot, m: Meeting): { p: SnapProposal; label: string } | null {
   if (m.last === undefined || m.until !== undefined) return null;
+  const later = (e: { id: string }) => Number(e.id) > m.last!;
+  const newer = set.proposals.some(
+    (x) =>
+      x.stateHistory.some((e) => e.event === "held-over" && later(e)) ||
+      x.considerationHistory.some((e) => e.action === "agree" && later(e)),
+  );
+  if (newer) return null;
   const p = set.proposals.find((x) => x.state === "open" && Number(standingDecision(set, x)?.id) === m.last);
   return p ? { p, label: defOf(set, p.status)?.label ?? p.status } : null;
 }
 
-/** The new words of an agreed wording: its lines that neither the wording before it nor the proposal it amends had. */
+/** The lines of `a` that `b` does not have as often: a second copy of a sentence counts. */
+function beyond(a: string[], b: string[]): string[] {
+  const left = [...b];
+  return a.filter((l) => {
+    const i = left.indexOf(l);
+    if (i >= 0) left.splice(i, 1);
+    return i < 0;
+  });
+}
+
+/** What an agreed wording changed, in whole sentences: the ones it has that the wording before it did not, and the other way round. */
 function agreedText(set: SetSnapshot, p: SnapProposal, e: ConsiderationEntry): string {
-  const lines = (w: ReturnType<typeof boundWording>) => (w.kind === "shown" ? w.docs.flatMap((d) => d.edits.flatMap((x) => x[2])) : []);
-  const before = new Set(lines(boundWording(set, p, { boundRev: e.fromRev ?? 0, ...(e.fromWording && { wording: e.fromWording }) })));
-  for (const edits of Object.values(ownParent(set, p)?.edits ?? {})) for (const x of edits) for (const line of x[2]) before.add(line);
-  return lines(boundWording(set, p, e))
-    .filter((line) => !before.has(line))
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join(" ");
+  const was = boundWording(set, p, { boundRev: e.fromRev ?? 0, ...(e.fromWording && { wording: e.fromWording }) });
+  const now = boundWording(set, p, e);
+  if (was.kind !== "shown" || now.kind !== "shown") return "";
+  const text = (w: typeof now, docId: string, base: string[]) =>
+    applyEdits(base.join("\n"), w.docs.find((d) => d.docId === docId)?.edits ?? [])
+      .split("\n")
+      .map((l) => plainLine(l).trim())
+      .filter(Boolean);
+  const added: string[] = [];
+  const struck: string[] = [];
+  for (const { docId, base } of new Map([...was.docs, ...now.docs].map((d) => [d.docId, d])).values()) {
+    const [before, after] = [text(was, docId, was.docs.find((d) => d.docId === docId)?.base ?? base), text(now, docId, base)];
+    added.push(...beyond(after, before));
+    struck.push(...beyond(before, after));
+  }
+  const quoted = (lines: string[]) => `“${lines.join(" ")}”`;
+  if (added.length && struck.length) return `, now ${quoted(added)}; was ${quoted(struck)}`;
+  return added.length ? `, adds ${quoted(added)}` : struck.length ? `, strikes ${quoted(struck)}` : "";
 }
 
 /** What the committee did between the meeting's first and last event, in the order it was recorded. */
@@ -149,8 +173,7 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
       if (!within(e.id)) continue;
       if (e.action === "release") add(e.id, `vote closed without a result${why(e.authorization)}`);
       if (e.action !== "agree") continue;
-      const text = agreedText(set, p, e);
-      add(e.id, `wording agreed${text ? `, ${text}` : ""}`);
+      add(e.id, `wording agreed${agreedText(set, p, e)}`);
     }
     // A hold stands until a later one, a decision or a change of state.
     const hold = p.stateHistory.filter((e) => Number(e.id) <= (m.until ?? Infinity)).at(-1);

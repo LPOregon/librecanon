@@ -43,7 +43,7 @@
   // Shown here in full, so they are read.
   $effect(() => {
     const ids = p.comments.flatMap((c) => c.id ?? []);
-    for (const section of ["comments", "mentions"] as const) markActivity(owner, setId, p.number, section, ids);
+    markActivity(owner, setId, p.number, "comments", ids);
     markVisit(owner, setId, p);
   });
 

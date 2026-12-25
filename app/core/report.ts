@@ -3,6 +3,7 @@ import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank, subUni
 import { boundWording, isDecided, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
+import { toDecide } from "./meeting";
 import { formalStatement, renumberingStatement } from "./notice";
 import { heldNow } from "./proposalView";
 import { isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
@@ -369,17 +370,19 @@ export function conflictGroups(set: SetSnapshot, report: Pick<ReturnType<typeof 
   return { overlaps, alternatives };
 }
 
-/** Where the committee's work stands (SPEC §18), in top-level proposals: what the report holds by status, and what is still to decide. */
+/** Where the committee's work stands (SPEC §18), what the report holds by status, and what is still to decide, amendments counted apart. */
 export function standingOf(set: SetSnapshot) {
   const top = packageList(set).filter((p) => !p.parentId);
-  const open = reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p));
+  const amendments = set.proposals.filter((p) => p.parentId && toDecide(set, p));
+  const open = [...reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p)), ...amendments];
   const undecided = open.filter((p) => !heldNow(set, p));
   return {
     inReport: set.config.statuses
       .filter((s) => s.in_package)
       .map((s) => ({ id: s.id, label: s.label, proposals: top.filter((p) => p.status === s.id) }))
       .filter((g) => g.proposals.length > 0),
-    undecided,
+    undecided: undecided.filter((p) => !p.parentId),
+    amendments: undecided.filter((p) => p.parentId),
     voting: undecided.filter((p) => p.locked),
     held: open.flatMap((p) => {
       const to = heldNow(set, p)?.to;
@@ -413,7 +416,11 @@ export function publishChecklist(
     return isDecided(set, p) && def?.enables_fold === true && def.applies_to.includes("amendment");
   };
   const groups = conflictGroups(set, packaged);
-  const open = reportList(set).filter((p) => !inPkg.has(p.id) && !standingDecision(set, p));
+  const open = [
+    ...reportList(set).filter((p) => !inPkg.has(p.id) && !standingDecision(set, p)),
+    // One that amends the package is in `unsettled`.
+    ...set.proposals.filter((p) => p.parentId && !inPkg.has(topOf(p).id) && toDecide(set, p)),
+  ];
   return {
     wording: entries.flatMap(({ p, wordingProblem }) => (wordingProblem ? [{ p, problem: wordingProblem }] : [])),
     overlaps: groups.overlaps,

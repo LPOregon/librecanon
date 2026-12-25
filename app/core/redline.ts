@@ -369,7 +369,9 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
       // Old sentence struck, then new sentence added; unchanged words inside it stay in both.
       for (const a of group) if (a.change !== "ins") push("del", a.token);
       for (const a of group) if (a.change !== "del") push("ins", a.token);
-    } else for (const a of group) push(a.change, a.token);
+    } else
+      for (const p of gathered(group.map((a): DiffPart => ({ change: a.change, tokens: [a.token] }))))
+        for (const t of p.tokens) push(p.change, t);
     group = [];
   };
   // A changed sentence whose own last word or mark changed has no terminator-plus-space inside one part; it ends where each changed side
@@ -390,6 +392,34 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
     if (a.ends) flush();
   }
   flush();
+  return out;
+}
+
+/**
+ * Display only: changes with nothing but spaces between them are one change, so "to vote as" → "members when they" reads as the old words
+ * struck and then the new ones, not word by word in turn. `together` keeps changes with different owners apart.
+ */
+export function gathered<T extends DiffPart>(parts: T[], together: (a: T, b: T) => boolean = () => true): T[] {
+  const spaces = (p: T) => p.change === "same" && p.tokens.every((t) => "text" in t && !t.text.trim());
+  const out: T[] = [];
+  for (let i = 0, end = 0; i < parts.length; i = end) {
+    const first = parts[i]!;
+    end = i + 1;
+    if (first.change !== "same")
+      for (let j = end; j < parts.length; j++) {
+        if (parts[j]!.change !== "same" && together(first, parts[j]!)) end = j + 1;
+        else if (!spaces(parts[j]!)) break;
+      }
+    const run = parts.slice(i, end);
+    const both = run.some((p) => p.change === "del") && run.some((p) => p.change === "ins");
+    if (!both || !run.some((p) => p.change === "same")) out.push(...run);
+    else
+      for (const [change, other] of [
+        ["del", "ins"],
+        ["ins", "del"],
+      ] as const)
+        out.push({ ...first, change, tokens: run.filter((p) => p.change !== other).flatMap((p) => p.tokens) });
+  }
   return out;
 }
 

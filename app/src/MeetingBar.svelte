@@ -173,14 +173,17 @@
     </p>
   {/if}
   <div class="line">
+    <p class="meta">
+      {at < 0 ? `${m.items.length} ${m.items.length === 1 ? "item" : "items"}` : `Item ${at + 1} of ${m.items.length}`} · {decided} decided
+    </p>
     <button
       type="button"
-      class="btn is-plain"
+      class="btn"
       aria-expanded={agenda}
       aria-controls={agenda ? "meeting-agenda" : undefined}
       onclick={() => (agenda = !agenda)}
     >
-      {at < 0 ? `${m.items.length} ${m.items.length === 1 ? "item" : "items"}` : `Item ${at + 1} of ${m.items.length}`} · {decided} decided
+      Go to item
     </button>
     {#if agenda}
       <ol class="agenda" id="meeting-agenda">
@@ -268,6 +271,7 @@
     gap: var(--s-2);
     max-height: 50dvh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     margin-top: var(--s-5);
     padding: var(--s-2) var(--s-3);
     border: 1px solid var(--line-strong);

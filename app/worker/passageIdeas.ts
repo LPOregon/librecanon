@@ -297,15 +297,17 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
           WHERE p.set_id = ?2 AND i.doc_id = ?3 AND ${access} ORDER BY p.updated_at DESC, i.idea_id`,
           )
           .bind(print, set, doc),
-        // Bodies that may name the reader, never sent on. Revision 1 keeps the question's author: filing can move proposer_fingerprint.
+        // Bodies that may name the reader and that they have not replied after, never sent on. Revision 1 keeps the question's author: filing can move proposer_fingerprint.
         db
           .prepare(
             `SELECT i.idea_id, i.question AS body, f.created_at, f.editor_name AS author FROM passage_ideas i
           JOIN proposal_revisions f ON f.set_id = i.set_id AND f.proposal_id = i.proposal_id AND f.rev = 1
           WHERE i.set_id = ?2 AND i.doc_id = ?3 AND f.editor_fingerprint IS NOT ?1 AND instr(i.question, '@') > 0 AND ${access}
+          AND NOT EXISTS (SELECT 1 FROM comments o WHERE o.set_id = i.set_id AND o.proposal_id = i.proposal_id AND o.committee_only = 1 AND o.author_fingerprint = ?1)
           UNION ALL SELECT i.idea_id, c.body, c.created_at, c.author_name FROM passage_ideas i
           JOIN comments c ON c.set_id = i.set_id AND c.proposal_id = i.proposal_id AND c.committee_only = 1
-          WHERE i.set_id = ?2 AND i.doc_id = ?3 AND c.author_fingerprint IS NOT ?1 AND instr(c.body, '@') > 0 AND ${access}`,
+          WHERE i.set_id = ?2 AND i.doc_id = ?3 AND c.author_fingerprint IS NOT ?1 AND instr(c.body, '@') > 0 AND ${access}
+          AND NOT EXISTS (SELECT 1 FROM comments o WHERE o.set_id = i.set_id AND o.proposal_id = i.proposal_id AND o.committee_only = 1 AND o.author_fingerprint = ?1 AND o.id > c.id)`,
           )
           .bind(print, set, doc),
         db
@@ -398,6 +400,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         row.declared === 0 &&
         (row.proposer_fingerprint === print || auth.role === "chair"),
       canResolve: row.idea_id !== null && (row.proposer_fingerprint === print || auth.role === "chair"),
+      ...(row.idea_id !== null && row.proposer_fingerprint === print && { mine: true as const }),
       canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null && row.declared === 0,
       replies: internalReplies?.results as unknown as IdeaReply[],
       suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
@@ -619,6 +622,8 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
         ? created({ ideaId, id: row.id, number: row.number, revision: row.filed_rev })
         : refuse(409, "already-filed");
     }
+    // Resolved is settled or taken back: Reopen comes first (SPEC §9).
+    if (row.resolved_at !== null) return refuse(409, "idea-resolved");
     if (row.rev !== expectedRev) return refuse(409, "stale-revision");
     const draft = { ...storedDraft(row), ...(given && { title: given.title, sections: given.sections }) };
     const bases = await chainBases(db, set, null, true);
@@ -655,6 +660,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
         targetGuard(db, set, row),
         configGuard(db, set, config.raw),
         guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", visibility),
+        guard(db, "EXISTS (SELECT 1 FROM passage_ideas WHERE idea_id = ? AND set_id = ? AND resolved_at IS NULL)", ideaId, set),
         ...baseGuards(db, set, draft.changes, bases),
         db
           .prepare(

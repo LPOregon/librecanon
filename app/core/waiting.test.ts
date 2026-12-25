@@ -29,12 +29,21 @@ const setOf = (...proposals: SnapProposal[]) =>
 const nat = { name: "Nat", role: "member" };
 const nothing = { mentions: () => undefined, ideas: {} };
 
-test("a comment naming me waits until seen, unless it is mine or withdrawn", () => {
+test("a comment naming me waits until Done, unless it is mine or withdrawn", () => {
   const c = (id: number, over = {}) => ({ id, by: "Wren", createdAt: "x", body: "@Nat see", ...over });
-  const set = setOf(make({ comments: [c(1), c(2, { by: "Nat" }), c(3, { withdrawnAt: "y" }), c(4), c(5, { body: "no one" })] }));
+  const set = setOf(make({ comments: [c(1, { by: "Nat" }), c(2), c(3, { withdrawnAt: "y" }), c(4), c(5, { body: "no one" })] }));
   expect(waitingFor(set, nat, [], [], { mentions: () => [4], ideas: {} }, "2026-12-24")).toEqual([
-    { kind: "mention", proposal: "1", comment: 1, by: "Wren" },
+    { kind: "mention", proposal: "1", comment: 2, by: "Wren" },
   ]);
+});
+
+test("my own later comment answers a mention; an earlier or withdrawn one does not", () => {
+  const c = (id: number, over = {}) => ({ id, by: "Wren", createdAt: "x", body: "@Nat see", ...over });
+  const waits = (...comments: ReturnType<typeof c>[]) =>
+    waitingFor(setOf(make({ comments })), nat, [], [], nothing, "2026-12-24").map((w) => "comment" in w && w.comment);
+  expect(waits(c(1), c(2, { by: "Nat", body: "Yes." }))).toEqual([]);
+  expect(waits(c(1, { by: "Nat", body: "First." }), c(2))).toEqual([2]);
+  expect(waits(c(1), c(2, { by: "Nat", withdrawnAt: "y" }))).toEqual([1]);
 });
 
 test("a comment on a proposal that is withdrawn or decided does not wait", () => {
@@ -43,18 +52,19 @@ test("a comment on a proposal that is withdrawn or decided does not wait", () =>
   expect(waitingFor(set, nat, [], [], nothing, "2026-12-24")).toEqual([]);
 });
 
-test("an adopted-text comment naming me waits while newer than what I saw and not resolved", () => {
+test("an adopted-text comment naming me waits while newer than what I pressed Done on, and not resolved or filed", () => {
   const idea = (ideaId: string, over: Partial<IdeaSummary>) =>
     ({ ideaId, title: "T", author: "Wren", resolvedAt: null, ...over }) as IdeaSummary;
   const ideas = [
     idea("new", { mentionedAt: "2026-12-02" }),
     idea("seen", { mentionedAt: "2026-12-01" }),
     idea("done", { mentionedAt: "2026-12-02", resolvedAt: "2026-12-03" }),
+    idea("filed", { mentionedAt: "2026-12-02", filed: { id: "4", number: 4 } }),
     idea("plain", {}),
   ];
   const seen = { mentions: () => undefined, ideas: { new: "2026-12-01", seen: "2026-12-01" } };
   expect(waitingFor(setOf(), nat, [], ideas, seen, "2026-12-24")).toEqual([
-    { kind: "idea-mention", ideaId: "new", title: "T", by: "Wren" },
+    { kind: "idea-mention", ideaId: "new", title: "T", by: "Wren", at: "2026-12-02" },
   ]);
 });
 
@@ -150,4 +160,11 @@ test("unfiled wording waits for the chair only", () => {
     waitingFor(setOf(), { name: "Nat", role: "chair" }, [{ name: "Wren", role }], ideas, nothing, "2026-12-24");
   expect(from("member")).toEqual([]);
   for (const role of ["alternate", "nonvoting"]) expect(from(role)).toHaveLength(1);
+});
+
+test("a redacted record hides who answered, so only this browser's Done mark clears the mention", () => {
+  const c = (id: number, body: string) => ({ id, by: "Anonymous", createdAt: "x", body });
+  const set = setOf(make({ comments: [c(1, "@Nat see"), c(2, "Yes.")] }));
+  expect(waitingFor(set, nat, [], [], nothing, "2026-12-24")).toHaveLength(1);
+  expect(waitingFor(set, nat, [], [], { mentions: () => [1], ideas: {} }, "2026-12-24")).toEqual([]);
 });

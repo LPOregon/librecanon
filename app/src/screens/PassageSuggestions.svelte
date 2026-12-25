@@ -9,7 +9,7 @@
   import { refusalText, saveWrite } from "../../core/client";
   import type { IdeaSelector, PassageRecord, SuggestionRange, WordingSuggestion } from "../../core/passageIdeas";
   import { activityChanged, activityOwner, markActivity, markOwnActivity, readActivity } from "../../core/proposalActivity";
-  import { session } from "../../core/session";
+  import { mayPropose, session } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
   import { checkWriteRecord, writeRecovery } from "../../core/state";
   import Redline from "../Redline.svelte";
@@ -239,7 +239,7 @@
     if (form?.id !== id) return;
     savedId = id;
     if ("number" in target && target.number !== undefined) void markOwnActivity(set.id, target.number, "suggestions", id);
-    success = `Suggested wording saved. Only people with a role in ${set.config.name} can see it.`;
+    success = "Suggested wording saved. Only people on the committee can see it.";
     if (draftKey) storeSuggestionDraft(draftKey);
     form = null;
     selected = undefined;
@@ -550,7 +550,8 @@
       {draft ? "Resume your draft" : "Suggest wording"}
     </button>
     <p class="help">
-      Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide.
+      Suggest wording offers text for the author or chair to use.{#if mayPropose($session, set.id)}
+        Amend files a separate proposal for the committee to decide.{/if}
     </p>
   {/if}
   {#if message && !opened}<p class="notice" role="status">{message}</p>{/if}
@@ -751,8 +752,8 @@
   {#if form}
     {#if proposalLabel && !form.suggestion}<p class="meta">Proposal {proposalLabel}</p>{/if}
     <p class="help">
-      Visible only to people with a role in {set.config.name}.{#if !form.suggestion}{" "}Suggested wording is replacement wording for one
-        passage, not a comment.{" "}{proposalLabel
+      Only people on the committee can see this.{#if !form.suggestion}{" "}Suggested wording is replacement wording for one passage, not a
+        comment.{" "}{proposalLabel
           ? "Saving it does not change the proposal or file an amendment."
           : "Saving it does not file a proposal or amendment."}{/if}
     </p>
@@ -800,6 +801,7 @@
         {#if !form.suggestion}
           <label class="field">
             Replacement wording<textarea
+              class="is-long"
               maxlength={MAX_SUGGESTION_CHARS}
               rows={4}
               disabled={!!$writeRecovery}

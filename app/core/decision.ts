@@ -8,6 +8,14 @@ export type Guidance = { title: string; rule: { label: string; detail?: string; 
 const defOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 export const isDecided = (set: SetSnapshot, p: SnapProposal): boolean => p.locked && defOf(set, p.status)?.decided === true;
 
+/** The words for an undecided item whose vote is open, else null. */
+export const voteOpen = (set: SetSnapshot, p: SnapProposal): string | null =>
+  p.state === "open" && p.locked && !isDecided(set, p)
+    ? p.statusHistory.some((e) => e.reconsiders !== undefined)
+      ? "Vote open again"
+      : "Vote open"
+    : null;
+
 type Counted = Pick<Recorded, "tally" | "roll" | "corrections">;
 /** The count a vote stands at: its latest correction's (SPEC §5), else what was first recorded. The original row is never changed. */
 export function countOf(e: Counted): { tally?: Recorded["tally"]; roll?: Recorded["roll"]; corrected: boolean } {

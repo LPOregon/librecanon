@@ -77,7 +77,8 @@ That text explains the recommendation; it never changes the wording that was vot
 
 ## What stays on the record
 
-Your name and comment are permanent, and visible to everyone who can read this committee's proposals.
+Your comment stays on the record, and everyone who can read this committee's proposals can read it.
+Your name is shown with it, unless the site hides names.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
 You can withdraw your own comment: it is folded away and marked "Withdrawn by author", but its text stays in the record.
 Printed pages, downloaded copies and published editions keep what they held.

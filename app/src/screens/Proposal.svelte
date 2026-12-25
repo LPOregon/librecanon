@@ -4,7 +4,6 @@
     activityLabel,
     activityOwner,
     markActivity,
-    markThread,
     markVisit,
     readActivity,
     unseenItems,
@@ -61,6 +60,7 @@
   import { hashFor } from "../../core/route";
   import {
     againstParent as againstParentOf,
+    ballotLabel,
     decidedTitle,
     docTitle,
     eligibleStatuses,
@@ -753,8 +753,6 @@
     if (!p || !owner) return;
     markActivity(owner, set.id, p.number, "wording", wordingRev, true);
     if (commentIds.length === p.comments.length) markActivity(owner, set.id, p.number, "comments", commentIds, true);
-    markActivity(owner, set.id, p.number, "mentions", commentIds);
-    if (privateDiscussion) markThread(owner, set.id, privateDiscussion);
     markActivity(owner, set.id, p.number, "amendments", amendmentIds, true);
     if (suggestionIds) markActivity(owner, set.id, p.number, "suggestions", suggestionIds, true);
   });
@@ -1305,7 +1303,7 @@
                       decisionDate(s.reconsiders)!,
                     )}{/if}{/if}{#if takenBack.has(s.id)}{" · reopened later"}{/if}{#if s.tally}{" · "}{tallyWords(
                     s.tally,
-                  )}{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
+                  )}{#if s.corrections?.length}{" · count corrected below"}{/if}{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
                 />
                 {#if meta.length > 0}<span class="meta">{meta.join(" · ")}</span>{/if}
                 {#if s.note}<br /><span class="meta">{s.note}</span>{/if}
@@ -1346,7 +1344,7 @@
                 </strong>{` · ${PLACEMENT_PHRASE[v.placement]} · ${v.carried ? "carried" : "did not carry"}`}{#if asRecorded}{` · ${asRecorded}`}{/if}<br
                 />
                 <span class="meta">
-                  {[v.by, v.date && fmtDate(v.date), v.ballot && `ballot ${v.ballot}`].filter(Boolean).join(" · ")}
+                  {[v.by, v.date && fmtDate(v.date), v.ballot && ballotLabel(v.ballot)].filter(Boolean).join(" · ")}
                 </span>
                 {#if v.note}<br /><span class="meta">{v.note}</span>{/if}
                 {#if v.roll}

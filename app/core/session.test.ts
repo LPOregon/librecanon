@@ -363,6 +363,8 @@ const keyed = (entries: Array<[string, string]>) => {
         return data.size;
       },
       key: (i: number) => [...data.keys()][i] ?? null,
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
       removeItem: (k: string) => void data.delete(k),
     },
   };
@@ -409,6 +411,35 @@ it("signOut keeps another person's drafts and drops its own, including from befo
   expect(went).toEqual(["/cdn-cgi/access/logout"]);
 });
 
+it("signOut keeps only which mentions were marked Done, of what this browser had seen", () => {
+  const local = keyed([
+    ["librecanon:activity:me:set:7", JSON.stringify({ wording: 3, comments: [1, 2], suggestions: ["s"], mentions: [2] })],
+    ["librecanon:activity:me:set:8", JSON.stringify({ wording: 1, visit: [1, "open", 0, 0] })],
+    ["librecanon:activity:me:set:ideas", JSON.stringify({ i: "2026-12-01" })],
+    ["librecanon:activity:me:set:newest", "9"],
+    ["librecanon:activity:public:set:7", JSON.stringify({ wording: 3 })],
+  ]);
+  signOut(local.store, keyed([]).store, () => {});
+  expect(Object.fromEntries(local.data)).toEqual({
+    "librecanon:activity:me:set:7": JSON.stringify({ mentions: [2] }),
+    "librecanon:activity:me:set:ideas": JSON.stringify({ i: "2026-12-01" }),
+    "librecanon:activity:public:set:7": JSON.stringify({ wording: 3 }),
+  });
+});
+
+it("a Done mark that cannot be written back does not stop the rest from being cleared", () => {
+  const local = keyed([
+    ["librecanon:activity:me:set:7", JSON.stringify({ wording: 3, mentions: [2] })],
+    ["librecanon:activity:me:set:8", JSON.stringify({ wording: 1 })],
+    ["librecanon:activity:me:set:9", JSON.stringify({ wording: 1, mentions: [4] })],
+  ]);
+  const full = () => {
+    throw new Error("quota");
+  };
+  signOut(Object.defineProperty(local.store, "setItem", { value: full }), keyed([]).store, () => {});
+  expect([...local.data.keys()]).toEqual([]);
+});
+
 it("signOut still navigates when storage throws", () => {
   const boom = () => {
     throw new Error("blocked");
@@ -420,6 +451,8 @@ it("signOut still navigates when storage throws", () => {
         return boom();
       },
       key: boom,
+      getItem: boom,
+      setItem: boom,
       removeItem: boom,
     },
     { removeItem: boom },
@@ -436,6 +469,8 @@ it("signOut removes the return key even when clearing the drafts throws", () => 
         throw new Error("blocked");
       },
       key: () => null,
+      getItem: () => null,
+      setItem: () => {},
       removeItem: () => {},
     },
     kept.store,

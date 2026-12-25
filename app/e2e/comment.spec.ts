@@ -22,7 +22,9 @@ test("@ and the start of a name offers it, and picking it writes the whole name"
   await mockRoster(page, PEOPLE);
   const sent = await mockWrites(page);
   await toProposal(page);
-  await expect(page.getByText("Everyone who can read this document will see this, with your name. It is permanent.")).toBeVisible();
+  await expect(
+    page.getByText("Only people on this site’s sign-in list can read this, with your name. You can withdraw it, but it stays readable."),
+  ).toBeVisible();
   await box(page).pressSequentially("Ask @Wr");
   await offer(page).getByRole("button", { name: "Mention Wren Ashby" }).click();
   await expect(box(page)).toHaveValue("Ask @Wren Ashby ");
@@ -104,10 +106,11 @@ async function mockIdeas(page: Page, me: string, extra: Record<string, unknown> 
     return route.fulfill({
       json: {
         dataVersion: 1,
-        idea: { ...idea, question: idea.question },
+        idea: { ...idea, draft: { changes: [], sections: [] } },
         replies: [],
         suggestions: [],
         canResolve: idea.author === me,
+        ...(idea.author === me && { mine: true }),
         ...extra,
       },
     });
@@ -337,7 +340,9 @@ test("a comment on a proposal is written in its note, and the same draft is on i
   await n.locator(".note-head").click();
   await n.getByRole("button", { name: "Comment on #7" }).click();
   await expect(n.getByLabel("Add a comment")).toBeFocused();
-  await expect(n).toContainText("Everyone who can read this document will see this, with your name. It is permanent.");
+  await expect(n).toContainText(
+    "Only people on this site’s sign-in list can read this, with your name. You can withdraw it, but it stays readable.",
+  );
   await n.getByLabel("Add a comment").fill("From the text.");
   await page.reload();
   await n.locator(".note-head").click();

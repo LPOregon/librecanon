@@ -849,6 +849,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await comparison.getByRole("button", { name: "Use whole passage" }).click();
     await expect(comparison.getByText("On revision 3")).toBeVisible();
     await comparison.getByRole("button", { name: "Close" }).click();
+    await expect(author.getByRole("button", { name: "File proposal", exact: true })).toHaveCount(0);
+    await author.getByRole("button", { name: "Reopen", exact: true }).click();
     await author.getByRole("button", { name: "File proposal", exact: true }).click();
     const filing = author.getByRole("dialog", { name: "File proposal" });
     let filings = 0;
@@ -1112,7 +1114,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await peer.getByRole("button", { name: "Resume your draft" }).click();
     await expect(composer.getByLabel("Replacement wording")).toHaveValue("45 days");
     await composer.getByRole("button", { name: "Save suggested wording" }).click();
-    await expect(peer.getByText(/^Suggested wording saved\. Only people with a role in .+ can see it\.$/)).toBeVisible();
+    await expect(peer.getByText(/^Suggested wording saved\. Only people on the committee can see it\.$/)).toBeVisible();
 
     expect((await post(request, peerEmail, "/api/comment", { set, number, body: "One peer comment." })).status()).toBe(201);
     const child = await post(request, peerEmail, "/api/propose", {
@@ -1221,7 +1223,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await expect(composer.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
     await composer.getByRole("checkbox", { name: /I reviewed this replacement/ }).check();
     await composer.getByRole("button", { name: "Save suggested wording" }).click();
-    await expect(peer.getByText(/^Suggested wording saved\. Only people with a role in .+ can see it\.$/)).toBeVisible();
+    await expect(peer.getByText(/^Suggested wording saved\. Only people on the committee can see it\.$/)).toBeVisible();
 
     await author.goto(`/#/${set}`);
     await expect(row.getByRole("link", { name: /suggested wordings?$/ })).toBeVisible();
@@ -2270,7 +2272,12 @@ test("someone named in a comment finds it waiting, on a proposal and on the adop
   const onText = waiting(listener).getByRole("link", { name: "E2E Member named you in a comment on “Is this enough, @Lena Listener?”" });
   await expect(onProposal).toBeVisible();
   await expect(onText).toBeVisible();
+  // Reading it does not clear it; Done does.
   await onText.click();
+  await expect(onText).toBeVisible();
+  await waiting(listener)
+    .getByRole("button", { name: /^Done: .*Is this enough/ })
+    .click();
   await expect(onText).toHaveCount(0);
   await expect(onProposal).toBeVisible();
 
@@ -2473,7 +2480,7 @@ statuses:
   await page.goto(`/#/${set}/text`);
   const bar = page.getByRole("region", { name: "Meeting", exact: true });
   const press = (name: string) => bar.getByRole("button", { name, exact: true }).click();
-  const counter = bar.getByRole("button", { name: / decided$/ });
+  const counter = bar.locator(".meta", { hasText: / decided$/ });
   await page.getByRole("button", { name: "Start meeting", exact: true }).click();
   await expect(counter).toHaveText("Item 1 of 3 · 0 decided");
   await expect(bar.locator(".what")).toContainText(`amendment to #${main.id}`);
@@ -2513,7 +2520,7 @@ statuses:
   await expect(list).toHaveText([
     `#${amendment.id} Thirty instead: Adopted, without objection; folded into #${main.id}`,
     `#${main.id} Extend the deadline: Recommended, without objection · as amended`,
-    `#${speech.id} Shorter speeches: wording agreed, A speech may last four minutes.`,
+    `#${speech.id} Shorter speeches: wording agreed, now “A speech may last four minutes.”; was “A speech may last three minutes.”`,
     new RegExp(`^#${speech.id} Shorter speeches: Not recommended, .*2.*5.*1`),
   ]);
   await page.reload();

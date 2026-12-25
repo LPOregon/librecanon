@@ -81,6 +81,7 @@
   import Toast from "../Toast.svelte";
   import LinkField from "../LinkField.svelte";
   import { copyLink } from "../copyLink";
+  import { cellHeight } from "../cellHeight";
   import { keepPlace } from "../keepPlace";
 
   let { set, doc, line, view, note }: { set: SetSnapshot; doc?: string; line?: number; view?: "adopted"; note?: string } = $props();
@@ -1077,8 +1078,8 @@
   let sheetOpen = $state(false);
   let current = $state(-1);
 
-  // A heading is current once it reaches the landing line: html's scroll padding plus its own scroll
-  // margin (where scrollIntoView puts it). At the bottom of the page the marker stays: a short last
+  // A heading on the landing line (html's scroll padding plus its own scroll margin, where scrollIntoView
+  // puts it) is current. Otherwise it is the last one in the upper third of the window, which is what is being read. At the bottom of the page the marker stays: a short last
   // section can never reach the line, and this keeps the entry the reader chose.
   // shortcut: reads layout on every scroll event; fine for a hundred headings, throttle if a document has many more.
   const track = () => {
@@ -1087,7 +1088,10 @@
     let at = -1;
     for (const line of headLines) {
       const el = document.getElementById(`h-${line}`);
-      if (el && el.getBoundingClientRect().top <= pad + parseFloat(getComputedStyle(el).scrollMarginTop) + 1) at = line;
+      if (!el) continue;
+      const past = el.getBoundingClientRect().top - pad - parseFloat(getComputedStyle(el).scrollMarginTop);
+      if (past <= 1 || el.getBoundingClientRect().top <= window.innerHeight / 3) at = line;
+      if (Math.abs(past) <= 1) break;
     }
     current = at;
   };
@@ -1168,8 +1172,9 @@
       sheetOpen = false;
       await tick();
     }
-    const heading = document.getElementById(`h-${line}`);
     cameFrom = window.scrollY;
+    await tick(); // the bar with the way back is in place, so the heading lands below it
+    const heading = document.getElementById(`h-${line}`);
     // A heading inside the passage being edited in place is hidden: go to the editor that stands in for it.
     if (!heading) return document.querySelector<HTMLElement>(".editor-in-place")?.scrollIntoView({ block: "start" });
     heading.scrollIntoView({ block: "start" });
@@ -1382,14 +1387,7 @@
 {/snippet}
 
 {#snippet card(idea: IdeaSummary)}
-  <IdeaCard
-    setId={set.id}
-    {idea}
-    owner={seenBy}
-    open={openIdeas.has(idea.ideaId)}
-    onToggle={() => toggleIdea(idea.ideaId)}
-    onChanged={() => refetch++}
-  >
+  <IdeaCard setId={set.id} {idea} open={openIdeas.has(idea.ideaId)} onToggle={() => toggleIdea(idea.ideaId)} onChanged={() => refetch++}>
     {#each sketchOf(idea) as part, k (k)}
       <DrawnText blocks={part.blocks} {base} edits={part.edits} {authorOf} idPrefix={idea.ideaId} />
     {/each}
@@ -1630,7 +1628,7 @@
             {:else if unitAt.has(i)}
               {@const u = unitAt.get(i)!}
               <div class="text-row" class:is-now={u.first === itemUnit} data-unit={u.first}>
-                <div class="text-cell">
+                <div class="text-cell" {@attach cellHeight}>
                   <div class="no-print">
                     <DrawnText
                       blocks={drawnBlocks(base, [u.lo, u.hi], visibleSegments, editsMap)}
@@ -1640,6 +1638,7 @@
                       onShowOnly={hide}
                       extras={headingExtras}
                       after={paraTools}
+                      current={itemRoot?.id}
                     />
                     {#each blocks.slice(u.first, u.last + 1) as ub, k (k)}
                       {#if ub.kind === "para"}{@render thread(ub.start, ub.start + ub.lines.length)}{/if}

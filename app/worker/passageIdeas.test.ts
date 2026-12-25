@@ -323,12 +323,17 @@ it("keeps and re-reviews two suggestions against one revision", async () => {
   expect((await review(SECOND, 4, { ...stamp, sha: await setSha(edited.replace("45 days.", "55 days.")) })).status).toBe(201);
   expect((await call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
   expect((await call(`${route}/${IDEA}/resolve`, { set: "birthday-party", resolved: true })).status).toBe(201);
+  expect(await detail()).toMatchObject({ idea: { resolvedBy: "Pat Member" } });
+  // Taken back or settled: nobody files it until it is reopened.
+  const refused = await file(5);
+  expect([refused.status, await json(refused)]).toEqual([409, { error: "idea-resolved" }]);
+  expect((await call(`${route}/${IDEA}/resolve`, { set: "birthday-party", resolved: false })).status).toBe(201);
   expect((await file(5)).status).toBe(201);
   const snapshot = JSON.stringify(await assembleSnapshot(t.db));
   for (const privateText of ["Internal reply.", "Alex Alternate", "Should the deadline change?", IDEA]) {
     expect(snapshot).not.toContain(privateText);
   }
-  expect(await detail()).toMatchObject({ idea: { resolvedBy: "Pat Member" }, replies: [{ replyId: REPLY, author: "Alex Alternate" }] });
+  expect(await detail()).toMatchObject({ replies: [{ replyId: REPLY, author: "Alex Alternate" }] });
 });
 
 it("rolls back when the adopted base moves after capture checks", async () => {
@@ -376,6 +381,29 @@ it("serializes filing with ordinary ID allocation and prevents direct decisions 
   const formal = await Promise.all(concurrent.map(json));
   expect(formal.map((result) => result["number"]).sort()).toEqual([1, 2]);
   expect(formal.map((result) => result["id"]).sort()).toEqual(["A", "B"]);
+});
+
+it("files nothing when the idea is taken back while the filing is under way", async () => {
+  expect((await capture()).status).toBe(201);
+  expect((await edit(1, BASE.replace("30 days.", "45 days."))).status).toBe(201);
+  const filed = async () => (await t.db.prepare("SELECT count(*) AS n FROM proposals").first<{ n: number }>())!.n;
+  const before = await filed();
+  const racing = deps({
+    db: afterRead("SELECT id FROM proposals WHERE set_id = ?", () =>
+      t.db
+        .prepare("UPDATE passage_ideas SET resolved_at = '2026-12-25T00:00:00Z', resolved_by = 'Pat Member' WHERE idea_id = ?")
+        .bind(IDEA)
+        .run(),
+    ),
+  });
+  const refused = await call(
+    `${route}/${IDEA}/file`,
+    { set: "birthday-party", expectedRev: 2, expectedVisibility: "private" },
+    pat,
+    racing,
+  );
+  expect([refused.status, await json(refused)]).toEqual([409, { error: "idea-resolved" }]);
+  expect(await filed()).toBe(before);
 });
 
 it("rolls back filing when the author loses their role or the batch fails after numbering", async () => {
@@ -1075,6 +1103,16 @@ it("marks a reply naming @chair for the chair only, with the newest matching com
   expect(text).not.toContain("deadline");
   expect(text).not.toContain(await fingerprint(lee, KEY));
   for (const other of [pat, alex, lee]) expect(await listedIdea(other)).not.toHaveProperty("mentionedAt");
+});
+
+it("stops marking a comment once the reader has replied after it, until they are named again", async () => {
+  expect((await capture({ question: "@Alex Alternate see this" })).status).toBe(201);
+  expect((await reply(REPLY, "Seen, thanks.", alex, "2030-01-01T00:00:00.000Z")).status).toBe(201);
+  expect(await listedIdea(alex)).not.toHaveProperty("mentionedAt");
+  expect((await reply(FIRST, "@Alex Alternate and this?", lee, "2030-01-02T00:00:00.000Z")).status).toBe(201);
+  expect(await listedIdea(alex)).toMatchObject({ mentionedAt: "2030-01-02T00:00:00.000Z", mentionedBy: "Lee Peer" });
+  expect((await reply(SECOND, "Yes.", alex, "2030-01-03T00:00:00.000Z")).status).toBe(201);
+  expect(await listedIdea(alex)).not.toHaveProperty("mentionedAt");
 });
 
 it("still refuses a person with no role who is named", async () => {

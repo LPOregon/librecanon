@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, mockRoster, patch, proposal, signIn } from "./helpers";
+import { birthdayParty, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
 
 // The lines above the text (SPEC §9): what someone else put to this person, and what changed since their last visit.
 const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
@@ -17,7 +17,7 @@ const toText = async (page: Page) => {
   await expect(page.locator(".doc .line").first()).toBeVisible();
 };
 
-test("a comment that names you waits until you open it, and stays cleared after a reload", async ({ page }) => {
+test("a comment that names you waits after you open it until you press Done, and stays cleared after a reload", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
     proposal(json, "8").comments = [said(80, "Jon Bell", "A note to myself, @Jon Bell.")];
@@ -29,9 +29,52 @@ test("a comment that names you waits until you open it, and stays cleared after 
   await waiting(page).getByRole("link").click();
   await expect(page).toHaveURL(/#\/birthday-party\/text/);
   await expect(page.locator('.notes [data-comment="70"]').first()).toBeInViewport();
+  // Reading is not answering: a question must not drop off the list by being opened.
+  await page.reload();
+  await expect(waiting(page).getByRole("link")).toHaveCount(1);
+  await waiting(page).getByRole("button", { name: "Done: Wren Ashby named you in a comment on #7" }).click();
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");
   await page.reload();
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+test("Done passes the keyboard to the next line, and to the group after the last", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
+    proposal(json, "8").comments = [said(80, "Wren Ashby", "And this, @Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  const done = waiting(page).getByRole("button", { name: /^Done: / });
+  await expect(done).toHaveCount(2);
+  await done.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(done).toHaveCount(1);
+  await expect(done).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await expect(waiting(page)).toBeFocused();
+});
+
+test("where names are hidden, answering on the proposal still clears the mention", async ({ page }) => {
+  await patch(page, (json) => {
+    json.visibility = "redacted";
+    proposal(json, "7").comments = [said(70, "Anonymous", "Would this work, @Jon Bell?")];
+    proposal(json, "8").comments = [said(80, "Anonymous", "And this, @Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await mockWrites(page);
+  await toText(page);
+  await expect(waiting(page).getByRole("link")).toHaveCount(2);
+  await page.goto("/#/birthday-party/p/7");
+  await page.getByLabel("Add a comment").fill("Yes, it would.");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("");
+  await toText(page);
+  await expect(waiting(page).getByRole("link")).toHaveCount(1);
+  await expect(waiting(page).getByRole("link")).toContainText("#8");
 });
 
 test("two mentions whose numbers run together are both listed", async ({ page }) => {
@@ -61,15 +104,22 @@ test("without the list of people, no name is read into a comment", async ({ page
   await expect(waiting(page).getByRole("link")).toHaveCount(0);
 });
 
-test("opening the proposal's own page clears the line too", async ({ page }) => {
+test("opening the proposal's own page leaves the line; a later comment of one's own clears it", async ({ page }) => {
+  let answered = false;
   await patch(page, (json) => {
-    proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
+    proposal(json, "7").comments = [
+      said(70, "Wren Ashby", "Would this work, @Jon Bell?"),
+      ...(answered ? [said(71, "Jon Bell", "It would.")] : []),
+    ];
   });
   await signIn(page, MEMBER);
   await mockRoster(page, PEOPLE);
   await page.goto("/#/birthday-party/p/7");
   await expect(page.getByText("Would this work, @Jon Bell?")).toBeVisible();
   await toText(page);
+  await expect(waiting(page).getByRole("link")).toHaveCount(1);
+  answered = true;
+  await page.reload();
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");
 });
 
@@ -92,6 +142,7 @@ test("a comment on the adopted text that names you opens its card from the line"
   const detail = {
     ...idea,
     question: "Is this enough, @Jon Bell?",
+    draft: { title: "", sections: [], changes: [] },
     revisions: [{ revision: 1, editor: "Wren Ashby", reason: "", at: "2026-11-15T20:00:00.000Z" }],
   };
   await page.route("**/api/passage-ideas?*", (route) =>
@@ -104,6 +155,9 @@ test("a comment on the adopted text that names you opens its card from the line"
   await toText(page);
   await waiting(page).getByRole("link", { name: "Wren Ashby named you in a comment on “Is this enough?”" }).click();
   await expect(page.locator(".margin-card", { hasText: "Is this enough, @Jon Bell?" })).toBeVisible();
+  await waiting(page)
+    .getByRole("button", { name: /^Done: Wren Ashby/ })
+    .click();
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");
 });
 

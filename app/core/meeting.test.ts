@@ -126,6 +126,9 @@ test("Undo reaches the last decision recorded from the bar, while it stands, is 
     "2": { statusHistory: [entry("11", "recommended"), entry("12", "discussing", { reconsiders: "11", note: IN_ERROR })] },
   });
   expect(undoable(reopened, at({ last: 11 }))).toBeNull();
+  // A hold recorded after it is the newest thing said, so the line no longer names the older decision.
+  const thenHeld = only({ "2": decided("11", "recommended"), "3": { stateHistory: [held("12", "2099-01-14")] } });
+  expect(undoable(thenHeld, at({ last: 11 }))).toBeNull();
   expect(undoable(only({ "2": {}, "1a": { ...decided("11", "adopted"), parentId: "2", state: "closed" } }), at({ last: 11 }))).toBeNull();
 });
 
@@ -208,7 +211,7 @@ test("a hold that no longer stands is not listed", () => {
   expect(minutesOf(settled, at())).toEqual([`${title("2")}: Recommended, without objection`]);
 });
 
-test("an agreed wording is listed with its new words only", () => {
+test("an agreed wording is listed as whole sentences, now and was, or what it adds or strikes", () => {
   const sha = base.documents[0]!.base.sha;
   const wording = (rev: number, text: string) => ({
     boundRev: rev,
@@ -227,8 +230,18 @@ test("an agreed wording is listed with its new words only", () => {
     fromWording: wording(1, "Within two weeks."),
   };
   const set = only({ "2": { considerationHistory: [agree] } });
-  expect(minutesOf(set, at())).toEqual([`${title("2")}: wording agreed, Within ten days.`]);
+  expect(minutesOf(set, at())).toEqual([`${title("2")}: wording agreed, now “Within ten days.”; was “Within two weeks.”`]);
   expect(minutesOf(set, at({ since: 11 }))).toEqual([]);
+  const plain = (rev: number) => ({
+    ...wording(rev, ""),
+    edits: { bylaws: { baseSha: sha, edits: [[156, 156, ["Kept sentence."]]] as [number, number, string[]][] } },
+  });
+  const adds = only({ "2": { considerationHistory: [{ ...agree, fromWording: plain(1) }] } });
+  expect(minutesOf(adds, at())).toEqual([`${title("2")}: wording agreed, adds “Within ten days.”`]);
+  const strikes = only({ "2": { considerationHistory: [{ ...agree, wording: plain(2) }] } });
+  expect(minutesOf(strikes, at())).toEqual([`${title("2")}: wording agreed, strikes “Within two weeks.”`]);
+  const twice = only({ "2": { considerationHistory: [{ ...agree, wording: wording(2, "Kept sentence."), fromWording: plain(1) }] } });
+  expect(minutesOf(twice, at())).toEqual([`${title("2")}: wording agreed, adds “Kept sentence.”`]);
 });
 
 test("a kept meeting is read back only by the chair, about this record, and never half-read", () => {

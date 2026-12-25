@@ -5,7 +5,7 @@
   import { plainLine } from "../../core/outline";
   import { editionDesignation, editionPlacementText } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
-  import { combineSet } from "../../core/compute";
+  import { combineSet, statusChipOf } from "../../core/compute";
   import { flushSync } from "svelte";
   import { fmtDate, fmtLocalDate, recordHeader } from "../../core/format";
   import { installPageRules } from "../print";
@@ -108,6 +108,10 @@
       todo.citations.length,
   );
   const standing = $derived(standingOf(set));
+  const amendmentWords = $derived(`${standing.amendments.length} ${standing.amendments.length === 1 ? "amendment" : "amendments"}`);
+  // "3 still to decide, and 2 amendments"; with no proposal left, "2 amendments still to decide".
+  const toDecideWords = $derived(standing.undecided.length || (standing.amendments.length ? amendmentWords : "none"));
+  const moreAmendments = $derived(standing.undecided.length && standing.amendments.length ? `, and ${amendmentWords}` : "");
   const unsettledText = $derived(todo.blanks.length + todo.alternatives.length + todo.overlaps.length > 0);
   // A number in the standing opens the proposal's note in the text, where the chair's step is; an amendment, or a proposal that changes no text, has none.
   const noted = $derived(new Set(set.documents.flatMap((d) => notedProposals(set, d.id).map((p) => p.id))));
@@ -253,7 +257,7 @@
     <section aria-label="Where things stand">
       <p>
         <strong>Where things stand:</strong>
-        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{standing.undecided.length || "none"} still to decide{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
+        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{toDecideWords} still to decide{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
               ? ", "
               : ""}{@render note(p.id)}{` until ${fmtDate(to)}`}{/each}){/if}.
       </p>
@@ -382,7 +386,9 @@
             <section aria-label="Proposals with no recorded decision">
               <h4>Proposals with no recorded decision</h4>
               <p>
-                Open, and not among the recommended proposals. <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>
+                Open, and not among the recommended proposals or the amendments to them. <a
+                  href={hashFor({ kind: "set", set: set.id, filter: "pending" })}
+                >
                   See the awaiting-decision list
                 </a>.
               </p>
@@ -591,7 +597,7 @@
               <p>
                 Report item {position + 1} ·
                 <StatusChip
-                  def={statusDef.get(p.status) ?? null}
+                  def={statusChipOf(set, p).def}
                   id={p.status}
                   entry={decision}
                   placement={placement?.placement}

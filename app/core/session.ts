@@ -2,7 +2,7 @@ import { SAMPLE, sampleAsked } from "./sample";
 import { COMMENT_DRAFTS, forgetRecord, refreshSnapshot, resumeRecordAccess, setPrivateRecovery, writeRecovery } from "./state";
 import { atom } from "nanostores";
 import { ownedDraftPrefix, signoutClears } from "./edit/draft";
-import { ACTIVITY_PREFIX } from "./proposalActivity";
+import { ACTIVITY_PREFIX, keptAtSignOut } from "./activityKeys";
 import { SUGGESTION_DRAFTS } from "./edit/suggestionDraft";
 import type { SelectionHit } from "./edit/selection";
 import { hashFor, parseHash } from "./route";
@@ -232,7 +232,7 @@ export async function ensureWorkerSession(
   go("/api/login");
 }
 
-type DraftStorage = Pick<Storage, "length" | "key" | "removeItem">;
+type DraftStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 type TabStorage = Pick<Storage, "removeItem">;
 
 function clearTabSession(tab: TabStorage | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage): void {
@@ -265,8 +265,18 @@ export function clearBrowserSession(
   try {
     if (local)
       for (const k of Array.from({ length: local.length }, (_, i) => local.key(i))) {
-        if (k && (signoutClears(k, mine) || (k.startsWith(ACTIVITY_PREFIX) && !k.startsWith(`${ACTIVITY_PREFIX}public:`))))
+        if (!k) continue;
+        if (signoutClears(k, mine)) local.removeItem(k);
+        else if (k.startsWith(ACTIVITY_PREFIX) && !k.startsWith(`${ACTIVITY_PREFIX}public:`)) {
+          const kept = keptAtSignOut(k, local.getItem(k));
           local.removeItem(k);
+          if (kept === null) continue;
+          try {
+            local.setItem(k, kept);
+          } catch {
+            /* a Done mark is lost; the clearing goes on */
+          }
+        }
       }
   } catch {
     /* nothing more can be forgotten */

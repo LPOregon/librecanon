@@ -267,10 +267,19 @@ test("contents: choosing an article lands its heading under the bar and marks it
   await expect
     .poll(() =>
       h.evaluate((el) =>
-        Math.abs(el.getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)),
+        Math.abs(
+          el.getBoundingClientRect().top -
+            parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) -
+            parseFloat(getComputedStyle(el).scrollMarginTop),
+        ),
       ),
     )
     .toBeLessThanOrEqual(1);
+  // "Back to where you were" sticks above the text: the heading lands under it, not behind it.
+  const tools = page.locator(".sticky-tools");
+  await expect(tools).toBeVisible();
+  const [toolsBox, headBox] = [(await tools.boundingBox())!, (await h.boundingBox())!];
+  expect(headBox.y).toBeGreaterThanOrEqual(toolsBox.y + toolsBox.height - 1);
   await expect(entry).toHaveAttribute("aria-current", "location");
   await expect(toc(page).getByRole("button", { name: named("Sec\\. 5\\. Meetings") })).toBeVisible();
 });
@@ -480,4 +489,14 @@ test("remounting Text leaves one selection menu and one action", async ({ page }
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await fullEditor(page);
   await expect(page.getByRole("region", { name: "Propose a change" })).toHaveCount(1);
+});
+
+test("following a link in the account menu closes the menu", async ({ page }) => {
+  await signIn(page, { name: "Jeanne Sato", roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/text");
+  await page.locator(".avatar").click();
+  const menu = page.locator("#person-menu");
+  await expect(menu).toBeVisible();
+  await menu.getByRole("link").first().click();
+  await expect(menu).toBeHidden();
 });

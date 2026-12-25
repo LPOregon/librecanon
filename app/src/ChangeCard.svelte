@@ -12,9 +12,10 @@
   import { loadPassages } from "../core/passageClient";
   import { hashFor } from "../core/route";
   import { markOwnActivity } from "../core/proposalActivity";
+  import { readersLine } from "../core/proposalView";
   import { ensureWorkerSession, session, sessionEpoch } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
-  import { refreshSnapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
+  import { refreshSnapshot, snapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
   import { draftTitle, filing, forget, keyOf, type How } from "./textDraft";
 
   let {
@@ -313,7 +314,7 @@
       {#if to}{to.replace(/^t/, "T")} can accept it into #{p?.id} or decline it.{/if}
     </p>
   {:else if main === "amend"}
-    <p class="meta">Everyone who can read this document will see it. The committee decides it.</p>
+    <p class="meta">{readersLine($snapshot?.visibility)} The committee decides it.</p>
     {#if can?.reopens}<p class="notice">#{p?.id} is decided. This asks the committee to reopen it.</p>{/if}
   {/if}
   {#if reading === "waiting"}<p class="meta" role="status">Checking who this goes to…</p>
@@ -422,7 +423,7 @@
   {#if main === "idea"}
     <p class="meta">The chair sees this under Waiting for you and can file it as a proposal{redacted ? "" : ", crediting you"}.</p>
   {:else if !d.target}
-    <p class="meta">Everyone who can read this document will see it. You can withdraw it later.</p>
+    <p class="meta">{readersLine($snapshot?.visibility)} You can withdraw it, but it stays readable.</p>
   {:else if agree}
     <p class="meta">
       {main ? "Record as agreed wording" : "This"} replaces the wording of #{p?.id} and records that the committee agreed it.

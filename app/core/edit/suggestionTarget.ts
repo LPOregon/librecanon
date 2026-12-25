@@ -26,3 +26,16 @@ export function applySuggestion(source: string, range: SuggestionRange, replacem
   if (from >= to) return undefined;
   return { excerpt: source.slice(from, to), nextText: source.slice(0, from) + replacement + source.slice(to) };
 }
+
+/** The whole lines a suggestion touches, before and after it, so its words are read in their sentence. Undefined when it no longer fits. */
+export function suggestionLines(
+  source: string,
+  range: SuggestionRange,
+  replacement: string,
+): { before: string; after: string } | undefined {
+  if (!applySuggestion(source, range, replacement)) return undefined;
+  const lines = splitlines(source).slice(range.start, range.end);
+  const head = range.startColumn === undefined ? "" : lines[0]!.slice(0, range.startColumn);
+  const tail = range.endColumn === undefined ? "" : lines.at(-1)!.slice(range.endColumn);
+  return { before: lines.join("\n"), after: head + replacement + tail };
+}

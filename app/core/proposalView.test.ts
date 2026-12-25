@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { decidedTitle, eligibleStatuses, heldOver, histMeta, isMine, onForNextCall } from "./proposalView";
+import { decidedTitle, eligibleStatuses, heldOver, histMeta, isMine, latestRecorded, onForNextCall, readersLine } from "./proposalView";
 import type { SnapProposal } from "./snapshot";
 import type { SetSnapshot, StatusEntry } from "./snapshot";
 
@@ -30,6 +30,7 @@ test("a decided wording is titled with its date when it has one", () => {
 test("a history line lists who, when and which ballot, skipping what is missing", () => {
   expect(histMeta(entry({}))).toEqual([]);
   expect(histMeta(entry({ by: "Pat", ballot: "2" }))).toEqual(["Pat", "ballot 2"]);
+  expect(histMeta(entry({ by: "Pat", ballot: "Email ballot 3" }))).toEqual(["Pat", "Email ballot 3"]);
 });
 
 test("the list's views: mine takes my proposals and amendments to them; next call takes what is under consideration or held over", () => {
@@ -72,4 +73,29 @@ test("the list's views: mine takes my proposals and amendments to them; next cal
   expect(heldOver(set, held)).toEqual({ to: "2027-01-14", note: "numbers" });
   expect([decided, restored].map((p) => heldOver(set, p))).toEqual([null, null]);
   expect([mine, held, considering, decided, restored].map((p) => onForNextCall(set, p))).toEqual([false, true, true, false, false]);
+});
+
+test("the readers of a post follow the site's setting", () => {
+  expect(readersLine("public")).toBe("Anyone can read this, with your name.");
+  expect(readersLine("redacted")).toBe("Anyone can read this, without your name.");
+  expect(readersLine("private")).toBe("Only people on this site’s sign-in list can read this, with your name.");
+});
+
+test("latest recorded is the highest event id of any kind, whatever dates were given", () => {
+  const set = { config: { statuses: [{ id: "adopted", label: "Adopted" }] } } as unknown as SetSnapshot;
+  const make = (id: string, over: Partial<SnapProposal>) =>
+    ({ id, statusHistory: [], considerationHistory: [], stateHistory: [], ...over }) as unknown as SnapProposal;
+  const voted = make("5", { statusHistory: [entry({ id: "20", date: "2026-12-20" })] });
+  const label = (...ps: SnapProposal[]) => {
+    const last = latestRecorded(set, ps);
+    return last && [last.p.id, last.label, last.date];
+  };
+  expect(label()).toBeUndefined();
+  expect(label(voted)).toEqual(["5", "Adopted", "2026-12-20"]);
+  const held = make("7", { stateHistory: [{ id: "21", event: "held-over", by: "Chair", date: "2026-12-01", to: "2099-01-14" }] });
+  expect(label(held, voted)).toEqual(["7", "Held over", "2026-12-01"]);
+  const fixed = make("5", {
+    statusHistory: [entry({ id: "20", corrections: [{ id: "22", date: "2026-12-21" }] as unknown as StatusEntry["corrections"] })],
+  });
+  expect(label(held, fixed)).toEqual(["5", "Count corrected", "2026-12-21"]);
 });

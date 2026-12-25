@@ -126,7 +126,8 @@ async function record(page: Page, ids: string[], setup: (json: any) => void = ()
 const bar = (page: Page) => page.getByRole("region", { name: "Meeting", exact: true });
 const press = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true }).click();
 const what = (page: Page) => bar(page).locator(".what");
-const counter = (page: Page) => bar(page).getByRole("button", { name: / decided$/ });
+const counter = (page: Page) => bar(page).locator(".meta", { hasText: / decided$/ });
+const agenda = (page: Page) => bar(page).getByRole("button", { name: "Go to item" });
 const minutes = (page: Page) => page.getByRole("region", { name: /^For the minutes/ });
 const note = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
 const toText = async (page: Page, query = "") => {
@@ -223,9 +224,9 @@ for (const [name, viewport] of [
     const lines = await minutes(page).getByRole("listitem").allTextContents();
     expect(lines.map((l) => l.replace(/^(#\S+) .*?: (?=Adopted|Recommended|Not rec|wording|held)/, "$1 "))).toEqual([
       "#1a Adopted, without objection; folded into #1",
-      expect.stringMatching(/^#1 wording agreed, .*Settled in the room\.$/),
+      "#1 wording agreed, adds “Settled in the room.”",
       expect.stringMatching(/^#1 Recommended, .*7.*2.*0/),
-      expect.stringMatching(/^#2 wording agreed, .*Agreed at the table\.$/),
+      "#2 wording agreed, adds “Agreed at the table.”",
       "#2 Recommended, by consensus",
       "#3 held over until 14 Jan 2099 (Waiting for the treasurer)",
       "#5 Not recommended, by consensus",
@@ -266,8 +267,8 @@ test("the meeting survives a reload, and the agenda jumps", async ({ page }) => 
   await expect(what(page)).toContainText("#2");
   await page.reload();
   await expect(counter(page)).toHaveText("Item 2 of 3 · 0 decided");
-  await counter(page).click();
-  await expect(counter(page)).toHaveAttribute("aria-expanded", "true");
+  await agenda(page).click();
+  await expect(agenda(page)).toHaveAttribute("aria-expanded", "true");
   await expect(bar(page).getByRole("listitem").nth(1).getByRole("button")).toHaveAttribute("aria-current", "true");
   await bar(page).getByRole("listitem").nth(2).getByRole("button").click();
   await expect(what(page)).toContainText("#3");
@@ -319,7 +320,7 @@ test("words typed and not sent refuse every way of going on", async ({ page }) =
   await type();
   for (const name of ["Next item", "Previous item", "Undo", "End meeting"]) await refused(() => press(page, name));
   await refused(async () => {
-    await counter(page).click();
+    await agenda(page).click();
     await bar(page).getByRole("listitem").nth(2).getByRole("button").click();
   });
   await refused(() => decide(page, "Recommended"));
@@ -594,6 +595,15 @@ test("a competing recommendation is named before anything is chosen", async ({ p
   await expect(bar(page)).toContainText("Competes with #5-alt (Recommended): only one of them can pass.");
 });
 
+test("the current item's own words are drawn where it competes with others", async ({ page }) => {
+  await record(page, ["5", "5-alt"]);
+  await start(page);
+  await expect(what(page)).toContainText("#5");
+  const contested = page.locator('.doc .contested[data-owners~="5"]').first();
+  await expect(contested.locator("xpath=following-sibling::*[1]")).toContainText("2 proposed versions");
+  await expect(contested.locator("ins, del").first()).toBeVisible();
+});
+
 test("the current item's step is only in the bar", async ({ page }) => {
   await record(page, ["1", "1a", "2"]);
   await start(page);
@@ -684,11 +694,11 @@ for (const [name, viewport] of [
       expect(await at()).toBe(before);
       await press(page, "Back");
     }
-    await counter(page).focus();
+    await agenda(page).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Tab");
     expect(await at()).toBe(before);
-    await counter(page).click();
+    await agenda(page).click();
 
     await page.locator(".doc p[data-para]", { hasText: DEBT }).click();
     const field = page.getByRole("textbox", { name: "Wording of this paragraph" });

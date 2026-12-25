@@ -517,7 +517,7 @@
   >
     {#if role === "chair" && !meeting}<p class="meta">Chair</p>{/if}
     {#if meeting && form === null}
-      {#each recordLines(set, p).lines as line, i (i)}<p class="meta">{line}</p>{/each}
+      {#each recordLines(set, p, true).lines as line, i (i)}<p class="meta">{line}</p>{/each}
       {#each rivals as r (r.id)}{@render rivalLine(r)}{/each}
     {/if}
     {#if step.kind === "first"}

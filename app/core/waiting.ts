@@ -9,7 +9,7 @@ import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Waiting =
   | { kind: "mention"; proposal: string; comment: number; by: string }
-  | { kind: "idea-mention"; ideaId: string; title: string; by: string }
+  | { kind: "idea-mention"; ideaId: string; title: string; by: string; at: string }
   | { kind: "vote-open" | "held-over-due" | "not-folded"; proposal: string }
   | { kind: "suggestion"; proposal: string; suggestionId: string; by: string }
   | { kind: "declined"; proposal: string; suggestionId: string }
@@ -39,17 +39,25 @@ export function waitingFor(
 ): Waiting[] {
   const out: Waiting[] = [];
   for (const p of set.proposals) {
-    // Read marks go at sign-out, so without this every old mention would come back at the next sign-in.
     if (p.state !== "open" || isDecided(set, p)) continue;
-    const read = new Set(seen.mentions(p.number));
+    const done = new Set(seen.mentions(p.number));
+    // Commenting there answers whatever came before it (SPEC §9).
+    const answered = Math.max(0, ...p.comments.map((c) => (c.by === who.name && c.withdrawnAt === undefined ? (c.id ?? 0) : 0)));
     for (const c of p.comments)
-      if (c.id !== undefined && !read.has(c.id) && c.withdrawnAt === undefined && c.by !== who.name && namesReader(c.body, who, people))
+      if (
+        c.id !== undefined &&
+        c.id > answered &&
+        !done.has(c.id) &&
+        c.withdrawnAt === undefined &&
+        c.by !== who.name &&
+        namesReader(c.body, who, people)
+      )
         out.push({ kind: "mention", proposal: p.id, comment: c.id, by: c.by });
   }
   // shortcut: a mention on another document's adopted text shows when that document is open; add a set-wide read if people miss them
   for (const i of ideas)
-    if (i.mentionedAt && !i.resolvedAt && i.mentionedAt > (seen.ideas[i.ideaId] ?? ""))
-      out.push({ kind: "idea-mention", ideaId: i.ideaId, title: i.title, by: i.mentionedBy ?? i.author });
+    if (i.mentionedAt && !i.resolvedAt && !i.filed && i.mentionedAt > (seen.ideas[i.ideaId] ?? ""))
+      out.push({ kind: "idea-mention", ideaId: i.ideaId, title: i.title, by: i.mentionedBy ?? i.author, at: i.mentionedAt });
   for (const s of suggestions) {
     const p = set.proposals.find((x) => x.number === s.number);
     if (!p || p.state !== "open" || isDecided(set, p)) continue;

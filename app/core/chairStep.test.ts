@@ -163,6 +163,11 @@ test("fold is offered for an adopted amendment whose parent can still take it", 
   expect(step(rejected3a, "3a")).toMatchObject({ fold: false });
 });
 
+test("the meeting bar does not call the wording frozen, since it can be changed from there", () => {
+  const set = patched({ "2": { locked: true } });
+  expect(recordLines(set, of(set, "2"), true)).toMatchObject({ chip: "Vote open", lines: ["Vote open."] });
+});
+
 test("chips and lines", () => {
   expect(lines({})).toEqual({ chip: null, lines: [], earlier: [] });
   expect(lines({ locked: true })).toMatchObject({ chip: "Vote open", lines: ["Vote open. The wording is frozen."] });

@@ -269,6 +269,15 @@ describe("sentenceDiff", () => {
     expect(text(parts, "del")).toBe("fourth");
     expect(text(parts, "ins")).toBe("third");
   });
+  it("gathers changes with only spaces between them into one struck run and one added run", () => {
+    const parts = sentenceDiff(
+      ["The rights of a person registered to vote as a member of any other party."],
+      ["The rights of a person registered members when they are elected."],
+    );
+    expect(parts.filter((p) => p.change === "del")).toHaveLength(1);
+    expect(parts.filter((p) => p.change === "ins")).toHaveLength(1);
+    expect(text(parts, "ins")).toContain("members when they are elected");
+  });
   it("draws a mostly rewritten sentence whole, struck then added, and leaves its neighbours alone", () => {
     const parts = sentenceDiff(
       ["The chair presides. Dues are due in March each year."],

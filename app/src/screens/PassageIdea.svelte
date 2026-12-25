@@ -6,7 +6,6 @@
   import { loadPassages, savePassage } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
   import { threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
-  import { activityOwner, markThread } from "../../core/proposalActivity";
   import { missingRequiredHeadings } from "../../core/report";
   import { hashFor } from "../../core/route";
   import { ensureWorkerSession, mayComment, session } from "../../core/session";
@@ -112,11 +111,7 @@
       stop();
     };
   });
-  // The thread is on the screen, so a comment in it that names the reader is read (SPEC §9).
-  $effect(() => {
-    const [shown, who] = [record, $session];
-    if (shown && who) void activityOwner(who).then((owner) => markThread(owner, set.id, shown));
-  });
+  const wording = $derived(!!idea?.draft.changes.length && !idea.filed);
 
   const textOf = (docId: string) =>
     (record?.pendingDraft ?? idea?.draft)?.changes.find((change) => change.docId === docId)?.text ?? documents.get(docId)?.base.text ?? "";
@@ -251,17 +246,23 @@
         </a>
       </p>
       <h1>{idea.title}</h1>
-      <p class="meta">{idea.author} · Visible only to people with a role in {set.config.name}</p>
+      <p class="meta">{idea.author} · Only people on the committee can see this</p>
     </div>
     <section aria-label="Passage comment">
       <h2>Comment</h2>
       <blockquote><Markdown text={threadQuote(idea)} /></blockquote>
       {#if !currentAnchor}<p class="help">This passage is from an earlier adopted text.</p>{/if}
       <Markdown text={idea.question} />
-      {#if idea.resolvedBy}<p class="meta">Resolved by {idea.resolvedBy}.</p>{/if}
+      {#each idea.draft.sections.filter((s) => s.text.trim()) as part (part.heading)}
+        <p class="label">{part.heading}</p>
+        <Markdown text={part.text} />
+      {/each}
+      {#if idea.resolvedBy}
+        <p class="meta">{wording && idea.resolvedBy === idea.author ? "Taken back" : "Resolved"} by {idea.resolvedBy}.</p>
+      {/if}
       {#if record.canResolve}
         <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={resolveThread}>
-          {idea.resolvedAt ? "Reopen" : "Mark resolved"}
+          {idea.resolvedAt ? "Reopen" : wording && record.mine ? "Take back" : "Mark resolved"}
         </button>
       {/if}
       {#each record.replies as item (item.replyId)}
@@ -289,7 +290,7 @@
         {#if record.canEdit}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={startWriting}>
             {currentAnchor && !outdatedDraft ? "Write the wording" : "Select a current passage"}
           </button>{/if}
-        {#if record.canFile && idea.draft.changes.length && !outdatedDraft}
+        {#if record.canFile && !idea.resolvedAt && idea.draft.changes.length && !outdatedDraft}
           <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(idea!)}>File proposal</button>
         {/if}
         {#if !record.canFile && !record.canEdit}<p class="help">Not filed. A member or the chair can file this as a proposal.</p>{/if}
@@ -305,7 +306,7 @@
               <summary>Revision {item.revision} · {item.editor}{item.reason === "file" ? " · Filed" : ""}</summary>
               <p>{item.draft.title}</p>
               {@render draftText(item.draft)}
-              {#each item.draft.sections as part}<p class="label">{part.heading}</p>
+              {#each item.draft.sections as part (part.heading)}<p class="label">{part.heading}</p>
                 <Markdown text={part.text} />{/each}
             </details>
           </li>

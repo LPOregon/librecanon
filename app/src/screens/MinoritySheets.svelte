@@ -122,9 +122,7 @@
         oninput={(e) => (mrNote = e.currentTarget.value)}
       />
     </label>
-    {#if redacted}<p class="help">
-        Names are hidden from the public on this site, but a name or email address you type here stays visible.
-      </p>{/if}
+    {#if redacted}<p class="help">Names are hidden on this site, but a name or email address you type here stays visible.</p>{/if}
   </div>
 </Sheet>
 {#snippet declareFooter()}
@@ -161,9 +159,7 @@
       oninput={(e) => (mrNote = e.currentTarget.value)}
     />
   </label>
-  {#if redacted}<p class="help">
-      Names are hidden from the public on this site, but a name or email address you type here stays visible.
-    </p>{/if}
+  {#if redacted}<p class="help">Names are hidden on this site, but a name or email address you type here stays visible.</p>{/if}
 </Sheet>
 {#snippet signFooter()}
   <button type="button" class="btn is-plain" onclick={() => (signOpen = false)}>Cancel</button>

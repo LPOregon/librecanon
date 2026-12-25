@@ -14,9 +14,13 @@ export function keepPlace(field: () => HTMLElement | null): () => void {
     at = null;
     if (window.scrollY === 0) return;
     const line = edge();
-    for (const el of document.querySelectorAll(".doc :is([data-para], h2, h3)")) {
-      const rect = el.getBoundingClientRect();
+    for (const found of document.querySelectorAll(".doc :is([data-para], h2, h3)")) {
+      let [el, rect] = [found, found.getBoundingClientRect()];
       if (rect.bottom > line) {
+        // Pinned beside its notes, a paragraph says nothing of how far they are read: its row does.
+        const cell = el.closest(".text-cell");
+        const row = cell?.parentElement?.getBoundingClientRect();
+        if (cell && row && cell.getBoundingClientRect().top > row.top + 1) [el, rect] = [cell.parentElement!, row];
         at = { el, top: rect.top - line, height: rect.height };
         return;
       }

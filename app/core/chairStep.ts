@@ -1,5 +1,5 @@
 // What the chair's step offers on a proposal, and what its note says to everyone (SPEC §5). Pure.
-import { countOf, isDecided, mannerText, standingDecision, tallyWords } from "./decision";
+import { countOf, isDecided, mannerText, standingDecision, tallyWords, voteOpen } from "./decision";
 import { ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
 import { eligibleStatuses, foldState, heldNow, reopensAbove } from "./proposalView";
@@ -58,23 +58,28 @@ export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefin
   return { kind: "closed", reopens };
 };
 
-/** The public lines of a note: the chip, what stands now, and what happened before, oldest first. No names: the full record says who. */
-export const recordLines = (set: SetSnapshot, p: SnapProposal): { chip: string | null; lines: string[]; earlier: string[] } => {
+/** The public lines of a note: the chip, what stands now, and what happened before, oldest first. No names: the full record says who.
+ *  `meeting`: for the chair's current item, whose wording the committee can still agree, so it is not called frozen. */
+export const recordLines = (
+  set: SetSnapshot,
+  p: SnapProposal,
+  meeting = false,
+): { chip: string | null; lines: string[]; earlier: string[] } => {
   const label = (id: string) => set.config.statuses.find((s) => s.id === id)?.label ?? id;
   const tail = (text: string | undefined) => (text ? `: ${text}` : "");
   const decided = isDecided(set, p);
   const reopening = p.statusHistory.filter((e) => e.reconsiders !== undefined);
-  const again = reopening.length ? " again" : "";
+  const voting = voteOpen(set, p);
   const held = heldNow(set, p);
-  const chip = decided ? label(p.status) : p.locked ? `Vote open${again}` : held ? "Held over" : null;
+  const chip = decided ? label(p.status) : (voting ?? (held ? "Held over" : null));
 
   const lines: string[] = [];
-  if (p.locked && !decided) {
+  if (voting) {
     const since = [p.considerationHistory.filter((e) => e.action === "begin").at(-1), reopening.at(-1)]
       .flatMap((e) => (e ? [e] : []))
       .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || Number(a.id) - Number(b.id))
       .at(-1)?.date;
-    lines.push(`Vote open${again}${since ? ` since ${fmtDate(since)}` : ""}. The wording is frozen.`);
+    lines.push(`${voting}${since ? ` since ${fmtDate(since)}` : ""}.${meeting ? "" : " The wording is frozen."}`);
   }
   if (decided) {
     const standing = standingDecision(set, p);

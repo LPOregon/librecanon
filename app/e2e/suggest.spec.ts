@@ -342,6 +342,7 @@ test("the author accepts a suggestion in the note, and it stops waiting", async 
   await openNote(page);
   await expect(part(page)).toContainText("Nat Alternate suggested a change");
   await expect(part(page)).toContainText("Accepting makes this the wording of your #7.");
+  await expect(part(page).locator("ins")).toContainText("kept");
   await part(page).getByRole("button", { name: "Accept" }).click();
   await expect(page.getByText("#7 now has Nat Alternate’s wording.")).toBeVisible();
   await expect(part(page)).toContainText("This wording was suggested by Nat Alternate.");
@@ -512,7 +513,14 @@ async function ideasOf(page: Page, me: string, answers: Array<201 | "lost"> = []
       filed: null,
       resolvedAt: null,
       changes: body.draft.changes.map((c: any) => ({ docId: c.doc, baseSha: c.baseSha, text: c.text })),
+      sections: body.draft.sections ?? [],
     });
+  await page.route("**/api/passage-ideas/*/resolve", (route) => {
+    const idea = ideas.find((i) => route.request().url().includes(i.ideaId));
+    const { resolved } = route.request().postDataJSON();
+    Object.assign(idea, { resolvedAt: resolved ? "2026-12-25T12:00:00Z" : null, resolvedBy: resolved ? me : null });
+    return route.fulfill({ json: { ok: true } });
+  });
   await page.route("**/api/passage-ideas?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
     if (query.has("doc")) return route.fulfill({ json: { dataVersion: 1, ideas } });
@@ -522,11 +530,12 @@ async function ideasOf(page: Page, me: string, answers: Array<201 | "lost"> = []
     return route.fulfill({
       json: {
         dataVersion: 1,
-        idea: { ...idea, draft: { changes: idea.changes } },
+        idea: { ...idea, draft: { changes: idea.changes, sections: idea.sections } },
         replies: [],
         suggestions: [],
         canFile,
         canResolve: canFile || idea.author === me,
+        ...(idea.author === me && { mine: true }),
       },
     });
   });
@@ -912,4 +921,39 @@ test("a comment without wording of its own is not offered to the chair as a prop
   await idea.locator(".note-head").click();
   await expect(idea.getByRole("button", { name: "Mark resolved" })).toBeVisible();
   await expect(idea.getByRole("link", { name: "File as a proposal" })).toHaveCount(0);
+});
+
+test("the author of suggested wording takes it back, its reason shows on the card, and it can be reopened", async ({ page }) => {
+  await start(page, NAT);
+  const { add } = await ideasOf(page, NAT.name);
+  const { sha, text }: { sha: string; text: string } = await page.request
+    .get("/data/snapshot.json")
+    .then((r) => r.json())
+    .then((json) => birthdayParty(json).documents.find((d: any) => d.id === "bylaws").base);
+  const at = text.split("\n").findIndex((l: string) => l.startsWith("A quorum of the Executive Committee"));
+  const ideaId = "44444444-4444-4444-8444-444444444444";
+  add(
+    {
+      ideaId,
+      title: "A larger quorum",
+      anchor: { docId: "bylaws", sha, start: at, end: at + 1 },
+      draft: {
+        changes: [{ doc: "bylaws", baseSha: sha, text: text.replace("is one-fourth of its members", "is one-third of its members") }],
+        sections: [{ heading: "Justification", text: "Too few can bind us." }],
+      },
+    },
+    NAT.name,
+  );
+  await toText(page);
+  const idea = page.locator(`.margin-card[data-proposal-id="${ideaId}"]`);
+  await idea.locator(".note-head").click();
+  await expect(idea).toContainText("Too few can bind us.");
+  await expect(idea.getByRole("button", { name: "Mark resolved" })).toHaveCount(0);
+  await idea.getByRole("button", { name: "Take back" }).click();
+  await expect(idea).toHaveCount(0);
+  await page.getByRole("button", { name: "Show resolved" }).click();
+  if ((await idea.locator(".note-head").getAttribute("aria-expanded")) === "false") await idea.locator(".note-head").click();
+  await expect(idea).toContainText("Taken back");
+  await idea.getByRole("button", { name: "Reopen" }).click();
+  await expect(idea.getByRole("button", { name: "Take back" })).toBeVisible();
 });

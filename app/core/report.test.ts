@@ -658,6 +658,7 @@ describe("standingOf", () => {
       ["To ratify", ["a"]],
     ]);
     expect(ids(now.undecided)).toEqual(["d", "e", "g"]); // g's date has passed, so it is waiting again
+    expect(ids(now.amendments)).toEqual(["b.a1"]); // an undecided amendment is outstanding too
     expect(ids(now.voting)).toEqual(["e"]);
     expect(now.held.map(({ p, to }) => [p.id, to])).toEqual([["f", "2999-01-03"]]);
   });
@@ -719,6 +720,11 @@ describe("publishChecklist", () => {
     const list = run(set);
     expect(list.unsettled.map((x) => [x.p.id, x.parent, x.folds])).toEqual([["a1", "a", false]]);
     expect(list.undecided.map((p) => p.id)).toEqual(["u"]);
+  });
+  it("lists an open amendment to a proposal outside the package as undecided too", () => {
+    const list = run(withProposals(s, [inPkg("a", 1), mk(s, "u", 3, "U"), mk(s, "u1", 5, "U1", { parentId: "u" })]));
+    expect(list.unsettled).toEqual([]);
+    expect(list.undecided.map((p) => p.id)).toEqual(["u", "u1"]);
   });
   it("files a proposal held over to a later date apart from the ones with no recorded decision, and lets a past hold lapse", () => {
     const hold = (to: string) => [{ id: "1", event: "held-over" as const, by: "Chair", date: "2026-11-01", to }];

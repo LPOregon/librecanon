@@ -9,7 +9,8 @@
   import NotFound from "./screens/NotFound.svelte";
   import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
   import { init } from "../core/state";
-  import { ACTIVITY_PREFIX, activityChanged } from "../core/proposalActivity";
+  import { ACTIVITY_PREFIX } from "../core/activityKeys";
+  import { activityChanged } from "../core/proposalActivity";
   import { hashFor, landsItself, parseHash } from "../core/route";
   import { isWithdrawn } from "../core/select";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "../core/theme";

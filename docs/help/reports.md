@@ -24,7 +24,7 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 
 ## Where things stand
 
-The top of the page says how many proposals are in the report, how many are still to decide and which are held over.
+The top of the page says how many proposals are in the report, how many are still to decide, with undecided amendments counted beside them, and which are held over.
 It then names what stops the report from being published, such as a missing explanation or wording that is behind the current text, and what leaves its text unsettled, such as a blank still to fill or two proposals that change the same words.
 Each proposal it names is a link.
 

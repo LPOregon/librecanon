@@ -1,7 +1,7 @@
 import { atom } from "nanostores";
+import { ACTIVITY_PREFIX } from "./activityKeys";
 import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDraft";
 import { sha256Hex } from "./hash";
-import type { PassageRecord } from "./passageIdeas";
 import { session, whoami, type Session } from "./session";
 import type { SnapProposal } from "./snapshot";
 
@@ -15,12 +15,11 @@ export type Seen = {
   comments?: Item[];
   suggestions?: Item[];
   amendments?: Item[];
-  /** Comment ids shown since they were posted, for "Waiting for you". */ mentions?: Item[];
+  /** Comment ids naming the reader that they pressed Done on, in "Waiting for you". */ mentions?: Item[];
   /** Declined suggestions their suggester chose to leave. */ left?: Item[];
   visit?: Visit;
 };
 
-export const ACTIVITY_PREFIX = "librecanon:activity:";
 const owners = new WeakMap<Session, Promise<string | undefined>>();
 export const activityChanged = atom(0);
 
@@ -77,7 +76,7 @@ export function markNewest(owner: string | undefined, set: string, number: numbe
 
 const ideasKey = (owner: string, set: string) => `${ACTIVITY_PREFIX}${owner}:${set}:ideas`;
 
-/** Idea id → the `mentionedAt` this browser saw when the comment on adopted text was last opened. */
+/** Idea id → the `mentionedAt` this browser saw when the reader last pressed Done on it. */
 export function readIdeaMentions(owner: string | undefined, set: string): Record<string, string> {
   try {
     return owner ? (JSON.parse(localStorage.getItem(ideasKey(owner, set)) ?? "{}") ?? {}) : {};
@@ -96,13 +95,6 @@ export function markIdeaMention(owner: string | undefined, set: string, ideaId: 
   } catch {
     /* The mark is a convenience; storage may be disabled. */
   }
-}
-
-/** A comment on adopted text was shown with its replies: whatever in it named the reader has been read. */
-export function markThread(owner: string | undefined, set: string, record: Pick<PassageRecord, "idea" | "replies">) {
-  if (!record.idea) return;
-  const at = [...record.idea.revisions, ...record.replies].map((x) => x.at).sort();
-  if (at.length) markIdeaMention(owner, set, record.idea.ideaId, at.at(-1)!);
 }
 
 export function unseenItems<T extends Item>(current: T[], seen: readonly Item[] | undefined): T[] {

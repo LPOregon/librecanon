@@ -42,7 +42,7 @@
     snapshot,
     UPDATED,
   } from "../../core/state";
-  import { heldOver, isMine, onForNextCall } from "../../core/proposalView";
+  import { heldOver, isMine, latestRecorded, onForNextCall } from "../../core/proposalView";
   import { ruleFor } from "../../core/minority";
   import {
     cycleProposals,
@@ -312,24 +312,9 @@
     }
     return m;
   });
-  // The newest event recorded (highest row id, so a date the recorder chose cannot reorder it) among those dated today or yesterday:
+  // The newest event recorded (highest row id, so a date the recorder chose cannot reorder it), with its own date:
   // on a call, which item the committee last acted on. Derived from the record; nothing new is written.
-  const latest = $derived.by(() => {
-    const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString("en-CA");
-    let last: { p: SnapProposal; id: number; label: string } | undefined;
-    for (const p of inView) {
-      for (const event of [...p.statusHistory, ...p.considerationHistory]) {
-        const id = Number(event.id);
-        if ((event.date ?? "") < yesterday || (last && last.id >= id)) continue;
-        const label =
-          "status" in event
-            ? (set.config.statuses.find((s) => s.id === event.status)?.label ?? event.status)
-            : { begin: "Vote opened", release: "Vote closed without a result", agree: "Wording agreed" }[event.action];
-        last = { p, id, label };
-      }
-    }
-    return last;
-  });
+  const latest = $derived(latestRecorded(set, inView));
 
   async function copyDecisions(key: string, rows: RowItem[]) {
     const lines = rows.map(({ p }) => `#${p.id} ${p.title} — ${statusChipOf(set, p).def?.label ?? p.status}`);
@@ -609,7 +594,9 @@
       wording and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
     </p>
     {#if latest}<p class="no-print">
-        Latest recorded · <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })}>#{latest.p.id} {latest.p.title}</a> · {latest.label}
+        Latest recorded · <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })}>#{latest.p.id} {latest.p.title}</a> · {latest.label}{latest.date
+          ? ` · ${fmtDate(latest.date)}`
+          : ""}
       </p>{/if}
     {#if listNote}<p class="notice is-info" role="status">
         <span>List updated: {listNote}.</span>

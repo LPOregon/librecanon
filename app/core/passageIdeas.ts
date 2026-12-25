@@ -106,6 +106,8 @@ export type PassageRecord = {
   /** May file this idea as a proposal: its author, or the set's chair (SPEC §9). */
   canFile: boolean;
   canResolve: boolean;
+  /** The reader wrote this idea: by account, since two people may share a name. */
+  mine?: true;
   canSuggest: boolean;
   replies: IdeaReply[];
   suggestions: WordingSuggestion[];

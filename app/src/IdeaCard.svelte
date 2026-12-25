@@ -4,7 +4,6 @@
   import { fmtDateTime, fmtRelative } from "../core/format";
   import { loadPassages, savePassage } from "../core/passageClient";
   import type { IdeaSummary, PassageRecord } from "../core/passageIdeas";
-  import { markThread } from "../core/proposalActivity";
   import { hashFor } from "../core/route";
   import { session } from "../core/session";
   import { writeRecovery } from "../core/state";
@@ -14,7 +13,6 @@
   let {
     setId,
     idea,
-    owner,
     open,
     onToggle,
     onChanged,
@@ -22,8 +20,6 @@
   }: {
     setId: string;
     idea: IdeaSummary;
-    /** Whose "seen" marks these are. */
-    owner: string | undefined;
     open: boolean;
     onToggle: () => void;
     onChanged: () => void;
@@ -58,9 +54,10 @@
     return () => (live = false);
   });
 
-  $effect(() => {
-    if (open && record) markThread(owner, setId, record);
-  });
+  const wording = $derived(!!idea.changes?.length && !idea.filed);
+  const own = $derived(!!record?.mine);
+  /** A comment's title is its first line: open, the whole comment says it once. */
+  const repeats = $derived(open && !!record?.idea?.question.replace(/\s+/g, " ").trim().startsWith(idea.title));
 
   async function resolve() {
     message = await savePassage(`/api/passage-ideas/${idea.ideaId}/resolve`, { set: setId, resolved: !idea.resolvedAt }, async () => {
@@ -74,9 +71,13 @@
 <div class="margin-card" data-proposal-id={idea.ideaId}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
     <span class="meta">{idea.author} · {idea.changes?.length ? "Suggested wording" : "Comment"}</span>
-    <span class="note-title">{idea.title}</span>
+    {#if !repeats}<span class="note-title">{idea.title}</span>{/if}
     <span class="meta">
-      {idea.replyCount ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt ? " · Resolved" : ""}
+      {idea.replyCount ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt
+        ? wording && record?.idea?.resolvedBy === idea.author
+          ? " · Taken back"
+          : " · Resolved"
+        : ""}
     </span>
   </button>
   {@render children?.()}
@@ -85,6 +86,10 @@
     {#if record}
       {#if record.idea?.quote}<blockquote>{record.idea.quote}</blockquote>{/if}
       {#if record.idea?.question}<Markdown text={record.idea.question} />{/if}
+      {#each record.idea?.draft.sections.filter((s) => s.text.trim()) ?? [] as part}
+        <p class="label">{part.heading}</p>
+        <Markdown text={part.text} />
+      {/each}
       {#each record.replies as r (r.replyId)}
         <article class="comment">
           <header><span class="name">{r.author}</span> <time datetime={r.at} title={fmtDateTime(r.at)}>{fmtRelative(r.at)}</time></header>
@@ -94,12 +99,12 @@
     {:else if failed}<p class="notice" role="alert">Couldn’t load this comment. Close it and open it again.</p>
     {:else}<span class="skeleton is-row" role="status" aria-label="Loading"></span>{/if}
     <div class="toolbar">
-      {#if record?.canFile && record.idea?.draft.changes.length}
+      {#if record?.canFile && !idea.resolvedAt && record.idea?.draft.changes.length}
         <a class="btn" href={hashFor({ kind: "idea", set: setId, ideaId: idea.ideaId })}>File as a proposal</a>
       {/if}
       {#if record?.canResolve}
         <button type="button" class="btn is-plain" disabled={$writeRecovery !== null} onclick={() => void resolve()}>
-          {idea.resolvedAt ? "Reopen" : "Mark resolved"}
+          {idea.resolvedAt ? "Reopen" : wording && own ? "Take back" : "Mark resolved"}
         </button>
       {/if}
       <a class="btn is-plain" href={hashFor({ kind: "idea", set: setId, ideaId: idea.ideaId })}>Reply on the full record</a>

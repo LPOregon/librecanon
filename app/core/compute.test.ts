@@ -80,6 +80,13 @@ describe("combine computation", () => {
     expect(got.def?.id).toBe("recommended");
     expect(got.entry?.tally?.yes).toBe(9);
     expect(statusChipOf(set, { ...p, status: "nope" }).def).toBeNull();
+    expect(statusChipOf(set, { ...p, status: "discussing", statusHistory: [], locked: true }).def?.label).toBe("Vote open");
+    const voting = { ...p, status: "discussing", statusHistory: [], locked: true };
+    // A term that ended with the vote open, or a withdrawal, closes it.
+    for (const state of ["closed", "withdrawn"] as const) expect(statusChipOf(set, { ...voting, state }).def?.id).toBe("discussing");
+    // A hold leaves the vote open, and the chip says so (SPEC §5).
+    const stateHistory = [{ id: "1", event: "held-over" as const, by: "Chair", date: "2026-11-01", to: "2099-01-14" }];
+    expect(statusChipOf(set, { ...voting, stateHistory }).def?.label).toBe("Vote open");
   });
 
   it("statusChipOf reads an amendment under a recommendation removed from the report as removed too", () => {

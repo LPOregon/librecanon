@@ -4,10 +4,12 @@
   import { openAmendments, recordLines } from "../core/chairStep";
   import { isDecided, placementOf } from "../core/decision";
   import { reasonHeading } from "../core/edit/inline";
-  import { wordChanges } from "../core/edit/changes";
   import { baseTextFor, effectiveText } from "../core/edit/draft";
   import { fmtDate } from "../core/format";
   import { foldState } from "../core/proposalView";
+  import { editsOf } from "../core/merge/difflib";
+  import { splitlines } from "../core/merge/merge";
+  import { separated, sentenceDiff, type BlankPart } from "../core/redline";
   import { docTitle } from "../core/report";
   import { hashFor } from "../core/route";
   import type { SuggestionActivity } from "../core/passageClient";
@@ -88,10 +90,16 @@
   const href = (id: string) => hashFor({ kind: "proposal", set: set.id, id });
   const reason = $derived(p.body.find((s) => s.heading === reasonHeading(set))?.text.trim());
   const agreed = $derived(p.considerationHistory.findLast((e) => e.action === "agree" && e.boundRev === p.revision));
-  const record = $derived(recordLines(set, p));
+  const record = $derived(recordLines(set, p, p.id === inBar));
   const amendments = $derived(openAmendments(set, p));
   const pending = $derived(foldState(set, amendments));
-  const changes = (child: SnapProposal, id = docId) => wordChanges(baseTextFor(set, child, id), effectiveText(set, child, id));
+  /** Each run of lines an amendment changes, whole, so its words are read in their sentence. */
+  const changes = (child: SnapProposal, id = docId) => {
+    const before = splitlines(baseTextFor(set, child, id));
+    return editsOf(before, splitlines(effectiveText(set, child, id)))
+      .map(([from, to, lines]) => separated(sentenceDiff(before.slice(from, to), lines)))
+      .filter((parts) => parts.some((part) => part.change !== "same"));
+  };
 
   let card = $state<HTMLElement>();
   /** Opens this note at the amendment's row. */
@@ -114,6 +122,10 @@
   {:else if chip}<span class="chip">{chip}</span>{/if}
 {/snippet}
 
+{#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
+        {t.blank}
+      </span>{:else}{t.text}{/if}{/each}{/snippet}
+
 {#snippet amendment(child: SnapProposal)}
   {@const said = recordLines(set, child)}
   {@const here = changes(child)}
@@ -122,9 +134,10 @@
     <p>
       <a class="id" href={href(child.id)}>#{child.id}</a>
       {@render chipOf(child, said.chip)}
-      {#each here as c (c.key)}
-        {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
-        {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}{" "}
+      {#each here as parts, h (h)}
+        {#each parts as part, i (i)}{#if part.change === "del"}<del>{@render words(part.tokens)}</del>{:else if part.change === "ins"}<ins>
+              {@render words(part.tokens)}
+            </ins>{:else}{@render words(part.tokens)}{/if}{/each}{" "}
       {:else}{child.title}.
       {/each}
       <!-- Words in another document are named, so nobody decides having seen half of them. -->

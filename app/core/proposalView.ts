@@ -6,7 +6,15 @@ import { fmtDate } from "./format";
 import { articlesTouched, subUnitOf } from "./compute";
 import { editsOf } from "./merge/difflib";
 import { mergeEdits, splitlines } from "./merge/merge";
-import { recorders, type SetSnapshot, type SnapProposal, type StateEvent, type StatusDef, type StatusEntry } from "./snapshot";
+import {
+  recorders,
+  type SetSnapshot,
+  type SnapProposal,
+  type StateEvent,
+  type StatusDef,
+  type StatusEntry,
+  type Visibility,
+} from "./snapshot";
 
 /** The statuses `role` may set on `p`, split into ordinary ones and decided ones (SPEC §5). */
 export function eligibleStatuses(
@@ -80,11 +88,14 @@ export function foldState(set: SetSnapshot, children: SnapProposal[]): { unfolde
 
 export const decidedTitle = (e: StatusEntry): string => (e.date ? `Wording decided ${fmtDate(e.date)}` : "Wording decided");
 
+/** "ballot 3", or the name alone when it already says so ("Email ballot 3"). */
+export const ballotLabel = (name: string): string => (/ballot/i.test(name) ? name : `ballot ${name}`);
+
 export const histMeta = (s: StatusEntry): string[] => {
   const out: string[] = [];
   if (s.by) out.push(s.by);
   if (s.date) out.push(fmtDate(s.date));
-  if (s.ballot) out.push(`ballot ${s.ballot}`);
+  if (s.ballot) out.push(ballotLabel(s.ballot));
   return out;
 };
 
@@ -95,6 +106,26 @@ export const STATE_WORDS: Record<StateEvent["event"], string> = {
   "cycle-closed": "Closed with the cycle",
   "held-over": "Held over",
 };
+
+/** The newest event recorded on `proposals`: the highest row id, so a date the recorder chose cannot reorder it. Every kind of event counts. */
+export function latestRecorded(
+  set: SetSnapshot,
+  proposals: readonly SnapProposal[],
+): { p: SnapProposal; id: number; label: string; date?: string } | undefined {
+  let last: { p: SnapProposal; id: number; label: string; date?: string } | undefined;
+  for (const p of proposals) {
+    const add = (e: { id: string; date?: string }, label: string) => {
+      if (Number(e.id) > (last?.id ?? 0)) last = { p, id: Number(e.id), label, ...(e.date && { date: e.date }) };
+    };
+    for (const e of p.statusHistory) add(e, set.config.statuses.find((s) => s.id === e.status)?.label ?? e.status);
+    for (const e of p.considerationHistory)
+      add(e, { begin: "Vote opened", release: "Vote closed without a result", agree: "Wording agreed" }[e.action]);
+    for (const e of p.stateHistory) add(e, STATE_WORDS[e.event]);
+    for (const e of p.placementHistory ?? []) add(e, "Placement vote");
+    for (const e of [...p.statusHistory, ...(p.placementHistory ?? [])]) for (const c of e.corrections ?? []) add(c, "Count corrected");
+  }
+  return last;
+}
 
 /** The title of a document in the set, or its id when the set does not list it. */
 export const docTitle = (set: SetSnapshot, docId: string): string => set.config.documents.find((d) => d.id === docId)?.title ?? docId;
@@ -117,3 +148,11 @@ export function againstParent(set: SetSnapshot, q: SnapProposal, parent: SnapPro
       : [];
   });
 }
+
+/** Who can read what is posted here, by the site's visibility (SPEC §15). A redacted site hides names from members too. */
+export const readersLine = (visibility: Visibility | undefined): string =>
+  visibility === "private"
+    ? "Only people on this site’s sign-in list can read this, with your name."
+    : visibility === "redacted"
+      ? "Anyone can read this, without your name."
+      : "Anyone can read this, with your name.";

@@ -1684,9 +1684,9 @@
             ? "Agreed wording is part of the permanent record."
             : ""
           : open.idea
-            ? `Visible only to people with a role in ${set.config.name}.`
+            ? "Only people on the committee can see this."
             : ""}{#if !agreeing && !open.idea}{@render filingNotice()}{:else if agreeing && canRecord && $snapshot?.visibility === "redacted"}
-          Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
+          Names are hidden on this site, but a name or email address you type here stays visible.{/if}
       </p>
       <!-- Beside Save, not at the top of a long sheet: a refusal can arrive seconds after the click, and stays until dismissed or saved again. -->
       {#if error}<p class="notice" role="alert">
@@ -1741,7 +1741,7 @@
 
 {#snippet filingNotice()}
   Your name and this wording become part of the permanent record.{#if $snapshot?.visibility === "redacted"}
-    Names are hidden from the public on this site, but a name or email address you type here stays visible.
+    Names are hidden on this site, but a name or email address you type here stays visible.
   {/if}
 {/snippet}
 

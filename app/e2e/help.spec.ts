@@ -57,7 +57,7 @@ test("on a site that hides names, the editor and comment form say typed names st
     json.visibility = "redacted";
   });
   await page.goto("/#/birthday-party/p/2");
-  await expect(page.getByText(/Names are hidden from the public on this site/).first()).toBeVisible();
+  await expect(page.getByText(/A name or email address you type here stays visible/).first()).toBeVisible();
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   await expect(page.getByRole("dialog", { name: "Amend #2" }).getByText(/you type here stays visible/)).toBeVisible();
 });

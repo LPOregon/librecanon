@@ -326,6 +326,7 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     );
     await patched(() => call(`/api/passage-ideas/${IDEA}/reply`, { set: SET, replyId: uuid(2), body: "A committee reply" }, LEE));
     await patched(() => call(`/api/passage-ideas/${IDEA}/resolve`, { set: SET, resolved: true }, PAT));
+    await patched(() => call(`/api/passage-ideas/${IDEA}/resolve`, { set: SET, resolved: false }, PAT));
     await patched(() => suggest(1, uuid(3), "Another."));
     await patched(() => review(1, uuid(3), "dismiss"));
     await patched(() => call(`/api/passage-ideas/${IDEA}/file`, { set: SET, expectedRev: 2, expectedVisibility: "private" }, PAT));

@@ -73,9 +73,7 @@ test("a phone can save a suggestion without scrolling and can Amend before or af
   await expect(save).toBeInViewport({ ratio: 1 });
   await save.click();
   const suggestions = page.getByRole("region", { name: "Suggested wording (committee only)" });
-  await expect(suggestions.getByRole("status")).toHaveText(
-    "Suggested wording saved. Only people with a role in The Birthday Party can see it.",
-  );
+  await expect(suggestions.getByRole("status")).toHaveText("Suggested wording saved. Only people on the committee can see it.");
   await suggestions.getByRole("button", { name: "Amend", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
 });

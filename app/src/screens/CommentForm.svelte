@@ -4,11 +4,20 @@
   // stored text in on navigation and when a send confirmed on an earlier mount clears it; typing writes the store from oninput, never
   // from rendering. The screen shares its `busy` and `error` with the other writes, and asks this form whether it is being typed in.
   import { untrack } from "svelte";
-  import { markOwnActivity } from "../../core/proposalActivity";
+  import { markActivity, markOwnActivity } from "../../core/proposalActivity";
+  import { readersLine } from "../../core/proposalView";
   import { loadCommittee, mentionNotice, refusalText, saveWrite } from "../../core/client";
   import type { Person } from "../../core/mentions";
   import { sessionEpoch, session } from "../../core/session";
-  import { commentRev, getCommentForm, patchCommentForm, restoreCommentDraft, setCommentDraft, setCommentQuote } from "../../core/state";
+  import {
+    commentRev,
+    getCommentForm,
+    patchCommentForm,
+    restoreCommentDraft,
+    setCommentDraft,
+    setCommentQuote,
+    snapshot,
+  } from "../../core/state";
   import type { SnapComment, SnapProposal } from "../../core/snapshot";
   import Markdown from "../Markdown.svelte";
   import MentionOffer from "../MentionOffer.svelte";
@@ -104,6 +113,8 @@
     const answering = replying?.id;
     const about = replying ? undefined : quote;
     const [known, self] = [people, $session?.name];
+    // A redacted site does not say who wrote a comment, so the record cannot show that this one answers the mentions above it: mark them Done here.
+    const answered = redacted ? proposal.comments.flatMap((c) => (c.id !== undefined && c.body.includes("@") ? [c.id] : [])) : [];
     try {
       const out = await saveWrite(
         (post) =>
@@ -117,6 +128,7 @@
         (data) => {
           if (replying?.id === answering) replying = null;
           if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"]);
+          if (answered.length) markActivity(owner, setId, number, "mentions", answered);
           const form = getCommentForm(setId, number);
           if (form.body.trim() === posted) {
             setCommentDraft(owner, setId, number, "");
@@ -194,8 +206,8 @@
   />
   <p class="help" id="comment-support">A comment shows support or concern; it is not a proposal and can’t be voted on.</p>
   <p class="help">
-    Everyone who can read this document will see this, with your name. It is permanent.{#if redacted}
-      Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
+    {readersLine($snapshot?.visibility)} You can withdraw it, but it stays readable.{#if redacted}
+      A name or email address you type here stays visible.{/if}
   </p>
   <button
     type="button"
