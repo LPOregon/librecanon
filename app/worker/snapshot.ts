@@ -145,6 +145,7 @@ export function considerationEntry(r: Row, wording: Wording | undefined, fromWor
 
 function stateEvent(r: Row): StateEvent {
   return {
+    id: s(r["id"]),
     event: s(r["event_kind"]) as StateEvent["event"],
     by: s(r["recorder_name"]),
     date: when(r),

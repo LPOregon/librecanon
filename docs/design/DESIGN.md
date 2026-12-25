@@ -549,7 +549,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   - Waiting on an amendment: one sentence that links to its row, and no button.
   **No gold in the step:** several notes are open at once, and no outcome is the expected one. A button that records or moves the question forward is `.btn`; one that only opens
   a remedy's form, and “Back”, is `.btn is-plain`. Problems are `.error` under their field; a refusal is one `.notice` under the step and keeps what was typed. When the pressed button
-  goes away, focus goes to the step. “Set status” (statuses that decide nothing) keeps its dialog. The latest
+  goes away, focus goes to the step. “Set status” (statuses that decide nothing) keeps its dialog. In a meeting the current item's step is in the bar instead (Text, below). The latest
   decision is shown at the top of the aside as a block: the chip with its vote, then
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
@@ -628,6 +628,13 @@ stacked under “N proposed versions” with `.conflict`. Under the title: one `
 panel. The view switch is a segmented control, “With proposed changes” | “Adopted text only”, with a
 plain “Report” link beside it; several documents get their own segmented control for 2–4, a labelled
 native select for 5 or more, above the title.
+
+**The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above
+the bottom edge (and the phone nav), so that at the end of the page it stands below the last paragraph. In reading order: the last result with plain “Undo”; the counter “Item 3 of 21 · 2 decided”, which
+opens the agenda below itself; the item in one sentence; its step; then plain “Previous item”, “Next item” as `.btn`, plain “End meeting”. One line at 1360 px, wrapping below that; an open form takes lines of its own.
+It is at most 50dvh high and scrolls inside. No gold in it, though on the current item the change card's gold button is “Record as agreed wording”, and it comes first: the 3 px gold rule beside the current paragraph is the meeting's one mark in the text. The toast and the phone's “Contents” button stand above it,
+and what is focused or typed in the text scrolls clear of it. After each move focus goes to the item's sentence, and after “Dismiss” to “Start meeting”. The list “For the minutes” stands under the title between two `--line` hairlines:
+a plain list, “Copy for the minutes” as `.btn`, plain “Resume meeting”, “Dismiss” and “Open the report”. Neither prints.
 
 **Typing on the text.** The paragraph becomes a plain serif field where it stands, with one `.meta`
 line above it saying whose wording is being typed on. Beside it (under it when narrow) the card

@@ -43,6 +43,7 @@
     toast,
     busy = false,
     problem,
+    inBar,
   }: {
     set: SetSnapshot;
     p: SnapProposal;
@@ -80,6 +81,8 @@
     busy?: boolean;
     /** What became of a Withdraw that did not simply succeed. */
     problem?: string;
+    /** The meeting's current item: its step is in the bar, and only there. */
+    inBar?: string;
   } = $props();
 
   const href = (id: string) => hashFor({ kind: "proposal", set: set.id, id });
@@ -131,7 +134,7 @@
     {#if foldState(set, [child]).unfolded.length}
       <p class="meta">Not yet folded into #{child.parentId}, so the text does not show it.</p>
     {/if}
-    <NoteChair {set} p={child} {role} {toast} />
+    {#if child.id !== inBar}<NoteChair {set} p={child} {role} {toast} />{/if}
     {#each openAmendments(set, child) as c (c.id)}{@render amendment(c)}{/each}
   </div>
 {/snippet}
@@ -164,7 +167,7 @@
     {#each [...record.lines, ...record.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
     {#if suggested.length}<NoteSuggestions {set} {p} rows={suggested} {owner} onWritten={onSuggestions} {toast} />{/if}
     <NoteComments setId={set.id} {p} {owner} {writing} {quiet} {onWrite} {toast} />
-    <NoteChair {set} {p} {role} {toast} />
+    {#if p.id !== inBar}<NoteChair {set} {p} {role} {toast} />{/if}
     {#if onChange || onWithdraw}
       <div class="toolbar">
         {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}

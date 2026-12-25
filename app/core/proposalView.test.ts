@@ -55,11 +55,15 @@ test("the list's views: mine takes my proposals and amendments to them; next cal
   const held = make({
     id: "2",
     author: "Bo",
-    stateHistory: [{ event: "held-over", by: "C", date: "2026-12-01", to: "2027-01-14", note: "numbers" }],
+    stateHistory: [{ id: "1", event: "held-over", by: "C", date: "2026-12-01", to: "2027-01-14", note: "numbers" }],
   });
   const considering = make({ id: "3", author: "Bo", locked: true });
   const decided = make({ id: "4", author: "Bo", locked: true, status: "kept", stateHistory: held.stateHistory });
-  const restored = make({ id: "5", author: "Bo", stateHistory: [...held.stateHistory, { event: "restore", by: "C", date: "2026-12-02" }] });
+  const restored = make({
+    id: "5",
+    author: "Bo",
+    stateHistory: [...held.stateHistory, { id: "1", event: "restore", by: "C", date: "2026-12-02" }],
+  });
 
   const deeper = make({ id: "1a1", author: "Cy", parentId: "1a" });
   expect([mine, amendment, deeper, held].map((p) => isMine(set, p, "Ann"))).toEqual([true, true, true, false]);

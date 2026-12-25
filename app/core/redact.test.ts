@@ -50,7 +50,7 @@ const proposal = (over: Partial<SnapProposal> = {}): SnapProposal => ({
   considerationHistory: [
     { id: "5", action: "release", boundRev: 1, by: "S-consider-by", date: "2026-11-11", authorization: "By consent (prose stays)" },
   ],
-  stateHistory: [{ event: "withdraw", by: "S-state-by", date: "2026-11-13", note: "Superseded (prose stays)" }],
+  stateHistory: [{ id: "1", event: "withdraw", by: "S-state-by", date: "2026-11-13", note: "Superseded (prose stays)" }],
   reportNumber: "7",
   origin: "2024 report",
   minorityReport: {

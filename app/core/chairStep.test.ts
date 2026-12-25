@@ -67,14 +67,14 @@ test("open amendments below come first: fold before decide", () => {
 });
 
 test("a held-over or rejected amendment does not block its parent", () => {
-  const held = { stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
+  const held = { stateHistory: [{ id: "1", event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
   expect(step({ "3a": held }, "3")).toMatchObject({ kind: "closed" });
   expect(step(rejected3a, "3")).toEqual({ kind: "closed", reopens: [] });
 });
 
 test("a hold counts on its day and not from the day after", () => {
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA");
-  const held = (to: string) => ({ stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to }] });
+  const held = (to: string) => ({ stateHistory: [{ id: "1", event: "held-over" as const, by: "x", date: "2026-12-20", to }] });
   expect(step({ "3a": held(day(0)) }, "3").kind).toBe("closed");
   expect(step({ "3a": held(day(-1)) }, "3")).toMatchObject({ kind: "first", why: "decide", child: { id: "3a" } });
   expect(lines(held(day(0))).chip).toBe("Held over");
@@ -82,7 +82,7 @@ test("a hold counts on its day and not from the day after", () => {
 });
 
 test("an amendment waits for every undecided amendment to it, held over or not, and not for a rejected one", () => {
-  const held = { stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
+  const held = { stateHistory: [{ id: "1", event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
   expect(step({ "2": { parentId: "3a", ...held } }, "3a")).toMatchObject({ kind: "first", why: "decide", child: { id: "2" } });
   expect(step({ "2": { parentId: "3a", ...decided("rejected") } }, "3a").kind).toBe("closed");
 });
@@ -106,7 +106,7 @@ test("someone who records results but is not the chair sees nothing until the vo
 });
 
 test("an open vote anywhere below blocks, held over or not", () => {
-  const held = { stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
+  const held = { stateHistory: [{ id: "1", event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
   expect(step({ "3a": { ...held, locked: true } }, "3")).toMatchObject({ kind: "first", why: "decide", child: { id: "3a" } });
   // #2 stands in for an amendment to #3a, which is itself held over.
   const deeper = (locked: boolean) => step({ "3a": held, "2": { parentId: "3a", locked } }, "3");
@@ -178,7 +178,14 @@ test("chips and lines", () => {
     lines: ["Recommended, 7 yes, 2 no, 0 abstain. Decided 20 Dec 2026, Ballot 12."],
   });
   expect(lines({ locked: true, status: "recommended" }).lines).toEqual(["Recommended."]);
-  const held = { event: "held-over" as const, by: "Secretname", date: "2026-12-20", to: "2099-01-03", note: "waiting for counsel" };
+  const held = {
+    id: "1",
+    event: "held-over" as const,
+    by: "Secretname",
+    date: "2026-12-20",
+    to: "2099-01-03",
+    note: "waiting for counsel",
+  };
   expect(lines({ stateHistory: [held] })).toEqual({
     chip: "Held over",
     lines: ["Held over until 3 Jan 2099: waiting for counsel."],
@@ -197,8 +204,8 @@ test("earlier holds all four kinds, oldest first, with no recorder's name", () =
       { id: "9", action: "release", boundRev: 1, by: "Secretname", date: "2026-12-19", authorization: "opened by mistake" },
     ],
     stateHistory: [
-      { event: "held-over", by: "Secretname", date: "2026-12-18", to: "2099-01-03", note: "waiting for counsel" },
-      { event: "restore", by: "Secretname", date: "2026-12-23" },
+      { id: "1", event: "held-over", by: "Secretname", date: "2026-12-18", to: "2099-01-03", note: "waiting for counsel" },
+      { id: "1", event: "restore", by: "Secretname", date: "2026-12-23" },
     ],
   });
   expect(out.earlier).toEqual([

@@ -1257,7 +1257,7 @@ dialog.sheet > .body {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--nav-h, 0px) + var(--s-5));
+  bottom: calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-5));
   z-index: 40;
   translate: -50% 0;
   padding: var(--s-3) var(--s-4);
@@ -1417,7 +1417,7 @@ dialog.sheet > .body {
 .sel-btn {
   position: fixed;
   left: var(--s-4);
-  bottom: calc(var(--nav-h, 0px) + var(--s-4));
+  bottom: calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-4));
   z-index: 10;
   background: var(--paper);
   box-shadow: var(--shadow);
@@ -1670,6 +1670,19 @@ dialog.sheet > .body {
   .doc > .sec-head:not(:has(> .cards)) {
     max-width: var(--measure);
   }
+}
+
+/* The meeting's current item: one rule beside its paragraph. */
+.text-row.is-now > .text-cell {
+  position: relative;
+}
+.text-row.is-now > .text-cell::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(-1 * var(--s-3));
+  width: 3px;
+  background: var(--gold);
 }
 
 .notes,

@@ -1027,7 +1027,14 @@ describe("POST /api/proposal/<n>/hold-over", () => {
     expect(await one("SELECT status_id, state, lock_state, current_rev FROM proposals WHERE number = 1")).toEqual(before);
     const p = (await assembleSnapshot(t.db)).sets[0]!.proposals[0]!;
     expect(p.stateHistory).toEqual([
-      { event: "held-over", by: expect.any(String), date: "2026-11-16", note: "Out of time", to: "2026-12-15" },
+      {
+        id: expect.stringMatching(/^\d+$/),
+        event: "held-over",
+        by: expect.any(String),
+        date: "2026-11-16",
+        note: "Out of time",
+        to: "2026-12-15",
+      },
     ]);
   });
 

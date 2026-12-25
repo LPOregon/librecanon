@@ -1,0 +1,65 @@
+<script lang="ts">
+  // What the meeting recorded, for the minutes (SPEC §5): read from the record, and here until it is dismissed.
+  import { onMount } from "svelte";
+  import { minutesOf, type Meeting } from "../core/meeting";
+  import { hashFor } from "../core/route";
+  import type { SetSnapshot } from "../core/snapshot";
+  import { copyLink } from "./copyLink";
+
+  let {
+    set,
+    m,
+    fresh,
+    toast,
+    onResume,
+    onDismiss,
+  }: {
+    set: SetSnapshot;
+    m: Meeting;
+    /** The meeting ended just now, so the keyboard comes here from the bar. */
+    fresh: boolean;
+    toast: (text: string) => void;
+    onResume: () => void;
+    onDismiss: () => void;
+  } = $props();
+
+  const lines = $derived(minutesOf(set, m));
+  let failed = $state(false);
+  let heading = $state<HTMLElement>();
+  onMount(() => {
+    if (fresh) heading?.focus();
+  });
+  async function copy() {
+    failed = !(await copyLink(lines.join("\n")));
+    if (!failed) toast("Copied.");
+  }
+</script>
+
+<section class="minutes no-print" aria-labelledby="minutes-heading">
+  <h2 id="minutes-heading" tabindex="-1" bind:this={heading}>For the minutes: {lines.length} recorded at this meeting</h2>
+  {#if lines.length}
+    <ul>
+      {#each lines as line, i (i)}<li>{line}</li>{/each}
+    </ul>
+  {:else}<p>Nothing was recorded at this meeting.</p>{/if}
+  {#if failed}<p class="notice" role="alert">Could not copy. Select the list and copy it.</p>{/if}
+  <div class="toolbar">
+    {#if lines.length}<button type="button" class="btn" onclick={() => void copy()}>Copy for the minutes</button>{/if}
+    <button type="button" class="btn is-plain" onclick={onResume}>Resume meeting</button>
+    <button type="button" class="btn is-plain" onclick={onDismiss}>Dismiss</button>
+    <a class="btn is-plain" href={hashFor({ kind: "reports", set: set.id })}>Open the report</a>
+  </div>
+</section>
+
+<style>
+  .minutes {
+    max-width: var(--measure);
+    margin-block: var(--s-4);
+    padding-block: var(--s-3);
+    border-block: 1px solid var(--line);
+  }
+  .minutes h2 {
+    margin: 0;
+    font-size: var(--t-body);
+  }
+</style>

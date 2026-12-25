@@ -25,6 +25,10 @@
   import { hashFor } from "../../core/route";
   import DrawnText from "../DrawnText.svelte";
   import ProposalNote from "../ProposalNote.svelte";
+  import MeetingBar from "../MeetingBar.svelte";
+  import MeetingMinutes from "../MeetingMinutes.svelte";
+  import { followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting } from "../meeting";
+  import { isAhead, leftToDecide, readMeeting, type Meeting } from "../../core/meeting";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
   import { effectiveText, staleDrafts, unsentDrafts } from "../../core/edit/draft";
@@ -51,6 +55,7 @@
     writeRecovery,
     type TextComment,
     type TextDraft,
+    refreshSnapshot,
   } from "../../core/state";
   import ChangeCard from "../ChangeCard.svelte";
   import ChangeField from "../ChangeField.svelte";
@@ -792,6 +797,119 @@
     window.location.hash = hashFor({ kind: "text", set: set.id, doc: id, ...(view && { view }) });
   };
 
+  // The chair's meeting: where they are is kept in this browser, everything else is the record.
+  const meetKey = $derived(role === "chair" && $session?.activityOwner ? meetingKey($session.activityOwner, set.id) : null);
+  $effect(() => (meetKey === null ? undefined : followMeeting(meetKey)));
+  const kept = $derived(meetKey === null ? null : readMeeting($keptMeetings[meetKey] ?? null, set, role));
+  const meeting = $derived(kept?.until === undefined ? kept : null);
+  /** The meeting this page ended, by its two ends: another tab may keep a later one. */
+  const ends = (m: Meeting | null) => (m?.until === undefined ? null : `${m.since}-${m.until}`);
+  let endedHere = $state<string | null>(null);
+  const keep = (m: Meeting | null) => {
+    if (meetKey === null) return;
+    endedHere = ends(m);
+    keepMeeting(meetKey, m);
+  };
+  const resume = (m: Meeting) => {
+    if (unsaved()) return;
+    const { until: _, ...rest } = m;
+    keep({ ...rest, cur: leftToDecide(set, m, new Date().toLocaleDateString("en-CA"))[0] ?? null });
+    void toBar();
+  };
+  let startButton = $state<HTMLButtonElement>();
+  const dismiss = async () => {
+    keep(null);
+    await tick();
+    startButton?.focus();
+  };
+  const toBar = async () => {
+    await tick();
+    document.querySelector<HTMLElement>(".meeting-bar .what")?.focus({ preventScroll: true });
+  };
+  // One that began after this page's last event: read the record again, and forget it when it is ahead of that too.
+  let reread: string | null = null;
+  $effect(() => {
+    const [key, raw] = [meetKey, meetKey === null ? null : ($keptMeetings[meetKey] ?? null)];
+    if (key === null || raw === reread || !isAhead(raw, set)) return;
+    reread = raw;
+    void refreshSnapshot().then(
+      (fresh) => {
+        const now = fresh.sets.find((s) => s.id === set.id);
+        if (now && isAhead(raw, now) && keptMeetings.get()[key] === raw) keepMeeting(key, null);
+      },
+      () => {},
+    );
+  });
+  const unsaved = () => {
+    const d = textDraft.get();
+    if (!edit && !(d && isDirty(d))) return false;
+    toaster?.show("Propose or discard your change first.");
+    return true;
+  };
+  let starting = false;
+  async function startMeeting() {
+    if (starting || unsaved()) return;
+    // Another tab may have begun one after this page was read.
+    starting = true;
+    await refreshSnapshot().catch(() => {});
+    await tick();
+    starting = false;
+    if (meetKey === null || unsaved()) return;
+    if (!kept) {
+      textDraft.set(null);
+      unhide([...storedHidden()]);
+      keep(newMeeting(set, new Date().toLocaleDateString("en-CA")));
+    }
+    await toBar();
+  }
+  // The meeting is about the changes, so a link to the adopted text alone does not hide them.
+  $effect(() => {
+    if (meeting && view === "adopted") untrack(() => setView("changes"));
+  });
+  /** The proposal drawn in the text for an item: itself, or what it amends. */
+  const rootOf = (id: string): SnapProposal | undefined => {
+    const p = set.proposals.find((x) => x.id === id);
+    return p?.parentId === undefined ? p : rootOf(p.parentId);
+  };
+  const itemRoot = $derived(meeting?.cur ? rootOf(meeting.cur) : undefined);
+  const itemUnit = $derived(itemRoot && showChanges ? units.find((u) => notesOf(u).some((p) => p.id === itemRoot.id))?.first : undefined);
+  // Once per item. A link to a line or a note is followed first, and the item waits for the chair to move.
+  // So is a link to another document than the item's.
+  const placesOf = (root: SnapProposal) => set.config.documents.filter((d) => root.edits[d.id]?.length).map((d) => d.id);
+  const elsewhere = () => doc !== undefined && !!itemRoot && placesOf(itemRoot).length > 0 && !placesOf(itemRoot).includes(doc);
+  let shownItem: string | null = untrack(() => (note !== undefined || line !== undefined || elsewhere() ? (meeting?.cur ?? null) : null));
+  let itemNote: string | null = null;
+  $effect(() => {
+    const [id, root, here] = [meeting?.cur ?? null, itemRoot, cur.id];
+    if (!meeting) shownItem = null;
+    // Not before the changes are drawn: there is nothing to go to yet.
+    if (id === null || !root || shownItem === id || !showChanges) return;
+    const places = placesOf(root);
+    // Another document opens first, and this runs again on it.
+    if (places.length && !places.includes(here)) return untrack(() => showDoc(places[0]!));
+    shownItem = id;
+    untrack(() => void showItem(id, root.id));
+  });
+  async function showItem(id: string, root: string) {
+    unhide([root]);
+    const unit = itemUnit;
+    if (unit === undefined) {
+      if (itemNote !== null) openNotes = new Set([...openNotes].filter((k) => k !== itemNote));
+      itemNote = null;
+      return;
+    }
+    const key = noteKey(unit, root);
+    // The note of the item before closes, unless the chair had it open already.
+    const open = new Set(openNotes);
+    if (itemNote !== null && itemNote !== key) open.delete(itemNote);
+    itemNote = open.has(key) && itemNote !== key ? null : key;
+    openNotes = open.add(key);
+    await tick();
+    const row = document.querySelector(`[data-unit="${unit}"]`);
+    row?.scrollIntoView({ block: "start", behavior: "instant" });
+    if (id !== root) row?.querySelector(`[data-amendment="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+
   let listOf = "";
 
   $effect(() => {
@@ -1234,6 +1352,7 @@
             redacted={typist.redacted}
             {reading}
             bind:held
+            inMeeting={!!meeting && d.target?.id === meeting.cur}
             onRead={() => askAgain++}
             {stale}
             onType={(patch) => change(set, patch, typingOn)}
@@ -1389,17 +1508,35 @@
         {#if adopted}<p class="meta">Adopted {adopted}</p>{/if}
         {#if !edit}
           <div class="toolbar no-print">
-            <Seg
-              label="What to show"
-              name="view"
-              options={[
-                { value: "changes", label: "With proposed changes" },
-                { value: "adopted", label: "Adopted text only" },
-              ]}
-              bind:value={() => view ?? "changes", setView}
-            />
+            {#if meeting}<p class="meta">Meeting in progress. The bar at the bottom walks through what is left to decide.</p>
+            {:else}
+              <Seg
+                label="What to show"
+                name="view"
+                options={[
+                  { value: "changes", label: "With proposed changes" },
+                  { value: "adopted", label: "Adopted text only" },
+                ]}
+                bind:value={() => view ?? "changes", setView}
+              />
+            {/if}
             <a class="btn is-plain" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
+            {#if meetKey !== null && !kept}
+              <button type="button" class="btn" bind:this={startButton} disabled={!!$writeRecovery} onclick={() => void startMeeting()}>
+                Start meeting
+              </button>
+            {/if}
           </div>
+          {#if kept && !meeting}
+            <MeetingMinutes
+              {set}
+              m={kept}
+              fresh={endedHere === ends(kept)}
+              toast={(text) => toaster?.show(text)}
+              onResume={() => resume(kept)}
+              onDismiss={() => void dismiss()}
+            />
+          {/if}
         {/if}
         {#if showChanges}
           {@const count = drawn.length - hiddenIds.size}
@@ -1493,7 +1630,7 @@
               {@render draftRow(b)}
             {:else if unitAt.has(i)}
               {@const u = unitAt.get(i)!}
-              <div class="text-row" data-unit={u.first}>
+              <div class="text-row" class:is-now={u.first === itemUnit} data-unit={u.first}>
                 <div class="text-cell">
                   <div class="no-print">
                     <DrawnText
@@ -1520,6 +1657,7 @@
                       {set}
                       {p}
                       {role}
+                      inBar={meeting?.cur ?? undefined}
                       docId={cur.id}
                       open={openNotes.has(noteKey(u.first, p.id))}
                       hidden={hiddenIds.has(p.id)}
@@ -1569,6 +1707,17 @@
       {#if porcupineVisit && $snapshot?.easterEggs !== false}<Porcupine />{/if}
     </div>
   </div>
+  {#if meeting}
+    <MeetingBar
+      {set}
+      m={meeting}
+      {role}
+      unanswered={(number) => (suggested?.get(number) ?? []).filter((s) => s.open).length}
+      blocked={unsaved}
+      toast={(text) => toaster?.show(text)}
+      onKeep={keep}
+    />
+  {/if}
   {#if !edit}<button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}>Contents</button>{/if}
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
   <Toast bind:this={toaster} />

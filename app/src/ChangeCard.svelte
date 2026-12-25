@@ -27,6 +27,7 @@
     reading,
     stale,
     held = $bindable(false),
+    inMeeting = false,
     onRead,
     onType,
     onSent,
@@ -49,6 +50,8 @@
     stale: boolean;
     /** A suggestion was sent and its answer is not known: its words stay as they were sent. */
     held?: boolean;
+    /** The meeting is on this proposal: what the committee agrees is recorded, so that button leads. */
+    inMeeting?: boolean;
     onRead: () => void;
     onType: (patch: Partial<TextDraft>) => void;
     onSent: (how: How, id: string, rivals: string[], key: string, to: string) => void;
@@ -281,6 +284,18 @@
   }
 </script>
 
+{#snippet agreeButton()}
+  <button
+    type="button"
+    class="btn is-wrap"
+    class:is-primary={!main || inMeeting}
+    disabled={offFor("agree")}
+    onclick={() => void send("agree")}
+  >
+    Record as agreed wording
+  </button>
+{/snippet}
+
 {#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
         {t.blank}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
@@ -383,16 +398,20 @@
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
     </p>{/if}
   <div class="toolbar">
+    {#if inMeeting && agree}{@render agreeButton()}{/if}
     {#if main}
-      <button type="button" class="btn is-primary is-wrap" disabled={offFor(main)} aria-busy={busy} onclick={() => void send(main)}>
+      <button
+        type="button"
+        class="btn is-wrap"
+        class:is-primary={!(inMeeting && agree)}
+        disabled={offFor(main)}
+        aria-busy={busy}
+        onclick={() => void send(main)}
+      >
         {main === "save" ? "Save" : again}
       </button>
     {/if}
-    {#if agree}
-      <button type="button" class="btn is-wrap" class:is-primary={!main} disabled={offFor("agree")} onclick={() => void send("agree")}>
-        Record as agreed wording
-      </button>
-    {/if}
+    {#if agree && !inMeeting}{@render agreeButton()}{/if}
     <button type="button" class="btn is-plain" disabled={busy} onclick={onDiscard}>Discard</button>
     {#if d.mode === "suggest" ? agree : d.mode !== "idea"}
       <button type="button" class="btn is-plain is-wrap" disabled={busy || signedOut || isStale || unsettled} onclick={onFull}>

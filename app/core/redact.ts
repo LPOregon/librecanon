@@ -119,6 +119,7 @@ const consideration = (e: ConsiderationEntry): ConsiderationEntry => ({
 });
 
 const state = (e: StateEvent): StateEvent => ({
+  id: e.id,
   event: e.event,
   by: ANONYMOUS,
   date: e.date,

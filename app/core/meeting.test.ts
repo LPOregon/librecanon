@@ -1,0 +1,278 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { stepOf } from "./chairStep";
+import {
+  agendaOf,
+  decidedSince,
+  foldPending,
+  IN_ERROR,
+  isAhead,
+  joinItems,
+  lastEvent,
+  leftToDecide,
+  minutesOf,
+  readMeeting,
+  undoable,
+  type Meeting,
+} from "./meeting";
+import type { SetSnapshot, Snapshot, SnapProposal, StateEvent, StatusEntry } from "./snapshot";
+
+const sets = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets;
+const base = sets.find((s) => s.id === "birthday-party")!;
+const TODAY = "2026-12-25";
+const DATE = "2026-12-20";
+
+/** Only the named proposals, patched, so that a whole agenda reads at a glance. */
+const only = (patches: Record<string, Partial<SnapProposal>>): SetSnapshot => ({
+  ...base,
+  proposals: base.proposals.filter((p) => patches[p.id]).map((p) => ({ ...p, ...patches[p.id] })),
+});
+const of = (set: SetSnapshot, id: string) => set.proposals.find((p) => p.id === id)!;
+const entry = (id: string, status: string, over: Partial<StatusEntry> = {}): StatusEntry => ({
+  id,
+  status,
+  date: DATE,
+  by: "Secretname",
+  ...over,
+});
+const decided = (id: string, status: string, over: Partial<StatusEntry> = {}): Partial<SnapProposal> => ({
+  locked: true,
+  status,
+  statusHistory: [entry(id, status, over)],
+});
+const held = (id: string, to: string, note?: string): StateEvent => ({
+  id,
+  event: "held-over",
+  by: "Secretname",
+  date: DATE,
+  to,
+  ...(note && { note }),
+});
+const agenda = (patches: Record<string, Partial<SnapProposal>>) => agendaOf(only(patches), TODAY);
+const at = (over: Partial<Meeting> = {}): Meeting => ({ since: 10, items: [], cur: null, ...over });
+const title = (id: string) => `#${id} ${base.proposals.find((p) => p.id === id)!.title}`;
+
+test("the agenda is in the order of the text, amendments before what they amend, and an item with no place last", () => {
+  expect(agenda({ "1": {}, "1a": {}, "2": {} })).toEqual(["1a", "1", "2"]);
+  expect(agenda({ "2": {}, "1a": { parentId: "2", depth: 1 }, "1b": { parentId: "1a", depth: 2 }, "1": { edits: {} } })).toEqual([
+    "1b",
+    "1a",
+    "2",
+    "1",
+  ]);
+  expect(agenda({ "3": { edits: {} }, "2": { edits: {} } })).toEqual(["2", "3"]);
+});
+
+test("the documents come in the set's order", () => {
+  const lp = sets.find((s) => s.id === "lp-national")!;
+  const ids = agendaOf(lp, TODAY);
+  expect(ids.slice(0, 2).sort()).toEqual(["4", "8"]);
+  expect(ids.indexOf("4")).toBeLessThan(ids.indexOf("1"));
+});
+
+test("an item held over past today is left out, unless its vote is open or it amends an amendment", () => {
+  expect(agenda({ "1": { stateHistory: [held("1", "2099-01-14")] }, "2": { stateHistory: [held("2", TODAY)] } })).toEqual(["2"]);
+  expect(agenda({ "1": { locked: true, stateHistory: [held("1", "2099-01-14")] } })).toEqual(["1"]);
+  expect(
+    agenda({
+      "2": {},
+      "1a": { parentId: "2", depth: 1 },
+      "1b": { parentId: "1a", depth: 2, stateHistory: [held("1", "2099-01-14")] },
+    }),
+  ).toEqual(["1b", "1a", "2"]);
+});
+
+test("a decided proposal is on it only for an amendment, and nothing below one decided against or closed is", () => {
+  expect(agenda({ "2": decided("5", "recommended"), "3": {} })).toEqual(["3"]);
+  expect(agenda({ "2": decided("5", "recommended"), "1a": { parentId: "2" } })).toEqual(["1a", "2"]);
+  expect(agenda({ "2": decided("5", "not-recommended"), "1a": { parentId: "2" } })).toEqual([]);
+  expect(agenda({ "2": { state: "withdrawn" }, "1a": { parentId: "2" } })).toEqual([]);
+});
+
+test("what comes up during the meeting joins before what it amends, or at the end, and nothing leaves or moves", () => {
+  const set = only({ "1": {}, "2": decided("11", "recommended"), "3": {}, "3a": { parentId: "3" } });
+  expect(joinItems(set, ["2", "3"], TODAY)).toEqual(["2", "3a", "3", "1"]);
+  expect(joinItems(set, ["2", "3a", "3", "1"], TODAY)).toEqual(["2", "3a", "3", "1"]);
+});
+
+test("the count is of items decided since the meeting began", () => {
+  const set = only({ "1": decided("5", "recommended"), "2": decided("11", "recommended"), "3": {} });
+  expect(decidedSince(set, at({ items: ["1", "2", "3", "gone"] }))).toBe(1);
+});
+
+test("the last event is the highest id of any kind, corrections included or not present", () => {
+  const set = only({ "1": decided("5", "recommended"), "2": { stateHistory: [held("12", TODAY)] } });
+  expect(lastEvent(set)).toBe(12);
+  expect(lastEvent(only({ "1": { statusHistory: [], considerationHistory: [], stateHistory: [] } }))).toBe(0);
+});
+
+test("a fold is pending for an adopted amendment that is not part of the proposal yet", () => {
+  const pending = (child: Partial<SnapProposal>, parent: Partial<SnapProposal> = {}) =>
+    foldPending(only({ "2": parent, "1a": { parentId: "2", ...child } }), "1a");
+  expect(pending(decided("11", "adopted"))).toBe(true);
+  expect(pending(decided("11", "rejected"))).toBe(false);
+  expect(pending({})).toBe(false);
+  expect(pending({ ...decided("11", "adopted"), state: "closed" })).toBe(false);
+  expect(pending(decided("11", "adopted"), decided("5", "recommended"))).toBe(false);
+  expect(foldPending(only({ "2": {} }), "2")).toBe(false);
+});
+
+test("Undo reaches the last decision recorded from the bar, while it stands, is not folded and the meeting runs", () => {
+  const set = only({ "2": decided("11", "recommended"), "3": decided("12", "recommended") });
+  expect(undoable(set, at({ last: 11 }))).toMatchObject({ p: { id: "2" }, label: "Recommended" });
+  expect(undoable(set, at())).toBeNull();
+  expect(undoable(set, at({ last: 11, until: 12 }))).toBeNull();
+  const reopened = only({
+    "2": { statusHistory: [entry("11", "recommended"), entry("12", "discussing", { reconsiders: "11", note: IN_ERROR })] },
+  });
+  expect(undoable(reopened, at({ last: 11 }))).toBeNull();
+  expect(undoable(only({ "2": {}, "1a": { ...decided("11", "adopted"), parentId: "2", state: "closed" } }), at({ last: 11 }))).toBeNull();
+});
+
+test("the minutes list each decision with its manner, in the order recorded, and no recorder's name", () => {
+  const set = only({
+    "2": decided("13", "recommended", { tally: { yes: 7, no: 2, abstain: 0 } }),
+    "3": decided("11", "not-recommended", { consensus: true }),
+    "1": decided("9", "recommended"),
+    "1a": {
+      ...decided("14", "adopted", { withoutObjection: true }),
+      parentId: "2",
+      state: "closed",
+      stateHistory: [{ id: "15", event: "fold", by: "Secretname", date: DATE }],
+    },
+    "5": { stateHistory: [held("16", "2099-01-14", "waiting for counsel.")] },
+  });
+  expect(minutesOf(set, at())).toEqual([
+    `${title("3")}: Not recommended, by consensus`,
+    `${title("2")}: Recommended, 7 yes, 2 no, 0 abstain`,
+    `${title("1a")}: Adopted, without objection; folded into #2`,
+    `${title("5")}: held over until 14 Jan 2099 (waiting for counsel)`,
+  ]);
+  expect(minutesOf(set, at({ until: 13 }))).toHaveLength(2);
+  expect(JSON.stringify(minutesOf(set, at()))).not.toContain("Secretname");
+});
+
+test("a misclick is left out; a real reopening, and one of an earlier decision, is listed with its reason", () => {
+  const back = (id: string, of: string, note: string) => entry(id, "discussing", { reconsiders: of, note });
+  const slip = only({
+    "2": {
+      statusHistory: [entry("11", "recommended"), back("12", "11", IN_ERROR), entry("13", "not-recommended", { withoutObjection: true })],
+    },
+  });
+  expect(minutesOf(slip, at())).toEqual([`${title("2")}: Not recommended, without objection`]);
+  const earlier = only({ "2": { statusHistory: [entry("9", "recommended"), back("12", "9", IN_ERROR)] } });
+  expect(minutesOf(earlier, at())).toEqual([`${title("2")}: reopened (Recorded in error)`]);
+  const real = only({ "2": { statusHistory: [entry("11", "recommended", { withoutObjection: true }), back("12", "11", "new facts")] } });
+  expect(minutesOf(real, at())).toEqual([`${title("2")}: Recommended, without objection`, `${title("2")}: reopened (new facts)`]);
+});
+
+test("undoing an amendment lists the earlier decision it reopened above, whatever the reason says", () => {
+  const set = only({
+    "2": { statusHistory: [entry("9", "recommended"), entry("13", "discussing", { reconsiders: "9", note: IN_ERROR })] },
+    "1a": {
+      parentId: "2",
+      statusHistory: [entry("11", "adopted"), entry("12", "pending", { reconsiders: "11", note: IN_ERROR })],
+    },
+  });
+  expect(minutesOf(set, at())).toEqual([`${title("2")}: reopened (Recorded in error)`]);
+});
+
+test("a count corrected on an earlier decision and a vote closed without a result are listed with their reasons", () => {
+  const fix = (id: string) => ({
+    id,
+    tally: { yes: 7, no: 2, abstain: 0 },
+    reason: "miscounted.",
+    source: "the tally sheet",
+    by: "Secretname",
+    date: DATE,
+    recordedAt: `${DATE}T10:00:00Z`,
+  });
+  const tally = { yes: 6, no: 2, abstain: 0 };
+  const set = only({
+    "1": decided("9", "recommended", { tally, corrections: [fix("12")] }),
+    "2": decided("11", "recommended", { tally, corrections: [fix("13")] }),
+    "3": { considerationHistory: [{ id: "14", action: "release", boundRev: 1, by: "Secretname", date: DATE, authorization: "no quorum" }] },
+    "5": { state: "withdrawn", stateHistory: [{ id: "15", event: "withdraw", by: "Secretname", date: DATE }] },
+  });
+  expect(minutesOf(set, at())).toEqual([
+    `${title("2")}: Recommended, 7 yes, 2 no, 0 abstain · corrected`,
+    `${title("1")}: count corrected to 7 yes, 2 no, 0 abstain (miscounted)`,
+    `${title("3")}: vote closed without a result (no quorum)`,
+  ]);
+});
+
+test("a hold that no longer stands is not listed", () => {
+  const twice = only({ "2": { stateHistory: [held("11", "2099-01-14"), held("12", "2099-02-14")] } });
+  expect(minutesOf(twice, at())).toEqual([`${title("2")}: held over until 14 Feb 2099`]);
+  const settled = only({ "2": { ...decided("12", "recommended", { withoutObjection: true }), stateHistory: [held("11", "2099-01-14")] } });
+  expect(minutesOf(settled, at())).toEqual([`${title("2")}: Recommended, without objection`]);
+});
+
+test("an agreed wording is listed with its new words only", () => {
+  const sha = base.documents[0]!.base.sha;
+  const wording = (rev: number, text: string) => ({
+    boundRev: rev,
+    baseShas: { bylaws: sha },
+    blanks: {},
+    edits: { bylaws: { baseSha: sha, edits: [[156, 156, ["Kept sentence.", text]] as [number, number, string[]]] } },
+  });
+  const agree = {
+    id: "11",
+    action: "agree" as const,
+    by: "Secretname",
+    date: DATE,
+    boundRev: 2,
+    wording: wording(2, "Within ten days."),
+    fromRev: 1,
+    fromWording: wording(1, "Within two weeks."),
+  };
+  const set = only({ "2": { considerationHistory: [agree] } });
+  expect(minutesOf(set, at())).toEqual([`${title("2")}: wording agreed, Within ten days.`]);
+  expect(minutesOf(set, at({ since: 11 }))).toEqual([]);
+});
+
+test("a kept meeting is read back only by the chair, about this record, and never half-read", () => {
+  const set = only({ "1": decided("5", "recommended"), "2": {} });
+  const m: Meeting = { since: 5, items: ["1", "2"], cur: "2", last: 5 };
+  const read = (v: unknown, role: string | undefined = "chair") => readMeeting(JSON.stringify(v), set, role);
+  expect(read(m)).toEqual(m);
+  expect(read(m, "member")).toBeNull();
+  expect(readMeeting(JSON.stringify(m), set, undefined)).toBeNull();
+  expect(readMeeting(null, set, "chair")).toBeNull();
+  expect(readMeeting("{nope", set, "chair")).toBeNull();
+  for (const bad of [null, 7, [], { ...m, since: "5" }, { ...m, since: 6 }, { ...m, items: "1" }, { ...m, items: [1] }])
+    expect(read(bad)).toBeNull();
+  expect(read({ ...m, items: ["2", "gone", "2"], cur: "gone", last: "x" })).toEqual({ since: 5, items: ["2"], cur: null });
+  expect([
+    isAhead(JSON.stringify({ ...m, since: 6 }), set),
+    isAhead(JSON.stringify(m), set),
+    isAhead("{nope", set),
+    isAhead(null, set),
+  ]).toEqual([true, false, false, false]);
+});
+
+test("in a meeting an item is decided without opening its vote first, unless that reopens a decision above it", () => {
+  const kind = (patches: Record<string, Partial<SnapProposal>>, id: string, role = "chair") => {
+    const set = only(patches);
+    return stepOf(set, of(set, id), role, true).kind;
+  };
+  expect(kind({ "2": {} }, "2")).toBe("open");
+  expect(kind({ "2": {} }, "2", "member")).toBe("none");
+  expect(kind({ "2": decided("5", "recommended"), "1a": { parentId: "2" } }, "1a")).toBe("closed");
+  expect(kind({ "2": {}, "1a": { parentId: "2" } }, "2")).toBe("first");
+});
+
+test("what is left leaves out the decided, the held over and what is no longer open, in the agenda's order", () => {
+  const items = ["1a", "1", "2", "3"];
+  const left = (patches: Record<string, Partial<SnapProposal>>) =>
+    leftToDecide(only({ "1a": {}, "1": {}, "2": {}, "3": {}, ...patches }), { items, since: 10 }, TODAY);
+  expect(left({})).toEqual(items);
+  expect(left({ "1": decided("11", "recommended") })).toEqual(["1a", "2", "3"]);
+  expect(left({ "2": { stateHistory: [held("11", "2099-01-14")] } })).toEqual(["1a", "1", "3"]);
+  expect(left({ "2": { stateHistory: [held("11", TODAY)] } })).toEqual(items);
+  expect(left({ "3": { state: "withdrawn" } })).toEqual(["1a", "1", "2"]);
+  // Held over before the meeting with its vote open: on the agenda, so still to settle until it is put off again.
+  expect(left({ "2": { locked: true, stateHistory: [held("9", "2099-01-14")] } })).toEqual(items);
+  expect(left({ "2": { locked: true, stateHistory: [held("9", "2099-01-14"), held("11", "2099-02-14")] } })).toEqual(["1a", "1", "3"]);
+  expect(leftToDecide(only({ "1": {} }), { items, since: 10 }, TODAY)).toEqual(["1"]);
+});

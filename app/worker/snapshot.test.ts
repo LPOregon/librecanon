@@ -285,8 +285,8 @@ describe("a proposal", () => {
       },
     ]);
     expect(p?.stateHistory).toEqual([
-      { event: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" },
-      { event: "restore", by: "Pat Member", date: "2026-11-14" },
+      { id: expect.stringMatching(/^\d+$/), event: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" },
+      { id: expect.stringMatching(/^\d+$/), event: "restore", by: "Pat Member", date: "2026-11-14" },
     ]);
   });
 

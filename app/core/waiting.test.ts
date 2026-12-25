@@ -59,7 +59,7 @@ test("an adopted-text comment naming me waits while newer than what I saw and no
 });
 
 test("the chair also has open votes, held-over items come due and adopted amendments not folded", () => {
-  const held = (to: string) => [{ event: "held-over" as const, by: "C", date: "2026-12-01", to }];
+  const held = (to: string) => [{ id: "1", event: "held-over" as const, by: "C", date: "2026-12-01", to }];
   const set = setOf(
     make({ id: "1", locked: true }),
     make({ id: "1a", parentId: "1", locked: true, status: "kept" }),

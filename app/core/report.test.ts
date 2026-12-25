@@ -634,7 +634,9 @@ describe("published packets", () => {
 describe("standingOf", () => {
   const s = birthdayParty();
   const ids = (list: SnapProposal[]) => list.map((p) => p.id);
-  const held = (to: string): Partial<SnapProposal> => ({ stateHistory: [{ event: "held-over", by: "Chair", date: "2026-12-01", to }] });
+  const held = (to: string): Partial<SnapProposal> => ({
+    stateHistory: [{ id: "1", event: "held-over", by: "Chair", date: "2026-12-01", to }],
+  });
   it("counts top-level proposals by what the committee has done with them", () => {
     const now = standingOf(
       withProposals(s, [
@@ -648,7 +650,7 @@ describe("standingOf", () => {
         mk(s, "g", 8, "G", held("2026-12-02")),
         mk(s, "b.a1", 9, "Amendment", { parentId: "b" }),
         recommend(mk(s, "c.a1", 10, "Amendment", { parentId: "c" }), "adopted"),
-        mk(s, "w", 11, "W", { state: "closed", stateHistory: [{ event: "withdraw", by: "Chair", date: "2026-12-01" }] }),
+        mk(s, "w", 11, "W", { state: "closed", stateHistory: [{ id: "1", event: "withdraw", by: "Chair", date: "2026-12-01" }] }),
       ]),
     );
     expect(now.inReport.map((g) => [g.label, ids(g.proposals)])).toEqual([
@@ -719,7 +721,7 @@ describe("publishChecklist", () => {
     expect(list.undecided.map((p) => p.id)).toEqual(["u"]);
   });
   it("files a proposal held over to a later date apart from the ones with no recorded decision, and lets a past hold lapse", () => {
-    const hold = (to: string) => [{ event: "held-over" as const, by: "Chair", date: "2026-11-01", to }];
+    const hold = (to: string) => [{ id: "1", event: "held-over" as const, by: "Chair", date: "2026-11-01", to }];
     const set = withProposals(s, [
       inPkg("a", 1),
       mk(s, "h", 2, "H", { stateHistory: hold("2099-01-14") }),

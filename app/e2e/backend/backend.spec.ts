@@ -2422,3 +2422,100 @@ test("a non-voting member's wording for the adopted text goes to the chair, who 
   await chair.getByRole("link", { name: /Open proposal/ }).click();
   await expect(chair.getByText("Suggested by Quinn Quiet").first()).toBeVisible();
 });
+
+test("the chair walks an agenda over two documents: the Worker takes each result with no vote opened, the undo, the fold and the wording", async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const set = "meeting";
+  const config = `v: 2
+id: meeting
+name: Meeting Committee
+short: Meeting
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Bylaws }
+  - { id: rules, file: rules.md, title: Rules }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal], decided: true, roles: [chair] }
+  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+  - { id: rejected, label: Rejected, applies_to: [amendment], decided: true, roles: [chair] }
+`;
+  const bylaws = "# Bylaws\n\n## Article I. Meetings\n\nThe deadline is ten days.\n";
+  const rules = "# Rules\n\n## Rule 1. Debate\n\nA speech may last five minutes.\n";
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": bylaws, "rules.md": rules } });
+  expect(imported.status(), await imported.text()).toBe(201);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair')`);
+  const propose = async (title: string, doc: string, base: string, text: string, parent?: number) => {
+    const res = await post(request, ADMIN_EMAIL, "/api/propose", {
+      set,
+      title,
+      sections: [],
+      ...(parent !== undefined && { parent }),
+      changes: [{ doc, baseSha: sha(base), text }],
+    });
+    expect(res.status(), await res.text()).toBe(201);
+    return (await res.json()) as { id: string; number: number };
+  };
+  const twenty = bylaws.replace("ten", "twenty");
+  const main = await propose("Extend the deadline", "bylaws", bylaws, twenty);
+  const amendment = await propose("Thirty instead", "bylaws", twenty, twenty.replace("twenty", "thirty"), main.number);
+  const speech = await propose("Shorter speeches", "rules", rules, rules.replace("five", "three"));
+
+  const page = await (
+    await browser.newContext({ extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
+  ).newPage();
+  await page.goto(`/#/${set}/text`);
+  const bar = page.getByRole("region", { name: "Meeting", exact: true });
+  const press = (name: string) => bar.getByRole("button", { name, exact: true }).click();
+  const counter = bar.getByRole("button", { name: / decided$/ });
+  await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+  await expect(counter).toHaveText("Item 1 of 3 · 0 decided");
+  await expect(bar.locator(".what")).toContainText(`amendment to #${main.id}`);
+  await press("Rejected");
+  await press("By consensus");
+  await expect(counter).toHaveText("Item 2 of 3 · 1 decided");
+  await press("Undo");
+  await expect(counter).toHaveText("Item 1 of 3 · 0 decided");
+  await press("Adopted");
+  await press("Without objection");
+  await expect(bar).toContainText(`Last recorded: #${amendment.id}, Adopted.`);
+  await press("Next item");
+  await expect(counter).toHaveText("Item 2 of 3 · 1 decided");
+  // The proposal reads as amended before it is decided.
+  await expect(page.locator(`.doc ins[data-owners~="${main.id}"]`).first()).toContainText("thirty");
+  await press("Recommended");
+  await press("Without objection");
+
+  // The last item is in the other document, which opens by itself.
+  await expect(counter).toHaveText("Item 3 of 3 · 2 decided");
+  await expect(page.locator(".doc")).toContainText("A speech may last");
+  await expect(page.locator(".text-row.is-now")).toBeInViewport();
+  await page.locator(`.margin-card[data-proposal-id="${speech.id}"]`).first().getByRole("button", { name: "Change the wording" }).click();
+  const field = page.getByRole("textbox", { name: "Wording of this paragraph" });
+  await field.fill("A speech may last four minutes.");
+  await page.getByRole("button", { name: "Record as agreed wording" }).click();
+  await expect(field).toHaveCount(0);
+  await expect(counter).toHaveText("Item 3 of 3 · 2 decided");
+  await press("Not recommended");
+  await bar.getByLabel("Yes", { exact: true }).fill("2");
+  await bar.getByLabel("No", { exact: true }).fill("5");
+  await bar.getByLabel("Abstain", { exact: true }).fill("1");
+  await press("Record count");
+  await expect(bar.locator(".what")).toHaveText("Nothing left to decide.");
+  await press("End meeting");
+  const list = page.getByRole("region", { name: /^For the minutes/ }).getByRole("listitem");
+  await expect(list).toHaveText([
+    `#${amendment.id} Thirty instead: Adopted, without objection; folded into #${main.id}`,
+    `#${main.id} Extend the deadline: Recommended, without objection · as amended`,
+    `#${speech.id} Shorter speeches: wording agreed, A speech may last four minutes.`,
+    new RegExp(`^#${speech.id} Shorter speeches: Not recommended, .*2.*5.*1`),
+  ]);
+  await page.reload();
+  await expect(list).toHaveCount(4);
+});

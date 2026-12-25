@@ -2,12 +2,13 @@
   // The chair's next step on one proposal, between meetings (SPEC §5): open the vote, record its result, and put either right.
   // Drawn from the record alone, so a snapshot that moves the proposal redraws the step; an open form and what is typed in it are only here.
   import { tick, untrack } from "svelte";
-  import { stepOf } from "../core/chairStep";
+  import { recordLines, stepOf } from "../core/chairStep";
   import { refusalText, saveWrite, type WriteRequest } from "../core/client";
-  import { mannerText } from "../core/decision";
+  import { mannerText, standingDecision } from "../core/decision";
   import { ownParent } from "../core/edit/draft";
   import { listed } from "../core/edit/inline";
   import { fmtDate } from "../core/format";
+  import { IN_ERROR } from "../core/meeting";
   import { dropsOf, heldOver, reopensAbove } from "../core/proposalView";
   import { markOwnActivity } from "../core/proposalActivity";
   import { conflictMap, packageList } from "../core/report";
@@ -24,6 +25,7 @@
     role,
     toast,
     pageRecovers = false,
+    meeting,
   }: {
     set: SetSnapshot;
     p: SnapProposal;
@@ -31,13 +33,24 @@
     toast: (text: string) => void;
     /** The page has its own notice and check for a write with no answer, so the step shows none. */
     pageRecovers?: boolean;
+    /** In the meeting's bar: today is the date, an adopted amendment is folded when the chair goes on, and the bar decides what comes next. */
+    meeting?: {
+      /** Says why and answers true while something typed in the text is not sent. */
+      blocked: () => boolean;
+      /** What became of a result or a hold on `id`: the outcome's kind, or the refusal's code. `found` tells whether a record shows it. */
+      done: (id: string, became: string, found: (set: SetSnapshot, p: SnapProposal) => boolean) => void;
+      /** A write is in flight, from this step or from the item another tab moved on from. */
+      busy: boolean;
+      sending: (on: boolean) => void;
+      go: (id: string) => void;
+    };
   } = $props();
 
   const uid = $props.id();
   // The person's own day, never the Worker's UTC day: that reads as tomorrow in the evening.
   const today = () => new Date().toLocaleDateString("en-CA");
 
-  const step = $derived(stepOf(set, p, role));
+  const step = $derived(stepOf(set, p, role, !!meeting));
   let form = $state<"result" | "hold" | "close" | "reopen" | "correct" | null>(null);
   /** The outcome being recorded, by status id. */
   let chosen = $state("");
@@ -88,9 +101,9 @@
   } as const;
   const untilError = $derived(!tried ? null : !until ? "Say until when." : until < today() ? "Choose today or a later date." : null);
 
-  // Read only while the form is open: it merges pairs.
+  // Read only while the form is open, or for the meeting's one item: it merges pairs.
   const rivals = $derived.by(() => {
-    if (!outcome?.in_package) return [];
+    if (!(meeting ? step.kind === "open" && step.outcomes.some((s) => s.in_package) : outcome?.in_package)) return [];
     const inReport = packageList(set);
     return (conflictMap(set, p.id).get(p.id) ?? []).flatMap((id) => {
       const rival = inReport.find((x) => x.id === id);
@@ -126,12 +139,19 @@
     if (step.kind === "none") error = null;
   });
   /** For the page's own check of the record: whether the write it settles was sent from here, and focus back to the step. */
-  export const awaitingRecord = () => unsure;
+  export const awaitingRecord = () => unsure && step.kind !== "none";
+  /** Something is typed in the open form, and would be lost. */
+  export const typed = () => {
+    if (form === null) return false;
+    const was = form === "correct" && step.kind === "decided" ? step.count : null;
+    const counted = was ? count.yes !== String(was.yes) || count.no !== String(was.no) || count.abs !== String(was.abstain) : false;
+    return counted || [ballot, until, why, source, ...(was ? [] : [count.yes, count.no, count.abs])].some((x) => x.trim() !== "");
+  };
   export const focus = () => {
     section?.focus();
     return !!section;
   };
-  const off = $derived(busy || $writeRecovery !== null);
+  const off = $derived(busy || !!meeting?.busy || $writeRecovery !== null);
 
   /** The button that was pressed may be gone, or the whole step; someone who went on to another field stays there. */
   async function keepFocus(pressed: Element | null = null) {
@@ -146,10 +166,12 @@
    * Answers with what became of it: the outcome's kind, or the refusal's code.
    */
   async function send(request: WriteRequest, said: string | null, words: Record<string, string> = {}): Promise<string> {
+    if (meeting?.blocked()) return "blocked";
     const pressed = document.activeElement;
     let problem: string | null = null;
     card = section?.closest<HTMLElement>(".margin-card, .zone") ?? null;
     busy = true;
+    meeting?.sending(true);
     error = null;
     unsure = false;
     try {
@@ -183,6 +205,7 @@
       return "failed";
     } finally {
       busy = false;
+      meeting?.sending(false);
       await tick();
       // With the step gone there is nowhere here to say it.
       if (section) error = problem;
@@ -248,14 +271,14 @@
   };
 
   /** Puts an adopted amendment's words into its parent's; read from the store, where the adoption just recorded is. */
-  const foldIn = (said: string | null) => {
+  export const foldIn = (said: string | null, q: SnapProposal = p) => {
     const now =
       snapshot
         .get()
         ?.sets.find((s) => s.id === set.id)
-        ?.proposals.find((x) => x.number === p.number) ?? p;
+        ?.proposals.find((x) => x.number === q.number) ?? q;
     const body = { set: set.id, expectedRev: now.revision, date: today() };
-    return send((post) => post(`/api/proposal/${p.number}/fold`, body), said, {
+    return send((post) => post(`/api/proposal/${q.number}/fold`, body), said, {
       folded: "It is already folded in.",
       "stale-revision": "Its wording changed since this page was read. Read it again, then fold it in.",
     });
@@ -281,11 +304,22 @@
     };
     const { id, parentId } = p;
     const foldable = parentId !== undefined && outcome.enables_fold === true && !ownParent(set, p)?.minorityReport;
-    const folds = foldable && role === "chair"; // only the chair folds
-    const said = `#${id} recorded as ${label}, ${mannerText(how)}.${foldable && !folds ? ` The chair still has to fold it into #${parentId}.` : ""}`;
+    const folds = foldable && role === "chair" && !meeting; // only the chair folds; in a meeting, on going on
+    const later =
+      !foldable || folds
+        ? ""
+        : meeting
+          ? ` It is folded into #${parentId} when you go on.`
+          : ` The chair still has to fold it into #${parentId}.`;
+    const said = `#${id} recorded as ${label}, ${mannerText(how)}.${later}`;
     const recorded = await send((post) => post("/api/status", body), folds ? null : said, {
       decided: "A result is already recorded.",
       "stale-revision": STALE_RESULT,
+    });
+    meeting?.done(id, recorded, (now, q) => {
+      const standing = standingDecision(now, q);
+      // The Worker adds "as amended" itself, so it is not part of what was sent.
+      return standing?.status === status && mannerText({ ...standing, asAmended: undefined }) === mannerText(how);
     });
     if (!folds || recorded !== "saved") return;
     const became = await foldIn(null);
@@ -305,10 +339,16 @@
       return void show('[aria-invalid="true"]');
     const at = { set: set.id, date: today() };
     if (form === "hold") {
+      const { id } = p;
       const body = { ...at, to: until, note };
       return void send((post) => post(`/api/proposal/${p.number}/hold-over`, body), `#${p.id} held over until ${fmtDate(until)}.`, {
         decided: "A result is already recorded.",
-      });
+      }).then((became) =>
+        meeting?.done(id, became, (now, q) => {
+          const held = heldOver(now, q);
+          return held?.to === body.to && held.note === note;
+        }),
+      );
     }
     if (form === "close") {
       const body = { ...at, number: p.number, event: "return_to_drafting", note };
@@ -336,6 +376,17 @@
       ...voteCount("tally", count, []),
     };
     void send((post) => post(`/api/proposal/${p.number}/correction`, body), `Count corrected. The decision on #${p.id} stands.`);
+  };
+  /** Takes back the decision just recorded: it stays in the history as a slip. One that would reopen others is shown first. */
+  export const undo = () => {
+    if (off || step.kind !== "decided") return;
+    if (reopensAbove(set, p).length) {
+      // Its reason goes on every decision it reopens, and only the one below is a slip.
+      return start("reopen");
+    }
+    const reconsidersEventId = Number(step.standing.id);
+    const body = { set: set.id, date: today(), number: p.number, event: "status", reconsidersEventId, note: IN_ERROR, reopens: [] };
+    void send((post) => post("/api/status", body), `#${p.id} is open again. Its history keeps the result as recorded in error.`);
   };
   /** The amendment's own row is in this note; on its full record there is none, and the link goes there. */
   const toRow = (e: MouseEvent) => {
@@ -446,19 +497,47 @@
   </form>
 {/snippet}
 
+{#snippet rivalLine(r: { id: string; label: string })}
+  <p class="meta" role="note">Competes with #{r.id} ({r.label}): only one of them can pass.</p>
+{/snippet}
+
 {#snippet opens(which: "hold" | "close" | "reopen" | "correct", label: string)}
   <button type="button" class="btn is-plain" data-opens={which} disabled={off} onclick={() => start(which)}>{label}</button>
 {/snippet}
 
 {#if step.kind !== "none"}
-  <div class="step" role="group" aria-label="Decision on #{p.id}" tabindex="-1" data-step={p.id} bind:this={section}>
-    {#if role === "chair"}<p class="meta">Chair</p>{/if}
+  <div
+    class="step"
+    class:is-bar={!!meeting}
+    role="group"
+    aria-label="Decision on #{p.id}"
+    tabindex="-1"
+    data-step={p.id}
+    bind:this={section}
+  >
+    {#if role === "chair" && !meeting}<p class="meta">Chair</p>{/if}
+    {#if meeting && form === null}
+      {#each recordLines(set, p).lines as line, i (i)}<p class="meta">{line}</p>{/each}
+      {#each rivals as r (r.id)}{@render rivalLine(r)}{/each}
+    {/if}
     {#if step.kind === "first"}
       <p>
         {step.why === "fold" ? "Fold" : "Decide"}
         <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: step.child.id })} onclick={toRow}>#{step.child.id}</a>
         {step.why === "fold" ? "in first: it is adopted and not yet part of this wording." : "first: it changes this proposal."}
       </p>
+      {#if meeting}
+        {@const child = step.child}
+        <div class="toolbar">
+          {#if step.why === "fold"}
+            <button type="button" class="btn" disabled={off} onclick={() => void foldIn(`#${child.id} folded into #${p.id}.`, child)}>
+              Fold in
+            </button>
+          {:else}
+            <button type="button" class="btn" disabled={off} onclick={() => meeting.go(child.id)}>Go to #{child.id}</button>
+          {/if}
+        </div>
+      {/if}
     {:else if form === "hold" && applies}
       {@render reasonForm("hold", "Hold over")}
     {:else if form === "close" && applies}
@@ -474,29 +553,31 @@
         <button type="button" class="btn" disabled={off} onclick={() => void openVote(reopens)}>Open the vote</button>
         {@render opens("hold", "Hold over")}
       </div>
-      <p class="meta">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
+      {#if !meeting}
+        <p class="meta">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
+      {/if}
     {:else if step.kind === "open"}
       {#if outcome}
         <div class="fields">
-          <label class="field">
-            <span>Decided on</span>
-            <input
-              type="date"
-              min="2000-01-01"
-              max={today()}
-              bind:value={date}
-              aria-invalid={!!dateError}
-              aria-describedby={dateError ? `${uid}-date` : undefined}
-            />
-            {#if dateError}<span class="error" id="{uid}-date" aria-hidden="true">Decided on {dateError}.</span>{/if}
-          </label>
-          <label class="field">
-            <span>Ballot or meeting</span>
-            <input type="text" maxlength="200" placeholder="optional" autocomplete="off" bind:value={ballot} />
-          </label>
-          {#each rivals as r (r.id)}
-            <p class="meta" role="note">Competes with #{r.id} ({r.label}): only one of them can pass.</p>
-          {/each}
+          {#if !meeting}
+            <label class="field">
+              <span>Decided on</span>
+              <input
+                type="date"
+                min="2000-01-01"
+                max={today()}
+                bind:value={date}
+                aria-invalid={!!dateError}
+                aria-describedby={dateError ? `${uid}-date` : undefined}
+              />
+              {#if dateError}<span class="error" id="{uid}-date" aria-hidden="true">Decided on {dateError}.</span>{/if}
+            </label>
+            <label class="field">
+              <span>Ballot or meeting</span>
+              <input type="text" maxlength="200" placeholder="optional" autocomplete="off" bind:value={ballot} />
+            </label>
+          {/if}
+          {#if !meeting || outcome.in_package}{#each rivals as r (r.id)}{@render rivalLine(r)}{/each}{/if}
           <p id="{uid}-how"><b>{outcome.label}.</b> How did the committee decide?</p>
           <div class="toolbar" role="group" aria-labelledby="{uid}-how">
             <button type="button" class="btn" disabled={off} onclick={() => void record("consent")}>Without objection</button>
@@ -534,7 +615,7 @@
         {#if step.chair}
           <div class="toolbar">
             {@render opens("hold", "Hold over")}
-            {@render opens("close", "Close the vote")}
+            {#if !meeting}{@render opens("close", "Close the vote")}{/if}
           </div>
         {/if}
       {/if}
@@ -548,7 +629,7 @@
         {@render opens("reopen", "Reopen")}
         {#if step.count}{@render opens("correct", "Correct the record")}{/if}
       </div>
-      {#if step.count}
+      {#if step.count && !meeting}
         <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
       {/if}
     {/if}
@@ -563,6 +644,25 @@
     gap: var(--s-2);
     padding-block: var(--s-2);
     border-block: 1px solid var(--line);
+  }
+  /* In the bar the buttons run along one line; an open form has the lines below to itself. */
+  .step.is-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-3);
+    padding-block: 0;
+    border-block: 0;
+  }
+  .step.is-bar:has(form),
+  .is-bar form {
+    flex: 1 0 100%;
+  }
+  .is-bar form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--s-2) var(--s-3);
   }
   /* The grid's gap spaces the lines; on the full record a paragraph would add its own margin. */
   .step p {

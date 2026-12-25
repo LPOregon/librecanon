@@ -23,6 +23,13 @@
       .step { display: grid; gap: var(--s-2); padding-block: var(--s-2); border-block: 1px solid var(--line); }
       .step p { margin: 0; }
       .amendment { display: grid; gap: var(--s-2); padding-block: var(--s-2); }
+      /* Copied from MeetingBar.svelte and MeetingMinutes.svelte, which own them. */
+      .meeting-bar { display: grid; gap: var(--s-2); margin-top: var(--s-5); padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--paper); box-shadow: var(--shadow); font-size: var(--t-small); }
+      .meeting-bar p { margin: 0; }
+      .meeting-bar .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+      .meeting-bar .what { flex: 1 1 var(--tools-h); min-width: 0; }
+      .minutes { max-width: var(--measure); margin-block: var(--s-4); padding-block: var(--s-3); border-block: 1px solid var(--line); }
+      .minutes h2 { margin: 0; font-size: var(--t-body); }
     </style>
   </head>
   <body>
@@ -683,6 +690,21 @@ Fifteen members in good standing are a quorum.</textarea>
         </div>
         <!-- In the app this is fixed to the viewport below 48rem; static here so the reference can be read. -->
         <button class="btn sel-btn" style="position: static; margin-top: var(--s-4)">Contents</button>
+        <!-- The meeting's bar. In the app it is sticky at the bottom of the viewport; static here so the reference can be read. -->
+        <section class="meeting-bar" aria-label="Meeting">
+          <p class="meta">Last recorded: #8, Not recommended. <button type="button" class="btn is-plain">Undo</button></p>
+          <div class="line">
+            <button type="button" class="btn is-plain" aria-expanded="false">Item 3 of 21 · 2 decided</button>
+            <p class="what"><b class="id">#7a</b> Wren Ashby: Hold it in June, amendment to #7</p>
+            <div class="toolbar"><button type="button" class="btn">Adopted</button><button type="button" class="btn">Rejected</button><button type="button" class="btn is-plain">Hold over</button></div>
+            <div class="toolbar"><button type="button" class="btn is-plain">Previous item</button><button type="button" class="btn">Next item</button><button type="button" class="btn is-plain">End meeting</button></div>
+          </div>
+        </section>
+        <section class="minutes" aria-labelledby="demo-minutes">
+          <h2 id="demo-minutes">For the minutes: 2 recorded at this meeting</h2>
+          <ul><li>#8 Widen the purposes clause: Not recommended, by consensus</li><li>#7a Hold it in June: Adopted, without objection; folded into #7</li></ul>
+          <div class="toolbar"><button type="button" class="btn">Copy for the minutes</button><button type="button" class="btn is-plain">Resume meeting</button><button type="button" class="btn is-plain">Dismiss</button><a class="btn is-plain" href="#reports">Open the report</a></div>
+        </section>
       </section>
 
       <!-- REPORTS SCREEN -->

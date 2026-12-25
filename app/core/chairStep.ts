@@ -28,7 +28,8 @@ const openAbove = (set: SetSnapshot, p: SnapProposal): boolean => {
 const below = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
   set.proposals.filter((c) => c.parentId === p.id).flatMap((c) => [c, ...below(set, c)]);
 
-export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefined): Step => {
+/** `meeting`: the bar records in one step, so an item with nothing above it to reopen needs no open vote first (SPEC §5). */
+export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefined, meeting = false): Step => {
   const chair = role === "chair";
   const outcomes = eligibleStatuses(set, p, role).decided;
   if (p.state !== "open" || !openAbove(set, p) || (!chair && !outcomes.length)) return { kind: "none" };
@@ -53,7 +54,7 @@ export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefin
     below(set, p).find((c) => c.state === "open" && c.locked && !isDecided(set, c));
   if (blocking) return { kind: "first", child: blocking, why: "decide" };
   const reopens = reopensAbove(set, p);
-  if (p.locked) return { kind: "open", chair, outcomes, reopens };
+  if (p.locked || (meeting && !reopens.length)) return { kind: "open", chair, outcomes, reopens };
   return { kind: "closed", reopens };
 };
 
@@ -87,7 +88,7 @@ export const recordLines = (set: SetSnapshot, p: SnapProposal): { chip: string |
     lines.push(/[.!?]$/.test(line) ? line : `${line}.`);
   }
 
-  // `order` breaks a tie on one day: the status event's own id, and first for a hold-over, which has none.
+  // `order` breaks a tie on one day: the event's own id.
   const past: Array<{ date: string; order: number; text: string }> = [];
   for (const again of reopening) {
     const e = p.statusHistory.find((x) => x.id === again.reconsiders);
@@ -114,7 +115,7 @@ export const recordLines = (set: SetSnapshot, p: SnapProposal): { chip: string |
   }
   for (const e of p.stateHistory) {
     if (e.event !== "held-over" || (held && e === p.stateHistory.at(-1))) continue;
-    past.push({ date: e.date, order: 0, text: `Held over until ${fmtDate(e.to ?? "")}${tail(e.note)}` });
+    past.push({ date: e.date, order: Number(e.id), text: `Held over until ${fmtDate(e.to ?? "")}${tail(e.note)}` });
   }
   return { chip, lines, earlier: past.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order).map((x) => `Earlier: ${x.text}`) };
 };

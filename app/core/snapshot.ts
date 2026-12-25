@@ -200,6 +200,8 @@ export type ConsiderationEntry = {
 /** A change of the proposal's state, kept apart from its status history (SPEC §5): withdrawing, restoring, folding, closing with the cycle;
  * and holding it over to a later date (`to`), which changes nothing but is recorded with them. */
 export type StateEvent = {
+  /** Stringified `status_events.id`: which event came last. */
+  id: string;
   event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over";
   by: string;
   date: string;
