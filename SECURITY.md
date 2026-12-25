@@ -12,7 +12,8 @@ access tokens or other secrets in a report.
 ## Supported versions
 
 LibreCanon is pre-1.0. Fixes go into `main` and the next release; older releases are not patched. Instances with
-automatic updates on (the default) install new releases on their own, after a 48-hour wait (`SETUP.md`, Updating).
+automatic updates on (the default) install new releases on their own: 7 days after the site first sees one, 14 days if it changes the database, 48 hours if it is
+marked a security fix (`SETUP.md`, Updating).
 
 ## Scope
 

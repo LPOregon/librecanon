@@ -3414,7 +3414,7 @@ An instance never needs engine source: it deploys a release build (Split, above)
 The aim is a short setup: one command, then everything else happens in the Admin web
 UI — importing texts, seeding, member management, new terms, and 1-click backup and restore.
 
-Setup is one command, `npx librecanon setup --org <org> --admin-name "<name>"` (the package is `app/setup/`; it needs only Node and
+Setup is one command, `npx librecanon@<version> setup --org <org> --admin-name "<name>"` (the package is `app/setup/`; it needs only Node and
 the Cloudflare REST API, no engine source, no GitHub, no local state file: resources are found by name). It has parts, run in this order and
 each safe to repeat: the database (`librecanon-<org>`, schema applied once, and every step id of its own release marked as applied), Access
 (application and policy), the site Worker (a placeholder, see Engine updates, **A fresh site**), `FINGERPRINT_KEY` and the first admin, the
@@ -4019,14 +4019,14 @@ text (§20).
 
 ## 20. Threat model
 
-This is the **durable security and privacy design contract**, reviewed against the repository’s Worker, schema, browser and deployment workflow on 2026-11-19. Read it when developing or auditing LibreCanon. Requirements below are
+This is the **durable security and privacy design contract**, reviewed against the repository’s Worker, schema, browser and deployment workflow on 2026-11-19, and in part (the updater, the setup command, the health check and the release workflows) on 2026-12-25. Read it when developing or auditing LibreCanon. Requirements below are
 not claims that controls are implemented or deployed. §5, §7, §10, §11, §15, §18 and §19 define
 the detailed behavior; GitHub Issues track implementation progress.
 
 The dated files under `threat-model/` are historical, local-only analysis, not the current
 contract or a release approval. The last report from before the D1 pivot (the GitHub broker) is
 `threat-model/2026-11-11-deep-web-2/report.md`; it is partial, and its selected STRIDE per element and LINDDUN PRO
-methods did not run. The latest dated run is `threat-model/2026-11-29-quick-web/`. The planned assistant connection was analyzed from its design, before any code, in `threat-model/2026-12-09-quick-agentic-ai/` (MAESTRO and PHANTOM-B; partial, nothing rated or tested).
+methods did not run. The latest dated run is `threat-model/2026-12-25-change/`, a change review of the commits from 2026-12-07 to 2026-12-25 against `threat-model/2026-12-06-change/`; it is partial (it did not read the proposal, suggestion, voting or backup code changed in that range), and nothing in it is rated or tested. The planned assistant connection was analyzed from its design, before any code, in `threat-model/2026-12-09-quick-agentic-ai/` (MAESTRO and PHANTOM-B; partial, nothing rated or tested).
 This source review covers the checked-in controls. Live Access coverage, account ownership,
 credential scopes and expiry, MFA, deployed bindings, and independently retained backups
 require operator verification.
@@ -4035,6 +4035,12 @@ The 2026-11-29 source check confirmed that the set’s chair can publish a froze
 and record agreed wording on any eligible item in the set (§5). Proposal history displays
 the wording bound to a decision when the revision and its source text are available.
 New term (§19, #15) includes document import, cycle close, a private admin archive and a role reset that commits to D1 before updating Access.
+
+The 2026-12-25 source check read the updater, the setup command and the release workflows. It confirmed the waits, the per-file
+SHA-256 check, the rollback, and that the updater's token is a secret of the updater alone. It found four things this section had not
+said, now stated below: nothing checks a release's signature or attestation before it is installed, and the release itself says whether
+it is a security fix; a database step may add or change rows in any table; `GET /api/health` answers without sign-in; and setup turns
+on Cloudflare's Workers Logs for both Workers.
 
 **Pre-release status (for reviewers).** The following guidance assumes no instance holds real data or supports committee business.
 Operators must confirm both conditions for it to apply. Edit `schema.sql`, backup and
@@ -4094,7 +4100,7 @@ from the current `schema.sql`.
 
 | Crossing | Required invariant |
 |---|---|
-| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store`. Only whoami returns the caller's own verified email, and `reveal` (§10) returns one roster row's address to the chair or admin who may re-address it. Login redirects to the fixed site root (§10). |
+| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store`. Only whoami returns the caller's own verified email, and `reveal` (§10) returns one roster row's address to the chair or admin who may re-address it. Login redirects to the fixed site root (§10). `GET /api/health` (§15) is answered before any sign-in check and returns only the engine version, or which of three checks failed; Access stands in front of it on every visibility (it is not one of the open reads), so it is open only on a hostname left outside Access. |
 | Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. D1 changes for a write commit atomically. Access-policy updates are separate external operations (§10); a stale `expectedRev` aborts with `409` and keeps the member's draft. |
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy, explicit partial failures, the lease that serializes policy edits and the out-of-step marker (no address or fingerprint in it; #77); private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
@@ -4107,7 +4113,7 @@ from the current `schema.sql`.
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). The Worker also refuses text-direction overrides, isolates and tag characters in wording and documents on every write route (proposals, comments, rationale, seed, import, restore), so a client that skips the paste step cannot store them. |
 | Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
 | Member's AI client → Access → Worker (`POST /mcp`; planned) | Under the instance's Access application on every visibility, never an open path. Setup registers a fixed list of AI-client redirect addresses, never a wildcard: a verified Access token for a person on the members list, looked up on every request, even where the site is `public`. A browser request from another origin is refused before the token is read. Tools are a fixed list written in the engine; none posts, changes a status, or does chair or admin work. Read tools answer only from the snapshot the caller's own `GET /api/snapshot` would return, never from tables. Read tools count against a per-person limit. Prepare tools accept listed keys and strings within the existing size limits, refuse a base or revision that is no longer current, count against the per-person write limit, and store one row per member per target in `prepared_drafts`, keyed by fingerprint: only its owner's browser lists, loads or discards it; it is in no snapshot, archive or log; a restore empties it; unclaimed rows are swept. Loading asks before replacing unsent local wording, fills the member's local draft, shows the wording as a redline against the current text before the send action can be reached, and sends nothing; the send is the ordinary write with every existing check (role, base, lock, `expectedRev`). Model output is data: it is stored as text and never parsed into an operation. The Worker calls nothing on the assistant's behalf, and no secret or other member's fingerprint appears in a tool result or error (errors come from a fixed list). |
-| Updater → release host, Cloudflare API, site (#140) | Reads only `release.json` and the files it lists from the engine's release downloads, over HTTPS, and acts only on a release that parses, is higher than the running engine, has waited (counted from the updater's own first sight of that exact list), and whose every file matches its SHA-256. Applies only additive database steps, each in one transaction with its `schema_steps` row. Deploys through the Cloudflare API with `CF_DEPLOY_TOKEN`, asks `GET /api/health` before and after, and goes back to the previous version when the new one does not answer. Records its state in KV and one `update_status` row; it never writes a member, proposal or secret, and never logs or stores a credential. Its credential never reaches the site Worker, the browser, an archive or a log. |
+| Updater → release host, Cloudflare API, site (#140) | Reads only `release.json` and the files it lists from the engine's release downloads, over HTTPS, and acts only on a release that parses, is higher than the running engine, has waited (counted from the updater's own first sight of that exact list), and whose every file matches its SHA-256. Applies only database steps in the additive forms (create a table or an index, add a column, insert or update rows), each in one transaction with its `schema_steps` row. Deploys through the Cloudflare API with `CF_DEPLOY_TOKEN`, asks `GET /api/health` before and after, and goes back to the previous version when the new one does not answer. Records its state in KV and one `update_status` row; its own code writes no member, proposal or secret (a release's database step can insert or update rows in any table, Tampering below), and it never logs or stores a credential. Its credential never reaches the site Worker, the browser, an archive or a log. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
@@ -4129,7 +4135,7 @@ overwriting.
 
 ### Personal data and lifecycle
 
-Roster email addresses pass through the email provider, Access and Worker memory (for the request only, in a tidy, in the `unmatched` check and in `reveal`, which returns one row's address to the chair or admin allowed to re-address it, §10). Store only keyed fingerprints for roster identity in D1 and archives, and keep roster emails out of application logs. Free prose and imported documents can themselves contain an email address. Cloudflare operational logs, backups and retention are
+Roster email addresses pass through the email provider, Access and Worker memory (for the request only, in a tidy, in the `unmatched` check and in `reveal`, which returns one row's address to the chair or admin allowed to re-address it, §10). Store only keyed fingerprints for roster identity in D1 and archives, and keep roster emails out of application logs. Free prose and imported documents can themselves contain an email address. `librecanon setup` turns on Cloudflare's Workers Logs for the site Worker and the updater. The application's own log lines hold only fixed text, a route label and an error's class name (the updater also logs its outcome and a Cloudflare or D1 error message); what Cloudflare records about each request beside them, and for how long, is the provider's and has not been inspected. Cloudflare operational logs, backups and retention are
 separate provider/operator surfaces to inspect.
 The roster's keyed fingerprints are stable **pseudonyms, not anonymization**: they link records
 even without the key; key compromise enables testing guessed emails. Names, membership, named
@@ -4138,7 +4144,8 @@ votes and authored prose can reveal political association and opinions.
 The permanent-record notice, optional tally-only recording and limited deletion promises in §10
 apply across snapshots, editions, archives and browser copies. `redacted` is only
 structured-identity stripping, including roll calls and any newly added identity fields; free prose,
-links and contextual clues can still identify people. Audit every output's projection rather than
+links and contextual clues can still identify people. That includes a name typed by hand after `@` in a public comment (only the picker
+withholds names there, §9) and the text of a withdrawn comment, which is still served. Audit every output's projection rather than
 assuming a private instance makes a public export safe. Removal stops future authorized access within
 the documented bounds; it cannot retract downloaded records or previously public data.
 
@@ -4199,6 +4206,10 @@ organization did not choose. Held wording is stored against the member's fingerp
   must be made with a one-day expiry and deleted when setup has finished (setup's last line says so, and `check` warns while an active
   `librecanon-<org>-setup` token exists). A minted token's value goes straight into a Worker secret and is never printed, logged or written
   to disk; the hand-made token is read from the environment and never put on a command line.
+  The command is the npm package `librecanon`: whoever can publish a version of that package (§15, Release checklist) runs code on the
+  operator's machine with this token in its environment. `SETUP.md` therefore gives the command with a version,
+  `npx librecanon@<version> setup`, taken from the engine's releases page: a published version cannot be changed, and without one
+  `npx` runs whatever was published last. Nothing enforces this, and it does not help if the chosen version is itself bad.
 - **The updater and its credential (#140; §15 Engine updates).** Every instance holds a second credential,
   `CF_DEPLOY_TOKEN` (an account token with the one permission *Workers Admin*, no expiry, minted by setup), as a secret of the updater Worker alone;
   the site Worker never holds it. It can change any Worker in the account, so it is as strong as `CLOUDFLARE_API_TOKEN` above and the
@@ -4212,8 +4223,14 @@ organization did not choose. Held wording is stored against the member's fingerp
   out of this trust. During the wait the publisher can withdraw the release (delete it
   or mark it a pre-release); after it, a bad release is caught only by the health check and the rollback, which see a Worker that fails
   to answer, not one that answers wrongly. The updater never trusts a date in a release; it counts the wait from its own first sight.
-  A file whose SHA-256 differs from the list is refused; the hash proves only that the download was not altered on the way. Database
-  steps are additive only and refused otherwise by the updater itself, a guard against mistakes. An update never reads or writes a
+  A file whose SHA-256 differs from the list is refused; the hash proves only that the download was not altered on the way. Nothing
+  checks a signature or the release's build attestation before installing, in the updater or in `librecanon setup`: the attestation is
+  there for a person to check (#141). The release says of itself whether it is a security fix, so its publisher chooses the 48-hour wait,
+  and a new instance installs the current release at once. Database
+  steps are limited to five forms (create a table, create an index, add a column, insert rows, update rows) and refused otherwise by the
+  updater itself, a guard against mistakes: a step can still add or change rows in any table, the roster included. A release can add a
+  binding of any type under a name the Worker does not have yet (the release build declares only assets and variables, §15, but the updater
+  does not refuse another type); it cannot change or remove one the instance holds. An update never reads or writes a
   secret value: bindings, secrets included, are inherited by the new version, and nothing the updater logs or records holds a token,
   an upload session or an address.
 - A chair can add or remove members of their own set and record decisions; status history records decisions. The membership tables describe current authority. The schema has no membership-change history.
@@ -4231,6 +4248,9 @@ organization did not choose. Held wording is stored against the member's fingerp
 - An admin's delete-set (§12) or restore (§7) removes records, including a set's revisions, comments, status events and minority-report
   signatures; the app's "permanent" wording describes what members and chairs can do, not an admin. A backup downloaded beforehand is the
   only copy.
+- Looking up a person's address (`reveal`) and changing it (`re-address`, §10) write no record of who did it or when, and the person is
+  not told; the same is true of every other membership change (Tampering). The updater keeps only its latest outcome (`update_status` and
+  its KV state), not a history of what it installed.
 
 ### Information disclosure
 

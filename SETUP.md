@@ -2,7 +2,9 @@
 
 LibreCanon runs on **your own Cloudflare account**: one Worker, one D1 database and Cloudflare Access for sign-in. Nothing here needs GitHub. Cloudflare's free plan is enough for a committee.
 
-One command, `npx librecanon setup`, makes everything from your terminal. The package is the engine only (no committee data); `npx` fetches it from the npm registry, and the Worker's own code then comes from the engine's published release.
+One command, `npx librecanon@<version> setup`, makes everything from your terminal. The package is the engine only (no committee data); `npx` fetches it from the npm registry, and the Worker's own code then comes from the engine's published release.
+
+**Name the version.** The command runs on your computer holding a token that can make any other token in your account, so run a version you chose: copy the package name from this page (a mistyped name fetches somebody else's package) and take the version from the engine's [releases page](https://github.com/LPOregon/librecanon/releases), without the `v` (release `v0.10.0` is `librecanon@0.10.0`). A published version cannot be changed afterwards; without a version, `npx` runs whatever was published last.
 
 ## Before you start
 
@@ -19,7 +21,7 @@ One command, `npx librecanon setup`, makes everything from your terminal. The pa
 ## The steps
 
 ```sh
-npx librecanon setup --org mycommittee --admin-name "Pat Admin"
+npx librecanon@0.10.0 setup --org mycommittee --admin-name "Pat Admin"   # the version you chose
 ```
 
 It then asks for the first admin's email address (the input is not shown): the address is never given on the command line.
@@ -132,7 +134,7 @@ Admin shows chairs and admins this notice when a release cannot be applied to th
 
 1. Admin › Backup: download a backup, and keep it outside Cloudflare. It is your only copy once the next step is done, so make sure it is a file you can open.
 2. Delete the site's database: Cloudflare dashboard › Storage & Databases › D1 › `librecanon-<org>`. Setup reuses a database it finds, and this one still has the old layout, so without this step the same notice comes back. The site answers with an error from now until the restore in step 4.
-3. Set the site up again with the same `--org`, your stored `FINGERPRINT_KEY` and `--restore-key` (see Backups, "Restoring into a new instance"): `npx librecanon setup --org <org> --admin-name "<name>" --restore-key <backup>` with a new setup token. It makes a new, empty database, points the existing Worker and updater at it and puts the Worker back to its placeholder, so the updater deploys the latest release at its next run (within five minutes) without the usual wait; setup waits for that deploy like a first setup.
+3. Set the site up again with the same `--org`, your stored `FINGERPRINT_KEY` and `--restore-key` (see Backups, "Restoring into a new instance"): `npx librecanon@<version> setup --org <org> --admin-name "<name>" --restore-key <backup>` with a new setup token. It makes a new, empty database, points the existing Worker and updater at it and puts the Worker back to its placeholder, so the updater deploys the latest release at its next run (within five minutes) without the usual wait; setup waits for that deploy like a first setup.
 4. Sign in and restore the backup.
 
 From the first public release, a backup made by one release restores into the next; this path relies on it.
