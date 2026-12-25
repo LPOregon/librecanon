@@ -5,7 +5,7 @@
   import { editsOf as diffEdits } from "../../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit } from "../../core/merge/merge";
   import { drawnBlocks } from "../../core/drawn";
-  import { competing, drawnProposals, isOwn, listed, missingReason, openCounts, typeOn } from "../../core/edit/inline";
+  import { articleCounts, competing, drawnProposals, isOwn, listed, missingReason, openCounts, typeOn } from "../../core/edit/inline";
   import { fmtLocalDate } from "../../core/format";
   import { shownUnits, textBlocks, tocOf } from "../../core/outline";
   import { groupHunks } from "../../core/redline";
@@ -22,12 +22,33 @@
   import { adoptedRange, targetRange } from "../../core/edit/workbench";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
   import { quoteWithin, type IdeaSummary } from "../../core/passageIdeas";
-  import { loadPassages, savePassage } from "../../core/passageClient";
+  import { loadPassages } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
   import { refusalText, saveWrite } from "../../core/client";
-  import { checkWriteRecord, hiddenChanges, navigate, snapshot, textDraft, writeRecovery, type TextDraft } from "../../core/state";
+  import {
+    getCommentForm,
+    hiddenChanges,
+    navigate,
+    restoreCommentDraft,
+    setCommentQuote,
+    snapshot,
+    commentPosted,
+    textComment,
+    textDraft,
+    writeRecovery,
+    type TextComment,
+    type TextDraft,
+  } from "../../core/state";
   import ChangeCard from "../ChangeCard.svelte";
   import ChangeField from "../ChangeField.svelte";
+  import AboveText from "../AboveText.svelte";
+  import CommentBox from "../CommentBox.svelte";
+  import IdeaCard from "../IdeaCard.svelte";
+  import { commentOn } from "../commentOn";
+  import { markAt, paint, rangeOf, type Mark } from "../commentMarks";
+  import { cutText, forgetComment, openComment, restoreComment } from "../textComment";
+  import { activityChanged, activityOwner, markNewest, readActivity, readNewest } from "../../core/proposalActivity";
+  import { updatedProposals } from "../../core/waiting";
   import { change, forget, isDirty, keyOf, restore } from "../textDraft";
   import Porcupine from "../Porcupine.svelte";
   import Icon from "../Icon.svelte";
@@ -97,9 +118,8 @@
     return text === undefined ? i : { ...i, changes: [{ docId: cur.id, baseSha: currentSha, text }] };
   };
   const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt).map(withSuggestion));
-  /** An unfiled idea whose wording is on the current text, or an unfiled question (no wording) on this document. A filed idea is a proposal and stays a link. */
-  const drawable = (i: IdeaSummary) =>
-    !i.filed && (i.changes?.length ? i.changes.some((c) => c.docId === cur.id && c.baseSha === currentSha) : i.anchor.docId === cur.id);
+  /** An unfiled idea whose wording is on the current text. A filed idea is a proposal and stays a link. */
+  const drawable = (i: IdeaSummary) => !i.filed && !!i.changes?.some((c) => c.docId === cur.id && c.baseSha === currentSha);
   const ideaCards = $derived(
     visibleIdeas.filter((i) => drawable(i) && i.anchor.sha === currentSha && headingOf(i.anchor.start) !== undefined),
   );
@@ -208,6 +228,136 @@
     await tick();
     document.querySelector(`[data-unit="${unit}"] .notes [data-proposal-id="${ids[0]}"]`)?.scrollIntoView({ block });
   };
+  /** The note whose comment field is open (a `noteKey`): one at a time. */
+  let writingIn = $state<string | null>(null);
+  async function writeIn(unit: number, p: SnapProposal) {
+    const key = noteKey(unit, p.id);
+    openNotes = new Set([...openNotes, key]);
+    writingIn = key;
+    await tick();
+    const field = document.querySelector<HTMLTextAreaElement>("#comment-field");
+    field?.scrollIntoView({ block: "center" });
+    field?.focus({ preventScroll: true });
+  }
+  /** "Comment" on words a proposal changes: written in its note, quoting them. */
+  function commentInNote(p: SnapProposal, quote: string) {
+    const holding = units.filter((u) => notesOf(u).some((n) => n.id === p.id));
+    const picked = Number(getSelection()?.anchorNode?.parentElement?.closest<HTMLElement>("[data-unit]")?.dataset["unit"] ?? -1);
+    const unit = holding.find((u) => u.first === picked) ?? holding[0];
+    // An amendment is not drawn here, so it has no note.
+    if (!unit) return commentOn(set, p, quote);
+    const [owner, about] = [$session?.activityOwner, cutText(quote.trim(), 5_000)];
+    restoreCommentDraft(owner, set.id, p.number);
+    const form = getCommentForm(set.id, p.number);
+    // Words already written, or sent with no answer yet, stay about what they were about: with other words they would post as a new comment.
+    if (form.mode !== "idle" || (form.body.trim() && form.quote && form.quote !== about))
+      toaster?.show(`Your comment on #${p.id} is not posted yet. Finish it first.`);
+    else setCommentQuote(owner, set.id, p.number, about);
+    void writeIn(unit.first, p);
+  }
+
+  let openIdeas = $state<Set<string>>(new Set());
+  const toggleIdea = (id: string) => {
+    const next = new Set(openIdeas);
+    if (!next.delete(id)) next.add(id);
+    openIdeas = next;
+  };
+  const showIdea = async (id: string, block: ScrollLogicalPosition) => {
+    openIdeas = new Set([...openIdeas, id]);
+    await tick();
+    const card = document.querySelector<HTMLElement>(`.margin-card[data-proposal-id="${id}"]`);
+    card?.scrollIntoView({ block });
+    card?.querySelector<HTMLElement>(".note-head")?.focus({ preventScroll: true });
+  };
+
+  let account = $state.raw<{ who: typeof $session; owner: string | undefined }>();
+  const seenBy = $derived(account?.who === $session ? account?.owner : undefined);
+  $effect(() => {
+    const who = $session;
+    let live = true;
+    void activityOwner(who).then((owner) => {
+      if (live) account = { who, owner };
+    });
+    return () => (live = false);
+  });
+
+  // The words comments are about, painted over the text; a click on them opens the comment.
+  let article = $state<HTMLElement>();
+  let marks: Mark[] = [];
+  $effect(() => {
+    void [visibleSegments, blocks, typing, $textComment, view, edit];
+    const root = article;
+    const words = visibleIdeas.filter((i) => i.quote && i.anchor.docId === cur.id && i.anchor.sha === currentSha);
+    const noted = showChanges ? units.map((u) => [u.first, notesOf(u).filter((p) => !hiddenIds.has(p.id))] as const) : [];
+    let live = true;
+    void tick().then(() => {
+      if (!live || !root) return;
+      marks = [];
+      const add = (key: string, quote: string, scopes: Element[]) => {
+        const range = rangeOf(quote, scopes);
+        if (range) marks.push({ key, range });
+      };
+      const places = [...root.querySelectorAll<HTMLElement>("p[data-para], [id^='h-']")];
+      const lineOf = (el: HTMLElement) => Number(el.dataset["para"]?.split("-")[0] ?? el.id.slice(2));
+      for (const i of words)
+        add(
+          `idea:${i.ideaId}`,
+          i.quote!,
+          places.filter((el) => i.anchor.start <= lineOf(el) && lineOf(el) < i.anchor.end),
+        );
+      for (const [first, ps] of noted) {
+        const cell = root.querySelector(`[data-unit="${first}"] .text-cell > .no-print`);
+        for (const p of ps)
+          for (const c of p.comments) if (cell && c.quote && !c.withdrawnAt) add(`note:${first}:${p.id}:${c.id}`, c.quote, [cell]);
+      }
+      paint(marks);
+    });
+    return () => {
+      live = false;
+      paint([]);
+    };
+  });
+  const openMark = async (key: string) => {
+    const [kind, a, b, comment] = key.split(":");
+    if (kind === "idea") return showIdea(a!, "nearest");
+    await showNotes(Number(a), [b!], "nearest");
+    const at = document.querySelector<HTMLElement>(`[data-unit="${a}"] [data-comment="${comment}"]`);
+    at?.scrollIntoView({ block: "nearest" });
+    at?.focus({ preventScroll: true });
+  };
+
+  const role = $derived($session?.roles[set.id]);
+  // A first visit has seen everything there is; from then on a higher number is new.
+  $effect(() => {
+    if (role && seenBy && readNewest(seenBy, set.id) === undefined)
+      markNewest(seenBy, set.id, Math.max(0, ...set.proposals.map((p) => p.number)));
+  });
+  const updated = $derived.by(() => {
+    void $activityChanged;
+    if (!role || !seenBy) return [];
+    const seen = (number: number) => readActivity(seenBy, set.id, number);
+    // One's own new proposal is not news.
+    return updatedProposals(set, cur.id, seen, readNewest(seenBy, set.id)).filter((p) => seen(p.number).visit || !isOwn(p, typist));
+  });
+  /** Opens a proposal's note, or a comment's card, when it is on this page. */
+  const reach = (at: { proposal: string; comment?: number } | { ideaId: string }): boolean => {
+    if ("ideaId" in at) {
+      if (!document.querySelector(`.cards [data-proposal-id="${at.ideaId}"]`)) return false;
+      void showIdea(at.ideaId, "center");
+      return true;
+    }
+    const unit = showChanges ? units.find((u) => notesOf(u).some((p) => p.id === at.proposal)) : undefined;
+    if (!unit) return false;
+    if (at.comment !== undefined) void openMark(`note:${unit.first}:${at.proposal}:${at.comment}`);
+    else
+      void showNotes(unit.first, [at.proposal], "center").then(() =>
+        document
+          .querySelector<HTMLElement>(`[data-unit="${unit.first}"] .notes [data-proposal-id="${at.proposal}"] .note-head`)
+          ?.focus({ preventScroll: true }),
+      );
+    return true;
+  };
+
   /** Where in the paragraph's wording a click landed, so the field opens with its caret there. */
   const caretAt = (event: MouseEvent, para: HTMLElement): number | undefined => {
     const at = document.caretPositionFromPoint?.(event.clientX, event.clientY);
@@ -230,6 +380,8 @@
     if (target.closest("a, button, summary, input, textarea, label, .change-card") || !getSelection()?.isCollapsed) return;
     // Clicking elsewhere puts away a field nothing was typed in.
     if (typing && !target.closest(".draft-row") && !isDirty(typing)) textDraft.set(null);
+    const marked = markAt(marks, event.clientX, event.clientY);
+    if (marked) return void openMark(marked);
     const para = target.closest<HTMLElement>("p[data-para]");
     const line = Number(para?.dataset["para"]?.split("-")[0]);
     const block = para ? paraHolding(line) : undefined;
@@ -488,17 +640,17 @@
     window.location.hash = hashFor({ kind: "text", set: set.id, doc: id, ...(view && { view }) });
   };
 
-  let mounted = true;
-  onDestroy(() => {
-    mounted = false;
-  });
+  let listOf = "";
 
   $effect(() => {
     const who = $session;
     const setId = set.id;
     const docId = cur.id;
     void refetch;
-    ideas = [];
+    // Kept while the same list is read again, so open cards do not blink.
+    const list = `${setId}:${docId}:${who?.activityOwner ?? ""}`;
+    if (list !== listOf) ideas = [];
+    listOf = list;
     if (!mayComment(who, setId)) return;
     let mounted = true;
     let version = -1;
@@ -510,7 +662,6 @@
       if (!current()) return;
       if (!fresh) {
         ideas = [];
-        clearCapture();
         return;
       }
       if (fresh.dataVersion < version) return;
@@ -525,13 +676,6 @@
     };
   });
 
-  let ask = $state<Seed | null>(null);
-  let askQuote = $state<string | undefined>();
-  let captureOpen = $state(false);
-  let captureId = $state("");
-  let captureTitle = $state("");
-  let question = $state("");
-  let captureMessage = $state("");
   let refetch = $state(0);
   let toaster: { show: (text: string) => void } | undefined = $state();
   /** The section whose link the clipboard refused, and the link, to copy by hand. */
@@ -564,62 +708,76 @@
       },
     };
   }
+  // The comment being written on this text: this person's, and not while the full editor is open.
+  const commenting = $derived(
+    !edit &&
+      $textComment &&
+      $textComment.set === set.id &&
+      $textComment.doc === cur.id &&
+      (!$session || $session.activityOwner === $textComment.owner)
+      ? $textComment
+      : null,
+  );
+  $effect(() => {
+    const [owner, setId, open] = [$session?.activityOwner, set.id, $textComment];
+    if (!owner) return;
+    if (!open || open.owner !== owner || open.set !== setId) textComment.set(restoreComment(owner, setId));
+  });
   function askAt(seed: Seed) {
-    if (!seed.baseSha || seed.start >= seed.end) return;
-    ask = seed;
-    // The words selected are what the thread quotes (SPEC §9); a longer selection than the Worker takes falls back to the passage.
+    const owner = $session?.activityOwner;
+    if (!owner || !seed.baseSha || seed.start >= seed.end) return;
+    const open = textComment.get();
+    if (open?.body.trim()) {
+      const elsewhere = open.doc === cur.id ? undefined : titleOf(open.doc);
+      toaster?.show(`Post or discard your comment${elsewhere ? ` on ${elsewhere}` : ""} first.`);
+      const box = document.querySelector<HTMLElement>(".comment-box textarea");
+      box?.scrollIntoView({ block: "center" });
+      return box?.focus({ preventScroll: true });
+    }
+    if (open) forgetComment(open);
+    // The words selected are what the thread quotes (SPEC §9); a selection the Worker would not match, or too long, falls back to the passage.
     const words = seed.highlight?.text.trim();
-    // A selection the source passage does not hold (rendered text the Worker cannot match) falls back to it too, as the Worker would refuse it.
-    askQuote = words && words.length <= 5_000 && quoteWithin(words, base.slice(seed.start, seed.end).join("\n")) ? words : undefined;
-    captureId = crypto.randomUUID();
-    // The nearest heading above the passage names it; the person can retitle.
-    captureTitle =
-      ([...blocks].reverse().find((h) => h.kind === "heading" && h.line <= seed.start) as { text: string } | undefined)?.text.slice(
-        0,
-        120,
-      ) ?? "";
-    question = "";
-    captureMessage = "";
-    captureOpen = true;
-  }
-  async function saveQuestion() {
-    if (!ask?.baseSha) return;
-    const setId = set.id;
-    const id = captureId;
-    const docId = cur.id;
-    const who = session.get();
-    captureMessage = await savePassage(
-      "/api/passage-ideas",
-      {
-        set: setId,
-        ideaId: id,
-        title: captureTitle,
-        question,
-        ...(askQuote && { quote: askQuote }),
-        anchor: { docId: ask.docId, sha: ask.baseSha, start: ask.start, end: ask.end },
-      },
-      async () => {
-        const current = () => mounted && cur.id === docId && who === session.get() && captureId === id;
-        const found = !!(await loadPassages(setId, { ideaId: id }, current));
-        if (found && current()) {
-          captureOpen = false;
-          navigate({ kind: "idea", set: setId, ideaId: id });
-        }
-      },
-    );
-  }
-  function clearCapture() {
-    captureOpen = false;
-    ask = null;
-    captureId = "";
-    question = "";
-    captureTitle = "";
+    const quote = words && words.length <= 5_000 && quoteWithin(words, base.slice(seed.start, seed.end).join("\n")) ? words : undefined;
+    openComment(set, { doc: seed.docId, start: seed.start, end: seed.end, quote }, owner);
+    void tick().then(() => {
+      const field = document.querySelector<HTMLElement>(".comment-box textarea");
+      field?.focus();
+      field?.scrollIntoView({ block: "nearest" });
+    });
   }
   $effect(() => {
-    const who = $session,
-      docId = cur.id;
-    if (!mayComment(who, set.id) || (ask && ask.docId !== docId)) clearCapture();
+    const done = $commentPosted;
+    if (!done) return;
+    const c = done.comment;
+    const onScreen = () => c.set === set.id && c.doc === cur.id;
+    // Let go only once it is said: leaving before that leaves it for the next visit.
+    let live = true;
+    void done.toast.then((text) => {
+      if (!live || commentPosted.get() !== done) return;
+      commentPosted.set(null);
+      toaster?.show(onScreen() ? text : `Your comment${c.set === set.id ? ` on ${titleOf(c.doc)}` : ""} is posted.`);
+    });
+    untrack(() => {
+      if (!onScreen()) return;
+      openIdeas = new Set([...openIdeas, c.ideaId]);
+      // Someone who left and came back is not pulled to the card.
+      if (done.here) landing = c.ideaId;
+      refetch++;
+    });
+    return () => (live = false);
   });
+  /** The comment just posted, until the list brings its card. */
+  let landing = $state<string | null>(null);
+  $effect(() => {
+    if (landing === null || !ideas.some((i) => i.ideaId === landing)) return;
+    const id = landing;
+    landing = null;
+    void showIdea(id, "nearest");
+  });
+  const commentLost = $derived(
+    !!commenting &&
+      (commenting.baseSha !== currentSha || !blocks.some((b) => spanOf(b)[0] < commenting.end && spanOf(b)[1] >= commenting.end)),
+  );
   const atPassage = (start: number, end: number) =>
     visibleIdeas.filter(
       (idea) => !ideaCards.includes(idea) && idea.anchor.sha === currentSha && start <= idea.anchor.start && idea.anchor.start < end,
@@ -774,7 +932,7 @@
       {#if toc.length === 0}
         <p class="meta">This document has no headings.</p>
       {:else}
-        <Contents {toc} {current} {go} counts={openCounts(set, cur.id)} />
+        <Contents {toc} {current} {go} counts={openCounts(set, cur.id)} updated={articleCounts(set, cur.id, updated)} />
       {/if}
     </div>
   </div>
@@ -795,7 +953,7 @@
       {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}
     </p>
     {@render paraTools(b.start)}
-    {@render ideaLinks(atPassage(b.start, b.start + b.lines.length))}
+    {@render thread(b.start, b.start + b.lines.length)}
   {/if}
 {/snippet}
 
@@ -826,7 +984,7 @@
     {/if}
   </Popover>
   {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
-  {@render ideaLinks(atPassage(b.line, b.line + 1))}
+  {@render thread(b.line, b.line + 1)}
   {@render cards(b.line)}
 {/snippet}
 
@@ -868,7 +1026,8 @@
               onInput={(text) => change(set, { text }, typingOn)}
             />
           </div>
-          {#if b}<div class="print-only">{@render block(b, true)}</div>{/if}
+          {#if b}<div class="print-only">{@render block(b, true)}</div>
+            {@render thread(spanOf(b)[0], spanOf(b)[1])}{/if}
         </div>
         <div class="notes no-print">
           <ChangeCard
@@ -894,23 +1053,39 @@
   {#if sketches.length > 0}
     <div class="cards no-print">
       {#each sketches as idea (idea.ideaId)}
-        <div class="margin-card" data-proposal-id={idea.ideaId}>
-          <p>
-            <span class="meta">{idea.changes?.length ? "Suggested wording" : "Comment"}</span>
-            <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{idea.title}</a>
-          </p>
-          <p class="meta">
-            {idea.author} · Visible only to people with a role in {set.config.name}{idea.replyCount
-              ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}`
-              : ""}{idea.resolvedAt ? " · Resolved" : ""}
-          </p>
-          {#each sketchOf(idea) as part, k (k)}
-            <DrawnText blocks={part.blocks} {base} edits={part.edits} {authorOf} idPrefix={idea.ideaId} />
-          {/each}
-        </div>
+        {@render card(idea)}
       {/each}
     </div>
   {/if}
+{/snippet}
+
+{#snippet card(idea: IdeaSummary)}
+  <IdeaCard
+    setId={set.id}
+    {idea}
+    owner={seenBy}
+    open={openIdeas.has(idea.ideaId)}
+    onToggle={() => toggleIdea(idea.ideaId)}
+    onChanged={() => refetch++}
+  >
+    {#each sketchOf(idea) as part, k (k)}
+      <DrawnText blocks={part.blocks} {base} edits={part.edits} {authorOf} idPrefix={idea.ideaId} />
+    {/each}
+  </IdeaCard>
+{/snippet}
+
+<!-- What is said about the lines [start, end): the comment being written, then the comments there. -->
+{#snippet thread(start: number, end: number)}
+  {@const here = atPassage(start, end)}
+  {@const said = here.filter((i) => !i.filed)}
+  {@const writing = commenting && !commentLost && start < commenting.end && commenting.end <= end ? commenting : null}
+  {#if writing || said.length}
+    <div class="cards no-print">
+      {#if writing}{#key writing.ideaId}<CommentBox c={writing} stale={false} quiet={!!typing} />{/key}{/if}
+      {#each said as idea (idea.ideaId)}{@render card(idea)}{/each}
+    </div>
+  {/if}
+  {@render ideaLinks(here.filter((i) => i.filed))}
 {/snippet}
 
 {#snippet headingExtras(at: number)}
@@ -959,6 +1134,7 @@
             edit = { passages: [seed] };
           },
           ask: askAt,
+          comment: commentInNote,
           idea: ideaAt,
         })}
     />
@@ -1027,6 +1203,9 @@
               ? "Click or tap a paragraph to change it, or select text to comment."
               : "Select text to comment or suggest wording."}
           </p>{/if}
+        {#if !edit && role && $session}
+          <AboveText {set} who={{ name: $session.name, role }} {ideas} owner={seenBy} {updated} {reach} />
+        {/if}
         {#if !edit && yours.length}
           <div class="toolbar no-print" role="group" aria-label="Yours">
             <span class="meta">Yours</span>
@@ -1087,7 +1266,8 @@
       {#if before.length > 0 || !cut}
         <!-- The keyboard path to a note is its own button; this is the pointer's shortcut from the changed words. -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-        <article class="doc" data-doc-id={cur.id} onclick={openFromWords}>
+        <article class="doc" data-doc-id={cur.id} bind:this={article} onclick={openFromWords}>
+          {#if commenting && commentLost}<CommentBox c={commenting} stale quiet={!!typing} />{/if}
           {#if typing && typingBlock < 0}{@render draftRow(undefined)}{/if}
           {#each before as b, i (i)}
             {#if typing && i === typingBlock}
@@ -1107,7 +1287,7 @@
                       after={paraTools}
                     />
                     {#each blocks.slice(u.first, u.last + 1) as ub, k (k)}
-                      {#if ub.kind === "para"}{@render ideaLinks(atPassage(ub.start, ub.start + ub.lines.length))}{/if}
+                      {#if ub.kind === "para"}{@render thread(ub.start, ub.start + ub.lines.length)}{/if}
                     {/each}
                   </div>
                   <!-- Printed as "Adopted text": the adopted wording, never the proposed change. -->
@@ -1125,6 +1305,12 @@
                       hidden={hiddenIds.has(p.id)}
                       competes={competes(p.id)}
                       onToggle={() => toggleNote(noteKey(u.first, p.id))}
+                      owner={seenBy}
+                      writing={writingIn === noteKey(u.first, p.id)}
+                      quiet={!!typing || !!commenting}
+                      updated={updated.includes(p)}
+                      onWrite={() => void writeIn(u.first, p)}
+                      toast={(text) => toaster?.show(text)}
                       onHide={() => (hiddenIds.has(p.id) ? unhide([p.id]) : hide([p.id]))}
                       onShowOnly={() => hide(drawn.map((d) => d.id).filter((id) => id !== p.id))}
                       busy={!!$writeRecovery}
@@ -1143,6 +1329,8 @@
       {/if}
       {#if cut && edit}
         <Editor {set} inPlace open={edit} onClose={closeEditor} onCoverage={(docId, range) => (coverage = { docId, range })} />
+        <!-- The editor stands where these paragraphs were; what was said about them stays in reach. -->
+        {#each covered as b (spanOf(b)[0])}{@render thread(spanOf(b)[0], spanOf(b)[1])}{/each}
         <div class="doc print-only">
           {#each covered as b, i (i)}{@render block(b, true)}{/each}
         </div>
@@ -1155,34 +1343,6 @@
   </div>
   {#if !edit}<button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}>Contents</button>{/if}
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
-  <Sheet bind:open={captureOpen} title="Comment">
-    <p class="help">
-      Visible only to people with a role in {set.config.name}. Once saved, a comment stays on the record and cannot be edited or deleted.
-    </p>
-    <form
-      onsubmit={(event) => {
-        event.preventDefault();
-        void saveQuestion();
-      }}
-    >
-      <label class="field">Title<input bind:value={captureTitle} maxlength={120} required /></label>
-      <label class="field">Comment<textarea bind:value={question} maxlength={20000} required rows={4}></textarea></label>
-      {#if captureMessage}<p role="status" class="notice">{captureMessage}</p>{/if}
-      <button type="submit" class="btn is-primary" disabled={!!$writeRecovery}>Save comment</button>
-      {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
-        <button
-          class="btn"
-          type="button"
-          onclick={() =>
-            void checkWriteRecord().catch(() => {
-              captureMessage = "Couldn’t read the record. Try again.";
-            })}
-        >
-          Check the record
-        </button>
-      {/if}
-    </form>
-  </Sheet>
   <Toast bind:this={toaster} />
 </main>
 

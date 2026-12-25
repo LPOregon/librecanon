@@ -379,7 +379,7 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   await expect(page.getByLabel("Add a comment")).toHaveAccessibleDescription(
     "A comment shows support or concern; it is not a proposal and can’t be voted on.",
   );
-  await expect(page.getByText(/comment are permanent/i)).toHaveCount(1);
+  await expect(page.getByText(/It is permanent\./)).toHaveCount(1);
   await page.getByLabel("Add a comment").fill("Thirty is workable.");
   await post.click();
   await expect(page.getByLabel("Add a comment")).toHaveValue("");

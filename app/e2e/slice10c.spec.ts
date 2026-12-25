@@ -71,8 +71,16 @@ test("Comment on #x is offered once per open proposal that changes the selected 
   const comments = menu(page).getByRole("button", { name: /^Comment on #/ });
   expect((await comments.allInnerTexts()).length).toBeGreaterThanOrEqual(1);
   await comments.first().click();
-  await expect(page).toHaveURL(/#\/birthday-party\/p\//);
-  await expect(page.locator("#comment-field")).toHaveValue(/^> .+\n\n$/);
+  // The comment is written in the proposal's note, on the Text screen, with the words quoted above the field.
+  await expect(page).toHaveURL(/#\/birthday-party\/text/);
+  await expect(page.locator("#comment-field")).toHaveValue("");
+  await expect(
+    page
+      .locator("form, .note, .margin-card")
+      .filter({ has: page.locator("#comment-field") })
+      .locator("blockquote")
+      .first(),
+  ).toBeVisible();
 });
 
 test("text no open proposal touches offers Propose a change and Comment (a passage question, not a proposal comment)", async ({ page }) => {

@@ -204,6 +204,8 @@ export function forgetRecord(): void {
   commentForms.clear();
   hiddenChanges.set({});
   textDraft.set(null);
+  textComment.set(null);
+  commentPosted.set(null);
   commentRev.set(commentRev.get() + 1);
   revoke();
 }
@@ -304,7 +306,12 @@ export async function checkWriteRecord(): Promise<Snapshot> {
 }
 
 // `refreshPending`: the comment was saved but the snapshot read failed; only a read is offered.
-type CommentFormState = { body: string; mode: "idle" | "sending" | "uncertain"; refreshPending: boolean };
+type CommentFormState = {
+  body: string;
+  /** The proposal's words this comment is about. */ quote?: string | undefined;
+  mode: "idle" | "sending" | "uncertain";
+  refreshPending: boolean;
+};
 
 // Per-proposal comment form state. Memory-only for a sent or unconfirmed comment; text still being typed also sits in this tab's sessionStorage
 // (`setCommentDraft`, SPEC §20). Proposal.svelte remounts
@@ -342,6 +349,26 @@ export type TextDraft = {
   title: string | null;
   reason: string;
 };
+/** The comment being written on the adopted text (SPEC §9); mirrored in this tab's sessionStorage by src/textComment.ts. */
+export type TextComment = {
+  /** `activityOwner` of whoever is writing it. */
+  owner: string;
+  set: string;
+  doc: string;
+  start: number;
+  end: number;
+  baseSha: string;
+  quote?: string;
+  ideaId: string;
+  body: string;
+  /** Posted with no answer yet. */
+  sent?: boolean;
+  /** An earlier version of these words is on the record, so posting adds another comment. */
+  again?: boolean;
+};
+export const textComment = atom<TextComment | null>(null);
+/** A comment just saved, until the Text screen says so: the screen it was sent from may be gone by then. */
+export const commentPosted = atom<{ comment: TextComment; toast: Promise<string>; here: boolean } | null>(null);
 export const textDraft = atom<TextDraft | null>(null);
 export function patchCommentForm(setId: string, number: number, patch: Partial<CommentFormState>): void {
   Object.assign(getCommentForm(setId, number), patch);
@@ -360,9 +387,10 @@ function clearCommentRecovery(): void {
 /** The tab's unsent comments, one entry per owner, set and proposal. Held in `sessionStorage`: a reload keeps them, sign-out and closing the tab clear them (SPEC §20). */
 export const COMMENT_DRAFTS = "librecanon:comment-drafts";
 
-const commentDraftKey = (owner: string | undefined, setId: string, number: number): string => JSON.stringify([owner ?? "", setId, number]);
+const commentDraftKey = (owner: string | undefined, setId: string, number: number, part: "quote"[] = []): string =>
+  JSON.stringify([owner ?? "", setId, number, ...part]);
 
-function readCommentDrafts(): Record<string, string> {
+export function readCommentDrafts(): Record<string, string> {
   try {
     const data: unknown = JSON.parse(sessionStorage.getItem(COMMENT_DRAFTS) ?? "{}");
     return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, string>) : {};
@@ -378,14 +406,23 @@ function readCommentDrafts(): Record<string, string> {
  */
 export function setCommentDraft(owner: string | undefined, setId: string, number: number, body: string, store = true): void {
   getCommentForm(setId, number).body = body;
+  storeCommentDraft(commentDraftKey(owner, setId, number), store ? body : "");
+}
+export function storeCommentDraft(key: string, text: string | undefined): void {
   try {
     const drafts = readCommentDrafts();
-    if (body && store) drafts[commentDraftKey(owner, setId, number)] = body;
-    else delete drafts[commentDraftKey(owner, setId, number)];
+    if (text) drafts[key] = text;
+    else delete drafts[key];
     sessionStorage.setItem(COMMENT_DRAFTS, JSON.stringify(drafts));
   } catch {
     /* A full or blocked store leaves the open draft usable. */
   }
+}
+
+/** The words the comment is about, kept beside its draft in the same way; undefined takes them off. */
+export function setCommentQuote(owner: string | undefined, setId: string, number: number, quote: string | undefined, store = true): void {
+  storeCommentDraft(commentDraftKey(owner, setId, number, ["quote"]), store ? quote : undefined);
+  patchCommentForm(setId, number, { quote });
 }
 
 /** After a reload the form is empty: bring back this tab's draft for this owner and proposal. */
@@ -393,6 +430,9 @@ export function restoreCommentDraft(owner: string | undefined, setId: string, nu
   const form = getCommentForm(setId, number);
   const stored = readCommentDrafts()[commentDraftKey(owner, setId, number)];
   if (!form.body && typeof stored === "string") form.body = stored;
+  const quote = readCommentDrafts()[commentDraftKey(owner, setId, number, ["quote"])];
+  // Announced, unlike the body: the form shows and sends the quote it reads through `commentRev`.
+  if (form.quote === undefined && typeof quote === "string") patchCommentForm(setId, number, { quote });
 }
 
 export function getCommentForm(setId: string, number: number): CommentFormState {

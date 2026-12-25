@@ -627,11 +627,11 @@ bar as you scroll, by scroll position against the same landing line a jump uses,
 `IntersectionObserver`; “· N open” beside a section with open proposals), the `.doc` with every open
 proposal redlined in place, and a note in the margin beside each changed passage. A note is a
 hairline `--line` card on `--surface` with `--r-2`: folded, its head is author, `#id` in mono and the
-title; open, it holds the reason, what it competes with, a comment link, then plain buttons (“Change
+title; open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
 the wording”, “Withdraw”; “Show only this”, “Hide”, “Full record”). Only an open note takes height.
 Below the margin breakpoint notes sit under their paragraph. Competing proposals show each version
 stacked under “N proposed versions” with `.conflict`. Under the title: one `.meta` status line
-(#115) and one hint line, then “Yours” (the reader's own proposals, “no reason yet”, Restore), no
+(#115) and one hint line, then “Waiting for you” and “Since your last visit” (plain links, #181), then “Yours” (the reader's own proposals, “no reason yet”, Restore), no
 panel. The view switch is a segmented control, “With proposed changes” | “Adopted text only”, with a
 plain “Report” link beside it; several documents get their own segmented control for 2–4, a labelled
 native select for 5 or more, above the title.
@@ -648,7 +648,7 @@ opens the menu instead and starts no typing.
 Selecting text offers “Change this” to those who may propose (“Suggest wording” to alternates and
 non-voting members) and “Comment”, and “Comment on #x” when the selection overlaps an open
 proposal's changes (a choice when several do). Quoted comments belong to a specific proposal, so on
-text no open proposal touches “Comment” opens the question sheet, its title prefilled (#119). Every
+text no open proposal touches “Comment” opens a box under the paragraph, and the posted comment is a folding card there (#181). Every
 selection popover and the Proposal action list lead with two actions; everything else sits under one
 plain “More” menu (`popover`), never a third button; a chair's gold decision stays outside it. Role
 changes what shows first (SPEC §9; #119). There is no find-in-text field (decided 2026-11-14): the

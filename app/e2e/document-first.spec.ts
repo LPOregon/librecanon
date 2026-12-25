@@ -57,13 +57,14 @@ test("with one set, #/ at any time lands on its text and Back does not bounce of
 const card = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
 const openNote = (page: Page, id: string) => card(page, id).locator(".note-head").click();
 
-test("a note's comment count links to the proposal's comments", async ({ page }) => {
+test("an open note shows the proposal's comments", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "7").comments = [{ by: "Alex", createdAt: "2026-11-15T20:00:00Z", body: "Fine by me." }];
   });
   await page.goto("/#/birthday-party/text");
   await openNote(page, "7");
-  await expect(card(page, "7").getByRole("link", { name: "1 comment" })).toHaveAttribute("href", "#/birthday-party/p/7?activity=comments");
+  await expect(card(page, "7").locator(".comment")).toContainText("Fine by me.");
+  await expect(card(page, "7").getByRole("link", { name: "Full record" })).toHaveAttribute("href", "#/birthday-party/p/7");
 });
 
 test("a selection inside a change offers Comment and no Amend", async ({ page }) => {
@@ -124,16 +125,6 @@ test.describe("on a phone", () => {
   });
 });
 
-// Comment anywhere. The section button and the selection menu open the same sheet, titled from the heading.
-test("a member's Comment on this section opens the comment sheet titled from the heading", async ({ page }) => {
-  await signIn(page, { roles: { "birthday-party": "member" } });
-  await page.goto("/#/birthday-party/text");
-  await page.getByRole("button", { name: "Comment on Article I – Name" }).click();
-  const sheet = page.getByRole("dialog", { name: "Comment", exact: true });
-  await expect(sheet.getByLabel("Title")).toHaveValue("Article I – Name");
-  await expect(sheet.getByRole("button", { name: "Save comment" })).toBeVisible();
-});
-
 // An unfiled idea with wording is drawn as an Idea card under its heading, redline and all.
 async function mockIdea(page: Page) {
   const snap = await (await page.request.get("/data/snapshot.json")).json();
@@ -160,7 +151,7 @@ test("a saved idea shows as an Idea card with its redline, and no trace in Combi
   await mockIdea(page);
   await page.goto("/#/birthday-party/text");
   const idea = page.locator(".margin-card", { hasText: "Quorum idea" });
-  await expect(idea.getByText("Visible only to people with a role in")).toBeVisible();
+  await expect(idea.getByText("Only people on the committee")).toBeVisible();
   await expect(idea.locator("ins")).toHaveText("third");
   await expect(idea).not.toContainText("11111111");
   await page.goto("/#/birthday-party/combine");
@@ -177,7 +168,8 @@ test("a question with no wording is an Idea card too, with a link to it and no r
   const card = page.locator(".margin-card", { hasText: "Why one-third?" });
   await expect(card).toBeVisible();
   await expect(card.locator("ins, del")).toHaveCount(0);
-  await expect(card.getByRole("link", { name: "Why one-third?" })).toHaveAttribute("href", /#\/birthday-party\/idea\//);
+  await card.locator(".note-head").click();
+  await expect(card.getByRole("link", { name: "Reply on the full record" })).toHaveAttribute("href", /#\/birthday-party\/idea\//);
 });
 
 test("a filed idea is a link, not an Idea card, and its redline is gone", async ({ page }) => {

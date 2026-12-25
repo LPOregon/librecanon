@@ -994,3 +994,59 @@ it("offers filing (canFile) to the author and the chair, to no other member who 
   expect((await fileWith({}, pat)).status).toBe(201);
   expect(await can(pat)).toBe(false);
 });
+
+const chair = "cass@example.org";
+const reply = (replyId: string, body: string, as: string, at?: string) =>
+  call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId, body }, as, deps(at ? { now: () => at } : {}));
+const addChair = async () =>
+  addMember(t.db, { fingerprint: await fingerprint(chair, KEY), name: "Cass Chair", roles: { "birthday-party": "chair" }, admin: false });
+const listedIdea = async (as: string) => ((await json(await get("doc=bylaws", as))) as { ideas: Record<string, unknown>[] }).ideas[0]!;
+
+it("marks a comment that names the reader for that reader only, never its author", async () => {
+  expect((await capture({ question: "@Alex Alternate see this, says @Pat Member" })).status).toBe(201);
+  expect(await listedIdea(alex)).toHaveProperty("mentionedAt", expect.any(String));
+  expect(await listedIdea(pat)).not.toHaveProperty("mentionedAt");
+  expect(await listedIdea(lee)).not.toHaveProperty("mentionedAt");
+});
+
+it("marks a reply naming @chair for the chair only, with the newest matching comment's time and no body text", async () => {
+  await addChair();
+  expect((await capture()).status).toBe(201);
+  expect(await listedIdea(chair)).not.toHaveProperty("mentionedAt");
+  expect((await reply(REPLY, "@chair early secret", alex, "2030-01-01T00:00:00.000Z")).status).toBe(201);
+  expect((await reply(FIRST, "@chair later secret", lee, "2030-01-02T00:00:00.000Z")).status).toBe(201);
+  expect((await reply(SECOND, "nothing for anyone", alex, "2030-01-03T00:00:00.000Z")).status).toBe(201);
+  const text = await (await get("doc=bylaws", chair)).text();
+  expect(JSON.parse(text).ideas[0].mentionedAt).toBe("2030-01-02T00:00:00.000Z");
+  expect(text).not.toContain("secret");
+  expect(text).not.toContain("deadline");
+  expect(text).not.toContain(await fingerprint(lee, KEY));
+  for (const other of [pat, alex, lee]) expect(await listedIdea(other)).not.toHaveProperty("mentionedAt");
+});
+
+it("still refuses a person with no role who is named", async () => {
+  expect((await capture({ question: "@Admin Only see this" })).status).toBe(201);
+  const refused = await get("doc=bylaws", "admin@example.org");
+  expect(refused.status).toBe(403);
+  expect(await refused.text()).not.toContain("mentionedAt");
+});
+
+it("lists the words selected on the comment", async () => {
+  expect((await capture({ quote: "30 days" })).status).toBe(201);
+  expect(await listedIdea(alex)).toMatchObject({ quote: "30 days" });
+});
+
+it("reads the set's roster, so a nested name marks only the longer one, and says who named the reader", async () => {
+  for (const [email, name] of [
+    ["ann@example.org", "Ann"],
+    ["annlee@example.org", "Ann Lee"],
+  ] as const)
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { "birthday-party": "member" }, admin: false });
+  expect((await capture({ question: "@Ann Lee see this" })).status).toBe(201);
+  expect(await listedIdea("annlee@example.org")).toMatchObject({ mentionedBy: "Pat Member" });
+  expect(await listedIdea("ann@example.org")).not.toHaveProperty("mentionedAt");
+  expect(await listedIdea("ann@example.org")).not.toHaveProperty("mentionedBy");
+  await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
+  expect((await reply(REPLY, "@Ann too", alex, "2030-01-01T00:00:00.000Z")).status).toBe(201);
+  expect(await listedIdea("ann@example.org")).toMatchObject({ mentionedAt: "2030-01-01T00:00:00.000Z", mentionedBy: "Alex Alternate" });
+});

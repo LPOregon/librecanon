@@ -1,0 +1,117 @@
+<script lang="ts">
+  // A proposal's comments inside its note on the Text screen (SPEC §9): read, write and withdraw where the words are.
+  import { refusalText, saveWrite } from "../core/client";
+  import { fmtDateTime, fmtRelative } from "../core/format";
+  import { markActivity, markVisit } from "../core/proposalActivity";
+  import { mayComment, session } from "../core/session";
+  import type { SnapProposal } from "../core/snapshot";
+  import { snapshot, writeRecovery } from "../core/state";
+  import CommentForm from "./screens/CommentForm.svelte";
+  import Markdown from "./Markdown.svelte";
+  import RecoveryBar from "./RecoveryBar.svelte";
+
+  let {
+    setId,
+    p,
+    owner,
+    writing,
+    quiet,
+    onWrite,
+    toast,
+  }: {
+    setId: string;
+    p: SnapProposal;
+    /** Whose "seen" marks these are. */
+    owner: string | undefined;
+    /** The comment field is open here; one note at a time has it. */
+    writing: boolean;
+    /** Something is being written in the text, and its button is the gold one. */
+    quiet: boolean;
+    onWrite: () => void;
+    toast: (text: string) => void;
+  } = $props();
+
+  const redacted = $derived($snapshot?.visibility === "redacted");
+  const may = $derived(mayComment($session, setId));
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  /** A withdrawal here has no answer: the check stands beside it. */
+  let unsure = $state(false);
+  let asking = $state<number | null>(null);
+  const blocked = $derived(busy || $writeRecovery !== null);
+
+  // Shown here in full, so they are read.
+  $effect(() => {
+    const ids = p.comments.flatMap((c) => c.id ?? []);
+    for (const section of ["comments", "mentions"] as const) markActivity(owner, setId, p.number, section, ids);
+    markVisit(owner, setId, p);
+  });
+
+  async function withdraw(id: number) {
+    asking = null;
+    busy = true;
+    error = null;
+    unsure = false;
+    try {
+      const out = await saveWrite((post) => post("/api/comment/withdraw", { set: setId, id }));
+      if (out.kind === "saved") toast("Comment withdrawn.");
+      else if (out.kind === "preflight-failed") error = out.message;
+      else if (out.kind === "refused") {
+        if (out.refusal.error === "signed-out") session.set(null);
+        // Names are not unique and redacted ones are all alike: not-found means it is someone else's.
+        error =
+          out.refusal.error === "not-found"
+            ? "Only the person who wrote a comment can withdraw it, and this one is not yours (or it was already withdrawn)."
+            : refusalText(out.refusal);
+      } else unsure = true;
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#each p.comments as c, i (c.id ?? `n${i}`)}
+  <article class="comment" data-comment={c.id} tabindex="-1">
+    <header>
+      <span class="name">{c.by}</span>
+      <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
+    </header>
+    {#if c.withdrawnAt}
+      <details>
+        <summary class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</summary>
+        {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
+        <Markdown text={c.body} />
+      </details>
+    {:else}
+      {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
+      <Markdown text={c.body} />
+      {#if may && c.id !== undefined && (redacted || c.by === $session?.name)}
+        {@const id = c.id}
+        {#if asking === id}
+          <p role="alert">Withdraw this comment? It stays in the record, marked withdrawn by author, and cannot be edited.</p>
+          <div class="toolbar">
+            <button type="button" class="btn" disabled={blocked} onclick={() => void withdraw(id)}>Withdraw comment</button>
+            <button type="button" class="btn is-plain" onclick={() => (asking = null)}>Cancel</button>
+          </div>
+        {:else}
+          <div class="toolbar">
+            <button type="button" class="btn is-plain" disabled={blocked} onclick={() => (asking = id)}>Withdraw</button>
+          </div>
+        {/if}
+      {/if}
+    {/if}
+  </article>
+{/each}
+{#if unsure || writing}<RecoveryBar />{/if}
+{#if may}
+  {#if writing}
+    <CommentForm {setId} proposal={p} {redacted} dialogOpen={quiet} blocked={$writeRecovery !== null} bind:busy bind:error {toast} />
+  {:else}
+    <div class="toolbar">
+      <button type="button" class="btn is-plain" aria-label={`Comment on #${p.id}`} onclick={onWrite}>Comment</button>
+    </div>
+  {/if}
+{/if}
+{#if error}<p class="notice" role="alert">{error}</p>{/if}

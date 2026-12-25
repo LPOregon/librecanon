@@ -6,6 +6,7 @@
   import { loadPassages, savePassage } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
   import { threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
+  import { activityOwner, markThread } from "../../core/proposalActivity";
   import { missingRequiredHeadings } from "../../core/report";
   import { hashFor } from "../../core/route";
   import { ensureWorkerSession, mayComment, session } from "../../core/session";
@@ -111,6 +112,11 @@
       mounted = false;
       stop();
     };
+  });
+  // The thread is on the screen, so a comment in it that names the reader is read (SPEC §9).
+  $effect(() => {
+    const [shown, who] = [record, $session];
+    if (shown && who) void activityOwner(who).then((owner) => markThread(owner, set.id, shown));
   });
 
   const textOf = (docId: string) =>

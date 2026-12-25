@@ -1,5 +1,14 @@
 import { expect, test, vi } from "vitest";
-import { activityOwner, markVisit, readActivity, unseenItems, updatedSince } from "./proposalActivity";
+import {
+  activityOwner,
+  forgetPrivateActivity,
+  markIdeaMention,
+  markVisit,
+  readActivity,
+  readIdeaMentions,
+  unseenItems,
+  updatedSince,
+} from "./proposalActivity";
 
 test("Updated marks a proposal whose revision, status or comment count changed since this browser opened it, and opening clears it", () => {
   const store = new Map<string, string>();
@@ -52,6 +61,34 @@ test("a failed identity lookup can be retried in the same session", async () => 
     expect(await activityOwner(session)).toBeUndefined();
     expect(await activityOwner(session)).toMatch(/^[0-9a-f]{64}$/);
     expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("an idea mention is remembered at its newest, and forgotten with the private activity it belongs to", async () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() {
+      return store.size;
+    },
+  });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {}, key: () => null, length: 0 });
+  try {
+    markIdeaMention("me", "set", "a", "2026-12-02");
+    markIdeaMention("me", "set", "a", "2026-12-01");
+    markIdeaMention("me", "set", "b", "2026-12-03");
+    markIdeaMention(undefined, "set", "c", "2026-12-03");
+    expect(readIdeaMentions("me", "set")).toEqual({ a: "2026-12-02", b: "2026-12-03" });
+    const who = { name: "Me", admin: false, roles: {}, activityOwner: "me" };
+    await forgetPrivateActivity(who, "set", () => true, "a");
+    expect(readIdeaMentions("me", "set")).toEqual({ b: "2026-12-03" });
+    await forgetPrivateActivity(who, "set", () => true);
+    expect(store.size).toBe(0);
   } finally {
     vi.unstubAllGlobals();
   }

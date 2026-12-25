@@ -36,8 +36,11 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Take back a proposal:** open its note and choose **Withdraw**. **Yours**, above the text, lists your proposals and restores a withdrawn one.
 - **Read some changes and not others:** open a note and choose **Hide**, or **Show only this**. **Show all** brings them back.
 - **Add a blank, an alternative or a second passage:** choose **Open in the full editor** beside your change; your words go with you.
-- **Comment on a passage:** select the words, then choose **Comment**, to say you support or are concerned about a passage. Once saved, a passage comment stays on the record and cannot be edited or deleted, so reread it before you save.
-- **Amend or comment on a proposal that touches the words:** select them, then choose **Comment**, or look under **More**; to amend it, open its **Full record**.
+- **Comment on a passage:** select the words, choose **Comment**, write in the box under the paragraph and choose **Post**. Only people on the committee see it. It stays on the record and cannot be edited or deleted, so reread it before you post.
+- **Comment on a proposal:** open its note and write in the comment field there. Everyone who can read this document will see it.
+- **Bring a comment to someone:** type **@** and the start of their name, then choose the name; **@chair** reaches the chair. They find it under **Waiting for you** the next time they open the document. No email is sent.
+- **See what is waiting for you:** look above the text. **Waiting for you** lists comments that name you and, for the chair, votes still open and other decisions to finish. **Since your last visit** lists proposals that are new or changed; **Mark all as seen** clears it. Both are remembered on this device only.
+- **Amend a proposal that touches the words:** open its note, then its **Full record**.
 - **Find a word:** use your browser's Find (Ctrl/⌘ F, or Find on Page in the phone browser's menu); the whole adopted text is on this page. The contents list beside it jumps to a section.
 - **Remove or move a section:** a proposal can strike a section (the **Strike this** button, which names your document's own kind of heading, such as section or plank) and add it again where it belongs; there is no separate move.
 

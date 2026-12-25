@@ -776,26 +776,28 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await expect(author.getByRole("button", { name: /signed in as idea author/i })).toBeVisible();
     await selectSentence(author, files["bylaws-2024-excerpt.md"].split("\n")[6]!);
     await author.getByRole("button", { name: "Comment", exact: true }).click();
-    const capture = author.getByRole("dialog", { name: "Comment" });
-    await expect(capture.getByText(/Visible only to people with a role in/)).toBeVisible();
-    await expect(capture.getByLabel("Title")).not.toHaveValue("");
-    await capture.getByLabel("Title").fill("Notice timing");
-    await capture.getByLabel("Comment").fill("Should this rule change?");
-    await capture.getByRole("button", { name: "Save comment" }).click();
+    const box = author.getByRole("region", { name: "Your comment" });
+    await expect(box.getByText(/Only people on the committee will see this/)).toBeVisible();
+    // The first line is the title.
+    await box.getByRole("textbox", { name: "Comment" }).fill("Notice timing\nShould this rule change?");
+    await box.getByRole("button", { name: "Post", exact: true }).click();
+    const card = author.locator(".margin-card", { hasText: "Notice timing" });
+    await expect(card.getByText("Should this rule change?")).toBeVisible();
+    await card.getByRole("link", { name: "Reply on the full record" }).click();
     await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
     const ideaUrl = author.url();
     // Wording for the same passage opens in place over the paragraph; the question's card stays beside it.
     // "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
     await author.goto("/#/lp-national/text/bylaws?view=adopted");
-    await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
+    await expect(card).toBeVisible();
     const asked = files["bylaws-2024-excerpt.md"].split("\n")[6]!;
     await selectSentence(author, asked);
     await fullEditor(author);
     const inPlace = author.getByRole("region", { name: "Propose a change" });
     await expect(inPlace).toBeVisible();
-    await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(1);
+    await expect(card).toHaveCount(1);
     await inPlace.getByRole("button", { name: "Cancel" }).click();
-    await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
+    await expect(card).toBeVisible();
     await expect(author.locator("article.doc[data-doc-id] p[data-para]:visible").filter({ hasText: asked })).toBeFocused();
     await author.goto(ideaUrl);
     await peer.goto(ideaUrl);
@@ -807,9 +809,10 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await author.getByRole("button", { name: "Mark resolved" }).click();
     await expect(author.getByText(/Resolved by Idea Author/)).toBeVisible();
     await author.goto("/#/lp-national/text/bylaws");
-    await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(0);
+    await expect(card).toHaveCount(0);
     await author.getByRole("button", { name: "Show resolved" }).click();
-    await author.getByRole("link", { name: "Notice timing" }).click();
+    await card.locator(".note-head").click();
+    await card.getByRole("link", { name: "Reply on the full record" }).click();
     await expect(author.getByText(/Resolved by Idea Author/)).toBeVisible();
     await author.getByRole("button", { name: "Write the wording" }).click();
     const editor = author.getByRole("dialog", { name: "Write the wording" });
@@ -2215,4 +2218,69 @@ test("a member proposes by typing, another sees it, its author withdraws and res
   await chair.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect(chair.getByText(`Recorded: #${id} now reads as the committee agreed.`)).toBeVisible();
   await expect(chair.locator(`.doc ins[data-owners~="${id}"]`).first()).toContainText("three");
+});
+
+test("someone named in a comment finds it waiting, on a proposal and on the adopted text, and nobody without a role can read either list", async ({
+  browser,
+  request,
+}) => {
+  sql("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1 WHERE id = 1");
+  const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
+  const [LISTENER, OUTSIDER] = ["listener@e2e.example", "roleless@e2e.example"];
+  for (const [email, name] of [
+    [LISTENER, "Lena Listener"],
+    [OUTSIDER, "Omar Roleless"],
+  ])
+    sql(
+      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-12-24T00:00:00Z')`,
+    );
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(LISTENER)}', 'birthday-party', 'nonvoting')`);
+  const session = async (email: string) => {
+    const page = await (
+      await browser.newContext({ extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, email) } })
+    ).newPage();
+    await page.goto("/#/birthday-party/text");
+    await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+    return page;
+  };
+  const waiting = (page: Page) => page.getByRole("group", { name: "Waiting for you" });
+
+  const author = await session(MEMBER_EMAIL);
+  const id = (await author.locator(".notes .margin-card[data-proposal-id]").first().getAttribute("data-proposal-id"))!;
+  const note = author.locator(`.notes .margin-card[data-proposal-id="${id}"]`).first();
+  await note.locator(".note-head").click();
+  await note.getByRole("button", { name: `Comment on #${id}` }).click();
+  const field = author.locator("#comment-field");
+  await field.pressSequentially("Can you live with this, @Len");
+  await author.getByRole("group", { name: "Name someone" }).getByRole("button", { name: "Mention Lena Listener" }).click();
+  await field.pressSequentially("and @chair ?");
+  await author.getByRole("button", { name: "Post comment" }).click();
+  await expect(author.getByText(/Lena Listener.* will find this under Waiting for you/)).toBeVisible();
+
+  await selectSentence(author, QUORUM);
+  await author.locator(".selection-menu").getByRole("button", { name: "Comment", exact: true }).click();
+  const box = author.getByRole("region", { name: "Your comment" });
+  await box.getByRole("textbox", { name: "Comment" }).fill("Is this enough, @Lena Listener?");
+  await box.getByRole("button", { name: "Post", exact: true }).click();
+  await expect(box).toHaveCount(0);
+  await expect(author.locator(".margin-card", { hasText: "Is this enough, @Lena Listener?" })).toBeVisible();
+
+  const listener = await session(LISTENER);
+  const onProposal = waiting(listener).getByRole("link", { name: `E2E Member named you in a comment on #${id}`, exact: true });
+  const onText = waiting(listener).getByRole("link", { name: "E2E Member named you in a comment on “Is this enough, @Lena Listener?”" });
+  await expect(onProposal).toBeVisible();
+  await expect(onText).toBeVisible();
+  await onText.click();
+  await expect(onText).toHaveCount(0);
+  await expect(onProposal).toBeVisible();
+
+  const chair = await session(ADMIN_EMAIL);
+  await expect(waiting(chair).getByRole("link", { name: `E2E Member named you in a comment on #${id}`, exact: true })).toBeVisible();
+  // The writer named nobody but others, so nothing waits for them.
+  await author.reload();
+  await expect(waiting(author)).not.toContainText("named you");
+
+  const headers = { "cf-access-jwt-assertion": await tokenFor(request, OUTSIDER) };
+  for (const path of ["/api/members?set=birthday-party", "/api/passage-ideas?set=birthday-party&doc=bylaws"])
+    expect((await request.get(path, { headers })).status(), path).toBe(403);
 });

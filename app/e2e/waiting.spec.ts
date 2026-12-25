@@ -1,0 +1,180 @@
+import { expect, test, type Page } from "@playwright/test";
+import { birthdayParty, mockRoster, patch, proposal, signIn } from "./helpers";
+
+// The lines above the text (SPEC §9): what someone else put to this person, and what changed since their last visit.
+const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
+const CHAIR = { name: "Jeanne Sato", roles: { "birthday-party": "chair" } };
+const PEOPLE = [
+  { id: 1, name: "Jeanne Sato", role: "chair" },
+  { id: 2, name: "Wren Ashby", role: "member" },
+  { id: 3, name: "Jon Bell", role: "member" },
+];
+const waiting = (page: Page) => page.getByRole("group", { name: "Waiting for you" });
+const since = (page: Page) => page.getByRole("group", { name: "Since your last visit" });
+const said = (id: number, by: string, body: string) => ({ id, by, body, createdAt: "2026-11-15T20:00:00Z" });
+const toText = async (page: Page) => {
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+};
+
+test("a comment that names you waits until you open it, and stays cleared after a reload", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
+    proposal(json, "8").comments = [said(80, "Jon Bell", "A note to myself, @Jon Bell.")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await expect(waiting(page).getByRole("link")).toHaveText(["Wren Ashby named you in a comment on #7"]);
+  await waiting(page).getByRole("link").click();
+  await expect(page).toHaveURL(/#\/birthday-party\/text/);
+  await expect(page.locator('.notes [data-comment="70"]').first()).toBeInViewport();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await page.reload();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+test("two mentions whose numbers run together are both listed", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "1").comments = [said(112, "Wren Ashby", "Would this work, @Jon Bell?")];
+    birthdayParty(json).proposals.push({
+      ...proposal(json, "1"),
+      id: "11",
+      number: 99,
+      comments: [said(12, "Wren Ashby", "And this, @Jon Bell?")],
+    });
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await expect(waiting(page).getByRole("link")).toHaveCount(2);
+});
+
+test("without the list of people, no name is read into a comment", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await page.route("**/api/members?*", (route) => route.fulfill({ status: 500, json: { error: "failed" } }));
+  await toText(page);
+  await expect(waiting(page)).toContainText("Couldn’t check who is named in comments.");
+  await expect(waiting(page).getByRole("link")).toHaveCount(0);
+});
+
+test("opening the proposal's own page clears the line too", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await page.goto("/#/birthday-party/p/7");
+  await expect(page.getByText("Would this work, @Jon Bell?")).toBeVisible();
+  await toText(page);
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+test("a comment on the adopted text that names you opens its card from the line", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  const snap = await (await page.request.get("/data/snapshot.json")).json();
+  const doc = birthdayParty(snap).documents[0];
+  const at = doc.base.text.split("\n").findIndex((l: string) => l.startsWith("A quorum of the Executive Committee"));
+  const idea = {
+    ideaId: "11111111-1111-4111-8111-111111111111",
+    anchor: { docId: doc.id, sha: doc.base.sha, start: at, end: at + 1 },
+    title: "Is this enough?",
+    author: "Wren Ashby",
+    filed: null,
+    resolvedAt: null,
+    mentionedAt: "2026-11-15T20:00:00.000Z",
+    mentionedBy: "Wren Ashby",
+  };
+  const detail = {
+    ...idea,
+    question: "Is this enough, @Jon Bell?",
+    revisions: [{ revision: 1, editor: "Wren Ashby", reason: "", at: "2026-11-15T20:00:00.000Z" }],
+  };
+  await page.route("**/api/passage-ideas?*", (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).searchParams.has("idea")
+        ? { dataVersion: 1, idea: detail, replies: [], suggestions: [] }
+        : { dataVersion: 1, ideas: [idea] },
+    }),
+  );
+  await toText(page);
+  await waiting(page).getByRole("link", { name: "Wren Ashby named you in a comment on “Is this enough?”" }).click();
+  await expect(page.locator(".margin-card", { hasText: "Is this enough, @Jon Bell?" })).toBeVisible();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+test("the chair is told of an open vote, a held-over item come due and an amendment to fold; a member is not", async ({ page }) => {
+  await patch(page, (json) => {
+    const adopted = birthdayParty(json).config.statuses.find((s: { id: string }) => s.id === "adopted");
+    adopted.enables_fold = true;
+    if (!adopted.applies_to.includes("amendment")) adopted.applies_to.push("amendment");
+    proposal(json, "7").locked = true;
+    proposal(json, "8").stateHistory = [{ event: "held-over", to: "2026-01-05", by: "Jeanne Sato", at: "2026-01-01T20:00:00Z" }];
+    proposal(json, "3").stateHistory = [{ event: "held-over", to: "2999-01-05", by: "Jeanne Sato", at: "2026-01-01T20:00:00Z" }];
+    Object.assign(proposal(json, "9"), { parentId: "2", status: "adopted", locked: true });
+  });
+  await signIn(page, CHAIR);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await expect(waiting(page).getByRole("link")).toHaveText([
+    "#9 is adopted and not yet folded into #2",
+    "#7: the vote is open",
+    /^#8 was held over to 5 Jan(uary)? 2026$/,
+  ]);
+  await signIn(page, MEMBER);
+  await page.reload();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+test("what changed since the last visit is listed and counted, and Mark all as seen clears it", async ({ page }) => {
+  let later = false;
+  await patch(page, (json) => {
+    if (later) proposal(json, "7").comments = [said(70, "Wren Ashby", "One more thought.")];
+    else birthdayParty(json).proposals = birthdayParty(json).proposals.filter((p: { id: string }) => p.id !== "3a");
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await expect(waiting(page)).toBeVisible();
+  await expect(since(page)).toHaveCount(0);
+  const seven = page.locator('.notes .margin-card[data-proposal-id="7"]').first();
+  await seven.locator(".note-head").click();
+  await expect(seven.getByRole("link", { name: "Full record" })).toBeVisible();
+  later = true;
+  await page.reload();
+  // #7 was opened and has a new comment; #3a was filed since.
+  await expect(since(page).getByRole("link")).toHaveCount(2);
+  await expect(since(page)).toContainText("#7");
+  await expect(since(page)).toContainText("#3a");
+  await expect(seven.getByText("Updated")).toBeVisible();
+  const counts = page.locator(".toc").getByText(/\d updated/);
+  await expect(counts.first()).toBeVisible();
+  await since(page).getByRole("button", { name: "Mark all as seen" }).click();
+  await expect(since(page)).toHaveCount(0);
+  await expect(counts).toHaveCount(0);
+  await page.reload();
+  await expect(waiting(page)).toBeVisible();
+  await expect(since(page)).toHaveCount(0);
+});
+
+test("a signed-out reader has neither line", async ({ page }) => {
+  await toText(page);
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(since(page)).toHaveCount(0);
+});
+
+test("the lines fit a 360 px screen", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await expect(waiting(page).getByRole("link")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});

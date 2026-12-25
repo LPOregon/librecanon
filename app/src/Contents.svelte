@@ -6,7 +6,14 @@
     current = -1,
     go,
     counts,
-  }: { toc: TocEntry[]; current?: number; go: (line: number) => void; counts?: ReadonlyMap<number, number> } = $props();
+    updated,
+  }: {
+    toc: TocEntry[];
+    current?: number;
+    go: (line: number) => void;
+    counts?: ReadonlyMap<number, number>;
+    updated?: ReadonlyMap<number, number>;
+  } = $props();
 
   const openArticle = $derived(toc.find((a) => a.line === current || a.sections.some((s) => s.line === current))?.line ?? -1);
   // The reader's own toggles hold until the current article changes (then the current one opens again).
@@ -21,7 +28,11 @@
   {#each toc as a (a.line)}
     <li>
       <button type="button" aria-current={current === a.line ? "location" : undefined} onclick={() => go(a.line)}>
-        {a.text}{#if counts?.get(a.line)}<span class="meta">{" · "}{counts.get(a.line)} open</span>{/if}
+        {a.text}{#if counts?.get(a.line)}<span class="meta">{" · "}{counts.get(a.line)} open</span>{/if}{#if updated?.get(a.line)}<span
+            class="meta"
+          >
+            {" · "}{updated.get(a.line)} updated
+          </span>{/if}
       </button>
       {#if a.sections.length > 0}
         <details

@@ -44,6 +44,11 @@ export type IdeaSummary = {
   title: string;
   author: string;
   resolvedAt: string | null;
+  /** The newest committee-only comment naming the reader that someone else wrote, from the list read only (absent when none). */
+  mentionedAt?: string;
+  mentionedBy?: string;
+  /** The words the person selected, when they selected some. */
+  quote?: string;
   earlierExcerpt?: string;
   /** Replies by people with a role, from the list read only (absent when none). */
   replyCount?: number;
@@ -57,8 +62,6 @@ type IdeaRevision = { revision: number; editor: string; reason: string; at: stri
 export type IdeaDetail = IdeaSummary & {
   question: string;
   excerpt: string;
-  /** The words the person selected, when they selected some; shown in place of the whole anchored passage. */
-  quote?: string;
   resolvedBy: string | null;
   revision: number;
   draft: PassageDraft;

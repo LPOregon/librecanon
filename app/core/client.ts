@@ -6,6 +6,7 @@ import { cycleCloseOf, type CycleClose } from "./newTerm";
 import type { Ranking } from "./ranking";
 import { noteVersion } from "./passageUpdates";
 import { PROPOSAL_ID } from "./ids";
+import { mentionsIn, mentionToast, type Person as Named } from "./mentions";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
 import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
@@ -206,6 +207,12 @@ export async function loadCommittee(set: string, fetchImpl: typeof fetch = fetch
   } catch {
     return null;
   }
+}
+
+/** What to say once a comment is posted, when it names someone. `people` is the roster if it was already read. */
+export async function mentionNotice(set: string, body: string, people: readonly Named[], self: string | undefined): Promise<string | null> {
+  if (!body.includes("@")) return null;
+  return mentionToast(mentionsIn(body, people.length ? people : ((await loadCommittee(set)) ?? [])), self);
 }
 
 /**

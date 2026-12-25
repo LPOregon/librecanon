@@ -1,0 +1,107 @@
+<script lang="ts">
+  // A comment on the adopted text, or wording saved with one, beside its passage: a line when folded, the thread when open (SPEC §9).
+  import type { Snippet } from "svelte";
+  import { fmtDateTime, fmtRelative } from "../core/format";
+  import { loadPassages, savePassage } from "../core/passageClient";
+  import type { IdeaSummary, PassageRecord } from "../core/passageIdeas";
+  import { markThread } from "../core/proposalActivity";
+  import { hashFor } from "../core/route";
+  import { session } from "../core/session";
+  import { writeRecovery } from "../core/state";
+  import Markdown from "./Markdown.svelte";
+  import RecoveryBar from "./RecoveryBar.svelte";
+
+  let {
+    setId,
+    idea,
+    owner,
+    open,
+    onToggle,
+    onChanged,
+    children,
+  }: {
+    setId: string;
+    idea: IdeaSummary;
+    /** Whose "seen" marks these are. */
+    owner: string | undefined;
+    open: boolean;
+    onToggle: () => void;
+    onChanged: () => void;
+    children?: Snippet;
+  } = $props();
+
+  let record = $state.raw<PassageRecord | null>(null);
+  let failed = $state(false);
+  let message = $state("");
+  /** The last Resolve has no answer: the check stands beside it. */
+  let unsure = $state(false);
+
+  // Plain values: every read of the list or the snapshot brings new objects, and only a thread that moved on is read again.
+  const inSet = $derived(setId);
+  const ideaId = $derived(idea.ideaId);
+  const replyCount = $derived(idea.replyCount);
+  const resolvedAt = $derived(idea.resolvedAt);
+  $effect(() => {
+    void [replyCount, resolvedAt, $session];
+    if (!open) return;
+    let live = true;
+    failed = false;
+    loadPassages(inSet, { ideaId }, () => live)
+      .then((next) => {
+        if (!live) return;
+        record = next;
+        failed = !next;
+      })
+      .catch(() => {
+        if (live) failed = true;
+      });
+    return () => (live = false);
+  });
+
+  $effect(() => {
+    if (open && record) markThread(owner, setId, record);
+  });
+
+  async function resolve() {
+    message = await savePassage(`/api/passage-ideas/${idea.ideaId}/resolve`, { set: setId, resolved: !idea.resolvedAt }, async () => {
+      onChanged();
+    });
+    unsure = $writeRecovery === "uncertain" || $writeRecovery === "refresh";
+    if (unsure) message = "";
+  }
+</script>
+
+<div class="margin-card" data-proposal-id={idea.ideaId}>
+  <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
+    <span class="meta">{idea.author} · {idea.changes?.length ? "Suggested wording" : "Comment"}</span>
+    <span class="note-title">{idea.title}</span>
+    <span class="meta">
+      {idea.replyCount ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt ? " · Resolved" : ""}
+    </span>
+  </button>
+  {@render children?.()}
+  <p class="meta">Only people on the committee</p>
+  {#if open}
+    {#if record}
+      {#if record.idea?.quote}<blockquote>{record.idea.quote}</blockquote>{/if}
+      {#if record.idea?.question}<Markdown text={record.idea.question} />{/if}
+      {#each record.replies as r (r.replyId)}
+        <article class="comment">
+          <header><span class="name">{r.author}</span> <time datetime={r.at} title={fmtDateTime(r.at)}>{fmtRelative(r.at)}</time></header>
+          <Markdown text={r.body} />
+        </article>
+      {/each}
+    {:else if failed}<p class="notice" role="alert">Couldn’t load this comment. Close it and open it again.</p>
+    {:else}<span class="skeleton is-row" role="status" aria-label="Loading"></span>{/if}
+    <div class="toolbar">
+      {#if record?.canResolve}
+        <button type="button" class="btn is-plain" disabled={$writeRecovery !== null} onclick={() => void resolve()}>
+          {idea.resolvedAt ? "Reopen" : "Mark resolved"}
+        </button>
+      {/if}
+      <a class="btn is-plain" href={hashFor({ kind: "idea", set: setId, ideaId: idea.ideaId })}>Reply on the full record</a>
+    </div>
+    {#if unsure}<RecoveryBar />{/if}
+    {#if message}<p class="notice" role="alert">{message}</p>{/if}
+  {/if}
+</div>

@@ -1,5 +1,6 @@
 import { deriveState, type Lock, type StatusConfig } from "../core/deriveState";
 import { nextLetter } from "../core/ids";
+import { namesReader } from "../core/mentions";
 import { splitlines } from "../core/merge/merge";
 import {
   IDEA_ID,
@@ -144,7 +145,7 @@ type SuggestionRow = {
 };
 type SummaryRow = Pick<
   PassageTarget,
-  "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"
+  "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at" | "quote"
 > & { idea_id: string; earlier_text?: string | null; changes_json?: string; reply_count?: number; suggestion_json?: string | null };
 const PENDING_EVENT =
   "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
@@ -202,6 +203,7 @@ function summary(row: SummaryRow): IdeaSummary {
     author: row.proposer_name,
     anchor,
     resolvedAt: row.resolved_at,
+    ...(row.quote !== null && { quote: row.quote }),
     filed: row.number === null ? null : { id: row.id, number: row.number },
     ...(row.reply_count && { replyCount: row.reply_count }),
     ...(earlierExcerpt && { earlierExcerpt }),
@@ -263,18 +265,18 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
   const { db } = deps;
   // A single read transaction holds role, target and payload at the same version.
   const access = "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2)";
-  const context = `SELECT data_version AS dataVersion, (SELECT role FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2) AS role FROM instance_settings WHERE id = 1`;
+  const context = `SELECT data_version AS dataVersion, (SELECT role FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2) AS role, (SELECT name FROM members WHERE fingerprint = ?1) AS name FROM instance_settings WHERE id = 1`;
   const key = idea != null ? "i.idea_id" : "p.number";
   const filter = `p.set_id = ?2 AND ${key} = ?3 AND ${access}`;
   const scope = `(SELECT p.id FROM proposals p LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id WHERE ${filter})`;
   const signed = db.prepare(context).bind(print, set);
   try {
     if (doc != null) {
-      const [ctx, result] = (await db.batch([
+      const [ctx, result, named, roster] = (await db.batch([
         signed,
         db
           .prepare(
-            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
+            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.quote, i.resolved_at, b.text AS earlier_text, r.changes_json, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
             (SELECT json_object('doc_id', s.doc_id, 'source_sha', s.source_sha, 'start_line', s.start_line, 'end_line', s.end_line, 'start_column', s.start_column, 'end_column', s.end_column, 'replacement', s.replacement)
               FROM passage_suggestions s WHERE s.set_id = p.set_id AND s.proposal_id = p.id AND s.doc_id = i.doc_id AND s.source_rev <= p.current_rev
               AND NOT EXISTS (SELECT 1 FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev > s.source_rev AND w.rev <= p.current_rev AND w.reason <> 'relate')
@@ -286,10 +288,33 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
           WHERE p.set_id = ?2 AND i.doc_id = ?3 AND ${access} ORDER BY p.updated_at DESC, i.idea_id`,
           )
           .bind(print, set, doc),
+        // Bodies that may name the reader, never sent on. Revision 1 keeps the question's author: filing can move proposer_fingerprint.
+        db
+          .prepare(
+            `SELECT i.idea_id, i.question AS body, f.created_at, f.editor_name AS author FROM passage_ideas i
+          JOIN proposal_revisions f ON f.set_id = i.set_id AND f.proposal_id = i.proposal_id AND f.rev = 1
+          WHERE i.set_id = ?2 AND i.doc_id = ?3 AND f.editor_fingerprint IS NOT ?1 AND instr(i.question, '@') > 0 AND ${access}
+          UNION ALL SELECT i.idea_id, c.body, c.created_at, c.author_name FROM passage_ideas i
+          JOIN comments c ON c.set_id = i.set_id AND c.proposal_id = i.proposal_id AND c.committee_only = 1
+          WHERE i.set_id = ?2 AND i.doc_id = ?3 AND c.author_fingerprint IS NOT ?1 AND instr(c.body, '@') > 0 AND ${access}`,
+          )
+          .bind(print, set, doc),
+        db
+          .prepare(`SELECT m.name FROM member_roles r JOIN members m ON m.fingerprint = r.fingerprint WHERE r.set_id = ?2 AND ${access}`)
+          .bind(print, set),
       ])) as { results: unknown[] }[];
-      const auth = ctx?.results[0] as { role: string | null; dataVersion: number } | undefined;
+      const auth = ctx?.results[0] as { role: string | null; name: string; dataVersion: number } | undefined;
       if (!auth?.role) return refuse(403, "forbidden");
-      return json({ dataVersion: auth.dataVersion, ideas: (result?.results as SummaryRow[]).map(summary) });
+      const people = roster?.results as { name: string }[];
+      const mentions = new Map<string, { mentionedAt: string; mentionedBy: string }>();
+      for (const row of named?.results as { idea_id: string; body: string; created_at: string; author: string }[])
+        if (
+          row.created_at > (mentions.get(row.idea_id)?.mentionedAt ?? "") &&
+          namesReader(row.body, { name: auth.name, role: auth.role }, people)
+        )
+          mentions.set(row.idea_id, { mentionedAt: row.created_at, mentionedBy: row.author });
+      const ideas = (result?.results as SummaryRow[]).map((row) => ({ ...summary(row), ...mentions.get(row.idea_id) }));
+      return json({ dataVersion: auth.dataVersion, ideas });
     }
     const selector = idea ?? Number(number);
     const [ctx, item, history, internalReplies, suggestions, excerpt] = (await db.batch([
@@ -334,7 +359,6 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         ...summary({ ...row, idea_id: row.idea_id, title: latest.draft.title }),
         question: row.question,
         excerpt: original,
-        ...(row.quote !== null && { quote: row.quote }),
         revision: row.current_rev,
         resolvedBy: row.resolved_by,
         draft: latest.draft,

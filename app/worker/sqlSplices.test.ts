@@ -333,7 +333,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     PENDING_EVENT: 2,
     SUGGESTIONS: 1,
     TARGET_ROWS: 2,
-    access: 2,
+    access: 5,
     filter: 2,
     key: 2,
     'numbers.map(() => "?").join(", ")': 1,

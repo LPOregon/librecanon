@@ -45,6 +45,25 @@ export async function loadPassages(set: string, selector: Selector, current: () 
   return readCurrent() ? data : null;
 }
 
+/** Whether the comment with this id is on the record with these words or with "other" ones (a copied tab shares the id); null when that could
+ * not be told (refused, or the account changed on the way). */
+export async function onRecord(set: string, ideaId: string, body: string): Promise<boolean | "other" | null> {
+  const owner = session.get()?.activityOwner;
+  if (!owner) return null;
+  const response = await fetch(`/api/passage-ideas?${new URLSearchParams({ set, idea: ideaId })}`, {
+    cache: "no-store",
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  });
+  await settleSession();
+  if (session.get()?.activityOwner !== owner) return null;
+  if (response.status === 404) return false;
+  if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return null;
+  const { idea } = (await response.json()) as { idea?: { question?: unknown } | null };
+  if (typeof idea?.question !== "string") return null;
+  return idea.question === body.trim() || "other";
+}
+
 export async function savePassage(
   path: string,
   body: Record<string, unknown>,

@@ -8,6 +8,7 @@
   import { hashFor } from "../core/route";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import Markdown from "./Markdown.svelte";
+  import NoteComments from "./NoteComments.svelte";
 
   let {
     set,
@@ -21,6 +22,12 @@
     onShowOnly,
     onWithdraw,
     onChange,
+    owner,
+    writing,
+    quiet,
+    updated,
+    onWrite,
+    toast,
     busy = false,
     problem,
   }: {
@@ -37,6 +44,16 @@
     onWithdraw?: () => void;
     /** Present for whoever may type on this wording. */
     onChange?: () => void;
+    /** Whose "seen" marks these are. */
+    owner: string | undefined;
+    /** The comment field is open in this note. */
+    writing: boolean;
+    /** Something is being written in the text, and its button is the gold one. */
+    quiet: boolean;
+    /** Changed since this browser last opened it. */
+    updated: boolean;
+    onWrite: () => void;
+    toast: (text: string) => void;
     /** A write is under way, so Withdraw waits. */
     busy?: boolean;
     /** What became of a Withdraw that did not simply succeed. */
@@ -59,6 +76,7 @@
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
     <span class="meta">{p.author}</span> <span class="id">#{p.id}</span> <span class="note-title">{p.title}</span>
     {#if hidden}<span class="meta">· Hidden</span>{/if}
+    {#if updated}<span class="chip">Updated</span>{/if}
   </button>
   {#if open}
     {#if reason}<Markdown text={reason} />{:else}<p class="meta">No reason yet.</p>{/if}
@@ -70,14 +88,7 @@
     {/if}
     {#each p.alternatives as id (id)}<p class="meta">Offered as an alternative to <a class="id" href={href(id)}>#{id}</a></p>{/each}
     {#if agreed}<p class="meta">The committee agreed this wording on {fmtDate(agreed.date)}.</p>{/if}
-    {#if p.comments.length}
-      <p class="meta">
-        <a href={hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "comments" })}>
-          {p.comments.length}
-          {p.comments.length === 1 ? "comment" : "comments"}
-        </a>
-      </p>
-    {/if}
+    <NoteComments setId={set.id} {p} {owner} {writing} {quiet} {onWrite} {toast} />
     {#if onChange || onWithdraw}
       <div class="toolbar">
         {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}

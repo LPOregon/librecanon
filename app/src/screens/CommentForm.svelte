@@ -5,10 +5,13 @@
   // from rendering. The screen shares its `busy` and `error` with the other writes, and asks this form whether it is being typed in.
   import { untrack } from "svelte";
   import { markOwnActivity } from "../../core/proposalActivity";
-  import { refusalText, saveWrite } from "../../core/client";
+  import { loadCommittee, mentionNotice, refusalText, saveWrite } from "../../core/client";
+  import type { Person } from "../../core/mentions";
   import { sessionEpoch, session } from "../../core/session";
-  import { commentRev, getCommentForm, patchCommentForm, restoreCommentDraft, setCommentDraft } from "../../core/state";
+  import { commentRev, getCommentForm, patchCommentForm, restoreCommentDraft, setCommentDraft, setCommentQuote } from "../../core/state";
   import type { SnapComment, SnapProposal } from "../../core/snapshot";
+  import Markdown from "../Markdown.svelte";
+  import MentionOffer from "../MentionOffer.svelte";
 
   let {
     setId,
@@ -18,6 +21,7 @@
     blocked,
     busy = $bindable(),
     error = $bindable(),
+    toast,
   }: {
     setId: string;
     proposal: SnapProposal;
@@ -27,6 +31,8 @@
     blocked: boolean;
     busy: boolean;
     error: string | null;
+    /** Says who will find a comment that names them. */
+    toast?: ((text: string) => void) | undefined;
   } = $props();
 
   let body = $state("");
@@ -43,6 +49,10 @@
     void $commentRev;
     return getCommentForm(setId, proposal.number).refreshPending;
   });
+  const quote = $derived.by(() => {
+    void $commentRev;
+    return getCommentForm(setId, proposal.number).quote;
+  });
   $effect(() => {
     void $commentRev;
     restoreCommentDraft($session?.activityOwner, setId, proposal.number);
@@ -51,6 +61,18 @@
     untrack(() => {
       if (body !== stored) body = stored;
     });
+  });
+
+  // Read only once an `@` is there to need it.
+  let people = $state.raw<Person[]>([]);
+  const naming = $derived(body.includes("@"));
+  $effect(() => {
+    if (!naming || !$session) return;
+    let live = true;
+    void loadCommittee(setId).then((list) => {
+      if (live) people = list ?? [];
+    });
+    return () => (live = false);
   });
 
   /** The person has text in the field, so Post comment is the page's gold button. */
@@ -80,9 +102,18 @@
     // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
     const posted = body.trim();
     const answering = replying?.id;
+    const about = replying ? undefined : quote;
+    const [known, self] = [people, $session?.name];
     try {
       const out = await saveWrite(
-        (post) => post("/api/comment", { set: setId, number, body: posted, ...(answering !== undefined && { replyTo: answering }) }),
+        (post) =>
+          post("/api/comment", {
+            set: setId,
+            number,
+            body: posted,
+            ...(about && { quote: about }),
+            ...(answering !== undefined && { replyTo: answering }),
+          }),
         (data) => {
           if (replying?.id === answering) replying = null;
           if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"]);
@@ -91,11 +122,17 @@
             setCommentDraft(owner, setId, number, "");
             body = "";
           }
+          if (about && form.quote === about) setCommentQuote(owner, setId, number, undefined);
+          void mentionNotice(setId, posted, known, self).then((named) => named && toast?.(named));
         },
       );
       if (epoch !== sessionEpoch()) return;
       // An unconfirmed send may have landed: a reload must not bring the text back with Post enabled, so only memory keeps it.
-      if (out.kind === "uncertain") setCommentDraft(owner, setId, number, getCommentForm(setId, number).body, false);
+      if (out.kind === "uncertain") {
+        const form = getCommentForm(setId, number);
+        setCommentDraft(owner, setId, number, form.body, false);
+        setCommentQuote(owner, setId, number, form.quote, false);
+      }
       patchCommentForm(setId, number, {
         mode: out.kind === "uncertain" ? "uncertain" : "idle",
         refreshPending: out.kind === "saved-refresh-failed",
@@ -122,6 +159,17 @@
       <button type="button" class="btn is-plain" onclick={() => (replying = null)}>Cancel reply</button>
     </p>
   {/if}
+  {#if quote && !replying}
+    <blockquote><Markdown text={quote} /></blockquote>
+    <button
+      type="button"
+      class="btn is-plain"
+      disabled={busy || mode !== "idle"}
+      onclick={() => setCommentQuote($session?.activityOwner, setId, proposal.number, undefined)}
+    >
+      Leave these words out
+    </button>
+  {/if}
   <label class="field">
     {replying ? "Your reply" : "Add a comment"}
     <textarea
@@ -134,7 +182,21 @@
       }}
       rows={3}></textarea>
   </label>
+  <!-- A comment on a proposal is public: where the site hides names from the public, none is offered. -->
+  <MentionOffer
+    {field}
+    readonly={busy || blocked}
+    people={redacted ? [] : people.filter((p) => p.name !== $session?.name)}
+    onPick={(text) => {
+      body = text;
+      setCommentDraft($session?.activityOwner, setId, proposal.number, text, !replying && mode !== "uncertain");
+    }}
+  />
   <p class="help" id="comment-support">A comment shows support or concern; it is not a proposal and can’t be voted on.</p>
+  <p class="help">
+    Everyone who can read this document will see this, with your name. It is permanent.{#if redacted}
+      Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
+  </p>
   <button
     type="button"
     class="btn"
@@ -144,10 +206,6 @@
   >
     {replying ? "Post reply" : "Post comment"}
   </button>
-  <p class="help">
-    Your name and comment are permanent, and visible to everyone who can read this committee's proposals.{#if redacted}
-      Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
-  </p>
   {#if mode === "uncertain"}
     <p class="notice" role="alert">The result could not be confirmed. Check the record above before trying again.</p>
   {/if}

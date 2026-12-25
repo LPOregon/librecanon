@@ -4,6 +4,7 @@
     activityLabel,
     activityOwner,
     markActivity,
+    markThread,
     markOwnActivity,
     markVisit,
     readActivity,
@@ -786,6 +787,8 @@
     if (!p || !owner) return;
     markActivity(owner, set.id, p.number, "wording", wordingRev, true);
     if (commentIds.length === p.comments.length) markActivity(owner, set.id, p.number, "comments", commentIds, true);
+    markActivity(owner, set.id, p.number, "mentions", commentIds);
+    if (privateDiscussion) markThread(owner, set.id, privateDiscussion);
     markActivity(owner, set.id, p.number, "amendments", amendmentIds, true);
     if (suggestionIds) markActivity(owner, set.id, p.number, "suggestions", suggestionIds, true);
   });
@@ -1226,7 +1229,17 @@
             {/if}
           {:else}
             <div class="no-print">
-              <CommentForm bind:this={commentForm} setId={set.id} {proposal} {redacted} {dialogOpen} {blocked} bind:busy bind:error />
+              <CommentForm
+                bind:this={commentForm}
+                setId={set.id}
+                {proposal}
+                {redacted}
+                {dialogOpen}
+                {blocked}
+                bind:busy
+                bind:error
+                toast={(text) => toaster?.show(text)}
+              />
             </div>
           {/if}
         </section>

@@ -25,11 +25,19 @@ export function drawnProposals(set: SetSnapshot, docId: string): SnapProposal[] 
 
 /** Article heading line → proposals still open on it: neither decided nor held over. */
 export function openCounts(set: SetSnapshot, docId: string): Map<number, number> {
+  return articleCounts(
+    set,
+    docId,
+    drawnProposals(set, docId).filter((p) => !isDecided(set, p) && !heldOver(set, p)),
+  );
+}
+
+/** Article heading line → how many of these drawn proposals change something under it. */
+export function articleCounts(set: SetSnapshot, docId: string, proposals: readonly SnapProposal[]): Map<number, number> {
   const lines = baseLines(set, docId);
-  const open = drawnProposals(set, docId).filter((p) => !isDecided(set, p) && !heldOver(set, p));
   const touched = touchedHeadings(
     lines,
-    open.map((p) => [p.id, p.edits[docId]!]),
+    proposals.map((p) => [p.id, p.edits[docId]!]),
   );
   const out = new Map<number, number>();
   for (const article of tocOf(textBlocks(lines))) {

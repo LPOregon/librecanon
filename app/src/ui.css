@@ -1711,6 +1711,21 @@ dialog.sheet > .body {
   padding-top: var(--s-2);
   border-top: 1px solid var(--line);
 }
+/* The words a comment is about. */
+@media screen {
+  ::highlight(commented) {
+    text-decoration: underline wavy var(--ink-3);
+    text-decoration-skip-ink: none;
+  }
+}
+.margin-card .comment {
+  margin-bottom: var(--s-2);
+}
+.margin-card blockquote {
+  margin: 0;
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--line-strong);
+}
 /* A sentence with more than one proposed wording: marked, with the versions listed on request. */
 .contested {
   text-decoration: underline dotted;

@@ -1,6 +1,7 @@
 import { atom } from "nanostores";
 import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDraft";
 import { sha256Hex } from "./hash";
+import type { PassageRecord } from "./passageIdeas";
 import { session, whoami, type Session } from "./session";
 import type { SnapProposal } from "./snapshot";
 
@@ -9,7 +10,14 @@ export type ActivitySection = (typeof ACTIVITY_SECTIONS)[number];
 type Item = string | number;
 /** What "Updated" compares (SPEC §10): revision, status, comment count and withdrawn-comment count when this browser last opened the proposal. */
 type Visit = [revision: number, status: string, comments: number, withdrawn: number];
-type Seen = { wording?: number; comments?: Item[]; suggestions?: Item[]; amendments?: Item[]; visit?: Visit };
+export type Seen = {
+  wording?: number;
+  comments?: Item[];
+  suggestions?: Item[];
+  amendments?: Item[];
+  /** Comment ids shown since they were posted, for "Waiting for you". */ mentions?: Item[];
+  visit?: Visit;
+};
 
 export const ACTIVITY_PREFIX = "librecanon:activity:";
 const owners = new WeakMap<Session, Promise<string | undefined>>();
@@ -44,6 +52,58 @@ export function readActivity(owner: string | undefined, set: string, number: num
   }
 }
 
+const newestKey = (owner: string, set: string) => `${ACTIVITY_PREFIX}${owner}:${set}:newest`;
+
+/** The highest proposal number this browser has been shown in the set: a later one is new. Undefined on a first visit. */
+export function readNewest(owner: string | undefined, set: string): number | undefined {
+  try {
+    const stored = Number.parseInt((owner && localStorage.getItem(newestKey(owner, set))) || "", 10);
+    return Number.isNaN(stored) ? undefined : stored;
+  } catch {
+    return undefined;
+  }
+}
+
+export function markNewest(owner: string | undefined, set: string, number: number) {
+  if (!owner || (readNewest(owner, set) ?? -1) >= number) return;
+  try {
+    localStorage.setItem(newestKey(owner, set), String(number));
+    activityChanged.set(activityChanged.get() + 1);
+  } catch {
+    /* The mark is a convenience; storage may be disabled. */
+  }
+}
+
+const ideasKey = (owner: string, set: string) => `${ACTIVITY_PREFIX}${owner}:${set}:ideas`;
+
+/** Idea id → the `mentionedAt` this browser saw when the comment on adopted text was last opened. */
+export function readIdeaMentions(owner: string | undefined, set: string): Record<string, string> {
+  try {
+    return owner ? (JSON.parse(localStorage.getItem(ideasKey(owner, set)) ?? "{}") ?? {}) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function markIdeaMention(owner: string | undefined, set: string, ideaId: string, mentionedAt: string) {
+  if (!owner) return;
+  const seen = readIdeaMentions(owner, set);
+  if ((seen[ideaId] ?? "") >= mentionedAt) return;
+  try {
+    localStorage.setItem(ideasKey(owner, set), JSON.stringify({ ...seen, [ideaId]: mentionedAt }));
+    activityChanged.set(activityChanged.get() + 1);
+  } catch {
+    /* The mark is a convenience; storage may be disabled. */
+  }
+}
+
+/** A comment on adopted text was shown with its replies: whatever in it named the reader has been read. */
+export function markThread(owner: string | undefined, set: string, record: Pick<PassageRecord, "idea" | "replies">) {
+  if (!record.idea) return;
+  const at = [...record.idea.revisions, ...record.replies].map((x) => x.at).sort();
+  if (at.length) markIdeaMention(owner, set, record.idea.ideaId, at.at(-1)!);
+}
+
 export function unseenItems<T extends Item>(current: T[], seen: readonly Item[] | undefined): T[] {
   if (!seen) return [];
   const read = new Set(seen);
@@ -54,7 +114,7 @@ export function markActivity(
   owner: string | undefined,
   set: string,
   number: number,
-  section: ActivitySection,
+  section: ActivitySection | "mentions",
   value: number | Item[],
   baseline = false,
 ) {
@@ -118,6 +178,18 @@ export async function forgetPrivateActivity(who: Session, set: string, current: 
   if (!owner || !current()) return;
   if (target === undefined) clearSuggestionDrafts(owner, set);
   else storeSuggestionDraft(JSON.stringify([owner, set, target]));
+  try {
+    if (target === undefined) localStorage.removeItem(ideasKey(owner, set));
+    else if (typeof target === "string") {
+      const { [target]: gone, ...rest } = readIdeaMentions(owner, set);
+      if (gone !== undefined) {
+        localStorage.setItem(ideasKey(owner, set), JSON.stringify(rest));
+        activityChanged.set(activityChanged.get() + 1);
+      }
+    }
+  } catch {
+    /* Storage may be disabled. */
+  }
   if (typeof target === "string") return;
   const scope = `${ACTIVITY_PREFIX}${owner}:${set}:`;
   try {

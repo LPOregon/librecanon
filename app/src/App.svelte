@@ -9,6 +9,7 @@
   import NotFound from "./screens/NotFound.svelte";
   import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
   import { init } from "../core/state";
+  import { ACTIVITY_PREFIX, activityChanged } from "../core/proposalActivity";
   import { hashFor, landsItself, parseHash } from "../core/route";
   import { isWithdrawn } from "../core/select";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "../core/theme";
@@ -39,6 +40,8 @@
   // A choice made in another tab applies here too.
   const onStorage = (event: StorageEvent) => {
     if (event.key === THEME_KEY || event.key === null) theme = readTheme(safeStorage());
+    // What was read in another tab is read here too.
+    if (event.key?.startsWith(ACTIVITY_PREFIX)) activityChanged.set(activityChanged.get() + 1);
     if (event.key === SIGNOUT_KEY && event.newValue) {
       // A private record stays dropped ("Your access has ended"); only an open one is read again, anonymously.
       const open = $snapshot?.visibility !== "private";

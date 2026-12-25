@@ -53,10 +53,13 @@ export function selectionActions(o: {
   /** Where given (the Text screen), the wording action saves an idea instead of starting a proposal. */
   idea?: (seed: Seed) => void;
   ask?: (seed: Seed) => void;
+  /** Where given (the Text screen), a comment on a proposal is written in its note instead of on its own page. */
+  comment?: (p: SnapProposal, quote: string) => void;
   /** Absent where amending is not offered (the Text screen: amend from the proposal). */
   amend?: (parent: SnapProposal, seeds: Seed[]) => void;
 }): PopoverAction[] {
   const { set, who, pick } = o;
+  const comment = o.comment ?? ((p: SnapProposal, quote: string) => commentOn(set, p, quote));
   const doc = pick.docId ?? o.docId;
   const withHighlight = (seed: Seed): Seed => (pick.highlight ? { ...seed, highlight: pick.highlight } : seed);
   const sha = set.documents.find((d) => d.id === doc)?.base.sha;
@@ -81,7 +84,7 @@ export function selectionActions(o: {
       owners.forEach((p, i) =>
         out.push({
           label: owners.length === 1 ? "Comment" : `Comment on #${p.id}`,
-          run: () => commentOn(set, p, pick.quote),
+          run: () => comment(p, pick.quote),
           ...(i > 0 && { more: true as const }),
         }),
       );
@@ -116,7 +119,7 @@ export function selectionActions(o: {
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const seed = withHighlight(seedOf(passage));
     const out: PopoverAction[] = [];
-    if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
+    if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => comment(parent, pick.quote) });
     if (parent.state === "open" && parent.passedFirst === undefined && o.amend && mayPropose(who, set.id))
       out.push({
         label: `Amend #${parent.id}`,
@@ -152,6 +155,6 @@ export function selectionActions(o: {
   if (!o.idea && proposer) out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
   if (mayComment(who, set.id))
     for (const p of proposalsTouching(set, doc, range[0], range[1]))
-      out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote), more: true });
+      out.push({ label: `Comment on #${p.id}`, run: () => comment(p, pick.quote), more: true });
   return out;
 }
