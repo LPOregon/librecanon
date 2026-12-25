@@ -616,7 +616,7 @@
         <button type="button" class="btn is-plain" onclick={() => (listNote = "")}>Dismiss</button>
       </p>{/if}
     {#if unsent > 0}<p class="meta">
-        You have {plural(unsent, "unsent draft")} of wording in this browser. Select the same passage again in {textTab}, or Edit or Amend
+        You have {plural(unsent, "unsent draft")} of wording in this browser. Open the same paragraph again in {textTab}, or Edit or Amend
         the same proposal again, to carry on.
       </p>{/if}
   </div>

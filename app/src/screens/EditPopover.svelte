@@ -110,7 +110,8 @@
     if ("run" in action) {
       action.run();
     } else if (passage) {
-      void ensureWorkerSession(undefined, undefined, { set: set.id, passage });
+      // Each button resumes its own action: a menu can offer two that sign in first.
+      void ensureWorkerSession(undefined, undefined, { set: set.id, passage: { ...passage, action: action.signIn } });
     } else {
       notice = unavailable;
     }
@@ -151,16 +152,17 @@
       whole.selectNodeContents(el);
       return range.compareBoundaryPoints(Range.START_TO_END, whole) > 0 && range.compareBoundaryPoints(Range.END_TO_START, whole) < 0;
     };
-    // The "#id title" note of a hunk, a conflict's heading, the Hide button under expanded text and a heading's own buttons (Copy link) are
-    // chrome, not wording: a selection may run across them, and they are left out of the quote. A link, button or field anywhere else in
-    // the selection is not text to quote at all.
-    const chrome = ".note, .conflict .heading, .conflict .id, .gap-hide, .sec-head > :not(h2, h3)";
+    // The "#id title" note of a hunk, a conflict's heading, the Hide button under expanded text, a heading's own buttons (Copy link), the
+    // notes beside a paragraph and the print copy of its adopted words are chrome, not wording: a selection may run across them, and they are
+    // left out of the quote. A link, button or field anywhere else in the selection is not text to quote at all.
+    const chrome =
+      ".note, .conflict .heading, .conflict .id, .gap-hide, .versions-menu, .versions, .notes, .cards, .print-only, .para-tools, .draft-row, .sec-head > :not(h2, h3)";
     if (
       [...doc.querySelectorAll("a, button, input, textarea, select")].some((el) => covers(el) && !el.closest(chrome) && !el.matches(chrome))
     )
       return dismiss();
     const rect = range.getBoundingClientRect();
-    const hits = (selector: string) => [...doc.querySelectorAll<HTMLElement>(selector)].filter(covers);
+    const hits = (selector: string) => [...doc.querySelectorAll<HTMLElement>(selector)].filter((el) => covers(el) && !el.closest(chrome));
     const paras = hits("p[data-para]").map((el): [number, number] => {
       const [a, b] = el.dataset["para"]!.split("-").map(Number);
       return [a!, b!];
@@ -181,10 +183,12 @@
     }
     const docId = doc.closest<HTMLElement>("[data-doc-id]")?.dataset["docId"];
     const action = docId && suggest?.(docId, range.cloneRange());
-    const block = start?.closest("p, h2, h3");
+    // Where the paragraph is drawn with proposed changes it no longer reads as the source does, so the sentence is the context.
+    const para = start?.closest("p, h2, h3");
+    const block = (para?.querySelector("ins, del, .versions-menu") && start?.closest(".line")) || para;
     let highlight: SelectionHit["highlight"];
     if (!start?.closest(`del, ${chrome}`) && !end?.closest(`del, ${chrome}`)) highlight = { text: text.trim() };
-    if (highlight && block && block === end?.closest("p, h2, h3")) {
+    if (highlight && block && end && block.contains(end)) {
       const readable = (part: DocumentFragment) => {
         part.querySelectorAll(`del, ${chrome}`).forEach((el) => el.remove());
         return part.textContent ?? "";

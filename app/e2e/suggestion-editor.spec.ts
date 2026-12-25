@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, patch, signIn, fileNow } from "./helpers";
+import { birthdayParty, patch, signIn } from "./helpers";
 
 const proposalPath = "/#/birthday-party/p/4.2";
 const discussion = {
@@ -16,7 +16,7 @@ const discussion = {
   replies: [],
 };
 
-test("opening the editor selects the second occurrence of a highlighted phrase inside its paragraph", async ({ page }) => {
+test("the field opens with the second occurrence of a highlighted phrase selected", async ({ page }) => {
   await signIn(page);
   const original = "A quorum of the Executive Committee is one-fourth of its members.";
   const phrase = "one-fourth";
@@ -39,9 +39,8 @@ test("opening the editor selects the second occurrence of a highlighted phrase i
     selection.addRange(range);
     element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   }, phrase);
-  await page.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
-  const field = page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording");
+  await page.locator(".selection-menu").getByRole("button", { name: "Change this" }).click();
+  const field = page.getByRole("textbox", { name: "Wording of this paragraph" });
   await expect(field).toBeFocused();
   await expect(field).toHaveValue(new RegExp(repeated.replace(".", "\\.")));
   await expect

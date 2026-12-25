@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, patch, proposal, selectSentence, signIn, openMore, fileNow } from "./helpers";
+import { mockWrites, patch, proposal, selectSentence, signIn, openMore, fullEditor } from "./helpers";
 
 // Text's Propose a change opens where the passage sat.
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
@@ -8,7 +8,7 @@ const menu = (page: Page) => page.locator(".selection-menu");
 const region = (page: Page) => page.getByRole("region", { name: "Propose a change" });
 const field = (page: Page) => region(page).getByLabel("Your wording").first();
 /** A paragraph of the Text document itself, not of the editor's preview. */
-const docPara = (page: Page, para: string) => page.locator(`article.doc[data-doc-id] > p[data-para="${para}"]`);
+const docPara = (page: Page, para: string) => page.locator(`article.doc[data-doc-id] p[data-para="${para}"]:visible`);
 const drafts = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length);
 
 /** Open Propose a change on the quorum sentence; returns the hidden paragraph's `data-para`. */
@@ -16,8 +16,7 @@ async function openOnQuorum(page: Page): Promise<string> {
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
   const para = (await page.locator(".doc p[data-para]").filter({ hasText: QUORUM }).getAttribute("data-para"))!;
-  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   await expect(region(page)).toBeVisible();
   return para;
 }
@@ -64,8 +63,14 @@ test("multi-paragraph cut", async ({ page }) => {
   let paras: string[] = [];
   await expect(async () => {
     paras = await page.evaluate(() => {
-      const a = [...document.querySelectorAll(".doc p[data-para]")].find((p) => p.nextElementSibling?.matches("p[data-para]"))!;
-      const b = a.nextElementSibling!;
+      const all = [...document.querySelectorAll(".doc p[data-para]")];
+      const next = (p: Element) => {
+        let n = p.nextElementSibling;
+        while (n?.matches(".para-tools")) n = n.nextElementSibling;
+        return n;
+      };
+      const a = all.find((p) => next(p)?.matches("p[data-para]"))!;
+      const b = next(a)!;
       const r = document.createRange();
       r.setStart(a.querySelector(".line")!.firstChild!, 0);
       r.setEnd(b.querySelector(".line")!.firstChild!, 5);
@@ -74,10 +79,10 @@ test("multi-paragraph cut", async ({ page }) => {
       b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
       return [a.getAttribute("data-para")!, b.getAttribute("data-para")!];
     });
-    await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "Change this" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  // More than one paragraph is past the card: "Change this" opens the full editor.
+  await menu(page).getByRole("button", { name: "Change this" }).click();
   for (const p of paras) await expect(docPara(page, p)).toHaveCount(0);
   await expect(field(page)).toHaveValue(/\n\n/);
   await region(page).getByRole("button", { name: "Cancel" }).click();
@@ -92,7 +97,7 @@ test("no second editor while one is open", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Contents", exact: true })).toHaveCount(0);
   await selectSentence(page, "A majority of the registered members signed in at the convention is a quorum.");
   await page.waitForTimeout(300);
-  await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
+  await expect(menu(page).getByRole("button", { name: "Change this" })).toHaveCount(0);
   await region(page)
     .getByRole("region", { name: "Preview of this motion" })
     .evaluate((el) => {
@@ -142,8 +147,7 @@ test("Back can reopen the wording draft after a direct route change", async ({ p
   await expect(region(page)).toHaveCount(0);
   await page.goBack();
   await selectSentence(page, QUORUM);
-  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   await expect(field(page)).toHaveValue("Kept as the draft.");
 });
 
@@ -182,15 +186,15 @@ for (const [label, state] of [
       await openMore(page);
       await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toBeVisible({ timeout: 1000 });
     }).toPass();
-    await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
+    await expect(menu(page).getByRole("button", { name: "Change this" })).toHaveCount(0);
     await menu(page).getByRole("button", { name: "Amend #4.2" }).click();
     await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
     await expect(region(page)).toHaveCount(0);
 
-    await page.goto("/#/birthday-party/text");
+    // "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
+    await page.goto("/#/birthday-party/text?view=adopted");
     await selectSentence(page, ADOPTED);
-    await menu(page).getByRole("button", { name: "Suggest wording" }).click();
-    await fileNow(page);
+    await fullEditor(page);
     await field(page).fill(ADOPTED.replace("Every registered", "Each registered"));
     await region(page).getByRole("button", { name: "Propose" }).click();
     await expect.poll(() => sent.filter((s) => s.path === "/api/propose").length).toBe(1);
@@ -288,17 +292,17 @@ test("a cut across a heading hides every block it covers; Cancel restores them a
       b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
       return { first: a.getAttribute("data-para")!, heading: head.querySelector("h2, h3")!.id, last: b.getAttribute("data-para")! };
     });
-    await expect(menu(page).getByRole("button", { name: "Sign in to suggest wording" })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "Change this" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await menu(page).getByRole("button", { name: "Sign in to suggest wording" }).click();
+  await menu(page).getByRole("button", { name: "Change this" }).click();
   await page.waitForURL("**/api/login");
   await signIn(page, MEMBER);
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "Suggest wording" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Propose a change" })).toBeVisible();
   await expect(docPara(page, ids.first)).toHaveCount(0);
   await expect(page.locator(`article.doc[data-doc-id] #${ids.heading}`)).toHaveCount(0);
   await expect(docPara(page, ids.last)).toHaveCount(0);
-  await page.getByRole("region", { name: "Suggest wording" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("region", { name: "Propose a change" }).getByRole("button", { name: "Cancel" }).click();
   await expect(docPara(page, ids.first)).toBeFocused();
   await expect(page.locator(`article.doc[data-doc-id] #${ids.heading}`)).toHaveCount(1);
   await expect(docPara(page, ids.last)).toHaveCount(1);
@@ -349,10 +353,10 @@ test("Skip to content and a new-tab click are not ways out", async ({ page }) =>
 
 test("a document switch while editing in place closes it without flashing a sheet, and keeps the draft", async ({ page }) => {
   await signIn(page, { name: "Member", roles: { "lp-national": "member" } });
-  await page.goto("/#/lp-national/text/bylaws");
+  // "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
+  await page.goto("/#/lp-national/text/bylaws?view=adopted");
   await selectSentence(page, "The convention special rules of order may authorize specified forms of preferential voting.");
-  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   await field(page).fill("Typed before switching.");
   await page.evaluate(() => {
     (window as any).sawSheet = false;
@@ -383,8 +387,7 @@ test("Back keeps metadata and Forward still works", async ({ page }) => {
   await page.goto("/#/birthday-party");
   await page.getByRole("navigation", { name: "Main" }).locator('a[href^="#/birthday-party/text"]').click();
   await selectSentence(page, QUORUM);
-  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const url = page.url();
   await field(page).fill("Typed wording.");
   await region(page).getByLabel("Title").fill("My title");
@@ -420,8 +423,7 @@ for (const label of ["Title", "Justification"]) {
     await page.goBack();
     await expect(page).toHaveURL(url);
     await selectSentence(page, QUORUM);
-    await menu(page).getByRole("button", { name: "Suggest wording" }).click();
-    await page.getByRole("button", { name: "File as a proposal now" }).click();
+    await fullEditor(page);
     const input = region(page).getByLabel(label);
     await input.fill("Keep this");
     for (const delta of [-1, 1]) {

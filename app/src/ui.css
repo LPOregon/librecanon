@@ -1654,17 +1654,24 @@ dialog.sheet > .body {
   background: var(--gold);
 }
 
-/* A heading and the cards of the proposals that touch its section (below): wide, the heading and cards sit in two columns. */
+/* A changed passage and the notes of its proposals: wide, two columns; narrow, the notes sit under the text. */
 @container (width >= 52rem) {
-  .doc .sec-head {
+  .doc .text-row,
+  .doc > .sec-head:has(> .cards) {
     display: grid;
     grid-template-columns: minmax(0, var(--measure)) 15rem;
     column-gap: var(--s-6);
     align-items: baseline;
   }
+  .doc .text-row {
+    align-items: start;
+  }
+  .doc > .sec-head:not(:has(> .cards)) {
+    max-width: var(--measure);
+  }
 }
 
-/* A change's card beside the text it touches: under the heading when narrow, in the margin when wide. */
+.notes,
 .cards {
   display: flex;
   flex-direction: column;
@@ -1676,48 +1683,116 @@ dialog.sheet > .body {
 .margin-card {
   display: grid;
   gap: var(--s-1);
+  min-width: 0;
   padding: var(--s-2) var(--s-3);
   border: 1px solid var(--line);
   border-radius: var(--r-2);
   background: var(--surface);
+  overflow-wrap: anywhere;
 }
-.margin-card.is-shown {
-  border-left: 3px solid var(--gold);
-}
-.margin-card > p {
+.margin-card p,
+.margin-card ul {
   margin: 0;
 }
-.margin-card .head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-1) var(--s-2);
-  align-items: baseline;
+.note-head {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.margin-card .acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-1) var(--s-3);
-  align-items: baseline;
+.note-title {
+  color: var(--ink);
+  font-weight: 600;
 }
-.margin-card .comment {
+.note-amendments {
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+/* A sentence with more than one proposed wording: marked, with the versions listed on request. */
+.contested {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+.versions-menu {
+  font-family: var(--sans);
+}
+.versions,
+.version,
+.version > *,
+.versions > .meta {
+  display: block;
+}
+.versions {
+  margin: var(--s-2) 0;
+  padding-left: var(--s-3);
+  border-left: 3px solid var(--line);
+}
+.version {
   margin-bottom: var(--s-3);
 }
-/* Touch: the card's buttons and link are 44 px tall. */
+.version > button {
+  display: inline-flex;
+}
+/* Typing on the text (SPEC §9): the field stands where the paragraph did, the card beside it. */
+.change-field textarea {
+  width: 100%;
+  font: 400 var(--t-read) / 1.65 var(--serif);
+  field-sizing: content;
+  min-height: calc(2 * 1.65em + 2 * var(--s-2));
+}
+.change-card p {
+  margin: 0;
+}
+.change-preview {
+  font: 400 var(--t-body) / 1.5 var(--serif);
+  color: var(--ink);
+}
+/* Under a paragraph: out of sight until the keyboard reaches it or a finger touches the paragraph. */
+.para-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  font-family: var(--sans);
+  user-select: none;
+}
+.para-tools:not(.is-open, :focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 @media (pointer: coarse) {
-  .margin-card .acts > * {
-    display: inline-flex;
-    align-items: center;
+  .para-tools > button {
     min-height: 44px;
   }
 }
+/* Touch: a note's buttons and links are 44 px tall. */
+@media (pointer: coarse) {
+  .note-head,
+  .margin-card .toolbar > *,
+  .versions-menu > button,
+  .version > button {
+    min-height: 44px;
+  }
+  .margin-card .toolbar > a,
+  .version > button {
+    display: inline-flex;
+    align-items: center;
+  }
+}
 @container (width >= 52rem) {
-  .sec-head > .cards {
+  .doc > .sec-head > .cards {
     grid-column: 2;
     grid-row: 1 / span 9; /* as .hunk > .note: spans the heading rows so the card column does not stretch the heading row */
     align-self: start;
     margin: 0;
   }
-  .sec-head > :not(.cards) {
+  .doc > .sec-head > :not(.cards) {
     grid-column: 1;
   }
 }

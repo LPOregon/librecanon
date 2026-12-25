@@ -1,6 +1,9 @@
 # The adopted text
 
-This screen shows the text as adopted, with the contents list beside it.
+This screen shows the adopted text with every open proposal drawn in it, and the contents list beside it.
+Added words are underlined and removed words are struck through.
+A note beside each changed passage says who proposed it; open the note for the reason and what else you can do.
+Choose **Adopted text only** to read the text without the changes.
 
 ## What this text is, and what happens in meetings
 
@@ -27,14 +30,18 @@ The app does not decide whether a later change is within that scope; that is a q
 
 ## How do I
 
+- **Change a sentence:** click it and type, then choose **Propose**. On a phone, tap it and choose **Change**; with a keyboard, move to **Change this paragraph** and press Enter. Nothing is sent until you press the button. Everyone who can read this document will see your proposal, and you can withdraw it later. If the document changes, or your proposal is locked, before you send your wording, it is listed above the text for you to copy.
+- **Say why:** type one line in **Why?** beside your change. You can leave it until later; your proposal is listed as “no reason yet” until it has one.
+- **Change wording that is already proposed:** open its note and choose **Change the wording**. The author saves it; the chair can instead record it as the wording the committee agreed.
+- **Take back a proposal:** open its note and choose **Withdraw**. **Yours**, above the text, lists your proposals and restores a withdrawn one.
+- **Read some changes and not others:** open a note and choose **Hide**, or **Show only this**. **Show all** brings them back.
+- **Add a blank, an alternative or a second passage:** choose **Open in the full editor** beside your change; your words go with you.
 - **Comment on a passage:** select the words, then choose **Comment**, to say you support or are concerned about a passage. Once saved, a passage comment stays on the record and cannot be edited or deleted, so reread it before you save.
-- **Suggest replacement wording:** select the words, then choose **Suggest wording**. Nothing is filed until you choose **File as a proposal now**, or its author or the chair files it later.
-- **Amend or comment on a proposal that touches the words:** select them, then look under **More**.
-- **See what a proposal changes:** each section lists the open proposals that touch it. Choose **Show change** on a card to redline it in place; **Open in Combined** reads the shown proposals together.
+- **Amend or comment on a proposal that touches the words:** select them, then choose **Comment**, or look under **More**; to amend it, open its **Full record**.
 - **Find a word:** use your browser's Find (Ctrl/⌘ F, or Find on Page in the phone browser's menu); the whole adopted text is on this page. The contents list beside it jumps to a section.
 - **Remove or move a section:** a proposal can strike a section (the **Strike this** button, which names your document's own kind of heading, such as section or plank) and add it again where it belongs; there is no separate move.
 
-Alternates and non-voting members can use **Comment** and **Suggest wording** too.
+Alternates and non-voting members can use **Comment**, and **Suggest wording** on selected words; a suggestion files nothing.
 Filing a proposal is for members and the chair, and the chair can file an alternate's or non-voting member's suggested wording for them.
 
 ## Who can read what

@@ -187,15 +187,23 @@ export async function openMore(page: Page) {
   if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
 }
 
-/** On Text, "Suggest wording" opens the save-only editor; this files it as a proposal, giving the required reason with its one-tap chip. */
-export async function fileNow(page: Page) {
-  await page.getByRole("button", { name: "File as a proposal now" }).click();
-  const chip = page.getByRole("button", { name: "Fixes a typo" });
-  if (await chip.count()) await chip.click();
-  // Filing from an idea asks for a title: the heading it was saved under is not carried over.
-  await page.getByRole("region", { name: "Propose a change" }).getByLabel("Title").fill("Filed from the text");
-  await page
-    .getByRole("region", { name: "Propose a change" })
+/** "Change this" on a selection, then the card's link when the change opened on the paragraph itself. */
+export async function openFullEditor(page: Page) {
+  await page.locator(".selection-menu").getByRole("button", { name: "Change this" }).click();
+  const link = page.getByRole("button", { name: "Open in the full editor" });
+  const editor = page.getByRole("region", { name: "Propose a change" });
+  await expect(link.or(editor).first()).toBeVisible();
+  if (await link.isVisible()) await link.click();
+}
+
+/** From a selection on Text, open the full editor through the card's link, with a title and a reason. */
+export async function fullEditor(page: Page) {
+  await openFullEditor(page);
+  const editor = page.getByRole("region", { name: "Propose a change" });
+  await editor.getByLabel("Title").fill("Filed from the text");
+  const reason = editor.getByRole("textbox", { name: "Justification" });
+  if (await reason.count()) await reason.fill("Fixes a typo.");
+  await editor
     .getByLabel(/^Your wording/)
     .first()
     .focus();

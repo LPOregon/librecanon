@@ -377,7 +377,7 @@
     // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it, so the chair's is a stage action named for that.
     const records = isChair && !decidedLock && !frozen;
     if (proposing && open && !passedFirst)
-      list.push({ label: records ? "Record agreed wording" : "Preview wording", zone: records ? 1 : 2, run: () => startEdit("agree") });
+      list.push({ label: records ? "Record as agreed wording" : "Preview wording", zone: records ? 1 : 2, run: () => startEdit("agree") });
     if (isAuthor && open && !proposal.locked && !passedFirst && !frozen)
       list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligibleDecided.length > 0)

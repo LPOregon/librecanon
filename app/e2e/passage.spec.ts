@@ -12,7 +12,8 @@ import {
   selectSentence,
   signIn,
   openMore,
-  fileNow,
+  fullEditor,
+  openFullEditor,
 } from "./helpers";
 
 const CHAIR = { name: "Wren Ashby", roles: { "birthday-party": "chair" } };
@@ -25,11 +26,11 @@ const P42 = proposal(snap, "4.2").edits.bylaws as Array<[number, number, string[
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const has = (s: string) => new RegExp(esc(s));
 
+// "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
 async function openPropose(page: Page, sentence: string, doc = "") {
-  await page.goto(`/#/birthday-party/text${doc ? `/${doc}` : ""}`);
+  await page.goto(`/#/birthday-party/text${doc ? `/${doc}` : ""}?view=adopted`);
   await selectSentence(page, sentence);
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   return page.getByRole("region", { name: "Propose a change" });
 }
 const tick = (dialog: ReturnType<Page["getByRole"]>, id: string) => dialog.getByRole("checkbox", { name: `Select #${id}`, exact: true });
@@ -289,7 +290,7 @@ test("separate motions review survives reload and removal", async ({ page }) => 
   await wording.fill((await wording.inputValue()).replace(NOTICE("30", "email"), NOTICE("30", "courier")));
   await page.reload();
   await selectSentence(page, NOTICE("30", "mail"));
-  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await openFullEditor(page);
   await expect(timing.getByLabel("Justification")).toHaveValue("Timing reason.");
   await expect(delivery.getByLabel("Title")).toHaveValue("Delivery");
   await expect(delivery.getByLabel("Resulting wording")).toContainText(NOTICE("30", "courier"));
@@ -371,6 +372,26 @@ test("separate motions can be reviewed, filed and retried by keyboard at 360px",
   expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+// The drawn view: the sentence shows its proposed changes, and can still be taken up for typing from the selection menu.
+test("a proposer's selection of a changed sentence offers Change this", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+  await page
+    .locator('.doc ins[data-owners="7"]')
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+  await page.locator(".selection-menu").getByRole("button", { name: "Change this" }).click();
+  await expect(page.getByRole("textbox", { name: "Wording of this paragraph" })).toBeFocused();
+  await expect(page.getByText("You are typing on the adopted wording.")).toBeVisible();
+});
+
 test("separate motions are still available when an adopted-text revision changes the draft key", async ({ page }) => {
   const sent = await mockWrites(page);
   const editor = await prepareMotions(page);
@@ -381,6 +402,7 @@ test("separate motions are still available when an adopted-text revision changes
     birthdayParty(json).documents[0].base.sha = createHash("sha256").update("new base").digest("hex");
   });
   await page.reload();
+  await page.locator("summary", { hasText: "More" }).click();
   await page.getByRole("button", { name: "Review saved motions" }).click();
   await page.getByText("Delivery by email · Draft", { exact: true }).click();
   await expect(page.getByText("Delivery reason.", { exact: true })).toBeVisible();
@@ -438,7 +460,7 @@ test("a restored motion group with a stale target cannot fall back to ordinary f
   });
   await page.reload();
   await selectSentence(page, NOTICE("30", "mail"));
-  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await openFullEditor(page);
   await expect(editor.getByRole("alert")).toContainText("The target changed");
   await expect(editor.getByRole("button", { name: "File 2 motions" })).toBeDisabled();
   await expect(editor.getByRole("button", { name: "Return to passage" })).toHaveCount(0);
@@ -754,7 +776,7 @@ test("a reload does not offer a filed change for filing again", async ({ page })
   await expect(dialog.getByText("Filed as #A.")).toBeVisible();
   await page.reload();
   await page
-    .getByRole("button", { name: "Suggest wording" })
+    .getByRole("button", { name: "Change this" })
     .waitFor({ state: "hidden", timeout: 500 })
     .catch(() => {});
   dialog = await openPropose(page, NOTICE("30", "mail"));
@@ -1128,8 +1150,7 @@ test("an expired session that Access redirects to its login ends the shared view
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
   await selectSentence(page, L245);
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   await expect(field(dialog)).toHaveValue(typed);
 });
 
@@ -1325,4 +1346,59 @@ test("Present shortcuts stay off while typing in Combined's inline editor", asyn
   await wording.pressSequentially("np");
   await expect(wording).toHaveValue("np");
   await expect(page.locator("body[data-jumped]")).toHaveCount(0);
+});
+
+// A Propose that got no answer leaves its filing key with the stored draft (SPEC §7); here it is put there as the Text card would.
+const KEY = "11111111-2222-4333-8444-555555555555";
+const holdKey = (page: Page) =>
+  page.evaluate((filingKey) => {
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith("librecanon/draft/"))
+        localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), filingKey }));
+  }, KEY);
+const storedDrafts = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith("librecanon/draft/"))
+      .map((k) => localStorage.getItem(k)!),
+  );
+const keyedChanges = async (page: Page) => {
+  await noticeSet(page);
+  await signIn(page, CHAIR);
+  const editor = await openPropose(page, NOTICE("30", "mail"));
+  for (const id of ["10", "11", "12"]) await tick(editor, id).check();
+  await field(editor).fill((await field(editor).inputValue()).replace(NOTICE("30", "mail"), NOTICE("50", "email")));
+  await editor.getByLabel("Title").fill("Timing");
+  await editor.getByLabel("Justification").fill("Timing reason.");
+  await review(editor)
+    .getByRole("checkbox", { name: /mail.*email/ })
+    .uncheck();
+  return editor;
+};
+
+test("an unanswered Propose is settled before separate motions are prepared", async ({ page }) => {
+  await mockWrites(page);
+  await page.route("**/api/filing?**", (route) => route.fulfill({ json: { filing: { id: "4.5", number: 99, bodyHash: "0".repeat(64) } } }));
+  const editor = await keyedChanges(page);
+  await holdKey(page);
+  const prepare = editor.getByRole("button", { name: "Prepare separate motions" });
+  await prepare.click();
+  await expect(editor.getByText("Your earlier try reached the record as #4.5. Press Prepare separate motions again")).toBeVisible();
+  await expect(editor.getByRole("group", { name: "Motion 1", exact: true })).toHaveCount(0);
+  await prepare.click();
+  await expect(editor.getByRole("group", { name: "Motion 1", exact: true })).toBeVisible();
+});
+
+test("a key written by another tab outlives typing, goes with Propose, and not with what is left", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await page.route("**/api/filing?**", (route) => route.fulfill({ json: { filing: null } }));
+  const editor = await keyedChanges(page);
+  await holdKey(page);
+  await editor.getByLabel("Title").fill("Timing and notice");
+  expect((await storedDrafts(page)).join()).toContain(KEY);
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["filingKey"]).toBe(KEY);
+  await expect(editor.getByText("Filed as #A.")).toBeVisible();
+  expect((await storedDrafts(page)).join()).not.toContain(KEY);
 });

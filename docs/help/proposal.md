@@ -27,7 +27,7 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 Each action explains itself when you choose it; this is the order they usually come in.
 
 1. **Filed.** The proposal is *Open*: its author can **Edit** it, and anyone with a role can comment or suggest wording. The author or the chair can **Withdraw** it, and **Restore** it later.
-2. **Under consideration.** The chair chooses **Mark under consideration** when the committee takes it up. The wording is now locked: changes go in as amendments, or the chair uses **Record agreed wording**.
+2. **Under consideration.** The chair chooses **Mark under consideration** when the committee takes it up. The wording is now locked: changes go in as amendments, or the chair uses **Record as agreed wording**.
 3. **Decided.** After the committee decides in its meeting, the chair chooses **Record the committee's decision**, which keeps the outcome, how it was decided and the exact wording.
 4. **Reported.** A recommended proposal needs its Report explanation (below) before an edition can be published.
 

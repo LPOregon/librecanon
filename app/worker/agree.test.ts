@@ -1,4 +1,4 @@
-// POST /api/proposal/<n>/agree (SPEC §5 Record agreed wording): the chair records the wording the committee agreed on as a new revision of the same item.
+// POST /api/proposal/<n>/agree (SPEC §5 Record as agreed wording): the chair records the wording the committee agreed on as a new revision of the same item.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex as sha } from "../core/hash";
 import { fingerprint } from "../core/members";

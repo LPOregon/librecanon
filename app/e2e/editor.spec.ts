@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { chooseSection, failSnapshot, birthdayParty, mockWrites, patch, proposal, signIn, selectSentence, fileNow } from "./helpers";
+import { chooseSection, failSnapshot, birthdayParty, mockWrites, patch, proposal, signIn, selectSentence, fullEditor } from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
 const AUTHOR = "Wren Ashby";
@@ -22,8 +22,7 @@ test("a changed adopted passage blocks saving and keeps the draft", async ({ pag
   });
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, original);
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill(draft);
@@ -68,25 +67,25 @@ test("amend and save", async ({ page }) => {
   expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "parent", "sections", "set", "title"]);
 });
 
-test("filing from Text asks for the required fields first, with one-tap reasons", async ({ page }) => {
+test("filing from the card's full editor asks for a title, and once for a missing reason", async ({ page }) => {
   const writes = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await page.getByRole("button", { name: "File as a proposal now" }).click();
+  await page.locator(".selection-menu").getByRole("button", { name: "Change this" }).click();
+  await page.getByRole("button", { name: "Open in the full editor" }).click();
   const dialog = page.getByRole("region", { name: "Propose a change" });
-  await expect(dialog.getByLabel("Title")).toBeFocused();
-  await expect(dialog.getByLabel("Justification")).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Justification" })).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
-  await dialog
-    .getByLabel(/^Your wording/)
-    .first()
-    .fill("A quorum of the Executive Committee is one-third of its members.");
-  await expect(dialog.getByRole("button", { name: "Propose", exact: true })).toBeDisabled();
+  const wording = dialog.getByLabel(/^Your wording/).first();
+  await wording.fill((await wording.inputValue()).replace("one-fourth", "one-third"));
   await dialog.getByLabel("Title").fill("One-third quorum");
-  await dialog.getByRole("button", { name: "Fixes a typo" }).click();
-  await expect(dialog.getByLabel("Justification")).toHaveValue("Fixes a typo.");
+  await dialog.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("No reasons given.");
+  expect(writes).toHaveLength(0);
+  await dialog.getByRole("button", { name: "Add reasons" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Justification" })).toBeFocused();
+  await dialog.getByRole("textbox", { name: "Justification" }).fill("Fixes a typo.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]?.body["sections"]).toEqual([{ heading: "Justification", text: "Fixes a typo." }]);
@@ -183,8 +182,7 @@ test("unchanged proposal is rejected without closing", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   await dialog.getByLabel("Justification").fill("Why.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
@@ -411,8 +409,7 @@ test("a new proposal sends the selected document's changed text on the adopted t
     (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "birthday-party"),
   );
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   for (const section of snap.config.template.filter((t: any) => t.required)) await expect(dialog.getByLabel(section.heading)).toBeVisible();
   await expect(dialog.getByLabel("Title", { exact: true })).toBeVisible();
@@ -463,8 +460,7 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   // In place the struck wording in the preview is the quote.
   await expect(dialog.getByRole("region", { name: "Preview of this motion" })).toContainText("Regular meetings of the Executive Committee");
@@ -479,8 +475,7 @@ test("preview shows context and expands without changing wording", async ({ page
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   const wording = dialog.getByLabel("Your wording").first();
   const value = await wording.inputValue();
@@ -504,8 +499,7 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto("/#/birthday-party/text");
     await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-    await page.getByRole("button", { name: "Suggest wording" }).click();
-    await fileNow(page);
+    await fullEditor(page);
     const dialog = page.getByRole("region", { name: "Propose a change" });
     const wording = dialog.getByLabel("Your wording").first();
     await wording.fill("Short.");
@@ -535,8 +529,7 @@ test("a wheel past the end of the editor preview scrolls the page", async ({ pag
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const pane = page.getByRole("region", { name: "Propose a change" }).getByRole("region", { name: "Preview of this motion" });
   await pane.scrollIntoViewIfNeeded();
   await pane.evaluate((el) => {
@@ -552,8 +545,7 @@ test("preview navigation preserves reading position while wording changes", asyn
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   const pane = dialog.getByRole("region", { name: "Preview of this motion" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
@@ -622,7 +614,7 @@ test("someone not signed in who selects wording is sent to sign in, not to a dea
   });
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.locator(".selection-menu").getByRole("button", { name: "Sign in to suggest wording" }).click();
+  await page.locator(".selection-menu").getByRole("button", { name: "Change this" }).click();
   await expect.poll(() => login).toBe(1);
 });
 
@@ -631,7 +623,7 @@ test("an alternate may suggest wording but is not offered a way to file it", asy
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.getByRole("button", { name: "Suggest wording" }).click();
-  await expect(page.getByRole("button", { name: "File as a proposal now" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change this" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign in to suggest wording" })).toHaveCount(0);
 });
 
@@ -672,8 +664,7 @@ test("a draft belongs to the passage it was written for, and Cancel clears it af
   const drafts = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")));
   const pick = async (text: string) => {
     await selectSentence(page, text);
-    await page.getByRole("button", { name: "Suggest wording" }).click();
-    await fileNow(page);
+    await fullEditor(page);
     return page.getByRole("region", { name: "Propose a change" });
   };
   const quorum = "A quorum of the Executive Committee is one-fourth of its members.";

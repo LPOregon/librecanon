@@ -188,7 +188,7 @@ const DIALOG_OPENERS = [
   /^View wording/,
   /^Amend$/,
   /^Preview wording$/,
-  /^Record agreed wording$/,
+  /^Record as agreed wording$/,
   /^Record the committee's decision$/,
   /^Set status$/,
   /^Return to drafting$/,

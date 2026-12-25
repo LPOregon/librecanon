@@ -136,3 +136,28 @@ export function unsentDrafts(keys: Iterable<string>, owner: string | undefined, 
   for (const k of keys) if (k.startsWith(`${mine}${set}/`)) seen.add(k.slice(0, k.lastIndexOf("/")));
   return seen.size;
 }
+
+/** This person's stored drafts of this set that nothing reopens (the text or proposal revision changed, or the proposal closed to them), so their words are shown to copy. */
+export function staleDrafts(
+  set: Pick<SetSnapshot, "id" | "documents" | "proposals">,
+  keys: Iterable<string>,
+  owner: string | undefined,
+): Array<{ key: string; doc: string; target: string | null }> {
+  const mine = ownedDraftPrefix(owner);
+  if (mine === null) return [];
+  const prefix = `${mine}${set.id}/`;
+  return [...keys].flatMap((key) => {
+    if (!key.startsWith(prefix)) return [];
+    const [doc = "", target = "", mode, , sha] = key.slice(prefix.length).split("/");
+    // A comment's wording (`~id`) is not a proposal: it is opened from the comment.
+    if (target.startsWith("~")) return [];
+    const on = target === "adopted" ? null : target.replace(/-r\d+$/, "");
+    // A proposal can close to edits at the same revision. Anyone may still preview wording until a convention has passed it.
+    const takes = (p: SnapProposal) =>
+      p.passedFirst === undefined ? mode !== "edit" || (!p.locked && !p.minorityReport) : mode !== "edit" && mode !== "agree";
+    const current =
+      set.documents.find((d) => d.id === doc)?.base.sha === sha &&
+      (on === null || set.proposals.some((p) => p.state === "open" && `${p.id}-r${p.revision}` === target && takes(p)));
+    return current ? [] : [{ key, doc, target: on }];
+  });
+}

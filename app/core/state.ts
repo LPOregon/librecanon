@@ -59,8 +59,6 @@ let followed = "";
 function accept(next: Route, how: How): void {
   if (next.kind === "set" || (next.kind === "combine" && !next.glance))
     remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
-  // A Text route carries the selection when it names one; without `sel` it leaves the remembered one alone.
-  else if (next.kind === "text" && next.sel) remembered.set({ ...remembered.get(), [next.set]: next.sel });
   followed = hashFor(next);
   const prev = route.get();
   if (
@@ -204,6 +202,8 @@ function revoke(): void {
 export function forgetRecord(): void {
   anonymous = true;
   commentForms.clear();
+  hiddenChanges.set({});
+  textDraft.set(null);
   commentRev.set(commentRev.get() + 1);
   revoke();
 }
@@ -314,6 +314,35 @@ const commentForms = new Map<string, CommentFormState>();
 
 /** Bumped whenever a comment form's mode or flag changes, so a mounted screen (a new instance after navigation) re-reads it. */
 export const commentRev = atom(0);
+/** Set id → proposals the reader has hidden from the Text screen. This visit only. */
+export const hiddenChanges = atom<Record<string, readonly string[]>>({});
+
+/** The one change being typed on the Text screen (SPEC §9). `text` is one paragraph's wording; the rest is what it was read from. */
+export type TextDraft = {
+  owner: string;
+  set: string;
+  doc: string;
+  /** The paragraph in adopted lines. */
+  start: number;
+  end: number;
+  /** The proposal typed on; null for the adopted text. */
+  target: { id: string; revision: number } | null;
+  mode: "new" | "edit" | "agree";
+  /** Set from the first Propose until it is answered, so pressing again cannot file twice (SPEC §7). */
+  filingKey?: string;
+  /** The adopted text when the field opened, and its sha: the change is hashed against it, so a newer text is refused. */
+  adopted: string;
+  baseSha: string;
+  /** The text the paragraph was read from (adopted, or the proposal's wording), and where in it. */
+  writtenOn: string;
+  span: [number, number];
+  initial: string;
+  text: string;
+  /** Typed by the person; null follows the wording. */
+  title: string | null;
+  reason: string;
+};
+export const textDraft = atom<TextDraft | null>(null);
 export function patchCommentForm(setId: string, number: number, patch: Partial<CommentFormState>): void {
   Object.assign(getCommentForm(setId, number), patch);
   commentRev.set(commentRev.get() + 1);

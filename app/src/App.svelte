@@ -302,7 +302,7 @@
       <span class="set-name" title={set.config.name}>{set.config.name}</span>
     {/if}
     <nav class="nav" aria-label="Main">
-      <a href={hashFor({ kind: "text", set: set.id, sel: selForNav })} aria-current={tab === "text" ? "page" : undefined}>
+      <a href={hashFor({ kind: "text", set: set.id })} aria-current={tab === "text" ? "page" : undefined}>
         <Icon name="text" />
         {textLabel}
       </a>
@@ -491,7 +491,7 @@
         {#await import("./screens/Bylaws.svelte")}
           {@render loading()}
         {:then { default: Bylaws }}
-          <Bylaws {set} doc={r.doc} line={r.line} sel={r.sel ?? selForNav} />
+          <Bylaws {set} doc={r.doc} line={r.line} view={r.view} note={r.note} />
         {:catch}
           {@render screenFailed()}
         {/await}

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { patch, selectSentence, signIn, fileNow } from "./helpers";
+import { patch, selectSentence, signIn, fullEditor } from "./helpers";
 
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 
@@ -39,8 +39,7 @@ test("the editor has its own Help, in place and in the sheet, and closing Help l
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await fileNow(page);
+  await fullEditor(page);
   const inPlace = page.getByRole("region", { name: "Propose a change" });
   await opensHelp(page, inPlace, "Proposing a change");
   await expect(inPlace).toBeVisible();

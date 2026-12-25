@@ -107,13 +107,15 @@ cannot do: every comment is filed under the proposal it is about, and a reader c
 with this change and that one made but not a third.
 
 - **Land on the document.** Opening a set lands on its adopted text, not on the proposal list (§8).
-- **One click shows a change in the text.** Each open proposal sits in the margin beside the
-  section it changes, with a **Show change** toggle that redlines it in place (§8 Text).
-- **What-if in place.** Any set of changes can be shown together and any one taken out again, each
-  with one click, and the text reads as it would with exactly those made. Where shown changes do
-  collide, the passage shows each version (#106); this is the exception, not the pitch.
-- **Comments are organized by proposal.** A margin card opens its proposal's comments beside the
-  passage, apart from the comments on every other proposal.
+- **Every change is already in the text** (decided 2026-12-24; #180). Each open proposal is drawn
+  where it changes the adopted text, with a note beside the passage saying whose it is (§8 Text).
+- **A sentence is changed by typing on it** (decided 2026-12-24; #180). A member clicks the sentence,
+  types, and presses **Propose**; no editor screen, title or form comes first (§9).
+- **What-if in place.** Any change can be hidden, or shown alone, from its note, each with one
+  click, and the text reads as it would with exactly those made. Where changes collide, the passage
+  shows each version (#106); this is the exception, not the pitch.
+- **Comments are organized by proposal.** A note links to its proposal's comments, apart from the
+  comments on every other proposal.
 - **Any passage takes a comment** (§9 Highlight to edit).
 - **Two actions first, the rest one step behind.** A member always sees Comment and one way to
   change the wording; every other action stays reachable under **More** (§9 Highlight to edit).
@@ -123,10 +125,11 @@ with this change and that one made but not a third.
 Not goals: live co-typing or cursors (a proposal is one person's wording, and keeping proposals
 apart is the point), and threaded replies (#114).
 
-**First-minute test.** On the public fixture, from landing: one click shows a change in the text;
-two more show a second and a third; one more takes the second out, and the text reads with the
-first and third only; one click on a card shows that proposal's comments and no other's; selecting
-a sentence reaches a comment box in two actions. A Playwright spec holds this (§13).
+**First-minute test** (rewritten 2026-12-24; #180). On the public fixture, a chair who never opens
+help goes from the landing page to Article XI by the contents list, opens #4.0's note, presses
+**Change the wording**, changes one word and presses **Record as agreed wording**. One write is
+sent, and the page says the proposal now reads as the committee agreed. A Playwright spec holds
+this (§13).
 
 **Stop rule.** The simulated comparison (#39) is repeated against an actual shared document
 holding the same proposals, scored by task. If LibreCanon still loses on reading the text with some
@@ -587,7 +590,7 @@ statuses:
   An adopted amendment may be folded through the committee-authorized `/api/proposal/<n>/fold` path,
   preserving the earlier wording at its `bound_rev` and appending the resulting parent revision;
   ordinary author edits and base updates cannot silently replace the wording under consideration.
-- **Record agreed wording** (`POST /api/proposal/<number>/agree`, `event_kind = 'agree'`; #45): what committees actually do. The
+- **Record as agreed wording** (`POST /api/proposal/<number>/agree`, `event_kind = 'agree'`; #45): what committees actually do. The
   chair previews wording against an item (typed, pasted, or a saved suggestion, §9) and, when the committee agrees, records it in one
   action: `{set, expectedRev, changes, blanks?, note?, date?, suggestionId?}`. Only the set's chair can record the agreement, including on an item they authored.
   The handler checks the chair role before reading the proposal. It appends a `proposal_revisions` row (`reason 'agree'`, the chair as editor) holding the
@@ -1564,32 +1567,43 @@ may remember a selection in memory for the same ruleset only.
    recorded decision with its tally and **View decided wording**) and holds the next
    lifecycle step the person may record, and nothing else: Mark under consideration and Return to
    drafting (chair), Record the committee's decision or Set status (anyone whose role may record
-   it, §10), Undo this decision (SPEC §7), Fold in, the chair's **Record a placement vote** on a recommendation in the package, and for the chair on an undecided item **Record agreed wording** (the wording preview, §9). The Set status sheet says it only marks where the proposal stands and that the decision records the outcome. In the Stage and decision zone the main step (the decision, or Mark under consideration) is a button of its own; the less-used ones (Set status, Undo this decision, Record a placement vote, Return to drafting, Hold over, Competing versions) sit behind one **Other actions** button when there is more than one (closing a sheet opened from it returns focus to that button). A held-over proposal says so, with the date and the reason, at the top of its page, and on a phone its background lines (procedure, origin, condition, next step) fold under **About this proposal**. Printed, the page carries the committee name and the print date and leaves out the action buttons, the wording switches and the comment box. Filing a proposal ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. Built in #10 slice 1 and #45: the decision sheet offers By consensus, Count, Roll call
+   it, §10), Undo this decision (SPEC §7), Fold in, the chair's **Record a placement vote** on a recommendation in the package, and for the chair on an undecided item **Record as agreed wording** (the wording preview, §9). The Set status sheet says it only marks where the proposal stands and that the decision records the outcome. In the Stage and decision zone the main step (the decision, or Mark under consideration) is a button of its own; the less-used ones (Set status, Undo this decision, Record a placement vote, Return to drafting, Hold over, Competing versions) sit behind one **Other actions** button when there is more than one (closing a sheet opened from it returns focus to that button). A held-over proposal says so, with the date and the reason, at the top of its page, and on a phone its background lines (procedure, origin, condition, next step) fold under **About this proposal**. Printed, the page carries the committee name and the print date and leaves out the action buttons, the wording switches and the comment box. Filing a proposal ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. Built in #10 slice 1 and #45: the decision sheet offers By consensus, Count, Roll call
    (the chair only, because the chair records the roll) and Without objection,
    preselects none of them, pre-ticks **As amended** when an amendment was folded in (§5), and shows committee recommendation and
    quorum guidance (the organization's rules in full; RONR's defaults, labelled, folded under one line when it configured none; "Rule not configured" where RONR has none, §5); consider, release and Reconsider are the
    set's `chair` only, as the Worker enforces. The chair's gold button is Record the committee's decision while the proposal is under consideration, and Comment otherwise, as for a member (decided 2026-11-21; DESIGN §8). **Take part and read** holds **Read in context** (opens Combined
    with this proposal selected, or **Add to combination** when a selection is active), Amend,
-   Comment, Preview wording (everyone who may propose; for the chair, while the item is undecided, it is the stage action Record agreed wording), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a reconsidered decision" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count and gives the chair **Correct the count** (§5).
+   Comment, Preview wording (everyone who may propose; for the chair, while the item is undecided, it is the stage action Record as agreed wording), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a reconsidered decision" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count and gives the chair **Correct the count** (§5).
    **Machine review** (#70, §9, §20): on an open proposal, when review is on, a section above Discussion shows its latest review to
    anyone with a role in the set or an admin, labelled "Machine-generated suggestions from <model>, for revision <n>. They advise only;
    nothing has been changed.", with "The wording has changed since this review." when the revision moved on and the fixed failure
    words when it failed. Members and the chair get **Review wording** (then **Review again**; **Reviewing…** while it runs). The section
    never prints, and nothing shows while review is off, on a closed proposal, or to someone the Worker refuses.
-4. **Text** `#/<set>/text[/<doc>][?line=N][&sel=ids…]` — current adopted text of a document (a picker when the
-   set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
-   This is the screen a set opens on (decided 2026-12-05; #119).
-   Label the reading surface “Adopted text”; each section lists the open proposals still to be decided that touch it (not amendments standing on their own parent's card, not decided items), each as
-   a margin card: `#id` (a link to the proposal), title, status, comment count and a **Show change**
-   toggle; the comment count opens that proposal's comments in place under the card, read-only (they
-   are already in the snapshot), with a **Comment** link to the proposal's comment field: posting
-   stays on the Proposal screen, which owns drafts and unconfirmed sends. Toggling redlines that proposal in place without leaving the screen or moving the scroll
-   position. Shown changes are the remembered selection Proposals and Combined use; while any is
-   shown, each card's **Open in Combined** carries that selection, with that proposal added, there. An amendment standing alone has no **Show change** (show its proposal; the editor being open also withholds it). With nothing shown the screen is the
-   plain adopted text. Shown changes ride the route as `sel=` (the same encoding as Proposals and Combined; toggling replaces the history entry, so Back leaves the screen and focus and scroll stay put). Each shown change's hunks replace the adopted blocks they overlap; where shown changes hard-conflict the passage shows the conflict as Combined does, and each card says “Changes the same text as #x.” (each version offers **Show only #x**, which takes the others out of the shown changes, #119 S3). More than three cards on a section fold under **+N more**; an amendment is named on its proposal's card (“Amended by #x”). Below the margin breakpoint the cards sit under the
-   section heading. Under the title, one orientation line (the status line) says how many proposals still to be decided would change the text (not amendments, not decided items) and whether they combine; while any would and no editor is open, that **Show change** on a card redlines a proposal in place and **Open in Combined** reads it together with any others shown; and, to those who may propose, that selecting text comments or suggests wording (#115).
-   Highlight-to-edit starts new wording here (**Suggest wording**, §9). The route `#/<set>/text/<doc>?line=N` opens a section
-   (citations link with it); a visible copy-link control is deferred (decided 2026-11-14; DESIGN §8).
+4. **Text** `#/<set>/text[/<doc>][?line=N][&view=adopted][&note=<id>]` — the current text of a
+   document with every open proposal drawn in it (a picker when the set has several; the navigation
+   uses the document's `kind`, e.g. Bylaws or Platform). This is the screen a set opens on (decided
+   2026-12-05, #119; redrawn 2026-12-24, #180).
+   - **Drawn** means every open proposal not decided against, recommended ones included. An
+     amendment is never drawn in the text: its proposal's note counts it (“N amendments to decide”)
+     and lists its word changes there.
+   - **View switch.** **With proposed changes** (the default) and **Adopted text only**
+     (`view=adopted`); **Report** beside it is a link to the set's reports. Printing shows the
+     adopted wording.
+   - **Notes.** Each drawn proposal has a note beside the passage it changes (under the paragraph
+     on a narrow screen): author, `#id` and title, which opens to the reason (“No reason yet.”),
+     what it competes with, the agreed-wording date, a comment link, **Show only this**, **Hide**,
+     **Full record**, and, for those who may, **Change the wording** and **Withdraw** (§9).
+     `note=<id>` opens that note. Hide and Show only are not in the link and last until reload.
+   - **Competing versions.** Where proposals hard-conflict, the passage shows each version stacked
+     under “N proposed versions”, and each note says which it competes with.
+   - **Yours.** Above the text, the signed-in person's own proposals, “no reason yet” where the
+     reason is missing, and **Restore** on a withdrawn one. A `redacted` instance names no author, so
+     it shows neither this nor the author's own buttons; the chair's stay.
+   - The contents list says “· N open” beside a section with open proposals. Under the title, a
+     status line counts the changes shown and offers **Show all** when any are hidden, and one hint
+     line says what clicking or selecting does.
+   The route `#/<set>/text/<doc>?line=N` opens a section (citations link with it); a visible
+   copy-link control is deferred (decided 2026-11-14; DESIGN §8).
 5. **Sign-in** (in place) — The browser asks `/api/session` at load and again whenever the window regains focus. The rights held
    stay until it answers (30 s at most) and an unchanged answer changes nothing, so an open form survives a closing file picker; a
    refused, failed or unreadable answer drops them. A private read that returns meanwhile waits for the answer before anything is
@@ -1736,8 +1750,9 @@ blank of the draft, of a selected proposal or of the target is a Save problem ("
 blank"), so typed or pasted double brackets are never filed as an undefined blank; single
 brackets are ordinary wording.
 
-**In place on Text and Combined** (#25, #68). **Suggest wording** (formerly Propose a change; #119) from a selection in Text
-opens the same editor where the selected paragraphs sat in the document: the paragraphs it covers
+**In place on Text and Combined** (#25, #68). On Text, **Change this** over several paragraphs, **Suggest
+wording**, and **Open in the full editor** on the typed-change card (below) open the editor
+where the selected paragraphs sat in the document: the paragraphs it covers
 are hidden, the wording field comes first with the motion's preview directly under it, and Cancel
 or Escape restores them and returns focus to the first. The selection's line range, the draft
 key, the merge and the save are unchanged. While it is open the selection menu, the document
@@ -1754,18 +1769,46 @@ text field keeps native plain-text input, undo, mobile keyboards and screen-read
 surface, wording that is under consideration or decided is never edited directly: selecting it
 offers **Amend**, as below (§5 locks).
 
-**Suggest wording saves an idea, not a proposal** (decided 2026-12-05; #119 S7/S8). On Text the selection menu leads with
-**Comment**, then **Suggest wording**; **Amend #x**, **Comment on #x** and **Share this passage** sit under **More**. Suggest wording
-opens the editor in capture mode, which asks for nothing but the wording: **Save** stores a private passage idea
-(`POST /api/passage-ideas` with a `draft`; the question is optional when wording is present) titled from the nearest heading
-above the passage, and a toast says only people with a role in the set can see it. **Comment** and **Suggest wording** are offered to
-every role in the set, an `alternate` or `nonvoting` member included; **File as a proposal now** is not offered to them. Beside the **Suggest wording** button on a proposal page one help line says how it differs from **Amend**: "Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide." (#148: a member could not tell the two apart.) **File as a proposal now** switches the same
-editor to filing, which asks for the template's required fields (one-tap reasons fill the first) and a title, and
-files through `/api/propose`; the idea's heading-derived title is cleared and the writer must type a title before **Propose** enables (focus lands in it); a toast at the top says "Filed as #id". An unfiled idea with wording on the current
-text is drawn as a **Suggestion** card in the margin of its heading (**Comment** where it has no wording), visible only to people with a role in the set (a comment with no
-wording has no **Show change** unless it holds an open wording suggestion on the current text: the list read carries the newest one as `suggestion: { range, replacement }`, and the card shows that change, so a suggestion left by an alternate or non-voting member redlines like a member's; a filed idea is a proposal and stays a link); **Show change**
-redlines it in place, locally: its id and wording never reach the Text URL, a remembered view, print, the snapshot, editions or exports,
-and Combined never lists it. **File proposal** on the idea (`POST /api/passage-ideas/:id/file`, with optional `title` and `sections`,
+**Typing on the text** (decided 2026-12-24; #180; this replaces, for voting members and the chair,
+the 2026-12-05 ruling that wording on Text first saves a private idea). A click on a paragraph, its
+**Change this paragraph** button (keyboard), **Change** after a tap (touch), or **Change this** on a
+selection (on a changed sentence too) turns the paragraph into a plain text field where it stands. A click that ends a
+selection, or lands on a link or button, types nothing. Beside it, the card **Your change** shows the
+old and new wording, which open proposals the words compete with, the title the app wrote (place,
+then “old” to “new”; editable), one optional line **Why?** (filed as the Justification), and
+**Propose**. Nothing is sent before that press. **Propose** files a proposal at once through
+`/api/propose`, visible to everyone who can read the set; its author can withdraw and restore it.
+The typed words are kept as a local draft, survive a reload and a refused or unanswered send, and
+are shown to no one else who signs in on that browser. Each **Propose** of a new proposal, here or
+in the full editor, carries a filing key (§7), kept with the draft and shared by every tab, so
+pressing again after a lost answer finds the first filing instead of making a second. If the words
+changed in between, or another tab has sent them, the page names the proposal that was filed, and
+only another press files them as a second one. Nothing can be typed while a send is on its way. When the
+text or the proposal the words were typed on has changed, or that proposal can no longer be changed,
+they are applied to nothing: Text lists them above the document, read-only, to copy or discard.
+Without a session for the person who typed them, no send button works. While typing, other people's
+changes to that paragraph are hidden and are not touched. **Open in the full editor** carries the
+words over for blanks, alternatives, a second passage or a fuller explanation.
+- **Changing a proposal's wording.** **Change the wording** on a note, or a click on one's own
+  changed words, puts the field on that proposal's wording. The author **Save**s; a chair
+  presses **Record as agreed wording** (§5), which leaves the title as it was. A proposal whose
+  wording cannot be typed in place (a blank, an amendment, one that is behind and conflicts) opens
+  the full editor. A click on someone else's changed or competing words opens their note; on touch,
+  a click on one's own does too, so the keyboard does not open unasked.
+
+**Suggest wording** (decided 2026-12-05; #119 S7/S8) remains for an `alternate` or `nonvoting`
+member, who may comment but not propose: from a selection on Text it opens the editor in capture
+mode, which asks for nothing but the wording; **Save** stores a private passage idea
+(`POST /api/passage-ideas` with a `draft`; the question is optional when wording is present) titled
+from the nearest heading above the passage, and a toast says only people with a role in the set can
+see it. Beside the **Suggest wording** button on a proposal page one help line says how it differs from **Amend**: "Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide." (#148: a member could not tell the two apart.) An unfiled idea is drawn as a card under its
+heading, labelled **Suggested wording** (**Comment** where it has no wording), visible only to people
+with a role in the set. Where it has wording on the current text, or holds an open wording suggestion
+there (the list read carries the newest one as `suggestion: { range, replacement }`), the card shows
+that change redlined inside itself; it is never drawn in the text. Its id and wording never reach the
+Text URL, print, the snapshot, editions or exports, and Combined never lists it. A filed idea is a
+proposal and is drawn as one.
+**File proposal** on the idea (`POST /api/passage-ideas/:id/file`, with optional `title` and `sections`,
 both or neither) is open to the idea's author and to the set's chair (`canFile`); the proposer stays the author. The procedure
 badge on a Proposals row and **Select recommended** are the chair's or an admin's (as Set report order); Combined is unchanged. The comment box says a comment shows
 support or concern and cannot be voted on.
@@ -1882,22 +1925,24 @@ member to choose wording or reconcile in the wording field.
 ### Highlight to edit
 
 - Selecting text in any document view opens a small popover:
-  - in the **Bylaws** view, or on unchanged text elsewhere: **Suggest wording**, and **Comment on
+  - in the **Bylaws** view, or on unchanged text elsewhere: **Change this** (to those who may
+    propose) or **Suggest wording**, **Comment**, and **Comment on
     #x** for each open proposal whose changes overlap the selected lines (a choice when several do),
     quoting the adopted wording. A comment belongs to a proposal (`comments.proposal_id`), so
     text no open proposal touches has no proposal to attach one to (decided 2026-11-19; #9). There,
     **Comment** opens the passage question sheet (Comments, below) with its title prefilled from the
     citation, and the section action reads **Comment on this section** (decided 2026-12-05; #119);
   - on text a proposal changed (provenance from §6) or on a Proposal page: **Amend #x**,
-    **Comment**.
+    **Comment**. On the Text screen **Change this** leads there too, for those who may propose (and,
+    signed out, beside **Comment**): it types on the adopted paragraph.
   The action decides what is created: a new proposal (based on the adopted text) or an amendment (based on
   that proposal's current revision). Show the third-degree warning (§5) when it applies.
   **Two actions first (decided 2026-12-05; #119).** The popover, and the action list on a Proposal
   page, lead with two actions and put the rest under **More**; this governs the order above.
   - **Comment**, on any text.
-  - **Suggest wording**, the lightest way to change the wording there: on adopted text it saves
-    an idea (Comments, Save now, justify at filing); on a proposal's wording it goes to its author.
-    Neither asks for explanation fields.
+  - One way to change the wording there. On the Text screen it is **Change this**, typing on the
+    paragraph (above), or **Suggest wording** for those who may not propose. On a proposal's wording
+    **Suggest wording** goes to its author. Neither asks for explanation fields.
   - **More** holds **Amend #x** and, for a chair, the status and decision actions. The suggestion
     sheet still offers Amend after saving (#114). Where a chair's decision is the gold action
     (DESIGN §8), it stays outside More.
@@ -1959,16 +2004,16 @@ checks both, then assigns the working letter and formal number atomically. The p
 attributed replies and suggestions remain available to the committee. Only filed revisions can
 reach the ordinary snapshot and the formal proposal workflow.
 
-**Save now, justify at filing (decided 2026-12-05; #119).** A small edit must cost no more than a
-shared document's suggestion: select, type, save. On adopted text the wording action therefore
-saves an idea: the editor opens with the wording only, its title prefilled from the place (and cleared when the idea is filed, so the person filing names the proposal), and
-**Save** asks for nothing else. The explanation fields the set's template requires are required
-to file, not to save: **File proposal**, by the author or a chair, shows them (a chair who files an idea left by an alternate or non-voting member becomes the proposal's proposer, since they cannot edit a proposal), with one-tap
-reasons above the first required field that fill it in and stay editable ("Fixes a typo",
-"Clarifies the wording", "Corrects a reference"). A quiet **File as a proposal now** in the editor
-discloses the same fields for a member who wants to file at once. Visibility does not change:
-an unfiled idea shows, as a margin card labelled **Idea** with Show change, only to the ruleset
-membership that can read it today, and never reaches the ordinary snapshot (§20).
+**Save now, justify at filing (decided 2026-12-05; #119; narrowed 2026-12-24, #180).** A small edit
+must cost no more than a shared document's suggestion: click, type, send. The explanation fields the
+set's template requires are not asked for by **Propose** on Text; the note and the “Yours” line say
+“no reason yet” until one is added. A saved idea (from **Suggest wording**) asks for nothing but the
+wording; **File proposal**, by the author or a chair, shows the required fields (a chair who files an
+idea left by an alternate or non-voting member becomes the proposal's proposer, since they cannot
+edit a proposal), with one-tap reasons above the first that fill it in and stay editable ("Fixes a
+typo", "Clarifies the wording", "Corrects a reference"). Visibility of an unfiled idea does not
+change: it shows, as a card labelled **Suggested wording** or **Comment**, only to the set membership
+that can read it, and never reaches the ordinary snapshot (§20).
 
 **Suggestions (#59).** Comment-capable members start from a highlight in proposed wording or
 the **Suggest wording** button. When the person already has an open suggestion on this revision, the button starts from that suggestion's passage and replacement (saving makes a new one). An open suggestion says "Not yet taken up by a member or the chair"; an idea its viewer cannot edit or file says it is not yet taken up by a member or the chair. On a proposal, the button identifies the proposal and starts
@@ -1990,7 +2035,7 @@ suggestions retain their individual source wording. When the source changes duri
 or review, retain unsent replacement wording, identify the earlier target and require a fresh
 comparison and explicit review against the current target. Pending suggestions can open an
 amendment preview and retain their provenance when offered. The chair can open a suggestion
-in the wording preview and record the agreed wording (§5, Record agreed wording). Opening
+in the wording preview and record the agreed wording (§5, Record as agreed wording). Opening
 the preview does not record agreement. A used suggestion reads “Used in the wording …
 recorded as revision N” (`disposition: 'recorded'`).
 
@@ -2084,7 +2129,7 @@ text, files anything, changes a status, moves `data_version` or blocks a save, a
 
 ### Status
 
-**Preview wording.** Any member or the chair can open the wording of an open item in the preview (the editor in `agree` mode: typed from the item's own wording, selected changes feed only the comparison). The page's button reads **Record agreed wording** for the chair on an undecided item and **Preview wording** otherwise (#109). On an undecided item the chair also sees a **Committee agreement** fieldset (note, date) and **Record agreed wording**, the only gold button; everyone else, and anyone on a decided item, sees “preview only”. The proposal page's **Wording** timeline lists each consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with **View wording** and **View earlier wording**) and release.
+**Preview wording.** Any member or the chair can open the wording of an open item in the preview (the editor in `agree` mode: typed from the item's own wording, selected changes feed only the comparison). The page's button reads **Record as agreed wording** for the chair on an undecided item and **Preview wording** otherwise (#109). On an undecided item the chair also sees a **Committee agreement** fieldset (note, date) and **Record as agreed wording**, the only gold button; everyone else, and anyone on a decided item, sees “preview only”. The proposal page's **Wording** timeline lists each consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with **View wording** and **View earlier wording**) and release.
 
 "Record the committee's decision" for a `decided` status, "Set status" otherwise (proposals
 and amendments alike): pick a status (none is preselected; the sheet says "Choose a status" and keeps its button off until one is chosen) that applies to the kind and that the
@@ -2116,9 +2161,9 @@ Begin preserves the exact revision and base confirmed by the chair, as `bound_re
 wording and requires a non-empty note of how the committee agreed to reopen it.
 Both events stay in `considerationHistory`. The Worker checks current state, not a stale browser's
 controls, and refuses a release after a substantive decision. Pending wording remains available from the history (§5).
-Agreed wording (§5, Record agreed wording) is the one change to the pending wording: it appends an `agree` entry that names the revision it
+Agreed wording (§5, Record as agreed wording) is the one change to the pending wording: it appends an `agree` entry that names the revision it
 replaced and the one agreed, and from then on the agreed revision is the wording under consideration (a decision or a release binds it).
-The chair's gold button on an item under consideration stays Record the committee's decision; Record agreed wording is a stage-zone action.
+The chair's gold button on an item under consideration stays Record the committee's decision; Record as agreed wording is a stage-zone action.
 
 ## 10. Access and security
 
@@ -2581,6 +2626,8 @@ notice sentence. Every name, rule and argument in it is invented.
 
 ## 13. Testing and acceptance
 
+- Browsers: the Playwright specs run in Chromium; `rotation.spec.ts` (turning a phone while reading
+  or typing) also runs in WebKit.
 - Redline order (§17): where a deletion and an insertion are adjacent, the deletion is rendered first, in
   the app and in each report format. A changed passage is rendered once, inline (decided 2026-11-12: not
   as an old block followed by a new block); a test asserts one block per changed passage.
@@ -3924,7 +3971,7 @@ from the current `schema.sql`.
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations before writing any live row, over private staging (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | D1 restore staging (#96) | A staged upload is a second copy of a record (names, unpublished work, committee-only replies, fingerprints; in a restore test, perhaps another instance's). Only its starting admin's restore steps use it; no read, snapshot or export does. It is emptied on finish or cancel and dropped by a new upload; an expired one stays until the next backup download or restore. |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
-| Member browser → local storage/export/link | The editor keeps unsaved wording, and the proposal title and justification typed with it, in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory and in this tab's sessionStorage (`librecanon:comment-drafts`, keyed by account, set and proposal), so a reload keeps them (not a reply, whose target the stored text would lose, and not an unconfirmed send, which waits for the record check); sign-out and closing the tab clear them. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. A refused private read clears this storage only after asking `/api/session` who is signed in, and never when it names someone else; a missing one (`404`) waits for any check in flight (§8 Sign-in). The Text screen shows a proposal's comments from the held snapshot only (the same projection Proposal reads, so `redacted` and `private` apply unchanged; no new endpoint or storage); the shown-change selection lives in the URL hash as proposal ids, never text or names. |
+| Member browser → local storage/export/link | The editor keeps unsaved wording, and the proposal title and justification typed with it, in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory and in this tab's sessionStorage (`librecanon:comment-drafts`, keyed by account, set and proposal), so a reload keeps them (not a reply, whose target the stored text would lose, and not an unconfirmed send, which waits for the record check); sign-out and closing the tab clear them. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. A refused private read clears this storage only after asking `/api/session` who is signed in, and never when it names someone else; a missing one (`404`) waits for any check in flight (§8 Sign-in). The Text screen shows a proposal's comments from the held snapshot only (the same projection Proposal reads, so `redacted` and `private` apply unchanged; no new endpoint or storage); the Text URL may carry a proposal id (`note=`), never text or names. Wording being typed on Text is one of these local drafts: nothing is sent until **Propose**, **Save** or **Record as agreed wording**, another account on the browser is never shown it, and sign-out clears it. A new proposal's draft also holds its filing key, a random identifier (§7) stored only until the send is answered, which names nobody outside that writer's own lookup. It is sent only under its own writer's session (the write names that activity owner, which the Worker checks); once the text it was typed on has changed, or its proposal can no longer be changed, Text shows it back to that writer only, read-only. **Propose** publishes the wording, title and reason at once to everyone who can read the set, under the author's name; withdrawing takes it out of the text but not out of the record. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. The one exception is the founding grant (§10): it imports one set that does not exist, then replaces or seeds that set only while its holder chairs it, it has no filed proposal and no admin has changed it (an admin's change, or losing the chair, ends the grant for good), re-asserted inside each batch, and must never reach another set or any instance-wide setting. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). Closing the cycle (`new-term`, admin only) is one transaction bound to the `data_version` its list was read at: it closes every open filed proposal, creates the carried ones and changes the cycle, and writes nothing if anything changed since; it never changes an adopted text or a recorded decision. |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). The Worker also refuses text-direction overrides, isolates and tag characters in wording and documents on every write route (proposals, comments, rationale, seed, import, restore), so a client that skips the paste step cannot store them. |
 | Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
@@ -4059,7 +4106,7 @@ organization did not choose. Held wording is stored against the member's fingerp
 - A wording suggestion's id and author stay committee-only when the chair records it as agreed: the `agree` event, snapshot, editions and interim report name the recorder, never the suggestion or its author.
 - Member rankings (`rankings`) are keyed by set and fingerprint. Only current set roles and admins read names and rankings. Rankings stay out of snapshots, editions, logs and archives. Restore clears all rows. New term, roster clearing and set deletion clear the set. Losing voting rights clears that member’s ranking in the set.
 - A report rationale supplied after the vote (#65) stays committee-only until the chair accepts it, and its submitter stays committee-only after: the snapshot, interim report and ordinary downloads carry only the accepted text the Report uses, editions the text accepted when they were published, each with the acceptor's name and time only (`redacted` hides the name). Pending and superseded text and every submitter are read through `GET /api/report-rationales` (a current role in the set, every visibility, `private, no-store`, no fingerprint) and travel only in the admin backup.
-- An unfiled passage idea's wording reaches a browser only through the committee-only `GET /api/passage-ideas?doc=` read (`changes`, for a caller with a role in the set), and the Suggestion card that draws it is local state: its id and wording are never in the Text URL, a remembered view, print, the snapshot, editions or exports (§9, #119 S8). Filing an idea is the author's or the chair's; the Worker re-checks the role, the revision and the visibility at the write.
+- An unfiled passage idea's wording reaches a browser only through the committee-only `GET /api/passage-ideas?doc=` read (`changes`, for a caller with a role in the set), and the idea card that draws it is local state: its id and wording are never in the Text URL, a remembered view, print, the snapshot, editions or exports (§9, #119 S8). Filing an idea is the author's or the chair's; the Worker re-checks the role, the revision and the visibility at the write.
 - On private instances, operators must cover the static site with Access. The Worker
   independently gates snapshot, version and edition reads on a verified identity and current
   D1 membership. The filed-wording comparison read uses the same visibility gate and serves only

@@ -105,17 +105,16 @@ describe("proposal activity", () => {
   });
 });
 
-describe("text route selection", () => {
-  it("round-trips a shown selection with its line, order and blanks", () => {
-    const hash = "#/s/text/rules?line=4&sel=2,3&order=2>3&blank.2.X=10";
+describe("text route view and note", () => {
+  it("round-trips a line, the adopted-only view and an open note", () => {
+    const hash = "#/s/text/rules?line=4&view=adopted&note=4.2";
     const route = parseHash(hash);
-    expect(route).toMatchObject({ kind: "text", set: "s", doc: "rules", line: 4, sel: { ids: ["2", "3"], order: ["2", "3"] } });
+    expect(route).toMatchObject({ kind: "text", set: "s", doc: "rules", line: 4, view: "adopted", note: "4.2" });
     expect(hashFor(route)).toBe(hash);
   });
 
-  it("an empty selection writes nothing and parses to no selection", () => {
-    expect(hashFor({ kind: "text", set: "s", sel: { ids: [], blanks: {} } })).toBe("#/s/text");
-    expect(parseHash("#/s/text?sel=")).toEqual({ kind: "text", set: "s" });
+  it("ignores an unknown view, a note that is not a proposal id and an old selection", () => {
+    expect(parseHash("#/s/text?view=other&note=<x>&sel=2")).toEqual({ kind: "text", set: "s" });
   });
 });
 

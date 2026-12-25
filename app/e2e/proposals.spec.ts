@@ -349,7 +349,7 @@ test("nav Combined count follows the selection made on the list", async ({ page 
 });
 
 test("the nav's Combined count leaves out a remembered id that is no longer an open proposal", async ({ page }) => {
-  await page.goto("/#/birthday-party/text?sel=4.2,gone-from-this-term");
+  await page.goto("/#/birthday-party?sel=4.2,gone-from-this-term");
   const combined = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
   await expect(combined).toHaveText(/Combined\s*1\s*$/);
 });

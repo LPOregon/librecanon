@@ -40,8 +40,9 @@ async function coverage(page: Page, root = "body", scroll = true) {
       const describe = (el: Element) =>
         `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`;
       for (const el of controls) {
-        // checkVisibility also sees the sections of a collapsed <details>; the skip link shows only on focus.
+        // checkVisibility also sees the sections of a collapsed <details>; the skip link and a paragraph's buttons show only on focus.
         if (!el.checkVisibility({ visibilityProperty: true }) || el.closest("[inert]") || el.matches(".skip")) continue;
+        if (el.closest(".para-tools:not(.is-open, :focus-within)")) continue;
         if (el.getBoundingClientRect().width === 0) continue;
         if ((el as HTMLInputElement).type === "hidden") continue;
         if (el.closest("[aria-hidden=true]")) {

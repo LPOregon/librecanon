@@ -18,7 +18,10 @@ test("worker Sign in stays on the route and shows the name", async ({ page }) =>
   await page.route("**/api/session", (route) =>
     route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }),
   );
+  // The button shows before the first answer is in: under load that request would otherwise meet the 200 below and sign in unasked.
+  const refused = page.waitForResponse("**/api/session");
   await page.goto("/#/birthday-party/combine?sel=2,3");
+  await refused;
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   sessionStatus = 200;
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -111,16 +114,15 @@ test("Text sign-in in place opens the selected passage once", async ({ page }) =
   const text = "A quorum of the Executive Committee is one-fourth of its members.";
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "member@example.org" } }));
   let signedIn = false;
-  await page.route("**/api/session", (route) =>
-    route.fulfill({ status: signedIn ? 200 : 401, json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }),
-  );
+  const member = { name: "Member", admin: false, roles: { "birthday-party": "member" }, activityOwner: "a".repeat(64) };
+  await page.route("**/api/session", (route) => route.fulfill({ status: signedIn ? 200 : 401, json: member }));
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, text);
   signedIn = true;
-  await page.locator(".selection-menu").getByRole("button", { name: "Sign in to suggest wording" }).click();
-  const editor = page.getByRole("region", { name: "Suggest wording" });
-  await expect(editor.getByLabel("Your wording").first()).toHaveValue(new RegExp(text.replaceAll(".", "\\.")));
-  await page.keyboard.press("Escape");
+  await page.locator(".selection-menu").getByRole("button", { name: "Change this" }).click();
+  const editor = page.getByRole("textbox", { name: "Wording of this paragraph" });
+  await expect(editor).toHaveValue(new RegExp(text.replaceAll(".", "\\.")));
+  await page.getByRole("button", { name: "Discard" }).click();
   await expect(editor).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("button", { name: /signed in as member/i })).toBeVisible();

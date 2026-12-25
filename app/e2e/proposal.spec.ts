@@ -2111,7 +2111,7 @@ test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-f
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/p/2");
   await expect(page.getByText("Passed first in 2025: up for ratification as it stands")).toBeVisible();
-  for (const name of ["Edit", "Amend", "Preview wording", "Record agreed wording"])
+  for (const name of ["Edit", "Amend", "Preview wording", "Record as agreed wording"])
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Re-file as a new first-passage proposal" }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });

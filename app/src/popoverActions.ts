@@ -59,12 +59,24 @@ export function selectionActions(o: {
   const { set, who, pick } = o;
   const doc = pick.docId ?? o.docId;
   const withHighlight = (seed: Seed): Seed => (pick.highlight ? { ...seed, highlight: pick.highlight } : seed);
-  // On changed text (a hunk, with the proposals that made it): Amend #x and Comment.
+  const sha = set.documents.find((d) => d.id === doc)?.base.sha;
+  const seedOf = ([start, end]: [number, number]): Seed => ({ docId: doc, start, end, ...(sha && { baseSha: sha }) });
+  // On changed text (a hunk, with the proposals that made it): Amend #x and Comment. On the Text screen (`idea`) the words are still changed
+  // by typing, on the adopted paragraph the change is drawn in.
   if (pick.hunks.length > 0) {
-    if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
+    const adopted = o.idea ? selectedParagraphRange(pick) : null;
+    if (!who)
+      return adopted
+        ? [
+            { label: "Change this", signIn: "propose" },
+            { label: "Comment", signIn: "menu" },
+          ]
+        : [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
     const out: PopoverAction[] = [];
-    // Comment leads; Amend and any further owner's Comment go under More.
+    if (adopted && mayComment(who, set.id) && mayPropose(who, set.id))
+      out.push({ label: "Change this", propose: true, run: () => o.propose(withHighlight(seedOf(adopted))) });
+    // Comment comes next; Amend and any further owner's Comment go under More.
     if (mayComment(who, set.id))
       owners.forEach((p, i) =>
         out.push({
@@ -97,13 +109,12 @@ export function selectionActions(o: {
   // On an unchanged passage, use adopted coordinates when the parent preserved the wording.
   const passage = selectedParagraphRange(pick);
   if (!passage) return [];
-  const sha = set.documents.find((d) => d.id === doc)?.base.sha;
   const parent = o.comparisonParent;
   const range = parent ? unchangedSourceRange(passage, parent.edits[doc] ?? []) : passage;
   if (!range) {
     if (!parent) return [];
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
-    const seed = withHighlight({ docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) });
+    const seed = withHighlight(seedOf(passage));
     const out: PopoverAction[] = [];
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
     if (parent.state === "open" && parent.passedFirst === undefined && o.amend && mayPropose(who, set.id))
@@ -115,13 +126,22 @@ export function selectionActions(o: {
       });
     return out;
   }
-  const seed: Seed = { docId: doc, start: range[0], end: range[1], ...(sha && { baseSha: sha }) };
-  if (!who) return [{ label: o.idea ? "Sign in to suggest wording" : "Sign in to propose", signIn: "propose" }];
+  const seed = seedOf(range);
+  // `idea` marks the Text screen, where the words themselves are what is changed (SPEC §9).
+  if (!who)
+    return o.idea
+      ? [
+          { label: "Change this", signIn: "propose" },
+          { label: "Comment", signIn: "menu" },
+        ]
+      : [{ label: "Sign in to propose", signIn: "propose" }];
   const out: PopoverAction[] = [];
-  // Comment and Suggest wording on adopted text only save a private idea, so everyone who may comment gets them; a proposal needs a proposer.
+  const proposer = mayPropose(who, set.id);
+  // Where words are changed by typing (the Text screen), a proposer changes them; anyone else who may comment can only suggest wording.
   if (mayComment(who, set.id)) {
+    if (o.idea && proposer) out.push({ label: "Change this", propose: true, run: () => o.propose(withHighlight(seed)) });
     if (o.ask) out.push({ label: "Comment", run: () => o.ask?.(withHighlight(seed)) });
-    if (o.idea)
+    if (o.idea && !proposer)
       out.push({
         label: "Suggest wording",
         propose: true,
@@ -129,7 +149,7 @@ export function selectionActions(o: {
         run: () => o.idea?.(withHighlight(seed)),
       });
   }
-  if (!o.idea && mayPropose(who, set.id)) out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
+  if (!o.idea && proposer) out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
   if (mayComment(who, set.id))
     for (const p of proposalsTouching(set, doc, range[0], range[1]))
       out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote), more: true });

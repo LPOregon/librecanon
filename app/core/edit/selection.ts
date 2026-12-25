@@ -7,6 +7,24 @@ import { effectiveText } from "./draft";
 
 type Highlight = { text: string; block?: { text: string; start: number } };
 
+/** Where the highlighted words sit in `wording`, when that is one place only. */
+export function highlightIn(wording: string, highlight: Highlight | undefined): [number, number] | null {
+  if (typeof highlight?.text !== "string" || !highlight.text.trim()) return null;
+  const { text, block } = highlight;
+  // The rendered paragraph gives the selected occurrence even when its wording repeats within the field.
+  if (
+    typeof block?.text === "string" &&
+    Number.isSafeInteger(block.start) &&
+    block.start >= 0 &&
+    block.text.startsWith(text, block.start)
+  ) {
+    const at = wording.indexOf(block.text);
+    if (at >= 0 && wording.indexOf(block.text, at + 1) < 0) return [at + block.start, at + block.start + text.length];
+  }
+  const found = wording.indexOf(text);
+  return found >= 0 && wording.indexOf(text, found + 1) < 0 ? [found, found + text.length] : null;
+}
+
 /** A passage the editor opens on: 0-based source lines `[start, end)`. A section or article is inserted at `start`. */
 export type Seed = {
   docId: string;

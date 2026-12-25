@@ -16,5 +16,8 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "webkit", testMatch: "**/rotation.spec.ts", use: { ...devices["Desktop Safari"] } }, // no scroll anchoring of its own
+  ],
 });

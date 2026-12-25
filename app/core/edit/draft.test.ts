@@ -14,6 +14,7 @@ import {
   draftKey,
   ownedDraftPrefix,
   signoutClears,
+  staleDrafts,
   unsentDrafts,
   workingText,
 } from "./draft";
@@ -231,5 +232,42 @@ describe("unsentDrafts", () => {
   it("counts one draft per passage and mode, not per text it was written on", () => {
     const more = [...keys, `librecanon/draft/${me}/s1/bylaws/x/new/1-2/def`, `librecanon/draft/${me}/s1/bylaws/x/edit/1-2/abc`];
     expect(unsentDrafts(more, me, "s1")).toBe(2);
+  });
+});
+
+describe("staleDrafts", () => {
+  const me = "a".repeat(64);
+  const open = { ...prop("7", {}), state: "open", revision: 2 } as SnapProposal;
+  const gone = { ...prop("8", {}), state: "withdrawn", revision: 1 } as SnapProposal;
+  const key = (target: string, sha: string, doc = "bylaws", owner = me) =>
+    draftKey({ owner, set: "birthday-party", doc, target, mode: "new", start: 1, end: 2, baseSha: sha });
+  it("lists this person's drafts whose text or proposal has changed since, and no others", () => {
+    const current = [key("adopted", "x"), key("7-r2", "x"), key("adopted", "y", "rules")];
+    const old = [key("adopted", "old"), key("7-r1", "x"), key("8-r1", "x"), key("9-r1", "x")];
+    const others = [key("adopted", "old", "bylaws", "b".repeat(64)), "librecanon/theme"];
+    expect(staleDrafts(set([open, gone]), [...current, ...old, ...others], me).map((d) => [d.key, d.doc, d.target])).toEqual([
+      [old[0], "bylaws", null],
+      [old[1], "bylaws", "7"],
+      [old[2], "bylaws", "8"],
+      [old[3], "bylaws", "9"],
+    ]);
+    expect(staleDrafts(set([open]), old, undefined)).toEqual([]);
+  });
+  it("lists a draft of an edit once the proposal is closed to edits, and never a comment's wording", () => {
+    const edit = draftKey({
+      owner: me,
+      set: "birthday-party",
+      doc: "bylaws",
+      target: "7-r2",
+      mode: "edit",
+      start: 1,
+      end: 2,
+      baseSha: "x",
+    });
+    const comment = key("~0f8a-r1", "x");
+    expect(staleDrafts(set([open]), [edit, comment], me)).toEqual([]);
+    expect(staleDrafts(set([{ ...open, locked: true }]), [edit, comment], me).map((d) => d.key)).toEqual([edit]);
+    // The preview of agreed wording is still offered on a locked proposal.
+    expect(staleDrafts(set([{ ...open, locked: true }]), [edit.replace("/edit/", "/agree/")], me)).toEqual([]);
   });
 });

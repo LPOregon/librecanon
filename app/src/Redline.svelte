@@ -43,7 +43,6 @@
     linkFor = undefined,
     idLabel = (id) => `#${id}`,
     idPrefix = undefined,
-    plainHeadingIds = false,
     visibleRanges = undefined,
     focusBaseLine = undefined,
     scopedBlanks = undefined,
@@ -74,8 +73,6 @@
     /** How an id reads in a note: `#id`, unless it is not a proposal's (a suggestion's own id is a uuid). */
     idLabel?: (id: string) => string;
     idPrefix?: string;
-    /** Headings keep the Text screen's `h-<line>` anchor (the contents list and `?line=` find them there). */
-    plainHeadingIds?: boolean;
     visibleRanges?: Array<[number, number]>;
     focusBaseLine?: number;
     scopedBlanks?: Record<string, Record<string, BlankDef>>;
@@ -270,7 +267,7 @@
   blankOwners: string[][] | undefined = undefined,
   suggestionLine: number | undefined = undefined,
 )}
-  {@const anchor = source && idPrefix ? (plainHeadingIds ? `h-${b.line}` : `${idPrefix}-h-${b.line}`) : undefined}
+  {@const anchor = source && idPrefix ? `${idPrefix}-h-${b.line}` : undefined}
   {#if b.level === 2}<h2
       class:editor-covered={source && covered(b.line, b.line + 1)}
       id={anchor}

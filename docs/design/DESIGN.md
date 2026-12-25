@@ -39,8 +39,8 @@ dashboard with text in it. Three decisions carry the whole design:
    the way a scholar annotates a page, not in boxes that interrupt it.
 
 The hero is also the front door (decided 2026-12-05; #119). A newcomer arrives on the text, as
-they would in a shared document, and the first thing the margin offers is to show a proposed
-change in it. A list, a form or a new word must never stand between a first-time reader and the
+they would in a shared document: every open proposal is already drawn in it, and a sentence is
+changed by clicking it and typing. A list, a form or a new word must never stand between a first-time reader and the
 text.
 
 Tests for any screen: squint at it. You should see one column of text, at most one primary gold
@@ -146,7 +146,7 @@ at ≥ 40rem): the label, then the outcome in words inside the same chip, never 
 person misread “1–2–0” aloud): “Recommended 9 yes, 3 no, 1 abstain”, “Recommended · without
 objection”, “Recommended as amended 11 yes, 2 no, 0 abstain”. The date goes in the meta line or timeline, not the chip. Below 40rem the
 chip shows the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`.
-The decision sheet's `.seg` is By consensus, Count, Roll call (chair) and Without objection, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record agreed wording**) is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record agreed wording** for the chair.
+The decision sheet's `.seg` is By consensus, Count, Roll call (chair) and Without objection, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -511,7 +511,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
   and decision** opens with the stage in plain words (`.stage`: draft, under consideration, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
-  part and read** holds Read in context (or Add to combination), Comment, Amend, Preview wording (for the chair, while the item is undecided, **Record agreed wording** in the stage zone), Edit and
+  part and read** holds Read in context (or Add to combination), Comment, Amend, Preview wording (for the chair, while the item is undecided, **Record as agreed wording** in the stage zone), Edit and
   Withdraw. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page.
 - A header's meta line adds “Revised <date>” once the wording has changed; “origin:” and
@@ -619,40 +619,47 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   buttons are the keyboard path; the whole row drags), with Save (primary) and Cancel. Others see the package in
   that order with its number in the id column's place when sorted by “Report order”.
 
-**Text `#/<set>/text[/<doc>]`** — job: read the adopted rules. A rail with the table of
-contents (every article's sections rendered inside native `<details>` / `<summary>`, auto-opening
-the scrolled article while letting any other article's sections open in place for a 1-click jump;
-the current heading marked with the gold bar as you scroll, by scroll position against the same
-landing line a jump uses, not `IntersectionObserver`), the `.doc`, and in the margin beside each
-section a card for each open proposal that touches it (withdrawn and closed ones do not count):
-the `#id` in mono, the title in `--ink-2`, its status chip, a comment count, and a plain
-“Show change” toggle (`aria-pressed`; the label stays, the state is the pressed attribute). The card has a hairline `--line` border on `--surface` with `--r-2`. Toggled on, the proposal is redlined in place with the usual margin attribution and the
-card takes a 3 px gold bar on its left edge (a person marked it). Every card carries a plain “Open in Combined” link. The comment count is a disclosure: it opens that proposal's comments under the card (the Comment
-block, newest last, read-only, then a plain “Comment” link to the proposal's comment field), so a reader sees what was said about this change and
-nothing else. Nothing moves when a change is shown: keep the scroll position. Where shown changes
-collide, the passage uses `.conflict` as Combined does and each card says “Changes the same text as #x.” (“Show this one” per version is #106).
-Below the margin breakpoint the cards sit under the section heading. This is the screen a set
-opens on (#119): under the title, one `.meta` orientation line (#115), no panel.
-Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above
-the title; no switch for one. Selecting text offers “Suggest wording” to eligible members
-or “Sign in to propose” to a signed-out reader, and “Comment on #x” when the selection overlaps an
-open proposal's changes (a choice when several do). Quoted comments belong to a specific proposal,
-so on text no open proposal touches “Comment” opens the question sheet, its title prefilled (#119).
-Every selection popover and the Proposal action list lead with two actions: “Comment” and the
-lightest wording change, “Suggest wording” (on adopted text it saves an idea with nothing but the
-wording; the editor's primary is “Save”, with a plain “File as a proposal now” that discloses the
-filing fields and one-tap reason chips; an unfiled idea's margin card carries the label “Idea”). Everything else sits under one plain “More” menu (`popover`), never a third button; a
-chair's gold decision stays outside it. Role changes what shows first, never what is reachable
-(SPEC §9; #119).
-With no change shown this screen must be the most restful: no toolbar beyond the document switch. There is no
-find-in-text field (decided 2026-11-14): the whole document is on the page, so the browser's own
-Find works. Consecutive source sentences flow as normal `<p>` paragraphs with `data-line` spans
-so highlight-to-edit resolves exact source-line ranges across sentence and paragraph boundaries
-(SPEC §4, §9; slice 10c). On `< 48rem`, main content pads below to clear the floating `Contents`
-`.sel-btn` above `--nav-h`. Hanging section numbers are not drawn (each organization numbers differently). A shareable link
-to one section is wanted: the route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a later small slice.
+**Text `#/<set>/text[/<doc>]`** — job: read the rules, see what would change them, and change a
+sentence (decided 2026-12-24; #180). A rail with the table of contents (every article's sections
+rendered inside native `<details>` / `<summary>`, auto-opening the scrolled article while letting any
+other article's sections open in place for a 1-click jump; the current heading marked with the gold
+bar as you scroll, by scroll position against the same landing line a jump uses, not
+`IntersectionObserver`; “· N open” beside a section with open proposals), the `.doc` with every open
+proposal redlined in place, and a note in the margin beside each changed passage. A note is a
+hairline `--line` card on `--surface` with `--r-2`: folded, its head is author, `#id` in mono and the
+title; open, it holds the reason, what it competes with, a comment link, then plain buttons (“Change
+the wording”, “Withdraw”; “Show only this”, “Hide”, “Full record”). Only an open note takes height.
+Below the margin breakpoint notes sit under their paragraph. Competing proposals show each version
+stacked under “N proposed versions” with `.conflict`. Under the title: one `.meta` status line
+(#115) and one hint line, then “Yours” (the reader's own proposals, “no reason yet”, Restore), no
+panel. The view switch is a segmented control, “With proposed changes” | “Adopted text only”, with a
+plain “Report” link beside it; several documents get their own segmented control for 2–4, a labelled
+native select for 5 or more, above the title.
 
-**Editor** (sheet/dialog) — job: change words safely. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it. Title “Suggest wording for Art. V §2”; saving an idea, the primary is “Save” and the filing fields and “Propose” appear only after “File as a proposal now” (#119).
+**Typing on the text.** The paragraph becomes a plain serif field where it stands, with one `.meta`
+line above it saying whose wording is being typed on. Beside it (under it when narrow) the card
+“Your change”: old and new wording redlined, what it competes with, the title with “Change”, one
+optional “Why?” line, the gold “Propose” (or “Save”; the chair's “Record as agreed wording”, gold
+when it is the only one), plain “Discard” and “Open in the full editor”, and one line saying who
+will see it. Every paragraph has a “Change this paragraph” button, visually hidden until focused or,
+after a tap, shown as “Change” with “Comment”; targets are at least 44 px on touch. Selecting words
+opens the menu instead and starts no typing.
+
+Selecting text offers “Change this” to those who may propose (“Suggest wording” to alternates and
+non-voting members) and “Comment”, and “Comment on #x” when the selection overlaps an open
+proposal's changes (a choice when several do). Quoted comments belong to a specific proposal, so on
+text no open proposal touches “Comment” opens the question sheet, its title prefilled (#119). Every
+selection popover and the Proposal action list lead with two actions; everything else sits under one
+plain “More” menu (`popover`), never a third button; a chair's gold decision stays outside it. Role
+changes what shows first (SPEC §9; #119). There is no find-in-text field (decided 2026-11-14): the
+whole document is on the page, so the browser's own Find works. Consecutive source sentences flow as
+normal `<p>` paragraphs with `data-line` spans so a selection or click resolves exact source-line
+ranges across sentence and paragraph boundaries (SPEC §4, §9; slice 10c). On `< 48rem`, main content
+pads below to clear the floating `Contents` `.sel-btn` above `--nav-h`. Hanging section numbers are
+not drawn (each organization numbers differently). A shareable link to one section is wanted: the
+route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a later small slice.
+
+**Editor** (sheet/dialog) — job: change words safely. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it. Title “Suggest wording for Art. V §2”; saving an idea (alternates and non-voting members), the primary is “Save” and there are no filing fields.
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
 (people are writing rule text); the selected changes and the change review, then a live redline
 preview of the motion (in a pane that scrolls on its own); then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),
@@ -666,7 +673,8 @@ same set. Keep one title and explanation; review all changed passages grouped un
 headings before saving. Each document has one shared draft, including when a passage is revisited.
 Save produces one coherent text revision; a stale save keeps the entire draft and shows what changed.
 
-**In place (Text)** (SPEC §9, decided 2026-11-29; #25). From a selection in Text, Suggest wording
+**In place (Text)** (SPEC §9, decided 2026-11-29; #25). Over several paragraphs, from “Suggest
+wording” or from “Open in the full editor”, Text
 opens the same editor in the document column where the selected paragraphs sat, not in a sheet: a
 `--surface` panel with a `--line-strong` hairline and `--r-2` radius, its title as a `.label` with a
 Close icon button, then the wording field, the preview directly under it, the selected changes, and

@@ -10,7 +10,7 @@ const dialogOf = (page: import("@playwright/test").Page) => page.getByRole("dial
 const open = async (page: import("@playwright/test").Page) => {
   await page.goto(`/#/birthday-party/p/${ID}`);
   // The chair's button on an undecided item names the task; everyone else previews.
-  const direct = page.getByRole("button", { name: /^(Preview wording|Record agreed wording)$/ }).first();
+  const direct = page.getByRole("button", { name: /^(Preview wording|Record as agreed wording)$/ }).first();
   const more = page.getByRole("button", { name: "More actions" });
   await expect(direct.or(more)).toBeVisible();
   // On a narrow screen the actions after the first sit under More actions.
@@ -40,7 +40,7 @@ test("the chair previews wording and records it as agreed in one write, with no 
   await wording.fill(`${await wording.inputValue()} The committee agreed this sentence.`);
   await expect(dialog.getByRole("region", { name: "Preview of this motion" })).toContainText("The committee agreed this sentence.");
   await dialog.getByLabel(/^Note \(optional\)/).fill("Agreed aloud.");
-  await dialog.getByRole("button", { name: "Record agreed wording" }).click();
+  await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.path).toMatch(/^\/api\/proposal\/\d+\/agree$/);
   expect(sent[0]!.body).toMatchObject({
@@ -54,11 +54,11 @@ test("the chair previews wording and records it as agreed in one write, with no 
   expect(sent.some((m) => m.path === "/api/status")).toBe(false);
 });
 
-test("the chair's button on an undecided item reads Record agreed wording", async ({ page }) => {
+test("the chair's button on an undecided item reads Record as agreed wording", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto(`/#/birthday-party/p/${ID}`);
   await expect(
-    page.getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: "Record agreed wording", exact: true }),
+    page.getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: "Record as agreed wording", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview wording", exact: true })).toHaveCount(0);
 });
@@ -71,7 +71,7 @@ test("the same flow is open on a draft", async ({ page }) => {
   await expect(dialog.getByText(/· draft$/)).toBeVisible();
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill(`${await wording.inputValue()} Agreed.`);
-  await dialog.getByRole("button", { name: "Record agreed wording" }).click();
+  await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.path).toMatch(/\/agree$/);
 });
@@ -105,7 +105,7 @@ test("wording shown for context stays out of what is recorded, and nothing offer
   await expect(wording).toHaveValue(before);
   await expect(dialog.getByRole("button", { name: /Use the selected changes/ })).toHaveCount(0);
   await wording.fill(`${before} Only this.`);
-  await dialog.getByRole("button", { name: "Record agreed wording" }).click();
+  await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
   const text: string = sent[0]!.body["changes"][0].text;
   expect(text).toContain("Only this.");
@@ -132,7 +132,7 @@ test("a conflict among the selected changes does not stop the chair recording", 
   await expect(dialog.getByText(/conflicts? to reconcile/)).toHaveCount(0);
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill(`${await wording.inputValue()} Agreed anyway.`);
-  await dialog.getByRole("button", { name: "Record agreed wording" }).click();
+  await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
 });
 
@@ -142,9 +142,9 @@ test("a member can preview the wording but cannot record it", async ({ page }) =
   await signIn(page, MEMBER);
   await open(page);
   const dialog = dialogOf(page);
-  await expect(page.locator("button", { hasText: /^Record agreed wording$/ })).toHaveCount(0);
+  await expect(page.locator("button", { hasText: /^Record as agreed wording$/ })).toHaveCount(0);
   await expect(dialog.getByText("Preview only: the committee's chair records agreed wording.")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Record agreed wording" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Record as agreed wording" })).toHaveCount(0);
   await expect(dialog.getByLabel(/^Note \(optional\)/)).toHaveCount(0);
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill("Something the member is trying out.");
@@ -162,7 +162,7 @@ test("a refusal because someone decided meanwhile keeps the dialog and the wordi
   const dialog = dialogOf(page);
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill("Typed wording that must survive.");
-  await dialog.getByRole("button", { name: "Record agreed wording" }).click();
+  await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect(dialog.getByRole("alert").first()).toContainText("It has been decided, so that cannot change.");
   await expect(wording).toHaveValue("Typed wording that must survive.");
 });
@@ -176,7 +176,7 @@ test("a decided item opens as a preview only", async ({ page }) => {
   await open(page);
   const dialog = dialogOf(page);
   await expect(dialog.getByText("This item is decided, so this is a preview only.")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Record agreed wording" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Record as agreed wording" })).toHaveCount(0);
 });
 
 test("on a narrow screen the keyboard reaches the agreement fieldset and the footer", async ({ page }) => {
@@ -190,7 +190,7 @@ test("on a narrow screen the keyboard reaches the agreement fieldset and the foo
   await note.focus();
   await expect(note).toBeFocused();
   // The keyboard goes from the note on to the footer's button, whatever lies between.
-  const record = dialog.getByRole("button", { name: "Record agreed wording" });
+  const record = dialog.getByRole("button", { name: "Record as agreed wording" });
   let reached = false;
   for (let i = 0; i < 40 && !reached; i++) {
     await page.keyboard.press("Tab");

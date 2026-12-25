@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { anyButton, selectSentence, fileNow, recordAction } from "../helpers";
+import { anyButton, selectSentence, fullEditor, openFullEditor, recordAction } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -608,20 +608,19 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   // The menu is built when the selection is made: made before /api/session answers, it only ever offers "Sign in to propose".
   const signedIn = (page: Page) => expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
   const openRun = async (page: Page, doc: string, first: string, last: string) => {
-    await page.goto(`/#/lp-national/text/${doc}`);
+    // "Adopted text only": the sentences selected here are redrawn with their proposed changes in the default view.
+    await page.goto(`/#/lp-national/text/${doc}?view=adopted`);
     await signedIn(page);
     await selectRun(page, first, last);
-    await page.locator(".selection-menu").getByRole("button", { name: "Suggest wording", exact: true }).click();
-    await fileNow(page);
+    await fullEditor(page);
     await expect(dialogOf(page)).toBeVisible();
   };
 
   // A: Article 15, where #4 and #8 make the same change.
-  await a.page.goto("/#/lp-national/text/bylaws");
+  await a.page.goto("/#/lp-national/text/bylaws?view=adopted");
   await signedIn(a.page);
   await selectSentence(a.page, ARTICLE);
-  await a.page.locator(".selection-menu").getByRole("button", { name: "Suggest wording", exact: true }).click();
-  await fileNow(a.page);
+  await fullEditor(a.page);
   await tick(sourcesOf(a.page), "4").check();
   await tick(sourcesOf(a.page), "8").check();
   await expect(resultOf(a.page)).toContainText("Changes from #4, #8.");
@@ -772,7 +771,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
   try {
     await as(author, AUTHOR);
     await as(peer, PEER);
-    await author.goto("/#/lp-national/text/bylaws");
+    // "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
+    await author.goto("/#/lp-national/text/bylaws?view=adopted");
     await expect(author.getByRole("button", { name: /signed in as idea author/i })).toBeVisible();
     await selectSentence(author, files["bylaws-2024-excerpt.md"].split("\n")[6]!);
     await author.getByRole("button", { name: "Comment", exact: true }).click();
@@ -784,19 +784,19 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await capture.getByRole("button", { name: "Save comment" }).click();
     await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
     const ideaUrl = author.url();
-    // Propose a change on the same passage opens in place over the paragraph; the question's margin card stays beside it.
-    await author.goto("/#/lp-national/text/bylaws");
+    // Wording for the same passage opens in place over the paragraph; the question's card stays beside it.
+    // "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
+    await author.goto("/#/lp-national/text/bylaws?view=adopted");
     await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
     const asked = files["bylaws-2024-excerpt.md"].split("\n")[6]!;
     await selectSentence(author, asked);
-    await author.locator(".selection-menu").getByRole("button", { name: "Suggest wording", exact: true }).click();
-    await fileNow(author);
+    await fullEditor(author);
     const inPlace = author.getByRole("region", { name: "Propose a change" });
     await expect(inPlace).toBeVisible();
     await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(1);
     await inPlace.getByRole("button", { name: "Cancel" }).click();
     await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
-    await expect(author.locator("article.doc[data-doc-id] > p[data-para]").filter({ hasText: asked })).toBeFocused();
+    await expect(author.locator("article.doc[data-doc-id] p[data-para]:visible").filter({ hasText: asked })).toBeFocused();
     await author.goto(ideaUrl);
     await peer.goto(ideaUrl);
     await expect(peer.getByText("Should this rule change?")).toBeVisible();
@@ -990,7 +990,7 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     await expect(preview.getByText("Suggested by Agree Peer.")).toBeVisible();
     await expect(preview.getByLabel("Your wording").first()).toHaveValue(/Alpha Beta Gamma agreed/);
     await preview.getByLabel(/^Note \(optional\)/).fill("Agreed in the meeting.");
-    await preview.getByRole("button", { name: "Record agreed wording" }).click();
+    await preview.getByRole("button", { name: "Record as agreed wording" }).click();
     await expect(preview).toBeHidden();
     const history = page.getByRole("list", { name: "Wording" });
     await expect(history.getByText("Wording agreed by consensus · revision 1 → 2")).toBeVisible();
@@ -1769,7 +1769,7 @@ statuses:
   await page.goto(`/#/nt/p/${id}`);
   await expect(page.getByText(`origin: Carried forward from #${number} (A), 2027, passed-first 2027`)).toBeVisible();
   await expect(page.getByText("Passed first in 2027: up for ratification as it stands")).toBeVisible();
-  for (const name of ["Edit", "Amend", "Preview wording", "Record agreed wording"])
+  for (const name of ["Edit", "Amend", "Preview wording", "Record as agreed wording"])
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
 
   await page.goto("/#/nt/reports");
@@ -2035,15 +2035,17 @@ for (const winner of ["Timing", "Delivery"] as const) {
       return (await res.json()).sets.find((s: SetSnapshot) => s.id === set);
     };
     await as(page, author);
-    await page.goto("/#/" + set + "/text/bylaws");
+    // "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
+    await page.goto("/#/" + set + "/text/bylaws?view=adopted");
     const open = async () => {
       await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
       await selectSentence(page, notice);
-      await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+      await openFullEditor(page);
     };
     await open();
-    await fileNow(page);
     const editor = page.getByRole("region", { name: "Propose a change" });
+    await editor.getByLabel("Title").fill("Filed from the text");
+    await editor.getByRole("textbox", { name: "Justification" }).fill("Fixes a typo.");
     await editor
       .getByRole("textbox", { name: /^Your wording/ })
       .first()
@@ -2165,4 +2167,52 @@ template:
   // Gone for the Worker too, not only from the page: a second delete finds nothing.
   const again = await post(request, ADMIN_EMAIL, "/api/admin/delete-set", { set: "doomed", expectedDataVersion: 1 });
   expect(again.status()).toBe(404);
+});
+
+test("a member proposes by typing, another sees it, its author withdraws and restores it, and the chair records agreed wording", async ({
+  browser,
+  request,
+}) => {
+  // An earlier test leaves names withheld, and then nobody's proposal can be told from anyone else's.
+  sql("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1 WHERE id = 1");
+  const session = async (email: string) => {
+    const page = await (
+      await browser.newContext({ extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, email) } })
+    ).newPage();
+    await page.goto("/#/birthday-party/text");
+    await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+    return page;
+  };
+  const field = (page: Page) => page.getByRole("textbox", { name: "Wording of this paragraph" });
+  const note = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
+  const author = await session(MEMBER_EMAIL);
+  await author.locator(".doc p[data-para]", { hasText: "commit the Party to a debt above" }).click();
+  await field(author).fill((await field(author).inputValue()).replace("one thousand", "two thousand"));
+  await author.getByRole("button", { name: "Propose", exact: true }).click();
+  const toast = author.getByText(/^Proposed as #/);
+  await expect(toast).toBeVisible();
+  const id = (await toast.innerText()).match(/#([\w.-]+?)\./)![1]!;
+
+  const chair = await session(ADMIN_EMAIL);
+  await expect(chair.locator(`.doc ins[data-owners~="${id}"]`).first()).toContainText("two");
+
+  // Propose leaves the new note open.
+  await expect(note(author, id).locator(".note-head")).toHaveAttribute("aria-expanded", "true");
+  await note(author, id).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await expect(author.getByText(`#${id} withdrawn.`)).toBeVisible();
+  await expect(author.locator(`.doc ins[data-owners~="${id}"]`)).toHaveCount(0);
+  await author
+    .getByRole("group", { name: "Yours" })
+    .locator("span", { hasText: `#${id} ` })
+    .getByRole("button", { name: "Restore" })
+    .click();
+  await expect(author.locator(`.doc ins[data-owners~="${id}"]`).first()).toBeVisible();
+
+  await chair.reload();
+  await note(chair, id).locator(".note-head").click();
+  await note(chair, id).getByRole("button", { name: "Change the wording" }).click();
+  await field(chair).fill((await field(chair).inputValue()).replace("two thousand", "three thousand"));
+  await chair.getByRole("button", { name: "Record as agreed wording" }).click();
+  await expect(chair.getByText(`Recorded: #${id} now reads as the committee agreed.`)).toBeVisible();
+  await expect(chair.locator(`.doc ins[data-owners~="${id}"]`).first()).toContainText("three");
 });

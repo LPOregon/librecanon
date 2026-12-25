@@ -1,6 +1,7 @@
 // What the editor knows about one passage it is changing, apart from the screen: the saved-draft reader, the section's wording, the
 // titles it proposes, and the checks on a blank. Pure functions over their arguments (no runes, no stores), so each is tested alone.
 import { articlesTouched, shortCite, subUnitOf } from "../compute";
+import { FILING_KEY } from "../ids";
 import { splitlines } from "../merge/merge";
 import type { DocDef, SetSnapshot } from "../snapshot";
 import { projectNumbering, provisionAt } from "../structuralNumbering";
@@ -37,10 +38,13 @@ export type SavedDraft = {
   filed: Filed[];
   /** The proposal's Title and written sections (Justification and the like) beside the wording, so a reload gives back the whole draft. */
   title?: string;
+  /** `title` was made from the change, not typed. */
+  autoTitle?: true;
   body?: Array<{ heading: string; text: string }>;
   motions?: Motion[];
   motionTarget?: string;
   motionsInvalid?: true;
+  filingKey?: string;
 };
 
 /** The draft stored under `key`, or null when there is none or it is not one. `lines` is the length of the text it was written on. */
@@ -56,6 +60,8 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
     const body = (v as { body?: unknown }).body;
     const motionRows = (v as { motions?: unknown }).motions;
     const motionTarget = (v as { motionTarget?: unknown }).motionTarget;
+    const filingKey = (v as { filingKey?: unknown }).filingKey;
+    const autoTitle = (v as { autoTitle?: unknown }).autoTitle;
     const validSpan =
       Array.isArray(span) &&
       span.length === 2 &&
@@ -70,6 +76,8 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
           ? { motionsInvalid: true }
           : {}),
       ...(typeof title === "string" && { title }),
+      ...(autoTitle === true && { autoTitle }),
+      ...(typeof filingKey === "string" && FILING_KEY.test(filingKey) && { filingKey }),
       ...(Array.isArray(body) && {
         body: body.flatMap((b) =>
           b && typeof b.heading === "string" && typeof b.text === "string" ? [{ heading: b.heading, text: b.text }] : [],

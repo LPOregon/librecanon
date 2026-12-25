@@ -412,20 +412,101 @@
             <div class="head">
               <p class="label">Adopted text</p>
               <h1>The Birthday Party Bylaws</h1>
-              <p class="meta">15 open proposals change this document. Some of them change the same text.</p>
+              <div class="toolbar">
+                <fieldset class="seg">
+                  <legend class="visually-hidden">What to show</legend>
+                  <label><input type="radio" name="text-view" checked />With proposed changes</label>
+                  <label><input type="radio" name="text-view" />Adopted text only</label>
+                </fieldset>
+                <a href="#reports">Report</a>
+              </div>
+              <p class="meta">Click or tap a paragraph to change it, or select text to comment.</p>
             </div>
             <article class="doc">
               <div class="sec-head"><h2>Article V – Conventions</h2></div>
-              <div class="sec-head">
-                <h3>Sec. 1. Annual convention</h3>
-                <div class="cards"><div class="margin-card"><p class="head"><a class="id" href="#proposal">#2</a> <a class="title" href="#proposal">Allow remote attendance at the annual convention</a></p><p class="meta"><span class="chip">Pending</span></p><p class="acts"><button type="button" class="btn is-plain" aria-pressed="false">Show change</button> <a href="#proposal">Open in Combined</a> <button type="button" class="btn is-plain" aria-expanded="false">2 comments</button></p></div></div>
+              <div class="text-row">
+                <div class="text-cell">
+                  <div class="sec-head"><h3>Sec. 1. Annual convention</h3></div>
+                  <p>The Party shall hold a convention <del>each calendar</del><ins>every other</ins> year.</p>
+                </div>
+                <div class="notes">
+                  <!-- A note folded: who, the number, the title. -->
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="false">
+                      <span class="meta">Wren Ashby</span> <span class="id">#2</span> <span class="note-title">Meet every other year</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-              <p><span class="line" data-line="0">The Party shall hold a convention in each calendar year.</span> <span class="line" data-line="1">The time and place shall be set by the State Committee.</span></p>
-              <div class="sec-head">
-                <h3>Sec. 2. Special conventions</h3>
-                <div class="cards"><div class="margin-card"><p class="head"><a class="id" href="#proposal">#4.2</a> <a class="title" href="#proposal">Extend notice for special conventions</a></p><p class="meta"><span class="chip">Pending</span></p><p class="acts"><button type="button" class="btn is-plain" aria-pressed="false">Show change</button> <a href="#proposal">Open in Combined</a> <button type="button" class="btn is-plain" aria-expanded="false">2 comments</button></p></div></div>
+              <div class="text-row">
+                <div class="text-cell">
+                  <div class="sec-head"><h3>Sec. 2. Special conventions</h3></div>
+                  <!-- Versions that cannot both pass are stacked at the words they share. -->
+                  <p>
+                    A quorum is <span class="contested">twenty members</span>
+                    <span class="versions-menu"
+                      ><button type="button" class="btn is-plain" aria-expanded="true">2 proposed versions</button></span
+                    ><span class="versions"
+                      ><span class="version"
+                        ><span class="meta">Wren Ashby · <span class="id">#4.2</span></span>
+                        <span class="version-text"><del>twenty</del><ins>thirty</ins> members</span></span
+                      >
+                      <span class="version"
+                        ><span class="meta">Tobias Marsh · <span class="id">#4.3</span></span>
+                        <span class="version-text"><del>twenty</del><ins>ten</ins> members</span></span
+                      ></span
+                    >.
+                  </p>
+                </div>
+                <div class="notes">
+                  <!-- A note open. -->
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="true">
+                      <span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span>
+                    </button>
+                    <p>Twenty members can no longer speak for the whole Party.</p>
+                    <p class="meta">Competes with <a class="id" href="#proposal">#4.3</a>.</p>
+                    <div class="toolbar">
+                      <button type="button" class="btn">Change the wording</button
+                      ><button type="button" class="btn is-plain">Withdraw</button>
+                    </div>
+                    <div class="toolbar">
+                      <button type="button" class="btn is-plain">Show only this</button
+                      ><button type="button" class="btn is-plain">Hide</button><a class="btn is-plain" href="#proposal">Full record</a>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <p><span class="line" data-line="3">A special convention may be called by the State Committee.</span> <span class="line" data-line="4">A quorum is twenty members.</span></p>
+              <!-- Typing on the text: the paragraph is a field, and its card says what will be sent. -->
+              <div class="text-row">
+                <div class="text-cell">
+                  <p class="meta">You are typing on the adopted wording.</p>
+                  <div class="field change-field">
+                    <textarea class="is-rule" aria-label="Wording of this paragraph" rows="3">
+No one may commit the Party to a debt above two thousand dollars.</textarea>
+                  </div>
+                </div>
+                <div class="notes">
+                  <section class="margin-card change-card" aria-label="Your change">
+                    <p class="change-preview">No one may commit the Party to a debt above <del>one</del><ins>two</ins> thousand dollars.</p>
+                    <p class="meta">Nothing is sent until you press the button.</p>
+                    <p>
+                      Title: Article VIII, Sec. 2. Debt: “one thousand dollars” to “two thousand dollars”
+                      <button type="button" class="btn is-plain">Change</button>
+                    </p>
+                    <div class="field">
+                      <label for="demo-why">Why? (one line; the report needs it, but it can wait)</label>
+                      <input id="demo-why" />
+                    </div>
+                    <div class="toolbar">
+                      <button type="button" class="btn is-primary">Propose</button
+                      ><button type="button" class="btn is-plain">Discard</button
+                      ><button type="button" class="btn is-plain">Open in the full editor</button>
+                    </div>
+                    <p class="meta">Everyone who can read this document will see it. You can withdraw it later.</p>
+                  </section>
+                </div>
+              </div>
             </article>
           </div>
         </div>

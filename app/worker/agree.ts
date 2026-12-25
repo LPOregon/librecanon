@@ -1,4 +1,4 @@
-// POST /api/proposal/<number>/agree (SPEC.md §5 Record agreed wording; §9): the chair records the wording the committee agreed on as a new
+// POST /api/proposal/<number>/agree (SPEC.md §5 Record as agreed wording; §9): the chair records the wording the committee agreed on as a new
 // revision of the same item. It is not a decision, not a motion and not an amendment: the item keeps its number, parent, status and lock, and
 // the replaced wording stays in the history. One transaction; a write that lost a race fails whole, then is explained from what is there now.
 import { IDEA_ID } from "../core/passageIdeas";

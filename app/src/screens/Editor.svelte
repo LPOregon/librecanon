@@ -13,7 +13,7 @@
   export type EditOpen = {
     passages: Seed[];
     sources?: Sources;
-    /** "Suggest wording" on the text: Save keeps the wording as an unfiled idea; "File as a proposal now" turns this into the ordinary new-proposal form. `saved` runs after a save. */
+    /** "Suggest wording" on the text, for those who may not propose: Save keeps the wording as an unfiled idea. `saved` runs after a save. */
     capture?: { ideaId: string; title: string; saved: () => void };
     idea?: { ideaId: string; read: () => Promise<PassageRecord | null>; currentRevision: () => number | undefined };
     suggestionOffer?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string };
@@ -31,7 +31,7 @@
   import type { Action } from "svelte/action";
   import { recoveryFocus } from "../recoveryFocus";
   import Toast from "../Toast.svelte";
-  import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
+  import { readFiling, refusalText, saveWrite, type WriteRequest } from "../../core/client";
   import { hashFor } from "../../core/route";
   import { ensureWorkerSession, mayComment, mayPropose, session, sessionEpoch } from "../../core/session";
   import { checkWriteRecord, guardTraversal, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
@@ -97,7 +97,7 @@
   } from "../../core/edit/draft";
   import { editorPreviewContext, type PreviewScope } from "../../core/edit/context";
   import { isDecided } from "../../core/decision";
-  import { mergeRanges } from "../../core/edit/selection";
+  import { highlightIn, mergeRanges } from "../../core/edit/selection";
   import { markOwnActivity } from "../../core/proposalActivity";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
   import type { SuggestionRange } from "../../core/passageIdeas";
@@ -180,7 +180,7 @@
       openedUndecided &&
       !liveSet.proposals.find((p) => p.id === proposal?.id)?.minorityReport,
   );
-  let capturing = $state(untrack(() => open.capture !== undefined));
+  const capturing = untrack(() => open.capture !== undefined);
   // A capture only saves an idea, which anyone who reads and comments may do (SPEC §10); filing it as a proposal needs the proposing roles.
   const mayWrite = $derived(
     agreeing
@@ -286,6 +286,52 @@
   const forgetOwn = (p: Passage) => {
     if (!open.agree?.suggestion && !open.suggestionOffer) forget(p);
   };
+  // The filing key of a Propose is kept with the stored draft: this editor, the Text card and other tabs all write there.
+  const keyIn = (p: Passage): string | undefined => {
+    try {
+      return readPassageDraft(p.draft, p.seed.docId)?.filingKey;
+    } catch {
+      return undefined;
+    }
+  };
+  const setKey = (p: Passage, filingKey?: string) => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(p.draft) ?? "null");
+      if (stored && typeof stored === "object") localStorage.setItem(p.draft, JSON.stringify({ ...stored, filingKey }));
+    } catch {
+      /* storage is a convenience */
+    }
+  };
+  // Keys these words may have gone out under that storage may no longer hold: sent from here, or cleared by another tab.
+  const sentKeys = new Set<string>();
+  const onStorage = (e: StorageEvent) => {
+    if (e.newValue !== null || !passages.some((p) => p.draft === e.key)) return;
+    const key = readDraft(e.key!, 0, { getItem: () => e.oldValue })?.filingKey;
+    if (key) sentKeys.add(key);
+  };
+  /**
+   * A Propose that got no answer, here, on Text or in another tab, may have filed these words already (SPEC §7).
+   * Throws naming one that landed; otherwise gives the key to send with, if there is one.
+   */
+  const unanswered = async (rows: Passage[], again: string): Promise<string | undefined> => {
+    // Opened from a suggestion, a draft on these lines is not this editor's (see forgetOwn).
+    if (open.suggestionOffer || open.agree?.suggestion) return;
+    const epoch = sessionEpoch();
+    const held = [...new Set([...rows.flatMap((p) => keyIn(p) ?? []), ...sentKeys])];
+    for (const key of held) {
+      const landed = await readFiling(set.id, key, draftOwner ?? "");
+      if (sessionEpoch() !== epoch) throw new Error("Your sign-in changed while the record was being checked. Nothing was sent.");
+      if (!landed) continue;
+      sentKeys.delete(key);
+      for (const p of rows) if (keyIn(p) === key) setKey(p);
+      // Shown if it can be; the message below stands either way.
+      await refreshSnapshot().catch(() => {});
+      throw new Error(
+        `Your earlier try reached the record as #${landed.id}. Press ${again} again only to file these words as a second proposal.`,
+      );
+    }
+    return held[0];
+  };
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
@@ -293,7 +339,8 @@
     if (accepted || elsewhere || motions || motionsInvalid || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
     try {
       if (hasGroup(readPassageDraft(p.draft, p.seed.docId))) return;
-      if (!typedDirtyNow(p)) localStorage.removeItem(p.draft);
+      const filingKey = keyIn(p);
+      if (!typedDirtyNow(p) && !filingKey) localStorage.removeItem(p.draft);
       else
         localStorage.setItem(
           p.draft,
@@ -302,8 +349,14 @@
             text: p.text,
             ...(p.span && { span: p.span }),
             ...(p.filed.length > 0 && { filed: p.filed }),
+            ...(filingKey && { filingKey }),
             // shortcut: Title and sections ride with the first passage's draft, so they are kept once wording is typed; upgrade to a draft of their own if that bites.
-            ...(!agreeing && p.key === passages[0]?.key && { title, body: sections.filter((x) => x.text.trim()) }),
+            ...(!agreeing &&
+              p.key === passages[0]?.key && {
+                title,
+                ...(!titleTyped && { autoTitle: true }),
+                body: sections.filter((x) => x.text.trim()),
+              }),
           }),
         );
     } catch {
@@ -316,7 +369,6 @@
   let passages = $state<Passage[]>(untrack(() => open.passages.map((seed, i) => makePassage(seed, initialDrafts[i] ?? null))));
   let motions = $state<Motion[] | null>(untrack(() => (groupRestoreBlocked ? null : (restored?.motions ?? null))));
   const motionsInvalid = groupRestoreBlocked || untrack(() => restored?.motionsInvalid === true);
-  if (untrack(() => motions || motionsInvalid)) capturing = false;
   const draftOwner = untrack(() => session.get()?.activityOwner);
   const openedParent = untrack(() => parent);
   const pinnedMotionTarget = JSON.stringify(
@@ -667,6 +719,8 @@
 
   /** A new proposal filed as a competing version of another (SPEC §5, Alternatives); "" for none. */
   let competing = $state("");
+  // A title the app made is not listed back as the person's own words when the draft goes stale.
+  let titleTyped = untrack(() => restored?.title !== undefined && !restored.autoTitle);
   let title = $state(
     // A restored draft's Title is the person's own typing: it wins over the edited proposal's stored one.
     untrack(() => restored?.title ?? proposal?.title ?? open.capture?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
@@ -684,8 +738,6 @@
     }),
   );
   const missingFields = $derived(parent || proposal?.parentId ? [] : missingRequiredHeadings(set.config.template, sections));
-  /** The disclosed new-proposal form of a capture asks for what publication needs before it files (Q5). */
-  const owing = $derived(open.capture && !capturing ? missingFields : []);
   const isRequired = (heading: string) => set.config.template.some((t) => t.heading === heading && t.required);
   let openSection = $state(untrack(() => sections.map((s) => s.text.trim() !== "")));
   let blanks = $state<Blank[]>(
@@ -801,11 +853,23 @@
   );
   const prepareMotions = async () => {
     const p = passages[0];
-    if (!p || !splitReady) return;
+    if (busy || !p || !splitReady) return;
     if (hasGroup(readPassageDraft(p.draft, p.seed.docId))) {
       error = "This passage already has separate motions saved. Close it and reopen to continue.";
       return;
     }
+    // Each motion gets its own key, so an unanswered one is settled first.
+    busy = true;
+    error = null;
+    try {
+      await unanswered([p], "Prepare separate motions");
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Couldn't check the record. Try again.";
+      return;
+    } finally {
+      busy = false;
+    }
+    if (!editorAlive) return;
     const pair = splitMotion(
       currentOf(p),
       {
@@ -1189,25 +1253,9 @@
   };
   function focusHighlight(): boolean {
     const matches = ordered.flatMap((p) => {
-      const highlight = p.seed.highlight;
-      if (p.kind !== "wording" || p.text !== null || typeof highlight?.text !== "string" || !highlight.text.trim()) return [];
-      const wording = shown(p);
-      const { text, block } = highlight;
-      // The rendered paragraph gives the selected occurrence even when its wording repeats within the field.
-      if (
-        typeof block?.text === "string" &&
-        Number.isSafeInteger(block.start) &&
-        block.start >= 0 &&
-        block.text.startsWith(text, block.start)
-      ) {
-        const at = wording.indexOf(block.text);
-        if (at >= 0 && wording.indexOf(block.text, at + 1) < 0) {
-          const start = at + block.start;
-          return [{ key: p.key, start, end: start + text.length }];
-        }
-      }
-      const found = wording.indexOf(text);
-      return found >= 0 && wording.indexOf(text, found + 1) < 0 ? [{ key: p.key, start: found, end: found + text.length }] : [];
+      if (p.kind !== "wording" || p.text !== null) return [];
+      const at = highlightIn(shown(p), p.seed.highlight);
+      return at ? [{ key: p.key, start: at[0], end: at[1] }] : [];
     });
     if (matches.length !== 1) return false;
     const { key, start, end } = matches[0]!;
@@ -1387,8 +1435,19 @@
           draft: { sections: [], changes: await newChanges(set, undefined, edited, working) },
         });
       }
+      const held = parent ? undefined : await unanswered(drafts, "Propose");
+      const changes = await newChanges(set, parent, edited, working);
+      // A new proposal carries a key, so pressing again after a lost answer cannot file it twice.
+      // The Worker refuses one on an amendment, a refiling or a suggestion offer (SPEC §7).
+      const filingKey =
+        parent || open.refiledFrom !== undefined || open.suggestionOffer ? undefined : (held ?? (fresh = crypto.randomUUID()));
+      if (filingKey) {
+        sentKeys.add(filingKey);
+        for (const p of drafts) setKey(p, filingKey);
+      }
       return post("/api/propose", {
         set: set.id,
+        ...(filingKey && { filingKey }),
         ...(parent && { parent: parent.number }),
         ...(open.refiledFrom !== undefined && { refiledFrom: open.refiledFrom }),
         ...(open.suggestionOffer && {
@@ -1402,11 +1461,12 @@
         sections: written,
         ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
         ...(!parent && competing && { alternatives: [competing] }),
-        changes: await newChanges(set, parent, edited, working),
+        changes,
       });
     };
     let goTo: string | undefined;
     let filedId: string | undefined;
+    let fresh: string | undefined; // the filing key made for this try
     // This motion is filed: its changes are marked, and the next one starts empty over the same passage.
     const enterFiled = () => {
       if (filedId === undefined) return false;
@@ -1421,9 +1481,13 @@
             ...filing.filter((f) => f.passage === p.key).map((f) => ({ before: f.before, after: f.after, n: f.n, id: filedId! })),
           ],
         }));
+      // The key has been used: what is left of the draft would be a new proposal.
+      sentKeys.clear();
+      passages.forEach((p) => setKey(p));
       passages.forEach(persist);
       included = {};
       title = "";
+      titleTyped = false;
       sections = sections.map((x) => ({ ...x, text: "" }));
       // A blank only the filed change used is not carried into the next motion.
       const texts = docs.map((d) => d.built.join("\n"));
@@ -1434,6 +1498,7 @@
       toaster?.show(`Filed as #${filedId}`);
       return true;
     };
+    const epoch = sessionEpoch();
     try {
       const out = await saveWrite(
         request,
@@ -1465,6 +1530,12 @@
             }
           : undefined,
       );
+      // Nothing was filed, so the key made for this try is dropped; one from an unanswered try is kept. So is one whose sign-in
+      // changed on the way: that send may have landed.
+      if (fresh && (out.kind === "refused" || (out.kind === "preflight-failed" && sessionEpoch() === epoch))) {
+        sentKeys.delete(fresh);
+        for (const p of drafts) if (keyIn(p) === fresh) setKey(p);
+      }
       switch (out.kind) {
         case "preflight-failed":
           error = out.message;
@@ -1553,7 +1624,7 @@
   });
   const saveLabel = $derived(
     agreeing
-      ? "Record agreed wording"
+      ? "Record as agreed wording"
       : capturing
         ? "Save"
         : open.idea
@@ -1564,7 +1635,7 @@
               ? `Amend #${parent.id}`
               : "Propose",
   );
-  // A new proposal with a required reason still empty asks once before filing (SPEC §9); capture mode blocks instead (`owing`), edits only hint.
+  // A new proposal with a required reason still empty asks once before filing (SPEC §9); edits only hint.
   const askReasons = $derived(!proposal && !parent && !open.capture && !open.idea && !agreeing && missingFields.length > 0);
   let reasonsAsked = $state(false);
   const showReasonsAsk = $derived(askReasons && reasonsAsked);
@@ -1572,7 +1643,6 @@
     busy ||
       blocked ||
       after !== null ||
-      owing.length > 0 ||
       ((open.capture || (!proposal && !parent)) && !title.trim()) ||
       !mayWrite ||
       elsewhere ||
@@ -1582,6 +1652,9 @@
   );
   const firstEmptyReason = () => focusId(`${uid}-section-${sections.findIndex((x) => isRequired(x.heading) && !x.text.trim())}`);
 </script>
+
+<!-- Another tab may send the words in a draft this editor still holds, then clear it (SPEC §7). -->
+<svelte:window onstorage={onStorage} />
 
 {#snippet footer()}
   {#if motions || motionsInvalid}
@@ -1712,7 +1785,7 @@
     <textarea
       {id}
       value={s.text}
-      readonly={elsewhere}
+      readonly={elsewhere || busy}
       aria-invalid={problem ? true : undefined}
       aria-describedby={problem ? `${id}-error` : undefined}
       oninput={(e) => {
@@ -1954,6 +2027,7 @@
               id={`${uid}-p${p.key}-heading`}
               aria-required="true"
               value={p.heading}
+              readonly={busy}
               aria-invalid={hp ? true : undefined}
               aria-describedby={hp ? `${uid}-p${p.key}-heading-error` : undefined}
               oninput={(e) => change(p.key, { heading: e.currentTarget.value })}
@@ -1967,7 +2041,7 @@
               class="is-rule"
               use:track={p.key}
               value={p.text ?? ""}
-              readonly={elsewhere || card?.passage === p.key}
+              readonly={elsewhere || busy || card?.passage === p.key}
               onpaste={pastePlain}
               aria-required="true"
               aria-invalid={tp ? true : undefined}
@@ -1985,7 +2059,7 @@
               class="is-rule"
               use:track={p.key}
               value={shown(p)}
-              readonly={elsewhere || card?.passage === p.key}
+              readonly={elsewhere || busy || card?.passage === p.key}
               onpaste={pastePlain}
               oninput={(e) => change(p.key, { text: e.currentTarget.value })}
               rows={4}></textarea>
@@ -2111,7 +2185,7 @@
   <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />
   {#if canSplit && reviewPassages[0] && reviewPassages[0].changes.filter((c) => c.filedAs === undefined).length > 1}
     <p class="help">Untick changes to put them in a separate motion. The checked changes go in the first motion.</p>
-    <button type="button" class="btn" disabled={!splitReady} onclick={prepareMotions}>Prepare separate motions</button>
+    <button type="button" class="btn" disabled={!splitReady || busy} onclick={prepareMotions}>Prepare separate motions</button>
   {/if}
 {/snippet}
 
@@ -2171,13 +2245,14 @@
     <fieldset class="field">
       <legend>Committee agreement</legend>
       <label class="field">
-        Note (optional)<input maxlength="500" value={agreeNote} oninput={(e) => (agreeNote = e.currentTarget.value)} />
+        Note (optional)<input maxlength="500" readonly={busy} value={agreeNote} oninput={(e) => (agreeNote = e.currentTarget.value)} />
       </label>
       <label class="field">
         Date agreed<input
           type="date"
           max={new Date().toLocaleDateString("en-CA")}
           value={agreeDate}
+          readonly={busy}
           oninput={(e) => (agreeDate = e.currentTarget.value)}
         />
       </label>
@@ -2188,10 +2263,11 @@
       Title<input
         id={`${uid}-title-input`}
         maxlength={120}
-        readonly={elsewhere}
+        readonly={elsewhere || busy}
         value={title}
         oninput={(e) => {
           title = e.currentTarget.value;
+          titleTyped = true;
           if (passages[0]) persist(passages[0]);
         }}
       />
@@ -2210,52 +2286,26 @@
         </span>
       </label>
     {/if}
-    {#if capturing && mayPropose($session, set.id)}
-      <button
-        class="btn is-plain"
-        type="button"
-        onclick={() => {
-          capturing = false;
-          // The idea was titled from the heading above; a proposal is named by its writer.
-          if (title === open.capture?.title) {
-            title = "";
-            initialTitle = "";
-          }
-          requestAnimationFrame(() =>
-            focusId(
-              !title.trim()
-                ? `${uid}-title-input`
-                : missingFields.length
-                  ? `${uid}-section-${sections.findIndex((x) => isRequired(x.heading) && !x.text.trim())}`
-                  : `${uid}-p${wordingPassages[0]?.key}`,
-            ),
-          );
+    {#if missingFields.length && !open.capture && proposal}<p class="help">
+        You can propose now. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this proposal
+        meanwhile.
+      </p>{/if}
+    {#if open.capture}<ReasonChips
+        pick={(reason) => {
+          const i = sections.findIndex((x) => isRequired(x.heading));
+          if (i >= 0) sections = sections.map((x, j) => (j === i ? { ...x, text: withReason(x.text, reason) } : x));
         }}
-      >
-        File as a proposal now
-      </button>
-    {:else}
-      {#if missingFields.length && !open.capture && proposal}<p class="help">
-          You can propose now. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this
-          proposal meanwhile.
-        </p>{/if}
-      {#if open.capture}<ReasonChips
-          pick={(reason) => {
-            const i = sections.findIndex((x) => isRequired(x.heading));
-            if (i >= 0) sections = sections.map((x, j) => (j === i ? { ...x, text: withReason(x.text, reason) } : x));
-          }}
-        />{/if}
-      {#each sections as s, index (index)}
-        {#if isRequired(s.heading)}
+      />{/if}
+    {#each sections as s, index (index)}
+      {#if isRequired(s.heading)}
+        {@render sectionField(s, index)}
+      {:else}
+        <details open={openSection[index]} ontoggle={(e) => (openSection[index] = e.currentTarget.open)}>
+          <summary>{s.heading}</summary>
           {@render sectionField(s, index)}
-        {:else}
-          <details open={openSection[index]} ontoggle={(e) => (openSection[index] = e.currentTarget.open)}>
-            <summary>{s.heading}</summary>
-            {@render sectionField(s, index)}
-          </details>
-        {/if}
-      {/each}
-    {/if}
+        </details>
+      {/if}
+    {/each}
   {/if}
   {#if !capturing}<details bind:open={blanksOpen}>
       <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
@@ -2272,6 +2322,7 @@
               aria-invalid={lp ? true : undefined}
               aria-describedby={lp ? `${uid}-blank-${i}-label-error` : undefined}
               value={b.label}
+              readonly={busy}
               oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))}
             />
           </label>
@@ -2285,6 +2336,7 @@
                 aria-invalid={bp ? true : undefined}
                 aria-describedby={bp ? `${uid}-blank-${i}-0-error` : undefined}
                 value={o}
+                readonly={busy}
                 oninput={(e) =>
                   (blanks = blanks.map((x, j) =>
                     j === i ? { ...x, options: x.options.map((y, m) => (m === k ? e.currentTarget.value : y)) } : x,

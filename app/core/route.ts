@@ -1,5 +1,6 @@
 // Route helpers: hash <-> Route mapping.
 // Framework-neutral: no Svelte or CSS imports.
+import { PROPOSAL_ID } from "./ids";
 import type { ActivitySection } from "./proposalActivity";
 import { IDEA_ID } from "./passageIdeas";
 import type { Selection } from "./select";
@@ -13,7 +14,7 @@ export type Route =
   | { kind: "combine"; set: string; sel: Selection; passage?: PassageAnchor; glance?: true }
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }
-  | { kind: "text"; set: string; doc?: string; line?: number; sel?: Selection }
+  | { kind: "text"; set: string; doc?: string; line?: number; view?: "adopted"; note?: string }
   | { kind: "admin"; set: string }
   /** Who holds a role in the set (SPEC §8 People): the reduced roster, for anyone with a role there. */
   | { kind: "people"; set: string }
@@ -32,7 +33,7 @@ export function screenOf(r: Route): string {
 export function landsItself(r: Route): boolean {
   return (
     (r.kind === "proposal" && r.activity !== undefined) ||
-    (r.kind === "text" && r.line !== undefined) ||
+    (r.kind === "text" && (r.line !== undefined || r.note !== undefined)) ||
     (r.kind === "combine" && r.passage !== undefined) ||
     (r.kind === "reports" && (r.edition !== undefined || r.compare !== undefined))
   );
@@ -111,14 +112,16 @@ export function parseHash(hash: string): Route {
     };
   }
   if (page === "text") {
-    const at = new URLSearchParams(query).get("line");
-    const sel = parseQuery(query);
+    const params = new URLSearchParams(query);
+    const at = params.get("line");
+    const note = params.get("note");
     return {
       kind: "text",
       set,
       ...(arg !== undefined && { doc: arg }),
       ...(at !== null && /^\d{1,9}$/.test(at) && { line: Number(at) }),
-      ...(sel.ids.length > 0 && { sel }),
+      ...(params.get("view") === "adopted" && { view: "adopted" }),
+      ...(note !== null && PROPOSAL_ID.test(note) && { note }),
     };
   }
   if (page === "admin") return { kind: "admin", set };
@@ -147,7 +150,8 @@ export function hashFor(route: Route): string {
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}${route.activity ? `?activity=${route.activity}` : ""}`;
   if (route.kind === "text") {
     const parts = route.line === undefined ? [] : [`line=${route.line}`];
-    if (route.sel && route.sel.ids.length > 0) parts.push(`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel));
+    if (route.view) parts.push(`view=${route.view}`);
+    if (route.note !== undefined) parts.push(`note=${route.note}`);
     return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${parts.length > 0 ? `?${parts.join("&")}` : ""}`;
   }
   if (route.kind === "admin") return `#/${route.set}/admin`;

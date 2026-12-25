@@ -80,9 +80,29 @@ test("selecting text by touch alone opens the popover, above the selection", asy
   expect(m.y + m.height).toBeLessThanOrEqual(l.y + 1);
 });
 
+test("a member's selection on a phone opens the field on that paragraph", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+  const line = page.locator(".doc .line").filter({ hasText: "A quorum of the Executive Committee is one-fourth" });
+  await line.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  await page.getByRole("button", { name: "Change this", exact: true }).click();
+  const field = page.getByRole("textbox", { name: "Wording of this paragraph" });
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 // On a phone Save is in view without scrolling when Suggest wording opens.
 test("Save is in view when the Suggest wording editor opens", async ({ page }) => {
-  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "alternate" } });
   await page.goto("/#/birthday-party/text");
   const line = page.locator(".doc .line").filter({ hasText: "A quorum of the Executive Committee is one-fourth" });
   await line.evaluate((el) => {
