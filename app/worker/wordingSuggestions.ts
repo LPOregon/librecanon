@@ -7,6 +7,8 @@ import { IDEA_ID, SUGGESTED_BY, type SuggestionRange } from "../core/passageIdea
 import {
   finishWrite,
   parseSuggestionRange,
+  chairAnswers,
+  PROPOSER_VOTES,
   reviewsSuggestions,
   suggestionRangeOf,
   storedDraft,
@@ -229,14 +231,24 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
     db
       .prepare("UPDATE passage_suggestions SET reviewed_by = ?, reviewed_at = ?, applied_rev = ? WHERE set_id = ? AND suggestion_id = ?")
       .bind(member.name, now, revision, set, suggestionId);
-  // The author's authority is the target row's; the chair's, on an authorless proposal, is the role, re-checked with the commit.
+  // The author's authority is the target row's; the chair's, where no author can answer, is the role and that absence, re-checked with the commit.
+  const byChair = chairAnswers(target);
   const sameTarget = [
     targetGuard(db, set, target),
-    ...(target.proposer_fingerprint === null ? [roleGuard(db, member.fingerprint, set, ["chair"])] : []),
+    ...(byChair
+      ? [
+          roleGuard(db, member.fingerprint, set, ["chair"]),
+          guard(db, `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND NOT ${PROPOSER_VOTES})`, set, target.id),
+        ]
+      : []),
   ];
-  // A chair demoted mid-write is refused as forbidden: `finishWrite` only asks for the wider propose roles.
+  // A chair demoted mid-write, or whose author is back, is refused as forbidden: `finishWrite` only asks for the wider propose roles.
+  const stillAbsent = async () => {
+    const now = await targetOf(db, set, selector.number ?? selector.idea_id);
+    return !now || chairAnswers(now);
+  };
   const asReviewer = async (done: Response) =>
-    done.status === 409 && target.proposer_fingerprint === null && !(await roleStill(db, member.fingerprint, set, ["chair"]))
+    done.status === 409 && byChair && !((await roleStill(db, member.fingerprint, set, ["chair"])) && (await stillAbsent()))
       ? refuse(403, "forbidden")
       : done;
   if (action === "dismiss")

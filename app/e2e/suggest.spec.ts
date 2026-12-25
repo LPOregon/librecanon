@@ -68,9 +68,10 @@ const considering = async (page: Page) => {
 };
 /** The suggestions of #7 as the Worker would keep them, for the reader `me`; `answers` says how each POST of a suggestion ends. */
 async function suggestions(page: Page, me: string, answers: How[] = [], reviewAnswers: ReviewHow[] = []) {
-  const reviews = me === "Wren Ashby";
-  /** #7 on the record: its revision, and `gone` once its author can no longer answer. */
-  const state = { rev: 1, proposer: reviews ? "self" : "other" };
+  const author = me === "Wren Ashby";
+  const reviews = () => author || (state.proposer === null && me === CHAIR.name);
+  /** #7 on the record: its revision, and null once its author can no longer answer, so the chair does. */
+  const state: { rev: number; proposer: string | null } = { rev: 1, proposer: author ? "self" : "other" };
   const held: any[] = [];
   const sent: any[] = [];
   const reviewed: any[] = [];
@@ -102,8 +103,8 @@ async function suggestions(page: Page, me: string, answers: How[] = [], reviewAn
         currentRevision: state.rev,
         lock: "draft",
         proposer: state.proposer,
-        canEdit: reviews,
-        canDismiss: reviews,
+        canEdit: reviews(),
+        canDismiss: reviews(),
         canFile: false,
         canResolve: false,
         canSuggest: true,
@@ -121,7 +122,7 @@ async function suggestions(page: Page, me: string, answers: How[] = [], reviewAn
         disposition: s.disposition,
         ...(s.offeredId && { offered: true }),
         ...(s.author === me && { mine: true }),
-        ...(reviews && { author: s.author }),
+        ...(reviews() && { author: s.author }),
       })),
     }),
   );
@@ -743,20 +744,39 @@ test("a list of people that cannot be read changes no name, and the note says wh
   await expect(send(page)).toBeVisible();
 });
 
-test("when the author can no longer answer, the card says so and a member proposes the amendment", async ({ page, context }) => {
+test("when the author can no longer answer, the chair does", async ({ page, context }) => {
   const nat = await start(page, NAT);
-  nat.state.proposer = "gone";
+  nat.state.proposer = null;
   await toText(page);
   await typeOn7(page);
-  await expect(card(page)).toContainText("#7’s author can no longer answer. A voting member or the chair can propose it as an amendment.");
-  await expect(card(page).getByRole("button", { name: "Suggest to the committee" })).toBeVisible();
+  await expect(card(page)).toContainText("The chair can accept it into #7 or decline it.");
+  await expect(card(page).getByRole("button", { name: "Suggest to the chair" })).toBeVisible();
   const other = await context.newPage();
   const jon = await start(other, MEMBER);
-  jon.state.proposer = "gone";
+  jon.state.proposer = null;
   await toText(other);
   await typeOn7(other);
-  await expect(card(other).getByRole("button", { name: "Propose as an amendment", exact: true })).toBeVisible();
-  await expect(card(other).getByRole("button", { name: /^Suggest to/ })).toHaveCount(0);
+  await expect(card(other).getByRole("button", { name: "Suggest to the chair" })).toBeVisible();
+});
+
+test("an open note gives the chair the answer when its author loses the role", async ({ page }) => {
+  const { add, state } = await start(page, CHAIR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  add({ suggestionId: "s2", ...written, replacement: "Regular meetings are held." }, CHAIR.name);
+  await toText(page);
+  await openNote(page);
+  const mine = part(page).locator("[data-suggestion=s2]");
+  await expect(mine).toContainText("Your suggestion to Wren Ashby is waiting.");
+  await expect(part(page).getByRole("button", { name: "Accept" })).toHaveCount(0);
+  state.proposer = null;
+  // Back online, the page rereads what is suggested at once.
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(part(page).getByRole("button", { name: "Accept" })).toHaveCount(2);
+  await expect(part(page).getByRole("button", { name: "Decline" })).toHaveCount(1);
+  await expect(mine).toContainText("You suggested this change, and it is now yours to answer.");
+  await expect(mine.getByRole("button", { name: "Withdraw" })).toBeVisible();
+  await expect(waiting(page)).toContainText("Nat Alternate suggested a change to #7");
+  await expect(waiting(page)).toContainText("You suggested a change to #7");
 });
 
 test("a redacted instance names no author on the card", async ({ page }) => {
@@ -791,29 +811,26 @@ test("the proposal's page offers a declined suggestion to the committee, or leav
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");
 });
 
-for (const how of ["declined", "gone"] as const)
-  test(`an amendment offered from the proposal's page in drafting is filed (${how})`, async ({ page }) => {
-    const { add, state, posts } = await start(page, MEMBER);
-    if (how === "gone") state.proposer = "gone";
-    // The sheet keeps the passage only where the text is the one it was written on.
-    const json = await page.request.get("/data/snapshot.json").then((r) => r.json());
-    const text = effectiveText(birthdayParty(json), proposal(json, "7"), "bylaws");
-    const range = { ...written.range, sha: createHash("sha256").update(text).digest("hex") };
-    add(
-      { suggestionId: "s1", ...written, range, replacement: "The Chair may call a special meeting." },
-      MEMBER.name,
-      how === "declined" ? { disposition: "dismissed", reviewedBy: "Wren Ashby" } : {},
-    );
-    await page.goto("/#/birthday-party/p/7");
-    await page.locator("#wording-s1").getByRole("button", { name: "Offer as amendment" }).click();
-    await page.getByRole("dialog", { name: "Review amendment wording" }).getByRole("button", { name: "Prepare amendment" }).click();
-    const file = page.getByRole("button", { name: "Amend #7", exact: true });
-    await expect(file).toBeEnabled();
-    await expect(page.getByText(/The text changed after you selected/)).toHaveCount(0);
-    await file.click();
-    await expect.poll(() => posts.filter((s) => s.path === "/api/propose").length).toBe(1);
-    expect(posts.find((s) => s.path === "/api/propose")!.body).toMatchObject({ parent: 15, suggestionOffer: { suggestionId: "s1" } });
+test("an amendment offered from the proposal's page in drafting is filed", async ({ page }) => {
+  const { add, posts } = await start(page, MEMBER);
+  // The sheet keeps the passage only where the text is the one it was written on.
+  const json = await page.request.get("/data/snapshot.json").then((r) => r.json());
+  const text = effectiveText(birthdayParty(json), proposal(json, "7"), "bylaws");
+  const range = { ...written.range, sha: createHash("sha256").update(text).digest("hex") };
+  add({ suggestionId: "s1", ...written, range, replacement: "The Chair may call a special meeting." }, MEMBER.name, {
+    disposition: "dismissed",
+    reviewedBy: "Wren Ashby",
   });
+  await page.goto("/#/birthday-party/p/7");
+  await page.locator("#wording-s1").getByRole("button", { name: "Offer as amendment" }).click();
+  await page.getByRole("dialog", { name: "Review amendment wording" }).getByRole("button", { name: "Prepare amendment" }).click();
+  const file = page.getByRole("button", { name: "Amend #7", exact: true });
+  await expect(file).toBeEnabled();
+  await expect(page.getByText(/The text changed after you selected/)).toHaveCount(0);
+  await file.click();
+  await expect.poll(() => posts.filter((s) => s.path === "/api/propose").length).toBe(1);
+  expect(posts.find((s) => s.path === "/api/propose")!.body).toMatchObject({ parent: 15, suggestionOffer: { suggestionId: "s1" } });
+});
 
 test("the chair is not told of a member's own unfiled wording, and without the list of people the line says so", async ({ page }) => {
   await start(page, CHAIR);

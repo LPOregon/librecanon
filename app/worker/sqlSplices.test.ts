@@ -331,6 +331,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
   },
   "worker/passageIdeas.ts": {
     PENDING_EVENT: 2,
+    PROPOSER_VOTES: 2,
     SUGGESTIONS: 1,
     TARGET_ROWS: 2,
     access: 5,
@@ -342,7 +343,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     scope: 4,
   },
   "worker/propose.ts": {
-    NOT_DECLARED: 1,
+    NOT_DECLARED: 2,
     'ids.map(() => "?").join(",")': 1,
     'withText ? ", text" : ""': 1,
   },
@@ -413,6 +414,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
   },
   "worker/wordingSuggestions.ts": {
     NOT_DECLARED: 2,
+    PROPOSER_VOTES: 1,
   },
   "worker/write.ts": {
     "exec(url.pathname)": 1,

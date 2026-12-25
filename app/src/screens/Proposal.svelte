@@ -296,7 +296,13 @@
   // The chair's gold button is the decision while the committee has the proposal under consideration; otherwise Comment, as for a member (DESIGN §8).
   const chairDecides = $derived(!!p && isChair && p.state === "open" && p.locked && !decided && proposing && eligibleDecided.length > 0);
   const canAmend = $derived(
-    !!p && inCommittee && proposing && p.state === "open" && p.passedFirst === undefined && !thirdDegreeWarning(p.depth),
+    !!p &&
+      inCommittee &&
+      proposing &&
+      p.state === "open" &&
+      p.passedFirst === undefined &&
+      !p.minorityReport &&
+      !thirdDegreeWarning(p.depth),
   );
   const actions = $derived.by((): Action[] => {
     if (!p) return [];

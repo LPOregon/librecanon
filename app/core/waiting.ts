@@ -54,10 +54,10 @@ export function waitingFor(
     const p = set.proposals.find((x) => x.number === s.number);
     if (!p || p.state !== "open" || isDecided(set, p)) continue;
     const at = { proposal: p.id, suggestionId: s.suggestionId };
-    if (s.mine) {
+    if (s.mine && s.disposition !== "open") {
       if (s.disposition === "dismissed" && !s.offered && !left(p.number)?.includes(s.suggestionId)) out.push({ kind: "declined", ...at });
     } else if (s.open && s.disposition === "open" && s.author !== undefined && !p.locked)
-      // Not while a vote is open: nobody can accept or decline it then.
+      // Not while a vote is open: nobody can accept or decline it then. One's own is here when its reader is also the one who answers.
       out.push({ kind: "suggestion", ...at, by: s.author });
   }
   if (who.role !== "chair") return out;

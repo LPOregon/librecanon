@@ -650,7 +650,7 @@ On someone else's proposal the card's gold button names where the words go: “S
 member's change to adopted text has “Suggest”. A send never changes kind under the cursor: when the proposal's
 state changes, the main button goes and a notice above the toolbar offers the other send as a plain button.
 Suggestions are answered in the proposal's note: a redline of the words, then “Accept” and plain “Decline” for
-its author, “Ask the committee to decide”, “Withdraw” or “Leave it” for the suggester (SPEC §9; #181).
+its author (the chair, where no author is there to answer; one's own has “Withdraw” in place of “Decline”), “Ask the committee to decide”, “Withdraw” or “Leave it” for the suggester (SPEC §9; #181).
 
 Selecting text offers “Change this” and “Comment” to everyone who may comment, and “Comment on #x” when the selection overlaps an open
 proposal's changes (a choice when several do). Quoted comments belong to a specific proposal, so on

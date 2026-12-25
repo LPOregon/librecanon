@@ -269,6 +269,13 @@ describe("staleDrafts", () => {
     expect(staleDrafts(set([{ ...open, locked: true }]), [edit, comment], me).map((d) => d.key)).toEqual([edit]);
     // The preview of agreed wording is still offered on a locked proposal.
     expect(staleDrafts(set([{ ...open, locked: true }]), [edit.replace("/edit/", "/agree/")], me)).toEqual([]);
+    // A declared minority report takes no amendment.
+    const declared = { ...open, minorityReport: { for: "1", declaredAt: "2027-01-01", signers: [] } } as SnapProposal;
+    const amend = edit.replace("/edit/", "/amend/");
+    expect(staleDrafts(set([declared]), [amend], me).map((d) => d.key)).toEqual([amend]);
+    expect(staleDrafts(set([open]), [amend], me)).toEqual([]);
+    // Nor does wording a convention passed first.
+    expect(staleDrafts(set([{ ...open, passedFirst: "2025" } as SnapProposal]), [amend], me).map((d) => d.key)).toEqual([amend]);
     // A suggestion is not taken once a vote opens; an amendment is.
     const suggest = edit.replace("/edit/", "/suggest/");
     expect(staleDrafts(set([open]), [suggest], me)).toEqual([]);

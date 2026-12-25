@@ -109,7 +109,7 @@ export type PassageTarget = RevisionRow & {
   parent_id: string | null;
   proposer_name: string;
   proposer_fingerprint: string | null;
-  /** The proposer is still a member or the chair here, so can answer suggestions. */
+  /** The proposer is still a member or the chair here. */
   proposer_votes: number;
   state: string;
   lock_state: Lock;
@@ -152,7 +152,10 @@ type SummaryRow = Pick<
 > & { idea_id: string; earlier_text?: string | null; changes_json?: string; reply_count?: number; suggestion_json?: string | null };
 const PENDING_EVENT =
   "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
-const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, EXISTS (SELECT 1 FROM member_roles h WHERE h.set_id = p.set_id AND h.fingerprint = p.proposer_fingerprint AND h.role IN ('member', 'chair')) AS proposer_votes, pe.id AS pending_event, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
+/** With `proposals p`: its proposer is a member or the chair of the set. */
+export const PROPOSER_VOTES =
+  "EXISTS (SELECT 1 FROM member_roles h WHERE h.set_id = p.set_id AND h.fingerprint = p.proposer_fingerprint AND h.role IN ('member', 'chair'))";
+const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, ${PROPOSER_VOTES} AS proposer_votes, pe.id AS pending_event, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
   FROM proposals p
   LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
   LEFT JOIN status_events prior ON prior.id = pe.reconsiders_event_id
@@ -174,12 +177,15 @@ export function storedDraft(row: RevisionRow): Draft {
   };
 }
 
-/** Who accepts or dismisses a proposal's suggestions (SPEC §9): its author; the set's chair only where it has none, as on an import. */
-export const reviewsSuggestions = (
-  target: Pick<PassageTarget, "proposer_fingerprint">,
-  fingerprint: string,
-  role: string | null | undefined,
-): boolean => (target.proposer_fingerprint === null ? role === "chair" : target.proposer_fingerprint === fingerprint);
+type Proposer = Pick<PassageTarget, "number" | "proposer_fingerprint" | "proposer_votes">;
+/** No author is there to answer for a proposal: it was imported without one, or its author is no longer a member or the chair. An idea
+ *  not yet filed stays its author's, whose role may never have voted. */
+export const chairAnswers = (target: Proposer): boolean =>
+  target.proposer_fingerprint === null || (target.number !== null && !target.proposer_votes);
+
+/** Who accepts or dismisses a proposal's suggestions (SPEC §9): its author; the set's chair only where none can answer. */
+export const reviewsSuggestions = (target: Proposer, fingerprint: string, role: string | null | undefined): boolean =>
+  chairAnswers(target) ? role === "chair" : target.proposer_fingerprint === fingerprint;
 
 export function targetOf(db: D1, set: string, selector: string | number): Promise<PassageTarget | null> {
   const key = typeof selector === "number" ? "p.number" : "i.idea_id";
@@ -377,8 +383,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       currentRevision: row.current_rev,
       lock: row.lock_state,
       ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
-      proposer:
-        row.proposer_fingerprint === null ? null : !row.proposer_votes ? "gone" : row.proposer_fingerprint === print ? "self" : "other",
+      proposer: chairAnswers(row) ? null : row.proposer_fingerprint === print ? "self" : "other",
       // A passed-first item's wording stays as the convention passed it, and a declared minority report's as its signers signed it (SPEC §5): no edit and no suggestion to accept.
       canEdit: canDismiss && row.passed_first === null && row.declared === 0,
       canDismiss,
@@ -764,7 +769,7 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
       db.prepare("SELECT role FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2").bind(fingerprint, set),
       db
         .prepare(
-          `SELECT p.number, p.proposer_fingerprint, s.suggestion_id, s.author_name, (s.author_fingerprint = ?1) AS mine, s.reviewed_at, s.applied_rev, s.offered_id, s.withdrawn, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = s.set_id AND r.proposal_id = s.proposal_id AND r.rev = s.applied_rev) AS applied_reason FROM passage_suggestions s
+          `SELECT p.number, p.proposer_fingerprint, ${PROPOSER_VOTES} AS proposer_votes, s.suggestion_id, s.author_name, (s.author_fingerprint = ?1) AS mine, s.reviewed_at, s.applied_rev, s.offered_id, s.withdrawn, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = s.set_id AND r.proposal_id = s.proposal_id AND r.rev = s.applied_rev) AS applied_reason FROM passage_suggestions s
         JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id
         WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`,
         )
@@ -773,7 +778,7 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
     const role = roles?.results?.[0]?.["role"] as string | undefined;
     if (!role) return refuse(403, "forbidden");
     type Activity = Parameters<typeof dispositionOf>[0] &
-      Pick<PassageTarget, "number" | "proposer_fingerprint"> &
+      Proposer &
       Pick<SuggestionRow, "suggestion_id" | "author_name" | "offered_id" | "mine">;
     const mayReview = role === "member" || role === "chair";
     return json(

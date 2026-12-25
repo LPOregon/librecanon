@@ -1219,7 +1219,6 @@
             p={typingOn}
             can={typingHow}
             to={suggestee}
-            gone={standing?.proposer === "gone"}
             redacted={typist.redacted}
             {reading}
             bind:held

@@ -154,10 +154,9 @@ export function typeOn(
   const voting = p.locked || decided;
   const save = own && !p.locked;
   const agree = who.chair && !decided;
-  const gone = standing?.proposer === "gone";
-  const amend = who.mayPropose && !save && (voting || !!standing?.reviews || gone);
+  const amend = who.mayPropose && !save && (voting || !!standing?.reviews);
   const others = !own && !voting && who.mayComment;
-  const suggest = others && !!standing?.canSuggest && !standing.reviews && !(gone && who.mayPropose);
+  const suggest = others && !!standing?.canSuggest && !standing.reviews;
   if (!save && !agree && !amend && !suggest && !(others && !standing)) return null;
   const inPlace = () => {
     if (p.parentId !== undefined || Object.keys(p.blanks).length || p.behind?.result === "conflict") return false;
@@ -172,9 +171,8 @@ export function typeOn(
   return { save, agree, suggest, amend, reopens: amend && decided, inPlace: inPlace() };
 }
 
-/** Who a suggestion goes to. A redacted instance shows no names; where the author can no longer answer, the committee sees it. */
+/** Who a suggestion goes to. A redacted instance shows no names. */
 export function suggestTo(p: SnapProposal, standing: Standing, redacted: boolean): string {
-  if (standing.proposer === "gone") return "the committee";
   if (standing.reviews || standing.proposer !== "other") return "the chair";
   return redacted ? "the author" : p.author;
 }

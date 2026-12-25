@@ -101,7 +101,9 @@ test("an open suggestion on a proposal I review waits; mine waits only once decl
   const rows = [
     row("new", { author: "Wren" }),
     row("not-mine-to-answer"),
-    row("own-open", { mine: true, author: "Nat" }),
+    row("own-open", { mine: true }),
+    // Mine, on a proposal whose author left: as the chair I am the one who answers.
+    row("own-to-answer", { mine: true, author: "Nat" }),
     row("answered", { author: "Wren", open: false, disposition: "accepted" }),
     row("no", declined),
     row("asked", { ...declined, offered: true as const }),
@@ -122,10 +124,11 @@ test("an open suggestion on a proposal I review waits; mine waits only once decl
   const wait = (left: string[]) => waitingFor(set, nat, [], [], nothing, "2026-12-24", rows, () => left);
   expect(wait(["left"])).toEqual([
     { kind: "suggestion", proposal: "1", suggestionId: "new", by: "Wren" },
+    { kind: "suggestion", proposal: "1", suggestionId: "own-to-answer", by: "Nat" },
     { kind: "declined", proposal: "1", suggestionId: "no" },
     { kind: "declined", proposal: "1.a1", suggestionId: "no-amendment" },
   ]);
-  expect(wait(["left", "no", "no-amendment"])).toHaveLength(1);
+  expect(wait(["left", "no", "no-amendment"])).toHaveLength(2);
 });
 
 test("unfiled wording waits for the chair only", () => {

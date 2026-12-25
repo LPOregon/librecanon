@@ -79,8 +79,10 @@
   $effect(() => {
     if ($writeRecovery === null) unsure = false;
   });
-  // A role change alone does not reread an open note; the Worker still decides who may answer.
-  const version = $derived(`${p.number}:${p.revision}:${rows.map((r) => `${r.id}=${r.disposition}${r.open}${r.offered}`).join()}`);
+  // A row names its suggester only to whoever answers it, so a change in who that is rereads the note too.
+  const version = $derived(
+    `${p.number}:${p.revision}:${rows.map((r) => `${r.id}=${r.disposition}${r.open}${r.offered}${r.author !== undefined}`).join()}`,
+  );
   $effect(() => {
     void [version, $session];
     untrack(load);
@@ -252,8 +254,8 @@
             <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: s.offeredId })}>#{s.offeredId}</a>.
           {:else if isDeclined(s)}Declined by {s.reviewedBy}
           {:else if isDecided(set, p)}Your suggestion was not answered before the committee decided #{p.id}.
-          {:else if record?.proposer === "gone"}Your suggestion is waiting, but #{p.id}’s author can no longer answer it.
           {:else if p.locked}Your suggestion to {to} waits until the committee has decided #{p.id}.
+          {:else if record?.canDismiss}You suggested this change, and it is now yours to answer.
           {:else}Your suggestion to {to} is waiting.{/if}
         </p>
       {:else}
@@ -271,7 +273,7 @@
         {:else if record?.canEdit && isOpen(s)}
           <p class="meta">Accepting makes this the wording of {record.proposer === "self" ? "your " : ""}#{p.id}.</p>
         {/if}
-        {#if s.mine && !proposes && canAsk(s) && (isDeclined(s) || record?.proposer === "gone")}
+        {#if s.mine && !proposes && canAsk(s) && isDeclined(s)}
           <p class="meta">A voting member or the chair can still ask the committee to decide.</p>
         {/if}
         {#if asking === s.suggestionId}
@@ -295,7 +297,10 @@
               {#if record.canEdit && fits(s)}
                 <button type="button" class="btn" disabled={blocked} onclick={() => void review(s, "accept")}>Accept</button>
               {/if}
-              <button type="button" class="btn is-plain" disabled={blocked} onclick={() => void review(s, "dismiss")}>Decline</button>
+              <!-- One's own is withdrawn, not declined. -->
+              {#if !s.mine}
+                <button type="button" class="btn is-plain" disabled={blocked} onclick={() => void review(s, "dismiss")}>Decline</button>
+              {/if}
             {/if}
             {#if s.mine && proposes}{@render askButton(s, "Ask the committee to decide")}
             {:else if forOther(s)}{@render askButton(s, "Propose as an amendment")}{/if}

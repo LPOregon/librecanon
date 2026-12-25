@@ -52,7 +52,7 @@ still describe the earlier save gates, sentence-only merge, refresh or decision 
   Preparatory work is committee-only, including on public and redacted instances. Preserve its
   identity, discussion and attribution through filing; internal discussion stays committee-only.
   Members with comment access can suggest exact replacement wording against a revision. The author
-  (on a proposal with no author, such as an import, the set's chair) can accept or dismiss it while drafting. If the target changes, review the suggestion again.
+  (on a proposal with no author, such as an import, or whose author is no longer a member or the chair, the set's chair) can accept or dismiss it while drafting. If the target changes, review the suggestion again.
   A question without wording contributes no change and cannot be decided or included in a report.
 - **Compare while typing (#49).** Keep the active passage, the member’s own edit and the selected
   proposals together. Every keystroke or selection change recomputes the resulting wording locally,
@@ -718,7 +718,8 @@ statuses:
     bars them. A signature names the `for` target and the `rev` (the declared proposal's revision) the signer saw, both checked in the
     batch: `409 stale-report` when either has changed. Changing a note sends `was`, the caller's note as they read it (`null`: none; a `declare` may send it too, where only `null` stands),
     also checked in the batch: a note changed since (in another tab) is `409 stale-report`, never overwritten. A declared minority report's wording is frozen: edit, agree, rebase,
-    suggesting wording for it, accepting a suggestion and folding into it are refused `409 minority-report` (undeclare first).
+    suggesting wording for it, accepting a suggestion, amending it and folding into it are refused `409 minority-report` (undeclare first).
+    An amendment filed before the declaration stands (decided 2026-12-24, #181).
     Anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to
     `alternate` or `nonvoting` can.
   - **Undeclare:** a member or chair who declared the report may withdraw it once no one else's name is on it
@@ -1802,15 +1803,13 @@ who is typing and where the proposal stands decide what the button does. No one 
 
 - **One's own, being drafted:** **Save**.
 - **Someone else's, being drafted:** **Suggest to** its author by name. It goes to the chair instead when the proposal has no signed-in
-  author. Only people on the committee see it, and nothing is filed.
-- **Someone else's, being drafted, when its author is no longer a member or the chair:** nobody can accept a suggestion, and the card says so.
-  Those who may propose get **Propose as an amendment**; an alternate or non-voting member's suggestion is kept for a voting member or the chair to put forward.
+  author, or its author is no longer a member or the chair (decided 2026-12-24, #181). Only people on the committee see it, and nothing is filed.
 - **Under consideration:** **Propose as an amendment**, for those who may propose.
-- **Declared a minority report:** no field and no suggestion, since its wording is frozen (§5).
 - **Decided:** the same, with a line that this asks the committee to reopen it.
+- **Declared a minority report:** no field and no suggestion, since its wording is frozen (§5).
 - **Under consideration or decided, for those who may not propose:** no field; the note says a voting member or the chair can ask the committee.
 - **The chair, on any undecided proposal:** **Record as agreed wording** (§5) as a second button. Where the chair is the one who reviews the
-  proposal's suggestions (it has no signed-in author), the first button is the amendment, never a suggestion to themselves.
+  proposal's suggestions (no author is there to answer), the first button is the amendment, never a suggestion to themselves.
 - **Adopted text, for an alternate or non-voting member:** **Suggest** sends the wording to the chair as a private passage idea
   (`POST /api/passage-ideas` with a `draft`), titled as a proposal would be; the title and a one-line reason are optional. The chair finds it under **Waiting for you** and
   files it from the idea's page. This replaces **Suggest wording** on a selection and the editor's capture mode (2026-12-05, #119 S7).
@@ -2081,8 +2080,9 @@ can open the target in context.
 
 A suggestion binds a source revision and document hash to its exact target. Phrase replacements
 preserve all characters outside the target. The author can accept or dismiss while drafting. A proposal
-with no author fingerprint (a seeded or imported one) has no author to do it, so the set's chair accepts or
-dismisses its suggestions on the same terms; on an authored proposal the chair cannot (decided 2026-12-05, #112).
+with no author fingerprint (a seeded or imported one), or whose author is no longer a member or the chair, has no author to do it,
+so the set's chair accepts or dismisses its suggestions on the same terms; while the author can answer, the chair cannot
+(decided 2026-12-05, #112; departed authors 2026-12-24, #181). An author who gets the role back answers again.
 Acceptance appends a revision and records the suggestion disposition together. Concurrent
 suggestions retain their individual source wording. When the source changes during composition
 or review, retain unsent replacement wording, identify the earlier target and require a fresh
@@ -2545,7 +2545,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
   fingerprint equals it. A member whose email changes is **re-addressed** by a chair or admin (§10, #31, decided 2026-12-08): every
   fingerprint column (`proposals.proposer_fingerprint`, `proposal_revisions.editor_fingerprint`, comment, suggestion, status-event, rationale,
   minority-report and review-usage keys) moves to the new fingerprint in the same batch, so authorship and the former-member flag follow the person.
-  A person removed and added again is still a new person with no history; the chair may withdraw and restore any proposal of their set on the author's behalf.
+  A person removed and added again at another address is a new person with no history; at the same address they have the same fingerprint and are the author again; the chair may withdraw and restore any proposal of their set on the author's behalf.
   A re-address is itself a transfer: a chair who re-addresses a member of their set to an address they control holds that member's authorship
   (edit, withdraw, minority-report signature) until it is moved back, and no record names the re-address. The chair already holds the roster, the
   sign-in list and every proposal's withdraw and restore, so this is the same trust, written down, not a new power.
@@ -4175,8 +4175,8 @@ organization did not choose. Held wording is stored against the member's fingerp
   formal revisions; its `revisions=1` form lists them (number, date, editor) from filing on and never an earlier one, and on `redacted` names no editor. The suggestion activity read additionally requires a current role in the set
   and answers `private, no-store`. Its rows say whether a suggestion is the reader's own (`mine`), how it stands and whether it was put to the
   committee (`offered`); the suggester's name (`author`) goes only to whoever reviews that proposal. The record read says whether the reader proposed
-  the item (`proposer`: `self`, `other`, null for no signed-in author, or `gone` when the author is not a member or the chair), never whose fingerprint it is (#181).
-  Accepted limit: on `redacted`, someone with a role who knows that one person has just left the committee can infer from `gone` that the item is theirs.
+  the item (`proposer`: `self`, `other`, or null when the chair answers for it: no signed-in author, or one who is not a member or the chair), never whose fingerprint it is (#181).
+  Accepted limit: on `redacted`, someone with a role who knows that one person has just left the committee can infer from the change to null that the item is theirs.
 - A suggester's name reaches the public only as an amendment's or proposal's origin, “Suggested by” and the name. The Worker writes none on
   `redacted`, checked again inside the write, and redaction drops every origin that begins that way, for rows written before the instance was
   redacted. Accepted limit: an imported origin that begins with the same words is dropped too, the safe side. Static assets must contain no committee records.
@@ -4273,7 +4273,7 @@ organization did not choose. Held wording is stored against the member's fingerp
 ### Elevation of privilege
 
 - Placement votes and count corrections (`/api/proposal/<n>/placement`, `/correction`) are the set's chair's alone, checked before any read and re-asserted inside the write; they append rows and never change status, lock, the original event or a published edition. `redacted` strips their recorders and roll calls everywhere (snapshot, editions, interim record); counts, questions, reasons and sources stay.
-- Accepting or dismissing a wording suggestion is the proposal author's alone, matched by fingerprint. Only where a proposal has no author fingerprint (an import) may the set's chair do it; the chair's role is checked before the write and again inside it, and no other member, alternate, other set's chair or admin may. Accepting appends an `edit` revision naming the chair, which restore accepts only on an authorless proposal (any other accepting `edit` must be the author's).
+- Accepting or dismissing a wording suggestion is the proposal author's alone, matched by fingerprint. Only where a proposal has no author fingerprint (an import), or its author is no longer a member or the chair, may the set's chair do it; the chair's role and the author's absence are checked before the write and again inside it, and no other member, alternate, other set's chair or admin may. Accepting appends an `edit` revision naming the chair, or the author. Restore checks that its editor and time match the suggestion's review, not that the editor is the author: the author may have left since, or returned.
 - `/api/proposal/<n>/agree` is the only path that lets a chair write wording of their own choosing into another member's item (a rebase or a fold appends only what the engine computes). Only the set's chair can record agreed wording, including on their own item. Authorship or instance-admin status alone grants no authority. The write is bound to the confirmed revision (`expectedRev`), preserves the replaced wording, and neither decides the item nor creates an amendment.
 - For protected mutations the Worker checks current D1 authority for the operation and target set;
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;

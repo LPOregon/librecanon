@@ -21,7 +21,7 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Proposal:** wording filed to change this text, with its explanation, discussion and recorded decisions.
 - **Amendment:** a change to a proposal, filed on that proposal with its own wording and its own decision.
 - **Passage comment:** a note on words in the adopted text, with replies. It is never filed and can't be voted on.
-- **Suggested wording:** exact replacement wording for a passage, saved from the text or on a proposal. It changes nothing until it is filed as a proposal or the proposal's author accepts it.
+- **Suggested wording:** exact replacement wording for a passage, saved from the text or on a proposal. It changes nothing until it is filed as a proposal or the proposal's author accepts it (the chair, if the proposal has no author on the committee).
 - **Comment (on a proposal):** a remark on a proposal; it is part of the permanent record and everyone who can read the proposal can read it.
 - **Recommended proposals:** the proposals the committee recommends, which go into the report to the convention.
 - **Conflict:** two proposals that change the same words so both cannot be adopted as written; Combined shows them side by side.
@@ -33,8 +33,8 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Change a sentence:** click it and type, then choose **Propose**. On a phone, tap it and choose **Change**; with a keyboard, move to **Change this paragraph** and press Enter. Nothing is sent until you press the button. Everyone who can read this document will see your proposal, and you can withdraw it later. If the document changes, or your proposal is locked, before you send your wording, it is listed above the text for you to copy.
 - **Say why:** type one line in **Why?** beside your change. You can leave it until later; your proposal is listed as “no reason yet” until it has one.
 - **Change wording that is already proposed:** open its note and choose **Change the wording**. The author saves it; the chair can instead record it as the wording the committee agreed.
-- **Suggest a change to someone else's proposal:** change its wording as above and choose **Suggest to** with the author's name. Only people on the committee see it. The author can accept it or decline it. Once the committee is considering the proposal, the button is **Propose as an amendment** instead.
-- **Answer a suggestion:** it is listed under **Waiting for you**. Open your proposal's note and choose **Accept**, which makes it your proposal's wording, or **Decline**.
+- **Suggest a change to someone else's proposal:** change its wording as above and choose **Suggest to** with the author's name. Only people on the committee see it. The author can accept it or decline it; if the author has left the committee, the chair does. Once the committee is considering the proposal, the button is **Propose as an amendment** instead.
+- **Answer a suggestion:** it is listed under **Waiting for you**. Open the proposal's note and choose **Accept**, which makes it the proposal's wording, or **Decline**. The chair answers for a proposal whose author has left the committee.
 - **Follow up a declined suggestion:** open the proposal's note. **Ask the committee to decide** files your wording as an amendment; **Leave it** clears the reminder on this device.
 - **Take back a proposal:** open its note and choose **Withdraw**. **Yours**, above the text, lists your proposals and restores a withdrawn one.
 - **Read some changes and not others:** open a note and choose **Hide**, or **Show only this**. **Show all** brings them back.

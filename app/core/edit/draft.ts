@@ -156,6 +156,7 @@ export function staleDrafts(
     const takes = (p: SnapProposal) =>
       // A suggestion is for wording still being drafted.
       (mode !== "suggest" || (!p.locked && p.passedFirst === undefined && !p.minorityReport)) &&
+      (mode !== "amend" || (p.passedFirst === undefined && !p.minorityReport)) &&
       (p.passedFirst === undefined ? mode !== "edit" || (!p.locked && !p.minorityReport) : mode !== "edit" && mode !== "agree");
     const current =
       set.documents.find((d) => d.id === doc)?.base.sha === sha &&

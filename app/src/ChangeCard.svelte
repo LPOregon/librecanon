@@ -23,7 +23,6 @@
     p,
     can,
     to,
-    gone,
     redacted,
     reading,
     stale,
@@ -43,8 +42,6 @@
     can: { save: boolean; agree: boolean; suggest: boolean; amend: boolean; reopens: boolean } | null;
     /** Whom a suggestion goes to; empty while that is not known. */
     to: string;
-    /** The proposal's author is no longer on the committee, so nobody can accept a suggestion. */
-    gone: boolean;
     redacted: boolean;
     /** The proposal's record, which says who may do what, is on its way or could not be read. */
     reading: "waiting" | "failed" | null;
@@ -298,8 +295,7 @@
   {#if main === "suggest"}
     <p class="meta">
       Only people on the committee will see this.
-      {#if gone}#{p?.id}’s author can no longer answer. A voting member or the chair can propose it as an amendment.
-      {:else if to}{to.replace(/^t/, "T")} can accept it into #{p?.id} or decline it.{/if}
+      {#if to}{to.replace(/^t/, "T")} can accept it into #{p?.id} or decline it.{/if}
     </p>
   {:else if main === "amend"}
     <p class="meta">Everyone who can read this document will see it. The committee decides it.</p>

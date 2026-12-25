@@ -642,10 +642,10 @@
           >
             {onWording(suggestion) ? "Review" : "Review against current wording"}
           </button>
-        {:else if onOffer && record.canSuggest && (record.lock === "considering" || record.proposer === "gone")}
+        {:else if onOffer && record.canSuggest && record.lock === "considering"}
           {@render offerButton(suggestion)}
         {/if}
-        {#if record.canDismiss}
+        {#if record.canDismiss && !suggestion.mine}
           <button
             type="button"
             class="btn is-plain"

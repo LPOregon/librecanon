@@ -33,6 +33,23 @@ describe("selection menu order", () => {
   it("offers a signed-out reader Change this and Comment on Text, each signing in first", () => {
     expect(selectionActions({ ...base, who: null }).map((a) => a.label)).toEqual(["Change this", "Comment"]);
   });
+  it("offers no Amend on a declared minority report", () => {
+    const owner = set.proposals.find((p) => p.state === "open" && Object.keys(p.edits).length > 0 && !p.minorityReport)!;
+    const doc = Object.keys(owner.edits)[0]!;
+    const labels = (p: typeof owner) =>
+      selectionActions({
+        ...base,
+        set: { ...set, proposals: set.proposals.map((x) => (x.id === p.id ? p : x)) },
+        docId: doc,
+        who: member,
+        amend: noop,
+        pick: { ...pick, hunks: [{ start: 0, end: 1, owners: [p.id], parentRelative: false }] },
+      }).map((a) => a.label);
+    expect(labels(owner)).toContain(`Amend #${owner.id}`);
+    expect(labels({ ...owner, minorityReport: { for: "1", declaredAt: "n", signers: [] } } as typeof owner)).not.toContain(
+      `Amend #${owner.id}`,
+    );
+  });
   // Changed words are still changed by typing, on the adopted paragraph they are drawn in (review finding, slice 1).
   it("offers Change this on a changed sentence on Text, and only there", () => {
     const owner = set.proposals.find((p) => p.state === "open" && Object.keys(p.edits).length > 0)!;

@@ -569,7 +569,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       const [owner, sourceRev, applied, offer, base] = await related([
         proposalStmt,
         revStmt(proposalId, row.source_rev, "changes_json"),
-        revStmt(proposalId, row.applied_rev, "reason, editor_fingerprint, editor_name, created_at"),
+        revStmt(proposalId, row.applied_rev, "reason, editor_name, created_at"),
         select("proposals", "set_id = ? AND id = ?", [set, row.offered_id]),
         baseStmt(row.doc_id, row.source_sha, "text"),
       ]);
@@ -585,10 +585,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
           !(
             applied &&
             (applied.reason === "agree" ||
-              (applied.reason === "edit" &&
-                applied.editor_name === row.reviewed_by &&
-                applied.created_at === row.reviewed_at &&
-                (owner.proposer_fingerprint === null || applied.editor_fingerprint === owner.proposer_fingerprint)))
+              (applied.reason === "edit" && applied.editor_name === row.reviewed_by && applied.created_at === row.reviewed_at))
           )) ||
         (row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.applied_rev !== null)) ||
         // Only its author withdraws a suggestion, and the withdraw route records them as its reviewer (SPEC §9).

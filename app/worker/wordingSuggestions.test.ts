@@ -1,3 +1,4 @@
+import { reviewsSuggestions } from "./passageIdeas";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../core/hash";
 import { fingerprint } from "../core/members";
@@ -8,7 +9,7 @@ import { KEY, ORIGIN, writeKit, json } from "./testkit";
 
 let t: TestDb;
 let base: string;
-const { call, deps, afterRead } = writeKit(() => t.db);
+const { call, deps, afterRead, archive, restore } = writeKit(() => t.db);
 const SET = "birthday-party";
 const BASE = "# Bylaws\n\nAllow 30 days.\n";
 const PROPOSED = BASE.replace("30 days.", "45 days.");
@@ -72,8 +73,13 @@ const offer = (as = lee, d = deps()) =>
     as,
     d,
   );
-const review = (action: "accept" | "dismiss", d = deps()) =>
-  call(`/api/wording-suggestions/${ID}/review`, { set: SET, action, expectedRev: 1 }, pat, d);
+const review = (action: "accept" | "dismiss", d = deps(), as = pat) =>
+  call(`/api/wording-suggestions/${ID}/review`, { set: SET, action, expectedRev: 1 }, as, d);
+const setRole = async (who: string, role: string) =>
+  t.db
+    .prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ?")
+    .bind(role, await fingerprint(who, KEY))
+    .run();
 const withdraw = () => call(`/api/wording-suggestions/${ID}/withdraw`, { set: SET }, lee);
 const row = () =>
   t.db.prepare("SELECT offered_id, applied_rev, withdrawn, reviewed_by FROM passage_suggestions WHERE suggestion_id = ?").bind(ID).first();
@@ -171,24 +177,70 @@ describe("the amendment that carries a suggestion", () => {
     expect(await amendments()).toBe(1);
   });
 
-  it("says when the author can no longer answer, to everyone and to the author", async () => {
+  it("leaves the answer to the chair when the author is no longer a member or the chair", async () => {
     const proposer = async (as: string) => {
       const read = new Request(`${ORIGIN}/api/passage-ideas?set=${SET}&number=1`, { headers: { "x-email": as } });
       return (await json((await handleRead(read, deps()))!))["proposer"];
     };
     const print = await fingerprint(pat, KEY);
     expect([await proposer(pat), await proposer(lee)]).toEqual(["self", "other"]);
-    const role = (to: string) => t.db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ?").bind(to, print).run();
-    await role("chair");
+    await setRole(pat, "chair");
     expect(await proposer(lee)).toBe("other");
     for (const to of ["alternate", "nonvoting"]) {
-      await role(to);
-      expect([await proposer(pat), await proposer(lee)]).toEqual(["gone", "gone"]);
-      expect((await review("accept")).status).toBe(403);
+      await setRole(pat, to);
+      expect([await proposer(pat), await proposer(lee)]).toEqual([null, null]);
+      for (const as of [pat, sam]) expect((await review("accept", deps(), as)).status).toBe(403);
     }
     await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(print).run();
-    expect(await proposer(lee)).toBe("gone");
-    expect((await offer(sam)).status).toBe(201);
+    expect(await proposer(lee)).toBeNull();
+    await setRole(sam, "chair");
+    // The activity row names the suggester to whoever answers: now the chair.
+    const activity = async (as: string) => {
+      const read = new Request(`${ORIGIN}/api/passage-ideas/activity?set=${SET}&numbers=1`, { headers: { "x-email": as } });
+      return (await handleRead(read, deps()))!.json();
+    };
+    expect(await activity(sam)).toMatchObject([{ author: "Lee Peer" }]);
+    expect((await activity(lee))[0]).not.toHaveProperty("author");
+    const res = await review("accept", deps(), sam);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await row()).toMatchObject({ applied_rev: 2, reviewed_by: "Sam Member" });
+    expect(
+      (await t.db.prepare("SELECT editor_name FROM proposal_revisions WHERE proposal_id = 'A' AND rev = 2").first())?.["editor_name"],
+    ).toBe("Sam Member");
+    // A backup holding the chair's acceptance restores.
+    await t.db.prepare("UPDATE members SET admin = 1").run();
+    const backup = await archive(sam);
+    // Only the acceptance that was reviewed: another editor or time is refused.
+    for (const other of [{ reviewed_by: "Pat Member" }, { reviewed_at: "2026-01-01T00:00:00Z" }]) {
+      const changed = structuredClone(backup) as { passageSuggestions: object[] };
+      Object.assign(changed.passageSuggestions[0]!, other);
+      const refused = await restore(changed, sam);
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).toContain("passageSuggestions[1] has invalid target or revision references");
+    }
+    const restored = await restore(backup, sam);
+    expect(restored.status, await restored.clone().text()).toBe(201);
+    expect(await row()).toMatchObject({ applied_rev: 2, reviewed_by: "Sam Member" });
+  });
+
+  it("gives the chair no say while the author can answer, or once the author is back", async () => {
+    await setRole(sam, "chair");
+    expect((await review("accept", deps(), sam)).status).toBe(403);
+    await setRole(pat, "nonvoting");
+    for (const action of ["accept", "dismiss"] as const) {
+      // Back after the check has read the author's role, so only the batch guard can stop the chair.
+      const back = deps({ db: afterRead("AS proposer_votes, pe.id", () => setRole(pat, "member")) });
+      const res = await review(action, back, sam);
+      expect(await answer(res)).toEqual([403, "forbidden"]);
+      await setRole(pat, "nonvoting");
+    }
+    const demoted = await review(
+      "accept",
+      meanwhile(() => setRole(sam, "member")),
+      sam,
+    );
+    expect(await answer(demoted)).toEqual([403, "forbidden"]);
+    expect(await row()).toMatchObject({ applied_rev: null, reviewed_by: null });
   });
 
   it("says the same on a redacted instance, where the author's own rights go with the role", async () => {
@@ -202,7 +254,9 @@ describe("the amendment that carries a suggestion", () => {
       .prepare("UPDATE member_roles SET role = 'nonvoting' WHERE fingerprint = ?")
       .bind(await fingerprint(pat, KEY))
       .run();
-    for (const as of [pat, lee]) expect(await record(as)).toMatchObject({ proposer: "gone", canDismiss: false, canEdit: false });
+    for (const as of [pat, lee]) expect(await record(as)).toMatchObject({ proposer: null, canDismiss: false, canEdit: false });
+    await setRole(sam, "chair");
+    expect(await record(sam)).toMatchObject({ proposer: null, canDismiss: true, canEdit: true });
   });
 
   it("takes no suggestion on a declared minority report", async () => {
@@ -238,6 +292,55 @@ describe("the amendment that carries a suggestion", () => {
     expect((await call("/api/wording-suggestions", body, lee)).status).toBe(201);
     const read = new Request(`${ORIGIN}/api/passage-ideas?set=${SET}&number=1`, { headers: { "x-email": lee } });
     expect((await json((await handleRead(read, deps()))!))["canSuggest"]).toBe(false);
+    // Nor an amendment, with or without a suggestion behind it, whichever lands first; one already filed settles when asked for again.
+    const amend = { set: SET, parent: 1, title: "Fifty", sections: [], changes: [{ doc: "bylaws", baseSha: range.sha, text: PROPOSED.replace("45", "50") }] }; // prettier-ignore
+    const key = { filingKey: "72468298-f890-4fd7-9b51-52c97dab8abc", parentRev: 1 };
+    expect(await answer(await call("/api/propose", amend, lee))).toEqual([409, "minority-report"]);
+    expect(await answer(await offer())).toEqual([409, "minority-report"]);
+    await t.db.prepare("DELETE FROM minority_reports").run();
+    expect(
+      await answer(await call("/api/propose", amend, lee, deps({ db: afterRead("FROM minority_reports WHERE set_id", declare) }))),
+    ).toEqual([409, "minority-report"]);
+    expect(await amendments()).toBe(0);
+    await t.db.prepare("DELETE FROM minority_reports").run();
+    expect((await call("/api/propose", { ...amend, ...key }, lee)).status).toBe(201);
+    await declare();
+    expect((await call("/api/propose", { ...amend, ...key }, lee)).status).toBe(201);
+    expect(await amendments()).toBe(1);
+  });
+
+  it("files no amendment from a suggestion once a minority report is declared, and settles one filed before", async () => {
+    // The report answers another proposal, which has to exist.
+    const { id: answered } = await json(
+      await call(
+        "/api/propose",
+        { set: SET, title: "Other", sections: [], changes: [{ doc: "bylaws", baseSha: base, text: BASE.replace("30 days.", "20 days.") }] },
+        sam,
+      ),
+    );
+    const declare = () =>
+      t.db
+        .prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES (?, 'A', ?, 'n')")
+        .bind(SET, answered)
+        .run();
+    const raced = await offer(lee, deps({ db: afterRead("FROM minority_reports WHERE set_id", declare) }));
+    expect(await answer(raced)).toEqual([409, "minority-report"]);
+    expect(await amendments()).toBe(0);
+    await t.db.prepare("DELETE FROM minority_reports").run();
+    expect((await offer()).status).toBe(201);
+    await declare();
+    expect((await offer()).status).toBe(201);
+    expect(await amendments()).toBe(1);
+  });
+
+  it("leaves an idea not yet filed to its author, whatever their role, and lets the chair take back their own suggestion", async () => {
+    const at = { proposer_fingerprint: "x", proposer_votes: 0 };
+    expect([reviewsSuggestions({ ...at, number: null }, "c", "chair"), reviewsSuggestions({ ...at, number: null }, "x", "nonvoting")]).toEqual([false, true]); // prettier-ignore
+    expect([reviewsSuggestions({ ...at, number: 1 }, "c", "chair"), reviewsSuggestions({ ...at, number: 1 }, "x", "nonvoting")]).toEqual([true, false]); // prettier-ignore
+    await setRole(pat, "nonvoting");
+    await setRole(lee, "chair");
+    expect((await review("accept", deps(), lee)).status).toBe(201);
+    expect(await row()).toMatchObject({ applied_rev: 2, reviewed_by: "Lee Peer" });
   });
 
   it("refuses an accept that the amendment beat", async () => {

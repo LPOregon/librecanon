@@ -97,10 +97,10 @@ export type PassageRecord = {
   currentRevision: number;
   pendingDraft?: PassageDraft;
   lock: Lock;
-  /** Who filed it, to this reader; null when no signed-in person did, so the chair answers for it. "gone": whoever did, the reader
-   *  included, is not a member or the chair here, so nobody can accept or decline. */
-  proposer: "self" | "other" | "gone" | null;
-  /** May write an idea's wording and accept suggestions: the author, or the set's chair where there is none (SPEC §9). */
+  /** Who filed it, to this reader; null when the chair answers for it: no signed-in person filed it, or whoever did, the reader
+   *  included, is no longer a member or the chair here. */
+  proposer: "self" | "other" | null;
+  /** May write an idea's wording and accept suggestions: the author, or the set's chair where none can answer (SPEC §9). */
   canEdit: boolean;
   canDismiss: boolean;
   /** May file this idea as a proposal: its author, or the set's chair (SPEC §9). */

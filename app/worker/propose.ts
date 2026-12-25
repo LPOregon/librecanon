@@ -328,6 +328,8 @@ export async function propose(ctx: Ctx): Promise<Response> {
     if (parentNumber !== undefined && !parent) return refuse(404, "not-found");
     // Wording a convention passed once is ratified as it is: an amendment would make it a new first passage (SPEC §5, R13).
     if (parent && parent.passed_first !== null) return refuse(409, "passed-first");
+    // Nor does the committee reword what a minority report's signers signed (SPEC §5).
+    if (parent && (await isDeclared(db, set, parent.id))) return refuse(409, "minority-report");
     const source =
       refiledFrom === undefined
         ? null
@@ -378,7 +380,14 @@ export async function propose(ctx: Ctx): Promise<Response> {
         ...(offer?.guards ?? []),
         ...(offer ? [] : baseGuards(db, set, draft.changes, bases, parentRev !== undefined)),
         ...(parent
-          ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL)", set, parent.id)]
+          ? [
+              guard(
+                db,
+                `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL AND ${NOT_DECLARED})`,
+                set,
+                parent.id,
+              ),
+            ]
           : []),
         ...(source
           ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NOT NULL)", set, source.id)]

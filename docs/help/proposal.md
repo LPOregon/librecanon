@@ -44,7 +44,7 @@ The chair's less common actions are under **Other actions**:
 
 - **Amend** files an amendment to this proposal, with its own wording and its own decision. The amendment shows *amends #N* and joins the proposal's wording only if it is adopted and folded in.
 - **Edit** is for the author to revise their own proposal while it is still *Open*. Once it is under consideration it is locked, and changes go in as amendments.
-- **Suggest wording** on a proposal offers exact replacement wording that the author can accept or decline; it files nothing by itself. If it is declined, a member can still ask the committee to decide: that files it as an amendment.
+- **Suggest wording** on a proposal offers exact replacement wording that the author can accept or decline; it files nothing by itself. If the author has left the committee, the chair answers instead. If it is declined, a member can still ask the committee to decide: that files it as an amendment.
 - **Alternative to #N** means a separate proposal that the committee chooses between and #N, one or the other. To file one, start a new proposal in the editor and pick **Competing version of**; it is not made with Amend.
 - **Comment** adds a remark to the discussion; it is part of the permanent record.
 
@@ -52,7 +52,7 @@ The chair's less common actions are under **Other actions**:
 
 A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** and pick the decided proposal it answers.
 It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
-Other members can then **Sign** it, and its wording is frozen once declared: it can no longer be edited, and nobody can suggest changes to it.
+Other members can then **Sign** it, and its wording is frozen once declared: it can no longer be edited, and nobody can suggest changes to it or amend it.
 If you declared the report, you can **Withdraw the declaration** only while no one else's signature is on it.
 If another member declared your proposal a minority report, you can withdraw that declaration even after others have signed.
 Withdrawal removes all signatures and lifts the freeze on the wording.

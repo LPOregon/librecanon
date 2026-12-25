@@ -42,6 +42,9 @@ export function passageSource(set: SetSnapshot, pick: PassageResume["pick"], sou
   return JSON.stringify([doc.base.sha, sources]);
 }
 
+/** A passed-first proposal is ratified as it stands and a declared minority report keeps its signers' words, so neither is amended (SPEC §5). */
+const amendable = (p: SnapProposal): boolean => p.state === "open" && p.passedFirst === undefined && !p.minorityReport;
+
 export function selectionActions(o: {
   set: SetSnapshot;
   who: Session | null;
@@ -90,8 +93,7 @@ export function selectionActions(o: {
       );
     if (o.amend && mayPropose(who, set.id)) {
       const amend = o.amend;
-      // A passed-first proposal takes no amendment (SPEC §5): its wording is ratified as it stands.
-      for (const p of owners.filter((x) => x.state === "open" && x.passedFirst === undefined)) {
+      for (const p of owners.filter(amendable)) {
         const parent = ownParent(set, p);
         const relative = pick.hunks.some((h) => h.parentRelative && h.owners.includes(p.id));
         const edits =
@@ -120,7 +122,7 @@ export function selectionActions(o: {
     const seed = withHighlight(seedOf(passage));
     const out: PopoverAction[] = [];
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => comment(parent, pick.quote) });
-    if (parent.state === "open" && parent.passedFirst === undefined && o.amend && mayPropose(who, set.id))
+    if (amendable(parent) && o.amend && mayPropose(who, set.id))
       out.push({
         label: `Amend #${parent.id}`,
         hint: "Change this proposal with your own wording.",

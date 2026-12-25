@@ -270,3 +270,14 @@ test("on a redacted instance, signing warns that it replaces any earlier note, a
   await aside(page).getByRole("button", { name: "Sign", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("signing again replaces your note");
 });
+
+test("a declared minority report offers no amendment", async ({ page }) => {
+  await signIn(page, { name: "Nora No", roles: { "birthday-party": "member" } });
+  await fixture(page);
+  await page.goto("/#/birthday-party/p/2");
+  await expect(aside(page).getByRole("button", { name: "Amend", exact: true })).toBeVisible();
+  await fixture(page, { signers: [{ name: "Nora No" }] });
+  await page.reload();
+  await expect(page.getByText(/^Minority report on/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Amend", exact: true })).toHaveCount(0);
+});

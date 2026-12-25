@@ -150,11 +150,8 @@ describe("typeOn", () => {
   it("lets anyone with a role suggest on someone else's, and the chair record too", () => {
     for (const who of [member, alternate, nonVoting]) expect(sends(who, {}, theirs)).toBe("suggest");
     expect(sends(chair, {}, theirs)).toBe("agree suggest");
-    // Nobody can accept once the author has left: whoever may propose files the amendment instead.
-    const gone: Standing = { ...theirs, proposer: "gone" };
-    expect(sends(member, {}, gone)).toBe("amend");
-    expect(sends(chair, {}, gone)).toBe("agree amend");
-    for (const who of [alternate, nonVoting]) expect(sends(who, {}, gone)).toBe("suggest");
+    // The chair answers where no author can.
+    for (const who of [member, alternate, nonVoting]) expect(sends(who, {}, { ...theirs, proposer: null })).toBe("suggest");
     expect(sends(member, {}, { ...theirs, canSuggest: false })).toBeNull();
     expect(sends(reader, {}, theirs)).toBeNull();
   });
@@ -201,11 +198,10 @@ describe("typeOn", () => {
 describe("suggestTo", () => {
   const p = get(fixture, "4.0");
   const other: Standing = { canSuggest: true, reviews: false, proposer: "other" };
-  it("names the author, the chair where no signed-in person filed it, and the committee where the author can no longer answer", () => {
+  it("names the author, or the chair where no author can answer", () => {
     expect(suggestTo(p, other, false)).toBe(p.author);
     expect(suggestTo(p, { ...other, proposer: null }, false)).toBe("the chair");
     expect(suggestTo(p, { canSuggest: true, reviews: true, proposer: null }, false)).toBe("the chair");
-    expect(suggestTo(p, { ...other, proposer: "gone" }, false)).toBe("the committee");
   });
   it("names nobody where names are hidden", () => {
     expect(suggestTo(p, other, true)).toBe("the author");

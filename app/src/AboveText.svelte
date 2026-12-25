@@ -79,7 +79,8 @@
     if (w.kind === "idea-mention") return `${w.by} named you in a comment on “${w.title}”`;
     if (w.kind === "unfiled") return `${w.by} suggested wording for “${w.title}”`;
     const p = proposalOf(w.proposal);
-    if (w.kind === "suggestion") return `${w.by} suggested a change to ${p.author === who.name ? "your " : ""}#${p.id}`;
+    if (w.kind === "suggestion")
+      return `${w.by === who.name ? "You" : w.by} suggested a change to ${p.author === who.name ? "your " : ""}#${p.id}`;
     // The row does not say who declined: the author or the chair could have.
     if (w.kind === "declined") return `Your suggestion on #${p.id} was declined`;
     if (w.kind === "vote-open") return `#${p.id}: the vote is open`;
