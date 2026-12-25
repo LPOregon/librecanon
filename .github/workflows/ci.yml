@@ -120,7 +120,7 @@ jobs:
       - run: npm --prefix app ci
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
-      - run: npm --prefix app exec playwright install --with-deps chromium webkit
+      - run: npm --prefix app exec -- playwright install --with-deps chromium webkit
       - run: npm --prefix app run e2e -- --shard=${{ matrix.shard }}/3
       - if: matrix.shard == 1
         run: npm --prefix app run site && npm --prefix app run sample && npm --prefix app run e2e:site
@@ -150,7 +150,7 @@ jobs:
       - run: npm --prefix app ci
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
-      - run: npm --prefix app exec playwright install --with-deps chromium
+      - run: npm --prefix app exec -- playwright install --with-deps chromium
       - run: npm --prefix app run e2e:backend
       # The invariant crawl on the lived-in fixture; its known defects are declared test.fail against #144.
       - run: npm --prefix app run e2e:lived-in

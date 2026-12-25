@@ -526,6 +526,7 @@ test("what joins a finished agenda is offered, and an ended meeting resumes as o
   await decide(page, "Recommended");
   await expect(what(page)).toHaveText(/Nothing left to decide/);
   await press(page, "End meeting");
+  await expect(minutes(page)).toBeVisible(); // ending reads the record again: #2 comes back only after that
   world.also((json) => (proposal(json, "2").state = "open"));
   await page.reload();
   await minutes(page).getByRole("button", { name: "Resume meeting" }).click();

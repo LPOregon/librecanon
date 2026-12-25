@@ -38,7 +38,7 @@ npm --prefix app run typecheck
 npm --prefix app run format:check
 npm --prefix app run knip
 npm --prefix app run build
-npm --prefix app exec playwright install chromium   # once
+npm --prefix app exec -- playwright install chromium webkit   # once
 npm --prefix app run e2e          # Playwright tests against the built app
 uv run tools/test_bylaws2md.py
 uv run tools/test_check_release.py

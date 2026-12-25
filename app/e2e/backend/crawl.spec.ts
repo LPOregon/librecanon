@@ -86,6 +86,8 @@ type FilterSeen = { role: Role; filter: string; header: string; rows: number; re
 type Proposal = {
   id: string;
   status: string;
+  state: string;
+  locked: boolean;
   minorityReport?: { for: string };
   statusHistory: { id: string; note?: string; reconsiders?: string }[];
 };
@@ -122,7 +124,7 @@ const capture = (page: Page, role: Role, screen: string): Promise<Seen> =>
 
 const snapshot = async (request: APIRequestContext) =>
   (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ROLES.chair) } })).json())
-    .sets[0] as { proposals: Proposal[] };
+    .sets[0] as { proposals: Proposal[]; config: { statuses: { id: string; decided?: boolean }[] } };
 
 async function closeDialogs(page: Page) {
   for (let i = 0; i < 4 && (await page.locator("dialog[open]").count()); i++) {
@@ -238,6 +240,8 @@ const seen: Seen[] = [];
 const dialogs: DialogSeen[] = [];
 const filters: FilterSeen[] = [];
 let proposals: Proposal[] = [];
+/** The proposals whose vote is open: locked, and not decided. */
+let voting = new Set<string>();
 let ids: string[] = [];
 
 const SELECTIONS = [["C"], ["C", "B"], ["C", "B", "D"], ["1", "5", "B", "G"], ["4.2", "4.3"], ["5", "5-alt"]];
@@ -250,7 +254,10 @@ async function combined(page: Page, sel: string[]) {
 
 test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(900_000);
-  proposals = (await snapshot(request)).proposals;
+  const set = await snapshot(request);
+  proposals = set.proposals;
+  const decided = new Set(set.config.statuses.filter((d) => d.decided).map((d) => d.id));
+  voting = new Set(proposals.filter((p) => p.state === "open" && p.locked && !decided.has(p.status)).map((p) => p.id));
   ids = proposals.map((p) => p.id);
   for (const role of Object.keys(ROLES) as Role[]) {
     await as(browser, request, role, async (page) => {
@@ -476,17 +483,20 @@ rule("6b · a deleted-target citation warning survives a conflict joining the se
   });
 });
 
-// 7a and 7b are coupled: once 7b is fixed a reconsider row reads "Reopened", and a proposal whose latest event is a reconsider
-// (the chip then goes back to "Discussing") will need 7a to say what the chip should agree with.
-rule("7a · the status chip agrees with the latest history entry", undefined, () => {
+// A reconsider row reads "Reopened" (7b), and a proposal whose latest event is a reconsider (the chip then goes back to "Discussing")
+// will need 7a to say what the chip should agree with.
+rule("7a · the status chip says the vote is open, else agrees with the latest history entry", undefined, () => {
   let checked = 0;
   const bad = plainWording().flatMap((s) => {
     const latest = s.timelines.find((t) => t.label === "History")?.items.at(-1);
     if (!latest) return [];
     checked++;
+    if (voting.has(s.screen.match(/^Proposal #(\S+)/)![1]!))
+      return s.chip.startsWith("Vote open") ? [] : [`${where(s)}: chip "${s.chip}" but its vote is open`];
     return s.chip.startsWith(latest.head) ? [] : [`${where(s)}: chip "${s.chip}" but the latest history entry says "${latest.head}"`];
   });
   expect(checked, "pages with a History list").toBeGreaterThan(5);
+  expect(voting.size, "the fixture has an open vote").toBeGreaterThan(0);
   none(bad);
 });
 
