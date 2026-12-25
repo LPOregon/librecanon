@@ -33,6 +33,8 @@ export async function signIn(page: Page, who: Who = {}) {
     }),
   );
   await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
+  // The Text reads which proposals have suggested wording: none unless a spec serves some.
+  await page.route("**/api/passage-ideas/activity?*", (route) => route.fulfill({ json: [] }));
   // Admin reads the machine-review settings: none unless a spec serves them (the static preview has no Worker).
   await page.route("**/api/admin/review", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
 }

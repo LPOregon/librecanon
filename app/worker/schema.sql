@@ -216,7 +216,8 @@ CREATE TABLE passage_suggestions (
   FOREIGN KEY (set_id, offered_id) REFERENCES proposals (set_id, id),
   CHECK ((reviewed_by IS NULL) = (reviewed_at IS NULL)),
   CHECK (applied_rev IS NULL OR (reviewed_by IS NOT NULL AND applied_rev > source_rev)),
-  CHECK (offered_id IS NULL OR reviewed_at IS NULL),
+  -- A declined suggestion may still be put to the committee, and keeps who declined it (SPEC §5).
+  CHECK (offered_id IS NULL OR applied_rev IS NULL),
   CHECK ((start_column IS NULL) = (end_column IS NULL)),
   CHECK (withdrawn = 0 OR (reviewed_at IS NOT NULL AND applied_rev IS NULL AND offered_id IS NULL))
 ) STRICT;

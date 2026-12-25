@@ -1,0 +1,337 @@
+<script lang="ts">
+  // Suggested wording inside a proposal's note on the Text screen (SPEC §9): its reviewer answers, its suggester sees the answer.
+  import { untrack } from "svelte";
+  import { loadCommittee, refusalText, saveWrite, type CommitteePerson } from "../core/client";
+  import { isDecided } from "../core/decision";
+  import { wordChanges } from "../core/edit/changes";
+  import { effectiveText, newChanges } from "../core/edit/draft";
+  import { changeTitle, suggestTo } from "../core/edit/inline";
+  import { applySuggestion } from "../core/edit/suggestionTarget";
+  import { adoptedRange } from "../core/edit/workbench";
+  import { loadPassages, type SuggestionActivity } from "../core/passageClient";
+  import type { PassageRecord, WordingSuggestion } from "../core/passageIdeas";
+  import { activityChanged, markActivity, markOwnActivity, readActivity } from "../core/proposalActivity";
+  import { hashFor } from "../core/route";
+  import { loadSession, mayComment, mayPropose, session } from "../core/session";
+  import type { SetSnapshot, SnapProposal } from "../core/snapshot";
+  import { snapshot, writeRecovery } from "../core/state";
+  import RecoveryBar from "./RecoveryBar.svelte";
+
+  let {
+    set,
+    p,
+    rows,
+    owner,
+    onWritten,
+    toast,
+  }: {
+    set: SetSnapshot;
+    p: SnapProposal;
+    /** What the activity read says of this proposal; the record is read again when it changes. */
+    rows: readonly SuggestionActivity[];
+    /** Whose "seen" marks these are. */
+    owner: string | undefined;
+    /** The activity read is out of date. */
+    onWritten: () => void;
+    toast: (text: string) => void;
+  } = $props();
+
+  type Loaded = { record: PassageRecord; people: readonly CommitteePerson[] };
+  let loaded = $state.raw<Loaded | null>(null);
+  let failed = $state(false);
+  let section = $state<HTMLElement>();
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  /** A write here has no answer: the check stands beside it. */
+  let unsure = $state(false);
+  let asking = $state<string | null>(null);
+
+  let live = true;
+  let issued = 0;
+  let latest: Promise<void> | undefined;
+  /** Rejects unless a record was read, by this read or a newer one that overtook it: a write is not settled by seeing nothing. */
+  const read = (inSet = set.id, number = p.number): Promise<void> => (latest = readNow(inSet, number));
+  async function readNow(inSet: string, number: number) {
+    const [request, who] = [++issued, session.get()];
+    // Read even when the note has been closed: a lost answer may be checked from elsewhere on the page.
+    const current = () => request === issued && session.get() === who;
+    const [record, people] = await Promise.all([loadPassages(inSet, { number }, current), loadCommittee(inSet)]);
+    if (request !== issued) return latest;
+    if (!current()) throw new Error("The account changed.");
+    if (live) {
+      loaded = record && { record, people: people ?? [] };
+      // Without the roster, wording a member could put forward for someone else would be missing unsaid.
+      failed = !record || !people;
+    }
+    if (record) return;
+    // Someone who lost their role here can never read the record again: that settles it, or every write in the app would stay off.
+    // With nobody signed in there is no role to have lost, and asking could sign the reader back in under them.
+    if (who) await loadSession();
+    const now = session.get();
+    if (!who || !now || now.activityOwner !== who.activityOwner || mayComment(now, inSet))
+      throw new Error("Couldn’t read the suggested wording.");
+  }
+  const load = () =>
+    void read().catch(() => {
+      if (live) failed = true;
+    });
+  // Once the record is checked, a later write elsewhere is not this note's.
+  $effect(() => {
+    if ($writeRecovery === null) unsure = false;
+  });
+  // A role change alone does not reread an open note; the Worker still decides who may answer.
+  const version = $derived(`${p.number}:${p.revision}:${rows.map((r) => `${r.id}=${r.disposition}${r.open}${r.offered}`).join()}`);
+  $effect(() => {
+    void [version, $session];
+    untrack(load);
+  });
+  $effect(() => () => (live = false));
+
+  const record = $derived(loaded?.record);
+  // Shown here in full, so they are read.
+  $effect(() => {
+    if (record)
+      markActivity(
+        owner,
+        set.id,
+        p.number,
+        "suggestions",
+        record.suggestions.map((s) => s.suggestionId),
+      );
+  });
+  const left = $derived.by(() => {
+    void $activityChanged;
+    return new Set(readActivity(owner, set.id, p.number).left);
+  });
+
+  const redacted = $derived($snapshot?.visibility === "redacted");
+  const proposes = $derived(mayPropose($session, set.id));
+  const blocked = $derived(busy || $writeRecovery !== null || record?.revision !== p.revision);
+  const to = $derived(
+    loaded
+      ? suggestTo(
+          p,
+          { canSuggest: loaded.record.canSuggest, reviews: loaded.record.canDismiss, proposer: loaded.record.proposer },
+          redacted,
+        )
+      : "",
+  );
+  const full = $derived(hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "suggestions" }));
+
+  const isOpen = (s: WordingSuggestion) => s.disposition === "open" && !s.offeredId;
+  const isDeclined = (s: WordingSuggestion) => s.disposition === "dismissed" && !s.offeredId;
+  // Only related alternatives may have come since (SPEC §5).
+  const onWording = (s: WordingSuggestion) => !!record && s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
+  /** The words it was written on still stand where it was written. */
+  const fits = (s: WordingSuggestion) => onWording(s) && (!!p.behind || applied(s)?.excerpt === s.excerpt);
+  /** Someone who may not propose cannot ask the committee, so whoever may can do it for them. */
+  const forOther = (s: WordingSuggestion) =>
+    proposes && !s.mine && loaded!.people.some((x) => x.name === s.author && (x.role === "nonvoting" || x.role === "alternate"));
+  const shown = $derived(
+    (record?.suggestions ?? []).filter((s) => {
+      if (isOpen(s)) return record!.canDismiss || s.mine || forOther(s);
+      if (isDeclined(s)) return s.mine ? !left.has(s.suggestionId) : !record!.canDismiss && forOther(s);
+      return !!s.mine && !!s.offeredId;
+    }),
+  );
+  const credited = $derived([
+    ...new Set((record?.suggestions ?? []).filter((s) => (s.appliedRev ?? -1) >= record!.wordingFrom).map((s) => s.author)),
+  ]);
+  const applied = (s: WordingSuggestion) => applySuggestion(effectiveText(set, p, s.range.docId), s.range, s.replacement);
+  const canAsk = (s: WordingSuggestion) =>
+    p.state === "open" && !isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport && !p.behind && fits(s);
+
+  const keepFocus = () => section?.focus({ preventScroll: true });
+
+  async function send(
+    s: WordingSuggestion,
+    request: Parameters<typeof saveWrite>[0],
+    done: string | ((data: Record<string, unknown>) => string),
+    confirmed?: (data: Record<string, unknown>) => void,
+  ) {
+    const [inSet, number] = [set.id, p.number];
+    busy = true;
+    error = null;
+    unsure = false;
+    asking = null;
+    let said = typeof done === "string" ? done : "";
+    try {
+      const out = await saveWrite(
+        request,
+        (data) => {
+          if (typeof done !== "string") said = done(data);
+          confirmed?.(data);
+        },
+        () => read(inSet, number),
+      );
+      if (out.kind === "saved") toast(said);
+      else if (out.kind === "saved-refresh-failed") error = "Saved, but the page could not refresh. Reload to see it.";
+      else if (out.kind === "preflight-failed") error = out.message;
+      else if (out.kind === "refused") {
+        const why = out.refusal.error;
+        if (why === "signed-out") session.set(null);
+        error =
+          why === "stale-suggestion" || why === "stale-revision" || why === "suggestion-wording-changed"
+            ? `#${p.id} changed since this was suggested. Open the full record to compare.`
+            : refusalText(out.refusal);
+        const seen = await read().then(
+          () => true,
+          () => false,
+        );
+        // `conflict` also says the proposal moved or closed: the record tells which.
+        if (seen && record && ["suggestion-reviewed", "conflict", "not-found"].includes(why)) {
+          const now = record?.suggestions.find((x) => x.suggestionId === s.suggestionId);
+          error =
+            now && !now.offeredId && now.disposition === s.disposition
+              ? `#${p.id} changed or closed meanwhile, so nothing was done. This suggestion still stands.`
+              : "This suggestion was already answered or withdrawn. This is how it stands now.";
+        }
+      } else unsure = true;
+      if (out.kind !== "preflight-failed") onWritten();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+      // The button that was pressed may be gone; someone who went on to another field stays there.
+      const at = document.activeElement;
+      if (!at || at === document.body || section?.contains(at)) keepFocus();
+    }
+  }
+
+  const review = (s: WordingSuggestion, action: "accept" | "dismiss") =>
+    send(
+      s,
+      (post) => post(`/api/wording-suggestions/${s.suggestionId}/review`, { set: set.id, expectedRev: record!.revision, action }),
+      action === "accept" ? `#${p.id} now has ${s.author}’s wording.` : "Suggestion declined.",
+      (data) => {
+        if (action === "accept" && typeof data["revision"] === "number")
+          void markOwnActivity(set.id, p.number, "wording", data["revision"]);
+      },
+    );
+  const withdraw = (s: WordingSuggestion) =>
+    send(s, (post) => post(`/api/wording-suggestions/${s.suggestionId}/withdraw`, { set: set.id }), "Suggestion withdrawn.");
+
+  // Nothing is kept in the browser for this: sent again, the same offer by the same person answers with the amendment it made.
+  function ask(s: WordingSuggestion) {
+    const next = applied(s);
+    if (!next) return;
+    const { docId, start, end } = s.range;
+    const source = effectiveText(set, p, docId);
+    const expectedRev = record!.revision;
+    const [first] = adoptedRange(p.edits[docId] ?? [], [start, end]);
+    const body = async () => ({
+      set: set.id,
+      parent: p.number,
+      suggestionOffer: { suggestionId: s.suggestionId, expectedRev, range: s.range },
+      title: changeTitle(set, docId, first, s.excerpt, s.replacement),
+      // The Worker credits the suggester in the amendment's origin, which a redacted instance drops.
+      sections: [],
+      changes: await newChanges(set, p, [{ doc: docId, text: next.nextText }], () => source),
+    });
+    return send(
+      s,
+      async (post) => post("/api/propose", await body()),
+      (data) => `Proposed as amendment #${String(data["id"])}.`,
+    );
+  }
+</script>
+
+{#snippet askButton(s: WordingSuggestion, words: string)}
+  {#if canAsk(s)}<button type="button" class="btn is-plain is-wrap" disabled={blocked} onclick={() => void ask(s)}>{words}</button>{/if}
+{/snippet}
+
+<section class="suggestions" aria-label={`Suggested wording for #${p.id}`} tabindex="-1" bind:this={section}>
+  {#each credited as name (name)}<p class="meta">This wording was suggested by {name}.</p>{/each}
+  {#each shown as s (s.suggestionId)}
+    <article class="comment" data-suggestion={s.suggestionId}>
+      {#if s.mine}
+        <p class="meta">
+          {#if s.offeredId}
+            {#if s.disposition === "dismissed"}Declined by {s.reviewedBy}.{/if}
+            Your suggestion went to the committee as
+            <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: s.offeredId })}>#{s.offeredId}</a>.
+          {:else if isDeclined(s)}Declined by {s.reviewedBy}
+          {:else if isDecided(set, p)}Your suggestion was not answered before the committee decided #{p.id}.
+          {:else if record?.proposer === "gone"}Your suggestion is waiting, but #{p.id}’s author can no longer answer it.
+          {:else if p.locked}Your suggestion to {to} waits until the committee has decided #{p.id}.
+          {:else}Your suggestion to {to} is waiting.{/if}
+        </p>
+      {:else}
+        <p class="meta">{s.author} suggested a change{isDeclined(s) ? ` · Declined by ${s.reviewedBy}` : ""}</p>
+      {/if}
+      <p>
+        {#each wordChanges(s.excerpt, s.replacement) as c (c.key)}
+          {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
+          {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}{" "}
+        {/each}
+      </p>
+      {#if !s.offeredId}
+        {#if !fits(s)}
+          <p class="meta">#{p.id} changed since this was suggested. <a href={full}>Open it to compare</a></p>
+        {:else if record?.canEdit && isOpen(s)}
+          <p class="meta">Accepting makes this the wording of {record.proposer === "self" ? "your " : ""}#{p.id}.</p>
+        {/if}
+        {#if s.mine && !proposes && canAsk(s) && (isDeclined(s) || record?.proposer === "gone")}
+          <p class="meta">A voting member or the chair can still ask the committee to decide.</p>
+        {/if}
+        {#if asking === s.suggestionId}
+          <p role="alert">Withdraw this suggestion? It cannot be restored.</p>
+          <div class="toolbar">
+            <button type="button" class="btn" disabled={blocked} onclick={() => void withdraw(s)}>Withdraw suggestion</button>
+            <button
+              type="button"
+              class="btn is-plain"
+              onclick={() => {
+                asking = null;
+                keepFocus();
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        {:else}
+          <div class="toolbar">
+            {#if isOpen(s) && record?.canDismiss}
+              {#if record.canEdit && fits(s)}
+                <button type="button" class="btn" disabled={blocked} onclick={() => void review(s, "accept")}>Accept</button>
+              {/if}
+              <button type="button" class="btn is-plain" disabled={blocked} onclick={() => void review(s, "dismiss")}>Decline</button>
+            {/if}
+            {#if s.mine && proposes}{@render askButton(s, "Ask the committee to decide")}
+            {:else if forOther(s)}{@render askButton(s, "Propose as an amendment")}{/if}
+            {#if s.mine && isOpen(s)}
+              <button
+                type="button"
+                class="btn is-plain"
+                disabled={blocked}
+                onclick={() => {
+                  asking = s.suggestionId;
+                  keepFocus();
+                }}
+              >
+                Withdraw
+              </button>
+            {:else if s.mine}
+              <button
+                type="button"
+                class="btn is-plain"
+                onclick={() => {
+                  markActivity(owner, set.id, p.number, "left", [s.suggestionId]);
+                  keepFocus();
+                }}
+              >
+                Leave it
+              </button>
+            {/if}
+          </div>
+        {/if}
+      {/if}
+    </article>
+  {/each}
+  {#if failed}
+    <p class="notice" role="status">Couldn’t read the suggested wording.</p>
+    <div class="toolbar"><button type="button" class="btn is-plain" onclick={load}>Try again</button></div>
+  {/if}
+  {#if unsure}<RecoveryBar />{/if}
+  {#if error}<p class="notice" role="alert">{error}</p>{/if}
+</section>

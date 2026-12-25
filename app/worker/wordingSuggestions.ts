@@ -3,7 +3,7 @@ import { linesOfWording } from "../core/edit/split";
 import { sha256Hex } from "../core/hash";
 import { inputProblems } from "../core/merge/blank-lines";
 import { splitlines } from "../core/merge/merge";
-import { IDEA_ID, type SuggestionRange } from "../core/passageIdeas";
+import { IDEA_ID, SUGGESTED_BY, type SuggestionRange } from "../core/passageIdeas";
 import {
   finishWrite,
   parseSuggestionRange,
@@ -52,6 +52,7 @@ type StoredSuggestion = {
   end_column: number | null;
   replacement: string;
   author_fingerprint: string;
+  author_name: string;
   reviewed_at: string | null;
   applied_rev: number | null;
   offered_id: string | null;
@@ -117,6 +118,7 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
       : refuse(409, "conflict");
   if (target.state !== "open" || target.lock_state === "decided") return refuse(409, "locked");
   if (target.passed_first !== null) return refuse(409, "passed-first");
+  if (target.declared) return refuse(409, "minority-report");
   if (target.rev !== sourceRev) return stale();
   const source = await wordingAt(ctx, set, target, range, replacement);
   if (source instanceof Response) return source;
@@ -127,6 +129,7 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
     "comment",
     [
       targetGuard(db, set, target),
+      guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND ${NOT_DECLARED})`, set, target.id),
       ...source.guards,
       db
         .prepare(
@@ -290,7 +293,7 @@ export async function prepareSuggestionOffer(
   set: string,
   parent: unknown,
   draft: Draft,
-): Promise<undefined | Response | { guards: D1Statement[]; link(id: string): D1Statement }> {
+): Promise<undefined | Response | { credit: string | null; guards: D1Statement[]; link(id: string): D1Statement }> {
   const input = ctx.body["suggestionOffer"];
   if (input === undefined) return undefined;
   if (
@@ -318,8 +321,9 @@ export async function prepareSuggestionOffer(
       ? created({ id: suggestion.offered_id, number: existing.number, revision: 1 })
       : refuse(409, "suggestion-reviewed");
   }
-  if (suggestion.reviewed_at !== null) return refuse(409, "suggestion-reviewed");
-  if (target.state !== "open" || target.lock_state !== "considering" || target.rev !== expectedRev) return stale();
+  // Open or dismissed may still go to the committee; used and withdrawn may not.
+  if (suggestion.applied_rev !== null || suggestion.withdrawn) return refuse(409, "suggestion-reviewed");
+  if (target.state !== "open" || target.lock_state === "decided" || target.rev !== expectedRev) return stale();
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);
   if (source instanceof Response) return source;
   const submitted = draft.changes[0];
@@ -333,14 +337,22 @@ export async function prepareSuggestionOffer(
     replacement === source.wording
   )
     return refuse(409, "suggestion-wording-changed");
+  // Put to the committee by someone else, the amendment credits the suggester, except where names are hidden (SPEC §20).
+  const visibility =
+    suggestion.author_fingerprint === member.fingerprint
+      ? null
+      : ((await db.prepare("SELECT visibility FROM instance_settings WHERE id = 1").first<{ visibility: string }>())?.visibility ??
+        "redacted");
   return {
+    credit: visibility === null || visibility === "redacted" ? null : `${SUGGESTED_BY}${suggestion.author_name}`,
     guards: [
+      ...(visibility === null ? [] : [guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", visibility)]),
       targetGuard(db, set, target),
       ...source.guards,
       ...baseGuards(db, set, [], source.bases),
       guard(
         db,
-        "EXISTS (SELECT 1 FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ? AND reviewed_at IS NULL AND offered_id IS NULL)",
+        "EXISTS (SELECT 1 FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ? AND offered_id IS NULL AND applied_rev IS NULL AND withdrawn = 0)",
         set,
         suggestionId,
       ),

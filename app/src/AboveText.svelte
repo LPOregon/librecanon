@@ -3,6 +3,7 @@
   import { loadCommittee } from "../core/client";
   import { ownParent } from "../core/edit/draft";
   import { fmtDate } from "../core/format";
+  import type { SuggestionActivity } from "../core/passageClient";
   import type { IdeaSummary } from "../core/passageIdeas";
   import { activityChanged, markVisit, readActivity, readIdeaMentions } from "../core/proposalActivity";
   import { heldOver } from "../core/proposalView";
@@ -14,6 +15,8 @@
     set,
     who,
     ideas,
+    suggestions,
+    unchecked,
     owner,
     updated,
     reach,
@@ -21,6 +24,10 @@
     set: SetSnapshot;
     who: { name: string; role: string };
     ideas: readonly IdeaSummary[];
+    /** Suggested wording on open proposals; undefined until it is read. */
+    suggestions: ReadonlyMap<number, readonly SuggestionActivity[]> | undefined;
+    /** That read failed. */
+    unchecked: boolean;
     /** Whose "seen" marks these are; undefined until known. */
     owner: string | undefined;
     updated: readonly SnapProposal[];
@@ -28,17 +35,21 @@
     reach: (at: { proposal: string; comment?: number } | { ideaId: string }) => boolean;
   } = $props();
 
-  // Names are needed only to tell "@Ann Lee" from "@Ann"; the roster is not read when no comment names anyone.
+  // The roster tells "@Ann Lee" from "@Ann", and a member's own unfiled wording from wording the chair must file. Not read otherwise.
   const setId = $derived(set.id);
   const named = $derived(set.proposals.some((p) => p.comments.some((c) => c.body.includes("@"))));
-  let people = $state.raw<readonly { name: string }[] | null>(null);
-  /** Without the roster "@Ann Lee" would read as naming Ann, so no name on a proposal is shown. */
+  const unfiled = $derived(
+    who.role === "chair" && ideas.some((i) => i.changes?.length && !i.filed && !i.resolvedAt && i.author !== who.name),
+  );
+  const needed = $derived(named || unfiled);
+  let people = $state.raw<readonly { name: string; role: string }[] | null>(null);
+  /** Without the roster "@Ann Lee" would read as naming Ann, and a member's wording as the chair's to file: neither is shown. */
   let unread = $state(false);
   $effect(() => {
     void who.name;
     people = null;
     unread = false;
-    if (!named) return;
+    if (!needed) return;
     let live = true;
     void loadCommittee(setId).then((list) => {
       if (!live) return;
@@ -50,30 +61,43 @@
 
   const waiting = $derived.by(() => {
     void $activityChanged;
-    if (!owner || (named && !people)) return null;
+    if (!owner || (needed && !people)) return null;
     const seen = {
       mentions: (number: number) => readActivity(owner, set.id, number).mentions,
       ideas: readIdeaMentions(owner, set.id),
     };
-    const all = waitingFor(set, who, people ?? [], ideas, seen, new Date().toLocaleDateString("en-CA"));
-    return unread ? all.filter((w) => w.kind !== "mention") : all;
+    const rows = [...(suggestions ?? [])].flatMap(([number, list]) => list.map(({ id, ...row }) => ({ ...row, number, suggestionId: id })));
+    const left = (number: number) => readActivity(owner, set.id, number).left;
+    const today = new Date().toLocaleDateString("en-CA");
+    const all = waitingFor(set, who, people ?? [], ideas, seen, today, rows, left);
+    return unread ? all.filter((w) => w.kind !== "mention" && w.kind !== "unfiled") : all;
   });
 
   const proposalOf = (id: string) => set.proposals.find((p) => p.id === id)!;
   const label = (w: Waiting): string => {
     if (w.kind === "mention") return `${w.by} named you in a comment on #${w.proposal}`;
     if (w.kind === "idea-mention") return `${w.by} named you in a comment on “${w.title}”`;
+    if (w.kind === "unfiled") return `${w.by} suggested wording for “${w.title}”`;
     const p = proposalOf(w.proposal);
+    if (w.kind === "suggestion") return `${w.by} suggested a change to ${p.author === who.name ? "your " : ""}#${p.id}`;
+    // The row does not say who declined: the author or the chair could have.
+    if (w.kind === "declined") return `Your suggestion on #${p.id} was declined`;
     if (w.kind === "vote-open") return `#${p.id}: the vote is open`;
     if (w.kind === "held-over-due") return `#${p.id} was held over to ${fmtDate(heldOver(set, p)!.to)}`;
     return `#${p.id} is adopted and not yet folded into #${ownParent(set, p)?.id}`;
   };
   const hrefOf = (w: Waiting): string =>
-    w.kind === "idea-mention"
+    "ideaId" in w
       ? hashFor({ kind: "idea", set: set.id, ideaId: w.ideaId })
-      : hashFor({ kind: "proposal", set: set.id, id: w.proposal, ...(w.kind === "mention" && { activity: "comments" as const }) });
+      : hashFor({
+          kind: "proposal",
+          set: set.id,
+          id: w.proposal,
+          ...(w.kind === "mention" && { activity: "comments" as const }),
+          ...("suggestionId" in w && { activity: "suggestions" as const }),
+        });
   const targetOf = (w: Waiting) =>
-    w.kind === "idea-mention" ? { ideaId: w.ideaId } : { proposal: w.proposal, ...(w.kind === "mention" && { comment: w.comment }) };
+    "ideaId" in w ? { ideaId: w.ideaId } : { proposal: w.proposal, ...(w.kind === "mention" && { comment: w.comment }) };
   function follow(event: MouseEvent, at: Parameters<typeof reach>[0]) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (reach(at)) event.preventDefault();
@@ -83,12 +107,17 @@
 {#if waiting}
   <div class="toolbar no-print" role="group" aria-label="Waiting for you">
     <span class="meta">Waiting for you</span>
-    {#each waiting as w (`${w.kind}:${"ideaId" in w ? w.ideaId : w.proposal}:${"comment" in w ? w.comment : ""}`)}
+    {#each waiting as w (`${w.kind}:${"ideaId" in w ? w.ideaId : w.proposal}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`)}
       <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
     {:else}
-      {#if !unread}<span class="meta">Nothing is waiting for you.</span>{/if}
+      {#if !unread && suggestions}<span class="meta">Nothing is waiting for you.</span>{/if}
     {/each}
-    {#if unread}<span class="meta">Couldn’t check who is named in comments. Reload to try again.</span>{/if}
+    {#if unread}<span class="meta">
+        Couldn’t check {[named && "who is named in comments", unfiled && "whose wording is waiting to be filed"]
+          .filter(Boolean)
+          .join(" or ")}. Reload to try again.
+      </span>{/if}
+    {#if unchecked}<span class="meta">Couldn’t check for suggested wording. Reload to try again.</span>{/if}
   </div>
 {/if}
 {#if updated.length}

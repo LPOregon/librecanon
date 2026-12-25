@@ -5,7 +5,19 @@
   import { editsOf as diffEdits } from "../../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit } from "../../core/merge/merge";
   import { drawnBlocks } from "../../core/drawn";
-  import { articleCounts, competing, drawnProposals, isOwn, listed, missingReason, openCounts, typeOn } from "../../core/edit/inline";
+  import {
+    articleCounts,
+    competing,
+    drawnProposals,
+    isOwn,
+    listed,
+    missingReason,
+    openCounts,
+    suggestTo,
+    typeOn,
+    type Standing,
+  } from "../../core/edit/inline";
+  import { isDecided } from "../../core/decision";
   import { fmtLocalDate } from "../../core/format";
   import { shownUnits, textBlocks, tocOf } from "../../core/outline";
   import { groupHunks } from "../../core/redline";
@@ -22,7 +34,7 @@
   import { adoptedRange, targetRange } from "../../core/edit/workbench";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
   import { quoteWithin, type IdeaSummary } from "../../core/passageIdeas";
-  import { loadPassages } from "../../core/passageClient";
+  import { loadPassages, loadSuggestionActivity, SuggestionActivityDenied, type SuggestionActivity } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
   import { refusalText, saveWrite } from "../../core/client";
   import {
@@ -47,9 +59,9 @@
   import { commentOn } from "../commentOn";
   import { markAt, paint, rangeOf, type Mark } from "../commentMarks";
   import { cutText, forgetComment, openComment, restoreComment } from "../textComment";
-  import { activityChanged, activityOwner, markNewest, readActivity, readNewest } from "../../core/proposalActivity";
+  import { activityChanged, activityOwner, forgetPrivateActivity, markNewest, readActivity, readNewest } from "../../core/proposalActivity";
   import { updatedProposals } from "../../core/waiting";
-  import { change, forget, isDirty, keyOf, restore } from "../textDraft";
+  import { change, forget, isDirty, keyOf, restore, type How } from "../textDraft";
   import Porcupine from "../Porcupine.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
@@ -132,6 +144,7 @@
   const typist = $derived({
     name: $session?.name,
     mayPropose: mayPropose($session, set.id),
+    mayComment: mayComment($session, set.id),
     chair: $session?.roles[set.id] === "chair",
     redacted: $snapshot?.visibility === "redacted",
   });
@@ -160,14 +173,92 @@
       : -1,
   );
 
+  /** Someone else's proposal that is still being drafted: its record says whether this person suggests to its author or reviews it. */
+  const asking = $derived(
+    typing?.target && typingOn && $session && !isOwn(typingOn, typist) && !typingOn.locked && !isDecided(set, typingOn)
+      ? `${set.id}:${typingOn.number}:${typing.owner}`
+      : null,
+  );
+  let answer = $state.raw<{ key: string; standing?: Standing } | null>(null);
+  let askAgain = $state(0);
+  $effect(() => {
+    void askAgain;
+    const key = asking;
+    answer = null;
+    if (key === null) return;
+    const [inSet, number] = untrack(() => [set.id, typingOn!.number] as const);
+    let current = true;
+    void loadPassages(inSet, { number }, () => current)
+      .then((record) => {
+        if (current)
+          answer = {
+            key,
+            ...(record && { standing: { canSuggest: record.canSuggest, reviews: record.canDismiss, proposer: record.proposer } }),
+          };
+      })
+      .catch(() => {
+        if (current) answer = { key };
+      });
+    return () => (current = false);
+  });
+  const standing = $derived(asking !== null && answer?.key === asking ? answer.standing : undefined);
+  const reading = $derived(asking === null || standing ? null : answer?.key === asking ? "failed" : "waiting");
+  const suggestee = $derived(typingOn && standing ? suggestTo(typingOn, standing, typist.redacted) : "");
+  /** The card is waiting to learn whether a suggestion landed: its words stay as they were sent. */
+  let held = $state(false);
+
   /** Which sends the card offers on a proposal; null when it can no longer be changed here. */
   const typingHow = $derived.by(() => {
     const d = typing;
     if (!d?.target || !typingOn) return null;
     // Signed out, nobody's rights are known: the card keeps the send it was opened with, switched off.
-    if (!$session) return { save: d.mode === "edit", agree: d.mode === "agree" };
-    return typeOn(set, typingOn, cur.id, [d.start, d.end], typist);
+    if (!$session)
+      return {
+        save: d.mode === "edit",
+        agree: d.mode === "agree",
+        suggest: d.mode === "suggest",
+        amend: d.mode === "amend",
+        reopens: false,
+      };
+    return typeOn(set, typingOn, cur.id, [d.start, d.end], typist, standing);
   });
+  // The record's answer can turn a suggestion into an amendment, an edit of one's own, or back. Words whose send was already offered
+  // stay what they were typed as, or a private suggestion could turn public under the pointer: the card offers the other way instead.
+  let settledKey = "";
+  $effect(() => {
+    const [d, can] = [typing, typingHow];
+    if (!d || !can || !$session || reading) return;
+    const offeredNow = d.mode === "suggest" ? can.suggest : d.mode === "amend" ? can.amend : true;
+    if (offeredNow) return void (settledKey = keyOf(d));
+    if (d.filingKey || (isDirty(d) && settledKey === keyOf(d))) return;
+    const mode = can.save ? "edit" : can.amend ? "amend" : can.suggest ? "suggest" : null;
+    if (mode) untrack(() => switchMode({ ...d, mode }, d));
+  });
+  /** The words typed as one kind of send carried on as another, unless this browser holds other words there already. */
+  function carryOn(d: TextDraft, mode: TextDraft["mode"]): TextDraft | null {
+    // An amendment's title is its own: the author's next wording does not rename the proposal.
+    const next: TextDraft = { ...d, mode, filingKey: undefined, ...(mode === "edit" && { title: null }) };
+    const there = restore(set, { ...next, text: d.initial, title: null, reason: "" }, typingOn);
+    if (there === "full" || isDirty(there)) {
+      toaster?.show("This browser holds another change for this paragraph. Copy these words, then discard them to go on with it.");
+      return null;
+    }
+    switchMode(next, d);
+    settledKey = keyOf(next);
+    return next;
+  }
+  async function switchTo(d: TextDraft, mode: TextDraft["mode"]) {
+    if (!carryOn(d, mode)) return;
+    await tick();
+    document.querySelector<HTMLElement>(".draft-row textarea")?.focus();
+  }
+  function switchMode(next: TextDraft, was: TextDraft) {
+    const kept = isDirty(was) ? next : restore(set, next, typingOn);
+    if (kept === "full") return openFull(next);
+    forget(was);
+    textDraft.set(kept);
+    change(set, {}, typingOn);
+  }
 
   // The text with every open proposal drawn in place. Units and notes come from all of them, so hiding one moves nothing.
   const drawn = $derived(drawnProposals(set, cur.id));
@@ -375,6 +466,8 @@
   };
   /** The paragraph a finger touched: it offers Change and Comment rather than taking the keyboard over at once. */
   let tapped = $state<number | null>(null);
+  /** A sentence that proposals already change was clicked on its plain words: the paragraph's first line, and which proposals. */
+  let offered = $state<{ line: number; ids: string[] } | null>(null);
   const openFromWords = (event: MouseEvent) => {
     const target = event.target as Element;
     if (target.closest("a, button, summary, input, textarea, label, .change-card") || !getSelection()?.isCollapsed) return;
@@ -386,20 +479,27 @@
     const line = Number(para?.dataset["para"]?.split("-")[0]);
     const block = para ? paraHolding(line) : undefined;
     // Whoever cannot type has nothing else a click could mean: anywhere on a changed sentence opens its note.
+    offered = null;
     const words = target.closest<HTMLElement>(
-      typist.mayPropose ? "del[data-owners], ins[data-owners], .contested[data-owners], .versions [data-owners]" : "[data-owners]",
+      typist.mayComment ? "del[data-owners], ins[data-owners], .contested[data-owners], .versions [data-owners]" : "[data-owners]",
     );
     if (words) {
       const owners = words.dataset["owners"]!.split(" ");
-      const own = owners.length === 1 ? set.proposals.find((p) => p.id === owners[0] && isOwn(p, typist)) : undefined;
+      const only = owners.length === 1 ? set.proposals.find((p) => p.id === owners[0]) : undefined;
       // A finger gets the note first: it offers Change without taking the keyboard over.
-      if (own && block && !matchMedia("(pointer: coarse)").matches && typeOn(set, own, cur.id, spanOf(block), typist))
-        return changeWording(own, ...spanOf(block));
+      if (only && block && !matchMedia("(pointer: coarse)").matches && typeOn(set, only, cur.id, spanOf(block), typist)?.inPlace)
+        return changeWording(only, ...spanOf(block));
       const unit = words.closest<HTMLElement>("[data-unit]")?.dataset["unit"];
       if (unit !== undefined) void showNotes(Number(unit), owners, "nearest");
       return;
     }
-    if (!para || !block || block.kind !== "para" || !typist.mayPropose) return;
+    if (!para || !block || block.kind !== "para" || !typist.mayComment) return;
+    const changed = target.closest<HTMLElement>("[data-owners]")?.dataset["owners"]?.split(" ");
+    if (changed) {
+      if (typing && isDirty(typing)) return toaster?.show("Propose or discard your change first.");
+      offered = { line: block.start, ids: changed };
+      return;
+    }
     if (matchMedia("(pointer: coarse)").matches) {
       tapped = block.start;
       return;
@@ -412,7 +512,7 @@
 
   const captionOf = (d: TextDraft): string => {
     if (d.target) {
-      const whose = d.mode === "agree" && typingOn ? `${typingOn.author}'s` : "your";
+      const whose = d.mode !== "edit" && typingOn ? (typist.redacted ? "the author's" : `${typingOn.author}'s`) : "your";
       return `You are typing on ${whose} wording in #${d.target.id}.`;
     }
     const others = drawn.some((p) => p.edits[cur.id]!.some((e) => touchesHunk(e, d)));
@@ -426,8 +526,11 @@
   function openDraft(start: number, end: number, target?: SnapProposal, at?: number | Seed["highlight"]) {
     const owner = $session?.activityOwner;
     const sha = currentSha;
-    if (!sha || (!target && !typist.mayPropose)) return;
+    if (!sha || (!target && !typist.mayComment)) return;
     if (!owner) {
+      if (target) return navigate({ kind: "proposal", set: set.id, id: target.id });
+      // The full editor proposes, which this person may not.
+      if (!typist.mayPropose) return toaster?.show("Reload the page to suggest a change.");
       coverage = null;
       editProposal = undefined;
       edit = { passages: [{ docId: cur.id, start, end, baseSha: sha }] };
@@ -445,7 +548,16 @@
       start: from,
       end: to,
       target: target ? { id: target.id, revision: target.revision } : null,
-      mode: !target ? "new" : typist.chair && !isOwn(target, typist) ? "agree" : "edit",
+      // Until the record is read, wording still being drafted is taken as a suggestion.
+      mode: !target
+        ? typist.mayPropose
+          ? "new"
+          : "idea"
+        : isOwn(target, typist) && !target.locked
+          ? "edit"
+          : typeOn(set, target, cur.id, [start, end], typist)?.amend
+            ? "amend"
+            : "suggest",
       adopted: cur.base.text,
       baseSha: sha,
       writtenOn,
@@ -460,25 +572,40 @@
         return document.querySelector<HTMLElement>(".draft-row textarea")?.focus();
       if (isDirty(typing)) return toaster?.show("Propose or discard your change first.");
     }
-    const held = restore(set, d, target);
+    let kept = restore(set, d, target);
+    // Words typed before a vote opened or closed are stored as what they were then, also on one's own proposal.
+    if (target && kept !== "full" && !isDirty(kept))
+      for (const mode of ["suggest", "amend", ...(typist.redacted && typist.mayPropose ? (["edit"] as const) : [])] as const) {
+        const other = mode === d.mode ? "full" : restore(set, { ...d, mode }, target);
+        if (other !== "full" && isDirty(other)) {
+          kept = other;
+          break;
+        }
+      }
+    if (kept !== "full" && isDirty(kept)) settledKey = keyOf(kept);
     const block = paraHolding(from);
     // Wording that runs past the paragraph, or a draft holding more than the card shows, needs the full editor.
-    if (held === "full" || !block || to > spanOf(block)[1]) return openFull(held === "full" ? d : held);
+    if (kept === "full" || !block || to > spanOf(block)[1]) return openFull(kept === "full" ? d : kept);
     // Words highlighted stay selected and a clicked place keeps the caret; a draft carried on from starts at its end.
-    const fresh = held.text === initial;
-    const spot = fresh && typeof at === "number" ? Math.min(at, initial.length) : held.text.length;
+    const fresh = kept.text === initial;
+    const spot = fresh && typeof at === "number" ? Math.min(at, initial.length) : kept.text.length;
     caretStart = (fresh && typeof at === "object" && highlightIn(initial, at)) || [spot, spot];
     tapped = null;
-    textDraft.set(held);
+    offered = null;
+    textDraft.set(kept);
   }
   /** The full editor on the same passage, which carries on from what this browser holds: nothing is written here, or an untouched field would erase it. */
   function openFull(d: TextDraft) {
     textDraft.set(null);
+    // The full editor files or saves a proposal: never what was typed as a suggestion.
+    if (d.mode === "idea") return void toaster?.show("This paragraph can’t be changed here.");
+    if (d.mode === "suggest") return navigate({ kind: "proposal", set: set.id, id: d.target!.id });
     coverage = null;
     editProposal = d.target ? set.proposals.find((x) => x.id === d.target!.id) : undefined;
     edit = {
       passages: [{ docId: d.doc, start: d.span[0], end: d.span[1], baseSha: d.baseSha }],
       ...(d.mode === "agree" && { agree: {} }),
+      ...(d.mode === "amend" && { amend: true as const }),
     };
   }
   /** Change the wording of `p` on the paragraph at [start, end): typed in place where it can be, else in the full editor. */
@@ -486,12 +613,14 @@
     const how = typeOn(set, p, cur.id, [start, end], typist);
     if (!how) return;
     if (how.inPlace) return openDraft(start, end, p);
+    // A suggestion that cannot be typed in place is made on the proposal's own page.
+    if (!how.save && !how.agree && !how.amend) return navigate({ kind: "proposal", set: set.id, id: p.id });
     // This document first: the editor opens on the screen that holds its first passage.
     const passages = [cur, ...set.documents.filter((d) => d.id !== cur.id)].flatMap((d) => changedSeeds(set, p, d.id));
     if (!passages.length) return navigate({ kind: "proposal", set: set.id, id: p.id });
     coverage = null;
     editProposal = p;
-    edit = { passages, ...(how.agree && !how.save && { agree: {} }) };
+    edit = { passages, ...(!how.save && (how.agree ? { agree: {} } : { amend: true as const })) };
   }
   /** The paragraph in this unit that `p` changes: what "Change the wording" types on. */
   const wordingRange = (p: SnapProposal, u: (typeof units)[number]): [number, number] => {
@@ -509,10 +638,13 @@
     await tick();
     document.querySelector<HTMLElement>(`[data-change="${d.start}"]`)?.focus();
   }
-  async function sent(how: "new" | "save" | "agree", id: string, rivals: string[], key: string) {
+  async function sent(how: How, id: string, rivals: string[], key: string, to: string) {
     // The answer may come after another paragraph or document was opened: only the draft that was sent is put away.
     const now = textDraft.get();
     const start = now && keyOf(now) === key ? now.start : -1;
+    // An amendment is not drawn in the text: its parent's note lists it.
+    const noted = (how === "amend" && now?.target?.id) || id;
+    if (how === "suggest" || how === "idea") refetch++;
     if (start >= 0) textDraft.set(null);
     draftsRead++;
     toaster?.show(
@@ -520,18 +652,26 @@
         ? `Recorded: #${id} now reads as the committee agreed.`
         : how === "save"
           ? `Saved #${id}.`
-          : `Proposed as #${id}.${rivals.length ? ` It competes with ${listed(rivals)}.` : ""}`,
+          : how === "suggest"
+            ? `Sent${to ? ` to ${to}` : ""}.`
+            : how === "amend"
+              ? `Proposed as amendment #${id}.`
+              : how === "idea"
+                ? "Sent to the chair."
+                : `Proposed as #${id}.${rivals.length ? ` It competes with ${listed(rivals)}.` : ""}`,
     );
     if (start < 0) return;
+    // Its card takes the keyboard once the list is read again.
+    if (how === "idea") landing = id;
     await tick();
     // The button that was pressed is gone: the keyboard carries on from the new note.
-    const holding = units.filter((u) => notesOf(u).some((p) => p.id === id));
+    const holding = units.filter((u) => notesOf(u).some((p) => p.id === noted));
     // A proposal can change several passages: the one just typed on is the one to come back to.
     const unit = holding.find((u) => u.lo <= start && start < u.hi) ?? holding[0];
     if (!unit) return document.querySelector<HTMLElement>(`[data-change="${start}"]`)?.focus();
-    await showNotes(unit.first, [id], "nearest");
+    await showNotes(unit.first, [noted], "nearest");
     document
-      .querySelector<HTMLElement>(`[data-unit="${unit.first}"] .notes [data-proposal-id="${id}"] .note-head`)
+      .querySelector<HTMLElement>(`[data-unit="${unit.first}"] .notes [data-proposal-id="${noted}"] .note-head`)
       ?.focus({ preventScroll: true });
   }
 
@@ -598,7 +738,7 @@
   $effect(() => {
     if ($pendingResume && !$pendingResume.passage) moreOpen = true;
   });
-  // Suggest wording opens where the passage sat, between the surrounding blocks.
+  // The full editor opens where the passage sat, between the surrounding blocks.
   const cut = $derived.by(() => {
     const seed = edit?.passages[0];
     if (editProposal || !seed || seed.docId !== cur.id || seed.start >= seed.end) return null;
@@ -676,6 +816,49 @@
     };
   });
 
+  // Suggested wording on every open proposal of the set: "Waiting for you" is not only about the document on screen.
+  let suggestions = $state.raw<{ who: typeof $session; setId: string; byNumber: Map<number, SuggestionActivity[]> }>();
+  let unchecked = $state(false);
+  const openNumbers = $derived(
+    set.proposals
+      .filter((p) => p.state === "open")
+      .map((p) => p.number)
+      .join(","),
+  );
+  const suggested = $derived(suggestions?.who === $session && suggestions?.setId === set.id ? suggestions.byNumber : undefined);
+  $effect(() => {
+    const who = $session;
+    const setId = set.id;
+    const numbers = openNumbers ? openNumbers.split(",").map(Number) : [];
+    void refetch;
+    unchecked = false;
+    if (!mayComment(who, setId)) return;
+    const controller = new AbortController();
+    let issued = 0;
+    const read = async () => {
+      const sequence = ++issued;
+      const current = () => sequence === issued && !controller.signal.aborted && session.get() === who;
+      try {
+        const byNumber = await loadSuggestionActivity(setId, numbers, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
+        if (!byNumber || !current()) return;
+        suggestions = { who, setId, byNumber };
+        unchecked = false;
+      } catch (error) {
+        if (!current()) return;
+        const denied = error instanceof SuggestionActivityDenied;
+        if (who && denied) void forgetPrivateActivity(who, setId, current);
+        if (denied) suggestions = undefined;
+        unchecked = !denied;
+      }
+    };
+    void read();
+    const stop = watchPassage(read);
+    return () => {
+      controller.abort();
+      stop();
+    };
+  });
+
   let refetch = $state(0);
   let toaster: { show: (text: string) => void } | undefined = $state();
   /** The section whose link the clipboard refused, and the link, to copy by hand. */
@@ -686,27 +869,6 @@
       manualLink = null;
       toaster?.show("Link copied");
     } else manualLink = { line, url };
-  }
-  /** "Suggest wording": the editor opens to save an idea, titled from the heading above. */
-  function ideaAt(seed: Seed) {
-    if (!seed.baseSha) return;
-    const title =
-      ([...blocks].reverse().find((h) => h.kind === "heading" && h.line <= seed.start) as { text: string } | undefined)?.text.slice(
-        0,
-        120,
-      ) ?? "";
-    coverage = null;
-    edit = {
-      passages: [seed],
-      capture: {
-        ideaId: crypto.randomUUID(),
-        title,
-        saved: () => {
-          refetch++;
-          toaster?.show(`Saved. Only people with a role in ${set.config.name} can see it.`);
-        },
-      },
-    };
   }
   // The comment being written on this text: this person's, and not while the full editor is open.
   const commenting = $derived(
@@ -990,7 +1152,27 @@
 
 <!-- The keyboard's and a finger's way to type on a paragraph; a mouse just clicks the words. -->
 {#snippet paraTools(line: number)}
-  {#if typist.mayPropose && !edit && paraAt.has(line)}
+  {#if offered?.line === line && !edit && paraAt.has(line)}
+    {@const span = spanOf(paraAt.get(line)!)}
+    {@const on = set.proposals.filter((p) => offered!.ids.includes(p.id))}
+    <div class="toolbar no-print" role="group" aria-label="This sentence is already changed">
+      <p class="meta">{listed(on.map((p) => p.id))} already {on.length === 1 ? "changes" : "change"} this sentence.</p>
+      {#each on.filter((p) => typeOn(set, p, cur.id, span, typist)) as p (p.id)}
+        <button type="button" class="btn" onclick={() => changeWording(p, ...span)}>
+          {typist.redacted || (isOwn(p, typist) && !p.locked)
+            ? "Change"
+            : typeOn(set, p, cur.id, span, typist)?.amend
+              ? "Propose an amendment to"
+              : "Suggest a change to"}
+          #{p.id}
+        </button>
+      {/each}
+      <button type="button" class="btn is-plain" onclick={() => void openDraft(...span)}>
+        {typist.mayPropose ? "Propose" : "Suggest"} a different wording
+      </button>
+    </div>
+  {/if}
+  {#if typist.mayComment && !edit && paraAt.has(line)}
     {@const span = spanOf(paraAt.get(line)!)}
     <div class="para-tools no-print" class:is-open={tapped === line}>
       <button type="button" class="btn is-plain" data-change={line} onclick={() => void openDraft(...span)}>
@@ -1017,12 +1199,13 @@
       <div class="text-row draft-row">
         <div class="text-cell">
           <div class="no-print">
-            <!-- Read-only while a send is in flight: words typed then would be lost when it lands. -->
+            <!-- Read-only while a send is in flight: words typed then would be lost when it lands. And until it is known whether
+              anything typed can be sent; a chair can always record the wording. -->
             <ChangeField
               text={d.text}
               caption={captionOf(d)}
               caret={caretStart}
-              readonly={$writeRecovery === "pending"}
+              readonly={$writeRecovery === "pending" || held || (reading !== null && !typingHow?.agree)}
               onInput={(text) => change(set, { text }, typingOn)}
             />
           </div>
@@ -1034,13 +1217,23 @@
             {set}
             {d}
             p={typingOn}
-            save={typingHow?.save ?? false}
-            agree={typingHow?.agree ?? false}
+            can={typingHow}
+            to={suggestee}
+            gone={standing?.proposer === "gone"}
+            redacted={typist.redacted}
+            {reading}
+            bind:held
+            onRead={() => askAgain++}
             {stale}
             onType={(patch) => change(set, patch, typingOn)}
             onSent={sent}
             onDiscard={() => void discardDraft()}
-            onFull={() => openFull(d)}
+            onSwitch={(mode) => void switchTo(d, mode)}
+            onFull={() => {
+              // From a suggestion the chair goes on to record agreed wording; the full editor makes no suggestions.
+              const on = d.mode === "suggest" ? carryOn({ ...d, title: null, reason: "" }, "agree") : d;
+              if (on) openFull(on);
+            }}
           />
         </div>
       </div>
@@ -1129,17 +1322,25 @@
             // Wording inside one paragraph is typed where it stands.
             const block = paraHolding(seed.start);
             if (block && seed.end <= spanOf(block)[1]) return void openDraft(...spanOf(block), undefined, seed.highlight);
+            // Several paragraphs need the full editor, which only proposes.
+            if (!typist.mayPropose) return toaster?.show("Select words in one paragraph to change them.");
             coverage = null;
             editProposal = undefined;
             edit = { passages: [seed] };
           },
           ask: askAt,
           comment: commentInNote,
-          idea: ideaAt,
+          typed: true,
         })}
     />
   {:else if !cut && edit.passages[0]?.docId === cur.id}
-    <Editor {set} proposal={editProposal} open={edit} onClose={closeEditor} />
+    <Editor
+      {set}
+      proposal={edit.amend ? undefined : editProposal}
+      parent={edit.amend ? editProposal : undefined}
+      open={edit}
+      onClose={closeEditor}
+    />
   {/if}
   <div class="workspace">
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
@@ -1199,12 +1400,19 @@
           </p>
         {/if}
         {#if !edit && mayComment($session, set.id)}<p class="meta no-print">
-            {typist.mayPropose
-              ? "Click or tap a paragraph to change it, or select text to comment."
-              : "Select text to comment or suggest wording."}
+            Click or tap a paragraph to {typist.mayPropose ? "change it" : "suggest a change"}, or select text to comment.
           </p>{/if}
         {#if !edit && role && $session}
-          <AboveText {set} who={{ name: $session.name, role }} {ideas} owner={seenBy} {updated} {reach} />
+          <AboveText
+            {set}
+            who={{ name: $session.name, role }}
+            {ideas}
+            suggestions={suggested}
+            {unchecked}
+            owner={seenBy}
+            {updated}
+            {reach}
+          />
         {/if}
         {#if !edit && yours.length}
           <div class="toolbar no-print" role="group" aria-label="Yours">
@@ -1309,6 +1517,8 @@
                       writing={writingIn === noteKey(u.first, p.id)}
                       quiet={!!typing || !!commenting}
                       updated={updated.includes(p)}
+                      suggested={suggested?.get(p.number) ?? []}
+                      onSuggestions={() => refetch++}
                       onWrite={() => void writeIn(u.first, p)}
                       toast={(text) => toaster?.show(text)}
                       onHide={() => (hiddenIds.has(p.id) ? unhide([p.id]) : hide([p.id]))}
@@ -1319,6 +1529,11 @@
                       onChange={typeOn(set, p, cur.id, wordingRange(p, u), typist)
                         ? () => void changeWording(p, ...wordingRange(p, u))
                         : undefined}
+                      barred={typist.mayComment &&
+                        !typist.mayPropose &&
+                        !p.passedFirst &&
+                        !p.minorityReport &&
+                        (p.locked || isDecided(set, p))}
                     />
                   {/each}
                 </div>

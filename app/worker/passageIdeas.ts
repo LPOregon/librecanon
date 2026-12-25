@@ -11,6 +11,7 @@ import {
   type SuggestionRange,
   type PassageRecord,
   quoteWithin,
+  SUGGESTED_BY,
   type WordingSuggestion,
 } from "../core/passageIdeas";
 import type { D1, D1Statement } from "./d1";
@@ -108,6 +109,8 @@ export type PassageTarget = RevisionRow & {
   parent_id: string | null;
   proposer_name: string;
   proposer_fingerprint: string | null;
+  /** The proposer is still a member or the chair here, so can answer suggestions. */
+  proposer_votes: number;
   state: string;
   lock_state: Lock;
   passed_first: string | null;
@@ -149,7 +152,7 @@ type SummaryRow = Pick<
 > & { idea_id: string; earlier_text?: string | null; changes_json?: string; reply_count?: number; suggestion_json?: string | null };
 const PENDING_EVENT =
   "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
-const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, pe.id AS pending_event, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
+const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, EXISTS (SELECT 1 FROM member_roles h WHERE h.set_id = p.set_id AND h.fingerprint = p.proposer_fingerprint AND h.role IN ('member', 'chair')) AS proposer_votes, pe.id AS pending_event, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
   FROM proposals p
   LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
   LEFT JOIN status_events prior ON prior.id = pe.reconsiders_event_id
@@ -232,16 +235,16 @@ function viewSuggestion(row: SuggestionRow): WordingSuggestion {
     appliedRev: row.applied_rev,
     offeredId: row.offered_id,
     ...(row.mine === 1 && { mine: true }),
-    disposition: row.withdrawn
-      ? "withdrawn"
-      : row.applied_rev !== null
-        ? row.applied_reason === "agree"
-          ? "recorded"
-          : "accepted"
-        : row.reviewed_at !== null
-          ? "dismissed"
-          : "open",
+    disposition: dispositionOf(row),
   };
+}
+
+function dispositionOf(
+  row: Pick<SuggestionRow, "withdrawn" | "applied_rev" | "applied_reason" | "reviewed_at">,
+): WordingSuggestion["disposition"] {
+  if (row.withdrawn) return "withdrawn";
+  if (row.applied_rev !== null) return row.applied_reason === "agree" ? "recorded" : "accepted";
+  return row.reviewed_at !== null ? "dismissed" : "open";
 }
 
 export async function readPassageIdeas(request: Request, deps: ReadDeps): Promise<Response> {
@@ -374,6 +377,8 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       currentRevision: row.current_rev,
       lock: row.lock_state,
       ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
+      proposer:
+        row.proposer_fingerprint === null ? null : !row.proposer_votes ? "gone" : row.proposer_fingerprint === print ? "self" : "other",
       // A passed-first item's wording stays as the convention passed it, and a declared minority report's as its signers signed it (SPEC §5): no edit and no suggestion to accept.
       canEdit: canDismiss && row.passed_first === null && row.declared === 0,
       canDismiss,
@@ -388,7 +393,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         row.declared === 0 &&
         (row.proposer_fingerprint === print || auth.role === "chair"),
       canResolve: row.idea_id !== null && (row.proposer_fingerprint === print || auth.role === "chair"),
-      canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null,
+      canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null && row.declared === 0,
       replies: internalReplies?.results as unknown as IdeaReply[],
       suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
     };
@@ -458,7 +463,7 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   const question = body["question"] === undefined ? "" : text(body["question"], 20_000);
   const quote = body["quote"] === undefined ? null : (text(body["quote"], 5_000) ?? undefined);
   const anchor = parseRange(body["anchor"]);
-  // Wording may stand in for the question: "Suggest wording" saves the change alone.
+  // Wording may stand in for the question: an alternate's or non-voting member's change is saved alone.
   const wording =
     body["draft"] === undefined
       ? undefined
@@ -636,6 +641,8 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
     const owner = (MAY.propose as readonly string[]).includes(ownerRole)
       ? { print: row.proposer_fingerprint, name: row.proposer_name }
       : { print: member.fingerprint, name: member.name };
+    // Credit a suggester who is not the proposer; the origin is public, so a redacted instance stores none.
+    const origin = owner.print !== row.proposer_fingerprint && visibility !== "redacted" ? `${SUGGESTED_BY}${row.proposer_name}` : null;
     const out = await commitStored(
       ctx,
       [
@@ -649,7 +656,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
             "UPDATE proposals SET id = ?, number = (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), filed_rev = ?, current_rev = ?, cycle = ?, status_id = ?, updated_at = ?, proposer_fingerprint = ?, proposer_name = ? WHERE set_id = ? AND id = ?",
           )
           .bind(id, revision, revision, config.cycle, config.status, now, owner.print, owner.name, set, row.id),
-        revisionRow(db, set, id, revision, "file", ctx, draft, { origin: null, report: null }),
+        revisionRow(db, set, id, revision, "file", ctx, draft, { origin, report: null }),
         bump(db, now),
         db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
         readVersion(db),
@@ -662,7 +669,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
         cycle: config.cycle,
         status: config.status,
         proposer: owner.name,
-        origin: null,
+        origin,
         draft,
       }),
     );
@@ -753,20 +760,33 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
   const db = deps.db;
   const permitted = "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2)";
   try {
-    const [role, activity] = (await db.batch([
-      db.prepare(`SELECT ${permitted} AS allowed`).bind(fingerprint, set),
+    const [roles, activity] = (await db.batch([
+      db.prepare("SELECT role FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2").bind(fingerprint, set),
       db
         .prepare(
-          `SELECT p.number, s.suggestion_id AS suggestionId, (s.reviewed_at IS NULL AND s.offered_id IS NULL) AS open FROM passage_suggestions s
+          `SELECT p.number, p.proposer_fingerprint, s.suggestion_id, s.author_name, (s.author_fingerprint = ?1) AS mine, s.reviewed_at, s.applied_rev, s.offered_id, s.withdrawn, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = s.set_id AND r.proposal_id = s.proposal_id AND r.rev = s.applied_rev) AS applied_reason FROM passage_suggestions s
         JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id
         WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`,
         )
         .bind(fingerprint, set, ...numbers.map(Number)),
     ])) as { results: Record<string, unknown>[] }[];
-    if (!role?.results?.[0]?.["allowed"]) return refuse(403, "forbidden");
-    // `open`: awaiting pickup, the state accept, dismiss and offer-as-amendment all require (SPEC §9).
+    const role = roles?.results?.[0]?.["role"] as string | undefined;
+    if (!role) return refuse(403, "forbidden");
+    type Activity = Parameters<typeof dispositionOf>[0] &
+      Pick<PassageTarget, "number" | "proposer_fingerprint"> &
+      Pick<SuggestionRow, "suggestion_id" | "author_name" | "offered_id" | "mine">;
+    const mayReview = role === "member" || role === "chair";
     return json(
-      (activity?.results ?? []).map((row) => ({ number: row["number"], suggestionId: row["suggestionId"], open: row["open"] === 1 })),
+      ((activity?.results ?? []) as unknown as Activity[]).map((row) => ({
+        number: row.number,
+        suggestionId: row.suggestion_id,
+        // `open`: awaiting pickup, neither reviewed nor offered as an amendment (SPEC §9).
+        open: row.reviewed_at === null && row.offered_id === null,
+        ...(row.mine === 1 && { mine: true }),
+        disposition: dispositionOf(row),
+        ...(row.offered_id !== null && { offered: true }),
+        ...(mayReview && reviewsSuggestions(row, fingerprint, role) && { author: row.author_name }),
+      })),
     );
   } catch {
     return refuse(503, "unavailable");

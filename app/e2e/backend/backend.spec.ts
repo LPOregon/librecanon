@@ -866,8 +866,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
       await route.abort();
     });
     await expect(filing.getByRole("button", { name: "File proposal" })).toBeDisabled();
-    await filing.getByRole("button", { name: "Clarifies the wording" }).click();
-    await expect(filing.getByLabel("Problem")).toHaveValue("Clarifies the wording.");
+    await filing.getByLabel("Problem").fill("Clarifies the wording.");
     await expect(filing.getByRole("button", { name: "File proposal" })).toBeDisabled();
     await filing.getByLabel("Title").fill("Notice timing");
     await filing.getByRole("button", { name: "File proposal" }).click();
@@ -2283,4 +2282,142 @@ test("someone named in a comment finds it waiting, on a proposal and on the adop
   const headers = { "cf-access-jwt-assertion": await tokenFor(request, OUTSIDER) };
   for (const path of ["/api/members?set=birthday-party", "/api/passage-ideas?set=birthday-party&doc=bylaws"])
     expect((await request.get(path, { headers })).status(), path).toBe(403);
+});
+
+test("a member, the chair and a non-voting member each have a suggestion accepted, and another declined and put to the committee", async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  sql("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1 WHERE id = 1");
+  const [VOTER, QUIET] = ["voter@e2e.example", "quiet@e2e.example"];
+  for (const [email, name, role] of [
+    [VOTER, "Vera Voter", "member"],
+    [QUIET, "Quinn Quiet", "nonvoting"],
+  ]) {
+    sql(
+      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-12-24T00:00:00Z')`,
+    );
+    sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email!)}', 'birthday-party', '${role}')`);
+  }
+  const session = async (email: string) => {
+    const page = await (
+      await browser.newContext({ extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, email) } })
+    ).newPage();
+    await page.goto("/#/birthday-party/text");
+    await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+    return page;
+  };
+  const field = (page: Page) => page.getByRole("textbox", { name: "Wording of this paragraph" });
+  const waiting = (page: Page) => page.getByRole("group", { name: "Waiting for you" });
+
+  // The author's own proposal, typed and filed by a signed-in person: every seeded one has nobody to suggest to.
+  const author = await session(MEMBER_EMAIL);
+  await author.locator(".doc p[data-para]", { hasText: "Sustaining dues are forty dollars a year." }).click();
+  await field(author).fill((await field(author).inputValue()).replace("forty dollars", "50 dollars"));
+  await author.getByRole("button", { name: "Propose", exact: true }).click();
+  const toast = author.getByText(/^Proposed as #/);
+  await expect(toast).toBeVisible();
+  const id = (await toast.innerText()).match(/#([\w.-]+?)\./)![1]!;
+
+  const note = (page: Page) => page.locator(`.notes .margin-card[data-proposal-id="${id}"]`).first();
+  const part = (page: Page) => page.getByRole("region", { name: `Suggested wording for #${id}` });
+  async function openNote(page: Page) {
+    await page.reload();
+    const head = note(page).locator(".note-head");
+    if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+  }
+  async function suggest(page: Page, from: string, to: string) {
+    await openNote(page);
+    await note(page).getByRole("button", { name: "Change the wording" }).click();
+    const was = await field(page).inputValue();
+    expect(was).toContain(from);
+    await field(page).fill(was.replace(from, to));
+    await page.getByRole("button", { name: "Suggest to E2E Member" }).click();
+    await expect(page.getByText("Sent to E2E Member.")).toBeVisible();
+    await expect(part(page).getByText("Your suggestion to E2E Member is waiting.")).toBeVisible();
+  }
+
+  const people = [
+    { page: await session(VOTER), name: "Vera Voter" },
+    { page: await session(ADMIN_EMAIL), name: "E2E Admin" },
+    { page: await session(QUIET), name: "Quinn Quiet" },
+  ];
+  let dues = 50;
+  for (const { page, name } of people) {
+    await suggest(page, `${dues} dollars`, `${dues + 1} dollars`);
+    dues++;
+    await author.reload();
+    await expect(waiting(author)).toContainText(`suggested a change to your #${id}`);
+    await openNote(author);
+    await expect(part(author)).toContainText(name);
+    await part(author).getByRole("button", { name: "Accept", exact: true }).click();
+    await expect(author.getByText(new RegExp(`^#${id} now has .+’s wording\\.$`))).toBeVisible();
+    await expect(author.locator(`.doc ins[data-owners~="${id}"]`).first()).toContainText(String(dues));
+  }
+
+  for (const { page, name } of people) {
+    await suggest(page, `${dues} dollars`, `${dues + 10} dollars`);
+    await openNote(author);
+    await part(author).getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(author.getByText("Suggestion declined.")).toBeVisible();
+    await openNote(page);
+    await expect(waiting(page)).toContainText(`Your suggestion on #${id} was declined`);
+    // Someone who may not propose is told who can, and another member files it.
+    const quiet = name === "Quinn Quiet";
+    if (quiet) {
+      await expect(part(page).getByText("A voting member or the chair can still ask the committee to decide.")).toBeVisible();
+      await expect(part(page).getByRole("button", { name: /committee|amendment/ })).toHaveCount(0);
+    }
+    const asker = quiet ? people[0]!.page : page;
+    await openNote(asker);
+    await part(asker)
+      .getByRole("button", { name: quiet ? "Propose as an amendment" : "Ask the committee to decide" })
+      .click();
+    const filed = asker.getByText(/^Proposed as amendment #/);
+    await expect(filed).toBeVisible();
+    const amendment = (await filed.innerText()).match(/#([\w.-]+?)\.$/)![1]!;
+    const row = (await (
+      await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } })
+    ).json()) as { sets: SetSnapshot[] };
+    const made = row.sets.find((x) => x.id === "birthday-party")!.proposals.find((p) => p.id === amendment)!;
+    expect(made.author).toBe(quiet ? "Vera Voter" : name);
+    expect(made.origin ?? null).toBe(quiet ? "Suggested by Quinn Quiet" : null);
+    await openNote(page);
+    await expect(part(page)).toContainText("Declined by E2E Member. Your suggestion went to the committee as");
+    await expect(waiting(page)).not.toContainText("was declined");
+  }
+});
+
+test("a non-voting member's wording for the adopted text goes to the chair, who files it with the credit", async ({ browser, request }) => {
+  const session = async (email: string) => {
+    const page = await (
+      await browser.newContext({ extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, email) } })
+    ).newPage();
+    await page.goto("/#/birthday-party/text");
+    await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+    return page;
+  };
+  const quiet = await session("quiet@e2e.example");
+  await quiet.locator(".doc p[data-para]", { hasText: "may meet and act by telephone or video conference" }).click();
+  const field = quiet.getByRole("textbox", { name: "Wording of this paragraph" });
+  await field.fill((await field.inputValue()).replace("telephone or video", "video"));
+  await quiet.getByRole("button", { name: "Suggest", exact: true }).click();
+  await expect(quiet.getByText("Sent to the chair.")).toBeVisible();
+
+  const chair = await session(ADMIN_EMAIL);
+  await chair
+    .getByRole("group", { name: "Waiting for you" })
+    .getByRole("link", { name: /^Quinn Quiet suggested wording for/ })
+    .click();
+  await chair.getByRole("link", { name: "File as a proposal" }).click();
+  await chair.getByRole("button", { name: "File proposal", exact: true }).click();
+  const filing = chair.getByRole("dialog", { name: "File proposal" });
+  await filing.getByLabel("Title").fill("Meet by video");
+  await filing.getByLabel("Justification").fill("Telephone is not used.");
+  await filing.getByRole("button", { name: "File proposal" }).click();
+  await expect(chair.getByRole("link", { name: /Open proposal/ })).toBeVisible();
+  await chair.getByRole("link", { name: /Open proposal/ }).click();
+  await expect(chair.getByText("Suggested by Quinn Quiet").first()).toBeVisible();
 });

@@ -227,6 +227,18 @@ describe("redactSnapshot", () => {
     });
   });
 
+  it("drops an origin that credits a suggester by name, written before the instance was redacted, and keeps any other", () => {
+    const withOrigin = (origin: string) => {
+      const s = snapshot();
+      s.sets[0]!.proposals[0]!.origin = origin;
+      const e = edition();
+      e.proposals[0]!.origin = origin;
+      return [JSON.stringify(redactSnapshot(s)), JSON.stringify(redactEdition(e))];
+    };
+    for (const text of withOrigin("Suggested by S-suggester")) expect(text).not.toContain("S-suggester");
+    for (const text of withOrigin("A 2019 report")) expect(text).toContain("A 2019 report");
+  });
+
   it("hides a field it does not know about, so a future identity field is private by default", () => {
     const sneaky = { ...proposal(), proposer: "S-author", editor: "S-author" } as SnapProposal;
     const s = snapshot();

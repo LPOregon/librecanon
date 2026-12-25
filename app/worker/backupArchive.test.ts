@@ -534,11 +534,11 @@ describe("restore", { timeout: 60_000 }, () => {
     ])("must also hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
     });
-    it("takes a suggestion withdrawn by its author, and refuses one marked withdrawn by anyone else", async () => {
+    it("takes a suggestion withdrawn by its author, and refuses one marked withdrawn by anyone else, and takes a declined one that was offered", async () => {
       const source = rowsOf(a, "proposalRevisions").find((r) => r["proposal_id"] === "A" && r["rev"] === 1)!;
       const own = (JSON.parse(String(source["changes_json"])) as { docId: string; text: string }[])[0]!;
       const sourceSha = await sha(own.text);
-      const withdrawnBy = (reviewer: string) =>
+      const withdrawnBy = (reviewer: string, more = {}) =>
         tampered(
           a,
           (c) =>
@@ -563,10 +563,14 @@ describe("restore", { timeout: 60_000 }, () => {
               applied_rev: null,
               offered_id: null,
               withdrawn: 1,
+              ...more,
             }),
         );
       await refused(withdrawnBy("Chris Chair"), /passageSuggestions\[1\] has invalid target or revision references/);
       expect((await restore(withdrawnBy("Pat Member"))).status).toBe(201);
+      // Declined by someone else, then put to the committee: both stay.
+      const offered = withdrawnBy("Chris Chair", { withdrawn: 0, offered_id: "A.a1" });
+      expect((await restore(offered)).status).toBe(201);
     });
     it("is refused as an amendment more than ten deep", async () => {
       const chain = tampered(a, (c) => {

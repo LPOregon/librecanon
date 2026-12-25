@@ -16,6 +16,7 @@ export type Seen = {
   suggestions?: Item[];
   amendments?: Item[];
   /** Comment ids shown since they were posted, for "Waiting for you". */ mentions?: Item[];
+  /** Declined suggestions their suggester chose to leave. */ left?: Item[];
   visit?: Visit;
 };
 
@@ -114,7 +115,7 @@ export function markActivity(
   owner: string | undefined,
   set: string,
   number: number,
-  section: ActivitySection | "mentions",
+  section: ActivitySection | "mentions" | "left",
   value: number | Item[],
   baseline = false,
 ) {

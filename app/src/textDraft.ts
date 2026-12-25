@@ -1,6 +1,6 @@
 // The change typed on the Text screen: its copy in this browser, and the write that files it (SPEC §9, §20).
 import { draftKey, editChanges, newChanges } from "../core/edit/draft";
-import { reasonHeading, reasonInto, typedText, typedTitle } from "../core/edit/inline";
+import { changeTitle, reasonHeading, reasonInto, typedText, typedTitle } from "../core/edit/inline";
 import { readDraft } from "../core/edit/passage";
 import { sha256Hex } from "../core/hash";
 import { splitlines } from "../core/merge/merge";
@@ -29,6 +29,13 @@ export function forget(d: TextDraft): void {
   }
 }
 
+/** The proposal whose own title and reasons the draft carries on: none for wording that is filed beside it. */
+const revised = (d: TextDraft, p?: SnapProposal) => (d.mode === "edit" || d.mode === "agree" ? p : undefined);
+
+/** The title a draft is filed under. An amendment changes its parent's wording, so its title says what it changes there. */
+export const draftTitle = (set: SetSnapshot, d: TextDraft, p?: SnapProposal): string =>
+  d.mode === "amend" ? d.title?.trim() || changeTitle(set, d.doc, d.start, d.initial, d.text) : typedTitle(set, d, revised(d, p));
+
 /** Holds something of the person's that closing the field or clicking away would lose. */
 export const isDirty = (d: TextDraft): boolean => d.text !== d.initial || !!d.reason.trim() || !!d.title?.trim() || !!d.filingKey;
 
@@ -42,9 +49,9 @@ function keep(set: SetSnapshot, d: TextDraft, p?: SnapProposal): void {
         span: d.span,
         ...(d.filingKey && { filingKey: d.filingKey }),
         ...(d.mode !== "agree" && {
-          title: typedTitle(set, d, p),
+          title: draftTitle(set, d, p),
           ...(!d.title?.trim() && { autoTitle: true }),
-          body: reasonInto(set, p?.body ?? [], d.reason),
+          body: reasonInto(set, revised(d, p)?.body ?? [], d.reason),
         }),
       }),
     );
@@ -63,7 +70,7 @@ export function restore(set: SetSnapshot, d: TextDraft, p?: SnapProposal): TextD
   }
   if (!saved) return d;
   const heading = reasonHeading(set);
-  const own = p?.body ?? [];
+  const own = revised(d, p)?.body ?? [];
   const textUnder = (rows: ReadonlyArray<{ heading: string; text: string }>, h: string) => rows.find((r) => r.heading === h)?.text ?? "";
   const more =
     saved.motions ||
@@ -79,7 +86,7 @@ export function restore(set: SetSnapshot, d: TextDraft, p?: SnapProposal): TextD
     text: saved.text,
     reason: heading !== null && reason === textUnder(own, heading) ? "" : reason,
   };
-  return { ...next, title: !saved.title || saved.autoTitle || saved.title === typedTitle(set, next, p) ? null : saved.title };
+  return { ...next, title: !saved.title || saved.autoTitle || saved.title === draftTitle(set, next, p) ? null : saved.title };
 }
 
 export function change(set: SetSnapshot, patch: Partial<TextDraft>, p?: SnapProposal): void {
@@ -100,26 +107,60 @@ if (typeof window !== "undefined")
     if (filingKey !== now.filingKey) textDraft.set({ ...now, filingKey });
   });
 
-/** The write for a draft: a new proposal, a new revision of `p`, or `p`'s wording recorded as agreed. */
-export function filing(set: SetSnapshot, d: TextDraft, how: "new" | "save" | "agree", p?: SnapProposal): WriteRequest {
+export type How = "new" | "save" | "agree" | "suggest" | "amend" | "idea";
+
+/**
+ * The write for a draft: a new proposal, a new revision of `p`, `p`'s wording recorded as agreed, a private suggestion to `p`'s
+ * author, an amendment to `p`, or an idea for the chair. `filingKey` is the suggestion's or the idea's own id.
+ */
+export function filing(set: SetSnapshot, d: TextDraft, how: How, p?: SnapProposal): WriteRequest {
   return async (post) => {
     const edited = [{ doc: d.doc, text: typedText(d) }];
-    if (how === "new" || !p)
+    if (how === "new")
       return post("/api/propose", {
         set: set.id,
         filingKey: d.filingKey,
-        title: typedTitle(set, d),
+        title: draftTitle(set, d),
         sections: reasonInto(set, [], d.reason),
         changes: await newChanges(set, undefined, edited, () => d.adopted),
+      });
+    if (how === "idea")
+      return post("/api/passage-ideas", {
+        set: set.id,
+        ideaId: d.filingKey,
+        title: draftTitle(set, d),
+        anchor: { docId: d.doc, sha: d.baseSha, start: d.start, end: d.end },
+        draft: { sections: reasonInto(set, [], d.reason), changes: await newChanges(set, undefined, edited, () => d.adopted) },
+      });
+    // Never filed as something else, in public, because its proposal is gone.
+    if (!p || !d.target) throw new Error("The proposal this was typed on is gone.");
+    if (how === "suggest")
+      return post("/api/wording-suggestions", {
+        set: set.id,
+        suggestionId: d.filingKey,
+        sourceRev: d.target.revision,
+        target: { number: p.number },
+        range: { docId: d.doc, sha: await sha256Hex(d.writtenOn), start: d.span[0], end: d.span[1] },
+        replacement: d.text,
+      });
+    if (how === "amend")
+      return post("/api/propose", {
+        set: set.id,
+        filingKey: d.filingKey,
+        parent: p.number,
+        parentRev: d.target.revision,
+        title: draftTitle(set, d, p),
+        sections: reasonInto(set, [], d.reason),
+        changes: await newChanges(set, p, edited, () => d.writtenOn),
       });
     // Hashed against the text the field was opened on, so wording typed over an older text is refused rather than applied.
     const baseSha = await sha256Hex(d.adopted);
     const changes = (await editChanges(set, p, edited)).map((c) => (c.doc === d.doc ? { ...c, baseSha } : c));
-    const head = { set: set.id, expectedRev: d.target?.revision };
+    const head = { set: set.id, expectedRev: d.target.revision };
     if (how === "agree") return post(`/api/proposal/${p.number}/agree`, { ...head, changes });
     return post(`/api/proposal/${p.number}/edit`, {
       ...head,
-      title: typedTitle(set, d, p),
+      title: draftTitle(set, d, p),
       sections: reasonInto(set, p.body, d.reason),
       alternatives: p.alternatives,
       ...(p.condition !== undefined && { condition: p.condition }),

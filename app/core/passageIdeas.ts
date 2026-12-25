@@ -1,5 +1,8 @@
 import type { Lock } from "./deriveState";
 
+/** How a proposal filed for someone else credits them in its `origin`; redaction drops an origin that begins with it. */
+export const SUGGESTED_BY = "Suggested by ";
+
 export const IDEA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export type PassageRange = { docId: string; sha: string; start: number; end: number };
 export type SuggestionRange = PassageRange & ({ startColumn: number; endColumn: number } | { startColumn?: never; endColumn?: never });
@@ -94,6 +97,9 @@ export type PassageRecord = {
   currentRevision: number;
   pendingDraft?: PassageDraft;
   lock: Lock;
+  /** Who filed it, to this reader; null when no signed-in person did, so the chair answers for it. "gone": whoever did, the reader
+   *  included, is not a member or the chair here, so nobody can accept or decline. */
+  proposer: "self" | "other" | "gone" | null;
   /** May write an idea's wording and accept suggestions: the author, or the set's chair where there is none (SPEC §9). */
   canEdit: boolean;
   canDismiss: boolean;

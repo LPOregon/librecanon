@@ -6,9 +6,11 @@
   import { fmtDate } from "../core/format";
   import { foldState } from "../core/proposalView";
   import { hashFor } from "../core/route";
+  import type { SuggestionActivity } from "../core/passageClient";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import Markdown from "./Markdown.svelte";
   import NoteComments from "./NoteComments.svelte";
+  import NoteSuggestions from "./NoteSuggestions.svelte";
 
   let {
     set,
@@ -22,10 +24,13 @@
     onShowOnly,
     onWithdraw,
     onChange,
+    barred,
     owner,
     writing,
     quiet,
     updated,
+    suggested,
+    onSuggestions,
     onWrite,
     toast,
     busy = false,
@@ -44,6 +49,8 @@
     onWithdraw?: () => void;
     /** Present for whoever may type on this wording. */
     onChange?: () => void;
+    /** Under vote or decided, and the reader has no vote: only a voting member or the chair can take it further. */
+    barred: boolean;
     /** Whose "seen" marks these are. */
     owner: string | undefined;
     /** The comment field is open in this note. */
@@ -52,6 +59,9 @@
     quiet: boolean;
     /** Changed since this browser last opened it. */
     updated: boolean;
+    /** The suggestions made on it, for people with a role here. */
+    suggested: readonly SuggestionActivity[];
+    onSuggestions: () => void;
     onWrite: () => void;
     toast: (text: string) => void;
     /** A write is under way, so Withdraw waits. */
@@ -78,6 +88,7 @@
     {#if hidden}<span class="meta">· Hidden</span>{/if}
     {#if updated}<span class="chip">Updated</span>{/if}
   </button>
+  {#if !open && !p.locked && suggested.some((s) => s.mine && s.open)}<p class="meta">Your suggestion is waiting.</p>{/if}
   {#if open}
     {#if reason}<Markdown text={reason} />{:else}<p class="meta">No reason yet.</p>{/if}
     {#if competes.length}
@@ -88,6 +99,7 @@
     {/if}
     {#each p.alternatives as id (id)}<p class="meta">Offered as an alternative to <a class="id" href={href(id)}>#{id}</a></p>{/each}
     {#if agreed}<p class="meta">The committee agreed this wording on {fmtDate(agreed.date)}.</p>{/if}
+    {#if suggested.length}<NoteSuggestions {set} {p} rows={suggested} {owner} onWritten={onSuggestions} {toast} />{/if}
     <NoteComments setId={set.id} {p} {owner} {writing} {quiet} {onWrite} {toast} />
     {#if onChange || onWithdraw}
       <div class="toolbar">
@@ -98,6 +110,7 @@
         {/if}
       </div>
     {/if}
+    {#if barred}<p class="meta">A voting member or the chair can ask the committee to change this.</p>{/if}
     {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
     <div class="toolbar">
       {#if !hidden}<button type="button" class="btn is-plain" onclick={onShowOnly}>Show only this</button>{/if}

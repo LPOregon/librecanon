@@ -20,7 +20,7 @@ test("the nav lists the document first and Proposals stays at #/<set>", async ({
 
 for (const [who, hint] of [
   ["member", "Click or tap a paragraph to change it, or select text to comment."],
-  ["alternate", "Select text to comment or suggest wording."],
+  ["alternate", "Click or tap a paragraph to suggest a change, or select text to comment."],
 ] as const) {
   test(`the text hint tells a ${who} what they can do`, async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": who } });
@@ -49,6 +49,29 @@ test("with one set, #/ at any time lands on its text and Back does not bounce of
     .getByRole("link", { name: /LibreCanon/ })
     .click();
   await expect(page).toHaveURL(/#\/birthday-party\/text$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/1$/);
+});
+
+test("with one set, #/ asked for before the record has loaded does not trap Back either", async ({ page }) => {
+  let release = () => {};
+  const loaded = new Promise<void>((done) => (release = done));
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.sets = json.sets.filter((s: { id: string }) => s.id === "birthday-party");
+    await loaded;
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("/#/birthday-party/p/1");
+  await page
+    .getByRole("banner")
+    .getByRole("link", { name: /LibreCanon/ })
+    .click();
+  await expect(page).toHaveURL(/#\/$/);
+  release();
+  await expect(page).toHaveURL(/#\/birthday-party\/text$/);
+  await expect(page.getByText("Adopted text", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/#\/birthday-party\/p\/1$/);
 });

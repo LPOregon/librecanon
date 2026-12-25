@@ -2,6 +2,7 @@
 // Every output object is REBUILT from the fields listed here, never copied and pruned: a field added to the
 // snapshot later is hidden until someone decides it is safe to show. Names become ANONYMOUS; free prose (notes,
 // comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
+import { SUGGESTED_BY } from "./passageIdeas";
 import { rollTally } from "./decision";
 import type {
   AcceptedRationale,
@@ -125,6 +126,9 @@ const state = (e: StateEvent): StateEvent => ({
   ...(e.to !== undefined && { to: e.to }),
 });
 
+// A credit written while the instance was not redacted names its suggester (SPEC §20).
+const origin = (o: string | undefined): { origin?: string } => (o === undefined || o.startsWith(SUGGESTED_BY) ? {} : { origin: o });
+
 const comment = (c: SnapComment): SnapComment => ({
   ...(c.id !== undefined && { id: c.id }),
   by: ANONYMOUS,
@@ -169,7 +173,7 @@ function proposal(p: SnapProposal): SnapProposal {
     ...placements(p.placementHistory),
     ...rationales(p.rationales),
     ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
-    ...(p.origin !== undefined && { origin: p.origin }),
+    ...origin(p.origin),
     ...(p.passedFirst !== undefined && { passedFirst: p.passedFirst }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
     revision: p.revision,
@@ -202,7 +206,7 @@ function frozen(p: FrozenProposal): FrozenProposal {
     ...placements(p.placementHistory),
     ...rationales(p.rationales),
     ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
-    ...(p.origin !== undefined && { origin: p.origin }),
+    ...origin(p.origin),
     ...(p.passedFirst !== undefined && { passedFirst: p.passedFirst }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
     ...(p.condition !== undefined && { condition: p.condition }),

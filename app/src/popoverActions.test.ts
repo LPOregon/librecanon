@@ -12,7 +12,7 @@ const nonvoting: Session = { name: "Reader", admin: false, roles: { [set.id]: "n
 const noop = () => undefined;
 // Unchanged text on a line no proposal touches, so only the lead actions appear.
 const pick = { quote: "x", paras: [[0, 1]] as Array<[number, number]>, hunks: [] };
-const base = { set, pick, docId: set.documents[0]!.id, propose: noop, ask: noop, idea: noop };
+const base = { set, pick, docId: set.documents[0]!.id, propose: noop, ask: noop, typed: true as const };
 
 describe("selection menu order", () => {
   it("leads with Change this, then Comment, for a proposer on Text", () => {
@@ -21,10 +21,10 @@ describe("selection menu order", () => {
       .map((a) => a.label);
     expect(labels).toEqual(["Change this", "Comment"]);
   });
-  it("gives a person who only reads and comments Comment and Suggest wording on text no proposal touches, and no proposing", () => {
+  it("gives a person who only reads and comments the same on Text, and no proposing elsewhere", () => {
     const labels = (o: object) => selectionActions({ ...base, who: nonvoting, ...o }).map((a) => a.label);
-    expect(labels({})).toEqual(["Comment", "Suggest wording"]);
-    expect(labels({ idea: undefined })).toEqual(["Comment"]);
+    expect(labels({})).toEqual(["Change this", "Comment"]);
+    expect(labels({ typed: undefined })).toEqual(["Comment"]);
   });
   it("puts Comment on #x under More, never among the lead actions", () => {
     const actions = selectionActions({ ...base, who: member, pick: { ...pick, paras: [[0, 400]] } });
@@ -43,8 +43,8 @@ describe("selection menu order", () => {
         .map((a) => a.label);
     expect(labels({})).toEqual(["Change this", "Comment"]);
     expect(labels({ who: null })).toEqual(["Change this", "Comment"]);
-    expect(labels({ who: nonvoting })).toEqual(["Comment"]);
-    expect(labels({ idea: undefined })).toEqual(["Comment"]);
-    expect(labels({ idea: undefined, who: null })).toEqual(["Sign in to amend or comment"]);
+    expect(labels({ who: nonvoting })).toEqual(["Change this", "Comment"]);
+    expect(labels({ typed: undefined })).toEqual(["Comment"]);
+    expect(labels({ typed: undefined, who: null })).toEqual(["Sign in to amend or comment"]);
   });
 });

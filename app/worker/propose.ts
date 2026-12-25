@@ -363,7 +363,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
     } catch {
       return refuse(500, "bad-config"); // a set with no default status for this kind cannot take a new item
     }
-    const origin = source ? `Re-filed from #${refiledFrom as number} (${source.id})` : null;
+    const origin = source ? `Re-filed from #${refiledFrom as number} (${source.id})` : (offer?.credit ?? null);
     const done = await commitStored(
       ctx,
       [

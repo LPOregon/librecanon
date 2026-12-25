@@ -645,8 +645,14 @@ will see it. Every paragraph has a “Change this paragraph” button, visually 
 after a tap, shown as “Change” with “Comment”; targets are at least 44 px on touch. Selecting words
 opens the menu instead and starts no typing.
 
-Selecting text offers “Change this” to those who may propose (“Suggest wording” to alternates and
-non-voting members) and “Comment”, and “Comment on #x” when the selection overlaps an open
+On someone else's proposal the card's gold button names where the words go: “Suggest to” and the author (or
+“the chair”), or “Propose as an amendment” once the committee is considering it. An alternate's or non-voting
+member's change to adopted text has “Suggest”. A send never changes kind under the cursor: when the proposal's
+state changes, the main button goes and a notice above the toolbar offers the other send as a plain button.
+Suggestions are answered in the proposal's note: a redline of the words, then “Accept” and plain “Decline” for
+its author, “Ask the committee to decide”, “Withdraw” or “Leave it” for the suggester (SPEC §9; #181).
+
+Selecting text offers “Change this” and “Comment” to everyone who may comment, and “Comment on #x” when the selection overlaps an open
 proposal's changes (a choice when several do). Quoted comments belong to a specific proposal, so on
 text no open proposal touches “Comment” opens a box under the paragraph, and the posted comment is a folding card there (#181). Every
 selection popover and the Proposal action list lead with two actions; everything else sits under one
@@ -659,7 +665,7 @@ pads below to clear the floating `Contents` `.sel-btn` above `--nav-h`. Hanging 
 not drawn (each organization numbers differently). A shareable link to one section is wanted: the
 route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a later small slice.
 
-**Editor** (sheet/dialog) — job: change words safely. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it. Title “Suggest wording for Art. V §2”; saving an idea (alternates and non-voting members), the primary is “Save” and there are no filing fields.
+**Editor** (sheet/dialog) — job: change words safely. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it.
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
 (people are writing rule text); the selected changes and the change review, then a live redline
 preview of the motion (in a pane that scrolls on its own); then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),

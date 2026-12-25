@@ -5,6 +5,7 @@ import { isDecided, placedInPackage } from "../decision";
 import { mergeEdits, splitlines, type Edit } from "../merge/merge";
 import { HEADING, textBlocks, tocOf, touchedHeadings } from "../outline";
 import { heldOver } from "../proposalView";
+import type { PassageRecord } from "../passageIdeas";
 import type { TextDraft } from "../state";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { wordChanges } from "./changes";
@@ -12,7 +13,9 @@ import { spliceRange, wordingOf } from "./split";
 import { buildFileText, effectiveText } from "./draft";
 import { targetRange } from "./workbench";
 
-export type Typist = { name?: string; mayPropose: boolean; chair: boolean; redacted: boolean };
+export type Typist = { name?: string; mayPropose: boolean; mayComment: boolean; chair: boolean; redacted: boolean };
+/** From the record read: `canSuggest`, `canDismiss` and `proposer`. */
+export type Standing = { canSuggest: boolean; reviews: boolean; proposer: PassageRecord["proposer"] };
 
 const baseLines = (set: SetSnapshot, docId: string): string[] => splitlines(set.documents.find((d) => d.id === docId)!.base.text);
 
@@ -133,19 +136,29 @@ export function isOwn(p: SnapProposal, who: Typist): boolean {
   return !who.redacted && who.mayPropose && p.author === who.name;
 }
 
-/** What `who` may do by typing on `p` at the adopted lines `range`, and whether the field can open in place; null when nothing. */
+/** What `who` may do by typing on `p` at the adopted lines `range`, and whether the field can open in place; null when nothing.
+ *  Without `standing`, someone else's unlocked proposal can answer with every send false: who a suggestion goes to is not yet known. */
 export function typeOn(
   set: SetSnapshot,
   p: SnapProposal,
   docId: string,
   range: [number, number],
   who: Typist,
-): { save: boolean; agree: boolean; inPlace: boolean } | null {
+  standing?: Standing,
+): { save: boolean; agree: boolean; suggest: boolean; amend: boolean; reopens: boolean; inPlace: boolean } | null {
   // Wording a convention passed, or a minority report's signers signed, stays as it is (SPEC §5).
   if (p.state !== "open" || p.passedFirst !== undefined || p.minorityReport) return null;
-  const save = isOwn(p, who) && !p.locked;
-  const agree = who.chair && !isDecided(set, p);
-  if (!save && !agree) return null;
+  const decided = isDecided(set, p);
+  // Where names are hidden only the record knows whose it is.
+  const own = isOwn(p, who) || (who.mayPropose && standing?.proposer === "self");
+  const voting = p.locked || decided;
+  const save = own && !p.locked;
+  const agree = who.chair && !decided;
+  const gone = standing?.proposer === "gone";
+  const amend = who.mayPropose && !save && (voting || !!standing?.reviews || gone);
+  const others = !own && !voting && who.mayComment;
+  const suggest = others && !!standing?.canSuggest && !standing.reviews && !(gone && who.mayPropose);
+  if (!save && !agree && !amend && !suggest && !(others && !standing)) return null;
   const inPlace = () => {
     if (p.parentId !== undefined || Object.keys(p.blanks).length || p.behind?.result === "conflict") return false;
     const [s, e] = targetRange(p.edits[docId] ?? [], range);
@@ -156,7 +169,14 @@ export function typeOn(
         .some((l) => HEADING.test(l))
     );
   };
-  return { save, agree, inPlace: inPlace() };
+  return { save, agree, suggest, amend, reopens: amend && decided, inPlace: inPlace() };
+}
+
+/** Who a suggestion goes to. A redacted instance shows no names; where the author can no longer answer, the committee sees it. */
+export function suggestTo(p: SnapProposal, standing: Standing, redacted: boolean): string {
+  if (standing.proposer === "gone") return "the committee";
+  if (standing.reviews || standing.proposer !== "other") return "the chair";
+  return redacted ? "the author" : p.author;
 }
 
 /** The whole document with the typed paragraph in place. */

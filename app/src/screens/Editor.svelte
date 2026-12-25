@@ -13,8 +13,6 @@
   export type EditOpen = {
     passages: Seed[];
     sources?: Sources;
-    /** "Suggest wording" on the text, for those who may not propose: Save keeps the wording as an unfiled idea. `saved` runs after a save. */
-    capture?: { ideaId: string; title: string; saved: () => void };
     idea?: { ideaId: string; read: () => Promise<PassageRecord | null>; currentRevision: () => number | undefined };
     suggestionOffer?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string };
     /** Preview wording against `proposal` and, for the chair, record it as agreed (SPEC §9). `suggestion` is a saved suggestion the preview was opened from. */
@@ -23,6 +21,8 @@
     };
     /** A new proposal re-filing this passed-first proposal's wording as a new first passage (SPEC §5): the Worker records where it came from. */
     refiledFrom?: number;
+    /** Opened from the Text on someone else's proposal: the wording is filed as an amendment to it. */
+    amend?: true;
   };
 </script>
 
@@ -33,7 +33,7 @@
   import Toast from "../Toast.svelte";
   import { readFiling, refusalText, saveWrite, type WriteRequest } from "../../core/client";
   import { hashFor } from "../../core/route";
-  import { ensureWorkerSession, mayComment, mayPropose, session, sessionEpoch } from "../../core/session";
+  import { ensureWorkerSession, mayPropose, session, sessionEpoch } from "../../core/session";
   import { checkWriteRecord, guardTraversal, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
   import { editsOf } from "../../core/merge/difflib";
@@ -69,7 +69,6 @@
   } from "../../core/edit/workbench";
   import Redline from "../Redline.svelte";
   import Help from "../Help.svelte";
-  import ReasonChips, { withReason } from "../ReasonChips.svelte";
   import Sheet from "../Sheet.svelte";
   import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
@@ -180,17 +179,7 @@
       openedUndecided &&
       !liveSet.proposals.find((p) => p.id === proposal?.id)?.minorityReport,
   );
-  const capturing = untrack(() => open.capture !== undefined);
-  // A capture only saves an idea, which anyone who reads and comments may do (SPEC §10); filing it as a proposal needs the proposing roles.
-  const mayWrite = $derived(
-    agreeing
-      ? canRecord
-      : proposal && !open.idea
-        ? $session !== null
-        : open.capture && capturing
-          ? mayComment($session, set.id)
-          : mayPropose($session, set.id),
-  );
+  const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
   const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
   const uid = $props.id();
 
@@ -701,7 +690,7 @@
     if (!p) return undefined;
     if (open.idea) return p;
     const live = liveSet.proposals.find((x) => x.id === p.id);
-    if (open.suggestionOffer && p === parent) return live?.locked && live.revision === p.revision ? p : undefined;
+    if (open.suggestionOffer && p === parent) return live && undecided(live) && live.revision === p.revision ? p : undefined;
     return live;
   };
   const stale = $derived(
@@ -723,7 +712,7 @@
   let titleTyped = untrack(() => restored?.title !== undefined && !restored.autoTitle);
   let title = $state(
     // A restored draft's Title is the person's own typing: it wins over the edited proposal's stored one.
-    untrack(() => restored?.title ?? proposal?.title ?? open.capture?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
+    untrack(() => restored?.title ?? proposal?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
   );
   let sections = $state<Section[]>(
     untrack(() => {
@@ -835,7 +824,6 @@
       mayWrite &&
       !!draftOwner &&
       !proposal &&
-      !capturing &&
       !open.idea &&
       !open.suggestionOffer &&
       open.refiledFrom === undefined &&
@@ -923,8 +911,6 @@
   const validMotion = (row: Motion, p: Passage): string | undefined => {
     if (!row.title.trim()) return "Enter a title for this motion.";
     if (sameWording(row.wording, currentOf(p))) return "The proposed wording is unchanged.";
-    const missing = !openedParent ? missingRequiredHeadings(set.config.template, row.sections) : [];
-    if (open.capture && missing.length) return "Complete the required fields for this motion: " + missing.join(", ") + ".";
     const defined = new Set(blankNamesIn(currentOf(p)));
     for (const name of new Set(blankNamesIn(row.wording))) {
       const blank = row.blanks.find((b) => b.name === name);
@@ -969,7 +955,6 @@
       }
     }
     if (
-      !open.capture &&
       !openedParent &&
       rows.some((row) => !row.filed && missingRequiredHeadings(set.config.template, row.sections).length) &&
       !window.confirm("Some motions are missing reasons required for publication. File anyway?")
@@ -1346,7 +1331,7 @@
       r.changes.filter((c) => c.included).flatMap((c) => c.parts.map((part) => ({ passage: r.key, ...part }))),
     );
     const sectionsFiled = passages.filter((p) => p.kind === "section" && dirty(p));
-    const stay = !proposal && !capturing && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
+    const stay = !proposal && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
     // Preparation runs lazily, after the version check and before the one POST; its errors keep the draft and show as feedback.
     let submittedIdeaDraft: string | undefined;
     const request: WriteRequest = async (post) => {
@@ -1423,16 +1408,6 @@
           alternatives: proposal.alternatives,
           ...(proposal.condition !== undefined && { condition: proposal.condition }),
           changes,
-        });
-      }
-      if (capturing && open.capture) {
-        const seed = open.passages[0]!;
-        return post("/api/passage-ideas", {
-          set: set.id,
-          ideaId: open.capture.ideaId,
-          title: name,
-          anchor: { docId: seed.docId, sha: seed.baseSha, start: seed.start, end: seed.end },
-          draft: { sections: [], changes: await newChanges(set, undefined, edited, working) },
         });
       }
       const held = parent ? undefined : await unanswered(drafts, "Propose");
@@ -1514,9 +1489,8 @@
           if (proposal && !open.idea && typeof data["revision"] === "number")
             void markOwnActivity(set.id, proposal.number, "wording", data["revision"]);
           if (parent && typeof data["number"] === "number") void markOwnActivity(set.id, parent.number, "amendments", data["number"]);
-          goTo = !proposal && !capturing && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
+          goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
           if (goTo && !stay) justFiled.set(goTo);
-          if (capturing) open.capture?.saved();
         },
         open.idea
           ? async () => {
@@ -1589,24 +1563,21 @@
   const heading = $derived(
     agreeing
       ? `Preview wording · #${proposal?.id}`
-      : capturing
-        ? "Suggest wording"
-        : open.idea
-          ? "Write the wording"
-          : proposal
-            ? `Edit #${proposal.id}`
-            : parent
-              ? `Amend #${parent.id}`
-              : "Propose a change",
+      : open.idea
+        ? "Write the wording"
+        : proposal
+          ? `Edit #${proposal.id}`
+          : parent
+            ? `Amend #${parent.id}`
+            : "Propose a change",
   );
   // In place the app around the editor is not inert as it is under the sheet: start in the wording, and a link out asks first, as Cancel does.
   onMount(() => {
     const first = ordered[0];
     if (motions || motionsInvalid) void tick().then(() => document.getElementById(uid + "-motions-heading")?.focus());
-    else if (inPlace || open.capture || open.passages.some((p) => p.highlight))
+    else if (inPlace || open.passages.some((p) => p.highlight))
       void tick().then(() => {
-        if (!focusHighlight() && (inPlace || open.capture) && first)
-          focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
+        if (!focusHighlight() && inPlace && first) focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
       });
     if (!inPlace) return;
     const unregister = guardTraversal(() => allowClose(true));
@@ -1625,25 +1596,23 @@
   const saveLabel = $derived(
     agreeing
       ? "Record as agreed wording"
-      : capturing
-        ? "Save"
-        : open.idea
-          ? "Save wording"
-          : proposal
-            ? `Save edit`
-            : parent
-              ? `Amend #${parent.id}`
-              : "Propose",
+      : open.idea
+        ? "Save wording"
+        : proposal
+          ? `Save edit`
+          : parent
+            ? `Amend #${parent.id}`
+            : "Propose",
   );
   // A new proposal with a required reason still empty asks once before filing (SPEC §9); edits only hint.
-  const askReasons = $derived(!proposal && !parent && !open.capture && !open.idea && !agreeing && missingFields.length > 0);
+  const askReasons = $derived(!proposal && !parent && !open.idea && !agreeing && missingFields.length > 0);
   let reasonsAsked = $state(false);
   const showReasonsAsk = $derived(askReasons && reasonsAsked);
   const cannotFile = $derived(
     busy ||
       blocked ||
       after !== null ||
-      ((open.capture || (!proposal && !parent)) && !title.trim()) ||
+      (!proposal && !parent && !title.trim()) ||
       !mayWrite ||
       elsewhere ||
       stale ||
@@ -1714,9 +1683,9 @@
           ? canRecord
             ? "Agreed wording is part of the permanent record."
             : ""
-          : open.idea || capturing
+          : open.idea
             ? `Visible only to people with a role in ${set.config.name}.`
-            : ""}{#if !agreeing && !open.idea && !capturing}{@render filingNotice()}{:else if agreeing && canRecord && $snapshot?.visibility === "redacted"}
+            : ""}{#if !agreeing && !open.idea}{@render filingNotice()}{:else if agreeing && canRecord && $snapshot?.visibility === "redacted"}
           Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}
       </p>
       <!-- Beside Save, not at the top of a long sheet: a refusal can arrive seconds after the click, and stays until dismissed or saved again. -->
@@ -2191,7 +2160,7 @@
 
 {#snippet preview()}
   <div class="editor-preview">
-    <span class="label">{open.capture && capturing ? "Preview of this wording" : "Preview of this motion"}</span>
+    <span class="label">Preview of this motion</span>
     <div class="editor-scope">
       {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>
           Show affected {previewWords.sub}
@@ -2213,7 +2182,7 @@
     <div
       class="editor-preview-pane"
       role="region"
-      aria-label={open.capture && capturing ? "Preview of this wording" : "Preview of this motion"}
+      aria-label="Preview of this motion"
       tabindex="0"
       bind:this={previewPane}
       onscroll={checkFocus}
@@ -2286,16 +2255,10 @@
         </span>
       </label>
     {/if}
-    {#if missingFields.length && !open.capture && proposal}<p class="help">
+    {#if missingFields.length && proposal}<p class="help">
         You can propose now. {missingFields.join(", ")} must be added before the report can be published, and the whole committee sees this proposal
         meanwhile.
       </p>{/if}
-    {#if open.capture}<ReasonChips
-        pick={(reason) => {
-          const i = sections.findIndex((x) => isRequired(x.heading));
-          if (i >= 0) sections = sections.map((x, j) => (j === i ? { ...x, text: withReason(x.text, reason) } : x));
-        }}
-      />{/if}
     {#each sections as s, index (index)}
       {#if isRequired(s.heading)}
         {@render sectionField(s, index)}
@@ -2307,61 +2270,61 @@
       {/if}
     {/each}
   {/if}
-  {#if !capturing}<details bind:open={blanksOpen}>
-      <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
-      {#if blanks.length === 0}<p class="help">
-          A blank is a gap the convention fills in by choosing between options. Select the words and use Make a blank.
-        </p>{/if}
-      {#each blanks as b, i (b.name)}
-        {@const lp = problemFor(`${uid}-blank-${i}-label`)}
-        <fieldset class="field">
-          <legend>{b.label || "Blank"}</legend>
-          <label class="field">
-            What is being chosen?<input
-              id={`${uid}-blank-${i}-label`}
-              aria-invalid={lp ? true : undefined}
-              aria-describedby={lp ? `${uid}-blank-${i}-label-error` : undefined}
-              value={b.label}
+  <details bind:open={blanksOpen}>
+    <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
+    {#if blanks.length === 0}<p class="help">
+        A blank is a gap the convention fills in by choosing between options. Select the words and use Make a blank.
+      </p>{/if}
+    {#each blanks as b, i (b.name)}
+      {@const lp = problemFor(`${uid}-blank-${i}-label`)}
+      <fieldset class="field">
+        <legend>{b.label || "Blank"}</legend>
+        <label class="field">
+          What is being chosen?<input
+            id={`${uid}-blank-${i}-label`}
+            aria-invalid={lp ? true : undefined}
+            aria-describedby={lp ? `${uid}-blank-${i}-label-error` : undefined}
+            value={b.label}
+            readonly={busy}
+            oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))}
+          />
+        </label>
+        {#if lp}<span class="help" id={`${uid}-blank-${i}-label-error`}>{lp.text}</span>{/if}
+        {#each b.options as o, k (k)}
+          {@const bp = k === 0 ? problemFor(`${uid}-blank-${i}-0`) : undefined}
+          <span class="editor-actions">
+            <input
+              id={`${uid}-blank-${i}-${k}`}
+              aria-label={`Option ${k + 1}`}
+              aria-invalid={bp ? true : undefined}
+              aria-describedby={bp ? `${uid}-blank-${i}-0-error` : undefined}
+              value={o}
               readonly={busy}
-              oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))}
+              oninput={(e) =>
+                (blanks = blanks.map((x, j) =>
+                  j === i ? { ...x, options: x.options.map((y, m) => (m === k ? e.currentTarget.value : y)) } : x,
+                ))}
             />
-          </label>
-          {#if lp}<span class="help" id={`${uid}-blank-${i}-label-error`}>{lp.text}</span>{/if}
-          {#each b.options as o, k (k)}
-            {@const bp = k === 0 ? problemFor(`${uid}-blank-${i}-0`) : undefined}
-            <span class="editor-actions">
-              <input
-                id={`${uid}-blank-${i}-${k}`}
-                aria-label={`Option ${k + 1}`}
-                aria-invalid={bp ? true : undefined}
-                aria-describedby={bp ? `${uid}-blank-${i}-0-error` : undefined}
-                value={o}
-                readonly={busy}
-                oninput={(e) =>
-                  (blanks = blanks.map((x, j) =>
-                    j === i ? { ...x, options: x.options.map((y, m) => (m === k ? e.currentTarget.value : y)) } : x,
-                  ))}
-              />
-              {#if b.options.length > 1}<button
-                  class="btn is-plain"
-                  type="button"
-                  onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: x.options.filter((_, m) => m !== k) } : x)))}
-                >
-                  Remove option {k + 1}
-                </button>{/if}
-            </span>
-            {#if bp}<span class="help" id={`${uid}-blank-${i}-0-error`}>{bp.text}</span>{/if}
-          {/each}
-          <button
-            class="btn is-plain"
-            type="button"
-            onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: [...x.options, ""] } : x)))}
-          >
-            Add an option
-          </button>
-        </fieldset>
-      {/each}
-    </details>{/if}
+            {#if b.options.length > 1}<button
+                class="btn is-plain"
+                type="button"
+                onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: x.options.filter((_, m) => m !== k) } : x)))}
+              >
+                Remove option {k + 1}
+              </button>{/if}
+          </span>
+          {#if bp}<span class="help" id={`${uid}-blank-${i}-0-error`}>{bp.text}</span>{/if}
+        {/each}
+        <button
+          class="btn is-plain"
+          type="button"
+          onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: [...x.options, ""] } : x)))}
+        >
+          Add an option
+        </button>
+      </fieldset>
+    {/each}
+  </details>
 {/snippet}
 
 {#snippet motionCards()}

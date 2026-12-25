@@ -13,7 +13,6 @@
   import type { SetSnapshot, SnapProposal, Visibility } from "../../core/snapshot";
   import { checkWriteRecord, writeRecovery } from "../../core/state";
   import Markdown from "../Markdown.svelte";
-  import ReasonChips, { withReason } from "../ReasonChips.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
@@ -347,12 +346,6 @@
               bind:value={fileSections[i]!.text}></textarea>
           </label>
         {/each}
-        {#if set.config.template.some((t) => t.required)}<ReasonChips
-            pick={(reason) => {
-              const i = fileSections.findIndex((x) => set.config.template.some((t) => t.required && t.heading === x.heading));
-              if (i >= 0) fileSections[i]!.text = withReason(fileSections[i]!.text, reason);
-            }}
-          />{/if}
         {#if owed.length || !fileTitle.trim()}<p class="help">Add {[...(fileTitle.trim() ? [] : ["a title"]), ...owed].join(", ")}.</p>{/if}
         {#if filing.idea.draft.condition}<p class="meta">Condition · {filing.idea.draft.condition}</p>{/if}
         {#if filing.idea.draft.alternatives.length}<p class="meta">

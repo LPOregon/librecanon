@@ -50,8 +50,8 @@ export function selectionActions(o: {
   docId: string;
   comparisonParent?: SnapProposal;
   propose: (seed: Seed) => void;
-  /** Where given (the Text screen), the wording action saves an idea instead of starting a proposal. */
-  idea?: (seed: Seed) => void;
+  /** The Text screen, where words are changed by typing on them: anyone who may comment can, and `propose` opens the field. */
+  typed?: true;
   ask?: (seed: Seed) => void;
   /** Where given (the Text screen), a comment on a proposal is written in its note instead of on its own page. */
   comment?: (p: SnapProposal, quote: string) => void;
@@ -64,10 +64,10 @@ export function selectionActions(o: {
   const withHighlight = (seed: Seed): Seed => (pick.highlight ? { ...seed, highlight: pick.highlight } : seed);
   const sha = set.documents.find((d) => d.id === doc)?.base.sha;
   const seedOf = ([start, end]: [number, number]): Seed => ({ docId: doc, start, end, ...(sha && { baseSha: sha }) });
-  // On changed text (a hunk, with the proposals that made it): Amend #x and Comment. On the Text screen (`idea`) the words are still changed
+  // On changed text (a hunk, with the proposals that made it): Amend #x and Comment. On the Text screen (`typed`) the words are still changed
   // by typing, on the adopted paragraph the change is drawn in.
   if (pick.hunks.length > 0) {
-    const adopted = o.idea ? selectedParagraphRange(pick) : null;
+    const adopted = o.typed ? selectedParagraphRange(pick) : null;
     if (!who)
       return adopted
         ? [
@@ -77,7 +77,7 @@ export function selectionActions(o: {
         : [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
     const out: PopoverAction[] = [];
-    if (adopted && mayComment(who, set.id) && mayPropose(who, set.id))
+    if (adopted && mayComment(who, set.id))
       out.push({ label: "Change this", propose: true, run: () => o.propose(withHighlight(seedOf(adopted))) });
     // Comment comes next; Amend and any further owner's Comment go under More.
     if (mayComment(who, set.id))
@@ -130,9 +130,8 @@ export function selectionActions(o: {
     return out;
   }
   const seed = seedOf(range);
-  // `idea` marks the Text screen, where the words themselves are what is changed (SPEC §9).
   if (!who)
-    return o.idea
+    return o.typed
       ? [
           { label: "Change this", signIn: "propose" },
           { label: "Comment", signIn: "menu" },
@@ -140,19 +139,11 @@ export function selectionActions(o: {
       : [{ label: "Sign in to propose", signIn: "propose" }];
   const out: PopoverAction[] = [];
   const proposer = mayPropose(who, set.id);
-  // Where words are changed by typing (the Text screen), a proposer changes them; anyone else who may comment can only suggest wording.
   if (mayComment(who, set.id)) {
-    if (o.idea && proposer) out.push({ label: "Change this", propose: true, run: () => o.propose(withHighlight(seed)) });
+    if (o.typed) out.push({ label: "Change this", propose: true, run: () => o.propose(withHighlight(seed)) });
     if (o.ask) out.push({ label: "Comment", run: () => o.ask?.(withHighlight(seed)) });
-    if (o.idea && !proposer)
-      out.push({
-        label: "Suggest wording",
-        propose: true,
-        hint: "Write replacement wording. Only people with a role can see it, and nothing is filed.",
-        run: () => o.idea?.(withHighlight(seed)),
-      });
   }
-  if (!o.idea && proposer) out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
+  if (!o.typed && proposer) out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
   if (mayComment(who, set.id))
     for (const p of proposalsTouching(set, doc, range[0], range[1]))
       out.push({ label: `Comment on #${p.id}`, run: () => comment(p, pick.quote), more: true });

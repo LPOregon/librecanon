@@ -12,8 +12,10 @@ import {
   openCounts,
   reasonHeading,
   reasonInto,
+  suggestTo,
   typeOn,
   versionsText,
+  type Standing,
   type Typist,
 } from "./inline";
 
@@ -118,33 +120,69 @@ describe("the reason", () => {
 });
 
 describe("typeOn", () => {
-  const author: Typist = { name: "Wren Ashby", mayPropose: true, chair: false, redacted: false };
-  const chair: Typist = { name: "Someone Else", mayPropose: true, chair: true, redacted: false };
+  const author: Typist = { name: "Wren Ashby", mayPropose: true, mayComment: true, chair: false, redacted: false };
+  const member: Typist = { ...author, name: "Someone Else" };
+  const chair: Typist = { ...member, chair: true };
+  const alternate: Typist = { ...member, mayPropose: false };
+  const nonVoting: Typist = { ...alternate, name: "Nat Alternate" };
+  const reader: Typist = { ...alternate, mayComment: false };
   const both: Typist = { ...author, chair: true };
-  const neither: Typist = { ...chair, chair: false };
+  const theirs: Standing = { canSuggest: true, reviews: false, proposer: "other" };
+  const mineToAnswer: Standing = { canSuggest: true, reviews: true, proposer: null };
+  const locked = { locked: true };
+  const decided = { locked: true, status: "recommended" };
   const range = paragraphAt(base, 245)!;
-  const on = (who: Typist, patch: Partial<SnapProposal> = {}, id = "4.0", at = range) => {
+  const on = (who: Typist, patch: Partial<SnapProposal> = {}, standing?: Standing, id = "4.0", at = range) => {
     const set = patched(id, patch);
-    return typeOn(set, get(set, id), DOC, at, who);
+    return typeOn(set, get(set, id), DOC, at, who, standing);
+  };
+  /** The sends offered, in a fixed order; null when the answer is. */
+  const sends = (...args: Parameters<typeof on>) => {
+    const how = on(...args);
+    return how && (["save", "agree", "suggest", "amend", "reopens"] as const).filter((k) => how[k]).join(" ");
   };
 
-  it("lets the author save, the chair record, and both do both", () => {
-    expect(on(author)).toEqual({ save: true, agree: false, inPlace: true });
-    expect(on(chair)).toEqual({ save: false, agree: true, inPlace: true });
-    expect(on(both)).toEqual({ save: true, agree: true, inPlace: true });
-    expect(on(neither)).toBeNull();
+  it("lets the author save, and record as chair", () => {
+    expect(on(author)).toEqual({ save: true, agree: false, suggest: false, amend: false, reopens: false, inPlace: true });
+    expect(sends(author, {}, mineToAnswer)).toBe("save");
+    expect(sends(both, {}, mineToAnswer)).toBe("save agree");
   });
-  it("follows the lock, the decision and the state", () => {
-    expect(on(author, { locked: true })).toBeNull();
-    expect(on(both, { locked: true })).toEqual({ save: false, agree: true, inPlace: true });
-    expect(on(both, { locked: true, status: "recommended" })).toBeNull();
+  it("lets anyone with a role suggest on someone else's, and the chair record too", () => {
+    for (const who of [member, alternate, nonVoting]) expect(sends(who, {}, theirs)).toBe("suggest");
+    expect(sends(chair, {}, theirs)).toBe("agree suggest");
+    // Nobody can accept once the author has left: whoever may propose files the amendment instead.
+    const gone: Standing = { ...theirs, proposer: "gone" };
+    expect(sends(member, {}, gone)).toBe("amend");
+    expect(sends(chair, {}, gone)).toBe("agree amend");
+    for (const who of [alternate, nonVoting]) expect(sends(who, {}, gone)).toBe("suggest");
+    expect(sends(member, {}, { ...theirs, canSuggest: false })).toBeNull();
+    expect(sends(reader, {}, theirs)).toBeNull();
+  });
+  it("offers no suggestion before the record arrives", () => {
+    for (const who of [member, alternate, nonVoting]) expect(sends(who)).toBe("");
+    expect(sends(chair)).toBe("agree");
+    expect(sends(reader)).toBeNull();
+  });
+  it("gives the chair who reviews it the amendment, never a suggestion", () => {
+    expect(sends(chair, {}, mineToAnswer)).toBe("agree amend");
+  });
+  it("offers an amendment while the vote is open, to those who may propose", () => {
+    for (const who of [author, member]) expect(sends(who, locked, theirs)).toBe("amend");
+    expect(sends(chair, locked)).toBe("agree amend");
+    for (const who of [alternate, nonVoting]) expect(sends(who, locked, theirs)).toBeNull();
+  });
+  it("says a decided one is reopened", () => {
+    for (const who of [author, member, chair, both]) expect(sends(who, decided)).toBe("amend reopens");
+    for (const who of [alternate, nonVoting]) expect(sends(who, decided, theirs)).toBeNull();
+  });
+  it("leaves closed wording alone", () => {
     expect(on(both, { state: "withdrawn" })).toBeNull();
     expect(on(both, { passedFirst: "2025" })).toBeNull();
     expect(on(both, { minorityReport: { for: "1", declaredAt: "2027-01-01", signers: [] } })).toBeNull();
   });
   it("sends blanks, new headings, amendments and conflicts to the editor", () => {
-    expect(on(chair, {}, "4.1")).toEqual({ save: false, agree: true, inPlace: false });
-    expect(on(chair, {}, "9", [156, 156])).toEqual({ save: false, agree: true, inPlace: false });
+    expect(on(chair, {}, theirs, "4.1")?.inPlace).toBe(false);
+    expect(on(chair, {}, theirs, "9", [156, 156])?.inPlace).toBe(false);
     expect(on(chair, { parentId: "1" })?.inPlace).toBe(false);
     expect(on(chair, { behind: { onto: "adopted", result: "conflict" } })?.inPlace).toBe(false);
   });
@@ -152,6 +190,25 @@ describe("typeOn", () => {
     const hidden = { ...author, redacted: true };
     expect(isOwn(get(fixture, "4.0"), hidden)).toBe(false);
     expect(isOwn(get(fixture, "4.0"), { ...author, mayPropose: false })).toBe(false);
-    expect(on(hidden)).toBeNull();
+    expect(sends(hidden, {}, theirs)).toBe("suggest");
+    // The record says whose it is.
+    const self: Standing = { canSuggest: true, reviews: true, proposer: "self" };
+    expect(sends(hidden, {}, self)).toBe("save");
+    expect(sends({ ...hidden, mayPropose: false }, {}, self)).toBeNull();
+  });
+});
+
+describe("suggestTo", () => {
+  const p = get(fixture, "4.0");
+  const other: Standing = { canSuggest: true, reviews: false, proposer: "other" };
+  it("names the author, the chair where no signed-in person filed it, and the committee where the author can no longer answer", () => {
+    expect(suggestTo(p, other, false)).toBe(p.author);
+    expect(suggestTo(p, { ...other, proposer: null }, false)).toBe("the chair");
+    expect(suggestTo(p, { canSuggest: true, reviews: true, proposer: null }, false)).toBe("the chair");
+    expect(suggestTo(p, { ...other, proposer: "gone" }, false)).toBe("the committee");
+  });
+  it("names nobody where names are hidden", () => {
+    expect(suggestTo(p, other, true)).toBe("the author");
+    expect(suggestTo(p, { ...other, proposer: null }, true)).toBe("the chair");
   });
 });

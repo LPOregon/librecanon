@@ -94,6 +94,9 @@
     {:else if failed}<p class="notice" role="alert">Couldn’t load this comment. Close it and open it again.</p>
     {:else}<span class="skeleton is-row" role="status" aria-label="Loading"></span>{/if}
     <div class="toolbar">
+      {#if record?.canFile && record.idea?.draft.changes.length}
+        <a class="btn" href={hashFor({ kind: "idea", set: setId, ideaId: idea.ideaId })}>File as a proposal</a>
+      {/if}
       {#if record?.canResolve}
         <button type="button" class="btn is-plain" disabled={$writeRecovery !== null} onclick={() => void resolve()}>
           {idea.resolvedAt ? "Reopen" : "Mark resolved"}

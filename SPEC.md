@@ -77,8 +77,8 @@ still describe the earlier save gates, sentence-only merge, refresh or decision 
 
 **Handoffs within a passage (#48, #45, #49, #59).** Return to a saved committee idea from another
 signed-in device. An anchored discussion can be resolved and found again with its attribution.
-Once a question is pending, a member can offer the saved suggestion as an amendment or the chair
-can open its exact wording in the pending preview and record what the committee agreed. Carry over
+While a proposal is drafted or once it is pending, a member can offer a saved suggestion, unanswered or declined, as an
+amendment (widened from pending only 2026-12-24, #181), or the chair can open its exact wording in the pending preview and record what the committee agreed. Carry over
 the suggestion’s target, source revision and author. A newer target requires a fresh comparison;
 opening the preview never records agreement. If two people suggest wording against the same
 revision, preserve both suggestions. Accepting one leaves the other available for review.
@@ -718,7 +718,7 @@ statuses:
     bars them. A signature names the `for` target and the `rev` (the declared proposal's revision) the signer saw, both checked in the
     batch: `409 stale-report` when either has changed. Changing a note sends `was`, the caller's note as they read it (`null`: none; a `declare` may send it too, where only `null` stands),
     also checked in the batch: a note changed since (in another tab) is `409 stale-report`, never overwritten. A declared minority report's wording is frozen: edit, agree, rebase,
-    accepting a suggestion and folding into it are refused `409 minority-report` (undeclare first).
+    suggesting wording for it, accepting a suggestion and folding into it are refused `409 minority-report` (undeclare first).
     Anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to
     `alternate` or `nonvoting` can.
   - **Undeclare:** a member or chair who declared the report may withdraw it once no one else's name is on it
@@ -1309,7 +1309,8 @@ writer or restore cannot store text no reader can parse; `snapshot_body.body` (n
     range and hash, source excerpt, replacement and attested author. A phrase range has two
     UTF-16 column offsets within its first and last source lines. Whole-line ranges omit both
     offsets. A review binds the acting name,
-    date and applied revision, if any. A pending amendment offer links to the new amendment.
+    date and applied revision, if any. An amendment offer links to the new amendment (`offered_id`); a suggestion that was
+    declined first keeps who declined it, and one that was accepted can never be offered.
     `withdrawn` (0/1) marks a review that is the author's own withdrawal.
 17. **`review_settings`** (singleton row `id = 1`, #70, §20): `enabled` (`0 | 1`, default `0`), `confirmed_host` (the endpoint host
     the admin agreed to send text to), `model`, `instructions`, `mode` (`'button' | 'auto'`), `hourly_limit` (1–500, default 20),
@@ -1796,12 +1797,43 @@ words over for blanks, alternatives, a second passage or a fuller explanation.
   the full editor. A click on someone else's changed or competing words opens their note; on touch,
   a click on one's own does too, so the keyboard does not open unasked.
 
-**Suggest wording** (decided 2026-12-05; #119 S7/S8) remains for an `alternate` or `nonvoting`
-member, who may comment but not propose: from a selection on Text it opens the editor in capture
-mode, which asks for nothing but the wording; **Save** stores a private passage idea
-(`POST /api/passage-ideas` with a `draft`; the question is optional when wording is present) titled
-from the nearest heading above the passage, and a toast says only people with a role in the set can
-see it. Beside the **Suggest wording** button on a proposal page one help line says how it differs from **Amend**: "Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide." (#148: a member could not tell the two apart.) An unfiled idea is drawn as a card under its
+**Typing on someone else's proposal** (decided 2026-12-24; #181). The same field and card open on another person's proposal;
+who is typing and where the proposal stands decide what the button does. No one ever writes into another person's proposal by typing.
+
+- **One's own, being drafted:** **Save**.
+- **Someone else's, being drafted:** **Suggest to** its author by name. It goes to the chair instead when the proposal has no signed-in
+  author. Only people on the committee see it, and nothing is filed.
+- **Someone else's, being drafted, when its author is no longer a member or the chair:** nobody can accept a suggestion, and the card says so.
+  Those who may propose get **Propose as an amendment**; an alternate or non-voting member's suggestion is kept for a voting member or the chair to put forward.
+- **Under consideration:** **Propose as an amendment**, for those who may propose.
+- **Declared a minority report:** no field and no suggestion, since its wording is frozen (§5).
+- **Decided:** the same, with a line that this asks the committee to reopen it.
+- **Under consideration or decided, for those who may not propose:** no field; the note says a voting member or the chair can ask the committee.
+- **The chair, on any undecided proposal:** **Record as agreed wording** (§5) as a second button. Where the chair is the one who reviews the
+  proposal's suggestions (it has no signed-in author), the first button is the amendment, never a suggestion to themselves.
+- **Adopted text, for an alternate or non-voting member:** **Suggest** sends the wording to the chair as a private passage idea
+  (`POST /api/passage-ideas` with a `draft`), titled as a proposal would be; the title and a one-line reason are optional. The chair finds it under **Waiting for you** and
+  files it from the idea's page. This replaces **Suggest wording** on a selection and the editor's capture mode (2026-12-05, #119 S7).
+
+A private suggestion never becomes a public amendment by itself. When the vote opens under typed words the card says so, sends nothing, and offers
+**Propose as an amendment instead** as a separate button; the reverse is offered when a proposal returns to drafting.
+
+**Answering a suggestion** (decided 2026-12-24; #181). The proposal's note shows each open suggestion as a redline. Whoever reviews it
+presses **Accept**, which makes it the proposal's wording, or **Decline**. The suggester sees that it waits, may **Withdraw** it after a
+confirmation, and when it is declined may **Ask the committee to decide** or **Leave it**. The proposal's page offers both too (**Offer as amendment**, **Leave it**), since an amendment has no note. Leave it hides the reminder in this browser only and writes nothing.
+**Ask the committee to decide** files an amendment in the suggester's name and links the suggestion to it in one write (`suggestionOffer` on
+`/api/propose`), so no half-done state exists and pressing it again answers with the same amendment. For a suggester who may not propose, any
+member or the chair can file it instead (**Propose as an amendment** in the note); the amendment is theirs and its origin reads
+“Suggested by” and the name. The Worker lets any member offer any unanswered or declined suggestion, as §5 says; the note offers it only in these cases.
+A redacted instance writes no such credit, and one that becomes redacted later stops showing it (§20).
+
+**Lost answers.** A suggestion, an amendment and an idea each carry an id made at the first press and kept with the draft in every tab.
+After an unanswered send of a suggestion, or of an amendment that can no longer be sent, the field is read-only until the record has been read:
+found, it counts as sent; not found, the words can be sent again under the same id. Any other amendment, and an idea, is simply sent again under
+its id, which the Worker answers with what it already filed.
+If the proposal changed underneath, the send is refused and the words are kept.
+
+Beside the **Suggest wording** button on a proposal page one help line says how it differs from **Amend**: "Suggest wording offers text for the author or chair to use. Amend files a separate proposal for the committee to decide." (#148: a member could not tell the two apart.) An unfiled idea is drawn as a card under its
 heading, labelled **Suggested wording** (**Comment** where it has no wording), visible only to people
 with a role in the set. Where it has wording on the current text, or holds an open wording suggestion
 there (the list read carries the newest one as `suggestion: { range, replacement }`), the card shows
@@ -1925,8 +1957,8 @@ member to choose wording or reconcile in the wording field.
 ### Highlight to edit
 
 - Selecting text in any document view opens a small popover:
-  - in the **Bylaws** view, or on unchanged text elsewhere: **Change this** (to those who may
-    propose) or **Suggest wording**, **Comment**, and **Comment on
+  - in the **Bylaws** view, or on unchanged text elsewhere: **Change this** (on Text to everyone who may
+    comment, elsewhere to those who may propose), **Comment**, and **Comment on
     #x** for each open proposal whose changes overlap the selected lines (a choice when several do),
     quoting the adopted wording. A comment belongs to a proposal (`comments.proposal_id`), so
     text no open proposal touches has no proposal to attach one to (decided 2026-11-19; #9). There,
@@ -1934,7 +1966,7 @@ member to choose wording or reconcile in the wording field.
     reads **Comment on this section** (decided 2026-12-05; #119; the box replaced the sheet 2026-12-24, #181).
     **Comment on #x** opens the comment field in that proposal's note, on the same screen, with the words quoted;
   - on text a proposal changed (provenance from §6) or on a Proposal page: **Amend #x**,
-    **Comment**. On the Text screen **Change this** leads there too, for those who may propose (and,
+    **Comment**. On the Text screen **Change this** leads there too, for those who may comment (and,
     signed out, beside **Comment**): it types on the adopted paragraph.
   The action decides what is created: a new proposal (based on the adopted text) or an amendment (based on
   that proposal's current revision). Show the third-degree warning (§5) when it applies.
@@ -1942,7 +1974,7 @@ member to choose wording or reconcile in the wording field.
   page, lead with two actions and put the rest under **More**; this governs the order above.
   - **Comment**, on any text.
   - One way to change the wording there. On the Text screen it is **Change this**, typing on the
-    paragraph (above), or **Suggest wording** for those who may not propose. On a proposal's wording
+    paragraph (above), whoever is typing. On a Proposal page
     **Suggest wording** goes to its author. Neither asks for explanation fields.
   - **More** holds **Amend #x** and, for a chair, the status and decision actions. The suggestion
     sheet still offers Amend after saving (#114). Where a chair's decision is the gold action
@@ -2007,9 +2039,10 @@ member to choose wording or reconcile in the wording field.
 - **Words already quoted:** choosing **Comment** on other words does not change what an unposted or unconfirmed proposal comment is about.
 
 **Waiting for you (decided 2026-12-24; #181).** Above the text, anyone with a role in the set sees what waits for them: a comment by someone
-else that names them (or `@chair`, for a chair) and, for a chair, a vote left open, a held-over item now due and an adopted amendment not yet
-folded in. Comments on open, undecided proposals are scanned across the set, adopted-text comments in the open document only. Opening the comment clears its line,
-on this device. If the list of people cannot be read, no name in a proposal comment is matched and the line says so. **Since your last visit** lists the document's proposals that are new or changed, with an “Updated” chip on the note, “N updated”
+else that names them (or `@chair`, for a chair) and, for a chair, a vote left open, a held-over item now due, an adopted amendment not yet
+folded in and wording an alternate or non-voting member sent for filing. A suggestion on a proposal waits for whoever can accept it, until a vote opens;
+a declined one waits for its suggester until they put it to the committee or leave it. Comments on open, undecided proposals are scanned across the set, adopted-text comments in the open document only. Opening the comment clears its line,
+on this device. Where the list of people is needed (a comment holds an “@”, or a chair has unfiled wording to sort), the line waits for it, so it does not change under the reader. If the list cannot be read, no name in a proposal comment is matched, unfiled wording is left out, and the line says so. **Since your last visit** lists the document's proposals that are new or changed, with an “Updated” chip on the note, “N updated”
 in Contents, and **Mark all as seen**. Nothing is emailed and nothing is stored on the server: the marks are the `librecanon:activity:` values below.
 
 **Passage questions.** A comment on adopted text is stored as a passage question: a title, question and
@@ -2028,11 +2061,10 @@ reach the ordinary snapshot and the formal proposal workflow.
 **Save now, justify at filing (decided 2026-12-05; #119; narrowed 2026-12-24, #180).** A small edit
 must cost no more than a shared document's suggestion: click, type, send. The explanation fields the
 set's template requires are not asked for by **Propose** on Text; the note and the “Yours” line say
-“no reason yet” until one is added. A saved idea (from **Suggest wording**) asks for nothing but the
+“no reason yet” until one is added. An idea (an alternate's or non-voting member's **Suggest** on Text) asks for nothing but the
 wording; **File proposal**, by the author or a chair, shows the required fields (a chair who files an
 idea left by an alternate or non-voting member becomes the proposal's proposer, since they cannot
-edit a proposal), with one-tap reasons above the first that fill it in and stay editable ("Fixes a
-typo", "Clarifies the wording", "Corrects a reference"). Visibility of an unfiled idea does not
+edit a proposal). The one-tap reasons above the first field were removed 2026-12-24 (#181). Visibility of an unfiled idea does not
 change: it shows, as a card labelled **Suggested wording** or **Comment**, only to the set membership
 that can read it, and never reaches the ordinary snapshot (§20).
 
@@ -2093,7 +2125,7 @@ in the full admin archive.
 - **Comment** (`POST /api/comment`) appends a comment row: `> quoted selection`
   (when there is one) + the comment, both stored verbatim with newlines intact, carrying the
   author's attested name from their sign-in (§10). An `alternate` or
-  `nonvoting` member may comment: on a proposal, and on adopted text by a passage question or a **Suggest wording** idea
+  `nonvoting` member may comment: on a proposal, and on adopted text by a passage question or an idea (**Suggest**)
   (§9, decided 2026-12-08 after a simulated first-time-user round: as in a meeting, those who read along may speak). They may not develop, edit,
   file or amend; the Worker allows `POST /api/passage-ideas` (capture) and replies to the `comment` roles and keeps edit and file with
   the author or chair (`propose` roles).
@@ -2848,7 +2880,10 @@ a chair cannot change another set, assign
 
 **Added 2026-12-24 (#181):** `e2e/comment.spec.ts` (the box, the note's comments, `@`, lost answers) and `e2e/waiting.spec.ts` (the
 waiting lines, the updated marks), unit tests for `core/mentions.ts` and `core/waiting.ts`, Worker tests for the reader's mention mark, and a
-backend spec in which a named person finds the comment.
+backend spec in which a named person finds the comment. `e2e/suggest.spec.ts` (what each person's button does, lost answers, a vote opening
+under typed words, accept, decline, asking the committee, withdrawing, alternates and non-voting members), Worker tests for the offer's
+states, races and credit, and a backend spec in which a member, the chair and a non-voting member each have a suggestion accepted and another
+declined and then put to the committee.
 
 **Added 2026-11-19 (landed with their issues):** the roster read's gating by role, set and
 visibility, with no fingerprint or email in any response; id-addressed role, admin, rename and
@@ -4138,7 +4173,13 @@ organization did not choose. Held wording is stored against the member's fingerp
   independently gates snapshot, version and edition reads on a verified identity and current
   D1 membership. The filed-wording comparison read uses the same visibility gate and serves only
   formal revisions; its `revisions=1` form lists them (number, date, editor) from filing on and never an earlier one, and on `redacted` names no editor. The suggestion activity read additionally requires a current role in the set
-  and answers `private, no-store`. Static assets must contain no committee records.
+  and answers `private, no-store`. Its rows say whether a suggestion is the reader's own (`mine`), how it stands and whether it was put to the
+  committee (`offered`); the suggester's name (`author`) goes only to whoever reviews that proposal. The record read says whether the reader proposed
+  the item (`proposer`: `self`, `other`, null for no signed-in author, or `gone` when the author is not a member or the chair), never whose fingerprint it is (#181).
+  Accepted limit: on `redacted`, someone with a role who knows that one person has just left the committee can infer from `gone` that the item is theirs.
+- A suggester's name reaches the public only as an amendment's or proposal's origin, “Suggested by” and the name. The Worker writes none on
+  `redacted`, checked again inside the write, and redaction drops every origin that begins that way, for rows written before the instance was
+  redacted. Accepted limit: an imported origin that begins with the same words is dropped too, the safe side. Static assets must contain no committee records.
   The Worker refuses `/data/*` fixture requests. Review every serving hostname (§15).
 - Earlier committee working text remains in the repository's Git history, which the operator
   accepted on 2026-12-08 as not sensitive (§15). Worker access checks cannot protect Git history,

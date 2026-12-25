@@ -269,5 +269,11 @@ describe("staleDrafts", () => {
     expect(staleDrafts(set([{ ...open, locked: true }]), [edit, comment], me).map((d) => d.key)).toEqual([edit]);
     // The preview of agreed wording is still offered on a locked proposal.
     expect(staleDrafts(set([{ ...open, locked: true }]), [edit.replace("/edit/", "/agree/")], me)).toEqual([]);
+    // A suggestion is not taken once a vote opens; an amendment is.
+    const suggest = edit.replace("/edit/", "/suggest/");
+    expect(staleDrafts(set([open]), [suggest], me)).toEqual([]);
+    expect(staleDrafts(set([{ ...open, locked: true }]), [suggest, edit.replace("/edit/", "/amend/")], me).map((d) => d.key)).toEqual([
+      suggest,
+    ]);
   });
 });

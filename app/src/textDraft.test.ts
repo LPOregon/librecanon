@@ -1,0 +1,135 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import { sha256Hex } from "../core/hash";
+import type { SetSnapshot, SnapProposal } from "../core/snapshot";
+import { textDraft, type TextDraft } from "../core/state";
+import { change, draftTitle, filing, isDirty, keyOf, restore } from "./textDraft";
+
+const ADOPTED = "# Article I\nThe quorum is ten.\nDues are one dollar.\n";
+const WRITTEN = "# Article I\nA new line.\nThe quorum is twenty.\nDues are one dollar.\n";
+const KEY = "0b0f6f3e-7c1d-4a55-9d2e-3f1c2b4a5d6e";
+const set = {
+  id: "s",
+  documents: [{ id: "d", base: { sha: "adopted-sha", text: ADOPTED }, structure: { level1: "article", level2: "section" } }],
+  config: { template: [{ heading: "Why", required: true }] },
+  proposals: [],
+} as unknown as SetSnapshot;
+const parent = {
+  id: "7",
+  number: 7,
+  revision: 3,
+  title: "Raise the quorum",
+  body: [{ heading: "Why", text: "The parent's own reason." }],
+  edits: { d: [[1, 2, ["A new line.", "The quorum is twenty."]]] },
+} as unknown as SnapProposal;
+const draft = (patch: Partial<TextDraft>): TextDraft => ({
+  owner: "a".repeat(64),
+  set: "s",
+  doc: "d",
+  start: 1,
+  end: 2,
+  target: { id: "7", revision: 3 },
+  mode: "suggest",
+  filingKey: KEY,
+  adopted: ADOPTED,
+  baseSha: "adopted-sha",
+  writtenOn: WRITTEN,
+  span: [2, 3],
+  initial: "The quorum is twenty.",
+  text: "The quorum is thirty.",
+  title: null,
+  reason: "",
+  ...patch,
+});
+const TYPED = WRITTEN.replace("twenty", "thirty");
+const sent = async (d: TextDraft, how: Parameters<typeof filing>[2], p?: SnapProposal) => {
+  const post = vi.fn();
+  await filing(set, d, how, p)(post, null);
+  expect(post).toHaveBeenCalledTimes(1);
+  return post.mock.calls[0] as [string, Record<string, unknown>];
+};
+
+const kept = new Map<string, string>();
+beforeEach(() => {
+  kept.clear();
+  textDraft.set(null);
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  });
+});
+
+test("a suggestion sends the paragraph as lines of the proposal's wording, under the draft's own id", async () => {
+  expect(await sent(draft({}), "suggest", parent)).toEqual([
+    "/api/wording-suggestions",
+    {
+      set: "s",
+      suggestionId: KEY,
+      sourceRev: 3,
+      target: { number: 7 },
+      range: { docId: "d", sha: await sha256Hex(WRITTEN), start: 2, end: 3 },
+      replacement: "The quorum is thirty.",
+    },
+  ]);
+});
+
+test("an amendment names its parent and the revision typed on, with its own title and reason", async () => {
+  const [path, body] = await sent(draft({ mode: "amend", reason: "Thirty is enough." }), "amend", parent);
+  expect(path).toBe("/api/propose");
+  expect(body).toEqual({
+    set: "s",
+    filingKey: KEY,
+    parent: 7,
+    parentRev: 3,
+    title: expect.stringMatching(/“twenty” to “thirty”/) as string,
+    sections: [{ heading: "Why", text: "Thirty is enough." }],
+    changes: [{ doc: "d", baseSha: await sha256Hex(WRITTEN), text: TYPED }],
+  });
+});
+
+test("the revision sent is the one the field was opened on, not the newest", async () => {
+  const newer = { ...parent, revision: 4 };
+  expect((await sent(draft({}), "suggest", newer))[1]["sourceRev"]).toBe(3);
+  expect((await sent(draft({ mode: "amend" }), "amend", newer))[1]["parentRev"]).toBe(3);
+});
+
+test("an idea carries the wording and its place in the adopted text", async () => {
+  const d = draft({
+    mode: "idea",
+    target: null,
+    writtenOn: ADOPTED,
+    span: [1, 2],
+    initial: "The quorum is ten.",
+    text: "The quorum is twelve.",
+  });
+  expect(await sent(d, "idea")).toEqual([
+    "/api/passage-ideas",
+    {
+      set: "s",
+      ideaId: KEY,
+      title: draftTitle(set, d),
+      anchor: { docId: "d", sha: "adopted-sha", start: 1, end: 2 },
+      draft: { sections: [], changes: [{ doc: "d", baseSha: await sha256Hex(ADOPTED), text: ADOPTED.replace("ten.", "twelve.") }] },
+    },
+  ]);
+});
+
+test("wording typed on a proposal that is gone is never sent as something else", async () => {
+  for (const how of ["suggest", "amend", "save", "agree"] as const) {
+    const post = vi.fn();
+    await expect(filing(set, draft({}), how)(post, null)).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  }
+});
+
+test("a reload brings back the words and the id they were sent under", () => {
+  for (const mode of ["suggest", "amend"] as const) {
+    const d = draft({ mode, filingKey: undefined, text: "The quorum is twenty." });
+    textDraft.set(d);
+    change(set, { text: "The quorum is thirty.", filingKey: KEY, ...(mode === "amend" && { reason: "Enough." }) }, parent);
+    expect(kept.has(keyOf(d))).toBe(true);
+    const back = restore(set, d, parent);
+    expect(back).toMatchObject({ text: "The quorum is thirty.", filingKey: KEY, title: null, reason: mode === "amend" ? "Enough." : "" });
+    expect(isDirty(back as TextDraft)).toBe(true);
+  }
+});

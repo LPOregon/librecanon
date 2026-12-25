@@ -88,3 +88,63 @@ test("updated proposals are the drawn ones changed since this browser opened the
   expect(updatedProposals(late, "d", () => ({}), undefined)).toEqual([]);
   expect(updatedProposals(set, "d", (n) => (n === 2 ? {} : { visit }), 2).map((p) => p.id)).toEqual(["1"]);
 });
+
+test("an open suggestion on a proposal I review waits; mine waits only once declined, until offered or left", () => {
+  const row = (suggestionId: string, over: object = {}) => ({
+    number: 1,
+    suggestionId,
+    open: true,
+    disposition: "open" as const,
+    ...over,
+  });
+  const declined = { mine: true as const, open: false, disposition: "dismissed" as const };
+  const rows = [
+    row("new", { author: "Wren" }),
+    row("not-mine-to-answer"),
+    row("own-open", { mine: true, author: "Nat" }),
+    row("answered", { author: "Wren", open: false, disposition: "accepted" }),
+    row("no", declined),
+    row("asked", { ...declined, offered: true as const }),
+    row("left", declined),
+    row("other-declined", { ...declined, mine: undefined }),
+    row("gone", { author: "Wren", number: 2 }),
+    row("decided", { author: "Wren", number: 3 }),
+    row("in a vote", { author: "Wren", number: 4 }),
+    row("no-amendment", { ...declined, number: 5 }),
+  ];
+  const set = setOf(
+    make({}),
+    make({ id: "2", number: 2, state: "withdrawn" }),
+    make({ id: "3", number: 3, locked: true, status: "kept" }),
+    make({ id: "4", number: 4, locked: true }),
+    make({ id: "1.a1", number: 5, parentId: "1" }),
+  );
+  const wait = (left: string[]) => waitingFor(set, nat, [], [], nothing, "2026-12-24", rows, () => left);
+  expect(wait(["left"])).toEqual([
+    { kind: "suggestion", proposal: "1", suggestionId: "new", by: "Wren" },
+    { kind: "declined", proposal: "1", suggestionId: "no" },
+    { kind: "declined", proposal: "1.a1", suggestionId: "no-amendment" },
+  ]);
+  expect(wait(["left", "no", "no-amendment"])).toHaveLength(1);
+});
+
+test("unfiled wording waits for the chair only", () => {
+  const idea = (ideaId: string, over: Partial<IdeaSummary> = {}) =>
+    ({ ideaId, title: "T", author: "Wren", resolvedAt: null, filed: null, changes: [{}], ...over }) as unknown as IdeaSummary;
+  const ideas = [
+    idea("new"),
+    idea("no-wording", { changes: undefined }),
+    idea("filed", { filed: { id: "1", number: 1 } }),
+    idea("done", { resolvedAt: "x" }),
+    idea("own", { author: "Nat" }),
+  ];
+  expect(waitingFor(setOf(), { name: "Nat", role: "chair" }, [], ideas, nothing, "2026-12-24")).toEqual([
+    { kind: "unfiled", ideaId: "new", title: "T", by: "Wren" },
+  ]);
+  expect(waitingFor(setOf(), nat, [], ideas, nothing, "2026-12-24")).toEqual([]);
+  // A voting member files their own; only wording from someone who cannot is the chair's to finish.
+  const from = (role: string) =>
+    waitingFor(setOf(), { name: "Nat", role: "chair" }, [{ name: "Wren", role }], ideas, nothing, "2026-12-24");
+  expect(from("member")).toEqual([]);
+  for (const role of ["alternate", "nonvoting"]) expect(from(role)).toHaveLength(1);
+});

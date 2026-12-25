@@ -470,6 +470,39 @@ it("refuses filing by a member who is not the author, a chair of another set, an
   expect((await t.db.prepare("SELECT COUNT(*) AS count FROM proposals WHERE number IS NOT NULL").first())?.["count"]).toBe(0);
 });
 
+const filedOrigin = async () => ({
+  revision: (
+    await t.db
+      .prepare("SELECT origin_text FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = 'A' AND reason = 'file'")
+      .first()
+  )?.["origin_text"],
+  snapshot: (await assembleSnapshot(t.db)).sets[0]?.proposals[0]?.origin,
+});
+
+it.each(["private", "public", "redacted"])(
+  "credits the suggester on a proposal filed in another name, unless the instance is %s",
+  async (visibility) => {
+    await withChair();
+    await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
+    expect(
+      (await call(route, { set: "birthday-party", anchor: anchor(), title: "Timing", ideaId: IDEA, draft: worded(with45()) }, nina)).status,
+    ).toBe(201);
+    expect((await fileWith({ expectedVisibility: visibility }, chairAddr)).status).toBe(201);
+    const origin = visibility === "redacted" ? undefined : "Suggested by Nina Nonvoting";
+    expect(await filedOrigin()).toEqual({ revision: origin ?? null, snapshot: origin });
+  },
+);
+
+it.each([
+  ["their own idea", pat],
+  ["a member's idea, which stays that member's", chairAddr],
+])("writes no origin when the author or the chair files %s", async (_, filer) => {
+  await withChair();
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await fileWith({}, filer)).status).toBe(201);
+  expect(await filedOrigin()).toEqual({ revision: null, snapshot: undefined });
+});
+
 it("writes the given title and sections into the filed revision atomically, and refuses a stale revision", async () => {
   expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
   const sections = [{ heading: "Justification", text: "Fixes a typo." }];
@@ -519,12 +552,27 @@ it("gives suggestion activity markers only to a current role in the set", async 
       ...deps(),
       verify: async (r) => (r.headers.has("x-email") ? { email: r.headers.get("x-email")! } : new Response(null, { status: 401 })),
     }))!;
-  for (const reader of [pat, alex]) {
+  const row = { number: 1, suggestionId: FIRST, open: true, disposition: "open" };
+  // Pat reviews #1, Lee suggested it, Alex and the chair do neither: only the reviewer is told who, only the suggester that it is theirs.
+  await withChair();
+  for (const [reader, expected] of [
+    [pat, { ...row, author: "Lee Peer" }],
+    [lee, { ...row, mine: true }],
+    [alex, row],
+    [chairAddr, row],
+  ] as const) {
     const allowed = await activity("set=birthday-party&numbers=1,2", reader);
     expect(allowed.status).toBe(200);
     expect(allowed.headers.get("cache-control")).toBe("private, no-store");
-    expect(await json(allowed)).toEqual([{ number: 1, suggestionId: FIRST, open: true }]);
+    expect(await json(allowed)).toEqual([expected]);
   }
+  // Committee reads are not redacted (SPEC §20), as on the record read.
+  await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
+  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ ...row, author: "Lee Peer" }]);
+  // With no signed-in author, as on an import, the chair reviews it.
+  await t.db.prepare("UPDATE proposals SET proposer_fingerprint = NULL WHERE set_id = 'birthday-party' AND id = 'A'").run();
+  expect(await json(await activity("set=birthday-party&numbers=1", chairAddr))).toEqual([{ ...row, author: "Lee Peer" }]);
+  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([row]);
   // Once reviewed (accepted, dismissed or withdrawn all set `reviewed_at`) it is listed but no longer open; so is one offered as an amendment.
   await t.db
     .prepare(
@@ -532,7 +580,12 @@ it("gives suggestion activity markers only to a current role in the set", async 
     )
     .bind(FIRST)
     .run();
-  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ number: 1, suggestionId: FIRST, open: false }]);
+  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ ...row, open: false, disposition: "dismissed" }]);
+  // Declined, then put to the committee: the decline stays and `offered` says it is taken up.
+  await t.db.prepare("UPDATE passage_suggestions SET offered_id = 'A' WHERE suggestion_id = ?").bind(FIRST).run();
+  expect(await json(await activity("set=birthday-party&numbers=1", lee))).toEqual([
+    { ...row, open: false, disposition: "dismissed", offered: true, mine: true },
+  ]);
   for (const [query, reader, status] of [
     ["set=birthday-party&numbers=1", undefined, 401],
     ["set=birthday-party&numbers=1", "outsider@example.org", 403],

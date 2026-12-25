@@ -2,7 +2,7 @@
 import { isDecided } from "./decision";
 import { drawnProposals } from "./edit/inline";
 import { namesReader } from "./mentions";
-import type { IdeaSummary } from "./passageIdeas";
+import type { IdeaSummary, WordingSuggestion } from "./passageIdeas";
 import { updatedSince, type Seen } from "./proposalActivity";
 import { foldState, heldOver } from "./proposalView";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
@@ -10,15 +10,32 @@ import type { SetSnapshot, SnapProposal } from "./snapshot";
 export type Waiting =
   | { kind: "mention"; proposal: string; comment: number; by: string }
   | { kind: "idea-mention"; ideaId: string; title: string; by: string }
-  | { kind: "vote-open" | "held-over-due" | "not-folded"; proposal: string };
+  | { kind: "vote-open" | "held-over-due" | "not-folded"; proposal: string }
+  | { kind: "suggestion"; proposal: string; suggestionId: string; by: string }
+  | { kind: "declined"; proposal: string; suggestionId: string }
+  | { kind: "unfiled"; ideaId: string; title: string; by: string };
+
+/** The fields read from a suggestion activity row (`loadSuggestionActivity`). */
+type SuggestionRow = {
+  number: number;
+  suggestionId: string;
+  open: boolean;
+  mine?: true;
+  disposition: WordingSuggestion["disposition"];
+  offered?: true;
+  /** Present on proposals the reader reviews. */
+  author?: string;
+};
 
 export function waitingFor(
   set: SetSnapshot,
   who: { name: string; role: string | undefined },
-  people: readonly { name: string }[],
+  people: readonly { name: string; role?: string }[],
   ideas: readonly IdeaSummary[],
   seen: { mentions(number: number): readonly (string | number)[] | undefined; ideas: Record<string, string> },
   today: string,
+  suggestions: readonly SuggestionRow[] = [],
+  left: (number: number) => readonly (string | number)[] | undefined = () => undefined,
 ): Waiting[] {
   const out: Waiting[] = [];
   for (const p of set.proposals) {
@@ -33,7 +50,22 @@ export function waitingFor(
   for (const i of ideas)
     if (i.mentionedAt && !i.resolvedAt && i.mentionedAt > (seen.ideas[i.ideaId] ?? ""))
       out.push({ kind: "idea-mention", ideaId: i.ideaId, title: i.title, by: i.mentionedBy ?? i.author });
+  for (const s of suggestions) {
+    const p = set.proposals.find((x) => x.number === s.number);
+    if (!p || p.state !== "open" || isDecided(set, p)) continue;
+    const at = { proposal: p.id, suggestionId: s.suggestionId };
+    if (s.mine) {
+      if (s.disposition === "dismissed" && !s.offered && !left(p.number)?.includes(s.suggestionId)) out.push({ kind: "declined", ...at });
+    } else if (s.open && s.disposition === "open" && s.author !== undefined && !p.locked)
+      // Not while a vote is open: nobody can accept or decline it then.
+      out.push({ kind: "suggestion", ...at, by: s.author });
+  }
   if (who.role !== "chair") return out;
+  // A member's own unfiled wording is theirs to file.
+  const files = new Set(people.filter((x) => x.role === "member" || x.role === "chair").map((x) => x.name));
+  for (const i of ideas)
+    if (i.changes?.length && !i.filed && !i.resolvedAt && i.author !== who.name && !files.has(i.author))
+      out.push({ kind: "unfiled", ideaId: i.ideaId, title: i.title, by: i.author });
   for (const p of set.proposals) {
     if (p.state !== "open") continue;
     if (p.locked && !isDecided(set, p)) out.push({ kind: "vote-open", proposal: p.id });

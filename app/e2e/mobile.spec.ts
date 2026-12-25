@@ -99,22 +99,3 @@ test("a member's selection on a phone opens the field on that paragraph", async 
   await expect(field).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
-
-// On a phone Save is in view without scrolling when Suggest wording opens.
-test("Save is in view when the Suggest wording editor opens", async ({ page }) => {
-  await signIn(page, { name: "Member", roles: { "birthday-party": "alternate" } });
-  await page.goto("/#/birthday-party/text");
-  const line = page.locator(".doc .line").filter({ hasText: "A quorum of the Executive Committee is one-fourth" });
-  await line.evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const selection = getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-  });
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  const editor = page.getByRole("region", { name: "Suggest wording" });
-  await expect(editor.getByLabel("Your wording")).toBeVisible();
-  await expect(editor.getByRole("button", { name: "Save", exact: true })).toBeInViewport();
-});

@@ -110,7 +110,7 @@ export const draftKey = (k: {
   set: string;
   doc: string;
   target: string;
-  mode: "new" | "amend" | "edit" | "agree";
+  mode: "new" | "amend" | "edit" | "agree" | "suggest" | "idea";
   start: number;
   end: number;
   baseSha: string;
@@ -154,7 +154,9 @@ export function staleDrafts(
     const on = target === "adopted" ? null : target.replace(/-r\d+$/, "");
     // A proposal can close to edits at the same revision. Anyone may still preview wording until a convention has passed it.
     const takes = (p: SnapProposal) =>
-      p.passedFirst === undefined ? mode !== "edit" || (!p.locked && !p.minorityReport) : mode !== "edit" && mode !== "agree";
+      // A suggestion is for wording still being drafted.
+      (mode !== "suggest" || (!p.locked && p.passedFirst === undefined && !p.minorityReport)) &&
+      (p.passedFirst === undefined ? mode !== "edit" || (!p.locked && !p.minorityReport) : mode !== "edit" && mode !== "agree");
     const current =
       set.documents.find((d) => d.id === doc)?.base.sha === sha &&
       (on === null || set.proposals.some((p) => p.state === "open" && `${p.id}-r${p.revision}` === target && takes(p)));

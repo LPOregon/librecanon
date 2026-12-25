@@ -1,0 +1,898 @@
+import { expect, test, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { effectiveText } from "../core/edit/draft";
+import { linesOfWording } from "../core/edit/split";
+import { birthdayParty, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
+
+// Slice 2 of two-verbs, suggesting (SPEC §9): typing on someone else's proposal suggests a change to its author.
+const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
+const AUTHOR = { name: "Wren Ashby", roles: { "birthday-party": "member" } };
+const CHAIR = { name: "Jeanne Sato", roles: { "birthday-party": "chair" } };
+const NAT = { name: "Nat Alternate", roles: { "birthday-party": "nonvoting" } };
+const PEOPLE = [
+  { id: 1, name: "Jeanne Sato", role: "chair" },
+  { id: 2, name: "Wren Ashby", role: "member" },
+  { id: 3, name: "Jon Bell", role: "member" },
+  { id: 4, name: "Nat Alternate", role: "nonvoting" },
+];
+
+const field = (page: Page) => page.getByRole("textbox", { name: "Wording of this paragraph" });
+const card = (page: Page) => page.getByRole("region", { name: "Your change" });
+const note = (page: Page) => page.locator('.margin-card[data-proposal-id="7"]').first();
+const part = (page: Page) => note(page).getByRole("region", { name: "Suggested wording for #7" });
+const waiting = (page: Page) => page.getByRole("group", { name: "Waiting for you" });
+const send = (page: Page) => card(page).getByRole("button", { name: "Suggest to Wren Ashby" });
+const toText = async (page: Page) => {
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+};
+const typeOn7 = async (page: Page) => {
+  await page.locator('.doc ins[data-owners="7"]').first().click();
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).not.toHaveAttribute("readonly");
+};
+const retype = async (page: Page, from: string, to: string) => {
+  const was = await field(page).inputValue();
+  expect(was).toContain(from);
+  await field(page).fill(was.replace(from, to));
+};
+const openNote = async (page: Page) => {
+  const head = note(page).locator(".note-head");
+  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+  await expect(part(page)).toBeVisible();
+};
+
+/** The paragraph #7 changes, as #7 leaves it: one sentence to a line, the way the Worker keeps it. */
+const wording = [
+  "Regular meetings of the Executive Committee are held in January, April, July, and October on dates the Chair sets.",
+  "The Chair or any three members of the Executive Committee may call a special meeting.",
+  "Ten days or more before any meeting, the Secretary shall send notice to every sustaining and emeritus member of the Party.",
+  "A quorum of the Executive Committee is one-fourth of its members.",
+].join("\n");
+/** Where a suggestion made elsewhere was written: one sentence of the paragraph #7 changes, which #7 leaves alone. */
+const written = {
+  sourceRev: 1,
+  range: { docId: "bylaws", sha: "x", start: 153, end: 154 },
+  excerpt: "The Chair or any three members of the Executive Committee may call a special meeting.",
+};
+type How = 201 | 401 | "locked" | "stale" | "lost" | "never";
+type ReviewHow = 201 | 401 | "stale" | "lost";
+const isLocked = { now: false };
+/** The committee starts considering #7: the record says so at once, the page when it next rereads its data (after any answer to a write). */
+const considering = async (page: Page) => {
+  isLocked.now = false;
+  await patch(page, (json) => {
+    proposal(json, "7").locked = isLocked.now;
+  });
+};
+/** The suggestions of #7 as the Worker would keep them, for the reader `me`; `answers` says how each POST of a suggestion ends. */
+async function suggestions(page: Page, me: string, answers: How[] = [], reviewAnswers: ReviewHow[] = []) {
+  const reviews = me === "Wren Ashby";
+  /** #7 on the record: its revision, and `gone` once its author can no longer answer. */
+  const state = { rev: 1, proposer: reviews ? "self" : "other" };
+  const held: any[] = [];
+  const sent: any[] = [];
+  const reviewed: any[] = [];
+  const add = (body: any, author: string, more = {}) =>
+    held.push({
+      suggestionId: body.suggestionId,
+      sourceRev: body.sourceRev,
+      range: body.range,
+      excerpt: body.excerpt ?? wording,
+      replacement: body.replacement,
+      author,
+      at: "2026-12-01T12:00:00Z",
+      disposition: "open",
+      reviewedBy: null,
+      reviewedAt: null,
+      appliedRev: null,
+      offeredId: null,
+      ...more,
+    });
+  await page.route("**/api/passage-ideas?*", (route) => {
+    // The screen also reads the document's ideas here.
+    if (new URL(route.request().url()).searchParams.has("doc")) return route.fulfill({ json: { dataVersion: 1, ideas: [] } });
+    return route.fulfill({
+      json: {
+        dataVersion: 1,
+        idea: null,
+        revision: state.rev,
+        wordingFrom: state.rev,
+        currentRevision: state.rev,
+        lock: "draft",
+        proposer: state.proposer,
+        canEdit: reviews,
+        canDismiss: reviews,
+        canFile: false,
+        canResolve: false,
+        canSuggest: true,
+        replies: [],
+        suggestions: held.map((s) => ({ ...s, ...(s.author === me && { mine: true }) })),
+      },
+    });
+  });
+  await page.route("**/api/passage-ideas/activity?*", (route) =>
+    route.fulfill({
+      json: held.map((s) => ({
+        number: 15,
+        suggestionId: s.suggestionId,
+        open: s.disposition === "open" && !s.offeredId,
+        disposition: s.disposition,
+        ...(s.offeredId && { offered: true }),
+        ...(s.author === me && { mine: true }),
+        ...(reviews && { author: s.author }),
+      })),
+    }),
+  );
+  await page.route("**/api/wording-suggestions", (route) => {
+    const body = route.request().postDataJSON();
+    const how = answers[sent.length] ?? 201;
+    sent.push(body);
+    if (how === "never") return route.abort();
+    if (how === 401) return route.fulfill({ status: 401, json: { error: "signed-out" } });
+    if (how === "stale") return route.fulfill({ status: 409, json: { error: "stale-suggestion" } });
+    if (how === "locked") {
+      isLocked.now = true;
+      return route.fulfill({ status: 409, json: { error: "locked" } });
+    }
+    // The Worker keeps whole lines, one sentence to a line.
+    if (!held.some((s) => s.suggestionId === body.suggestionId))
+      add({ ...body, replacement: linesOfWording(body.replacement).join("\n") }, me);
+    return how === "lost" ? route.abort() : route.fulfill({ status: 201, json: { ok: true, suggestionId: body.suggestionId } });
+  });
+  await page.route("**/api/wording-suggestions/*/review", async (route) => {
+    const body = route.request().postDataJSON();
+    const s = held.find((x) => route.request().url().includes(x.suggestionId));
+    reviewed.push(body);
+    const how = reviewAnswers[reviewed.length - 1];
+    if (how === 401) return route.fulfill({ status: 401, json: { error: "signed-out" } });
+    if (how === "stale") return route.fulfill({ status: 409, json: { error: "stale-revision" } });
+    if (s.disposition !== "open") return route.fulfill({ status: 409, json: { error: "suggestion-reviewed" } });
+    if (body.action === "accept") {
+      state.rev++;
+      await patch(page, (json) => {
+        proposal(json, "7").revision = state.rev;
+        json.revision += state.rev;
+      });
+    }
+    Object.assign(s, {
+      disposition: body.action === "accept" ? "accepted" : "dismissed",
+      reviewedBy: me,
+      reviewedAt: "2026-12-02T12:00:00Z",
+      ...(body.action === "accept" && { appliedRev: state.rev }),
+    });
+    if (how === "lost") return route.abort();
+    return route.fulfill({ json: { ok: true, suggestionId: s.suggestionId, revision: state.rev } });
+  });
+  await page.route("**/api/wording-suggestions/*/withdraw", (route) => {
+    held.find((x) => route.request().url().includes(x.suggestionId)).disposition = "withdrawn";
+    return route.fulfill({ json: { ok: true } });
+  });
+  return { held, sent, reviewed, add, state };
+}
+
+const start = async (page: Page, who: typeof MEMBER, answers: How[] = [], reviewAnswers: ReviewHow[] = []) => {
+  await signIn(page, who);
+  await mockRoster(page, PEOPLE);
+  const posts = await mockWrites(page);
+  const kept = await suggestions(page, who.name, answers, reviewAnswers);
+  return { ...kept, posts };
+};
+
+test("typing on someone else's proposal sends its author one suggestion, for the whole paragraph", async ({ page }) => {
+  const { sent } = await start(page, MEMBER);
+  await toText(page);
+  await typeOn7(page);
+  await expect(page.getByText("You are typing on Wren Ashby's wording in #7.")).toBeVisible();
+  await expect(card(page)).toContainText("Only people on the committee will see this. Wren Ashby can accept it into #7 or decline it.");
+  await expect(send(page)).toBeDisabled();
+  await retype(page, "Ten days", "Twenty days");
+  expect(sent).toHaveLength(0);
+  const words = await field(page).inputValue();
+  await send(page).click();
+  await expect(page.getByText("Sent to Wren Ashby.")).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  await expect(note(page)).toContainText(/Your suggestion .*is waiting\./);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ set: "birthday-party", target: { number: 15 }, sourceRev: 1, replacement: words });
+  expect(sent[0].range).toMatchObject({ docId: "bylaws", start: expect.any(Number), end: expect.any(Number) });
+  // The paragraph's lines, one sentence a line.
+  expect(sent[0].range.end - sent[0].range.start).toBeGreaterThanOrEqual(1);
+});
+
+test("a reload before the send keeps the words", async ({ page }) => {
+  const { sent } = await start(page, MEMBER);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await page.reload();
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+  await typeOn7(page);
+  await expect(field(page)).toHaveValue(/Twenty days/);
+  await send(page).click();
+  await expect(page.getByText("Sent to Wren Ashby.")).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+test("a lost answer is settled from the record, with no second suggestion", async ({ page }) => {
+  const { sent, held } = await start(page, MEMBER, ["lost"]);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page.reload();
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+  await page.locator('.doc ins[data-owners="7"]').first().click();
+  await expect(page.getByText("Sent to Wren Ashby.")).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+  expect(held).toHaveLength(1);
+});
+
+test("a send that never landed goes again under the same id", async ({ page }) => {
+  const { sent, held } = await start(page, MEMBER, ["never"]);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page.reload();
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+  await typeOn7(page);
+  await expect(field(page)).toHaveValue(/Twenty days/);
+  await expect(send(page)).toBeEnabled();
+  await send(page).click();
+  await expect(page.getByText("Sent to Wren Ashby.")).toBeVisible();
+  expect(sent.map((s) => s.suggestionId)).toEqual([sent[0].suggestionId, sent[0].suggestionId]);
+  expect(held).toHaveLength(1);
+});
+
+test("a proposal that changed underneath keeps the words, with nothing sent", async ({ page }) => {
+  const { held } = await start(page, MEMBER, ["stale"]);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect(card(page).getByRole("alert").first()).toContainText("#7 changed while you were typing. Your words are kept.");
+  await expect(card(page).getByRole("link", { name: "Open #7" })).toBeVisible();
+  await expect(field(page)).toHaveValue(/Twenty days/);
+  await expect(send(page)).toBeDisabled();
+  expect(held).toHaveLength(0);
+});
+
+test("a vote that opens while a suggestion is typed never turns it into a public amendment", async ({ page }) => {
+  await considering(page);
+  const { sent, held, posts } = await start(page, MEMBER, ["locked"]);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect(card(page)).toContainText("#7 no longer takes suggestions. Your words are kept, and nothing was sent.");
+  await expect(card(page).getByRole("button", { name: "Propose as an amendment", exact: true })).toHaveCount(0);
+  await expect(card(page).getByRole("alert")).not.toHaveCount(0);
+  await card(page).getByRole("button", { name: "Propose as an amendment instead" }).click();
+  await expect(field(page)).toHaveValue(/Twenty days/);
+  await expect(field(page)).toBeFocused();
+  // What was refused was the suggestion, not the amendment these words are now.
+  await expect(card(page).getByRole("alert")).toHaveCount(0);
+  expect(posts.filter((s) => s.path === "/api/propose")).toHaveLength(0);
+  await card(page).getByRole("button", { name: "Propose as an amendment", exact: true }).click();
+  await expect(page.getByText("Proposed as amendment #A.")).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(held).toHaveLength(0);
+});
+
+test("words typed as a suggestion are found again after a reload into a vote, and a lost answer is settled first", async ({ page }) => {
+  await considering(page);
+  const { sent, held, posts } = await start(page, MEMBER, ["lost"]);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  isLocked.now = true;
+  await page.reload();
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+  await page.locator('.doc ins[data-owners="7"]').first().click();
+  await expect(page.getByText(/^Sent( to Wren Ashby)?\.$/)).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  expect(held).toHaveLength(1);
+  expect(posts.filter((s) => s.path === "/api/propose")).toHaveLength(0);
+});
+
+test("a second tab sends the same suggestion, not another", async ({ page, context }) => {
+  const { sent, held } = await start(page, MEMBER, ["never"]);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  const second = await context.newPage();
+  const there = await start(second, MEMBER);
+  await toText(second);
+  await typeOn7(second);
+  await expect(field(second)).toHaveValue(/Twenty days/);
+  await send(second).click();
+  await expect(second.getByText("Sent to Wren Ashby.")).toBeVisible();
+  expect(there.sent.map((s) => s.suggestionId)).toEqual([sent[0].suggestionId]);
+  expect(held).toHaveLength(0);
+});
+
+test("a session that ends on the way keeps the words and sends nothing more", async ({ page }) => {
+  const { sent, held } = await start(page, MEMBER, [401]);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect(page.getByText("You are signed out. Your words are kept: sign in again to send them.")).toBeVisible();
+  await expect(field(page)).toHaveValue(/Twenty days/);
+  expect(sent).toHaveLength(1);
+  expect(held).toHaveLength(0);
+});
+
+test("the author accepts a suggestion in the note, and it stops waiting", async ({ page }) => {
+  const { add, reviewed } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await toText(page);
+  await expect(waiting(page).getByRole("link")).toHaveText(["Nat Alternate suggested a change to your #7"]);
+  await waiting(page).getByRole("link").click();
+  await openNote(page);
+  await expect(part(page)).toContainText("Nat Alternate suggested a change");
+  await expect(part(page)).toContainText("Accepting makes this the wording of your #7.");
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByText("#7 now has Nat Alternate’s wording.")).toBeVisible();
+  await expect(part(page)).toContainText("This wording was suggested by Nat Alternate.");
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  expect(reviewed).toEqual([{ set: "birthday-party", expectedRev: 1, action: "accept" }]);
+});
+
+test("an answer given in another tab shows how it stands", async ({ page }) => {
+  const { add, held } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await toText(page);
+  await waiting(page).getByRole("link").click();
+  await openNote(page);
+  await expect(part(page).getByRole("button", { name: "Decline" })).toBeEnabled();
+  Object.assign(held[0], { disposition: "accepted", appliedRev: 1, reviewedBy: "Wren Ashby" });
+  await part(page).getByRole("button", { name: "Decline" }).click();
+  await expect(part(page)).toContainText("This suggestion was already answered or withdrawn. This is how it stands now.");
+  await expect(part(page).getByRole("button", { name: "Decline" })).toHaveCount(0);
+});
+
+test("an answer on wording that moved says so, and one after the session ended is not lost", async ({ page }) => {
+  const { add, reviewed } = await start(page, AUTHOR, [], ["stale", 401]);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect(part(page)).toContainText("#7 changed since this was suggested. Open the full record to compare.");
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByRole("button", { name: /open account menu/i })).toHaveCount(0);
+  await expect(page.getByText("#7 now has")).toHaveCount(0);
+  expect(reviewed).toHaveLength(2);
+});
+
+test("a non-voting suggester is told who can still ask the committee, and a voting member can", async ({ page, context }) => {
+  const declined = { disposition: "dismissed", reviewedBy: "Wren Ashby" };
+  const row = { suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." };
+  const nat = await start(page, NAT);
+  nat.add(row, NAT.name, declined);
+  await toText(page);
+  await openNote(page);
+  await expect(part(page)).toContainText("A voting member or the chair can still ask the committee to decide.");
+  await noProposing(page);
+  await expect(part(page).getByRole("button", { name: "Ask the committee to decide" })).toHaveCount(0);
+  const other = await context.newPage();
+  const jon = await start(other, MEMBER);
+  jon.add(row, NAT.name, declined);
+  await toText(other);
+  await openNote(other);
+  await part(other).getByRole("button", { name: "Propose as an amendment" }).click();
+  await expect(other.getByText("Proposed as amendment #A.")).toBeVisible();
+  const offer = jon.posts.find((s) => s.path === "/api/propose")!.body;
+  expect(offer).toMatchObject({ suggestionOffer: { suggestionId: "s1" }, sections: [] });
+  // The Worker adds the credit where redaction can drop it.
+  expect(JSON.stringify(offer)).not.toContain("Nat Alternate");
+});
+
+test("a suggestion waiting when the vote opens is no longer listed as waiting", async ({ page }) => {
+  await considering(page);
+  isLocked.now = true;
+  const { add } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await toText(page);
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+test("a declined suggestion goes to the committee as an amendment", async ({ page }) => {
+  const { sent, held, posts } = await start(page, MEMBER);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect(page.getByText("Sent to Wren Ashby.")).toBeVisible();
+  Object.assign(held[0], { disposition: "dismissed", reviewedBy: "Wren Ashby" });
+  await page.reload();
+  await expect(waiting(page).getByRole("link")).toHaveText(["Your suggestion on #7 was declined"]);
+  await waiting(page).getByRole("link").click();
+  await openNote(page);
+  await expect(part(page)).toContainText("Declined by Wren Ashby");
+  await part(page).getByRole("button", { name: "Ask the committee to decide" }).click();
+  await expect(page.getByText("Proposed as amendment #A.")).toBeVisible();
+  const offers = posts.filter((s) => s.path === "/api/propose");
+  expect(offers).toHaveLength(1);
+  expect(offers[0]!.body).toMatchObject({
+    parent: 15,
+    suggestionOffer: { suggestionId: sent[0].suggestionId, expectedRev: 1, range: sent[0].range },
+    sections: [],
+  });
+  expect(offers[0]!.body["changes"][0].text).toContain("Twenty days");
+  expect(offers[0]!.body).not.toHaveProperty("filingKey");
+});
+
+test("Leave it clears a declined suggestion, also after a reload", async ({ page }) => {
+  const { add } = await start(page, MEMBER);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Jon Bell", {
+    disposition: "dismissed",
+    reviewedBy: "Wren Ashby",
+  });
+  await toText(page);
+  await waiting(page).getByRole("link", { name: "Your suggestion on #7 was declined" }).click();
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Leave it" }).click();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await page.reload();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+test("a suggester withdraws after a second press", async ({ page }) => {
+  const { add, held } = await start(page, MEMBER);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Jon Bell");
+  await toText(page);
+  await openNote(page);
+  await expect(part(page)).toContainText("Your suggestion to Wren Ashby is waiting.");
+  await part(page).getByRole("button", { name: "Withdraw" }).click();
+  await expect(part(page)).toContainText("Withdraw this suggestion? It cannot be restored.");
+  expect(held).toHaveLength(1);
+  await part(page).getByRole("button", { name: "Withdraw suggestion" }).click();
+  await expect(page.getByText("Suggestion withdrawn.")).toBeVisible();
+  expect(held[0].disposition).toBe("withdrawn");
+  await expect(note(page)).not.toContainText("is waiting");
+});
+
+test("on a proposal under consideration the change is filed as an amendment that names its parent", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").locked = true;
+  });
+  const { sent, posts } = await start(page, CHAIR);
+  await toText(page);
+  await typeOn7(page);
+  await expect(send(page)).toHaveCount(0);
+  await retype(page, "Ten days", "Twenty days");
+  await card(page).getByRole("button", { name: "Propose as an amendment" }).click();
+  await expect(page.getByText("Proposed as amendment #A.")).toBeVisible();
+  expect(posts.find((s) => s.path === "/api/propose")!.body).toMatchObject({ parent: 15, parentRev: 1 });
+  expect(sent).toHaveLength(0);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+  test("the card fits a 360 px screen, opened by touch, and Send is reached from the keyboard", async ({ page }) => {
+    const { sent } = await start(page, MEMBER);
+    await toText(page);
+    await page.locator('.doc ins[data-owners="7"]').first().tap();
+    // A finger gets the note first.
+    await note(page).getByRole("button", { name: "Change the wording" }).tap();
+    await expect(field(page)).toBeVisible();
+    await retype(page, "Ten days", "Twenty days");
+    await send(page).focus();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Sent to Wren Ashby.")).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+});
+
+// Someone who may not propose: what they type on adopted text goes to the chair (SPEC §9).
+const TO_CHAIR = "The chair sees this under Waiting for you and can file it as a proposal, crediting you.";
+/** The document's ideas as the Worker would keep them for `me`; `answers` says how each POST ends. Routed after `start`, so it wins. */
+async function ideasOf(page: Page, me: string, answers: Array<201 | "lost"> = []) {
+  const ideas: any[] = [];
+  const sent: any[] = [];
+  const add = (body: any, author: string) =>
+    ideas.push({
+      ideaId: body.ideaId,
+      anchor: body.anchor,
+      title: body.title,
+      question: "",
+      author,
+      filed: null,
+      resolvedAt: null,
+      changes: body.draft.changes.map((c: any) => ({ docId: c.doc, baseSha: c.baseSha, text: c.text })),
+    });
+  await page.route("**/api/passage-ideas?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has("doc")) return route.fulfill({ json: { dataVersion: 1, ideas } });
+    const idea = ideas.find((i) => i.ideaId === query.get("idea"));
+    if (!idea) return route.fallback();
+    const canFile = me === "Jeanne Sato";
+    return route.fulfill({
+      json: {
+        dataVersion: 1,
+        idea: { ...idea, draft: { changes: idea.changes } },
+        replies: [],
+        suggestions: [],
+        canFile,
+        canResolve: canFile || idea.author === me,
+      },
+    });
+  });
+  await page.route("**/api/passage-ideas", (route) => {
+    const body = route.request().postDataJSON();
+    const how = answers[sent.length] ?? 201;
+    sent.push(body);
+    if (!ideas.some((i) => i.ideaId === body.ideaId)) add(body, me);
+    return how === "lost" ? route.abort() : route.fulfill({ status: 201, json: { ok: true, ideaId: body.ideaId, revision: 1 } });
+  });
+  return { ideas, sent, add };
+}
+const typeOnPlain = async (page: Page) => {
+  await page.goto("/#/birthday-party/text?view=adopted");
+  await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+  await page
+    .locator(".doc .line")
+    .and(page.locator("[data-line]"))
+    .filter({ hasText: "A quorum of the Executive Committee is one-fourth" })
+    .click();
+  await expect(field(page)).toBeFocused();
+};
+const noProposing = async (page: Page) =>
+  expect(await page.getByRole("button", { name: /^(Propose|Accept|Decline|Record as agreed|Amend|Open in the full editor)/ }).count()).toBe(
+    0,
+  );
+
+test("a non-voting member types on adopted text and it goes to the chair, once", async ({ page }) => {
+  const { posts } = await start(page, NAT);
+  const { sent } = await ideasOf(page, NAT.name);
+  await typeOnPlain(page);
+  await expect(card(page)).toContainText(TO_CHAIR);
+  await noProposing(page);
+  await retype(page, "one-fourth", "one-third");
+  await card(page).getByRole("button", { name: "Suggest", exact: true }).click();
+  await expect(page.getByText("Sent to the chair.")).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  await expect(page.locator(".margin-card .note-head:focus")).toHaveCount(1);
+  await noProposing(page);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ set: "birthday-party", ideaId: expect.any(String), anchor: { docId: "bylaws" } });
+  expect(sent[0].draft.changes[0].text).toContain("one-third of its members");
+  expect(posts.filter((s) => s.path === "/api/propose")).toHaveLength(0);
+});
+
+test("a lost answer is sent again under the same id, also after a reload", async ({ page }) => {
+  await start(page, NAT);
+  const { sent, ideas } = await ideasOf(page, NAT.name, ["lost"]);
+  await typeOnPlain(page);
+  await retype(page, "one-fourth", "one-third");
+  await card(page).getByRole("button", { name: "Suggest", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page.reload();
+  await typeOnPlain(page);
+  await expect(field(page)).toHaveValue(/one-third/);
+  await card(page).getByRole("button", { name: "Suggest", exact: true }).click();
+  await expect(page.getByText("Sent to the chair.")).toBeVisible();
+  expect(sent).toHaveLength(2);
+  expect(sent[1].ideaId).toBe(sent[0].ideaId);
+  expect(ideas).toHaveLength(1);
+});
+
+test("a non-voting member's change to someone's proposal goes to its author", async ({ page }) => {
+  const { sent } = await start(page, NAT);
+  await toText(page);
+  await typeOn7(page);
+  await noProposing(page);
+  await retype(page, "Ten days", "Twenty days");
+  await send(page).click();
+  await expect(page.getByText("Sent to Wren Ashby.")).toBeVisible();
+  await noProposing(page);
+  expect(sent).toHaveLength(1);
+});
+
+test("the chair finds wording suggested by a non-voting member under Waiting for you, and can file it", async ({ page }) => {
+  await start(page, CHAIR);
+  const { add } = await ideasOf(page, CHAIR.name);
+  // The anchor and text must stand on the adopted text the page shows.
+  const { sha, text }: { sha: string; text: string } = await page.request
+    .get("/data/snapshot.json")
+    .then((r) => r.json())
+    .then((json) => json.sets.find((s: any) => s.id === "birthday-party").documents.find((d: any) => d.id === "bylaws").base);
+  const at = text.split("\n").findIndex((l: string) => l.startsWith("A quorum of the Executive Committee"));
+  add(
+    {
+      ideaId: "11111111-1111-4111-8111-111111111111",
+      title: "A larger quorum",
+      anchor: { docId: "bylaws", sha, start: at, end: at + 1 },
+      draft: {
+        changes: [{ doc: "bylaws", baseSha: sha, text: text.replace("is one-fourth of its members", "is one-third of its members") }],
+      },
+    },
+    NAT.name,
+  );
+  await toText(page);
+  const line = waiting(page).getByRole("link", { name: "Nat Alternate suggested wording for “A larger quorum”" });
+  await line.click();
+  const idea = page.locator('.margin-card[data-proposal-id="11111111-1111-4111-8111-111111111111"]');
+  await expect(idea.locator(".note-head")).toBeFocused();
+  await expect(idea.getByRole("link", { name: "File as a proposal" })).toHaveAttribute("href", /11111111-1111-4111-8111-111111111111/);
+});
+
+test("the chair's card, with its longest buttons, stays inside the margin beside the text", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await start(page, CHAIR);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Fourteen days");
+  await expect(card(page).getByRole("button", { name: "Record agreed wording in the full editor" })).toBeVisible();
+  expect(await card(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+const checkRecord = async (page: Page) => {
+  await expect(part(page)).toContainText("The last change may or may not have been saved.");
+  await part(page).getByRole("button", { name: "Check the record" }).click();
+  await expect(page.getByText("The last change may or may not have been saved.")).toHaveCount(0);
+};
+for (const [name, disposition] of [
+  ["Accept", "accepted"],
+  ["Decline", "dismissed"],
+] as const)
+  test(`a lost answer to ${name} is settled from the record`, async ({ page }) => {
+    const { add, held, reviewed } = await start(page, AUTHOR, [], ["lost"]);
+    add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, NAT.name);
+    await toText(page);
+    await openNote(page);
+    await part(page).getByRole("button", { name, exact: true }).click();
+    await checkRecord(page);
+    // Answered, so it leaves the author's note; an accepted one leaves its credit.
+    await expect(part(page).locator("[data-suggestion]")).toHaveCount(0);
+    if (name === "Accept") await expect(part(page)).toContainText("This wording was suggested by Nat Alternate.");
+    expect(held[0].disposition).toBe(disposition);
+    expect(reviewed).toHaveLength(1);
+  });
+
+test("a lost answer to a withdrawal is settled from the record", async ({ page }) => {
+  const { add, held } = await start(page, MEMBER);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name);
+  let tries = 0;
+  await page.route("**/api/wording-suggestions/*/withdraw", (route) => {
+    tries++;
+    held[0].disposition = "withdrawn";
+    return route.abort();
+  });
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Withdraw" }).click();
+  await part(page).getByRole("button", { name: "Withdraw suggestion" }).click();
+  await checkRecord(page);
+  await expect(note(page)).not.toContainText("is waiting");
+  expect(tries).toBe(1);
+});
+
+test("a lost answer to Ask the committee is settled from the record", async ({ page }) => {
+  const { add, held } = await start(page, MEMBER);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name, {
+    disposition: "dismissed",
+    reviewedBy: "Wren Ashby",
+  });
+  let tries = 0;
+  await page.route("**/api/propose", (route) => {
+    tries++;
+    held[0].offeredId = "7.a1";
+    return route.abort();
+  });
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Ask the committee to decide" }).click();
+  await checkRecord(page);
+  await expect(part(page)).toContainText("Your suggestion went to the committee as #7.a1.");
+  expect(tries).toBe(1);
+});
+
+test("an amendment whose answer was lost is sent again under the same key", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").locked = true;
+  });
+  await start(page, MEMBER);
+  const keys: string[] = [];
+  await page.route("**/api/propose", (route) => {
+    keys.push(route.request().postDataJSON().filingKey);
+    return keys.length === 1 ? route.abort() : route.fallback();
+  });
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  const propose = card(page).getByRole("button", { name: "Propose as an amendment", exact: true });
+  await propose.click();
+  await expect.poll(() => keys.length).toBe(1);
+  await page.reload();
+  await typeOn7(page);
+  await expect(field(page)).toHaveValue(/Twenty days/);
+  await propose.click();
+  await expect(page.getByText("Proposed as amendment #A.")).toBeVisible();
+  expect(keys[0]).toEqual(expect.any(String));
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
+test("a list of people that cannot be read changes no name, and the note says what it could not read", async ({ page }) => {
+  const { add } = await start(page, MEMBER);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name);
+  let down = true;
+  await page.route(/\/api\/members(\?|$)/, (route) => (down ? route.fulfill({ status: 500, json: {} }) : route.fallback()));
+  await toText(page);
+  await openNote(page);
+  await expect(part(page)).toContainText("Your suggestion to Wren Ashby is waiting.");
+  await expect(part(page)).toContainText("Couldn’t read the suggested wording.");
+  down = false;
+  await part(page).getByRole("button", { name: "Try again" }).click();
+  await expect(part(page)).not.toContainText("Couldn’t read the suggested wording.");
+  down = true;
+  await page.reload();
+  await typeOn7(page);
+  await expect(send(page)).toBeVisible();
+});
+
+test("when the author can no longer answer, the card says so and a member proposes the amendment", async ({ page, context }) => {
+  const nat = await start(page, NAT);
+  nat.state.proposer = "gone";
+  await toText(page);
+  await typeOn7(page);
+  await expect(card(page)).toContainText("#7’s author can no longer answer. A voting member or the chair can propose it as an amendment.");
+  await expect(card(page).getByRole("button", { name: "Suggest to the committee" })).toBeVisible();
+  const other = await context.newPage();
+  const jon = await start(other, MEMBER);
+  jon.state.proposer = "gone";
+  await toText(other);
+  await typeOn7(other);
+  await expect(card(other).getByRole("button", { name: "Propose as an amendment", exact: true })).toBeVisible();
+  await expect(card(other).getByRole("button", { name: /^Suggest to/ })).toHaveCount(0);
+});
+
+test("a redacted instance names no author on the card", async ({ page }) => {
+  await patch(page, (json) => {
+    json.visibility = "redacted";
+  });
+  await start(page, MEMBER);
+  await toText(page);
+  await typeOn7(page);
+  await expect(page.getByText("You are typing on the author's wording in #7.")).toBeVisible();
+  await expect(card(page).getByRole("button", { name: "Suggest to the author" })).toBeVisible();
+  await expect(card(page)).not.toContainText("Wren Ashby");
+});
+
+test("the proposal's page offers a declined suggestion to the committee, or leaves it", async ({ page }) => {
+  const { add } = await start(page, MEMBER);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name, {
+    disposition: "dismissed",
+    reviewedBy: "Wren Ashby",
+  });
+  await page.goto("/#/birthday-party/p/7");
+  const row = page.locator("#wording-s1");
+  await expect(row).toContainText("Declined by Wren Ashby");
+  await row.getByRole("button", { name: "Offer as amendment" }).click();
+  const sheet = page.getByRole("dialog", { name: "Review amendment wording" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await row.getByRole("button", { name: "Leave it" }).click();
+  await expect(row.getByRole("button", { name: "Leave it" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Offer as amendment" })).toBeVisible();
+  await toText(page);
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+});
+
+for (const how of ["declined", "gone"] as const)
+  test(`an amendment offered from the proposal's page in drafting is filed (${how})`, async ({ page }) => {
+    const { add, state, posts } = await start(page, MEMBER);
+    if (how === "gone") state.proposer = "gone";
+    // The sheet keeps the passage only where the text is the one it was written on.
+    const json = await page.request.get("/data/snapshot.json").then((r) => r.json());
+    const text = effectiveText(birthdayParty(json), proposal(json, "7"), "bylaws");
+    const range = { ...written.range, sha: createHash("sha256").update(text).digest("hex") };
+    add(
+      { suggestionId: "s1", ...written, range, replacement: "The Chair may call a special meeting." },
+      MEMBER.name,
+      how === "declined" ? { disposition: "dismissed", reviewedBy: "Wren Ashby" } : {},
+    );
+    await page.goto("/#/birthday-party/p/7");
+    await page.locator("#wording-s1").getByRole("button", { name: "Offer as amendment" }).click();
+    await page.getByRole("dialog", { name: "Review amendment wording" }).getByRole("button", { name: "Prepare amendment" }).click();
+    const file = page.getByRole("button", { name: "Amend #7", exact: true });
+    await expect(file).toBeEnabled();
+    await expect(page.getByText(/The text changed after you selected/)).toHaveCount(0);
+    await file.click();
+    await expect.poll(() => posts.filter((s) => s.path === "/api/propose").length).toBe(1);
+    expect(posts.find((s) => s.path === "/api/propose")!.body).toMatchObject({ parent: 15, suggestionOffer: { suggestionId: "s1" } });
+  });
+
+test("the chair is not told of a member's own unfiled wording, and without the list of people the line says so", async ({ page }) => {
+  await start(page, CHAIR);
+  const { add } = await ideasOf(page, CHAIR.name);
+  const wordingOf = (ideaId: string, title: string) => ({
+    ideaId,
+    title,
+    anchor: { docId: "bylaws", sha: "x", start: 1, end: 2 },
+    draft: { changes: [{ doc: "bylaws", baseSha: "x", text: "Words." }] },
+  });
+  add(wordingOf("11111111-1111-4111-8111-111111111111", "From a member"), MEMBER.name);
+  add(wordingOf("22222222-2222-4222-8222-222222222222", "From a non-voting member"), NAT.name);
+  await toText(page);
+  await expect(waiting(page)).toContainText("From a non-voting member");
+  await expect(waiting(page)).not.toContainText("From a member");
+  await page.route(/\/api\/members(\?|$)/, (route) => route.fulfill({ status: 500, json: {} }));
+  await page.reload();
+  await expect(waiting(page)).toContainText("Couldn’t check whose wording is waiting to be filed. Reload to try again.");
+  await expect(waiting(page)).not.toContainText("suggested wording for");
+});
+
+test("a lost answer is settled when the reader has lost their role meanwhile", async ({ page }) => {
+  const { add } = await start(page, AUTHOR, [], ["lost"]);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name);
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Decline" }).click();
+  await expect(part(page)).toContainText("The last change may or may not have been saved.");
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ status: 403, json: { error: "forbidden" } }));
+  await signIn(page, { ...AUTHOR, roles: {} });
+  // The page asks who is signed in on every focus: the note's part goes with the role, and the bar at the top stays.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(part(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(page.getByText("The last change may or may not have been saved.")).toHaveCount(0);
+});
+
+test("a lost answer stays open when nobody can say who is signed in", async ({ page }) => {
+  const { add } = await start(page, AUTHOR, [], ["lost"]);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name);
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Decline" }).click();
+  await expect(part(page)).toContainText("The last change may or may not have been saved.");
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ status: 403, json: { error: "forbidden" } }));
+  await page.route("**/api/session", (route) => route.fulfill({ status: 500, json: {} }));
+  // As above: the note's part goes on focus, and the bar at the top stays.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(part(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(page.getByText(/The last change may or may not have been saved\..*Couldn't read the record/)).toBeVisible();
+});
+
+test("wording that waits says so when the committee has decided without it", async ({ page }) => {
+  await patch(page, (json) => {
+    const p = proposal(json, "7");
+    p.locked = true;
+    p.status = "recommended"; // decided, and still drawn on the text because it is in the package
+  });
+  const { add } = await start(page, MEMBER);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name);
+  await toText(page);
+  await openNote(page);
+  await expect(part(page)).toContainText("Your suggestion was not answered before the committee decided #7.");
+});
+
+test("a comment without wording of its own is not offered to the chair as a proposal", async ({ page }) => {
+  await start(page, CHAIR);
+  const { add } = await ideasOf(page, CHAIR.name);
+  const { sha, text }: { sha: string; text: string } = await page.request
+    .get("/data/snapshot.json")
+    .then((r) => r.json())
+    .then((json) => birthdayParty(json).documents.find((d: any) => d.id === "bylaws").base);
+  const at = text.split("\n").findIndex((l: string) => l.startsWith("A quorum of the Executive Committee"));
+  const ideaId = "33333333-3333-4333-8333-333333333333";
+  add({ ideaId, title: "Is this enough?", anchor: { docId: "bylaws", sha, start: at, end: at + 1 }, draft: { changes: [] } }, NAT.name);
+  await toText(page);
+  const idea = page.locator(`.margin-card[data-proposal-id="${ideaId}"]`);
+  await idea.locator(".note-head").click();
+  await expect(idea.getByRole("button", { name: "Mark resolved" })).toBeVisible();
+  await expect(idea.getByRole("link", { name: "File as a proposal" })).toHaveCount(0);
+});

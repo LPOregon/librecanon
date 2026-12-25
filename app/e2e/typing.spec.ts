@@ -111,18 +111,22 @@ test("words left unsent stay put until they are proposed or discarded", async ({
   await expect(field(page)).toHaveValue(DEBT);
 });
 
-test("a click on another person's changed or contested words opens the note, for a chair too", async ({ page }) => {
+test("a click on another person's changed words types on them, and on contested words opens the note", async ({ page }) => {
   await signIn(page, CHAIR);
   await toText(page);
   await page.locator('.doc ins[data-owners="7"]').first().click();
-  await expect(note(page, "7").locator(".note-head")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("You are typing on Wren Ashby's wording in #7.")).toBeVisible();
+  await expect(field(page)).toBeFocused();
   const contested = page.locator(".doc .contested").first();
   const owner = (await contested.getAttribute("data-owners"))!.split(" ")[0]!;
   await contested.click();
   await expect(note(page, owner).locator(".note-head")).toHaveAttribute("aria-expanded", "true");
-  await page.getByRole("button", { name: "3 proposed versions" }).first().click();
-  await page.locator(".doc .version ins").first().click();
   await expect(field(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "3 proposed versions" }).first().click();
+  // Each version line is one proposal's own wording, so it is typed on like any other.
+  await page.locator(".doc .version ins").first().click();
+  await expect(field(page)).toBeFocused();
+  await expect(page.getByText(/^You are typing on .+ wording in #/)).toBeVisible();
 });
 
 test("a text that changed underneath keeps the words and holds Propose back", async ({ page }) => {

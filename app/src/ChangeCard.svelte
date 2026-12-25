@@ -1,53 +1,104 @@
 <script lang="ts">
   // The card beside the paragraph being typed on (SPEC §9): what will change, what it competes with, and the only buttons that send it.
+  import { untrack } from "svelte";
   import { readFiling, refusalText, saveWrite } from "../core/client";
-  import { competing, drawnProposals, listed, reasonHeading, typedText, typedTitle } from "../core/edit/inline";
+  import { competing, drawnProposals, listed, reasonHeading, typedText } from "../core/edit/inline";
   import { touchesHunk } from "../core/edit/selection";
   import { linesOfWording, wordingOf } from "../core/edit/split";
   import { inputProblems } from "../core/merge/blank-lines";
   import { editsOf } from "../core/merge/difflib";
   import { splitlines, type Edit } from "../core/merge/merge";
   import { lineParts, separated, sentenceDiff, type BlankPart } from "../core/redline";
+  import { loadPassages } from "../core/passageClient";
+  import { hashFor } from "../core/route";
+  import { markOwnActivity } from "../core/proposalActivity";
   import { ensureWorkerSession, session, sessionEpoch } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { refreshSnapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
-  import { filing, forget, keyOf } from "./textDraft";
+  import { draftTitle, filing, forget, keyOf, type How } from "./textDraft";
 
   let {
     set,
     d,
     p,
-    save,
-    agree,
+    can,
+    to,
+    gone,
+    redacted,
+    reading,
     stale,
+    held = $bindable(false),
+    onRead,
     onType,
     onSent,
     onDiscard,
+    onSwitch,
     onFull,
   }: {
     set: SetSnapshot;
     d: TextDraft;
     /** The proposal typed on; absent for the adopted text. */
     p?: SnapProposal;
-    save: boolean;
-    agree: boolean;
+    /** Which sends are open on `p`; null when none is, and for the adopted text. */
+    can: { save: boolean; agree: boolean; suggest: boolean; amend: boolean; reopens: boolean } | null;
+    /** Whom a suggestion goes to; empty while that is not known. */
+    to: string;
+    /** The proposal's author is no longer on the committee, so nobody can accept a suggestion. */
+    gone: boolean;
+    redacted: boolean;
+    /** The proposal's record, which says who may do what, is on its way or could not be read. */
+    reading: "waiting" | "failed" | null;
     /** The text or the proposal changed under the field. */
     stale: boolean;
+    /** A suggestion was sent and its answer is not known: its words stay as they were sent. */
+    held?: boolean;
+    onRead: () => void;
     onType: (patch: Partial<TextDraft>) => void;
-    onSent: (how: "new" | "save" | "agree", id: string, rivals: string[], key: string) => void;
+    onSent: (how: How, id: string, rivals: string[], key: string, to: string) => void;
     onDiscard: () => void;
+    /** Carry the words on as another kind of send. */
+    onSwitch: (mode: Other) => void;
     onFull: () => void;
   } = $props();
 
+  type Other = "edit" | "suggest" | "amend";
   let busy = $state(false);
   let error = $state<string | null>(null);
   let refusedStale = $state(false);
   let unconfirmed = $state(false);
   let retitling = $state(false);
+  /** The id the record was read for and does not hold. */
+  let notThere = $state<string>();
+  let settling = $state(false);
+  let unread = $state(false);
 
-  const before = $derived(wordingOf(splitlines(d.adopted), d.start, d.end));
+  /** The button for what this draft is; "Record as agreed wording" stands beside it. */
+  const main = $derived.by((): How | null => {
+    if (!d.target) return d.mode === "idea" ? "idea" : "new";
+    if (d.mode === "suggest") return can?.suggest ? "suggest" : null;
+    if (d.mode === "amend") return can?.amend ? "amend" : null;
+    return can?.save ? "save" : null;
+  });
+  const agree = $derived(!!can?.agree);
+  /** Filed beside `p` rather than as its next wording. */
+  const beside = $derived(d.mode === "suggest" || d.mode === "amend");
+  const again = $derived(
+    main === "suggest"
+      ? to
+        ? `Suggest to ${to}`
+        : "Suggest"
+      : main === "amend"
+        ? "Propose as an amendment"
+        : main === "idea"
+          ? "Suggest"
+          : "Propose",
+  );
+
+  const before = $derived(beside ? d.initial : wordingOf(splitlines(d.adopted), d.start, d.end));
   const diff = $derived(separated(sentenceDiff(linesOfWording(before), linesOfWording(d.text))));
   const rivals = $derived.by(() => {
+    // An amendment is read against its parent, and a suggestion competes with nothing until its author takes it.
+    if (beside && !agree) return [];
     const base = splitlines(d.adopted);
     const here = editsOf(base, splitlines(typedText(d))).filter((e) => touchesHunk(e, { start: d.start, end: d.end }));
     const others = drawnProposals(set, d.doc)
@@ -62,6 +113,7 @@
   // The Worker would accept a revision that changes nothing from the adopted text; withdrawing is how that is said.
   const adoptedAgain = $derived(
     !!p &&
+      (!beside || agree) &&
       splitlines(typedText(d)).join("") === splitlines(d.adopted).join("") &&
       Object.entries(p.edits).every(([doc, edits]) => doc === d.doc || edits.length === 0),
   );
@@ -69,8 +121,29 @@
   const isStale = $derived((stale && !busy) || refusedStale);
   // Words are sent only as the person who typed them: with no session, or another one, nothing leaves (SPEC §20).
   const signedOut = $derived($session?.activityOwner !== d.owner);
-  const closed = $derived(!!d.target && !save && !agree);
+  const closed = $derived(!!d.target && !main && !agree && !reading);
   const unanswered = $derived(!!d.filingKey && !busy);
+  // An amendment is sent again under its key, which settles it; one that can no longer be sent is looked for instead.
+  const unsettled = $derived(
+    !!p &&
+      !!d.filingKey &&
+      d.filingKey !== notThere &&
+      (d.mode === "suggest" || (d.mode === "amend" && !main && !reading && !signedOut && !busy)),
+  );
+  /** What these words can still be sent as, when not as what they were typed as. Pressed on purpose: a private suggestion never turns public by itself. */
+  const other = $derived.by((): Other | null => {
+    if (!beside || main || reading || unsettled || signedOut || isStale || busy) return null;
+    if (can?.save) return "edit";
+    if (d.mode === "suggest") return can?.amend ? "amend" : null;
+    return can?.suggest ? "suggest" : null;
+  });
+  $effect(() => {
+    held = unsettled;
+  });
+  // One sent without an answer, here or before a reload, is looked for on the record.
+  $effect(() => {
+    if (unsettled && reading !== "waiting" && !busy && !settling && !unread && !signedOut && $writeRecovery === null) void untrack(settle);
+  });
   // A send with no answer stops being news once the record has been checked.
   $effect(() => {
     if ($writeRecovery === null) unconfirmed = false;
@@ -80,14 +153,19 @@
     busy ||
       signedOut ||
       isStale ||
+      unsettled ||
       unchanged ||
-      adoptedAgain ||
       newBlank ||
       problems.length > 0 ||
       ["pending", "uncertain"].includes($writeRecovery ?? ""),
   );
+  /** Whether `how` cannot be sent now. A suggestion or an amendment may ask for the adopted wording back. */
+  const offFor = (how: How) => off || (adoptedAgain && (how === "save" || how === "agree"));
   const askReason = $derived(
-    !(agree && !save) && reasonHeading(set) !== null && !p?.body.some((s) => s.heading === reasonHeading(set) && s.text.trim()),
+    main !== null &&
+      main !== "suggest" &&
+      reasonHeading(set) !== null &&
+      (beside || !p?.body.some((s) => s.heading === reasonHeading(set) && s.text.trim())),
   );
 
   /** A refused filing: its key is dropped unless an earlier try with it may have landed and cannot be ruled out. */
@@ -102,32 +180,79 @@
     patch({ filingKey: undefined });
     if (!landed) return;
     await refreshSnapshot().catch(() => {});
-    error = `Your earlier try reached the record as #${landed.id}. Press Propose again only to file these words as a second proposal.`;
+    error = `Your earlier try reached the record as #${landed.id}. Press ${again} again only to file these words as a second ${sent.mode === "amend" ? "amendment" : "proposal"}.`;
   }
 
-  async function send(how: "new" | "save" | "agree") {
-    if (off) return;
-    // A new proposal carries a key, so pressing again after a lost answer cannot file it twice.
-    const fresh = how === "new" && !d.filingKey;
+  /** Whether what this draft names is on the record: a suggestion with these words is sent, any other id is spent. */
+  async function settle() {
+    if (!p || !d.filingKey) return;
+    const [sent, number, done, whom] = [d, p.number, onSent, to];
+    const key = keyOf(sent);
+    const same = () => {
+      const now = textDraft.get();
+      return !!now && keyOf(now) === key && now.filingKey === sent.filingKey;
+    };
+    settling = true;
+    unread = false;
+    try {
+      if (sent.mode === "amend") {
+        const landed = await readFiling(set.id, sent.filingKey!, sent.owner);
+        if (!same()) return;
+        if (!landed) return void (notThere = sent.filingKey);
+        onType({ filingKey: undefined });
+        error = `Your earlier try reached the record as #${landed.id}.`;
+        return;
+      }
+      const record = await loadPassages(set.id, { number }, same);
+      if (!same()) return;
+      if (!record) return void (unread = true);
+      const found = record.suggestions.find((s) => s.suggestionId === sent.filingKey);
+      if (!found) return void (notThere = sent.filingKey);
+      // The Worker keeps whole lines, one sentence to a line.
+      if (found.replacement === linesOfWording(sent.text).join("\n")) {
+        forget(sent);
+        return done("suggest", sent.target!.id, [], key, whom);
+      }
+      onType({ filingKey: undefined });
+      error = `An earlier wording of this suggestion already reached ${to || "the record"}.${main ? ` Press ${again} only to send these words as well.` : ""}`;
+    } catch {
+      if (same()) unread = true;
+    } finally {
+      settling = false;
+    }
+  }
+
+  async function send(how: How) {
+    if (offFor(how)) return;
+    // What is filed as something new carries a key, so pressing again after a lost answer cannot file it twice.
+    const keyed = how !== "save" && how !== "agree";
+    const fresh = keyed && !d.filingKey;
     const draft = fresh ? { ...d, filingKey: crypto.randomUUID() } : d;
-    const [competes, done, key] = [rivals, onSent, keyOf(draft)];
+    const [competes, done, key, whom] = [beside && how !== "agree" ? [] : rivals, onSent, keyOf(draft), to];
     // The answer may come after another paragraph or document was opened: it changes only the draft that was sent.
     const patch = (change: Partial<TextDraft>) => {
       const now = textDraft.get();
       if (now && keyOf(now) === key) onType(change);
     };
     if (fresh) onType({ filingKey: draft.filingKey });
+    // Every send has to be looked for again if its answer is lost.
+    notThere = undefined;
     busy = true;
     error = null;
     unconfirmed = false;
-    let id = p?.id ?? "";
+    const sentOn = draft.target?.id;
+    let id = how === "idea" ? draft.filingKey! : (p?.id ?? "");
     const epoch = sessionEpoch();
     try {
       const out = await saveWrite(filing(set, draft, how, p), (data) => {
-        if (how === "new" && typeof data["id"] === "string") id = data["id"];
+        if ((how === "new" || how === "amend") && typeof data["id"] === "string") id = data["id"];
+        // One's own is not news in "Since your last visit".
+        if (how === "amend" && p && typeof data["number"] === "number")
+          void markOwnActivity(set.id, p.number, "amendments", data["number"]);
+        if (how === "suggest" && p) void markOwnActivity(set.id, p.number, "suggestions", draft.filingKey!);
         forget(draft);
       });
-      if (out.kind === "saved" || out.kind === "saved-refresh-failed") done(how, id, competes, key);
+      if (out.kind === "saved" || out.kind === "saved-refresh-failed") done(how, id, competes, key, whom);
       else if (out.kind === "uncertain") unconfirmed = true;
       else if (out.kind === "preflight-failed") {
         error = out.message;
@@ -135,11 +260,19 @@
         // sign-in changed on the way: that send may have landed.
         if (fresh && sessionEpoch() === epoch) patch({ filingKey: undefined });
       } else {
-        refusedStale = out.refusal.error === "stale-base" || out.refusal.error === "stale-revision";
+        refusedStale = ["stale-base", "stale-revision", "stale-suggestion"].includes(out.refusal.error);
         // Signed out has its own line below, with the way back in.
         if (out.refusal.error === "signed-out") session.set(null);
-        else error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
-        if (how === "new") await settleKey(fresh, draft, patch);
+        else if (out.refusal.error === "stale-suggestion") error = `#${sentOn} changed while you were typing. Your words are kept.`;
+        else if (how === "idea" && out.refusal.error === "conflict") {
+          patch({ filingKey: undefined });
+          error = "An earlier wording of this already reached the chair. Press Suggest only to send these words as well.";
+        } else error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
+        // The committee started considering it, or it became a minority report, meanwhile: the page must know, to offer what can still be done with the words.
+        if (["locked", "minority-report"].includes(out.refusal.error)) await refreshSnapshot().catch(() => {});
+        if (how === "new" || how === "amend") await settleKey(fresh, draft, patch);
+        // Refused at its first try, a suggestion or an idea is not on the record. A later refusal of a suggestion is settled above.
+        else if (keyed && fresh) patch({ filingKey: undefined });
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -162,69 +295,123 @@
           </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}{/if}
   </p>
   <p class="meta">Nothing is sent until you press the button.</p>
-  {#if rivals.length}<p class="notice">This competes with {listed(rivals)}.</p>{/if}
-  {#if !(agree && !save)}
+  {#if main === "suggest"}
+    <p class="meta">
+      Only people on the committee will see this.
+      {#if gone}#{p?.id}’s author can no longer answer. A voting member or the chair can propose it as an amendment.
+      {:else if to}{to.replace(/^t/, "T")} can accept it into #{p?.id} or decline it.{/if}
+    </p>
+  {:else if main === "amend"}
+    <p class="meta">Everyone who can read this document will see it. The committee decides it.</p>
+    {#if can?.reopens}<p class="notice">#{p?.id} is decided. This asks the committee to reopen it.</p>{/if}
+  {/if}
+  {#if reading === "waiting"}<p class="meta" role="status">Checking who this goes to…</p>
+  {:else if reading === "failed"}<p class="notice" role="alert">
+      Couldn’t check who this goes to.
+      <button type="button" class="btn is-plain" onclick={onRead}>Check again</button>
+    </p>{/if}
+  {#if rivals.length}<p class="notice">{beside ? "Recorded as agreed wording, this" : "This"} competes with {listed(rivals)}.</p>{/if}
+  {#if main !== null && main !== "suggest"}
     {#if retitling}
       <div class="field">
         <label for="change-title">Title</label>
         <input
           id="change-title"
           maxlength="120"
-          value={d.title ?? typedTitle(set, d, p)}
+          value={d.title ?? draftTitle(set, d, p)}
           readonly={busy}
-          placeholder={typedTitle(set, d, p)}
+          placeholder={draftTitle(set, d, p)}
           oninput={(e) => onType({ title: e.currentTarget.value })}
         />
       </div>
     {:else}
       <p>
-        Title: {typedTitle(set, d, p)}
+        Title: {draftTitle(set, d, p)}
         <button type="button" class="btn is-plain" onclick={() => (retitling = true)}>Change</button>
       </p>
     {/if}
   {/if}
   {#if askReason}
     <div class="field">
-      <label for="change-why">Why? (one line; the report needs it, but it can wait)</label>
+      <label for="change-why">
+        {beside ? "Why? (one line; you can leave it empty)" : "Why? (one line; the report needs it, but it can wait)"}
+      </label>
       <input id="change-why" value={d.reason} readonly={busy} oninput={(e) => onType({ reason: e.currentTarget.value })} />
     </div>
   {/if}
   {#if unchanged}<p class="meta">The wording is not changed yet.</p>
-  {:else if adoptedAgain}<p class="meta">This is the adopted wording. Withdraw the proposal instead.</p>
+  {:else if adoptedAgain}<p class="meta">
+      {beside
+        ? "This is the adopted wording, so it cannot be recorded as agreed wording."
+        : "This is the adopted wording. Withdraw the proposal instead."}
+    </p>
   {:else if d.text.trim() === ""}<p class="notice">This strikes the whole paragraph.</p>{/if}
   {#if newBlank}<p class="notice">To add a blank, open the full editor.</p>{/if}
   {#each problems as problem (problem)}<p class="notice">Check the blank lines: {problem}.</p>{/each}
   {#if stale && !busy && !problem}<p class="notice" role="alert">
-      The text this was written on has changed, so this cannot be sent. Copy your words: after a reload they are listed above the text.
+      {#if beside && d.target}#{d.target.id} changed while you were typing.{/if} The text this was written on has changed, so this cannot be sent.
+      Copy your words: after a reload they are listed above the text.
     </p>{/if}
-  {#if closed && !isStale && !busy}<p class="notice">#{p?.id} can no longer be changed here.</p>{/if}
+  {#if isStale && !busy && d.mode === "suggest" && d.target && p}<p>
+      <a href={hashFor({ kind: "proposal", set: set.id, id: d.target.id })}>Open #{d.target.id}</a>
+    </p>{/if}
+  {#if other}
+    <div class="notice" role="status">
+      {#if other === "edit"}These words were typed beside #{p?.id}, which is yours to change.
+      {:else if d.mode === "suggest"}#{p?.id} no longer takes suggestions. Your words are kept, and nothing was sent.
+      {:else}#{p?.id} is still being drafted, so these words can go to {to || "its author"} instead of the committee.{/if}
+      <button
+        type="button"
+        class="btn is-plain is-wrap"
+        onclick={() => {
+          // What was refused was the other kind of send.
+          error = null;
+          onSwitch(other);
+        }}
+      >
+        {other === "edit" ? `Change #${p?.id} instead` : other === "amend" ? "Propose as an amendment instead" : `Suggest to ${to} instead`}
+      </button>
+    </div>
+  {:else if closed && !unsettled && !isStale && !busy}<p class="notice">#{d.target?.id} can no longer be changed here.</p>{/if}
   {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
-  {#if unanswered && !problem}<p class="meta">
-      These words have been sent once already. Pressing Propose again cannot file them twice.
+  {#if unread}<p class="notice" role="alert">
+      Couldn’t check whether this was sent. Your words are kept.
+      <button type="button" class="btn is-plain" onclick={() => (unread = false)}>Check again</button>
+    </p>
+  {:else if unanswered && unsettled && !problem}<p class="meta" role="status">Checking whether this was sent…</p>
+  {:else if unanswered && main && !problem}<p class="meta">
+      These words have been sent once already. Pressing {again} again cannot file them twice.
     </p>{/if}
   {#if signedOut && !busy}<p class="notice" role="alert">
       You are signed out. Your words are kept: sign in again to send them.
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
     </p>{/if}
   <div class="toolbar">
-    {#if !d.target}
-      <button type="button" class="btn is-primary" disabled={off} aria-busy={busy} onclick={() => void send("new")}>Propose</button>
-    {:else}
-      {#if save}
-        <button type="button" class="btn is-primary" disabled={off} aria-busy={busy} onclick={() => void send("save")}>Save</button>
-      {/if}
-      {#if agree}
-        <button type="button" class="btn" class:is-primary={!save} disabled={off} onclick={() => void send("agree")}>
-          Record as agreed wording
-        </button>
-      {/if}
+    {#if main}
+      <button type="button" class="btn is-primary is-wrap" disabled={offFor(main)} aria-busy={busy} onclick={() => void send(main)}>
+        {main === "save" ? "Save" : again}
+      </button>
+    {/if}
+    {#if agree}
+      <button type="button" class="btn is-wrap" class:is-primary={!main} disabled={offFor("agree")} onclick={() => void send("agree")}>
+        Record as agreed wording
+      </button>
     {/if}
     <button type="button" class="btn is-plain" disabled={busy} onclick={onDiscard}>Discard</button>
-    <button type="button" class="btn is-plain" disabled={busy || signedOut || isStale} onclick={onFull}> Open in the full editor </button>
+    {#if d.mode === "suggest" ? agree : d.mode !== "idea"}
+      <button type="button" class="btn is-plain is-wrap" disabled={busy || signedOut || isStale || unsettled} onclick={onFull}>
+        {d.mode === "suggest" ? "Record agreed wording in the full editor" : "Open in the full editor"}
+      </button>
+    {/if}
   </div>
-  {#if !d.target}
+  {#if main === "idea"}
+    <p class="meta">The chair sees this under Waiting for you and can file it as a proposal{redacted ? "" : ", crediting you"}.</p>
+  {:else if !d.target}
     <p class="meta">Everyone who can read this document will see it. You can withdraw it later.</p>
   {:else if agree}
-    <p class="meta">This replaces the wording of #{p?.id} and records that the committee agreed it.</p>
+    <p class="meta">
+      {main ? "Record as agreed wording" : "This"} replaces the wording of #{p?.id} and records that the committee agreed it.
+      {#if d.mode === "amend" && (d.title?.trim() || d.reason.trim())}Your title and reason are not used.{/if}
+    </p>
   {/if}
 </section>

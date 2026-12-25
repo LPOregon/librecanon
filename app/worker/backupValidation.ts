@@ -590,7 +590,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
                 applied.created_at === row.reviewed_at &&
                 (owner.proposer_fingerprint === null || applied.editor_fingerprint === owner.proposer_fingerprint)))
           )) ||
-        (row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.reviewed_at !== null)) ||
+        (row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.applied_rev !== null)) ||
         // Only its author withdraws a suggestion, and the withdraw route records them as its reviewer (SPEC §9).
         (row.withdrawn === 1 && row.reviewed_by !== row.author_name)
       ) {

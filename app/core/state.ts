@@ -121,8 +121,6 @@ export function init(): Promise<void> {
   }
   window.history.replaceState(entry(), "");
   accept(parseHash(window.location.hash || "#/"), "quiet");
-  /** The boot redirect below changes the hash too, but it is still the first load. */
-  let redirect = "";
   // hashchange and popstate both fire on most traversals; the second finds the route already current and does nothing.
   const follow = () => {
     const state = window.history.state;
@@ -161,16 +159,18 @@ export function init(): Promise<void> {
     const url = hashFor(next);
     if (url === followed) return; // the route is set inside a view transition, so it can lag the event that asked for it
     followed = url;
-    setRoute(next, url === redirect ? "quiet" : seen ? "traverse" : "push");
-    redirect = "";
+    setRoute(next, seen ? "traverse" : "push");
   };
   window.addEventListener("hashchange", follow);
   window.addEventListener("popstate", follow);
   return refreshSnapshot().then(() => {
     const only = singleSet();
-    if (only && route.get().kind === "picker") {
-      redirect = hashFor({ kind: "text", set: only.id });
-      window.location.hash = redirect;
+    // The route can lag the URL it was asked to follow, so the URL decides. Replaced, as in follow: Back must not bounce off `#/`.
+    if (only && parseHash(followed).kind === "picker") {
+      const next: Route = { kind: "text", set: only.id };
+      window.history.replaceState(entry(), "", hashFor(next));
+      followed = hashFor(next);
+      setRoute(next, "quiet");
     }
   });
 }
@@ -334,7 +334,7 @@ export type TextDraft = {
   end: number;
   /** The proposal typed on; null for the adopted text. */
   target: { id: string; revision: number } | null;
-  mode: "new" | "edit" | "agree";
+  mode: "new" | "edit" | "agree" | "suggest" | "amend" | "idea";
   /** Set from the first Propose until it is answered, so pressing again cannot file twice (SPEC §7). */
   filingKey?: string;
   /** The adopted text when the field opened, and its sha: the change is hashed against it, so a newer text is refused. */

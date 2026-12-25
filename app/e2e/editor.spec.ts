@@ -618,15 +618,6 @@ test("someone not signed in who selects wording is sent to sign in, not to a dea
   await expect.poll(() => login).toBe(1);
 });
 
-test("an alternate may suggest wording but is not offered a way to file it", async ({ page }) => {
-  await signIn(page, { name: "Alt", roles: { "birthday-party": "alternate" } });
-  await page.goto("/#/birthday-party/text");
-  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Suggest wording" }).click();
-  await expect(page.getByRole("button", { name: "Change this" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Sign in to suggest wording" })).toHaveCount(0);
-});
-
 test("editing a proposal without blanks sends no blanks key at all (the Worker refuses an empty one)", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);

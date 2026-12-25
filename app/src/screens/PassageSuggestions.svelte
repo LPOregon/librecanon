@@ -8,7 +8,7 @@
   import { placesOf } from "../../core/edit/sections";
   import { refusalText, saveWrite } from "../../core/client";
   import type { IdeaSelector, PassageRecord, SuggestionRange, WordingSuggestion } from "../../core/passageIdeas";
-  import { activityOwner, markOwnActivity } from "../../core/proposalActivity";
+  import { activityChanged, activityOwner, markActivity, markOwnActivity, readActivity } from "../../core/proposalActivity";
   import { session } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
   import { checkWriteRecord, writeRecovery } from "../../core/state";
@@ -102,6 +102,13 @@
   );
   // Written on the wording that stands: only related alternatives (`relate` revisions) may have come since (SPEC §5).
   const onWording = (s: WordingSuggestion) => s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
+  const isDeclined = (s: WordingSuggestion) => s.disposition === "dismissed" && !s.offeredId;
+  let owner = $state<string>();
+  /** The reader's declined suggestions they chose to leave: a mark in this browser only, as in the proposal's note. */
+  const left = $derived.by(() => {
+    void $activityChanged;
+    return new Set("number" in target && target.number !== undefined ? readActivity(owner, set.id, target.number).left : []);
+  });
   const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
   const showSubmit = $derived(!!selected && !choosing && !updating && !stale);
   const showAmend = $derived(!!form && !form.suggestion && !!onAmend);
@@ -120,14 +127,16 @@
     const account = $session;
     const selector = "number" in target ? target.number : target.ideaId;
     draftKey = "";
+    owner = undefined;
     restoring = !!account;
     if (!account) return;
     let current = true;
     void activityOwner(account)
-      .then(async (owner) => {
-        if (!owner) return;
-        const key = JSON.stringify([owner, set.id, selector]);
+      .then(async (who) => {
+        if (!who) return;
+        const key = JSON.stringify([who, set.id, selector]);
         if (!current || session.get() !== account) return;
+        owner = who;
         draftKey = key;
         const stored = readSuggestionDrafts()[key];
         if (
@@ -163,7 +172,9 @@
     if (form && record.suggestions.some((s) => s.suggestionId === form?.id)) confirmed(form.id);
     else if (
       form?.suggestion &&
-      record.suggestions.some((s) => s.suggestionId === form?.suggestion?.suggestionId && s.disposition !== "open")
+      record.suggestions.some(
+        (s) => s.suggestionId === form?.suggestion?.suggestionId && s.disposition !== "open" && !(form.offer && isDeclined(s)),
+      )
     ) {
       opened = false;
     }
@@ -548,13 +559,14 @@
       <p class="meta">
         {suggestion.author} · Revision {suggestion.sourceRev}
         {#if suggestion.offeredId}
+          {#if suggestion.disposition === "dismissed"}· Declined by {suggestion.reviewedBy}{/if}
           · Offered as <a href={`#/${set.id}/p/${suggestion.offeredId}`}>#{suggestion.offeredId}</a>
         {:else if suggestion.disposition === "recorded"}
           · Used in the wording {suggestion.reviewedBy} recorded as revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "accepted"}
           · Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "dismissed"}
-          · Dismissed by {suggestion.reviewedBy}
+          · Declined by {suggestion.reviewedBy}
         {:else if suggestion.disposition === "withdrawn"}
           · Withdrawn by author
         {:else}
@@ -630,18 +642,8 @@
           >
             {onWording(suggestion) ? "Review" : "Review against current wording"}
           </button>
-        {:else if onOffer && record.lock === "considering"}
-          <button
-            type="button"
-            class="btn"
-            disabled={!ready()}
-            onclick={(event) => {
-              origin = event.currentTarget;
-              void open(suggestion, true);
-            }}
-          >
-            Offer as amendment
-          </button>
+        {:else if onOffer && record.canSuggest && (record.lock === "considering" || record.proposer === "gone")}
+          {@render offerButton(suggestion)}
         {/if}
         {#if record.canDismiss}
           <button
@@ -650,7 +652,7 @@
             disabled={!!$writeRecovery}
             onclick={() => void review(suggestion, "dismiss", record.revision)}
           >
-            Dismiss
+            Decline
           </button>
         {/if}
         {#if onPreview}
@@ -666,10 +668,39 @@
             Open in preview
           </button>
         {/if}
+      {:else if suggestion.mine && isDeclined(suggestion)}
+        {#if onOffer && record.canSuggest}{@render offerButton(suggestion)}{/if}
+        {#if owner && "number" in target && target.number !== undefined && !left.has(suggestion.suggestionId)}
+          <button
+            type="button"
+            class="btn is-plain"
+            onclick={() => {
+              if ("number" in target && target.number !== undefined)
+                markActivity(owner, set.id, target.number, "left", [suggestion.suggestionId]);
+              document.getElementById(`wording-${suggestion.suggestionId}`)?.focus({ preventScroll: true });
+            }}
+          >
+            Leave it
+          </button>
+        {/if}
       {/if}
     </article>
   {/each}
 </section>
+
+{#snippet offerButton(suggestion: WordingSuggestion)}
+  <button
+    type="button"
+    class="btn"
+    disabled={!ready()}
+    onclick={(event) => {
+      origin = event.currentTarget;
+      void open(suggestion, true);
+    }}
+  >
+    Offer as amendment
+  </button>
+{/snippet}
 
 {#snippet phraseDifference(before: string, after: string)}
   {@const parts = diffWordsWithSpace(before, after)}

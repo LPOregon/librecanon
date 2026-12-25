@@ -337,7 +337,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     filter: 2,
     key: 2,
     'numbers.map(() => "?").join(", ")': 1,
-    permitted: 2,
+    permitted: 1,
     "prepare(context)": 1,
     scope: 4,
   },
@@ -412,7 +412,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "prepare(sql)": 3,
   },
   "worker/wordingSuggestions.ts": {
-    NOT_DECLARED: 1,
+    NOT_DECLARED: 2,
   },
   "worker/write.ts": {
     "exec(url.pathname)": 1,

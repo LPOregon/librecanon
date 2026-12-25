@@ -1,7 +1,7 @@
 import { refusalText, saveWrite } from "./client";
 import { noteVersion } from "./passageUpdates";
 import { forgetPrivateActivity } from "./proposalActivity";
-import type { IdeaSelector, PassageList, PassageRecord } from "./passageIdeas";
+import type { IdeaSelector, PassageList, PassageRecord, WordingSuggestion } from "./passageIdeas";
 import { isSomeoneElse, loadSession, mayComment, session, settleSession } from "./session";
 
 type Selector = IdeaSelector | { docId: string };
@@ -87,6 +87,18 @@ export async function savePassage(
 
 export class SuggestionActivityDenied extends Error {}
 
+/** `author` only where the reader reviews the proposal. */
+export type SuggestionActivity = {
+  id: string;
+  open: boolean;
+  mine?: true;
+  disposition: WordingSuggestion["disposition"];
+  /** Put to the committee as an amendment, declined first or not. */
+  offered?: true;
+  author?: string;
+};
+type ActivityRow = Omit<SuggestionActivity, "id"> & { number: number; suggestionId: string };
+
 export async function loadSuggestionActivity(set: string, numbers: number[], signal: AbortSignal) {
   const who = session.get();
   if (!mayComment(who, set)) return undefined;
@@ -100,7 +112,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
             throw new SuggestionActivityDenied();
           if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
             throw new Error("Couldn’t read suggested wording activity.");
-          return { items: (await response.json()) as { number: number; suggestionId: string; open?: boolean }[] };
+          return { items: (await response.json()) as ActivityRow[] };
         })
         .catch((error: unknown) => {
           // Surface a refusal immediately. Other failures wait for any outstanding refusal.
@@ -109,7 +121,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
         }),
     );
   }
-  let results: { number: number; suggestionId: string; open?: boolean }[];
+  let results: ActivityRow[];
   try {
     results = (await Promise.all(requests)).flatMap((batch) => {
       if ("error" in batch) throw batch.error;
@@ -128,8 +140,9 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
   await settleSession();
   if (session.get() !== who || signal.aborted) return undefined;
   // `open`: still awaiting pickup (not accepted, dismissed, withdrawn or offered as an amendment).
-  const byNumber = new Map<number, { id: string; open: boolean }[]>();
+  const byNumber = new Map<number, SuggestionActivity[]>();
   for (const number of numbers) byNumber.set(number, []);
-  for (const result of results) byNumber.get(result.number)?.push({ id: result.suggestionId, open: result.open === true });
+  for (const { number, suggestionId, open, ...rest } of results)
+    byNumber.get(number)?.push({ id: suggestionId, open: open === true, ...rest });
   return byNumber;
 }
