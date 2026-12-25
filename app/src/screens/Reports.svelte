@@ -254,9 +254,9 @@
         </span>{/if}
     </p>
     <p class="no-print">
-      This page drafts the committee’s Report and Notice from the recommended proposals. {#if !canPublish}It shows the draft itself.{:else if entries.length > 0}First
-        comes what to settle before publishing, then the published editions and downloads, then the draft itself.{:else}Once proposals are
-        recommended, it lists what to settle before publishing and shows the draft.{/if}
+      This page drafts the committee’s Report and Notice from the recommended proposals. {#if !canPublish && (entries.length > 0 || illustration)}It
+        shows the draft itself.{:else if canPublish && entries.length > 0}First comes what to settle before publishing, then the published
+        editions and downloads, then the draft itself.{/if}
     </p>
     <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
     <section aria-label="Where things stand">
@@ -267,7 +267,7 @@
               : ""}{@render note(p.id)}{` until ${fmtDate(to)}`}{/each}){/if}.
       </p>
       {#if entries.length === 0}
-        <p>Nothing is in the report yet. It fills in as the chair records decisions.</p>
+        {#if illustration}<p>Nothing is in the report yet. It fills in as the chair records decisions.</p>{/if}
       {:else}
         {#if blockers > 0}
           <p>
@@ -297,6 +297,20 @@
         {#if blockers === 0 && !unsettledText}<p>Nothing blocks publishing what is in the report so far.</p>{/if}
       {/if}
     </section>
+    {#if entries.length === 0 && !illustration}
+      <div class="empty">
+        <p class="lead">No proposal is recommended yet.</p>
+        <p>
+          The report fills in as the chair records decisions.
+          {#if packageLabels.length > 0}
+            A proposal is recommended when its status is {packageLabels.join(" or ")}.
+          {:else}
+            No status in this set’s configuration makes a proposal recommended.
+          {/if}
+        </p>
+        <a class="btn" href={`#/${set.id}`}>Go to proposals</a>
+      </div>
+    {/if}
     {#if entries.length > 0 && canPublish}
       <section class="no-print" aria-label="Before you publish">
         <h2>Before you publish</h2>
@@ -433,7 +447,7 @@
         {/if}
       </section>
     {/if}
-    {#if canPublish}<div class="no-print"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
+    {#if canPublish}<div class="no-print publish"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
     {#if history.length}
       <section class="no-print" aria-label="Published editions">
         <h2>Published editions</h2>
@@ -480,10 +494,10 @@
     <p class="meta no-print">
       {entries.length
         ? "The DOCX includes the recommended wording and an index of the other proposals and amendments."
-        : "The DOCX is an index of proposals and amendments; none is recommended yet."} See
+        : "The DOCX is an index of proposals and amendments."} See
       <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
     </p>
-    {#if view === "report"}<p class="meta no-print">
+    {#if view === "report" && (entries.length || declined.length)}<p class="meta no-print">
         Proposals that are not recommended are left out of the Report, except for a closing list of those not recommended.
       </p>{/if}
     {#if downloadError}
@@ -491,17 +505,6 @@
     {/if}
 
     {#if entries.length === 0 && !illustration}
-      <div class="empty">
-        <p class="lead">No proposal is recommended yet.</p>
-        <p>
-          {#if packageLabels.length > 0}
-            A proposal is recommended when its status is {packageLabels.join(" or ")}.
-          {:else}
-            No status in this set’s configuration makes a proposal recommended.
-          {/if}
-        </p>
-        <a class="btn" href={`#/${set.id}`}>Go to proposals</a>
-      </div>
       {#if view === "report"}{@render closingList()}{/if}
     {:else}
       {#if behind.length === 0}
@@ -706,6 +709,10 @@
   }
   .insertion-context {
     color: var(--ink-2);
+  }
+  /* Its button would otherwise touch the download buttons below it. */
+  .publish {
+    margin-bottom: var(--s-3);
   }
   @media print {
     main {

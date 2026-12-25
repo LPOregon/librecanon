@@ -322,6 +322,9 @@ the whole row where a row is selectable.
 
 **Row `.row`** (proposal row, the most repeated object; make it perfect):
 
+In the proposals list, a row whose status is the configured default (every new proposal's or amendment's) shows no status chip:
+no chip means it is in the starting status. Withdrawn and “Vote open” always show.
+
 ```
 ≥ 40rem container
 │▌☑  #4.2  Raise the quorum for special conventions            Recommended   ⚑  3 │
@@ -617,8 +620,9 @@ other article's sections open in place for a 1-click jump; the current heading m
 bar as you scroll, by scroll position against the same landing line a jump uses, not
 `IntersectionObserver`; “· N open” beside a section with open proposals), the `.doc` with every open
 proposal redlined in place, and a note in the margin beside each changed passage. A note is a
-hairline `--line` card on `--surface` with `--r-2`: folded, its head is author, `#id` in mono and the
-title; open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
+hairline `--line` card on `--surface` with `--r-2`. Folded, its head is author, `#id` in mono and the
+title, and in the wide margin it draws no border or ground until hovered, like a note on Combined (below the margin
+breakpoint it stays boxed, to stand apart from the rule text around it); open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
 the wording”, “Withdraw”; “Show only this”, or “Show all” while it is the only one shown, “Hide”, “Open proposal”). Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
 Its head carries a chip once there is something to say: “Vote open”, “Held over” or the decision. Open, the same is said in `.meta` lines to everyone, and the chair's step
 follows (#182). Each amendment is a row in its proposal's note, never a card: `#id`, chip, its words as a redline, its lines and its own step. A proposal decided against, or removed from the
@@ -758,7 +762,9 @@ An `h1` “Reports”, then the quiet line “Live draft from the current record
 **Where things stand** comes next, for everyone and in print (#182): plain sentences, no heading, box or colour.
 The first counts what is in the report by status, what is still to decide, amendments counted apart (and how many with the vote open) and what is held over until when.
 The second says what stops publication, the third what leaves the text unsettled; each number links to its note in the text.
-With nothing in the report it says “Nothing is in the report yet. It fills in as the chair records decisions.”
+With nothing recommended, the `.empty` block stands here instead: “No proposal is recommended yet.”, that the report fills
+in as the chair records decisions and which statuses recommend, and “Go to proposals”. The publish and download buttons follow it. With an illustrative selection shown, the one line
+“Nothing is in the report yet. It fills in as the chair records decisions.” stays instead.
 A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip
 and vote, then current and proposed text. When the package holds items carried to be ratified (passed first, SPEC §5) as well as new ones,
 both views list it in two parts, each an `h2` before its first item: the passed-first items under their status label (“To ratify”), then

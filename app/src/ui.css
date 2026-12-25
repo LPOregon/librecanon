@@ -1916,6 +1916,22 @@ textarea.is-long {
   .doc > .sec-head > :not(.cards) {
     grid-column: 1;
   }
+  /* In the margin a folded note is a plain label, as on Combined; open, it is a card. Its padding stays, so nothing moves. */
+  .margin-card:has(> .note-head[aria-expanded="false"]) {
+    border-color: transparent;
+    background: none;
+    .note-amendments {
+      border-color: transparent;
+    }
+    &:hover,
+    &:focus-within {
+      border-color: var(--line);
+      background: var(--surface);
+      .note-amendments {
+        border-color: var(--line);
+      }
+    }
+  }
 }
 
 /* ---- Print ---- */

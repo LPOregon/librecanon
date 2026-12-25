@@ -102,7 +102,7 @@
             <label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #4</span></label>
             <a class="id" href="#">#4</a>
             <a class="title" href="#proposal">Raise the quorum for special conventions</a>
-            <span class="status"><span class="chip">Submitted</span></span>
+            <span class="status"><span class="chip">Vote open</span></span>
             <span class="marks">
               <span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v9H9l-4 3v-3H4z" /></svg>3</span>
               <span>1 blank</span>
@@ -121,7 +121,6 @@
             <label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #7</span></label>
             <a class="id" href="#">#7</a>
             <a class="title" href="#proposal">Fix the quorum at one tenth of the membership</a>
-            <span class="status"><span class="chip">Discussing</span></span>
             <span class="marks">
               <span class="chip is-warn">Behind</span>
               <span class="is-conflict"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l8 14H2zM10 8v4M10 14.5v.5" /></svg>Changes the same text as #4</span>
@@ -761,6 +760,12 @@ Fifteen members in good standing are a quorum.</textarea>
           <p>The report cannot be published yet: <a class="id" href="#proposal">#7</a> is behind the current text.</p>
           <p>The text is not settled either: <a class="id" href="#proposal">#4</a> leaves a blank to fill.</p>
         </section>
+        <!-- With nothing recommended, this stands here in place of the sections below. -->
+        <div class="empty">
+          <p class="lead">No proposal is recommended yet.</p>
+          <p>The report fills in as the chair records decisions. A proposal is recommended when its status is Recommended or To ratify.</p>
+          <a class="btn" href="#proposals">Go to proposals</a>
+        </div>
         <section>
           <h2>Notice of proposed amendments</h2>
           <p>Scope of notice: the committee’s package below (#K, #2). An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.</p>
@@ -784,11 +789,6 @@ Fifteen members in good standing are a quorum.</textarea>
             <span class="chip">Ordinary procedure</span>
           </article>
         </section>
-        <div class="empty">
-          <p class="lead">Nothing is in the committee’s package yet.</p>
-          <p>A proposal joins it when its status is Recommended or Ratify.</p>
-          <a class="btn" href="#proposals">Go to proposals</a>
-        </div>
         <section>
           <h2>Behind the current text</h2>
           <p>1 package proposal is behind the current text. The Report and Notice show only saved wording, so update it first:</p>

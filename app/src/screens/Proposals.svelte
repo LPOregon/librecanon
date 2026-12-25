@@ -22,7 +22,7 @@
   import { conflictMap, conflictsWith } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
-  import { isDecided, placementOf, standingDecision } from "../../core/decision";
+  import { isDecided, placementOf, standingDecision, voteOpen } from "../../core/decision";
   import { hashFor } from "../../core/route";
   import { ownParent } from "../../core/edit/draft";
   import { fmtDate, fmtLocalDate, recordHeader, upcomingConvention } from "../../core/format";
@@ -534,7 +534,10 @@
         </span>{/if}
       <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
     </div>
-    <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
+    <!-- The status everything starts in says nothing in a list, so it draws no chip. -->
+    {#if withdrawn || !def?.default || voteOpen(set, p)}
+      <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
+    {/if}
     {#if words}
       <span class="marks">
         {#if blanks.length > 0}

@@ -771,3 +771,17 @@ test("Print puts the filtered list on paper with each author and redline", async
   await page.emulateMedia({ media: "screen" });
   await expect(paper).toBeHidden();
 });
+
+test("a row shows a status chip only once something has happened to the proposal", async ({ page }) => {
+  await patchBirthdayParty(page, (set) => {
+    set.proposals.find((p) => p.id === "7")!.status = "recommended";
+    set.proposals.find((p) => p.id === "9")!.state = "withdrawn";
+    set.proposals.find((p) => p.id === "6")!.locked = true;
+  });
+  await page.goto("/#/birthday-party");
+  await expect(rowOf(page, "7").locator(".status")).toHaveText("Recommended");
+  await expect(rowOf(page, "6").locator(".status")).toHaveText("Vote open");
+  await expect(rowOf(page, "5").locator(".status")).toHaveCount(0);
+  await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
+  await expect(rowOf(page, "9").locator(".status")).toHaveText("Withdrawn");
+});

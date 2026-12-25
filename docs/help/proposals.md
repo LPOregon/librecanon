@@ -29,7 +29,7 @@ Your role is shown in the account menu at the top right.
 
 ## Words on this list
 
-- **Status:** a label for where a proposal stands, such as Discussing or Recommended. *Open* on a proposal's page means its author can still change it, except its wording while the vote on an amendment to it is open; *Vote open* means its wording is frozen until the committee decides or the chair closes the vote, and a change goes in as an amendment or as wording the committee agreed. A declared minority report is frozen too. See *The path of a proposal* on a proposal's help page.
+- **Status:** a label for where a proposal stands, such as Recommended or Not recommended. A row shows none while the proposal is still where every new one starts. *Open* on a proposal's page means its author can still change it, except its wording while the vote on an amendment to it is open; *Vote open* means its wording is frozen until the committee decides or the chair closes the vote, and a change goes in as an amendment or as wording the committee agreed. A declared minority report is frozen too. See *The path of a proposal* on a proposal's help page.
 - **#5, #A, #4.1:** the proposal's id. A letter such as #A is a working id: a name to use while the committee works, not a section or report number.
 - **amends #N** and **alternative to #N:** see *Changing a proposal, and commenting on it* on a proposal's help page.
 - **A procedure label**, such as *Exceptional procedure*: marks a proposal that changes an article the bylaws protect with a stricter vote or a delayed start. Its page says the vote needed and where the bylaws say so.

@@ -795,12 +795,17 @@ test("with nothing undecided, the Report says so, and says it differently while 
   await expect(standing(page).first()).toHaveText("Where things stand: no proposals yet.");
 });
 
-test("with nothing recommended, the Report says it fills in as decisions are recorded", async ({ page }) => {
+test("with nothing recommended, the Report says once that it fills in as decisions are recorded", async ({ page }) => {
   await page.goto("/#/birthday-party/reports");
-  await expect(standing(page)).toHaveText([
-    "Where things stand: 18 still to decide.",
-    "Nothing is in the report yet. It fills in as the chair records decisions.",
-  ]);
+  await expect(standing(page)).toHaveText(["Where things stand: 18 still to decide."]);
+  await expect(page.locator(".empty")).toContainText("No proposal is recommended yet.");
+  await expect(page.locator(".empty")).toContainText("The report fills in as the chair records decisions.");
+});
+
+test("with nothing recommended and an illustration shown, the one line stands in place of the empty block", async ({ page }) => {
+  await page.goto("/#/birthday-party/reports?sel=2");
+  await expect(page.getByText("Nothing is in the report yet. It fills in as the chair records decisions.")).toHaveCount(1);
+  await expect(page.locator(".empty")).toHaveCount(0);
 });
 
 const stands: Array<[string, (json: any) => void, string]> = [
