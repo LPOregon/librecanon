@@ -1,23 +1,31 @@
 <script lang="ts">
   // One proposal's note beside the words it changes: a line when folded, what the committee needs when open.
+  import { tick } from "svelte";
+  import { openAmendments, recordLines } from "../core/chairStep";
+  import { isDecided, placementOf } from "../core/decision";
   import { reasonHeading } from "../core/edit/inline";
   import { wordChanges } from "../core/edit/changes";
-  import { effectiveText } from "../core/edit/draft";
+  import { baseTextFor, effectiveText } from "../core/edit/draft";
   import { fmtDate } from "../core/format";
   import { foldState } from "../core/proposalView";
+  import { docTitle } from "../core/report";
   import { hashFor } from "../core/route";
   import type { SuggestionActivity } from "../core/passageClient";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import Markdown from "./Markdown.svelte";
+  import NoteChair from "./NoteChair.svelte";
   import NoteComments from "./NoteComments.svelte";
   import NoteSuggestions from "./NoteSuggestions.svelte";
+  import StatusChip from "./StatusChip.svelte";
 
   let {
     set,
     p,
+    role,
     docId,
     open,
     hidden,
+    off = false,
     competes,
     onToggle,
     onHide,
@@ -38,9 +46,13 @@
   }: {
     set: SetSnapshot;
     p: SnapProposal;
+    /** The reader's role in this set: whoever records decisions gets the step. */
+    role: string | undefined;
     docId: string;
     open: boolean;
     hidden: boolean;
+    /** Decided against: the text does not draw it, so the note has nothing to show or hide. */
+    off?: boolean;
     competes: string[];
     onToggle: () => void;
     onHide: () => void;
@@ -73,23 +85,73 @@
   const href = (id: string) => hashFor({ kind: "proposal", set: set.id, id });
   const reason = $derived(p.body.find((s) => s.heading === reasonHeading(set))?.text.trim());
   const agreed = $derived(p.considerationHistory.findLast((e) => e.action === "agree" && e.boundRev === p.revision));
-  const amendments = $derived(
-    foldState(
-      set,
-      set.proposals.filter((c) => c.parentId === p.id),
-    ),
-  );
-  const changes = (child: SnapProposal) => wordChanges(effectiveText(set, p, docId), effectiveText(set, child, docId));
+  const record = $derived(recordLines(set, p));
+  const amendments = $derived(openAmendments(set, p));
+  const pending = $derived(foldState(set, amendments));
+  const changes = (child: SnapProposal, id = docId) => wordChanges(baseTextFor(set, child, id), effectiveText(set, child, id));
+
+  let card = $state<HTMLElement>();
+  /** Opens this note at the amendment's row. */
+  async function toAmendment(e: MouseEvent, id: string) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onToggle();
+    await tick();
+    card?.querySelector<HTMLElement>(`[data-amendment="${CSS.escape(id)}"]`)?.focus();
+  }
 </script>
 
-<div class="margin-card" data-proposal-id={p.id}>
+{#snippet chipOf(q: SnapProposal, chip: string | null)}
+  {#if isDecided(set, q)}
+    <StatusChip
+      def={set.config.statuses.find((s) => s.id === q.status) ?? null}
+      id={q.status}
+      placement={placementOf(set, q)?.placement ?? null}
+    />
+  {:else if chip}<span class="chip">{chip}</span>{/if}
+{/snippet}
+
+{#snippet amendment(child: SnapProposal)}
+  {@const said = recordLines(set, child)}
+  {@const here = changes(child)}
+  {@const elsewhere = set.documents.filter((d) => d.id !== docId && changes(child, d.id).length).map((d) => docTitle(set, d.id))}
+  <div class="amendment" role="group" aria-label="Amendment #{child.id}" tabindex="-1" data-amendment={child.id}>
+    <p>
+      <a class="id" href={href(child.id)}>#{child.id}</a>
+      {@render chipOf(child, said.chip)}
+      {#each here as c (c.key)}
+        {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
+        {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}{" "}
+      {:else}{child.title}.
+      {/each}
+      <!-- Words in another document are named, so nobody decides having seen half of them. -->
+      {#if elsewhere.length}{here.length ? "Also changes" : "Changes"} {elsewhere.join(", ")}.{/if}
+    </p>
+    {#each [...said.lines, ...said.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
+    {#if foldState(set, [child]).unfolded.length}
+      <p class="meta">Not yet folded into #{child.parentId}, so the text does not show it.</p>
+    {/if}
+    <NoteChair {set} p={child} {role} {toast} />
+    {#each openAmendments(set, child) as c (c.id)}{@render amendment(c)}{/each}
+  </div>
+{/snippet}
+
+<div class="margin-card" data-proposal-id={p.id} bind:this={card}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
     <span class="meta">{p.author}</span> <span class="id">#{p.id}</span> <span class="note-title">{p.title}</span>
     {#if hidden}<span class="meta">· Hidden</span>{/if}
+    {@render chipOf(p, record.chip)}
     {#if updated}<span class="chip">Updated</span>{/if}
   </button>
   {#if !open && !p.locked && suggested.some((s) => s.mine && s.open)}<p class="meta">Your suggestion is waiting.</p>{/if}
   {#if open}
+    {#if off}
+      <p class="meta">
+        Not shown in the text: {placementOf(set, p)?.placement === "cut"
+          ? "the committee removed it from the report."
+          : "the committee decided against it."}
+      </p>
+    {/if}
     {#if reason}<Markdown text={reason} />{:else}<p class="meta">No reason yet.</p>{/if}
     {#if competes.length}
       <p class="meta">
@@ -99,46 +161,61 @@
     {/if}
     {#each p.alternatives as id (id)}<p class="meta">Offered as an alternative to <a class="id" href={href(id)}>#{id}</a></p>{/each}
     {#if agreed}<p class="meta">The committee agreed this wording on {fmtDate(agreed.date)}.</p>{/if}
+    {#each [...record.lines, ...record.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
     {#if suggested.length}<NoteSuggestions {set} {p} rows={suggested} {owner} onWritten={onSuggestions} {toast} />{/if}
     <NoteComments setId={set.id} {p} {owner} {writing} {quiet} {onWrite} {toast} />
+    <NoteChair {set} {p} {role} {toast} />
     {#if onChange || onWithdraw}
       <div class="toolbar">
         {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}
         {#if onWithdraw}
-          {#if amendments.undecided.length}<a class="btn is-plain" href={href(p.id)}>Withdraw on the full record</a>
+          {#if pending.undecided.length}<a class="btn is-plain" href={href(p.id)}>Withdraw on the full record</a>
           {:else}<button type="button" class="btn is-plain" disabled={busy} onclick={onWithdraw}>Withdraw</button>{/if}
         {/if}
       </div>
     {/if}
-    {#if barred}<p class="meta">A voting member or the chair can ask the committee to change this.</p>{/if}
+    {#if barred && !off}<p class="meta">A voting member or the chair can ask the committee to change this.</p>{/if}
     {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
     <div class="toolbar">
-      {#if !hidden}<button type="button" class="btn is-plain" onclick={onShowOnly}>Show only this</button>{/if}
-      <button type="button" class="btn is-plain" onclick={onHide}>{hidden ? "Show in the text" : "Hide"}</button>
+      {#if !off}
+        {#if !hidden}<button type="button" class="btn is-plain" onclick={onShowOnly}>Show only this</button>{/if}
+        <button type="button" class="btn is-plain" onclick={onHide}>{hidden ? "Show in the text" : "Hide"}</button>
+      {/if}
       <a class="btn is-plain" href={href(p.id)}>Full record</a>
     </div>
   {/if}
-  {#if amendments.undecided.length}
+  {#if pending.undecided.length || (open && amendments.length)}
     <div class="note-amendments">
-      <p class="meta">
-        {amendments.undecided.length}
-        {amendments.undecided.length === 1 ? "amendment" : "amendments"} to decide
-      </p>
+      {#if pending.undecided.length}
+        <p class="meta">
+          {pending.undecided.length}
+          {pending.undecided.length === 1 ? "amendment" : "amendments"} to decide
+        </p>
+        {#if open}
+          <p class="meta">Not shown in the text until the committee adopts {pending.undecided.length === 1 ? "it" : "them"}.</p>
+        {/if}
+      {/if}
       {#if open}
-        {#each amendments.undecided as child (child.id)}
-          <p>
-            <a class="id" href={href(child.id)}>#{child.id}</a>
-            {#each changes(child) as c (c.key)}
-              {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
-              {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}{" "}
-            {/each}
-          </p>
-        {/each}
-        <p class="meta">Not shown in the text until the committee adopts {amendments.undecided.length === 1 ? "it" : "them"}.</p>
+        <!-- One list, decided or not: a row that moved between two would lose its step, and any problem it is reporting, mid-write. -->
+        {#each amendments as child (child.id)}{@render amendment(child)}{/each}
       {/if}
     </div>
   {/if}
-  {#each amendments.unfolded as child (child.id)}
-    <p class="meta"><a href={href(child.id)}>#{child.id} adopted, not yet folded</a></p>
-  {/each}
+  {#if !open}
+    {#each pending.unfolded as child (child.id)}
+      <p class="meta"><a href={href(child.id)} onclick={(e) => void toAmendment(e, child.id)}>#{child.id} adopted, not yet folded</a></p>
+    {/each}
+  {/if}
 </div>
+
+<style>
+  .amendment {
+    display: grid;
+    gap: var(--s-2);
+    padding-block: var(--s-2);
+  }
+  .amendment .amendment {
+    padding-inline-start: var(--s-3);
+    border-inline-start: 1px solid var(--line);
+  }
+</style>

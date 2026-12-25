@@ -100,8 +100,10 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     if (!config) return refuse(404, "not-found");
     configJson = config.config_json;
     try {
-      folding = (JSON.parse(config.config_json) as { statuses: Array<{ id: string; enables_fold?: boolean }> }).statuses
-        .filter((d) => d.enables_fold === true)
+      folding = (
+        JSON.parse(config.config_json) as { statuses: Array<{ id: string; enables_fold?: boolean; applies_to: string[] }> }
+      ).statuses
+        .filter((d) => d.enables_fold === true && d.applies_to.includes("amendment"))
         .map((d) => d.id);
     } catch {
       return refuse(500, "bad-config");

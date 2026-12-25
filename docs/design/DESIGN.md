@@ -146,7 +146,7 @@ at ≥ 40rem): the label, then the outcome in words inside the same chip, never 
 person misread “1–2–0” aloud): “Recommended 9 yes, 3 no, 1 abstain”, “Recommended · without
 objection”, “Recommended as amended 11 yes, 2 no, 0 abstain”. The date goes in the meta line or timeline, not the chip. Below 40rem the
 chip shows the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`.
-The decision sheet's `.seg` is By consensus, Count, Roll call (chair) and Without objection, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
+A decision's manner is one button each in the chair's step (§8, Proposal); a placement vote's is a `.seg`, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -297,7 +297,7 @@ sans 500 `--t-small`, radius `--r-1`.
   (Reports downloads). Short labels keep `white-space: nowrap`.
 - Disabled: 45% opacity, `not-allowed`, and say why in adjacent text or `title`.
 - Busy: label stays, a 14 px ring replaces the icon; the button keeps its width.
-- Verbs on buttons: “Combine 3 proposals”, “Post comment”, “Record the committee’s decision”. Never “OK”, “Submit”.
+- Verbs on buttons: “Combine 3 proposals”, “Post comment”, “Open the vote”. Never “OK”, “Submit”.
 
 **Chip `.chip`**: `--t-micro`, sans 600, 22 px tall, radius `--r-1`, variants in section 3.
 Chips do not wrap internally and never exceed one line; long status labels truncate with an
@@ -509,7 +509,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - Two columns at ≥ 64rem: main (wording or redline, justification/problems/notes, blanks,
   amendments, alternatives, comments) and a 18rem aside that
   stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
-  and decision** opens with the stage in plain words (`.stage`: draft, under consideration, or the
+  and decision** opens with the stage in plain words (`.stage`: draft, vote open, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
   part and read** holds Read in context (or Add to combination), Comment, Amend, Preview wording (for the chair, while the item is undecided, **Record as agreed wording** in the stage zone), Edit and
   Withdraw. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
@@ -518,9 +518,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   “condition:” are their own `.meta` lines under it. A decision chip adds “· by consensus”, “· without objection” and
   “as amended”; counts show, names never (the roll call lives in the history, under “Roll call”).
 - Primary action depends on role and state: a member's is “Comment” (moving `.is-primary` to
-  “Post comment” while the comment field has text); a chair's is the same, except on a
-  proposal under consideration, where it is “Record the committee’s decision”. Only one button on the active layer is gold (an open modal `<dialog>` such as Set
-  status / Record decision styles its own submit action `.is-primary`). Actions a role cannot
+  “Post comment” while the comment field has text); a chair's is the same (the step has no gold,
+  below). Only one button on the active layer is gold (an open modal `<dialog>` such as Set status styles its own submit action `.is-primary`). Actions a role cannot
   take are absent, not disabled.
 - At 200% zoom (a viewport 30rem tall or less, `@media (height <= 30rem)` in `ui.css`) the action bar stops being sticky while a comment is
   being typed (`.action-bar.typing`, or `#comment-field` focused: it must be the bar that directly follows `.proposal`), so “Post comment” is
@@ -539,34 +538,37 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   failed one shows a `.notice` under the header.
 - Justification, problems and notes are the proposer's argument, not rule text: sans,
   `--t-body`, measure 60ch. Only the text being changed is serif.
-- **The decision is the committee's.** For a status with `decided: true`, the action reads “Record
-  the committee’s decision”; otherwise “Set status”, even if chair-only. Its dialog asks, in order: the outcome
-  (the statuses the role may record, as radio rows), how it was decided (a `.seg` with nothing preselected: By consensus /
-  Count / Roll call (chair) / Without objection; Count shows three number fields, Roll call the roster with a
-  four-way `.seg` per member and a live total), the date, an optional note. The latest
+- **The decision is the committee's, and the chair's step records it** (SPEC §5, decided 2026-12-24; #182). One component, `NoteChair.svelte`, in the
+  proposal's note, in each amendment's row there and at the top of the stage zone: a `role="group"` named “Decision” between two `--line` hairlines,
+  opened for the chair by a `.meta` “Chair”. It shows one thing at a time:
+  - Vote not open: “Open the vote”, plain “Hold over”, and one `.meta` line on what opening does.
+  - Vote open: one button per outcome in the set's own words, then plain “Hold over” and “Close the vote” on their own line. An outcome replaces them with its
+    form: “Decided on” and “Ballot or meeting”, the outcome in bold with “How did the committee decide?”, “Without objection” and “By consensus”, then “or counted:”
+    with Yes, No and Abstain in a `.trio` and “Record count”, and plain “Back”.
+  - Decided: “Fold in” where it applies, plain “Reopen”, plain “Correct the record” when there is a count, and a `.meta` line telling the two apart.
+  - Waiting on an amendment: one sentence that links to its row, and no button.
+  **No gold in the step:** several notes are open at once, and no outcome is the expected one. A button that records or moves the question forward is `.btn`; one that only opens
+  a remedy's form, and “Back”, is `.btn is-plain`. Problems are `.error` under their field; a refusal is one `.notice` under the step and keeps what was typed. When the pressed button
+  goes away, focus goes to the step. “Set status” (statuses that decide nothing) keeps its dialog. The latest
   decision is shown at the top of the aside as a block: the chip with its vote, then
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
   and blank data, not the current revision. A decision with no bound revision (history imported or restored without it, SPEC §5) says “Exact wording not recorded”.
   As built (#10 slice 2): the button sits on each history entry that has a binding and on the stage card
-  (the standing decision; “View wording under consideration” while the wording is under consideration). It opens a wide
+  (the standing decision; “View wording being voted on” while the vote is open). It opens a wide
   sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
   bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
   not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.
-  Above the status, the sheet lists amendments its wording does not hold, each with a quiet “Fold”. Robert's Rules defaults sit
-  under one native `details` line. Ticking “As amended” with nothing folded shows a `.notice` asking to keep or clear it. Folding
-  always asks first in a wide sheet showing the wording that moves.
   **Placement votes and corrected counts (#63).** For the chair, on a recommendation in the package, “Record a placement vote”
   (stage zone) opens a sheet: Question as put, a `.seg` for where the item goes if it carried (Main report / If time permits /
   Removed from the report), a `.seg` Result (Carried / Did not carry, no default), the date, note and ballot fields, and the
-  decision sheet's manner `.seg`, count and roll call, then the date (fields in the order a recorder speaks: what, how it was decided, the count, when). The
+  manner `.seg` (By consensus / Count / Roll call / Without objection), count and roll call, then the date (fields in the order a recorder speaks: what, how it was decided, the count, when). The
   date is checked before it is sent (`min` 2000-01-01, `max` today): a date outside that names its field with a `.error` under it, and the Worker's
   `bad-date` refusal says the same if a device clock disagrees. The footer carries one `.meta` line, tied to the button with `aria-describedby`,
-  naming the first thing that keeps “Record decision” off (status, how it was decided, the count, the date, As amended, or an adopted amendment
-  still to fold). One help line says yes is for the motion as put and the result is stated,
+  naming the first thing that keeps “Record placement vote” off. One help line says yes is for the motion as put and the result is stated,
   never worked out from the count. A **Placement** `.timeline` before Wording lists each vote. Each history entry with a count
   lists its corrections (“Count corrected to 8 yes, 3 no, 1 abstain · reason · source · by · when”) under the original count,
-  and for the chair a quiet “Correct the count” opens a sheet with Count / Roll call, Reason and Source (both required) and the
+  and for the chair a quiet “Correct the count” on a placement vote opens a sheet with Count / Roll call, Reason and Source (both required) and the
   date. Each sheet has one gold button; a stale write keeps the draft and says someone recorded a change first.
   **Wording timeline and Preview wording (#45).** Below History, a `.timeline` named by its visible “Wording” label lists each
   consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with by, date and note as `.meta`) and release;
@@ -574,32 +576,20 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   opens the editor sheet in `agree` mode: the item's own wording to type over, the selected changes for comparison only, no title or
   explanation, and, for the chair on an undecided item, a “Committee agreement” fieldset (note, date) with one gold “Record agreed
   wording”. Anyone else, and anyone on a decided item, gets “Done” and nothing to record.
-  Separately labelled help shows “Committee recommendation” and “Committee quorum”, with each
-  body's configured requirement, denominator and basis; convention adoption guidance is distinct.
-  Quorum varies by organization and body: no fixed fraction or inferred quorum indicator.
-  The recorder confirms the applicable rule and enters the externally determined outcome;
-  tally fields never select the outcome. Unconfigured guidance shows RONR’s default, labelled “Robert’s Rules default, if your bylaws adopt it”; “Rule not configured” only where RONR has none (SPEC §5).
-- **Draft versus under consideration** (SPEC §5, decided 2026-11-14). On an unlocked draft the
-  author sees Edit and Withdraw. The chair has “Mark under consideration”, confirming the exact
-  revision. While pending, ordinary Edit and Withdraw are absent and the aside says “The committee
-  is considering this wording. Propose an amendment, or ask the chair to return it to drafting.”
-  Amend remains available. The chair's “Return to drafting” records how the committee agreed to reopen the wording;
-  it is not a unilateral override. History links the preserved pending wording
-  and shows who released it, when and how the committee agreed. A new consideration freezes a new revision.
-- **After a decision** (SPEC §5), ordinary Edit and Withdraw stay absent; there is no generic
-  Return to drafting. The aside says “The committee has decided this. It can change by amendment,
-  or if the committee reconsiders it.” The chair then has “Undo this decision” (it records a reconsideration), under the stage zone's plain “Other actions” menu with the
-  chair's other occasional steps (Set status, Record a placement vote); a lone menu item shows as a plain button instead.
-  On an amendment, the reconsideration sheet adds “This also reopens the decision on #1, since the
-  wording it amends changes too.” when a decision stands above it. “Mark under consideration” on an
-  amendment below a decided level opens a sheet “Mark #2 under consideration?” with the same line
-  and a required Note (how the committee agreed to reopen it); elsewhere it stays one click. Both
-  sheets add, per reopened decision, “Reopening #1 drops its placement vote (…), …. Record what
-  still applies again after the new decision.”
+  Under the step the stage zone shows the set's configured recommendation rule in one `.help` line while the vote is open or once it is decided, and nothing when none is
+  configured. New term lists both committee rules and, where one is not configured, RONR’s default, labelled “Robert’s Rules default, if your bylaws adopt it”
+  (SPEC §5). Quorum varies by organization and body: no fixed fraction or inferred quorum indicator. The recorder enters the outcome; a count never selects it.
+- **Draft, vote open, decided** (SPEC §5; decided 2026-11-14, reworded 2026-12-24, #182). On an unlocked draft the
+  author sees Edit and Withdraw. While the vote is open they are absent and the stage line says “Vote open: the author cannot edit it; the chair can
+  record agreed wording, or a member can propose an amendment.” Amend remains available. “Close the vote” asks why, and the history keeps the wording
+  that was being voted on. Once decided, Edit and Withdraw stay absent and the way back is “Reopen”, which asks why.
+  Where opening a vote or reopening also reopens a decision above, a `.meta` line says so before the button: “Taking this up reopens #1, which is decided.”
+  The Reopen form adds, per reopened decision, “Reopening #1 drops its placement vote (…), …. Record what still applies again after the new decision.”
+  Beside the step stand at most three plain buttons (Set status, Record a placement vote, Competing versions, Record as agreed wording), never a menu.
   A withdrawn proposal shows “Restore” to its author and the chair; restoration does not bypass a
   remaining lock. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
 - **Aside in two zones** (SPEC §8, decided 2026-11-19; #10). First “Stage and decision”: the current
-  stage in plain words and the next lifecycle step the person may record, nothing else. Then “Take
+  stage in plain words and the chair's step, nothing else. Then “Take
   part and read”: Read in context (or Add to combination), Amend, Comment, the author's Edit, and
   Withdraw or Restore.
 - **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
@@ -629,6 +619,9 @@ proposal redlined in place, and a note in the margin beside each changed passage
 hairline `--line` card on `--surface` with `--r-2`: folded, its head is author, `#id` in mono and the
 title; open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
 the wording”, “Withdraw”; “Show only this”, “Hide”, “Full record”). Only an open note takes height.
+Its head carries a chip once there is something to say: “Vote open”, “Held over” or the decision. Open, the same is said in `.meta` lines to everyone, and the chair's step
+follows (#182). Each amendment is a row in its proposal's note, never a card: `#id`, chip, its words as a redline, its lines and its own step. A proposal decided against, or removed from the
+report, is not drawn in the text but keeps its note, which says “Not shown in the text: the committee decided against it.” and has no “Show only this” or “Hide”.
 Below the margin breakpoint notes sit under their paragraph. Competing proposals show each version
 stacked under “N proposed versions” with `.conflict`. Under the title: one `.meta` status line
 (#115) and one hint line, then “Waiting for you” and “Since your last visit” (plain links, #181), then “Yours” (the reader's own proposals, “no reason yet”, Restore), no
@@ -656,7 +649,7 @@ Selecting text offers “Change this” and “Comment” to everyone who may co
 proposal's changes (a choice when several do). Quoted comments belong to a specific proposal, so on
 text no open proposal touches “Comment” opens a box under the paragraph, and the posted comment is a folding card there (#181). Every
 selection popover and the Proposal action list lead with two actions; everything else sits under one
-plain “More” menu (`popover`), never a third button; a chair's gold decision stays outside it. Role
+plain “More” menu (`popover`), never a third button; the chair's step stays outside it. Role
 changes what shows first (SPEC §9; #119). There is no find-in-text field (decided 2026-11-14): the
 whole document is on the page, so the browser's own Find works. Consecutive source sentences flow as
 normal `<p>` paragraphs with `data-line` spans so a selection or click resolves exact source-line
@@ -716,7 +709,7 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
 `.notice`, a success also in a toast. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
 §10). Sections cover:
 - **Header of the instance page `#/admin`:** the mark, a link back to the last set opened (“Document sets” when none), Theme, Help and the account menu, so the page is never a dead end (#148).
-- **Configuration check:** a missing committee quorum rule reads “Note:” (the decision sheet shows the Robert's Rules default, and nothing is wrong); a missing recommendation rule stays “Warning:”. “Find people who cannot sign in” and “Check sign-in list” show a refusal (for example, the Cloudflare Access connection not being set up) in their own section, beside the buttons pressed.
+- **Configuration check:** a missing committee quorum rule reads “Note:” (New term shows the Robert's Rules default, and nothing is wrong); a missing recommendation rule stays “Warning:”. “Find people who cannot sign in” and “Check sign-in list” show a refusal (for example, the Cloudflare Access connection not being set up) in their own section, beside the buttons pressed.
 - **Members & sign-in list check:** rows with name, a plain-worded role label and what it permits (never the
   bare `chair` / `member` / `alternate` / `nonvoting` tokens; instance admin named separately), and plain action buttons
   on the row (change role, rename, remove behind a confirmation; an email is typed only to add a person), synchronized with the Cloudflare Access sign-in list;
@@ -751,6 +744,10 @@ to quote when asking for help.
 
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
 An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too); once an edition is published the line links to the latest edition (the link does not print).
+**Where things stand** comes next, for everyone and in print (#182): plain sentences, no heading, box or colour.
+The first counts what is in the report by status, what is still to decide (and how many with the vote open) and what is held over until when.
+The second says what stops publication, the third what leaves the text unsettled; each number links to its note in the text.
+With nothing in the report it says “Nothing is in the report yet. It fills in as the chair records decisions.”
 A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip
 and vote, then current and proposed text. When the package holds items carried to be ratified (passed first, SPEC §5) as well as new ones,
 both views list it in two parts, each an `h2` before its first item: the passed-first items under their status label (“To ratify”), then

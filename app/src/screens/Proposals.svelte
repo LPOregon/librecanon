@@ -324,7 +324,7 @@
         const label =
           "status" in event
             ? (set.config.statuses.find((s) => s.id === event.status)?.label ?? event.status)
-            : { begin: "Under consideration", release: "Returned to drafting", agree: "Wording agreed" }[event.action];
+            : { begin: "Vote opened", release: "Vote closed without a result", agree: "Wording agreed" }[event.action];
         last = { p, id, label };
       }
     }

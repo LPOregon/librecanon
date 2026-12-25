@@ -1789,7 +1789,7 @@
           : "The text changed after you selected this passage. Cancel and select it again."}
     </p>{/if}
   {#if agreeing && proposal}<p class="meta">
-      Revision {openedRevision} · {isDecided(liveSet, proposal) ? "decided" : proposal.locked ? "under consideration" : "draft"}
+      Revision {openedRevision} · {isDecided(liveSet, proposal) ? "decided" : proposal.locked ? "vote open" : "draft"}
     </p>{/if}
   {#if !$session}<p>
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to {agreeing

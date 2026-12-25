@@ -113,7 +113,7 @@ test("the placement history lists each vote, and one on a reconsidered decision 
   const timeline = page.getByRole("list", { name: "Placement" });
   await expect(timeline.getByRole("listitem")).toHaveCount(2);
   await expect(timeline).toContainText("Move #2? · removed from the report · did not carry · 7 yes, 2 no, 0 abstain");
-  await expect(timeline.getByRole("listitem").nth(1)).toContainText("Applied to a decision that was undone");
+  await expect(timeline.getByRole("listitem").nth(1)).toContainText("Applied to a decision that was reopened");
 });
 
 test("a placement vote someone else recorded first keeps the chair's draft and says why", async ({ page }) => {
@@ -173,7 +173,7 @@ test("a placement vote refused because the decision it was opened on was replace
 
 test("the page's gold button gives way while the placement or correction sheet is open", async ({ page }) => {
   await signIn(page);
-  await recommend(page);
+  await recommend(page, [{ placement: "reserve", carried: true }]);
   await page.goto("/#/birthday-party/p/2");
   const pageGold = page.locator(".btn.is-primary:visible:not(dialog *)");
   await expect(pageGold).toHaveCount(1);
@@ -183,18 +183,54 @@ test("the page's gold button gives way while the placement or correction sheet i
   await expect(pageGold).toHaveCount(0);
   await placement.getByRole("button", { name: "Cancel" }).click();
   await expect(pageGold).toHaveCount(1);
-  await page.getByRole("button", { name: /^Correct the count: Recommended/ }).click();
+  await page.getByRole("button", { name: /^Correct the count: / }).click();
   await expect(page.getByRole("dialog", { name: "Correct the count" })).toBeVisible();
   await expect(pageGold).toHaveCount(0);
 });
 
 test("Correct the count starts from the count as recorded", async ({ page }) => {
   await signIn(page);
-  await recommend(page);
+  await recommend(page, [{ placement: "reserve", carried: true }]);
   await page.goto("/#/birthday-party/p/2");
-  await page.getByRole("button", { name: /^Correct the count: Recommended/ }).click();
+  await page.getByRole("button", { name: /^Correct the count: / }).click();
   const sheet = page.getByRole("dialog", { name: "Correct the count" });
-  await expect(sheet.getByLabel(/^Yes\b/)).toHaveValue("9");
+  await expect(sheet.getByLabel(/^Yes\b/)).toHaveValue("7");
   await expect(sheet.getByLabel(/^No\b/)).toHaveValue("2");
   await expect(sheet.getByRole("button", { name: "Correct the count" })).toBeDisabled(); // reason and source are required
+});
+
+test("a decision's count is corrected in the step, not from the history", async ({ page }) => {
+  await signIn(page);
+  await recommend(page);
+  await page.goto("/#/birthday-party/p/2");
+  await expect(page.locator('.zone [data-step="2"]').getByRole("button", { name: "Correct the record", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
+});
+
+test("a roster that cannot be read says so on every open, and clears when it can", async ({ page }) => {
+  await signIn(page);
+  await recommend(page);
+  let up = false;
+  await page.route(/\/api\/members\?/, (route) =>
+    route.fulfill(
+      up
+        ? { json: { people: [{ id: 1, name: "Wren Ashby", role: "member", admin: false }] } }
+        : { status: 500, json: { error: "unavailable" } },
+    ),
+  );
+  await page.goto("/#/birthday-party/p/2");
+  const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
+  // An all-absent roll has its own alert; this is the roster's.
+  const failed = sheet.getByRole("alert").filter({ hasNotText: "No votes are counted" });
+  for (let open = 0; open < 2; open++) {
+    await recordAction(page, "Record a placement vote");
+    await sheet.getByText("Roll call", { exact: true }).click();
+    await expect(failed).toBeVisible();
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+  }
+  up = true;
+  await recordAction(page, "Record a placement vote");
+  await sheet.getByText("Roll call", { exact: true }).click();
+  await expect(sheet.getByText("Wren Ashby")).toBeVisible();
+  await expect(failed).toHaveCount(0);
 });

@@ -494,7 +494,7 @@
         {#await import("./screens/Bylaws.svelte")}
           {@render loading()}
         {:then { default: Bylaws }}
-          <Bylaws {set} doc={r.doc} line={r.line} view={r.view} note={r.note} />
+          {#key set.id}<Bylaws {set} doc={r.doc} line={r.line} view={r.view} note={r.note} />{/key}
         {:catch}
           {@render screenFailed()}
         {/await}

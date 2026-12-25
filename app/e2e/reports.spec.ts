@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readStoredZip } from "../test/read-zip";
 import { patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, signIn } from "./helpers";
 
@@ -212,7 +212,7 @@ test("overlapping package proposals are listed and withhold the full text, namin
   await expect(overlaps).toContainText("#4.2 and #4.3");
   await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
   await expect(page.getByText("Resolve the overlapping proposals before printing a composite.")).toBeVisible();
-  await expect(page.getByText(/#4\.2 and #4\.3 change the same words\./)).toBeVisible();
+  await expect(page.getByText("#4.2 and #4.3 change the same words.", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Full text as amended" }).getByRole("link", { name: "Combined", exact: true }),
   ).toHaveAttribute("href", /combine\?sel=4\.2,4\.3$/);
@@ -727,4 +727,128 @@ test("an edition lists each item removed from the report with the recommendation
   ).toBeVisible();
   await expect(page.getByText(/Placement vote in effect · Move #8 later\?/)).toBeVisible();
   await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();
+});
+
+// "Where things stand" (SPEC §8): the counts, then what stops publishing apart from what only leaves the text unsettled.
+const standing = (page: Page) => page.getByRole("region", { name: "Where things stand" }).getByRole("paragraph");
+
+test("the Report says where things stand to every reader: counts in the set's own words, open votes and what is held over", async ({
+  page,
+}) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await patch(page, (json) => {
+    pack(json, "2");
+    pack(json, "3");
+    pack(json, "7");
+    Object.assign(proposal(json, "7"), { status: "ratify" });
+    proposal(json, "7").statusHistory[0].status = "ratify";
+    for (const id of ["8", "9"]) proposal(json, id).locked = true;
+    proposal(json, "6").stateHistory = [{ event: "held-over", by: "Chair", date: "2026-12-20", to: "2099-01-03", note: "Numbers to come" }];
+  });
+  await page.goto("/#/birthday-party/reports");
+  await expect(standing(page)).toHaveText([
+    "Where things stand: 2 Recommended, 1 To ratify, 14 still to decide (2 with the vote open), 1 held over (#6 until 3 Jan 2099).",
+    "Nothing blocks publishing what is in the report so far.",
+  ]);
+  await expect(page.getByRole("region", { name: "Before you publish" })).toHaveCount(0);
+  await page.emulateMedia({ media: "print" });
+  await expect(standing(page).first()).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+  await standing(page).getByRole("link", { name: "#6", exact: true }).click();
+  await expect(page.locator('.margin-card[data-proposal-id="6"] .note-head').first()).toHaveAttribute("aria-expanded", "true");
+});
+
+test("two statuses in the report may carry the same label", async ({ page }) => {
+  await patch(page, (json) => {
+    pack(json, "2");
+    pack(json, "7");
+    Object.assign(proposal(json, "7"), { status: "ratify" });
+    proposal(json, "7").statusHistory[0].status = "ratify";
+    birthdayParty(json).config.statuses.find((s: any) => s.id === "ratify").label = "Recommended";
+  });
+  await page.goto("/#/birthday-party/reports");
+  await expect(standing(page).first()).toHaveText("Where things stand: 1 Recommended, 1 Recommended, 16 still to decide.");
+});
+
+test("with nothing recommended, the Report says it fills in as decisions are recorded", async ({ page }) => {
+  await page.goto("/#/birthday-party/reports");
+  await expect(standing(page)).toHaveText([
+    "Where things stand: 18 still to decide.",
+    "Nothing is in the report yet. It fills in as the chair records decisions.",
+  ]);
+});
+
+const stands: Array<[string, (json: any) => void, string]> = [
+  [
+    "a missing field",
+    (json) => {
+      pack(json);
+      proposal(json, "2").body = [];
+    },
+    "The report cannot be published yet: #2 is missing Justification.",
+  ],
+  [
+    "wording behind the current text",
+    (json) => {
+      pack(json);
+      proposal(json, "2").behind = { onto: "adopted", result: "rebased" };
+    },
+    "The report cannot be published yet: #2 is behind the current text.",
+  ],
+  [
+    "wording that cannot be verified",
+    (json) => {
+      pack(json);
+      delete proposal(json, "2").statusHistory[0].wording;
+    },
+    "The report cannot be published yet: #2: Exact wording unavailable.",
+  ],
+  ["a blank", (json) => pack(json, "4.1"), "It can be published, but the text is not settled: #4.1 leaves a blank to fill."],
+  [
+    "competing versions",
+    (json) => {
+      pack(json, "5");
+      pack(json, "5-alt");
+      // Kept off each other's words, so that competing is the only thing left to settle.
+      const doc = birthdayParty(json).documents[0].id;
+      proposal(json, "5-alt").edits = { [doc]: [[0, 1, ["A different first line."]]] };
+    },
+    "It can be published, but the text is not settled: #5 and #5-alt compete and are both in the report.",
+  ],
+  [
+    "the same words changed twice",
+    (json) => {
+      pack(json, "4.2");
+      pack(json, "4.3");
+    },
+    "It can be published, but the text is not settled: #4.2 and #4.3 change the same words.",
+  ],
+  [
+    "both kinds at once",
+    (json) => {
+      for (const id of ["2", "3", "4.1", "4.2", "4.3"]) pack(json, id);
+      proposal(json, "2").body = [];
+      proposal(json, "3").behind = { onto: "adopted", result: "rebased" };
+    },
+    "The report cannot be published yet: #2 is missing Justification; #3 is behind the current text.",
+  ],
+];
+for (const [what, change, says] of stands)
+  test(`the Report's standing names ${what}`, async ({ page }) => {
+    await patch(page, change);
+    await page.goto("/#/birthday-party/reports");
+    await expect(standing(page).nth(1)).toHaveText(says);
+    if (what === "both kinds at once")
+      await expect(standing(page).nth(2)).toHaveText(
+        "The text is not settled either: #4.1 leaves a blank to fill; #4.2 and #4.3 change the same words.",
+      );
+    else await expect(standing(page)).toHaveCount(2);
+  });
+
+test("360 px: where things stand wraps without scrolling the page sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await patch(page, stands.at(-1)![1]);
+  await page.goto("/#/birthday-party/reports");
+  await expect(standing(page).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });

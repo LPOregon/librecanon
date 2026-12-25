@@ -4,7 +4,7 @@ import { articlesTouched, citeParts } from "../compute";
 import { isDecided, placedInPackage } from "../decision";
 import { mergeEdits, splitlines, type Edit } from "../merge/merge";
 import { HEADING, textBlocks, tocOf, touchedHeadings } from "../outline";
-import { heldOver } from "../proposalView";
+import { heldNow } from "../proposalView";
 import type { PassageRecord } from "../passageIdeas";
 import type { TextDraft } from "../state";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
@@ -19,11 +19,14 @@ export type Standing = { canSuggest: boolean; reviews: boolean; proposer: Passag
 
 const baseLines = (set: SetSnapshot, docId: string): string[] => splitlines(set.documents.find((d) => d.id === docId)!.base.text);
 
-/** The proposals the text shows: open, changing this document, not amendments, and not decided against. */
+/** The proposals with a note beside the text: open, changing this document, not amendments. One decided against keeps its note (Reopen is there) and is not drawn. */
+export function notedProposals(set: SetSnapshot, docId: string): SnapProposal[] {
+  return set.proposals.filter((p) => p.state === "open" && p.parentId === undefined && !!p.edits[docId]?.length);
+}
+
+/** The proposals the text shows: the noted ones not decided against. */
 export function drawnProposals(set: SetSnapshot, docId: string): SnapProposal[] {
-  return set.proposals.filter(
-    (p) => p.state === "open" && p.parentId === undefined && !!p.edits[docId]?.length && (!isDecided(set, p) || placedInPackage(set, p)),
-  );
+  return notedProposals(set, docId).filter((p) => !isDecided(set, p) || placedInPackage(set, p));
 }
 
 /** Article heading line → proposals still open on it: neither decided nor held over. */
@@ -31,7 +34,7 @@ export function openCounts(set: SetSnapshot, docId: string): Map<number, number>
   return articleCounts(
     set,
     docId,
-    drawnProposals(set, docId).filter((p) => !isDecided(set, p) && !heldOver(set, p)),
+    drawnProposals(set, docId).filter((p) => !isDecided(set, p) && !heldNow(set, p)),
   );
 }
 

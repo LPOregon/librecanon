@@ -1,6 +1,6 @@
 <script lang="ts">
   // Suggested wording inside a proposal's note on the Text screen (SPEC §9): its reviewer answers, its suggester sees the answer.
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { loadCommittee, refusalText, saveWrite, type CommitteePerson } from "../core/client";
   import { isDecided } from "../core/decision";
   import { wordChanges } from "../core/edit/changes";
@@ -77,7 +77,12 @@
     });
   // Once the record is checked, a later write elsewhere is not this note's.
   $effect(() => {
-    if ($writeRecovery === null) unsure = false;
+    if ($writeRecovery !== null || !untrack(() => unsure)) return;
+    unsure = false;
+    // The check's own button went with it.
+    void tick().then(() => {
+      if (document.activeElement === document.body) keepFocus();
+    });
   });
   // A row names its suggester only to whoever answers it, so a change in who that is rereads the note too.
   const version = $derived(

@@ -33,14 +33,14 @@ export function validateStatuses(statuses: StatusSpec[]): { errors: string[]; wa
   return { errors, warnings };
 }
 
-/** The committee rules left blank. A blank rule is valid (the decision sheet then shows the Robert's Rules default, SPEC §5), but the check says so. */
+/** The committee rules left blank. A blank rule is valid (New term then shows the Robert's Rules default, SPEC §5), but the check says so. */
 export function missingRules(rules: { quorum?: { label?: string }; recommendation?: { label?: string } } | undefined): string[] {
   return (["quorum", "recommendation"] as const).filter((k) => !rules?.[k]?.label);
 }
 
 export const missingRuleMessages = (rules: Parameters<typeof missingRules>[0]): string[] =>
   missingRules(rules).map(
-    (k) => `${k === "quorum" ? "Note" : "Warning"}: No committee ${k} rule is set: the decision sheet shows the Robert's Rules default.`,
+    (k) => `${k === "quorum" ? "Note" : "Warning"}: No committee ${k} rule is set: New term shows the Robert's Rules default.`,
   );
 
 /** Unknown config keys are warnings so typos get noticed (SPEC.md §15). */

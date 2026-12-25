@@ -173,6 +173,17 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect((await fold(2)).status).toBe(201);
   });
 
+  it("folds past an amendment decided against, which stays as recorded, and not past an adopted one", async () => {
+    await stack();
+    await propose([await change("bylaws", CHILD.replace("Three.", "Drei."), CHILD)], { parent: 2 }, PAT);
+    await setState("A.a1.a1", "lock_state", "decided");
+    await setState("A.a1.a1", "status_id", "adopted");
+    expect(await json(await fold(2))).toEqual({ error: "open-amendments" });
+    await setState("A.a1.a1", "status_id", "rejected");
+    expect((await fold(2)).status).toBe(201);
+    expect(await prop("A.a1.a1")).toMatchObject({ state: "open", lock_state: "decided", status_id: "rejected" });
+  });
+
   it("refuses when the set's statuses stop enabling fold between its check and its commit, and lets another settings change through", async () => {
     await stack();
     const config = async (statuses: unknown) =>
@@ -324,6 +335,16 @@ describe("fold races", () => {
       LAST_READ,
       async () => void (await propose([await change("bylaws", CHILD.replace("Three.", "Drei."), CHILD)], { parent: 2 }, PAT)),
     );
+    expect(await json(await fold(2, {}, CHAIR, deps({ db: racing })))).toEqual({ error: "open-amendments" });
+    expect(await prop("A.a1")).toMatchObject({ state: "open" });
+  });
+
+  it("refuses when a rejected amendment to the amendment became adopted between the check and the commit", async () => {
+    await stack();
+    await propose([await change("bylaws", CHILD.replace("Three.", "Drei."), CHILD)], { parent: 2 }, PAT);
+    await setState("A.a1.a1", "lock_state", "decided");
+    await setState("A.a1.a1", "status_id", "rejected");
+    const racing = afterRead(LAST_READ, async () => void (await setState("A.a1.a1", "status_id", "adopted")));
     expect(await json(await fold(2, {}, CHAIR, deps({ db: racing })))).toEqual({ error: "open-amendments" });
     expect(await prop("A.a1")).toMatchObject({ state: "open" });
   });

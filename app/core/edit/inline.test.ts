@@ -7,6 +7,7 @@ import {
   changeTitle,
   competing,
   drawnProposals,
+  notedProposals,
   isOwn,
   missingReason,
   openCounts,
@@ -36,7 +37,7 @@ const sides = (...ids: string[]): Array<[string, Edit[]]> => ids.map((id) => [id
 const rewrite = (line: number, ...swaps: Array<[string, string]>): Edit[] => [
   [line, line + 1, [swaps.reduce((l, [from, to]) => l.replace(from, to), base[line]!)]],
 ];
-const heldOverEvent = { event: "held-over", to: "2027-03-01" } as StateEvent;
+const heldOverEvent = { event: "held-over", to: "2099-03-01" } as StateEvent;
 
 describe("drawnProposals", () => {
   const ids = (set: SetSnapshot) => drawnProposals(set, DOC).map((p) => p.id);
@@ -49,6 +50,16 @@ describe("drawnProposals", () => {
     expect(ids(patched("1", { locked: true, status: "not-recommended" }))).not.toContain("1");
     expect(ids(patched("1", { state: "withdrawn" }))).not.toContain("1");
     expect(ids(patched("1", { parentId: "2" }))).not.toContain("1");
+  });
+});
+
+describe("notedProposals", () => {
+  const ids = (set: SetSnapshot) => notedProposals(set, DOC).map((p) => p.id);
+  it("keeps the one decided against, which drawnProposals drops, and no withdrawn one or amendment", () => {
+    expect(ids(patched("1", { locked: true, status: "not-recommended" }))).toContain("1");
+    expect(ids(patched("1", { state: "withdrawn" }))).not.toContain("1");
+    expect(ids(patched("1", { parentId: "2" }))).not.toContain("1");
+    expect(notedProposals(fixture, "no-such-document")).toEqual([]);
   });
 });
 

@@ -433,8 +433,8 @@ label.chip:has(:checked) {
   background: light-dark(var(--paper), var(--surface));
   font: 400 var(--t-body) / 1.4 var(--sans);
 }
-/* A select is as wide as its longest option; a long proposal title must not push a phone sideways. */
-.field select {
+/* A select is as wide as its longest option, and an input has a width of its own: neither may push a phone sideways. */
+.field :is(input, select) {
   min-width: 0;
 }
 .field textarea.is-rule {
@@ -463,6 +463,7 @@ label.chip:has(:checked) {
 .fields > .trio {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start; /* an error under one count must not stretch the next */
   gap: var(--s-3);
 }
 

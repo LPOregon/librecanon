@@ -28,6 +28,12 @@ export function heldOver(set: SetSnapshot, p: SnapProposal): { to: string; note?
   return p.state === "open" && !isDecided(set, p) && last?.event === "held-over" && last.to ? { to: last.to, note: last.note } : null;
 }
 
+/** `heldOver` while its date is still ahead, the day itself included; from the day after, the hold is history (SPEC §5). */
+export function heldNow(set: SetSnapshot, p: SnapProposal, today = new Date().toLocaleDateString("en-CA")): ReturnType<typeof heldOver> {
+  const held = heldOver(set, p);
+  return held && held.to >= today ? held : null;
+}
+
 /** Before the committee at its next call: open and undecided, and either under consideration or held over to a date. */
 export function onForNextCall(set: SetSnapshot, p: SnapProposal): boolean {
   if (p.state !== "open" || isDecided(set, p)) return false;

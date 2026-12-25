@@ -68,7 +68,7 @@ export async function updateAll(
     }
     // A passed-first item is decided yet updated like a draft (SPEC §5): the same change on the published text.
     if (p.locked && !(p.passedFirst !== undefined && isDecided(set, p)))
-      throw new NoPost("This proposal is under consideration or decided.");
+      throw new NoPost("The vote on this proposal is open, or it is decided.");
     for (let id = p.parentId; id;) {
       const parent = proposals.get(id);
       if (!parent || parent.state !== "open") throw new NoPost(`Parent #${id} is unavailable or closed.`);

@@ -3,8 +3,8 @@
 // not edited here; if the parent moved on since it was written, that wording is rebased onto the parent's text as it is now (a
 // decided amendment is locked, so Update could not do it). The parent's earlier revisions, and the wording bound to any
 // consideration, stay as they were, and so does the parent's lock; a parent whose wording is decided is refused (changing it
-// takes a reconsideration first). An amendment with open amendments of its own is refused: folded, it would strand them. One
-// transaction, as for every write.
+// takes a reconsideration first). An amendment with an amendment of its own still to decide or to fold is refused: folded, it would
+// strand it. One decided against does not block and stays as recorded. One transaction, as for every write.
 import type { StatusConfig } from "../core/deriveState";
 import { restage } from "./rebase";
 import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
@@ -52,7 +52,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   if (date === undefined) return badDate();
 
   const check = async (): Promise<
-    Response | { row: Amendment; parent: Parent; bases: Bases; own: Change[]; merged: Change[]; configJson: string }
+    Response | { row: Amendment; parent: Parent; bases: Bases; own: Change[]; merged: Change[]; configJson: string; adopting: string[] }
   > => {
     const row = await db
       .prepare(
@@ -77,10 +77,12 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     const bases = await chainBases(db, set, row.parent_id, true);
     if (bases.chain.some((a) => a.state !== "open")) return refuse(409, "parent-closed");
     const parentBases = await chainBases(db, set, parent.parent_id);
-    const open = await db
-      .prepare("SELECT 1 AS ok FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'open' LIMIT 1")
-      .bind(set, row.id)
-      .first();
+    const children = (
+      await db
+        .prepare("SELECT lock_state, status_id FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'open'")
+        .bind(set, row.id)
+        .all<{ lock_state: string; status_id: string }>()
+    ).results;
     // The last read before the commit: what the guards below hold the transaction to.
     const cfg = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
     let statuses: StatusConfig[];
@@ -89,13 +91,11 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     } catch {
       return refuse(500, "bad-config");
     }
-    if (
-      row.lock_state !== "decided" ||
-      statuses.find((s) => s.id === row.status_id && s.applies_to.includes("amendment"))?.["enables_fold"] !== true
-    )
-      return refuse(409, "not-adopted");
+    const adopting = statuses.filter((s) => s["enables_fold"] === true && s.applies_to.includes("amendment")).map((s) => s.id);
+    if (row.lock_state !== "decided" || !adopting.includes(row.status_id)) return refuse(409, "not-adopted");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
-    if (open) return refuse(409, "open-amendments"); // settle (fold or withdraw) the amendments to this amendment first
+    // The amendments to this amendment come first: decide or withdraw an undecided one, fold an adopted one.
+    if (children.some((c) => c.lock_state !== "decided" || adopting.includes(c.status_id))) return refuse(409, "open-amendments");
 
     const own = JSON.parse(row.changes_json) as Change[];
     if (own.some((c) => !bases.adopted.has(c.docId))) return refuse(400, "unknown-document");
@@ -108,13 +108,13 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     for (const [docId, text] of folded)
       if (!had.some((c) => c.docId === docId) && text !== bases.text.get(docId))
         merged.push({ docId, baseSha: parentBases.expected.get(docId)!, text });
-    return { row, parent, bases, own, merged, configJson: cfg!.config_json };
+    return { row, parent, bases, own, merged, configJson: cfg!.config_json, adopting };
   };
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const checked = await check();
     if (checked instanceof Response) return checked;
-    const { row, parent, bases, own, merged, configJson } = checked;
+    const { row, parent, bases, own, merged, configJson, adopting } = checked;
     const next = parent.current_rev + 1;
     const draft: Draft = {
       title: parent.title,
@@ -148,7 +148,13 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
         parent.id,
         parent.current_rev,
       ),
-      guard(db, "NOT EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'open')", set, row.id),
+      guard(
+        db,
+        "NOT EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'open' AND (lock_state <> 'decided' OR status_id IN (SELECT value FROM json_each(?))))",
+        set,
+        row.id,
+        JSON.stringify(adopting),
+      ),
       ...baseGuards(db, set, own, bases),
       revisionRow(db, set, parent.id, next, "fold", ctx, draft, { origin: parent.origin_text, report: parent.report_number }),
       db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next, now, set, parent.id),

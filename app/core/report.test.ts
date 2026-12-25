@@ -22,6 +22,7 @@ import {
   reportBody,
   reportList,
   publicationFieldProblems,
+  standingOf,
 } from "./report";
 
 const birthdayParty = (): SetSnapshot =>
@@ -627,6 +628,39 @@ describe("published packets", () => {
     for (const [i, n] of ["first", "third"].entries())
       expect(notices[i]).toContain(`striking out “may” and inserting “shall” in the ${n} sentence.`);
     expect(notices[0]).not.toContain("third sentence");
+  });
+});
+
+describe("standingOf", () => {
+  const s = birthdayParty();
+  const ids = (list: SnapProposal[]) => list.map((p) => p.id);
+  const held = (to: string): Partial<SnapProposal> => ({ stateHistory: [{ event: "held-over", by: "Chair", date: "2026-12-01", to }] });
+  it("counts top-level proposals by what the committee has done with them", () => {
+    const now = standingOf(
+      withProposals(s, [
+        recommend(mk(s, "a", 1, "A"), "ratify"),
+        recommend(mk(s, "b", 2, "B")),
+        recommend(mk(s, "c", 3, "C")),
+        recommend(mk(s, "no", 4, "No"), "rejected"),
+        mk(s, "d", 5, "D"),
+        mk(s, "e", 6, "E", { locked: true }),
+        mk(s, "f", 7, "F", held("2999-01-03")),
+        mk(s, "g", 8, "G", held("2026-12-02")),
+        mk(s, "b.a1", 9, "Amendment", { parentId: "b" }),
+        recommend(mk(s, "c.a1", 10, "Amendment", { parentId: "c" }), "adopted"),
+        mk(s, "w", 11, "W", { state: "closed", stateHistory: [{ event: "withdraw", by: "Chair", date: "2026-12-01" }] }),
+      ]),
+    );
+    expect(now.inReport.map((g) => [g.label, ids(g.proposals)])).toEqual([
+      ["Recommended", ["b", "c"]],
+      ["To ratify", ["a"]],
+    ]);
+    expect(ids(now.undecided)).toEqual(["d", "e", "g"]); // g's date has passed, so it is waiting again
+    expect(ids(now.voting)).toEqual(["e"]);
+    expect(now.held.map(({ p, to }) => [p.id, to])).toEqual([["f", "2999-01-03"]]);
+  });
+  it("leaves out a status nothing has reached", () => {
+    expect(standingOf(withProposals(s, [mk(s, "d", 1, "D")])).inReport).toEqual([]);
   });
 });
 

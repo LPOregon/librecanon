@@ -4,6 +4,7 @@ import { boundWording, isDecided, placedInPackage, placementOf, standingDecision
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
 import { formalStatement, renumberingStatement } from "./notice";
+import { heldNow } from "./proposalView";
 import { isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
@@ -368,10 +369,23 @@ export function conflictGroups(set: SetSnapshot, report: Pick<ReturnType<typeof 
   return { overlaps, alternatives };
 }
 
-/** The date an open, undecided proposal was put off to (SPEC §5, Held over), while it is still ahead; once it has passed the hold is history. */
-function heldOverTo(set: SetSnapshot, p: SnapProposal, today = new Date().toLocaleDateString("en-CA")): string | null {
-  const last = p.stateHistory.at(-1);
-  return p.state === "open" && !isDecided(set, p) && last?.event === "held-over" && last.to && last.to >= today ? last.to : null;
+/** Where the committee's work stands (SPEC §18), in top-level proposals: what the report holds by status, and what is still to decide. */
+export function standingOf(set: SetSnapshot) {
+  const top = packageList(set).filter((p) => !p.parentId);
+  const open = reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p));
+  const undecided = open.filter((p) => !heldNow(set, p));
+  return {
+    inReport: set.config.statuses
+      .filter((s) => s.in_package)
+      .map((s) => ({ id: s.id, label: s.label, proposals: top.filter((p) => p.status === s.id) }))
+      .filter((g) => g.proposals.length > 0),
+    undecided,
+    voting: undecided.filter((p) => p.locked),
+    held: open.flatMap((p) => {
+      const to = heldNow(set, p)?.to;
+      return to ? [{ p, to }] : [];
+    }),
+  };
 }
 
 /**
@@ -407,9 +421,9 @@ export function publishChecklist(
     unsettled: set.proposals
       .filter((p) => p.parentId && p.state === "open" && inPkg.has(topOf(p).id) && (foldable(p) || !isDecided(set, p)))
       .map((p) => ({ p, parent: topOf(p).id, folds: foldable(p) })),
-    undecided: open.filter((p) => !heldOverTo(set, p)),
+    undecided: open.filter((p) => !heldNow(set, p)),
     heldOver: open.flatMap((p) => {
-      const to = heldOverTo(set, p);
+      const to = heldNow(set, p)?.to;
       return to ? [{ p, to }] : [];
     }),
     blanks: pkg.flatMap((p) => {

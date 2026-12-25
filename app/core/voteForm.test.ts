@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { countOk, countReason, noVotes, voteCount } from "./voteForm";
+import { countOk, countReason, dateProblem, noVotes, voteCount } from "./voteForm";
 
 const c = (yes: string, no: string, abs = "") => ({ yes, no, abs });
 
@@ -32,4 +32,11 @@ test("one manner is sent per decision", () => {
   expect(voteCount("consent", c("1", "1"), [])).toEqual({ withoutObjection: true });
   expect(voteCount("roll", c("1", "1"), [{ member: "A", vote: "yes" }])).toEqual({ roll: [{ member: "A", vote: "yes" }] });
   expect(voteCount("tally", c("7", "3"), [])).toEqual({ tally: { yes: 7, no: 3, abstain: 0 } });
+});
+
+test("a date is between 2000-01-01 and today, and written in full", () => {
+  expect(dateProblem("2026-12-24", "2026-12-24")).toBeNull();
+  expect(dateProblem("2000-01-01", "2026-12-24")).toBeNull();
+  for (const bad of ["", "1999-12-31", "2026-12-25", "2026-1-1"])
+    expect(dateProblem(bad, "2026-12-24")).toBe("must be between 2000-01-01 and today");
 });

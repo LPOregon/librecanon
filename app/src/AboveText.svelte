@@ -32,7 +32,7 @@
     owner: string | undefined;
     updated: readonly SnapProposal[];
     /** Opens the item's note or card on this page; false when it is not on it, and the link then goes to its record. */
-    reach: (at: { proposal: string; comment?: number } | { ideaId: string }) => boolean;
+    reach: (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }) => boolean;
   } = $props();
 
   // The roster tells "@Ann Lee" from "@Ann", and a member's own unfiled wording from wording the chair must file. Not read otherwise.
@@ -97,8 +97,18 @@
           ...(w.kind === "mention" && { activity: "comments" as const }),
           ...("suggestionId" in w && { activity: "suggestions" as const }),
         });
-  const targetOf = (w: Waiting) =>
-    "ideaId" in w ? { ideaId: w.ideaId } : { proposal: w.proposal, ...(w.kind === "mention" && { comment: w.comment }) };
+  /** The proposal whose note holds this one's row: the top of its chain. */
+  const topOf = (p: SnapProposal): SnapProposal => {
+    const parent = ownParent(set, p);
+    return parent ? topOf(parent) : p;
+  };
+  const targetOf = (w: Waiting): Parameters<typeof reach>[0] => {
+    if ("ideaId" in w) return { ideaId: w.ideaId };
+    if (w.kind === "mention") return { proposal: w.proposal, comment: w.comment };
+    const top = topOf(proposalOf(w.proposal)).id;
+    const inNote = w.kind === "vote-open" || w.kind === "held-over-due" || w.kind === "not-folded";
+    return inNote && top !== w.proposal ? { proposal: top, amendment: w.proposal } : { proposal: w.proposal };
+  };
   function follow(event: MouseEvent, at: Parameters<typeof reach>[0]) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (reach(at)) event.preventDefault();

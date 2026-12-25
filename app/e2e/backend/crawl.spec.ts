@@ -7,7 +7,7 @@
 // recorded and turns the last test red, so a broken test can't hide behind `test.fail`. The file is serial: the first unexpected
 // result (a red plain test, or an XPASS) skips the rules after it, 2b included, so fix and re-run to see the rest.
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { chooseSection, recordAction } from "../helpers";
+import { chooseSection } from "../helpers";
 import { ISSUER } from "./constants.mjs";
 
 test.describe.configure({ mode: "serial" });
@@ -182,16 +182,13 @@ async function openDialogs(page: Page, role: Role, screen: string, openers: RegE
 }
 
 const DIALOG_OPENERS = [
-  /^Undo this decision$/,
   /^Correct the count/,
   /^View decided wording/,
   /^View wording/,
   /^Amend$/,
   /^Preview wording$/,
   /^Record as agreed wording$/,
-  /^Record the committee's decision$/,
   /^Set status$/,
-  /^Return to drafting$/,
   /^Declare as minority report$/,
   /^Sign$/,
   /^Suggest wording$/,
@@ -479,7 +476,7 @@ rule("6b · a deleted-target citation warning survives a conflict joining the se
   });
 });
 
-// 7a and 7b are coupled: once 7b is fixed a reconsider row reads "Decision undone", and a proposal whose latest event is a reconsider
+// 7a and 7b are coupled: once 7b is fixed a reconsider row reads "Reopened", and a proposal whose latest event is a reconsider
 // (the chip then goes back to "Discussing") will need 7a to say what the chip should agree with.
 rule("7a · the status chip agrees with the latest history entry", undefined, () => {
   let checked = 0;
@@ -504,7 +501,7 @@ rule("7b · a reconsider row is not labelled as a decision", undefined, () => {
         const row = history.find((i) => i.text.includes(e.note!));
         expect(row, `#${id}'s reconsider row on its page`).toBeTruthy();
         reconsiders++;
-        return /reconsider|undone/i.test(row!.head) ? [] : [`${where(s)}: reconsider row reads "${row!.head}"`];
+        return /^Reopened/.test(row!.head) ? [] : [`${where(s)}: reconsider row reads "${row!.head}"`];
       });
   });
   expect(reconsiders, "reconsider rows crawled").toBeGreaterThan(0);
@@ -640,24 +637,21 @@ rule(
       request,
       "chair",
       async (page) => {
-        await page.getByRole("button", { name: "Record the committee's decision" }).click();
-        const decide = page.locator("dialog[open]").last();
-        await decide.getByLabel("Status").selectOption({ label: "Recommended" });
-        await decide.locator("label", { hasText: "By consensus" }).click();
-        await decide.getByRole("button", { name: "Record decision" }).click();
-        await expect(page.locator("dialog[open]")).toHaveCount(0);
-        await recordAction(page, "Undo this decision");
-        const undo = page.locator("dialog[open]").last();
-        await undo.getByLabel("Note").fill("Agreed to look again");
-        await undo.getByRole("button", { name: "Undo this decision", exact: true }).click();
-        await expect(page.locator("dialog[open]")).toHaveCount(0);
+        const step = page.locator('[data-step="7"]');
+        await step.getByRole("button", { name: "Open the vote" }).click();
+        await step.getByRole("button", { name: "Recommended", exact: true }).click();
+        await step.getByRole("button", { name: "By consensus" }).click();
+        await step.getByRole("button", { name: "Reopen" }).click();
+        await step.getByLabel("Why reopen it?").fill("Agreed to look again");
+        await step.getByRole("button", { name: "Reopen", exact: true }).click();
+        await expect(step.getByRole("button", { name: "Recommended", exact: true })).toBeVisible();
         const rows = page.locator("ol.timeline > li");
-        await expect(rows).toHaveCount(2);
+        await expect(rows).toHaveCount(3); // the decision, its reopening, and the opened vote
         return (await rows.locator(".meta").allInnerTexts()).map(dayOf).filter((d): d is string => !!d);
       },
       { hash: `${SET}/p/7`, timezoneId, pin: false },
     );
-    expect(days.length, "dated rows").toBe(2);
+    expect(days.length, "dated rows").toBe(3);
     none(new Set(days).size === 1 ? [] : [`the rows read ${days.join(", ")}`]);
   },
 );

@@ -67,7 +67,7 @@ export function droppedByReopening(set: SetSnapshot, p: SnapProposal): string[] 
   if (accepted) out.push(accepted === 1 ? "an accepted report explanation" : `${accepted} accepted report explanations`);
   const minority = set.proposals.filter((x) => x.minorityReport?.for === p.id && x.state === "open").map((x) => `#${x.id}`);
   if (minority.length)
-    out.push(`the minority report${minority.length > 1 ? "s" : ""} ${minority.join(" and ")}, which will answer a reconsidered decision`);
+    out.push(`the minority report${minority.length > 1 ? "s" : ""} ${minority.join(" and ")}, which will answer a reopened decision`);
   return out;
 }
 
@@ -100,7 +100,7 @@ export function stageOf(set: SetSnapshot, p: SnapProposal): Stage {
   if (!isDecided(set, p))
     return {
       kind: "considering",
-      text: "Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment",
+      text: "Vote open: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment",
       entry: null,
     };
   const entry = standingDecision(set, p);

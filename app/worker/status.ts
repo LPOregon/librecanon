@@ -206,7 +206,7 @@ type Plan = {
   above: Above[];
 };
 /** An amendment's ancestor as read, and, when its decision stands and this write reopens it, that reconsideration. */
-type Above = { id: string; lastEvent: number; reopen?: { statusId: string; reconsiders: number; next: Derived } };
+type Above = { id: string; open: boolean; lastEvent: number; reopen?: { statusId: string; reconsiders: number; next: Derived } };
 
 /** POST /api/status {set, number, event, ...}: whoever the status's `roles` name records it (the chair when it names none; the chair alone for consideration, release and reconsideration). */
 export async function status(ctx: Ctx): Promise<Response> {
@@ -338,9 +338,9 @@ export async function status(ctx: Ctx): Promise<Response> {
       const out: Above[] = [];
       for (let id = row.parent_id; id !== null;) {
         const a = await db
-          .prepare("SELECT id, parent_id, lock_state FROM proposals WHERE set_id = ? AND id = ?")
+          .prepare("SELECT id, parent_id, state FROM proposals WHERE set_id = ? AND id = ?")
           .bind(set, id)
-          .first<{ id: string; parent_id: string | null; lock_state: string }>();
+          .first<{ id: string; parent_id: string | null; state: string }>();
         if (!a) break;
         const evs = (
           await db
@@ -362,6 +362,7 @@ export async function status(ctx: Ctx): Promise<Response> {
         const decision = evs.find((e) => e.id === standing);
         out.push({
           id: a.id,
+          open: a.state === "open",
           lastEvent: last,
           ...(decision && {
             reopen: {
@@ -391,6 +392,7 @@ export async function status(ctx: Ctx): Promise<Response> {
       if (unverified) return refuse(409, "base-unavailable");
       // Taking up an amendment below a decided level reopens that decision too, in the same write; the note says how the committee agreed.
       const above = await ancestors();
+      if (above.some((a) => !a.open)) return refuse(409, "parent-closed"); // its wording can no longer reach the text above
       if (above.some((a) => a.reopen) && req.note === undefined) return refuse(409, "parent-decided");
       if (!sameReopens(above)) return refuse(409, "reopen-changed");
       return plan({ boundRev: row.current_rev, above });
@@ -407,6 +409,7 @@ export async function status(ctx: Ctx): Promise<Response> {
       if (derived.lock !== "decided" || after.lock !== "considering") return refuse(409, "not-standing");
       // Reopening an amendment reopens every decision that stands above it, in the same write, with the same note: its wording could not change a decided text.
       const above = await ancestors();
+      if (above.some((a) => !a.open)) return refuse(409, "parent-closed");
       if (!sameReopens(above)) return refuse(409, "reopen-changed");
       return plan({ statusId: target.status_id, reconsiders: target.id, above });
     }
@@ -514,10 +517,11 @@ export async function status(ctx: Ctx): Promise<Response> {
       ),
       // No event of any kind has landed since the state was derived.
       guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, p.lastEvent),
-      // Nothing was recorded on a proposal or amendment above this one since it was read.
-      ...p.above.map((a) =>
+      // Nothing was recorded on a proposal or amendment above this one since it was read, and each is still open.
+      ...p.above.flatMap((a) => [
         guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, a.id, a.lastEvent),
-      ),
+        guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open')", set, a.id),
+      ]),
       // No amendment below this item became pending since it was read.
       ...(p.decides ? [guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id)] : []),
       ...(packaged.length ? [guard(db, `NOT EXISTS (${declared})`, set, packagedIds)] : []),

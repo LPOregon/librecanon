@@ -9,6 +9,7 @@
     articleCounts,
     competing,
     drawnProposals,
+    notedProposals,
     isOwn,
     listed,
     missingReason,
@@ -262,8 +263,11 @@
 
   // The text with every open proposal drawn in place. Units and notes come from all of them, so hiding one moves nothing.
   const drawn = $derived(drawnProposals(set, cur.id));
-  const editsMap = $derived(new Map(drawn.map((p) => [p.id, p.edits[cur.id]!] as [string, Edit[]])));
-  const hiddenIds = $derived(new Set(($hiddenChanges[set.id] ?? []).filter((id) => editsMap.has(id))));
+  // A proposal decided against keeps its note, where the chair reopens it, and is never drawn: it is left out of the text the way a hidden one is.
+  const withNotes = $derived(notedProposals(set, cur.id));
+  const offIds = $derived(new Set(withNotes.filter((p) => !drawn.includes(p)).map((p) => p.id)));
+  const editsMap = $derived(new Map(withNotes.map((p) => [p.id, p.edits[cur.id]!] as [string, Edit[]])));
+  const hiddenIds = $derived(new Set(($hiddenChanges[set.id] ?? []).filter((id) => editsMap.has(id) && !offIds.has(id))));
   const showChanges = $derived(view !== "adopted" && !edit);
   // While a paragraph is being typed, other people's changes to it are not drawn. They are not touched.
   const shownEdits = $derived.by(() => {
@@ -279,7 +283,9 @@
   const mergeOf = (entries: Array<[string, Edit[]]>) => mergeEdits(base, entries).segments;
   const everySegment = $derived(showChanges ? mergeOf([...shownEdits]) : []);
   const visibleSegments = $derived(
-    showChanges && hiddenIds.size ? mergeOf([...shownEdits].filter(([id]) => !hiddenIds.has(id))) : everySegment,
+    showChanges && hiddenIds.size + offIds.size
+      ? mergeOf([...shownEdits].filter(([id]) => !hiddenIds.has(id) && !offIds.has(id)))
+      : everySegment,
   );
   const hunks = $derived(groupHunks(everySegment));
   const units = $derived(shownUnits(blocks, hunks));
@@ -293,17 +299,19 @@
         hunks[x]!.segments.flatMap((seg) => (seg.kind === "edit" ? seg.from : seg.kind === "conflict" ? seg.sides.map((d) => d.id) : [])),
       ),
     );
-    return drawn.filter((p) => ids.has(p.id));
+    return withNotes.filter((p) => ids.has(p.id));
   };
   const competes = (id: string) =>
     competing(
       base,
       editsMap.get(id)!,
-      [...editsMap].filter(([other]) => other !== id),
+      [...editsMap].filter(([other]) => other !== id && !offIds.has(other)),
     );
-  const hide = (ids: string[]) => hiddenChanges.set({ ...hiddenChanges.get(), [set.id]: [...new Set([...hiddenIds, ...ids])] });
+  // Kept from the stored list, not from `hiddenIds`: one hidden here and since decided against is still hidden when it is reopened.
+  const storedHidden = () => hiddenChanges.get()[set.id] ?? [];
+  const hide = (ids: string[]) => hiddenChanges.set({ ...hiddenChanges.get(), [set.id]: [...new Set([...storedHidden(), ...ids])] });
   const unhide = (ids: string[]) =>
-    hiddenChanges.set({ ...hiddenChanges.get(), [set.id]: [...hiddenIds].filter((id) => !ids.includes(id)) });
+    hiddenChanges.set({ ...hiddenChanges.get(), [set.id]: storedHidden().filter((id) => !ids.includes(id)) });
   const authorOf = (id: string) => set.proposals.find((p) => p.id === id)?.author ?? "";
 
   // One note is drawn per passage its proposal changes, so what is open is a passage and a proposal together.
@@ -379,7 +387,9 @@
     void [visibleSegments, blocks, typing, $textComment, view, edit];
     const root = article;
     const words = visibleIdeas.filter((i) => i.quote && i.anchor.docId === cur.id && i.anchor.sha === currentSha);
-    const noted = showChanges ? units.map((u) => [u.first, notesOf(u).filter((p) => !hiddenIds.has(p.id))] as const) : [];
+    const noted = showChanges
+      ? units.map((u) => [u.first, notesOf(u).filter((p) => !hiddenIds.has(p.id) && !offIds.has(p.id))] as const)
+      : [];
     let live = true;
     void tick().then(() => {
       if (!live || !root) return;
@@ -430,8 +440,8 @@
     // One's own new proposal is not news.
     return updatedProposals(set, cur.id, seen, readNewest(seenBy, set.id)).filter((p) => seen(p.number).visit || !isOwn(p, typist));
   });
-  /** Opens a proposal's note, or a comment's card, when it is on this page. */
-  const reach = (at: { proposal: string; comment?: number } | { ideaId: string }): boolean => {
+  /** Opens a proposal's note (at an amendment's row in it), or a comment's card, when it is on this page. */
+  const reach = (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }): boolean => {
     if ("ideaId" in at) {
       if (!document.querySelector(`.cards [data-proposal-id="${at.ideaId}"]`)) return false;
       void showIdea(at.ideaId, "center");
@@ -441,11 +451,13 @@
     if (!unit) return false;
     if (at.comment !== undefined) void openMark(`note:${unit.first}:${at.proposal}:${at.comment}`);
     else
-      void showNotes(unit.first, [at.proposal], "center").then(() =>
-        document
-          .querySelector<HTMLElement>(`[data-unit="${unit.first}"] .notes [data-proposal-id="${at.proposal}"] .note-head`)
-          ?.focus({ preventScroll: true }),
-      );
+      void showNotes(unit.first, [at.proposal], "center").then(() => {
+        const card = document.querySelector(`[data-unit="${unit.first}"] .notes [data-proposal-id="${at.proposal}"]`);
+        const row = at.amendment === undefined ? null : card?.querySelector<HTMLElement>(`[data-amendment="${at.amendment}"]`);
+        // The row can be far below the note's middle, so focus brings it into view.
+        if (row) row.focus();
+        else card?.querySelector<HTMLElement>(".note-head")?.focus({ preventScroll: true });
+      });
     return true;
   };
 
@@ -1507,10 +1519,12 @@
                     <ProposalNote
                       {set}
                       {p}
+                      {role}
                       docId={cur.id}
                       open={openNotes.has(noteKey(u.first, p.id))}
                       hidden={hiddenIds.has(p.id)}
-                      competes={competes(p.id)}
+                      off={offIds.has(p.id)}
+                      competes={offIds.has(p.id) ? [] : competes(p.id)}
                       onToggle={() => toggleNote(noteKey(u.first, p.id))}
                       owner={seenBy}
                       writing={writingIn === noteKey(u.first, p.id)}
@@ -1525,7 +1539,7 @@
                       busy={!!$writeRecovery}
                       problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
                       onWithdraw={isOwn(p, typist) && p.state === "open" && !p.locked ? () => void setWithdrawn(p, "withdraw") : undefined}
-                      onChange={typeOn(set, p, cur.id, wordingRange(p, u), typist)
+                      onChange={!offIds.has(p.id) && typeOn(set, p, cur.id, wordingRange(p, u), typist)
                         ? () => void changeWording(p, ...wordingRange(p, u))
                         : undefined}
                       barred={typist.mayComment &&

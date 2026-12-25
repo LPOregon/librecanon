@@ -360,7 +360,7 @@ describe("machine review", () => {
 
 describe("refusalText", () => {
   it("speaks plainly for a known code and never repeats an unknown one", () => {
-    expect(refusalText({ status: 409, error: "locked" })).toMatch(/consideration/);
+    expect(refusalText({ status: 409, error: "locked" })).toMatch(/vote is open/);
     expect(refusalText({ status: 409, error: "sign-in-busy" })).toBe(
       "Another change to the sign-in list is still running. Try again in a minute.",
     );

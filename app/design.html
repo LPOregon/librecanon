@@ -19,6 +19,10 @@
       .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s-3); }
       .swatch { font-size: var(--t-micro); color: var(--ink-2); }
       .swatch i { display: block; height: 3rem; border: 1px solid var(--line); margin-bottom: var(--s-1); }
+      /* Copied from NoteChair.svelte and ProposalNote.svelte, which own them. */
+      .step { display: grid; gap: var(--s-2); padding-block: var(--s-2); border-block: 1px solid var(--line); }
+      .step p { margin: 0; }
+      .amendment { display: grid; gap: var(--s-2); padding-block: var(--s-2); }
     </style>
   </head>
   <body>
@@ -344,8 +348,12 @@
           <aside aria-label="Actions and history">
             <section class="zone" aria-label="Stage and decision">
               <p class="stage">Recommended 5–2–1</p>
-              <div class="actions">
-                <button class="btn">Reconsider</button>
+              <div class="step" role="group" aria-label="Decision on #4.2">
+                <p class="meta">Chair</p>
+                <div class="toolbar">
+                  <button type="button" class="btn is-plain">Reopen</button><button type="button" class="btn is-plain">Correct the record</button>
+                </div>
+                <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
               </div>
             </section>
             <section class="zone" aria-label="Take part and read">
@@ -551,6 +559,125 @@ Fifteen members in good standing are a quorum.</textarea>
                   </section>
                 </div>
               </div>
+              <!-- The chair's step in a note, before the vote: a button that records is .btn, one that only opens a form is plain, and none is gold. -->
+              <div class="text-row">
+                <div class="text-cell"><p><del>Twenty</del><ins>Fifteen</ins> members in good standing are a quorum.</p></div>
+                <div class="notes">
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span></button>
+                    <p>Twenty has not been reached since 2024.</p>
+                    <div class="step" role="group" aria-label="Decision on #4.2">
+                      <p class="meta">Chair</p>
+                      <div class="toolbar">
+                        <button type="button" class="btn">Open the vote</button><button type="button" class="btn is-plain">Hold over</button>
+                      </div>
+                      <p class="meta">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <!-- The vote is open: one button for each result, then the form one of them opens. The manner's button is what records it. -->
+              <div class="text-row">
+                <div class="text-cell"><p><del>Twenty</del><ins>Fifteen</ins> members in good standing are a quorum.</p></div>
+                <div class="notes">
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span> <span class="chip">Vote open</span></button>
+                    <p>Twenty has not been reached since 2024.</p>
+                    <p class="meta">Vote open since 20 Dec 2026. The wording is frozen.</p>
+                    <div class="step" role="group" aria-label="Decision on #4.2">
+                      <p class="meta">Chair</p>
+                      <div class="toolbar">
+                        <button type="button" class="btn">Recommended</button><button type="button" class="btn">Not recommended</button>
+                      </div>
+                      <div class="toolbar">
+                        <button type="button" class="btn is-plain">Hold over</button><button type="button" class="btn is-plain">Close the vote</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span> <span class="chip">Vote open</span></button>
+                    <div class="step" role="group" aria-label="Decision on #4.2">
+                      <p class="meta">Chair</p>
+                      <div class="fields">
+                        <label class="field"><span>Decided on</span><input type="date" value="2026-12-20" /></label>
+                        <label class="field"><span>Ballot or meeting</span><input type="text" placeholder="optional" /></label>
+                        <p><b>Recommended.</b> How did the committee decide?</p>
+                        <div class="toolbar">
+                          <button type="button" class="btn">Without objection</button><button type="button" class="btn">By consensus</button>
+                        </div>
+                        <div class="fields">
+                          <p class="meta" id="demo-counted">or counted:</p>
+                          <div class="trio" role="group" aria-labelledby="demo-counted">
+                            <label class="field"><span>Yes</span><input type="text" inputmode="numeric" /></label>
+                            <label class="field"><span>No</span><input type="text" inputmode="numeric" /></label>
+                            <label class="field"><span>Abstain</span><input type="text" inputmode="numeric" /></label>
+                          </div>
+                          <div class="toolbar">
+                            <button type="button" class="btn">Record count</button><button type="button" class="btn is-plain">Back</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <!-- Decided. -->
+              <div class="text-row">
+                <div class="text-cell"><p><del>Twenty</del><ins>Fifteen</ins> members in good standing are a quorum.</p></div>
+                <div class="notes">
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span> <span class="chip is-decided">Recommended</span></button>
+                    <p>Twenty has not been reached since 2024.</p>
+                    <p class="meta">Recommended, 7 yes, 2 no, 0 abstain. Decided 20 Dec 2026, Ballot 12.</p>
+                    <div class="step" role="group" aria-label="Decision on #4.2">
+                      <p class="meta">Chair</p>
+                      <div class="toolbar">
+                        <button type="button" class="btn is-plain">Reopen</button><button type="button" class="btn is-plain">Correct the record</button>
+                      </div>
+                      <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <!-- Decided against, as a member sees it: the note stays, the text is not redrawn, and there is no Show only this or Hide. -->
+              <div class="text-row">
+                <div class="text-cell"><p>The board meets every month.</p></div>
+                <div class="notes">
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="true"><span class="meta">Tobias Marsh</span> <span class="id">#6</span> <span class="note-title">Meet every second month</span> <span class="chip is-decided">Not recommended</span></button>
+                    <p class="meta">Not shown in the text: the committee decided against it.</p>
+                    <p>Attendance falls off after the third month in a row.</p>
+                    <p class="meta">Not recommended, 2 yes, 7 no, 0 abstain. Decided 20 Dec 2026.</p>
+                  </div>
+                </div>
+              </div>
+              <!-- An amendment is a row in its proposal's note, with its own step. The proposal waits for it. -->
+              <div class="text-row">
+                <div class="text-cell"><p><del>April</del><ins>May</ins> is the month of the annual convention.</p></div>
+                <div class="notes">
+                  <div class="margin-card">
+                    <button type="button" class="note-head" aria-expanded="true"><span class="meta">Imogen Vale</span> <span class="id">#7</span> <span class="note-title">Hold the convention in May</span></button>
+                    <p>April clashes with the state filing deadline.</p>
+                    <div class="step" role="group" aria-label="Decision on #7">
+                      <p class="meta">Chair</p>
+                      <p>Decide <a class="id" href="#proposal">#7a</a> first: it changes this proposal.</p>
+                    </div>
+                    <div class="amendment" role="group" aria-label="Amendment #7a">
+                      <p><a class="id" href="#proposal">#7a</a> <span class="chip">Vote open</span> <del>May</del> <ins>June</ins></p>
+                      <p class="meta">Vote open since 20 Dec 2026. The wording is frozen.</p>
+                      <div class="step" role="group" aria-label="Decision on #7a">
+                        <p class="meta">Chair</p>
+                        <div class="toolbar">
+                          <button type="button" class="btn">Adopted</button><button type="button" class="btn">Rejected</button>
+                        </div>
+                        <div class="toolbar">
+                          <button type="button" class="btn is-plain">Hold over</button><button type="button" class="btn is-plain">Close the vote</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </article>
           </div>
         </div>
@@ -572,6 +699,11 @@ Fifteen members in good standing are a quorum.</textarea>
           <span class="spacer"></span>
           <button class="btn is-plain" type="button">Print</button>
         </div>
+        <section aria-label="Where things stand">
+          <p><strong>Where things stand:</strong> 3 Recommended, 4 still to decide (1 with the vote open), 1 held over (<a class="id" href="#proposal">#6</a> until 3 Jan 2027).</p>
+          <p>The report cannot be published yet: <a class="id" href="#proposal">#7</a> is behind the current text.</p>
+          <p>The text is not settled either: <a class="id" href="#proposal">#4</a> leaves a blank to fill.</p>
+        </section>
         <section>
           <h2>Notice of proposed amendments</h2>
           <p>Scope of notice: the committee’s package below (#K, #2). An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.</p>

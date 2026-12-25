@@ -81,7 +81,7 @@ export const isDeclared = async (db: D1, set: string, id: string): Promise<boole
   (await db.prepare("SELECT 1 AS ok FROM minority_reports WHERE set_id = ? AND proposal_id = ?").bind(set, id).first()) !== null;
 /**
  * True when revision `rev` has the wording of revision `current`: only `relate` revisions (alternatives, SPEC §5) lie between them, so a
- * suggestion or decision sheet opened on `rev` is not stale.
+ * suggestion or decision form opened on `rev` is not stale.
  */
 export const sameWording = async (db: D1, set: string, id: string, rev: number, current: number): Promise<boolean> =>
   rev === current ||

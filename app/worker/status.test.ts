@@ -647,7 +647,7 @@ describe("POST /api/status: reconsideration", () => {
     expect(await state()).toEqual({ status_id: "on-hold", lock_state: "considering" });
   });
 
-  it("is not a draft: only Return to drafting releases it, naming the wording the reconsidered decision bound", async () => {
+  it("is not a draft: only closing the vote releases it, naming the wording the reconsidered decision bound", async () => {
     await seed();
     await decide();
     await reconsider(await eventId(1));
@@ -816,6 +816,24 @@ describe("POST /api/status: amendments under consideration", () => {
       await one("SELECT note, recorder_name FROM status_events WHERE proposal_id = 'A' AND reconsiders_event_id = ?", proposalDecision),
     ).toEqual({ note: "Committee agreed to reopen it", recorder_name: expect.any(String) });
   });
+
+  it.each(["folded", "withdrawn", "cycle-closed"])(
+    "reopens nothing below a %s amendment, at the check or at the commit",
+    async (closed) => {
+      await seedAmendments();
+      await prop("A.a1.a1", 4, { parent: "A.a1" });
+      await prop("A.a1.a2", 5, { parent: "A.a1" });
+      await adopt(4);
+      const decision = await lastDecision("A.a1.a1");
+      const close = async () => void (await t.db.prepare("UPDATE proposals SET state = ? WHERE id = 'A.a1'").bind(closed).run());
+      const racing = afterRead(ANCESTOR_EVENTS, close);
+      expect(await json(await reconsider(4, decision, [], deps({ db: racing })))).toEqual({ error: "parent-closed" });
+      expect(await json(await reconsider(4, decision))).toEqual({ error: "parent-closed" });
+      expect(await json(await considerWith(5))).toEqual({ error: "parent-closed" });
+      expect(await state("A.a1.a1")).toEqual({ status_id: "adopted", lock_state: "decided" });
+      expect(await state("A.a1.a2")).toEqual({ status_id: "pending", lock_state: "draft" });
+    },
+  );
 
   it("reopens every decided level above a reconsidered second-level amendment", async () => {
     await seedAmendments();

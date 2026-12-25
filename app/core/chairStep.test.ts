@@ -1,0 +1,228 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { openAmendments, recordLines, stepOf } from "./chairStep";
+import type { SetSnapshot, Snapshot, SnapProposal, StatusEntry } from "./snapshot";
+
+const base = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets.find(
+  (s) => s.id === "birthday-party",
+)!;
+
+/** The fixture has no amendments, so these stand in for them. */
+const amends: Record<string, string> = { "1a": "1", "1b": "1", "1c": "1", "3a": "3" };
+
+/** A copy of the fixture set with the named proposals patched. */
+const patched = (patches: Record<string, Partial<SnapProposal>> = {}): SetSnapshot => ({
+  ...base,
+  proposals: base.proposals.map((p) => ({ ...p, ...(amends[p.id] && { parentId: amends[p.id] }), ...patches[p.id] })),
+});
+const of = (set: SetSnapshot, id: string) => set.proposals.find((p) => p.id === id)!;
+const step = (patches: Record<string, Partial<SnapProposal>>, id: string, role: string | undefined = "chair") => {
+  const set = patched(patches);
+  return stepOf(set, of(set, id), role);
+};
+const lines = (patch: Partial<SnapProposal>, id = "3") => {
+  const set = patched({ [id]: patch });
+  return recordLines(set, of(set, id));
+};
+const entry = (id: string, status: string, over: Partial<StatusEntry> = {}): StatusEntry => ({
+  id,
+  status,
+  date: "2026-12-20",
+  by: "Secretname",
+  ...over,
+});
+const decided = (status: string, over: Partial<StatusEntry> = {}): Partial<SnapProposal> => ({
+  locked: true,
+  status,
+  statusHistory: [entry("10", status, over)],
+});
+const correction = (id: string, yes: number, no: number) => ({
+  id,
+  tally: { yes, no, abstain: 0 },
+  reason: "miscopied",
+  source: "minutes",
+  by: "Secretname",
+  date: "2026-12-22",
+  recordedAt: "2026-12-22T00:00:00Z",
+});
+/** #3's amendment #3a out of the way, so #3 itself can be voted on. */
+const rejected3a = { "3a": decided("rejected") };
+
+test("nothing for a proposal that is not open, or for someone who may not record", () => {
+  expect(step({ "2": { state: "withdrawn" } }, "2")).toEqual({ kind: "none" });
+  expect(step({}, "2", "member")).toEqual({ kind: "none" });
+  expect(stepOf(base, of(base, "2"), undefined)).toEqual({ kind: "none" });
+});
+
+test("a standing decision is the chair's to reopen; without one there is nothing", () => {
+  expect(step({ "2": decided("recommended") }, "2")).toMatchObject({ kind: "decided", count: null, fold: false });
+  expect(step({ "2": decided("recommended") }, "2", "member")).toEqual({ kind: "none" });
+  expect(step({ "2": { locked: true, status: "recommended", statusHistory: [] } }, "2")).toEqual({ kind: "none" });
+});
+
+test("open amendments below come first: fold before decide", () => {
+  expect(openAmendments(patched(), of(patched(), "1")).map((p) => p.id)).toEqual(["1a", "1b", "1c"]);
+  expect(step({}, "1")).toMatchObject({ kind: "first", why: "decide", child: { id: "1a" } });
+  expect(step({ "1b": decided("adopted") }, "1")).toMatchObject({ kind: "first", why: "fold", child: { id: "1b" } });
+});
+
+test("a held-over or rejected amendment does not block its parent", () => {
+  const held = { stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
+  expect(step({ "3a": held }, "3")).toMatchObject({ kind: "closed" });
+  expect(step(rejected3a, "3")).toEqual({ kind: "closed", reopens: [] });
+});
+
+test("a hold counts on its day and not from the day after", () => {
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA");
+  const held = (to: string) => ({ stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to }] });
+  expect(step({ "3a": held(day(0)) }, "3").kind).toBe("closed");
+  expect(step({ "3a": held(day(-1)) }, "3")).toMatchObject({ kind: "first", why: "decide", child: { id: "3a" } });
+  expect(lines(held(day(0))).chip).toBe("Held over");
+  expect(lines(held("2026-12-21"))).toEqual({ chip: null, lines: [], earlier: ["Earlier: Held over until 21 Dec 2026"] });
+});
+
+test("an amendment waits for every undecided amendment to it, held over or not, and not for a rejected one", () => {
+  const held = { stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
+  expect(step({ "2": { parentId: "3a", ...held } }, "3a")).toMatchObject({ kind: "first", why: "decide", child: { id: "2" } });
+  expect(step({ "2": { parentId: "3a", ...decided("rejected") } }, "3a").kind).toBe("closed");
+});
+
+test("nothing is offered below a folded, withdrawn or closed amendment", () => {
+  const below = { "2": { parentId: "3a", ...decided("rejected") } };
+  expect(step(below, "2").kind).toBe("decided");
+  for (const gone of [{ state: "withdrawn" }, { state: "closed" }, { state: "closed", folded: true }] as const)
+    expect(step({ ...below, "3a": gone }, "2")).toEqual({ kind: "none" });
+  expect(step({ ...below, "3": { state: "withdrawn" } }, "2")).toEqual({ kind: "none" });
+});
+
+test("someone who records results but is not the chair sees nothing until the vote is open", () => {
+  const statuses = base.config.statuses.map((s) => (s.decided ? { ...s, roles: ["chair" as const, "member" as const] } : s));
+  const seen = (over: Partial<SnapProposal>) => {
+    const set = { ...patched({ "3": over }), config: { ...base.config, statuses } };
+    return stepOf(set, of(set, "3"), "member").kind; // #3a, below it, is still to decide
+  };
+  expect(seen({})).toBe("none");
+  expect(seen({ locked: true })).toBe("first");
+});
+
+test("an open vote anywhere below blocks, held over or not", () => {
+  const held = { stateHistory: [{ event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }] };
+  expect(step({ "3a": { ...held, locked: true } }, "3")).toMatchObject({ kind: "first", why: "decide", child: { id: "3a" } });
+  // #2 stands in for an amendment to #3a, which is itself held over.
+  const deeper = (locked: boolean) => step({ "3a": held, "2": { parentId: "3a", locked } }, "3");
+  expect(deeper(true)).toMatchObject({ kind: "first", why: "decide", child: { id: "2" } });
+  expect(deeper(false)).toMatchObject({ kind: "closed" });
+});
+
+test("open: the chair gets the set's outcomes, a recorder role only the buttons while locked", () => {
+  expect(step({ "2": { locked: true } }, "2")).toMatchObject({
+    kind: "open",
+    chair: true,
+    outcomes: [{ id: "recommended" }, { id: "not-recommended" }, { id: "ratify" }],
+  });
+  const set = patched({ "2": { locked: true } });
+  const roles = {
+    ...set,
+    config: {
+      ...set.config,
+      statuses: set.config.statuses.map((s) => (s.id === "recommended" ? { ...s, roles: ["member", "chair"] } : s)),
+    },
+  };
+  expect(stepOf(roles, of(roles, "2"), "member")).toMatchObject({ kind: "open", chair: false, outcomes: [{ id: "recommended" }] });
+  expect(stepOf(roles, { ...of(roles, "2"), locked: false }, "member")).toEqual({ kind: "none" });
+});
+
+test("an amendment kind with no decided status is open with no outcomes", () => {
+  const set = patched({ "3a": { locked: true } });
+  const bare = { ...set, config: { ...set.config, statuses: set.config.statuses.filter((s) => !s.applies_to.includes("amendment")) } };
+  expect(stepOf(bare, of(bare, "3a"), "chair")).toMatchObject({ kind: "open", outcomes: [] });
+});
+
+test("reopens names the decisions above", () => {
+  expect(step({ "3": decided("recommended"), "3a": { locked: true } }, "3a")).toMatchObject({
+    reopens: [{ id: "3", decision: 10 }],
+  });
+});
+
+test("the count is the roll's tally, or the latest correction's", () => {
+  const roll = [
+    { member: "A", vote: "yes" as const },
+    { member: "B", vote: "no" as const },
+  ];
+  expect(step({ "2": decided("recommended", { roll }) }, "2")).toMatchObject({ count: { yes: 1, no: 1, abstain: 0 } });
+  const corrections = [correction("1", 6, 3), correction("2", 5, 4)];
+  expect(step({ "2": decided("recommended", { roll, corrections }) }, "2")).toMatchObject({ count: { yes: 5, no: 4, abstain: 0 } });
+});
+
+test("fold is offered for an adopted amendment whose parent can still take it", () => {
+  const adopted = { "3a": decided("adopted") };
+  expect(step(adopted, "3a")).toMatchObject({ kind: "decided", fold: true });
+  expect(step({ ...adopted, "3": decided("recommended") }, "3a")).toMatchObject({ fold: false });
+  const minorityReport = { for: "2", declaredAt: "2026-12-01", signers: [] };
+  expect(step({ ...adopted, "3": { minorityReport } }, "3a")).toMatchObject({ fold: false });
+  expect(step(rejected3a, "3a")).toMatchObject({ fold: false });
+});
+
+test("chips and lines", () => {
+  expect(lines({})).toEqual({ chip: null, lines: [], earlier: [] });
+  expect(lines({ locked: true })).toMatchObject({ chip: "Vote open", lines: ["Vote open. The wording is frozen."] });
+  const begin = { id: "5", action: "begin" as const, boundRev: 1, by: "Secretname", date: "2026-12-20" };
+  expect(lines({ locked: true, considerationHistory: [begin] }).lines).toEqual(["Vote open since 20 Dec 2026. The wording is frozen."]);
+  const reopen = entry("11", "discussing", { reconsiders: "10", date: "2026-12-22" });
+  expect(lines({ locked: true, considerationHistory: [begin], statusHistory: [entry("10", "recommended"), reopen] })).toMatchObject({
+    chip: "Vote open again",
+    lines: ["Vote open again since 22 Dec 2026. The wording is frozen."],
+  });
+  expect(lines(decided("recommended", { tally: { yes: 7, no: 2, abstain: 0 }, ballot: "Ballot 12" }))).toMatchObject({
+    chip: "Recommended",
+    lines: ["Recommended, 7 yes, 2 no, 0 abstain. Decided 20 Dec 2026, Ballot 12."],
+  });
+  expect(lines({ locked: true, status: "recommended" }).lines).toEqual(["Recommended."]);
+  const held = { event: "held-over" as const, by: "Secretname", date: "2026-12-20", to: "2099-01-03", note: "waiting for counsel" };
+  expect(lines({ stateHistory: [held] })).toEqual({
+    chip: "Held over",
+    lines: ["Held over until 3 Jan 2099: waiting for counsel."],
+    earlier: [],
+  });
+});
+
+test("earlier holds all four kinds, oldest first, with no recorder's name", () => {
+  const out = lines({
+    statusHistory: [
+      entry("10", "recommended", { consensus: true }),
+      entry("11", "discussing", { reconsiders: "10", date: "2026-12-22", note: "recorded in error" }),
+      entry("12", "recommended", { date: "2026-12-23", tally: { yes: 7, no: 2, abstain: 0 }, corrections: [correction("1", 6, 3)] }),
+    ],
+    considerationHistory: [
+      { id: "9", action: "release", boundRev: 1, by: "Secretname", date: "2026-12-19", authorization: "opened by mistake" },
+    ],
+    stateHistory: [
+      { event: "held-over", by: "Secretname", date: "2026-12-18", to: "2099-01-03", note: "waiting for counsel" },
+      { event: "restore", by: "Secretname", date: "2026-12-23" },
+    ],
+  });
+  expect(out.earlier).toEqual([
+    "Earlier: Held over until 3 Jan 2099: waiting for counsel",
+    "Earlier: Vote closed without a result on 19 Dec 2026: opened by mistake",
+    "Earlier: Recommended, by consensus, 20 Dec 2026. Reopened 22 Dec 2026: recorded in error",
+    "Earlier: Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain on 22 Dec 2026: miscopied",
+  ]);
+  expect(JSON.stringify(out)).not.toContain("Secretname");
+});
+
+test("one day's entries keep the order they were recorded in, and a correction can keep the count", () => {
+  const date = "2026-12-20";
+  const tally = { yes: 5, no: 2, abstain: 0 };
+  const out = lines({
+    statusHistory: [
+      entry("12", "recommended", { tally, corrections: [{ ...correction("1", 5, 2), date }] }),
+      entry("13", "discussing", { reconsiders: "12", note: "recorded in error" }),
+    ],
+    considerationHistory: [{ id: "9", action: "release", boundRev: 1, by: "x", date, authorization: "opened by mistake" }],
+  });
+  expect(out.earlier).toEqual([
+    "Earlier: Vote closed without a result on 20 Dec 2026: opened by mistake",
+    "Earlier: Recommended, 5 yes, 2 no, 0 abstain · corrected, 20 Dec 2026. Reopened 20 Dec 2026: recorded in error",
+    "Earlier: Correction kept the count at 5 yes, 2 no, 0 abstain on 20 Dec 2026: miscopied",
+  ]);
+});

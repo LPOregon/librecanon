@@ -10,6 +10,7 @@
   import { fmtDate, fmtLocalDate, recordHeader } from "../../core/format";
   import { installPageRules } from "../print";
   import { buildInterimRecord, buildInterimReport } from "../../core/interim";
+  import { notedProposals } from "../../core/edit/inline";
   import { hashFor } from "../../core/route";
   import { mayComment, session } from "../../core/session";
   import Markdown from "../Markdown.svelte";
@@ -25,6 +26,7 @@
     packageParts,
     publicationFieldProblems,
     publishChecklist,
+    standingOf,
     illustratedReport,
     type ReportPassage,
   } from "../../core/report";
@@ -105,6 +107,11 @@
       todo.blanks.length +
       todo.citations.length,
   );
+  const standing = $derived(standingOf(set));
+  const unsettledText = $derived(todo.blanks.length + todo.alternatives.length + todo.overlaps.length > 0);
+  // A number in the standing opens the proposal's note in the text, where the chair's step is; an amendment, or a proposal that changes no text, has none.
+  const noted = $derived(new Set(set.documents.flatMap((d) => notedProposals(set, d.id).map((p) => p.id))));
+  const noteHref = (id: string) => hashFor(noted.has(id) ? { kind: "text", set: set.id, note: id } : { kind: "proposal", set: set.id, id });
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusDef = $derived(new Map(set.config.statuses.map((s) => [s.id, s])));
   // Items to ratify come first under their own heading when the package also has new ones (SPEC §5, R12).
@@ -213,6 +220,11 @@
       #{id}
     </a>{/each}{/snippet}
 
+{#snippet note(id: string)}<a href={noteHref(id)}>#{id}</a>{/snippet}
+{#snippet noteList(group: string[])}{#each group as id, i (id)}{i === 0 ? "" : i === group.length - 1 ? " and " : ", "}{@render note(
+      id,
+    )}{/each}{/snippet}
+
 <svelte:window
   onbeforeprint={() =>
     flushSync(() => {
@@ -238,6 +250,44 @@
         recommended, it lists what to settle before publishing and shows the draft.{/if}
     </p>
     <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
+    <section aria-label="Where things stand">
+      <p>
+        <strong>Where things stand:</strong>
+        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{standing.undecided.length || "none"} still to decide{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
+              ? ", "
+              : ""}{@render note(p.id)}{` until ${fmtDate(to)}`}{/each}){/if}.
+      </p>
+      {#if entries.length === 0}
+        <p>Nothing is in the report yet. It fills in as the chair records decisions.</p>
+      {:else}
+        {#if blockers > 0}
+          <p>
+            The report cannot be published yet: {#each missingFields as { id, headings }, i (id)}{i ? "; " : ""}{@render note(id)} is missing
+              {headings.join(", ")}{/each}{#if behind.length}{missingFields.length ? "; " : ""}{@render noteList(behind.map((p) => p.id))}
+              {behind.length === 1 ? "is" : "are"} behind the current text{/if}{#each todo.wording as { p, problem }, i (p.id)}{i ||
+              missingFields.length ||
+              behind.length
+                ? "; "
+                : ""}{@render note(p.id)}: {problem.replace(/\.$/, "")}{/each}.
+          </p>
+        {/if}
+        {#if unsettledText}
+          <p>
+            {blockers > 0 ? "The text is not settled either" : "It can be published, but the text is not settled"}: {#each todo.blanks as { p, names }, i (p.id)}{i
+                ? "; "
+                : ""}{@render note(p.id)} leaves {names.length === 1 ? "a blank" : `${names.length} blanks`} to fill{/each}{#each todo.alternatives as group, i (i)}{i ||
+              todo.blanks.length
+                ? "; "
+                : ""}{@render noteList(group)} compete and are {group.length === 2 ? "both" : "all"} in the report{/each}{#each todo.overlaps as group, i (i)}{i ||
+              todo.blanks.length ||
+              todo.alternatives.length
+                ? "; "
+                : ""}{@render noteList(group)} change the same words{/each}.
+          </p>
+        {/if}
+        {#if blockers === 0 && !unsettledText}<p>Nothing blocks publishing what is in the report so far.</p>{/if}
+      {/if}
+    </section>
     {#if entries.length > 0 && canPublish}
       <section class="no-print" aria-label="Before you publish">
         <h2>Before you publish</h2>

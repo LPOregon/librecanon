@@ -50,7 +50,7 @@ describe("stageOf", () => {
   });
   it("says a locked proposal cannot be edited by its author", () => {
     expect(stageOf(set(), prop({ locked: true })).text).toBe(
-      "Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment",
+      "Vote open: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment",
     );
   });
   it("names the decision and its tally", () => {
@@ -310,7 +310,7 @@ describe("droppedByReopening", () => {
     expect(droppedByReopening(s, p)).toEqual([
       "its placement vote (removed from the report)",
       "2 accepted report explanations",
-      "the minority report #B, which will answer a reconsidered decision",
+      "the minority report #B, which will answer a reopened decision",
     ]);
   });
   it("ignores a vote that did not carry and anything attached to an earlier decision", () => {

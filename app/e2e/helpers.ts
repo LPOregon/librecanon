@@ -163,24 +163,9 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
   });
 }
 
-/**
- * Press one of the proposal page's less-used stage actions (Set status, Mark under consideration, Hold over, Undo this decision…):
- * with more than one, they sit behind the sidebar's "Other actions" button, which this opens first.
- */
-export async function recordAction(page: Page, name: string) {
-  const aside = page.getByRole("complementary", { name: "Actions and history" });
-  const item = aside.getByRole("button", { name, exact: true });
-  const menu = aside.getByRole("button", { name: "Other actions", exact: true });
-  // Retried as a whole: a route change can replace the sidebar after the menu was opened, leaving the new one closed (CI, 2026-12-11).
-  await expect(async () => {
-    await item.or(menu).first().waitFor({ timeout: 2_000 });
-    if (!(await item.isVisible())) await menu.click({ timeout: 2_000 });
-    await item.click({ timeout: 2_000 });
-  }).toPass({ timeout: 15_000 }); // the inner error names the missing button; the test timeout would not
-}
-
-/** A button by exact label, hidden or not: the sidebar's "Other actions" items are hidden until it is opened, and getByRole skips hidden ones. */
-export const anyButton = (scope: Page | Locator, name: string) => scope.locator("button").filter({ hasText: new RegExp(`^${name}$`) });
+/** Press one of the proposal page's sidebar actions (Set status, Record a placement vote, Competing versions…). */
+export const recordAction = (page: Page, name: string) =>
+  page.getByRole("complementary", { name: "Actions and history" }).getByRole("button", { name, exact: true }).click();
 
 /** Open the selection menu's More list (Amend, Comment on #id, Share this passage live there). */
 export async function openMore(page: Page) {

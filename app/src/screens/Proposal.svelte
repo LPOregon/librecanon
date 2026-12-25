@@ -5,7 +5,6 @@
     activityOwner,
     markActivity,
     markThread,
-    markOwnActivity,
     markVisit,
     readActivity,
     unseenItems,
@@ -17,6 +16,7 @@
   import CommentForm from "./CommentForm.svelte";
   import MinoritySheets from "./MinoritySheets.svelte";
   import DecisionSheets from "./DecisionSheets.svelte";
+  import NoteChair from "../NoteChair.svelte";
   import ViewWordingSheet from "./ViewWordingSheet.svelte";
   import { loadPassages } from "../../core/passageClient";
   import { isWorkerSnapshot } from "../../core/snapshot";
@@ -28,25 +28,21 @@
   import { flushSync, tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
-  import { loadRoster, refusalText, saveWrite, type WriteRequest, type Person } from "../../core/client";
+  import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
   import type { SnapProposal } from "../../core/snapshot";
   import { refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../../core/state";
   import { numberedSegments, projectNumbering } from "../../core/structuralNumbering";
   import { articlesTouched, procedureFor, statusChipOf, subUnitOf } from "../../core/compute";
   import { conflictMap, decidedAgainst } from "../../core/report";
   import {
-    countOf,
-    droppedByReopening,
     guidanceOf,
     isDecided,
     mannerText,
     PLACEMENT_PHRASE,
     placementOf,
-    rollTally,
     stageOf,
     standingDecision,
     tallyWords,
-    type Guidance,
   } from "../../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../../core/minority";
   import Seg from "../Seg.svelte";
@@ -56,7 +52,7 @@
   import { selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
-  import { ensureWorkerSession, mayComment, mayPropose, session, sessionEpoch } from "../../core/session";
+  import { ensureWorkerSession, mayComment, mayPropose, session } from "../../core/session";
   import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, upcomingConvention } from "../../core/format";
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
@@ -67,16 +63,12 @@
     againstParent as againstParentOf,
     decidedTitle,
     docTitle,
-    dropsOf as dropsOfIn,
     eligibleStatuses,
-    foldState,
     heldOver as heldOverOf,
     histMeta,
-    reopensAbove as reopensAboveOf,
     STATE_WORDS,
   } from "../../core/proposalView";
-  import { countOk as countOkOf, countReason, noVotes as noVotesOf, voteCount as voteCountOf } from "../../core/voteForm";
-  import type { Correction, Placement, SetSnapshot, StateEvent, StatusEntry } from "../../core/snapshot";
+  import type { Correction, Placement, SetSnapshot, StatusEntry } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Icon from "../Icon.svelte";
@@ -114,6 +106,7 @@
   let minoritySheets = $state<MinoritySheets>();
   let decisionSheets = $state<DecisionSheets>();
   let wordingSheet = $state<ViewWordingSheet>();
+  let chairStep = $state<NoteChair>();
   let primaryBtn: HTMLButtonElement | undefined = $state();
   let recoverBtn: HTMLButtonElement | undefined = $state();
   // The message that explains a recovery goes when the recovery does, even if another screen's read cleared it.
@@ -183,9 +176,7 @@
       : [],
   );
   const role = $derived($session?.roles[set.id]);
-  const statuses = $derived(eligibleStatuses(set, p, role));
-  const eligible = $derived(statuses.eligible);
-  const eligibleDecided = $derived(statuses.decided);
+  const eligible = $derived(eligibleStatuses(set, p, role).eligible);
   const standing = $derived(p ? standingDecision(set, p) : null);
   // The decisions a later reconsideration took back, so the history says which rows no longer stand.
   const takenBack = $derived(new Set((p?.statusHistory ?? []).flatMap((e) => (e.reconsiders === undefined ? [] : [e.reconsiders]))));
@@ -215,8 +206,8 @@
     narrowQuery.addEventListener("change", on);
     return () => narrowQuery.removeEventListener("change", on);
   });
-  // A sheet opened from "Other actions" has no visible opener once it closes (the menu closed with the click), so the browser drops focus on
-  // the page: put it back on the menu button, or on "More actions" on a phone. A dialog whose opener is still on screen keeps its own return.
+  // A sheet opened from "More actions" on a phone has no visible opener once it closes (the menu closed with the click), so the browser drops
+  // focus on the page: put it back on that button. A dialog whose opener is still on screen keeps its own return.
   $effect(() => {
     const back = (e: Event) => {
       if (!(e.target instanceof HTMLDialogElement)) return;
@@ -224,9 +215,7 @@
         const a = document.activeElement;
         // The closed dialog still holds focus for a moment, then the browser drops it on the page.
         if (a && a !== document.body && !a.closest("dialog:not([open])")) return;
-        [...document.querySelectorAll<HTMLElement>('main [data-menu="stage"], main [aria-label="More actions"]')]
-          .find((b) => b.offsetParent !== null)
-          ?.focus();
+        [...document.querySelectorAll<HTMLElement>('main [aria-label="More actions"]')].find((b) => b.offsetParent !== null)?.focus();
       });
     };
     document.addEventListener("close", back, true);
@@ -283,18 +272,15 @@
   );
   // Zone 1 is Stage and decision (the next lifecycle step); zone 2 is Take part and read (SPEC §8 item 3).
   type Action = {
-    id?: "status" | "decision";
+    id?: "status";
     label: string;
     run: () => void;
     zone: 1 | 2;
     primary?: boolean;
     danger?: boolean;
-    menu?: boolean;
   };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const decidedLock = $derived(p !== undefined && p.locked && decided);
-  // The chair's gold button is the decision while the committee has the proposal under consideration; otherwise Comment, as for a member (DESIGN §8).
-  const chairDecides = $derived(!!p && isChair && p.state === "open" && p.locked && !decided && proposing && eligibleDecided.length > 0);
   const canAmend = $derived(
     !!p &&
       inCommittee &&
@@ -331,8 +317,8 @@
         : undefined;
     if (!inCommittee) return update ? [update] : [];
     // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
-    const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined && !chairDecides;
-    const list: Action[] = [{ label: "Comment", zone: 2, primary: !chairDecides && !signFirst, run: () => commentForm?.reveal() }];
+    const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined;
+    const list: Action[] = [{ label: "Comment", zone: 2, primary: !signFirst, run: () => commentForm?.reveal() }];
     if (proposing && open && minority !== null && maySign)
       list.push({ label: "Sign", zone: 2, primary: signFirst, run: () => minoritySheets?.openSign() });
     if (proposing && open && minority !== null && !redacted && mySignature !== undefined)
@@ -387,36 +373,13 @@
       list.push({ label: records ? "Record as agreed wording" : "Preview wording", zone: records ? 1 : 2, run: () => startEdit("agree") });
     if (isAuthor && open && !proposal.locked && !passedFirst && !frozen)
       list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
-    if (proposing && open && !decidedLock && eligibleDecided.length > 0)
-      list.push({
-        id: "decision",
-        label: "Record the committee's decision",
-        zone: 1,
-        primary: chairDecides,
-        run: () => decisionSheets?.openDecision(),
-      });
     if (proposing && open && !decidedLock && eligible.length > 0)
-      list.push({ id: "status", label: "Set status", zone: 1, menu: true, run: () => decisionSheets?.openStatus() });
-    if (isChair && open && standing)
-      list.push({ label: "Undo this decision", zone: 1, menu: true, run: () => decisionSheets?.openReconsider() });
+      list.push({ id: "status", label: "Set status", zone: 1, run: () => decisionSheets?.openStatus() });
     if (isChair && open && placementOf(set, proposal) !== null)
-      list.push({ label: "Record a placement vote", zone: 1, menu: true, run: () => decisionSheets?.openPlacement() });
-    // Below a decided level it reopens that decision too, so the chair says how the committee agreed (SPEC §5).
-    if (isChair && open && !proposal.locked)
-      list.push({
-        label: "Mark under consideration",
-        zone: 1,
-        run: () => decisionSheets?.consider(),
-      });
-    if (isChair && open && proposal.locked && !decided)
-      list.push({ label: "Return to drafting", zone: 1, menu: true, run: () => decisionSheets?.openRelease() });
-    if (isChair && open && !decidedLock) list.push({ label: "Hold over", zone: 1, menu: true, run: () => decisionSheets?.openHoldOver() });
+      list.push({ label: "Record a placement vote", zone: 1, run: () => decisionSheets?.openPlacement() });
     if (isChair && open && !decidedLock && !proposal.minorityReport)
-      list.push({ label: "Competing versions", zone: 1, menu: true, run: () => decisionSheets?.openAlternatives() });
+      list.push({ label: "Competing versions", zone: 1, run: () => decisionSheets?.openAlternatives() });
     if (update) list.push(update);
-    if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open && !ownParent(set, proposal)?.minorityReport) {
-      list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => decisionSheets?.askFold(proposal) });
-    }
     if ((isAuthor || isChair) && open && !proposal.locked)
       list.push({
         label: "Withdraw",
@@ -454,7 +417,7 @@
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
 
   const decidedStatus = $derived(new Set(set.config.statuses.filter((d) => d.decided === true).map((d) => d.id)));
-  // The wording the committee froze, while the proposal is under consideration (a release returns it to drafting).
+  // The wording the committee froze, while the proposal is under consideration (closing the vote frees it).
   const considered = $derived(
     p && stage?.kind === "considering" ? p.considerationHistory.findLast((e) => e.action === "begin" || e.action === "agree") : undefined,
   );
@@ -483,18 +446,13 @@
           recoveryNote = true;
           error = "The result could not be confirmed. Check the record before trying again.";
           return false;
-        default: {
-          const parent =
-            typeof out.data["parent"] === "string" ? set.proposals.find((proposal) => proposal.id === out.data["parent"]) : undefined;
-          if (parent && typeof out.data["revision"] === "number")
-            void markOwnActivity(set.id, parent.number, "wording", out.data["revision"]);
+        default:
           if (out.kind === "saved-refresh-failed") {
             recoveryNote = true;
             error = "Saved, but the page could not refresh.";
           } else error = null; // a refused second click while this write was in flight left its alert behind
           toaster?.show(label);
           return true;
-        }
       }
     } catch (e) {
       error = e instanceof Error ? e.message : "Save failed.";
@@ -509,6 +467,7 @@
     busy = true;
     try {
       const fromComment = commentForm?.awaitingRecord() ?? false;
+      const fromStep = chairStep?.awaitingRecord() ?? false;
       await refreshSnapshot();
       if ($writeRecovery !== null) {
         error = "The record could not be read yet. Try again.";
@@ -516,6 +475,7 @@
       }
       error = null;
       await tick();
+      if (fromStep && chairStep?.focus()) return;
       if (fromComment || !primaryBtn) commentForm?.focus();
       else primaryBtn.focus();
     } catch {
@@ -1251,7 +1211,7 @@
         </section>
       </div>
       <aside aria-label="Actions and history">
-        <section class="zone" aria-label="Stage and decision">
+        <section class="zone" aria-label="Stage and decision" tabindex="-1">
           <p class="stage">{stage?.text}</p>
           {#if stage?.kind === "decided" && stage.entry}
             {@const e = stage.entry}
@@ -1269,48 +1229,23 @@
             {/if}
           {:else if considered}
             {@const c = considered}
-            <button type="button" class="btn is-plain" onclick={() => wordingSheet?.open("Wording under consideration", c)}>
-              View wording under consideration
+            <button type="button" class="btn is-plain" onclick={() => wordingSheet?.open("Wording being voted on", c)}>
+              View wording being voted on
             </button>
           {/if}
+          <div class="no-print">
+            <NoteChair bind:this={chairStep} {set} p={proposal} {role} toast={(text) => toaster?.show(text)} pageRecovers />
+          </div>
           <div class="actions no-print">
             {#if inCommittee}
-              {@const stage1 = actions.filter((a) => a.zone === 1)}
-              {@const menuItems = stage1.filter((a) => a.menu)}
-              {#each stage1.filter((a) => !a.menu || menuItems.length === 1) as a (a.label)}
-                <button
-                  type="button"
-                  class="btn"
-                  data-action={a.id}
-                  class:is-primary={a.primary && pagePrimary}
-                  class:is-danger={a.danger}
-                  disabled={busy || blocked}
-                  onclick={a.run}
-                >
+              {#each actions.filter((a) => a.zone === 1) as a (a.label)}
+                <button type="button" class="btn" data-action={a.id} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
                   {a.label}
                 </button>
               {/each}
-              <!-- The chair's other ways to record sit behind one button, so the sidebar shows the decision and not six near-identical buttons (#146). -->
-              {#if menuItems.length > 1}
-                <button type="button" class="btn is-plain" popovertarget="stage-actions" data-menu="stage">Other actions</button>
-                <Popover id="stage-actions">
-                  {#each menuItems as a (a.label)}
-                    <button
-                      type="button"
-                      data-action={a.id}
-                      popovertarget="stage-actions"
-                      popovertargetaction="hide"
-                      disabled={busy || blocked}
-                      onclick={a.run}
-                    >
-                      {a.label}
-                    </button>
-                  {/each}
-                </Popover>
-              {/if}
             {/if}
           </div>
-          {#if stage?.kind === "considering" || stage?.kind === "decided" || actions.some((a) => a.id === "decision")}
+          {#if stage?.kind === "considering" || stage?.kind === "decided"}
             {@const g = guidanceOf(set)[0]}
             {@const basis = g?.rule?.basis ? ` (${g.rule.basis})` : ""}
             {#if g?.rule && !g.isDefault}
@@ -1354,7 +1289,7 @@
               {/each}
             </ul>
             {#if minority.needs > 0}<p class="short">Needs {minority.needs} more {minority.needs === 1 ? "signer" : "signers"}</p>{/if}
-            {#if minority.reconsidered}<p class="meta">The decision it answered was undone</p>{/if}
+            {#if minority.reconsidered}<p class="meta">The decision it answered was reopened</p>{/if}
           </section>
         {/if}
         {#if withdrawn}<p class="meta">Withdrawn.</p>{/if}
@@ -1365,10 +1300,10 @@
               {@const meta = histMeta(s)}
               <li>
                 <strong>
-                  {s.reconsiders === undefined ? labelById(s.status) : "Decision undone"}
-                </strong>{#if s.reconsiders !== undefined}{" · took back the decision"}{#if decisionDate(s.reconsiders)}{" of "}{fmtDate(
+                  {s.reconsiders === undefined ? labelById(s.status) : "Reopened"}
+                </strong>{#if s.reconsiders !== undefined}{" · the decision"}{#if decisionDate(s.reconsiders)}{" of "}{fmtDate(
                       decisionDate(s.reconsiders)!,
-                    )}{/if}{/if}{#if takenBack.has(s.id)}{" · reconsidered later"}{/if}{#if s.tally}{" · "}{tallyWords(
+                    )}{/if}{/if}{#if takenBack.has(s.id)}{" · reopened later"}{/if}{#if s.tally}{" · "}{tallyWords(
                     s.tally,
                   )}{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
                 />
@@ -1382,7 +1317,8 @@
                     </ul>
                   </details>
                 {/if}
-                {@render corrections(s, `${labelById(s.status)}${s.date ? `, ${fmtDate(s.date)}` : ""}`)}
+                <!-- The step above corrects a decision's count. -->
+                {@render corrections(s, "", false)}
                 {#if s.boundRev !== undefined}
                   <button
                     type="button"
@@ -1421,7 +1357,7 @@
                     </ul>
                   </details>
                 {/if}
-                {#if v.decision !== standing?.id}<p class="meta">Applied to a decision that was undone</p>{/if}
+                {#if v.decision !== standing?.id}<p class="meta">Applied to a decision that was reopened</p>{/if}
                 {@render corrections(v, `placement vote${v.date ? `, ${fmtDate(v.date)}` : ""}`)}
               </li>
             {/each}
@@ -1434,10 +1370,10 @@
               <li>
                 <strong>
                   {c.action === "begin"
-                    ? `Under consideration · revision ${c.boundRev}`
+                    ? `Vote opened · revision ${c.boundRev}`
                     : c.action === "agree"
                       ? `Wording agreed by consensus · revision ${c.fromRev} → ${c.boundRev}`
-                      : "Returned to drafting"}
+                      : "Vote closed without a result"}
                 </strong><br />
                 <span class="meta">{[c.by, fmtDate(c.date)].join(" · ")}</span>
                 {#if c.authorization}<br /><span class="meta">{c.authorization}</span>{/if}
@@ -1450,7 +1386,7 @@
                       wordingSheet?.open(
                         c.action === "agree"
                           ? `Wording agreed · revision ${c.boundRev}`
-                          : `Wording under consideration · revision ${c.boundRev}`,
+                          : `Wording being voted on · revision ${c.boundRev}`,
                         c,
                       )}
                   >
@@ -1567,13 +1503,14 @@
     {#snippet corrections(
       e: { id: string; tally?: StatusEntry["tally"]; roll?: StatusEntry["roll"]; corrections?: Correction[] },
       label: string,
+      correctable = true,
     )}
       {#each e.corrections ?? [] as c (c.id)}
         <p class="meta">
           Count corrected to {tallyWords(c.tally)} · {c.reason} · source {c.source} · {c.by} · {fmtDate(c.date)}
         </p>
       {/each}
-      {#if isChair && (e.tally || e.roll)}
+      {#if correctable && isChair && (e.tally || e.roll)}
         <button
           type="button"
           class="btn is-plain"

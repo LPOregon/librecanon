@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { anyButton, selectSentence, fullEditor, openFullEditor, recordAction } from "../helpers";
+import { selectSentence, fullEditor, openFullEditor, recordAction } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -138,7 +138,7 @@ test("an admin edits the committee settings in the form: the Worker validates an
   await page.getByLabel("Convention name").fill("Spring Convention");
   await page.getByLabel("Convention date").fill("2027-04-17");
   await page.getByRole("button", { name: "Save committee settings" }).click();
-  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
+  await expect(page.getByRole("status").filter({ hasText: "Committee settings saved." })).toHaveCount(1);
   await page.reload();
   await expect(page.getByLabel("Convention date")).toHaveValue("2027-04-17");
   // A rule needs the bylaws or authority it comes from: the Worker's validator says so, and nothing is stored.
@@ -149,7 +149,7 @@ test("an admin edits the committee settings in the form: the Worker validates an
   await page.getByLabel("Convention name").fill("");
   await page.getByLabel("Convention date").fill("");
   await page.getByRole("button", { name: "Save committee settings" }).click();
-  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
+  await expect(page.getByRole("status").filter({ hasText: "Committee settings saved." })).toHaveCount(1);
   await page.reload();
   await expect(page.getByLabel("Convention date")).toHaveValue("");
 });
@@ -231,79 +231,54 @@ test("an alternate or an outsider cannot write, whatever the page shows", async 
   expect(asMember.status()).toBe(403);
 });
 
-test("the chair records a decision, bound to the revision on screen", async ({ page }) => {
+/** The chair's step on a proposal's full record: it opens the vote and records the result there. */
+const stepOn = (page: Page, id: string) => page.locator(`[data-step="${id}"]`);
+
+async function openVote(page: Page, id: string) {
+  await stepOn(page, id).getByRole("button", { name: "Open the vote", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: `The vote on #${id} is open.` })).toHaveCount(1);
+}
+
+test("the chair opens the vote and records a counted result, and both survive a reload", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/1.a1");
-  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
-  await dialog.getByLabel("Status").selectOption("adopted");
-  await dialog.getByLabel(/^Note \(optional\)/).fill("Carried in the backend test.");
-  // No manner is preselected; a count needs its numbers (the Worker's own refusal of a bare outcome is in status.test.ts).
-  await dialog.getByRole("group", { name: "How it was decided" }).getByText("Count", { exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Record decision" })).toBeDisabled();
-  await dialog.getByLabel(/^Yes\b/).fill("3");
-  await dialog.getByLabel(/^No\b/).fill("1");
-  await dialog.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByRole("status")).toContainText("Decision recorded.");
-  await expect(page.locator(".timeline")).toContainText("Adopted");
-  await expect(page.locator(".timeline")).toContainText("3 yes, 1 no, 0 abstain");
+  await openVote(page, "1.a1");
+  const step = stepOn(page, "1.a1");
+  await step.getByRole("button", { name: "Rejected", exact: true }).click();
+  await step.getByRole("textbox", { name: "Yes" }).fill("1");
+  await step.getByRole("textbox", { name: "No", exact: true }).fill("3");
+  await step.getByRole("button", { name: "Record count" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "#1.a1 recorded as Rejected" })).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator(".timeline").first()).toContainText("Rejected");
+  await expect(page.locator(".timeline").first()).toContainText("1 yes, 3 no, 0 abstain");
   // It is locked now: wording cannot change.
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });
 
-test("the chair reconsiders a decision, and the Worker puts it back under consideration, not to draft", async ({ page }) => {
+test("reopening puts the vote back, not a draft; closing the vote frees the wording, and the earlier decision still opens the wording it bound", async ({
+  page,
+}) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/1.a1");
-  await recordAction(page, "Undo this decision");
-  const dialog = page.getByRole("dialog", { name: "Undo the decision on #1.a1?" });
-  await dialog.getByLabel("Note").fill("Motion to reconsider carried.");
-  await dialog.getByRole("button", { name: "Undo this decision", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Decision undone.");
-  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Under consideration");
-  await expect(anyButton(page, "Undo this decision")).toHaveCount(0);
+  const step = stepOn(page, "1.a1");
+  await step.getByRole("button", { name: "Reopen", exact: true }).click();
+  await step.getByLabel("Why reopen it?").fill("Motion to reconsider carried.");
+  await step.getByRole("button", { name: "Reopen", exact: true }).click();
+  const stage = page.getByRole("region", { name: "Stage and decision" });
+  await expect(stage).toContainText("Vote open");
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
-});
-
-test("a roll call is checked by the Worker against the real roster, and shows in the history", async ({ page }) => {
-  await as(page, ADMIN_EMAIL);
-  await page.goto("/#/birthday-party/p/1.a1");
-  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
-  await dialog.getByLabel("Status").selectOption("adopted");
-  await dialog.getByText("Roll call", { exact: true }).click();
-  await dialog.getByLabel("E2E Member").selectOption("yes");
-  await dialog.getByLabel("E2E Admin").selectOption("no");
-  await expect(dialog).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstain.");
-  await dialog.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByRole("status")).toContainText("Decision recorded.");
-  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Adopted 1 yes, 1 no, 0 abstain");
-  await page.locator(".timeline summary", { hasText: "Roll call" }).last().click();
-  await expect(page.locator(".timeline")).toContainText("E2E Member: yes");
-});
-
-test("an earlier decision still opens the wording it bound after a reconsideration and a later edit", async ({ page }) => {
-  await as(page, ADMIN_EMAIL);
-  await page.goto("/#/birthday-party/p/1.a1");
-  await recordAction(page, "Undo this decision");
-  await page.getByRole("dialog", { name: "Undo the decision on #1.a1?" }).getByLabel("Note").fill("Reopened to reword.");
-  await page
-    .getByRole("dialog", { name: "Undo the decision on #1.a1?" })
-    .getByRole("button", { name: "Undo this decision", exact: true })
-    .click();
-  await expect(page.getByRole("status")).toContainText("Decision undone.");
-  // Reconsidered is not a draft: the committee agreeing to reopen the wording releases it.
-  await recordAction(page, "Return to drafting");
-  const release = page.getByRole("dialog", { name: "Return #1.a1 to drafting?" });
-  await release.getByLabel("How the committee agreed").fill("Agreed at the meeting");
-  await release.getByRole("button", { name: "Return to drafting", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Open: the author may still revise");
+  await step.getByRole("button", { name: "Close the vote", exact: true }).click();
+  await step.getByLabel("Why close the vote without a result?").fill("Agreed at the meeting to reword it");
+  await step.getByRole("button", { name: "Close the vote", exact: true }).click();
+  await expect(stage).toContainText("Open: the author may still revise");
   // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
   await as(page, MEMBER_EMAIL);
   await page.reload();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const editor = page.getByRole("dialog", { name: "Edit #1.a1" });
   await editor.getByLabel("Your wording").fill("Edited after the decision.");
-  await editor.getByLabel("Justification").fill("Reworded after reconsideration.");
+  await editor.getByLabel("Justification").fill("Reworded after it was reopened.");
   await editor.getByRole("button", { name: "Save edit" }).click();
   await expect(editor).toBeHidden();
   await as(page, ADMIN_EMAIL);
@@ -324,13 +299,31 @@ test("an earlier decision still opens the wording it bound after a reconsiderati
 test("a decision without objection is recorded by the Worker with no count", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/2");
-  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
-  await dialog.getByLabel("Status").selectOption("recommended"); // no status is preselected
-  await dialog.getByText("Without objection", { exact: true }).click();
-  await dialog.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByRole("status")).toContainText("Decision recorded.");
+  await openVote(page, "2");
+  const step = stepOn(page, "2");
+  await step.getByRole("button", { name: "Recommended", exact: true }).click();
+  await step.getByRole("button", { name: "Without objection", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "#2 recorded as Recommended, without objection." })).toHaveCount(1);
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("without objection");
+});
+
+test("a roll call is checked by the Worker against the real roster, and shows in the history", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Record a placement vote");
+  const place = page.getByRole("dialog", { name: "Record a placement vote" });
+  await place.getByLabel("Question as put").fill("Remove #2 from the report");
+  await place.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
+  await place.getByRole("group", { name: "Result" }).getByText("Did not carry", { exact: true }).click(); // #2 stays recommended for the tests below
+  await place.getByRole("group", { name: "How it was decided" }).getByText("Roll call", { exact: true }).click();
+  await place.getByLabel("E2E Member").selectOption("yes");
+  await place.getByLabel("E2E Admin").selectOption("no");
+  await expect(place).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstain.");
+  await place.getByRole("button", { name: "Record placement vote" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Placement vote recorded." })).toHaveCount(1);
+  const placement = page.getByRole("list", { name: "Placement" });
+  await placement.locator("summary", { hasText: "Roll call" }).click();
+  await expect(placement).toContainText("E2E Member: yes");
 });
 
 test("a member declares a minority report, the chair signs it with a note, and the declarer withdraws it once alone, against the real Worker", async ({
@@ -386,10 +379,10 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await page.getByLabel("Restore from a backup").setInputFiles(file!);
   await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Restored." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Restored." })).toHaveCount(1);
   await page.goto("/#/birthday-party/p/1.a1");
   await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
-  await expect(page.locator(".timeline").first()).toContainText("Adopted");
+  await expect(page.locator(".timeline").first()).toContainText("Rejected");
 });
 
 test("a chair renames and re-roles a person from the roster without typing an email; a member reads only names and roles", async ({
@@ -434,12 +427,12 @@ test("a chair renames and re-roles a person from the roster without typing an em
   await page.getByRole("button", { name: "Rename Ravi Roster" }).click();
   await page.getByLabel("New name").fill("Ravi Renamed");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Renamed.");
+  await expect(page.getByRole("status").filter({ hasText: "Renamed." })).toHaveCount(1);
   await expect(row("Ravi Renamed")).toBeVisible();
   await page.getByRole("button", { name: "Change role of Ravi Renamed" }).click();
   await page.getByLabel("Role for Ravi Renamed").selectOption("alternate");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Role changed.");
+  await expect(page.getByRole("status").filter({ hasText: "Role changed." })).toHaveCount(1);
   await page.reload();
   await expect(row("Ravi Renamed")).toContainText("Alternate");
   await expect(page.getByLabel("Email")).toHaveValue("");
@@ -1024,14 +1017,19 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     });
     expect(refused.status()).toBe(403);
 
-    await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Record the committee's decision" });
-    await sheet.getByLabel("Status").selectOption("adopted");
-    await sheet.getByText("By consensus", { exact: true }).click();
-    await sheet.getByRole("button", { name: "Record decision" }).click();
-    await expect(page.getByRole("status")).toContainText("Decision recorded.");
+    // Adopting it writes its wording into the wording it amends, in the same press.
+    const step = stepOn(page, second.id);
+    await step.getByRole("button", { name: "Adopted", exact: true }).click();
+    await step.getByRole("button", { name: "By consensus", exact: true }).click();
+    const said = `#${second.id} recorded as Adopted, by consensus. #${first.id} now reads as amended.`;
+    await expect(page.getByRole("status").filter({ hasText: said })).toHaveCount(1);
     await expect(page.locator(".timeline").first()).toContainText("by consensus");
-    await expect(page.locator(".chip", { hasText: "by consensus" }).first()).toBeVisible();
+    const folded = (await snapshot()).sets.find((s) => s.id === SET)!.proposals;
+    expect(folded.find((p) => p.id === second.id)!.folded).toBeTruthy();
+    // The parent's vote was open; it takes the wording and stays open.
+    expect(folded.find((p) => p.id === first.id)).toMatchObject({ revision: 2, locked: true, status: "pending" });
+    await page.goto(`/#/${SET}/p/${first.id}`);
+    await expect(page.getByRole("main")).toContainText("agreed");
   } finally {
     await page.close();
   }
@@ -1392,15 +1390,14 @@ template:
 test("the chair records a carried cut and corrects a count; a member sees neither control, and both survive a reload", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/p/6");
-  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
-  const decision = page.getByRole("dialog", { name: "Record the committee's decision" });
-  await decision.getByLabel("Status").selectOption("recommended");
-  await decision.getByRole("group", { name: "How it was decided" }).getByText("Count", { exact: true }).click();
-  await decision.getByLabel(/^Yes\b/).fill("9");
-  await decision.getByLabel(/^No\b/).fill("2");
-  await decision.getByLabel(/^Abstentions\b/).fill("1");
-  await decision.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByRole("status")).toContainText("Decision recorded.");
+  await openVote(page, "6");
+  const step = stepOn(page, "6");
+  await step.getByRole("button", { name: "Recommended", exact: true }).click();
+  await step.getByRole("textbox", { name: "Yes" }).fill("9");
+  await step.getByRole("textbox", { name: "No", exact: true }).fill("2");
+  await step.getByRole("textbox", { name: "Abstain" }).fill("1");
+  await step.getByRole("button", { name: "Record count" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "#6 recorded as Recommended" })).toHaveCount(1);
 
   await recordAction(page, "Record a placement vote");
   const place = page.getByRole("dialog", { name: "Record a placement vote" });
@@ -1412,18 +1409,16 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   await place.getByLabel(/^Yes\b/).fill("7");
   await place.getByLabel(/^No\b/).fill("2");
   await place.getByRole("button", { name: "Record placement vote" }).click();
-  await expect(page.getByRole("status")).toContainText("Placement vote recorded.");
+  await expect(page.getByRole("status").filter({ hasText: "Placement vote recorded." })).toHaveCount(1);
   await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("removed from report");
 
-  await page.getByRole("button", { name: /^Correct the count: Recommended/ }).click();
-  const correct = page.getByRole("dialog", { name: "Correct the count" });
-  await correct.getByLabel(/^Yes\b/).fill("8");
-  await correct.getByLabel(/^No\b/).fill("3");
-  await correct.getByLabel(/^Abstentions\b/).fill("1");
-  await correct.getByLabel("Reason").fill("Miscopied from the minutes");
-  await correct.getByLabel(/^Source/).fill("Minutes p. 2");
-  await correct.getByRole("button", { name: "Correct the count" }).click();
-  await expect(page.getByRole("status")).toContainText("Count corrected.");
+  await step.getByRole("button", { name: "Correct the record", exact: true }).click();
+  await step.getByRole("textbox", { name: "Yes" }).fill("8");
+  await step.getByRole("textbox", { name: "No", exact: true }).fill("3");
+  await step.getByLabel("Why?").fill("Miscopied from the minutes");
+  await step.getByLabel("Where the right count is recorded").fill("Minutes p. 2");
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Count corrected. The decision on #6 stands." })).toHaveCount(1);
 
   await as(page, MEMBER_EMAIL);
   await page.reload();
@@ -1432,7 +1427,8 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   );
   await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstain · Miscopied from the minutes/)).toBeVisible();
   await expect(page.getByText("9 yes, 2 no, 1 abstain")).toBeVisible();
-  await expect(anyButton(page, "Record a placement vote")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Record a placement vote" })).toHaveCount(0);
+  await expect(step).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
 });
 
@@ -1603,7 +1599,7 @@ template:
   expect(publicRecord).not.toContain("E2E Admin");
 });
 
-test("a placement or reopening sheet whose decision changed while it was open is refused whole, and reopening asks again on the decisions that stand now", async ({
+test("a placement vote or an opened vote whose decision above changed meanwhile is refused whole, and opening asks again on the decision that stands now", async ({
   page,
   request,
 }) => {
@@ -1689,28 +1685,33 @@ statuses:
   await expect(page.getByRole("list", { name: "Placement" })).toHaveCount(0);
   await expect(page.locator(".head .chip", { hasText: "Recommended" })).not.toContainText("removed from report");
 
-  // Mark under consideration was confirmed against one decision on the proposal; that decision was replaced before the click.
+  // The step said which decision opening this vote reopens; that decision was replaced before the click.
   await page.goto(`/#/${set}/p/${amendment}`);
-  await recordAction(page, "Mark under consideration");
-  const consider = page.getByRole("dialog", { name: `Mark #${amendment} under consideration?` });
-  await expect(consider).toContainText(`This also reopens the decision on #${id}`);
-  await consider.getByLabel("Note").fill("Agreed to take it up.");
+  const step = stepOn(page, amendment);
+  await expect(step).toContainText(`Taking this up reopens #${id}, which is decided.`);
   decision = await replace(decision);
-  await consider.getByRole("button", { name: "Mark under consideration", exact: true }).click();
-  await expect(consider.getByRole("alert")).toContainText(
-    "The decisions this would reopen changed. Review the updated list, then confirm again.",
-  ); // shown again, on the decision that stands now
-  await expect(consider).toContainText(`This also reopens the decision on #${id}`);
+  await step.getByRole("button", { name: "Open the vote", exact: true }).click();
+  await expect(step.getByRole("alert")).toContainText("What opening this vote reopens has changed. Check it, then open the vote again.");
+  await expect(step).toContainText(`Taking this up reopens #${id}, which is decided.`);
   const snapshot = await (
     await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
   ).json();
   const parent = snapshot.sets.find((s: { id: string }) => s.id === set).proposals.find((p: { id: string }) => p.id === id);
   expect(parent.locked).toBe(true); // nothing was reopened
   expect(parent.statusHistory.at(-1).id).toBe(String(decision));
-  await consider.getByRole("button", { name: "Mark under consideration", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Marked under consideration.");
+  await openVote(page, amendment);
   await page.goto(`/#/${set}/p/${id}`);
-  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Under consideration");
+  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Vote open");
+
+  // The amendment is held over; a member who opens it later reads the date and the reason.
+  await page.goto(`/#/${set}/p/${amendment}`);
+  await step.getByRole("button", { name: "Hold over", exact: true }).click();
+  await step.getByLabel("Hold over until").fill("2099-01-07");
+  await step.getByLabel("Why?").fill("The bylaws counsel is away");
+  await step.getByRole("button", { name: "Hold over", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: `#${amendment} held over until 7 Jan 2099` })).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole("complementary", { name: "Actions and history" })).toContainText("The bylaws counsel is away");
 });
 
 // New term against the real Worker, on its own set so the rest of this file is untouched. The published text changes another line, so the
@@ -1980,7 +1981,7 @@ proposals:
       - { find: "We love cake.", replace: "We love cake and pie." }
 `);
   await page.getByRole("button", { name: "Check and seed" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Seeded 1 proposal(s)." }).first()).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Seeded 1 proposal(s)." }).first()).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Seed proposals" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Import a set" })).toHaveCount(0);
   expect(
@@ -2162,7 +2163,7 @@ template:
   const sheet = page.getByRole("dialog", { name: "Delete doomed?" });
   await sheet.getByLabel("Type doomed to confirm").fill("doomed");
   await sheet.getByRole("button", { name: "Delete doomed" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Deleted doomed." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Deleted doomed." })).toHaveCount(1);
   const left = await sets();
   expect(left).not.toContain("doomed");
   expect(left).toContain("kept");

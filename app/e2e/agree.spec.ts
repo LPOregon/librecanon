@@ -30,7 +30,7 @@ test("the chair previews wording and records it as agreed in one write, with no 
   await open(page);
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("under consideration")).toBeVisible();
+  await expect(dialog.getByText("vote open")).toBeVisible();
   await expect(
     dialog.getByText(`Recording replaces the wording of #${ID} with what the committee agreed; it does not decide #${ID}.`),
   ).toBeVisible();

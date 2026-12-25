@@ -125,6 +125,10 @@ test("the chair is told of an open vote, a held-over item come due and an amendm
     "#7: the vote is open",
     /^#8 was held over to 5 Jan(uary)? 2026$/,
   ]);
+  // An amendment has no note of its own: its row in its parent's is where the chair acts.
+  await waiting(page).getByRole("link", { name: "#9 is adopted" }).click();
+  await expect(page.locator('.margin-card[data-proposal-id="2"] [data-amendment="9"]').first()).toBeFocused();
+  await expect(page).toHaveURL(/\/text$/);
   await signIn(page, MEMBER);
   await page.reload();
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");

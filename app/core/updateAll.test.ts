@@ -94,7 +94,7 @@ describe("Update all", () => {
       expect(result.items[0]).toMatchObject({
         id: "1",
         outcome: "Skipped",
-        reason: expect.stringMatching(/under consideration or decided/),
+        reason: expect.stringMatching(/vote on this proposal is open, or it is decided/),
       });
   });
 

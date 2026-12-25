@@ -314,7 +314,7 @@ describe("missingRuleMessages", () => {
   it("names each blank committee rule, and says nothing when both are set", () => {
     expect(missingRuleMessages(undefined)).toHaveLength(2);
     expect(missingRuleMessages({ quorum: { label: "A majority" } })).toEqual([
-      "Warning: No committee recommendation rule is set: the decision sheet shows the Robert's Rules default.",
+      "Warning: No committee recommendation rule is set: New term shows the Robert's Rules default.",
     ]);
     expect(missingRuleMessages({ quorum: {}, recommendation: {} })).toHaveLength(2);
     expect(missingRuleMessages({ quorum: { label: "A" }, recommendation: { label: "B" } })).toEqual([]);

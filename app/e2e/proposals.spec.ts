@@ -277,7 +277,7 @@ test("the reader's views: Mine, Next call, Decided by date and Updated, each a c
   await patchBirthdayParty(page, (set) => {
     const p = (id: string) => set.proposals.find((x) => x.id === id)!;
     Object.assign(p("4.2"), { locked: true }); // under consideration
-    p("5").stateHistory.push({ event: "held-over", by: "E2E Chair", date: "2026-12-03", to: "2027-01-14", note: "Numbers to come" });
+    p("5").stateHistory.push({ event: "held-over", by: "E2E Chair", date: "2026-12-03", to: "2099-01-14", note: "Numbers to come" });
     for (const [id, date] of [
       ["2", "2026-11-19"],
       ["3", "2026-12-03"],
