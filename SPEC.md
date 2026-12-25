@@ -588,7 +588,12 @@ statuses:
   wording they amend is; below a decided level this reopens that decision (below). A proposal or amendment is not decided while an amendment to it, at any level below, is under
   consideration (`409 amendment-pending`, a data-integrity rule): the amendment is written on that
   wording, and deciding or replacing it would strand the amendment. It is checked inside the write's
-  transaction.
+  transaction. The author's own Edit is refused the same way when it changes the wording or the blanks; the title,
+  explanation and alternatives stay editable, the editor says so, and typing on the Text offers the author an amendment instead.
+  A document sent as its base has it and a blank no text uses are not wording. **Update to the current text** is not refused: it
+  carries the author's same change onto the new adopted text. A proposal that is behind is updated first, since an edit of it
+  sends the wording on the new text; so is one an amendment is typed on, and the card says so. If the new adopted text touched the sentence the amendment changes, folding the amendment in later can
+  answer `409 fold-conflict`; no text is lost.
   Members may still propose amendments to the fixed wording; doing so does not unlock the parent.
   An adopted amendment may be folded through the committee-authorized `/api/proposal/<n>/fold` path,
   preserving the earlier wording at its `bound_rev` and appending the resulting parent revision;
@@ -1840,7 +1845,8 @@ changes to that paragraph are hidden and are not touched. **Open in the full edi
 words over for blanks, alternatives, a second passage or a fuller explanation.
 - **Changing a proposal's wording.** **Change the wording** on a note, or a click on one's own
   changed words, puts the field on that proposal's wording. The author **Save**s; a chair
-  presses **Record as agreed wording** (§5), which leaves the title as it was. A proposal whose
+  presses **Record as agreed wording** (§5), which leaves the title as it was. Neither is offered
+  while an amendment to it is under consideration (§5): the author is offered an amendment. A proposal whose
   wording cannot be typed in place (a blank, an amendment, one that is behind and conflicts) opens
   the full editor. A click on someone else's changed or competing words opens their note; on touch,
   a click on one's own does too, so the keyboard does not open unasked.
@@ -1848,20 +1854,20 @@ words over for blanks, alternatives, a second passage or a fuller explanation.
 **Typing on someone else's proposal** (decided 2026-12-24; #181). The same field and card open on another person's proposal;
 who is typing and where the proposal stands decide what the button does. No one ever writes into another person's proposal by typing.
 
-- **One's own, being drafted:** **Save**.
+- **One's own, being drafted:** **Save**; **Propose as an amendment** while an amendment to it is under consideration.
 - **Someone else's, being drafted:** **Suggest to** its author by name. It goes to the chair instead when the proposal has no signed-in
   author, or its author is no longer a member or the chair (decided 2026-12-24, #181). Only people on the committee see it, and nothing is filed.
 - **Vote open:** **Propose as an amendment**, for those who may propose.
 - **Decided:** the same, with a line that this asks the committee to reopen it.
 - **Declared a minority report:** no field and no suggestion, since its wording is frozen (§5).
 - **Vote open or decided, for those who may not propose:** no field; the note says a voting member or the chair can ask the committee.
-- **The chair, on any undecided proposal:** **Record as agreed wording** (§5) as a second button. Where the chair is the one who reviews the
+- **The chair, on any undecided proposal with no amendment to it under consideration:** **Record as agreed wording** (§5) as a second button. Where the chair is the one who reviews the
   proposal's suggestions (no author is there to answer), the first button is the amendment, never a suggestion to themselves.
 - **Adopted text, for an alternate or non-voting member:** **Suggest** sends the wording to the chair as a private passage idea
   (`POST /api/passage-ideas` with a `draft`), titled as a proposal would be; the title and a one-line reason are optional. The chair finds it under **Waiting for you** and
   files it from the idea's page. This replaces **Suggest wording** on a selection and the editor's capture mode (2026-12-05, #119 S7).
 
-A private suggestion never becomes a public amendment by itself. When the vote opens under typed words the card says so, sends nothing, and offers
+A private suggestion never becomes a public amendment by itself. When the vote opens under typed words, on the proposal or, for its author, on an amendment to it, the card says so, sends nothing, and offers
 **Propose as an amendment instead** as a separate button; the reverse is offered when a proposal returns to drafting.
 
 **Answering a suggestion** (decided 2026-12-24; #181). The proposal's note shows each open suggestion as a redline. Whoever reviews it
@@ -2802,7 +2808,8 @@ notice sentence. Every name, rule and argument in it is invented.
   releases it; a third-level amendment is refused (`400 third-degree`) and Amend is not offered on
   a second-level amendment; sibling amendments, and an amendment whose parent is a draft, may be
   under consideration at once; a proposal or amendment is not decided while an amendment to it is
-  at any level below, under consideration (`409 amendment-pending`); reconsidering an amendment reopens each decided
+  at any level below, under consideration (`409 amendment-pending`), and its author cannot change its wording then, though the
+  title and explanation can still change; reconsidering an amendment reopens each decided
   level above it in one write, and so does putting an amendment under consideration below a decided
   level, which needs a note (`409 parent-decided` without one), each checked again at commit; both
   name the decisions above that the chair confirmed (`reopens`), and any other set refuses the whole

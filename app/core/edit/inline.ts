@@ -1,5 +1,6 @@
 // The Text screen's rules for changing a sentence in place: what is drawn and counted, what competes, the title a typed
 // change gets, the one-line reason, and who may type on whose wording. Pure; no Svelte.
+import { votedBelow } from "../chairStep";
 import { articlesTouched, citeParts } from "../compute";
 import { isDecided, placedInPackage } from "../decision";
 import { cutText } from "../format";
@@ -156,9 +157,10 @@ export function typeOn(
   // Where names are hidden only the record knows whose it is.
   const own = isOwn(p, who) || (who.mayPropose && standing?.proposer === "self");
   const voting = p.locked || decided;
-  const save = own && !p.locked;
-  const agree = who.chair && !decided;
-  const amend = who.mayPropose && !save && (voting || !!standing?.reviews);
+  const waits = !!votedBelow(set, p); // an amendment under a vote is written on this wording
+  const save = own && !p.locked && !waits;
+  const agree = who.chair && !decided && !waits;
+  const amend = who.mayPropose && !save && (own || voting || !!standing?.reviews);
   const others = !own && !voting && who.mayComment;
   const suggest = others && !!standing?.canSuggest && !standing.reviews;
   if (!save && !agree && !amend && !suggest && !(others && !standing)) return null;

@@ -49,6 +49,7 @@
     wordingOver,
     type Pins,
   } from "../../core/edit/passageSources";
+  import { votedBelow } from "../../core/chairStep";
   import { articlesTouched, combineSet, isSwappable, shortCite, softText, subUnitOf } from "../../core/compute";
   import { docTitle, missingRequiredHeadings } from "../../core/report";
   import {
@@ -181,6 +182,7 @@
       !liveSet.proposals.find((p) => p.id === proposal?.id)?.minorityReport,
   );
   const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
+  const pendingBelow = $derived(proposal && votedBelow(liveSet, proposal));
   const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
   const uid = $props.id();
 
@@ -1517,6 +1519,7 @@
           break;
         case "refused":
           if (out.refusal.error === "signed-out") session.set(null);
+          if (out.refusal.error === "amendment-pending") void refreshSnapshot().catch(() => {}); // the notice then names the amendment
           error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
           break;
         case "uncertain":
@@ -1741,7 +1744,7 @@
 {/snippet}
 
 {#snippet filingNotice()}
-  Your name and this wording become part of the permanent record.{#if $snapshot?.visibility === "redacted"}
+  Your name and this wording become part of the permanent record. {#if $snapshot?.visibility === "redacted"}
     Names are hidden on this site, but a name or email address you type here stays visible.
   {/if}
 {/snippet}
@@ -1778,6 +1781,15 @@
   {#if warnThird}<p role="alert">
       The app supports two levels of amendment. Amend the proposal or the amendment this one amends instead, or ask the chair to record
       agreed wording.
+    </p>{/if}
+  {#if mode === "edit" && pendingBelow}<p role="status">
+      The vote on #{pendingBelow.id}, an amendment to this wording, is open.
+      {#if proposal?.behind && proposal.behind.result !== "rebased"}The text this was written on has also changed, so nothing can be saved
+        here until the vote is decided.
+      {:else}Until it is decided you can change the title and explanation, but not the wording or its blanks. To change those, choose Amend
+        on the proposal’s page.
+        {#if proposal?.behind}The text this was written on has also changed: choose Update to the current text there before you save
+          anything here.{/if}{/if}
     </p>{/if}
   {#if elsewhere}<p role="alert">
       This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.

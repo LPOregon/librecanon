@@ -28,6 +28,10 @@ const openAbove = (set: SetSnapshot, p: SnapProposal): boolean => {
 const below = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
   set.proposals.filter((c) => c.parentId === p.id).flatMap((c) => [c, ...below(set, c)]);
 
+/** An amendment below, at any depth, whose vote is open: until it is decided this wording stays as it is (SPEC §5). */
+export const votedBelow = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined =>
+  below(set, p).find((c) => c.state === "open" && c.locked && !isDecided(set, c));
+
 /** `meeting`: the bar records in one step, so an item with nothing above it to reopen needs no open vote first (SPEC §5). */
 export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefined, meeting = false): Step => {
   const chair = role === "chair";
@@ -49,9 +53,7 @@ export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefin
   if (unfolded[0]) return { kind: "first", child: unfolded[0], why: "fold" };
   // Adopting an amendment folds it, which would strand an undecided one below, so there a held-over one blocks as well.
   // An open vote anywhere below blocks too, held over or not: the Worker refuses a result here as `amendment-pending`.
-  const blocking =
-    undecided.find((c) => p.parentId !== undefined || !heldNow(set, c)) ??
-    below(set, p).find((c) => c.state === "open" && c.locked && !isDecided(set, c));
+  const blocking = undecided.find((c) => p.parentId !== undefined || !heldNow(set, c)) ?? votedBelow(set, p);
   if (blocking) return { kind: "first", child: blocking, why: "decide" };
   const reopens = reopensAbove(set, p);
   if (p.locked || (meeting && !reopens.length)) return { kind: "open", chair, outcomes, reopens };

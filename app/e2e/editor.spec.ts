@@ -1,6 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { chooseSection, failSnapshot, birthdayParty, mockWrites, patch, proposal, signIn, selectSentence, fullEditor } from "./helpers";
+import {
+  chooseSection,
+  failSnapshot,
+  birthdayParty,
+  mockWrites,
+  patch,
+  proposal,
+  signIn,
+  selectSentence,
+  fullEditor,
+  voteOpenOn,
+} from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
 const AUTHOR = "Wren Ashby";
@@ -139,6 +150,25 @@ test("a stale edit says someone changed it and retains the draft, including afte
   await page.reload();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   await expect(page.getByRole("dialog", { name: "Edit #4.2" }).getByLabel("Your wording").first()).toHaveValue("My retained draft.");
+});
+
+test("an edit says the wording waits while the vote on an amendment to it is open, and keeps what was typed", async ({ page }) => {
+  let open = false;
+  await patch(page, (json) => {
+    if (open) voteOpenOn(json, "9", "4.2");
+  });
+  await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "amendment-pending" } }]);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByLabel("Your wording").first().fill("My retained draft.");
+  await dialog.getByLabel("Justification").fill("Why.");
+  open = true;
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("The vote on an amendment to this wording is open.");
+  await expect(dialog.getByText("The vote on #9, an amendment to this wording, is open.")).toBeVisible();
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue("My retained draft.");
 });
 
 test("a 401 during edit signs the person out and preserves the draft", async ({ page }) => {

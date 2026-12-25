@@ -345,6 +345,8 @@ const REVIEWED: Record<string, Record<string, number>> = {
     scope: 4,
   },
   "worker/propose.ts": {
+    CONSIDERING_BELOW: 1,
+    "prepare(CONSIDERING_BELOW)": 1,
     NOT_DECLARED: 2,
     'ids.map(() => "?").join(",")': 1,
     'withText ? ", text" : ""': 1,

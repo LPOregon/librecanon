@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { applyEdits } from "../core/edit/draft";
-import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn, voteOpenOn } from "./helpers";
 
 // Slice 1 of two-verbs, writing (SPEC §9): a sentence is changed by typing on it.
 const DEBT = "No one may commit the Party to a debt above one thousand dollars that the budget does not provide for.";
@@ -281,6 +281,66 @@ test("an author saves their own wording on the paragraph", async ({ page }) => {
   await expect(note(page, "7").locator(".note-head")).toBeFocused();
 });
 
+test("an author whose wording has an amendment under consideration proposes an amendment instead", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await patch(page, (json) => voteOpenOn(json, "9", "7"));
+  const sent = await mockWrites(page);
+  await toText(page);
+  await changeOwn(page, "7");
+  await field(page).press("End");
+  await field(page).press("ArrowLeft");
+  await field(page).pressSequentially(" at all");
+  await expect(card(page).getByRole("button", { name: "Save" })).toHaveCount(0);
+  await card(page).getByRole("button", { name: "Propose as an amendment" }).click();
+  await expect.poll(() => sent.map((s) => s.path)).toEqual(["/api/propose"]);
+  expect(sent[0]!.body).toMatchObject({ parent: 15 });
+});
+
+for (const reload of [false, true])
+  test(`words typed before the vote on an amendment opened can go as one${reload ? ", also after a reload" : ""}`, async ({ page }) => {
+    await signIn(page, MEMBER);
+    let open = false;
+    await patch(page, (json) => {
+      if (open) voteOpenOn(json, "9", "7");
+    });
+    const sent = await mockWrites(page, [{ path: "/api/proposal/15/edit", status: 409, json: { error: "amendment-pending" } }]);
+    await toText(page);
+    await changeOwn(page, "7");
+    await field(page).press("End");
+    await field(page).pressSequentially(" Always.");
+    await card(page).getByRole("button", { name: "Change", exact: true }).click();
+    await card(page).getByLabel("Title").fill("The proposal renamed");
+    open = true;
+    if (reload) {
+      await page.reload();
+      await changeOwn(page, "7");
+    } else await card(page).getByRole("button", { name: "Save" }).click();
+    await expect(card(page).getByText("The wording of #7 can’t be changed now. Your words are kept.")).toBeVisible();
+    await expect(field(page)).toHaveValue(/ Always\.$/);
+    await expect(card(page).getByRole("button", { name: "Save" })).toHaveCount(0);
+    await expect(card(page).getByRole("button", { name: "Open in the full editor" })).toHaveCount(0);
+    await card(page).getByRole("button", { name: "Propose as an amendment instead" }).click();
+    await expect(page.getByText("You are typing on your wording in #7.")).toBeVisible();
+    await card(page).getByRole("button", { name: "Propose as an amendment", exact: true }).click();
+    await expect.poll(() => sent.at(-1)?.path).toBe("/api/propose");
+    expect(sent.at(-1)!.body).toMatchObject({ parent: 15 });
+    expect(sent.at(-1)!.body["title"]).not.toBe("The proposal renamed");
+  });
+
+test("an amendment to a proposal that is behind waits for its update", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await patch(page, (json) => {
+    voteOpenOn(json, "9", "7");
+    proposal(json, "7").behind = { onto: "adopted", result: "rebased" };
+  });
+  await toText(page);
+  await changeOwn(page, "7");
+  await field(page).press("End");
+  await field(page).pressSequentially(" Always.");
+  await expect(card(page).getByText("#7 is behind: it is updated on its page first")).toBeVisible();
+  await expect(card(page).getByRole("button", { name: "Propose as an amendment" })).toBeDisabled();
+});
+
 test("a chair records another author's wording as agreed", async ({ page }) => {
   await signIn(page, CHAIR);
   const sent = await mockWrites(page);
@@ -470,7 +530,7 @@ test("a proposal locked underneath says so, and keeps the words", async ({ page 
   await card(page).getByRole("button", { name: "Save" }).click();
   locked = true;
   await page.getByRole("button", { name: "Check the record" }).click();
-  await expect(card(page).getByText("#7 can no longer be changed here.")).toBeVisible();
+  await expect(card(page).getByText("The wording of #7 can’t be changed now. Your words are kept.")).toBeVisible();
   await expect(field(page)).toHaveValue(/ Always\.$/);
   await page.reload();
   await expect(page.getByRole("textbox", { name: /You typed this on #7/ })).toHaveValue(/ Always\./);

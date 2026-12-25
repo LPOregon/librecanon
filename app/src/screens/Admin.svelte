@@ -715,7 +715,7 @@
 
 {#snippet cannotSignIn(p: Person)}
   {#if unmatched?.has(p.id)}<span class="help warn">
-      Cannot sign in: their address is not on the sign-in list.{#if !set && !p.admin && !p.founding}
+      Cannot sign in: their address is not on the sign-in list. {#if !set && !p.admin && !p.founding}
         Add it again on the Admin page of a set they belong to.{/if}
     </span>{/if}
 {/snippet}
@@ -1177,7 +1177,7 @@
       </p>{/if}
     {#if isAdmin}<p>
         <strong>Remove entirely</strong> takes away their role in every set{removing.admin ? " and their admin rights" : ""}, and their
-        place on the sign-in list.{#if !set}
+        place on the sign-in list. {#if !set}
           Records they wrote keep their name.{/if}
       </p>{/if}
     <div class="actions">

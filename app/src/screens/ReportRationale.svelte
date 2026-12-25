@@ -190,7 +190,7 @@
             {view?.canAccept
               ? "It is listed above with your name; as chair you can then accept it for the Report."
               : "The committee sees it with your name. The chair accepts one as written."} To change the voted wording, amend or undo the decision
-            on the proposal instead.{#if redacted}
+            on the proposal instead. {#if redacted}
               The Report hides names on this site, but a name or email address you type here stays visible.{/if}
           </span>
         </label>

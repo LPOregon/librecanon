@@ -8,6 +8,7 @@ import { inputProblems } from "../core/merge/blank-lines";
 import { splitlines } from "../core/merge/merge";
 import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../core/hash";
+import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
@@ -437,6 +438,22 @@ export async function propose(ctx: Ctx): Promise<Response> {
   return refuse(409, "conflict");
 }
 
+/** The wording of a revision as comparable text: each document's text by id, and the blanks, both in a fixed order. */
+export const wordingKey = (changes: Array<{ docId: string; text: string }>, blanks: Record<string, unknown>): string =>
+  JSON.stringify([
+    changes.map((c) => [c.docId, c.text]).sort(([a], [b]) => String(a).localeCompare(String(b))),
+    Object.keys(blanks)
+      .sort()
+      .map((k) => [k, blanks[k]]),
+  ]);
+
+/** `wordingKey` without what says nothing: a document sent as its base has it, and a blank no text uses. */
+async function heldWording(changes: Change[], blanks: Record<string, unknown>): Promise<string> {
+  const same = await Promise.all(changes.map(async (c) => (await sha256Hex(c.text)) === c.baseSha));
+  const held = changes.filter((_, i) => !same[i]);
+  return wordingKey(held, Object.fromEntries(Object.entries(blanks).filter(([name]) => held.some((c) => c.text.includes(`[[${name}]]`)))));
+}
+
 /** POST /api/proposal/<number>/edit {set, expectedRev, ...draft}: the author appends a revision to an unlocked draft. */
 export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> {
   const { db, member, body, now } = ctx;
@@ -457,11 +474,13 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     passed_first: string | null;
     origin_text: string | null;
     report_number: string | null;
+    changes_json: string;
+    blanks_json: string;
   };
-  const check = async (): Promise<Response | { row: Row; bases: Bases }> => {
+  const check = async (): Promise<Response | { row: Row; bases: Bases; rewords: boolean }> => {
     const row = await db
       .prepare(
-        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.origin_text, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
+        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.origin_text, r.report_number, r.changes_json, r.blanks_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
       )
       .bind(set, Number(numberText))
       .first<Row>();
@@ -472,14 +491,18 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     if (row.passed_first !== null) return refuse(409, "passed-first");
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
+    // The amendment is written on this wording; the title and explanation stay the author's (SPEC §5).
+    const rewords =
+      (await heldWording(draft.changes, draft.blanks)) !== (await heldWording(JSON.parse(row.changes_json), JSON.parse(row.blanks_json)));
+    if (rewords && (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first())) return refuse(409, "amendment-pending");
     const bases = await chainBases(db, set, row.parent_id);
     const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives, row.id));
-    return refusal ?? { row, bases };
+    return refusal ?? { row, bases, rewords };
   };
 
   const first = await check();
   if (first instanceof Response) return first;
-  const { row, bases } = first;
+  const { row, bases, rewords } = first;
   const rev = row.current_rev + 1;
   const roles = MAY.propose;
   const done = await commitStored(
@@ -494,6 +517,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
         row.current_rev,
         row.proposer_fingerprint,
       ), // the author the right was judged on
+      ...(rewords ? [guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id)] : []),
       ...baseGuards(db, set, draft.changes, bases),
       revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
       db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),

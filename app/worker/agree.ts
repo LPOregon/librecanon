@@ -2,7 +2,7 @@
 // revision of the same item. It is not a decision, not a motion and not an amendment: the item keeps its number, parent, status and lock, and
 // the replaced wording stays in the history. One transaction; a write that lost a race fails whole, then is explained from what is there now.
 import { IDEA_ID } from "../core/passageIdeas";
-import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Bases, type Draft } from "./propose";
+import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Bases, type Draft, wordingKey } from "./propose";
 import { refuse } from "./read";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { badDate, decisionDate } from "./status";
@@ -42,15 +42,6 @@ type Row = {
   report_number: string | null;
   changes_json: string;
 };
-
-/** The wording of a revision as comparable text: each document's text by id, and the blanks, both in a fixed order. */
-const wordingKey = (changes: Array<{ docId: string; text: string }>, blanks: Record<string, unknown>): string =>
-  JSON.stringify([
-    changes.map((c) => [c.docId, c.text]).sort(([a], [b]) => String(a).localeCompare(String(b))),
-    Object.keys(blanks)
-      .sort()
-      .map((k) => [k, blanks[k]]),
-  ]);
 
 /** An adopted amendment to the item that has not been folded in yet (?1 set, ?2 the item, then the ids of the statuses that enable folding): folding would rebase it onto wording it was not written on. */
 const adoptedChild = (ids: readonly string[]) =>

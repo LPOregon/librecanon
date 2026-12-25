@@ -235,7 +235,8 @@
   $effect(() => {
     const [d, can] = [typing, typingHow];
     if (!d || !can || !$session || reading) return;
-    const offeredNow = d.mode === "suggest" ? can.suggest : d.mode === "amend" ? can.amend : true;
+    const offeredNow =
+      d.mode === "suggest" ? can.suggest : d.mode === "amend" ? can.amend : d.mode === "edit" ? can.save || !can.amend : true;
     if (offeredNow) return void (settledKey = keyOf(d));
     if (d.filingKey || (isDirty(d) && settledKey === keyOf(d))) return;
     const mode = can.save ? "edit" : can.amend ? "amend" : can.suggest ? "suggest" : null;
@@ -243,8 +244,8 @@
   });
   /** The words typed as one kind of send carried on as another, unless this browser holds other words there already. */
   function carryOn(d: TextDraft, mode: TextDraft["mode"]): TextDraft | null {
-    // An amendment's title is its own: the author's next wording does not rename the proposal.
-    const next: TextDraft = { ...d, mode, filingKey: undefined, ...(mode === "edit" && { title: null }) };
+    // An amendment's title is its own: it does not rename the proposal, nor the proposal's title name an amendment.
+    const next: TextDraft = { ...d, mode, filingKey: undefined, ...((mode === "edit" || d.mode === "edit") && { title: null }) };
     const there = restore(set, { ...next, text: d.initial, title: null, reason: "" }, typingOn);
     if (there === "full" || isDirty(there)) {
       toaster?.show("This browser holds another change for this paragraph. Copy these words, then discard them to go on with it.");
@@ -538,7 +539,8 @@
 
   const captionOf = (d: TextDraft): string => {
     if (d.target) {
-      const whose = d.mode !== "edit" && typingOn ? (typist.redacted ? "the author's" : `${typingOn.author}'s`) : "your";
+      const mine = !!typingOn && (isOwn(typingOn, typist) || standing?.proposer === "self");
+      const whose = d.mode !== "edit" && typingOn && !mine ? (typist.redacted ? "the author's" : `${typingOn.author}'s`) : "your";
       return `You are typing on ${whose} wording in #${d.target.id}.`;
     }
     const others = drawn.some((p) => p.edits[cur.id]!.some((e) => touchesHunk(e, d)));
@@ -579,7 +581,7 @@
         ? typist.mayPropose
           ? "new"
           : "idea"
-        : isOwn(target, typist) && !target.locked
+        : typeOn(set, target, cur.id, [start, end], typist)?.save
           ? "edit"
           : typeOn(set, target, cur.id, [start, end], typist)?.amend
             ? "amend"
@@ -601,8 +603,14 @@
     let kept = restore(set, d, target);
     // Words typed before a vote opened or closed are stored as what they were then, also on one's own proposal.
     if (target && kept !== "full" && !isDirty(kept))
-      for (const mode of ["suggest", "amend", ...(typist.redacted && typist.mayPropose ? (["edit"] as const) : [])] as const) {
-        const other = mode === d.mode ? "full" : restore(set, { ...d, mode }, target);
+      for (const mode of [
+        "suggest",
+        "amend",
+        ...(typist.mayPropose && (typist.redacted || !target.locked) ? (["edit"] as const) : []),
+      ] as const) {
+        if (mode === d.mode) continue;
+        const other = restore(set, { ...d, mode }, target);
+        if (other === "full" && mode === "edit") return openFull({ ...d, mode });
         if (other !== "full" && isDirty(other)) {
           kept = other;
           break;
@@ -1305,7 +1313,7 @@
       <p class="meta">{listed(on.map((p) => p.id))} already {on.length === 1 ? "changes" : "change"} this sentence.</p>
       {#each on.filter((p) => typeOn(set, p, cur.id, span, typist)) as p (p.id)}
         <button type="button" class="btn" onclick={() => changeWording(p, ...span)}>
-          {typist.redacted || (isOwn(p, typist) && !p.locked)
+          {typist.redacted || typeOn(set, p, cur.id, span, typist)?.save
             ? "Change"
             : typeOn(set, p, cur.id, span, typist)?.amend
               ? "Propose an amendment to"

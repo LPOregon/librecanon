@@ -26,7 +26,7 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 
 The chair's next step is shown on the proposal, here and in its note on Text, one step at a time.
 
-1. **Open.** The author can change the wording, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later in the same cycle.
+1. **Open.** The author can change the wording, unless the vote on an amendment to it is open, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later in the same cycle.
 2. **Vote open.** The chair chooses **Open the vote** when the committee takes it up. The wording is frozen: a change goes in as an amendment, or the chair records it as the wording the committee agreed. **Close the vote** lets the author change it again without a decision.
 3. **Decided.** After the committee decides in its meeting, the chair chooses the outcome and how it was decided. The record keeps both, with the exact wording.
 4. **Reported.** A recommended proposal needs its Report explanation (below) before an edition can be published.
@@ -52,7 +52,7 @@ This page also has, for the chair:
 
 ## Changing a proposal, and commenting on it
 
-- **Change the wording**, in the proposal's note on Text, is for everyone with a role. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open.
+- **Change the wording**, in the proposal's note on Text, is for everyone with a role. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open. While the vote on an amendment to it is open, the author can change the title and explanation but not the wording: a change typed on Text goes in as an amendment.
 - **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If the author has left the committee, the chair answers instead. If it is declined, a voting member or the chair can still ask the committee to decide, which files it as an amendment.
 - **An amendment** has its own wording and its own decision. It shows *amends #N* and joins the proposal's wording only if it is adopted and folded in. **Amend** here files one in the full editor.
 - **An alternative to #N** is a separate proposal: the committee chooses between it and #N, one or the other. To file one, start a new proposal in the full editor and pick **Competing version of**.

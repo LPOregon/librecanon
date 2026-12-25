@@ -181,6 +181,28 @@ describe("typeOn", () => {
     expect(sends(chair, locked)).toBe("agree amend");
     for (const who of [alternate, nonVoting]) expect(sends(who, locked, theirs)).toBeNull();
   });
+  it("offers the author an amendment, not a save, while the vote on an amendment below is open", () => {
+    const below = (patch: Partial<SnapProposal>) => {
+      const set = patched("1", { parentId: "4.0", ...patch });
+      const how = typeOn(set, get(set, "4.0"), DOC, range, author)!;
+      return [how.save, how.amend];
+    };
+    expect(below(locked)).toEqual([false, true]);
+    expect(below({})).toEqual([true, false]);
+    expect(below(decided)).toEqual([true, false]);
+    expect(below({ ...locked, state: "withdrawn" })).toEqual([true, false]);
+  });
+  it("offers no agreed wording while the vote on an amendment below is open", () => {
+    const set = patched("1", { parentId: "4.0", ...locked });
+    const how = (who: Typist, standing?: Standing) => {
+      const { save, agree, amend, suggest } = typeOn(set, get(set, "4.0"), DOC, range, who, standing)!;
+      return { save, agree, amend, suggest };
+    };
+    const amendOnly = { save: false, agree: false, amend: true, suggest: false };
+    expect(how({ ...author, chair: true })).toEqual(amendOnly);
+    expect(how({ ...author, redacted: true }, { ...theirs, proposer: "self" })).toEqual(amendOnly);
+    expect(how(chair, theirs)).toEqual({ save: false, agree: false, amend: false, suggest: true });
+  });
   it("says a decided one is reopened", () => {
     for (const who of [author, member, chair, both]) expect(sends(who, decided)).toBe("amend reopens");
     for (const who of [alternate, nonVoting]) expect(sends(who, decided, theirs)).toBeNull();

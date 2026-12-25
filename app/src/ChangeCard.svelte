@@ -133,9 +133,10 @@
   );
   /** What these words can still be sent as, when not as what they were typed as. Pressed on purpose: a private suggestion never turns public by itself. */
   const other = $derived.by((): Other | null => {
-    if (!beside || main || reading || unsettled || signedOut || isStale || busy) return null;
+    if (!p || (!beside && agree) || main || reading || unsettled || signedOut || isStale || busy) return null;
     if (can?.save) return "edit";
-    if (d.mode === "suggest") return can?.amend ? "amend" : null;
+    if (d.mode !== "amend" && can?.amend) return "amend";
+    if (d.mode === "suggest") return null;
     return can?.suggest ? "suggest" : null;
   });
   $effect(() => {
@@ -160,8 +161,10 @@
       problems.length > 0 ||
       ["pending", "uncertain"].includes($writeRecovery ?? ""),
   );
+  // The Worker hashes the stored text of a proposal that is behind, not the one on screen. A send already tried is pressed again to settle it.
+  const behind = $derived(main === "amend" && !unanswered && !!p?.behind);
   /** Whether `how` cannot be sent now. A suggestion or an amendment may ask for the adopted wording back. */
-  const offFor = (how: How) => off || (adoptedAgain && (how === "save" || how === "agree"));
+  const offFor = (how: How) => off || (how === "amend" && behind) || (adoptedAgain && (how === "save" || how === "agree"));
   const askReason = $derived(
     main !== null &&
       main !== "suggest" &&
@@ -269,8 +272,8 @@
           patch({ filingKey: undefined });
           error = "An earlier wording of this already reached the chair. Press Suggest only to send these words as well.";
         } else error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
-        // The committee started considering it, or it became a minority report, meanwhile: the page must know, to offer what can still be done with the words.
-        if (["locked", "minority-report"].includes(out.refusal.error)) await refreshSnapshot().catch(() => {});
+        // The committee started considering it or an amendment to it, or it became a minority report, meanwhile: the page must know, to offer what can still be done with the words.
+        if (["locked", "minority-report", "amendment-pending"].includes(out.refusal.error)) await refreshSnapshot().catch(() => {});
         if (how === "new" || how === "amend") await settleKey(fresh, draft, patch);
         // Refused at its first try, a suggestion or an idea is not on the record. A later refusal of a suggestion is settled above.
         else if (keyed && fresh) patch({ filingKey: undefined });
@@ -371,6 +374,7 @@
     <div class="notice" role="status">
       {#if other === "edit"}These words were typed beside #{p?.id}, which is yours to change.
       {:else if d.mode === "suggest"}#{p?.id} no longer takes suggestions. Your words are kept, and nothing was sent.
+      {:else if other === "amend"}The wording of #{p?.id} can’t be changed now. Your words are kept.
       {:else}#{p?.id} is still being drafted, so these words can go to {to || "its author"} instead of the committee.{/if}
       <button
         type="button"
@@ -385,6 +389,10 @@
       </button>
     </div>
   {:else if closed && !unsettled && !isStale && !busy}<p class="notice">#{d.target?.id} can no longer be changed here.</p>{/if}
+  {#if behind && !isStale && !busy && p}<p class="notice" role="status">
+      #{p.id} is behind: it is updated on <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>its page</a> first, by its author, the
+      chair or an admin. Your words are kept, and are listed above the text to copy afterwards.
+    </p>{/if}
   {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
   {#if unread}<p class="notice" role="alert">
       Couldn’t check whether this was sent. Your words are kept.
@@ -414,7 +422,7 @@
     {/if}
     {#if agree && !inMeeting}{@render agreeButton()}{/if}
     <button type="button" class="btn is-plain" disabled={busy} onclick={onDiscard}>Discard</button>
-    {#if d.mode === "suggest" ? agree : d.mode !== "idea"}
+    {#if d.mode === "suggest" ? agree : d.mode !== "idea" && !other}
       <button type="button" class="btn is-plain is-wrap" disabled={busy || signedOut || isStale || unsettled} onclick={onFull}>
         {d.mode === "suggest" ? "Record agreed wording in the full editor" : "Open in the full editor"}
       </button>

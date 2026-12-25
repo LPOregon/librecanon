@@ -553,7 +553,7 @@
       {draft ? "Resume your draft" : "Suggest wording"}
     </button>
     <p class="help">
-      Suggest wording offers text for the author or chair to use.{#if mayPropose($session, set.id)}
+      Suggest wording offers text for the author or chair to use. {#if mayPropose($session, set.id)}
         Amend files a separate proposal for the committee to decide.{/if}
     </p>
   {/if}

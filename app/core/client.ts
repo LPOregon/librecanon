@@ -418,7 +418,8 @@ const WORDS: Record<string, string> = {
 
   "third-degree":
     "The app supports two levels of amendment. Amend the proposal or its first-level amendment instead, or ask the chair to record agreed wording.",
-  "amendment-pending": "The vote on an amendment to this wording is open. Decide it first; otherwise it would lose the wording it amends.",
+  "amendment-pending":
+    "The vote on an amendment to this wording is open. It has to be decided first; otherwise it would lose the wording it amends.",
   "amendment-adopted": "An adopted amendment to this proposal has not been folded in yet. Fold it in first, then record the wording.",
   "manner-required": "Say how it was decided: by consensus, a count of yes and no, a roll call, or without objection.",
   "note-required": "Say why you are acting on someone else's draft.",

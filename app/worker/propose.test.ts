@@ -7,6 +7,7 @@ import { sha256Hex } from "../core/hash";
 import { addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
+import { afterBatch } from "./testkit";
 import { handleWrite, type WriteDeps } from "./write";
 
 let t: TestDb;
@@ -613,6 +614,92 @@ describe("POST /api/proposal/<n>/edit", () => {
     );
     expect(res.status).toBe(403);
     expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  describe("while an amendment to it is under consideration", () => {
+    const amended = async () => {
+      await made();
+      const parentText = BASE.replace("One.", "Uno.");
+      const res = await propose({ parent: 1, changes: [await change("bylaws", parentText.replace("Two.", "Zwei."), parentText)] }, LEE);
+      expect(res.status, await res.clone().text()).toBe(201);
+    };
+    const reworded = async (d?: WriteDeps) => edit(1, { changes: [await change("bylaws", BASE.replace("One.", "Eins."))] }, PAT, d);
+    const refused = async (res: Response) => {
+      expect([res.status, await json(res)]).toEqual([409, { error: "amendment-pending" }]);
+      expect(await one("SELECT current_rev FROM proposals WHERE id = 'A'")).toEqual({ current_rev: 1 });
+    };
+
+    it("refuses new wording until the amendment's vote is closed", async () => {
+      await amended();
+      await lockIt("A.a1", "considering");
+      await refused(await reworded());
+      await lockIt("A.a1", "draft");
+      expect((await reworded()).status).toBe(201);
+    });
+
+    it("refuses new wording when the amendment's vote opens just after the check", async () => {
+      await amended();
+      // The 2nd batch reads the texts it is written on, after the check for amendments.
+      await refused(await reworded(deps({ db: afterBatch(t.db, 2, () => lockIt("A.a1", "considering")) })));
+    });
+
+    it("takes a new title and explanation on the same wording", async () => {
+      await amended();
+      await lockIt("A.a1", "considering");
+      const res = await edit(1, { title: "Clearer", changes: [await change("bylaws", BASE.replace("One.", "Uno."))] });
+      expect(res.status, await res.clone().text()).toBe(201);
+    });
+
+    it("takes a title sent with an unchanged document and a blank no text uses", async () => {
+      await amended();
+      await lockIt("A.a1", "considering");
+      const res = await edit(1, {
+        title: "Clearer",
+        changes: [await change("bylaws", BASE.replace("One.", "Uno.")), await change("rules", RULES, RULES)],
+        blanks: { N: { label: "Number", candidates: ["5"] } },
+      });
+      expect(res.status, await res.clone().text()).toBe(201);
+    });
+
+    it("refuses a change in a second document", async () => {
+      await amended();
+      await lockIt("A.a1", "considering");
+      const changes = [
+        await change("bylaws", BASE.replace("One.", "Uno.")),
+        await change("rules", RULES.replace("Alpha.", "Beta."), RULES),
+      ];
+      await refused(await edit(1, { changes }));
+    });
+
+    it("refuses a change to a blank alone", async () => {
+      await seed();
+      const changes = [await change("bylaws", BASE.replace("One.", "[[N]]."))];
+      const blanks = (candidate: string) => ({ N: { label: "Number", candidates: [candidate] } });
+      expect((await propose({ changes, blanks: blanks("5") })).status).toBe(201);
+      const parentText = BASE.replace("One.", "[[N]].");
+      const below = await propose({ parent: 1, changes: [await change("bylaws", parentText.replace("Two.", "Zwei."), parentText)] }, LEE);
+      expect(below.status, await below.clone().text()).toBe(201);
+      await lockIt("A.a1", "considering");
+      await refused(await edit(1, { changes, blanks: blanks("6") }));
+      expect((await edit(1, { title: "Clearer", changes, blanks: blanks("5") })).status).toBe(201);
+    });
+
+    it("refuses any edit of a proposal that is behind, since it sends the wording on the new text", async () => {
+      await amended();
+      await lockIt("A.a1", "considering");
+      const base = BASE + "Three.\n";
+      await setDocument(t.db, "birthday-party", "bylaws", base);
+      await refused(await edit(1, { title: "Clearer", changes: [await change("bylaws", base.replace("One.", "Uno."), base)] }));
+    });
+
+    it("refuses new wording for a vote two levels below", async () => {
+      await amended();
+      const text = BASE.replace("One.", "Uno.").replace("Two.", "Zwei.");
+      const res = await propose({ parent: 2, changes: [await change("bylaws", text.replace("Zwei.", "Dos."), text)] }, LEE);
+      expect(res.status, await res.clone().text()).toBe(201);
+      await lockIt("A.a1.a1", "considering");
+      await refused(await reworded());
+    });
   });
 
   it("is refused, with nothing written, when the chair puts the wording under consideration just after the check", async () => {

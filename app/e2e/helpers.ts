@@ -195,3 +195,13 @@ export async function fullEditor(page: Page) {
     .first()
     .focus();
 }
+
+/** Makes #`id` an amendment to #`parentId` with its vote open. */
+export const voteOpenOn = (json: any, id: string, parentId: string) =>
+  Object.assign(proposal(json, id), {
+    parentId,
+    depth: 1,
+    status: "pending",
+    locked: true,
+    considerationHistory: [{ id: "1", action: "begin", boundRev: 1, by: "Chris Chair", date: "2026-12-20" }],
+  });

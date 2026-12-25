@@ -76,7 +76,7 @@
 <Sheet bind:open title="Set report order" {footer}>
   <p class="help">
     The order in which the committee considers and presents the recommended proposals. Drag a row, or use the arrows. Ones recommended later
-    follow, by number.{#if toRatify.size}
+    follow, by number. {#if toRatify.size}
       Items to ratify come first; each part keeps its own order.{/if}
   </p>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
