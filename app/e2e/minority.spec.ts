@@ -1,6 +1,6 @@
 // Minority reports on the Proposal page (SPEC §5; RONR 51:64-71).
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, mockWrites, patch, proposal, signIn } from "./helpers";
+import { birthdayParty, mockWrites, patch, proposal, signIn, railAction, recordAction } from "./helpers";
 
 const aside = (page: Page) => page.getByRole("complementary", { name: "Actions and history" });
 const signers = (page: Page) => aside(page).getByRole("region", { name: "Signers" });
@@ -35,7 +35,7 @@ test("a member declares a proposal the minority report for a decided one, with a
   const sent = await mockWrites(page);
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await aside(page).getByRole("button", { name: "Declare as minority report" }).click();
+  await recordAction(page, "Declare as minority report");
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("button", { name: /^The committee's decision on #1 / }).click();
   const picker = page.getByRole("dialog", { name: "The committee's decision on" });
@@ -61,7 +61,7 @@ test("the decision picker starts on the proposal this one is an alternative to, 
   });
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await aside(page).getByRole("button", { name: "Declare as minority report" }).click();
+  await recordAction(page, "Declare as minority report");
   const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
   await expect(sheet.getByRole("button", { name: /^The committee's decision on/ })).toContainText("#3");
 });
@@ -82,7 +82,7 @@ test("find a minority report's decision by number or title among similar proposa
   const sent = await mockWrites(page);
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await aside(page).getByRole("button", { name: "Declare as minority report" }).press("Enter");
+  await (await railAction(page, "Declare as minority report")).press("Enter");
   const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
   const note = sheet.getByRole("textbox", { name: /What you do not agree with/ });
   await note.fill("Keep this draft note.");
@@ -146,9 +146,9 @@ test("a signer sees Withdraw my signature and Change my note, not Sign, and can 
   const sent = await mockWrites(page);
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await expect(aside(page).getByRole("button", { name: "Sign", exact: true })).toHaveCount(0);
-  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration" })).toHaveCount(0);
-  await aside(page).getByRole("button", { name: "Change my note" }).click();
+  await expect(aside(page).getByRole("button", { name: "Sign", exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0);
+  await recordAction(page, "Change my note");
   const note = page.getByRole("dialog").getByRole("textbox", { name: /What you do not agree with/ });
   await expect(note).toHaveValue("Old");
   await note.fill("New");
@@ -156,7 +156,7 @@ test("a signer sees Withdraw my signature and Change my note, not Sign, and can 
   await expect
     .poll(() => sent.map((s) => s.body))
     .toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "New", was: "Old" });
-  await aside(page).getByRole("button", { name: "Withdraw my signature" }).click();
+  await recordAction(page, "Withdraw my signature");
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "unsign" });
 });
 
@@ -167,7 +167,7 @@ test("the author can request withdrawal even when the declarer has the same name
   });
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration" })).toBeVisible();
+  await expect(await railAction(page, "Withdraw the declaration")).toBeVisible();
 });
 
 test("the declarer withdraws the declaration while the only signer; the chair has no control over another's report", async ({ page }) => {
@@ -175,14 +175,14 @@ test("the declarer withdraws the declaration while the only signer; the chair ha
   const sent = await mockWrites(page);
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/p/2");
-  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration" })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0);
   await expect(aside(page).getByRole("button", { name: /Remove/ })).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await fixture(page, { signers: [{ name: "Dee Declarer" }], declaredBy: "Dee Declarer" });
   const again = await mockWrites(page);
   await signIn(page, { name: "Dee Declarer", roles: { "birthday-party": "member" } });
   await page.reload();
-  await aside(page).getByRole("button", { name: "Withdraw the declaration" }).click();
+  await recordAction(page, "Withdraw the declaration");
   await expect.poll(() => again.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "undeclare" });
   expect(sent).toHaveLength(0);
 });
@@ -218,7 +218,7 @@ test("where minority reports are barred, the note and no controls", async ({ pag
   await expect(page.locator(".head")).toContainText("Minority reports are not permitted (Bylaws Art. 9)");
   await expect(signers(page)).toHaveCount(0);
   for (const name of ["Sign", "Declare as minority report", "Withdraw my signature"])
-    await expect(aside(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(aside(page).getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("a signer recorded yes or absent on the roll is flagged, one recorded no is not", async ({ page }) => {
@@ -251,9 +251,9 @@ test("where minority reports are barred, the declarer can still take their name 
   await signIn(page, { name: "Dee Declarer", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
   await expect(signers(page)).toHaveCount(0);
-  await expect(aside(page).getByRole("button", { name: "Sign", exact: true })).toHaveCount(0);
-  await expect(aside(page).getByRole("button", { name: "Withdraw my signature" })).toBeVisible();
-  await aside(page).getByRole("button", { name: "Withdraw the declaration" }).click();
+  await expect(aside(page).getByRole("button", { name: "Sign", exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(await railAction(page, "Withdraw my signature")).toBeVisible();
+  await recordAction(page, "Withdraw the declaration");
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "undeclare" });
 });
 
@@ -266,8 +266,8 @@ test("on a redacted instance, signing warns that it replaces any earlier note, a
   });
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration" })).toHaveCount(0); // no declarer: an import
-  await aside(page).getByRole("button", { name: "Sign", exact: true }).click();
+  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0); // no declarer: an import
+  await recordAction(page, "Sign");
   await expect(page.getByRole("dialog")).toContainText("signing again replaces your note");
 });
 

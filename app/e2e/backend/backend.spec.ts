@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { selectSentence, fullEditor, openFullEditor, recordAction } from "../helpers";
+import { selectSentence, fullEditor, openFullEditor, recordAction, railAction } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -209,7 +209,7 @@ test("a member's amendment is allocated an id by the Worker, and the page goes t
 test("a member edits their own amendment, which has no blanks, and the Worker accepts it", async ({ page }) => {
   await as(page, MEMBER_EMAIL);
   await page.goto("/#/birthday-party/p/1.a1");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await (await railAction(page, "Edit")).click();
   const dialog = page.getByRole("dialog", { name: "Edit #1.a1" });
   await dialog.getByLabel("Your wording").fill("Edited through the real Worker.");
   await dialog.getByLabel("Justification").fill("Proves edit end to end.");
@@ -253,7 +253,7 @@ test("the chair opens the vote and records a counted result, and both survive a 
   await expect(page.locator(".timeline").first()).toContainText("Rejected");
   await expect(page.locator(".timeline").first()).toContainText("1 yes, 3 no, 0 abstain");
   // It is locked now: wording cannot change.
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit", exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("reopening puts the vote back, not a draft; closing the vote frees the wording, and the earlier decision still opens the wording it bound", async ({
@@ -267,7 +267,7 @@ test("reopening puts the vote back, not a draft; closing the vote frees the word
   await step.getByRole("button", { name: "Reopen", exact: true }).click();
   const stage = page.getByRole("region", { name: "Stage and decision" });
   await expect(stage).toContainText("Vote open");
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit", exact: true, includeHidden: true })).toHaveCount(0);
   await step.getByRole("button", { name: "Close the vote", exact: true }).click();
   await step.getByLabel("Why close the vote without a result?").fill("Agreed at the meeting to reword it");
   await step.getByRole("button", { name: "Close the vote", exact: true }).click();
@@ -275,7 +275,7 @@ test("reopening puts the vote back, not a draft; closing the vote frees the word
   // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
   await as(page, MEMBER_EMAIL);
   await page.reload();
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await (await railAction(page, "Edit")).click();
   const editor = page.getByRole("dialog", { name: "Edit #1.a1" });
   await editor.getByLabel("Your wording").fill("Edited after the decision.");
   await editor.getByLabel("Justification").fill("Reworded after it was reopened.");
@@ -331,7 +331,7 @@ test("a member declares a minority report, the chair signs it with a note, and t
 }) => {
   await as(page, MEMBER_EMAIL);
   await page.goto("/#/birthday-party/p/3");
-  await page.getByRole("button", { name: "Declare as minority report", exact: true }).click();
+  await (await railAction(page, "Declare as minority report")).click();
   const declare = page.getByRole("dialog", { name: "Declare #3 a minority report" });
   await declare.getByRole("button", { name: /^The committee's decision on #2 / }).click();
   const picker = page.getByRole("dialog", { name: "The committee's decision on" });
@@ -351,17 +351,17 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await sign.getByLabel(/What you do not agree with/).fill("Except the effective date");
   await sign.getByRole("button", { name: "Sign", exact: true }).click();
   await expect(page.getByRole("region", { name: "Signers" })).toContainText("Does not agree with: Except the effective date");
-  await expect(page.getByRole("button", { name: "Withdraw the declaration" })).toHaveCount(0); // the chair has no say over it
+  await expect(page.getByRole("button", { name: "Withdraw the declaration", includeHidden: true })).toHaveCount(0); // the chair has no say over it
   await as(page, MEMBER_EMAIL);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Withdraw the declaration" })).toHaveCount(0); // someone else has signed
+  await expect(page.getByRole("button", { name: "Withdraw the declaration", includeHidden: true })).toHaveCount(0); // someone else has signed
   await as(page, ADMIN_EMAIL);
   await page.reload();
-  await page.getByRole("button", { name: "Withdraw my signature", exact: true }).click();
+  await (await railAction(page, "Withdraw my signature")).click();
   await expect(page.getByRole("status").filter({ hasText: "Signature withdrawn." })).toContainText("Signature withdrawn.");
   await as(page, MEMBER_EMAIL);
   await page.reload();
-  await page.getByRole("button", { name: "Withdraw the declaration", exact: true }).click();
+  await (await railAction(page, "Withdraw the declaration")).click();
   await expect(page.getByRole("status").filter({ hasText: "Declaration withdrawn." })).toContainText("Declaration withdrawn.");
   await expect(page.locator(".head")).not.toContainText("Minority report on");
   await page.goto("/#/birthday-party/p/2");
@@ -685,7 +685,7 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   // A goes offline; B revises the same proposal; A comes back and is told, but nothing under A has moved.
   await a.context.setOffline(true);
   await b.page.goto(`/#/lp-national/p/${id}`);
-  await b.page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await (await railAction(b.page, "Edit")).click();
   const edit = b.page.getByRole("dialog", { name: `Edit #${id}` });
   const second = (
     await edit
@@ -1429,7 +1429,7 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   );
   await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstain · Miscopied from the minutes/)).toBeVisible();
   await expect(page.getByText("9 yes, 2 no, 1 abstain")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Record a placement vote" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Record a placement vote", includeHidden: true })).toHaveCount(0);
   await expect(step).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
 });
@@ -1775,7 +1775,7 @@ statuses:
   await expect(page.getByText(`origin: Carried forward from #${number} (A), 2027, passed-first 2027`)).toBeVisible();
   await expect(page.getByText("Passed first in 2027: up for ratification as it stands")).toBeVisible();
   for (const name of ["Edit", "Amend", "Preview wording", "Record as agreed wording"])
-    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 
   await page.goto("/#/nt/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
@@ -2285,7 +2285,9 @@ test("someone named in a comment finds it waiting, on a proposal and on the adop
   await expect(waiting(chair).getByRole("link", { name: `E2E Member named you in a comment on #${id}`, exact: true })).toBeVisible();
   // The writer named nobody but others, so nothing waits for them.
   await author.reload();
-  await expect(waiting(author)).not.toContainText("named you");
+  const checked = author.getByRole("group", { name: "Waiting for you", includeHidden: true });
+  await expect(checked).toHaveCount(1);
+  await expect(checked).not.toContainText("named you");
 
   const headers = { "cf-access-jwt-assertion": await tokenFor(request, OUTSIDER) };
   for (const path of ["/api/members?set=birthday-party", "/api/passage-ideas?set=birthday-party&doc=bylaws"])
@@ -2394,7 +2396,9 @@ test("a member, the chair and a non-voting member each have a suggestion accepte
     expect(made.origin ?? null).toBe(quiet ? "Suggested by Quinn Quiet" : null);
     await openNote(page);
     await expect(part(page)).toContainText("Declined by E2E Member. Your suggestion went to the committee as");
-    await expect(waiting(page)).not.toContainText("was declined");
+    const checked = page.getByRole("group", { name: "Waiting for you", includeHidden: true });
+    await expect(checked).toHaveCount(1);
+    await expect(checked).not.toContainText("was declined");
   }
 });
 

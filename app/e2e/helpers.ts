@@ -163,9 +163,18 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
   });
 }
 
+/** A proposal page sidebar button, opening More first when it waits in there. */
+export async function railAction(page: Page, name: string) {
+  const rail = page.getByRole("complementary", { name: "Actions and history" });
+  const button = rail.getByRole("button", { name, exact: true });
+  const more = rail.getByRole("button", { name: "More actions" });
+  await expect(button.or(more).first()).toBeVisible();
+  if (!(await button.isVisible())) await more.click();
+  return button;
+}
+
 /** Press one of the proposal page's sidebar actions (Set status, Record a placement vote, Competing versions…). */
-export const recordAction = (page: Page, name: string) =>
-  page.getByRole("complementary", { name: "Actions and history" }).getByRole("button", { name, exact: true }).click();
+export const recordAction = async (page: Page, name: string) => (await railAction(page, name)).click();
 
 /** Open the selection menu's More list (Amend, Comment on #id, Share this passage live there). */
 export async function openMore(page: Page) {
@@ -205,3 +214,10 @@ export const voteOpenOn = (json: any, id: string, parentId: string) =>
     locked: true,
     considerationHistory: [{ id: "1", action: "begin", boundRev: 1, by: "Chris Chair", date: "2026-12-20" }],
   });
+
+/** Checked, with nothing to show: the group is there and hidden. */
+export async function nothingWaiting(page: Page) {
+  const group = page.getByRole("group", { name: "Waiting for you", includeHidden: true });
+  await expect(group).toHaveCount(1);
+  await expect(group).toBeHidden();
+}

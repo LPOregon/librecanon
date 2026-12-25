@@ -1611,12 +1611,15 @@ may remember a selection in memory for the same ruleset only.
    current stage in plain words taken from the configured status and the lock state (“Open: the
    author may still revise”, or for a declared minority report “Open: a minority report, its wording frozen and open to signatures”; “Folded into #N”; “Vote open: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment”; a
    recorded decision with its tally and **View decided wording**) and holds the next
-   lifecycle step the person may record, and nothing else: the step (§5), then as plain buttons **Set status**, the chair's
-   **Record a placement vote** on a recommendation in the package, **Competing versions**, and for the chair on an undecided item **Record as agreed wording**
-   (the wording preview, §9). The Set status sheet says it only marks where the proposal stands and that the decision records the outcome. At most three buttons stand beside the step, so there is no menu (decided 2026-12-24, #182). A held-over proposal says so, with the date and the reason, at the top of its page, and on a phone its background lines (procedure, origin, condition, next step) fold under **About this proposal**. Printed, the page carries the committee name and the print date and leaves out the action buttons, the wording switches and the comment box. Filing a proposal ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. The chair's gold button is Comment, as for a
+   lifecycle step the person may record, and nothing else: the step (§5). **Take part and read** (below) holds every other action. The Set status sheet says it only marks where the proposal stands and that the decision records the outcome. A held-over proposal says so, with the date and the reason, at the top of its page, and on a phone its background lines (procedure, origin, condition, next step) fold under **About this proposal**. Printed, the page carries the committee name and the print date and leaves out the action buttons, the wording switches and the comment box. Filing a proposal ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. The chair's gold button is Comment, as for a
    member; the step has none, because it offers several outcomes and none is the expected one (decided 2026-12-24, #182; DESIGN §8). **Take part and read** holds **Read in context** (opens Combined
-   with this proposal selected, or **Add to combination** when a selection is active), Amend,
-   Comment, Preview wording (everyone who may propose; for the chair, while the item is undecided, it is the stage action Record as agreed wording), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a decision that was reopened" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count. The step corrects the count of the decision that stands, and **Correct the count** on a placement vote corrects that one; a count that no longer stands is not corrected, because nothing reads it (§5; decided 2026-12-24, #182).
+   with this proposal selected, or **Add to combination** when a selection is active), Amend and
+   Comment in view (and Sign, on a minority report the person has not signed, where it is the gold button), and one **More**
+   button for the rest the person may do: **Set status**, the chair's **Record a placement vote** on a recommendation in the
+   package and **Competing versions**, **Record as agreed wording** (the chair, on an undecided item; everyone else who may
+   propose gets **Preview wording**, the same preview, §9), the author's Edit, Withdraw and Restore for the author or the chair,
+   and the minority-report, re-file and update actions. A single such action is its own button, not a menu of one
+   (decided 2026-12-25; it replaces the no-menu ruling of #182, because a chair saw eight near-equal buttons). The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a decision that was reopened" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count. The step corrects the count of the decision that stands, and **Correct the count** on a placement vote corrects that one; a count that no longer stands is not corrected, because nothing reads it (§5; decided 2026-12-24, #182).
    **Machine review** (#70, §9, §20): on an open proposal, when review is on, a section above Discussion shows its latest review to
    anyone with a role in the set or an admin, labelled "Machine-generated suggestions from <model>, for revision <n>. They advise only;
    nothing has been changed.", with "The wording has changed since this review." when the revision moved on and the fixed failure
@@ -1827,7 +1830,7 @@ offers **Amend**, as below (§5 locks).
 the 2026-12-05 ruling that wording on Text first saves a private idea). A click on a paragraph, its
 **Change this paragraph** button (keyboard), **Change** after a tap (touch), or **Change this** on a
 selection (on a changed sentence too) turns the paragraph into a plain text field where it stands. A click that ends a
-selection, or lands on a link or button, types nothing. Beside it, the card **Your change** shows the
+selection, or lands on a link or button, types nothing. Under the field, in the text column, the card **Your change** shows the
 old and new wording, which open proposals the words compete with, the title the app wrote (place,
 then “old” to “new”; editable), one optional line **Why?** (filed as the Justification), and
 **Propose**. Nothing is sent before that press. **Propose** files a proposal at once through
@@ -2015,7 +2018,8 @@ member to choose wording or reconcile in the wording field.
     quoting the adopted wording. A comment belongs to a proposal (`comments.proposal_id`), so
     text no open proposal touches has no proposal to attach one to (decided 2026-11-19; #9). There,
     **Comment** opens the comment box under the paragraph (Comments, below), and the section action
-    reads **Comment on this section** (decided 2026-12-05; #119; the box replaced the sheet 2026-12-24, #181).
+    reads **Comment on this section**, behind the “…” at the end of each heading beside **Copy link** (decided 2026-12-05; #119; the box
+    replaced the sheet 2026-12-24, #181).
     **Comment on #x** opens the comment field in that proposal's note, on the same screen, with the words quoted;
   - on text a proposal changed (provenance from §6) or on a Proposal page: **Amend #x**,
     **Comment**. On the Text screen **Change this** leads there too, for those who may comment (and,
@@ -2092,7 +2096,7 @@ member to choose wording or reconcile in the wording field.
   two comments: each Post is deliberate. A duplicated tab carries the same id, so the same words posted from both are one comment.
 - **Words already quoted:** choosing **Comment** on other words does not change what an unposted or unconfirmed proposal comment is about.
 
-**Waiting for you (decided 2026-12-24; #181).** Above the text, anyone with a role in the set sees what waits for them: a comment by someone
+**Waiting for you (decided 2026-12-24; #181).** Above the text, anyone with a role in the set sees what waits for them; with nothing waiting and nothing to report the line is hidden, and the last **Done** leaves “Nothing is waiting for you.” until the next load. What waits: a comment by someone
 else that names them (or `@chair`, for a chair) and, for a chair, a vote left open, a held-over item now due, an adopted amendment not yet
 folded in (each leads to the step that answers it, an amendment's to its row) and wording an alternate or non-voting member sent for filing. A suggestion on a proposal waits for whoever can accept it, until a vote opens;
 a declined one waits for its suggester until they put it to the committee or leave it. Comments on open, undecided proposals are scanned across the set, adopted-text comments in the open document only. A mention stays until the person named comments there,
@@ -2301,7 +2305,7 @@ Both events stay in `considerationHistory`. The Worker checks current state, not
 controls, and refuses a release after a substantive decision. Pending wording remains available from the history (§5).
 Agreed wording (§5, Record as agreed wording) is the one change to the pending wording: it appends an `agree` entry that names the revision it
 replaced and the one agreed, and from then on the agreed revision is the wording under consideration (a decision or a release binds it).
-Record as agreed wording is a stage-zone action, beside the step.
+Record as agreed wording is under **More** in Take part and read, or a button of its own when it is the only extra action.
 
 ## 10. Access and security
 

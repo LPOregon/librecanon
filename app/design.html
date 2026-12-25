@@ -368,7 +368,7 @@
                 <a class="btn" href="#proposal">Read in context</a>
                 <button class="btn is-primary">Comment</button>
                 <button class="btn">Amend</button>
-                <button class="btn is-danger">Withdraw</button>
+                <button class="btn is-plain" aria-label="More actions">More</button>
               </div>
             </section>
             <!-- On a minority report (DESIGN §8): its signers, each signer's note, a roll-call flag, and how many more it needs. -->
@@ -434,14 +434,28 @@
                   <label><input type="radio" name="text-view" />Adopted text only</label>
                 </fieldset>
                 <a href="#reports">Report</a>
+                <button type="button" class="btn is-plain">Start meeting</button>
+                <button type="button" class="btn is-plain">More</button>
               </div>
-              <p class="meta">Click or tap a paragraph to change it, or select text to comment.</p>
+              <p class="meta">3 proposed changes are shown in the text. Click or tap a paragraph to change it, or select text to comment.</p>
+              <div class="toolbar" role="group" aria-label="Waiting for you">
+                <span class="meta">Waiting for you</span>
+                <span class="waiting-line">
+                  <a href="#proposal">Wren Ashby named you in a comment on #4.2</a>
+                  <button type="button" class="btn is-plain">Done</button>
+                </span>
+              </div>
+              <div class="toolbar since-line" role="group" aria-label="Since your last visit">
+                <span class="meta">Since your last visit</span>
+                <a href="#proposal">#4.3 A larger quorum</a>
+                <button type="button" class="btn is-plain">Mark all as seen</button>
+              </div>
             </div>
             <article class="doc">
-              <div class="sec-head"><h2>Article V – Conventions</h2></div>
+              <div class="sec-head"><h2>Article V – Conventions</h2><button type="button" class="btn is-plain is-icon" aria-label="More about this heading"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button></div>
               <div class="text-row">
                 <div class="text-cell">
-                  <div class="sec-head"><h3>Sec. 1. Annual convention</h3></div>
+                  <div class="sec-head"><h3>Sec. 1. Annual convention</h3><button type="button" class="btn is-plain is-icon" aria-label="More about this heading"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button></div>
                   <p>The Party shall hold a convention <del>each calendar</del><ins>every other</ins> year.</p>
                 </div>
                 <div class="notes">
@@ -455,7 +469,7 @@
               </div>
               <div class="text-row">
                 <div class="text-cell">
-                  <div class="sec-head"><h3>Sec. 2. Special conventions</h3></div>
+                  <div class="sec-head"><h3>Sec. 2. Special conventions</h3><button type="button" class="btn is-plain is-icon" aria-label="More about this heading"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button></div>
                   <!-- Versions that cannot both pass are stacked at the words they share. -->
                   <p>
                     A quorum is <span class="contested">twenty members</span>
@@ -500,26 +514,26 @@
                     <textarea class="is-rule" aria-label="Wording of this paragraph" rows="3">
 No one may commit the Party to a debt above two thousand dollars.</textarea>
                   </div>
-                </div>
-                <div class="notes">
-                  <section class="margin-card change-card" aria-label="Your change">
-                    <p class="change-preview">No one may commit the Party to a debt above <del>one</del><ins>two</ins> thousand dollars.</p>
-                    <p class="meta">Nothing is sent until you press the button.</p>
-                    <p>
-                      Title: Article VIII, Sec. 2. Debt: “one thousand dollars” to “two thousand dollars”
-                      <button type="button" class="btn is-plain">Change</button>
-                    </p>
-                    <div class="field">
-                      <label for="demo-why">Why? (one line; the report needs it, but it can wait)</label>
-                      <input id="demo-why" />
-                    </div>
-                    <div class="toolbar">
-                      <button type="button" class="btn is-primary">Propose</button
-                      ><button type="button" class="btn is-plain">Discard</button
-                      ><button type="button" class="btn is-plain">Open in the full editor</button>
-                    </div>
-                    <p class="meta">Anyone can read this, with your name. You can withdraw it, which hides its words while anyone can read this site.</p>
-                  </section>
+                  <div class="notes">
+                    <section class="margin-card change-card" aria-label="Your change">
+                      <p class="change-preview">No one may commit the Party to a debt above <del>one</del><ins>two</ins> thousand dollars.</p>
+                      <p class="meta">Nothing is sent until you press the button.</p>
+                      <p class="title-line">
+                        <span>Title: Article VIII, Sec. 2. Debt: “one thousand dollars” to “two thousand dollars”</span>
+                        <button type="button" class="btn is-plain">Change</button>
+                      </p>
+                      <div class="field">
+                        <label for="demo-why">Why? (one line; the report needs it, but it can wait)</label>
+                        <input id="demo-why" />
+                      </div>
+                      <div class="toolbar">
+                        <button type="button" class="btn is-primary">Propose</button
+                        ><button type="button" class="btn is-plain">Discard</button
+                        ><button type="button" class="btn is-plain">Open in the full editor</button>
+                      </div>
+                      <p class="meta">Anyone can read this, with your name. You can withdraw it, which hides its words while anyone can read this site.</p>
+                    </section>
+                  </div>
                 </div>
               </div>
               <!-- Typing on someone else's proposal while it is drafted: the card names who answers it. -->
@@ -529,17 +543,17 @@ No one may commit the Party to a debt above two thousand dollars.</textarea>
                     <textarea class="is-rule" aria-label="Wording of this paragraph, as #4.2 has it" rows="2">
 Fifteen members in good standing are a quorum.</textarea>
                   </div>
-                </div>
-                <div class="notes">
-                  <section class="margin-card change-card" aria-label="Your suggestion">
-                    <p class="change-preview"><del>Twenty</del><ins>Fifteen</ins> members in good standing are a quorum.</p>
-                    <p class="meta">Nothing is sent until you press the button.</p>
-                    <p class="meta">Only people on the committee will see this. Wren Ashby can accept it into #4.2 or decline it.</p>
-                    <div class="toolbar">
-                      <button type="button" class="btn is-primary">Suggest to Wren Ashby</button
-                      ><button type="button" class="btn is-plain">Discard</button>
-                    </div>
-                  </section>
+                  <div class="notes">
+                    <section class="margin-card change-card" aria-label="Your suggestion">
+                      <p class="change-preview"><del>Twenty</del><ins>Fifteen</ins> members in good standing are a quorum.</p>
+                      <p class="meta">Nothing is sent until you press the button.</p>
+                      <p class="meta">Only people on the committee will see this. Wren Ashby can accept it into #4.2 or decline it.</p>
+                      <div class="toolbar">
+                        <button type="button" class="btn is-primary">Suggest to Wren Ashby</button
+                        ><button type="button" class="btn is-plain">Discard</button>
+                      </div>
+                    </section>
+                  </div>
                 </div>
               </div>
               <!-- The author's own proposal while the vote on an amendment to it is open: words typed before it opened can go as an amendment. -->
@@ -549,17 +563,17 @@ Fifteen members in good standing are a quorum.</textarea>
                     <textarea class="is-rule" aria-label="Wording of this paragraph, as #4.2 has it" rows="2">
 Fifteen members in good standing are a quorum.</textarea>
                   </div>
-                </div>
-                <div class="notes">
-                  <section class="margin-card change-card" aria-label="Your change">
-                    <p class="change-preview"><del>Twenty</del><ins>Fifteen</ins> members in good standing are a quorum.</p>
-                    <p class="meta">Nothing is sent until you press the button.</p>
-                    <div class="notice" role="status">
-                      The wording of #4.2 can’t be changed now. Your words are kept.
-                      <button type="button" class="btn is-plain is-wrap">Propose as an amendment instead</button>
-                    </div>
-                    <div class="toolbar"><button type="button" class="btn is-plain">Discard</button></div>
-                  </section>
+                  <div class="notes">
+                    <section class="margin-card change-card" aria-label="Your change">
+                      <p class="change-preview"><del>Twenty</del><ins>Fifteen</ins> members in good standing are a quorum.</p>
+                      <p class="meta">Nothing is sent until you press the button.</p>
+                      <div class="notice" role="status">
+                        The wording of #4.2 can’t be changed now. Your words are kept.
+                        <button type="button" class="btn is-plain is-wrap">Propose as an amendment instead</button>
+                      </div>
+                      <div class="toolbar"><button type="button" class="btn is-plain">Discard</button></div>
+                    </section>
+                  </div>
                 </div>
               </div>
               <!-- The same suggestion in the note, as Wren Ashby sees it, and one of their own that was declined. -->

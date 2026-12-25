@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The card beside the paragraph being typed on (SPEC §9): what will change, what it competes with, and the only buttons that send it.
+  // The card under the paragraph being typed on (SPEC §9): what will change, what it competes with, and the only buttons that send it.
   import { untrack } from "svelte";
   import { readFiling, refusalText, saveWrite } from "../core/client";
   import { competing, drawnProposals, listed, reasonHeading, typedText } from "../core/edit/inline";
@@ -340,8 +340,8 @@
         />
       </div>
     {:else}
-      <p>
-        Title: {draftTitle(set, d, p)}
+      <p class="title-line">
+        <span>Title: {draftTitle(set, d, p)}</span>
         <button type="button" class="btn is-plain" onclick={() => (retitling = true)}>Change</button>
       </p>
     {/if}

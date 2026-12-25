@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { failSnapshot, birthdayParty, mockWrites, patch, proposal, recordAction, signIn, openMore } from "./helpers";
+import { failSnapshot, birthdayParty, mockWrites, patch, proposal, recordAction, signIn, openMore, railAction } from "./helpers";
 
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Wren Ashby";
@@ -323,7 +323,7 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
   for (const name of ["Comment", "Amend", "Edit", "Withdraw", "Set status"]) {
-    await expect(aside(page).getByRole("button", { name, exact: true })).toBeVisible();
+    await expect(await railAction(page, name)).toBeVisible();
   }
   await expect(aside(page).getByRole("button", { name: /^Fold into/ })).toHaveCount(0);
   await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
@@ -346,21 +346,22 @@ test("the author withdraws another member's signed declaration and can edit agai
     };
   });
   await page.goto("/#/birthday-party/p/4.2");
-  const edit = aside(page).getByRole("button", { name: "Edit", exact: true });
-  const withdraw = aside(page).getByRole("button", { name: "Withdraw the declaration" });
-  await expect(withdraw).toBeVisible();
-  await expect(edit).toHaveCount(0);
+  const withdraw = async () => (await railAction(page, "Withdraw the declaration")).click();
+  await expect(await railAction(page, "Withdraw the declaration")).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Edit", exact: true, includeHidden: true })).toHaveCount(0);
   let warning = "";
   page.once("dialog", (dialog) => {
     warning = dialog.message();
     return dialog.dismiss();
   });
-  await withdraw.click();
+  await withdraw();
   expect(warning).toMatch(/remove all signatures/i);
   expect(sent).toHaveLength(0);
   page.once("dialog", (dialog) => dialog.accept());
-  await withdraw.click();
-  await expect(edit).toBeVisible();
+  await withdraw();
+  // The write redraws the sidebar: look for Edit once the declaration is gone.
+  await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(await railAction(page, "Edit")).toBeVisible();
   expect(sent.map((s) => s.body)).toEqual([{ set: "birthday-party", action: "undeclare" }]);
 });
 
@@ -368,7 +369,7 @@ test("Edit opens the editor on this proposal", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await aside(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await recordAction(page, "Edit");
   const editor = page.getByRole("dialog", { name: "Edit #4.2" });
   await expect(editor.getByRole("button", { name: "Save edit" })).toBeVisible();
   await expect(editor.getByLabel("Title")).toHaveValue("Waiting period for voting members");
@@ -406,17 +407,32 @@ test("withdrawal toast clears the phone action bar", async ({ page }) => {
   );
 });
 
+test("focus stays in the page when a withdrawal takes More with it", async ({ page }) => {
+  let withdrawn = false;
+  await patch(page, (json) => {
+    if (withdrawn) Object.assign(proposal(json, "4.2"), { state: "withdrawn" });
+  });
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Withdraw");
+  withdrawn = true;
+  await page.getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(aside(page).getByRole("button", { name: "Restore", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
+});
+
 test("withdraw asks first", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   const dlg = page.getByRole("dialog", { name: "Withdraw #4.2?" });
   await expect(dlg).toContainText("It stays in the record, marked withdrawn");
   await dlg.getByRole("button", { name: "Keep it" }).click();
   await expect(dlg).toBeHidden();
   await expect(page.getByRole("status").filter({ hasText: "Withdrawn." })).toHaveCount(0);
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   await dlg.getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(dlg).toBeHidden();
   await expect(page.getByRole("status").filter({ hasText: "Withdrawn." })).toContainText("Withdrawn.");
@@ -518,7 +534,7 @@ test("focus returns to Set status once the status is saved", async ({ page }) =>
   await recordAction(page, "Set status");
   await page.getByRole("dialog", { name: "Set status" }).getByRole("button", { name: "Set status" }).click();
   // The button was disabled while the write ran, so focus comes back once it is done.
-  await expect(aside(page).getByRole("button", { name: "Set status", exact: true })).toBeFocused();
+  await expect(aside(page).getByRole("button", { name: "More actions" })).toBeFocused();
 });
 
 test("a refused status keeps what was typed for the next open", async ({ page }) => {
@@ -531,7 +547,7 @@ test("a refused status keeps what was typed for the next open", async ({ page })
   await dlg.getByLabel("Note").fill("Still here.");
   await dlg.getByRole("button", { name: "Set status" }).click();
   await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
-  await expect(aside(page).getByRole("button", { name: "Set status", exact: true })).toBeFocused(); // a refused write hands focus back too
+  await expect(aside(page).getByRole("button", { name: "More actions" })).toBeFocused(); // a refused write hands focus back too
   await recordAction(page, "Set status");
   await expect(dlg.getByLabel("Note")).toHaveValue("Still here.");
 });
@@ -550,7 +566,7 @@ test("40 configured statuses stay off the list and remain searchable in the stat
   await expect(page.getByRole("button", { name: "Awaiting decision 18" })).toBeVisible();
 
   await page.goto("/#/birthday-party/p/4.2");
-  await aside(page).getByRole("button", { name: "Set status", exact: true }).press("Enter");
+  await (await railAction(page, "Set status")).press("Enter");
   const form = page.getByRole("dialog", { name: "Set status" });
   await form.getByLabel("Note").fill("Keep this status note.");
   const status = form.getByRole("button", { name: /^Status / });
@@ -599,7 +615,7 @@ test("a write whose result cannot be known says so and is not repeated", async (
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   const dlg = page.getByRole("dialog", { name: "Withdraw #4.2?" });
   await dlg.getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(dlg).toBeHidden();
@@ -611,7 +627,7 @@ test("a refused write says why in plain words", async ({ page }) => {
   await mockWrites(page, [{ path: /withdraw$/, status: 409, json: { error: "stale-revision" } }]);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
 });
@@ -819,16 +835,19 @@ test("a member's open proposal follows the record through its one private poll, 
   expect(snapshots - before).toBeLessThanOrEqual(1);
 });
 
-test("lifecycle steps live only in Stage and decision, for a role that may record them", async ({ page }) => {
+test("the chair's step is in Stage and decision, and the rarer actions are under More", async ({ page }) => {
   await patch(page, addStage);
   await signIn(page); // a chair
   await page.goto("/#/birthday-party/p/4.2");
   await expect(step(page, "4.2").getByRole("button", { name: "Open the vote", exact: true })).toBeVisible();
   await expect(step(page, "4.2").getByRole("button", { name: "Hold over", exact: true })).toBeVisible();
-  await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
   await expect(page.locator("[data-step]")).toHaveCount(1);
-  await expect(partZone(page).getByRole("button", { name: "Set status", exact: true })).toHaveCount(0);
-  await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true, includeHidden: true })).toHaveCount(0);
+  // Read in context, Comment, Amend and More: a chair's other actions do not stand in the sidebar.
+  await expect(partZone(page).locator(".actions > .btn")).toHaveCount(4);
+  await expect(partZone(page).getByRole("button", { name: "Set status", exact: true })).toBeHidden();
+  await expect(await railAction(page, "Set status")).toBeVisible();
+  await expect(page.locator("#proposal-more").getByRole("button", { name: "Record as agreed wording", exact: true })).toBeVisible();
 });
 
 test("a member sees no chair-only step in Stage and decision", async ({ page }) => {
@@ -851,7 +870,7 @@ test("a member is offered Set status once a status names members and the proposa
   });
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/4.2");
-  await stageZone(page).getByRole("button", { name: "Set status", exact: true }).click();
+  await recordAction(page, "Set status");
   const sheet = page.getByRole("dialog", { name: "Set status" });
   await expect(sheet.locator("option")).toHaveText(["Discussing"]); // the one status that names members
   await expect(sheet).not.toContainText("Any member");
@@ -861,14 +880,14 @@ test("a member is offered Set status once a status names members and the proposa
   await sheet.getByRole("button", { name: "Set status", exact: true }).click();
   await expect(page.locator("main")).toBeFocused();
   await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
-  await expect(stageZone(page).getByRole("button")).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Set status", exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("Set status is not offered when the current status is the only one to choose", async ({ page }) => {
   await signIn(page); // a chair
   await page.goto("/#/birthday-party/p/4.2");
   await expect(step(page, "4.2").getByRole("button", { name: "Open the vote", exact: true })).toBeVisible();
-  await expect(aside(page).getByRole("button", { name: "Set status", exact: true })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Set status", exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("Read in context opens Combined with this proposal, or adds it to a selection", async ({ page }) => {
@@ -903,7 +922,7 @@ test("Escape on the Set status sheet leaves focus on its button", async ({ page 
   await recordAction(page, "Set status");
   await expect(page.getByRole("dialog", { name: "Set status" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(aside(page).getByRole("button", { name: "Set status", exact: true })).toBeFocused();
+  await expect(aside(page).getByRole("button", { name: "More actions" })).toBeFocused();
 });
 
 test("a held-over proposal says so and why at the top, and a phone folds the background lines away", async ({ page }) => {
@@ -993,7 +1012,7 @@ test("a decided proposal with no standing entry offers no way to record another 
   await page.goto("/#/birthday-party/p/1");
   await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await expect(step(page, "1")).toHaveCount(0);
-  await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Set status", exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("a withdrawn proposal does not say its author may still revise it", async ({ page }) => {
@@ -1032,9 +1051,9 @@ test("withdrawn: says so and offers no Withdraw", async ({ page }) => {
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByText("Withdrawn.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Withdraw", exact: true, includeHidden: true })).toHaveCount(0);
   // The author may take it back.
-  await expect(aside(page).getByRole("button", { name: "Restore", exact: true })).toBeVisible();
+  await expect(await railAction(page, "Restore")).toBeVisible();
 });
 
 test("unknown proposal is an empty state", async ({ page }) => {
@@ -1107,8 +1126,8 @@ test("Edit is the author's alone: a chair who is not the author may withdraw but
   await mockWrites(page);
   await signIn(page, { name: "Someone Else", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(aside(page).getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Edit", exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(await railAction(page, "Withdraw")).toBeVisible();
 });
 
 test("an alternate may comment but not amend, edit, set a status or withdraw", async ({ page }) => {
@@ -1118,7 +1137,7 @@ test("an alternate may comment but not amend, edit, set a status or withdraw", a
   await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   for (const name of ["Amend", "Edit", "Set status", "Withdraw"])
-    await expect(aside(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(aside(page).getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("a decision binds the revision on screen; an ordinary status carries none", async ({ page }) => {
@@ -1165,8 +1184,8 @@ test("on a redacted instance every author is 'Committee member', so anyone who m
   await mockWrites(page);
   await signIn(page, { name: "Real Author", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(aside(page).getByRole("button", { name: "Edit", exact: true })).toBeVisible();
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+  await expect(await railAction(page, "Edit")).toBeVisible();
+  await expect(await railAction(page, "Withdraw")).toBeVisible();
 });
 
 test("an author who has since become an alternate is offered no Edit, Withdraw or Update", async ({ page }) => {
@@ -1174,7 +1193,7 @@ test("an author who has since become an alternate is offered no Edit, Withdraw o
   await signIn(page, { name: AUTHOR, roles: { "birthday-party": "alternate" } });
   await page.goto("/#/birthday-party/p/4.2");
   for (const name of ["Edit", "Withdraw", "Update to the current text"])
-    await expect(aside(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(aside(page).getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("a child behind only because its parent is behind is not offered Update; the parent comes first", async ({ page }) => {
@@ -1185,37 +1204,37 @@ test("a child behind only because its parent is behind is not offered Update; th
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/1a");
-  await expect(aside(page).getByRole("button", { name: "Update to the current text" })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Update to the current text", exact: true, includeHidden: true })).toHaveCount(0);
   await page.goto("/#/birthday-party/p/1");
-  await expect(aside(page).getByRole("button", { name: "Update to the current text" })).toBeVisible();
+  await expect(await railAction(page, "Update to the current text")).toBeVisible();
 });
 
 test("after a result that cannot be known every action is off until the record is checked", async ({ page }) => {
   await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("alert")).toContainText("could not be confirmed");
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await expect(await railAction(page, "Withdraw")).toBeDisabled();
   await page.getByRole("button", { name: "Check the record" }).click();
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+  await expect(await railAction(page, "Withdraw")).toBeEnabled();
 });
 
 test("an uncertain action is written once: a failed check keeps it off until a read succeeds", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+  await expect(await railAction(page, "Withdraw")).toBeVisible();
   await failSnapshot(page, 1);
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("alert").first()).toContainText("could not be confirmed");
   await page.getByRole("button", { name: "Check the record" }).click();
   await expect(page.getByRole("alert").first()).toContainText("Couldn't read the record");
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await expect(await railAction(page, "Withdraw")).toBeDisabled();
   await page.getByRole("button", { name: "Check the record" }).click();
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+  await expect(await railAction(page, "Withdraw")).toBeEnabled();
   expect(sent).toHaveLength(1);
 });
 
@@ -1223,18 +1242,18 @@ test("a confirmed action whose refresh fails keeps actions off and offers only R
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+  await expect(await railAction(page, "Withdraw")).toBeVisible();
   await failSnapshot(page, 2);
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("alert").first()).toContainText("Saved, but the page could not refresh");
   await expect(page.getByText("Withdrawn.")).toBeVisible();
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await expect(await railAction(page, "Withdraw")).toBeDisabled();
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(page.getByRole("alert").first()).toContainText("Couldn't read the record");
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await expect(await railAction(page, "Withdraw")).toBeDisabled();
   await page.getByRole("button", { name: "Retry refresh" }).click();
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+  await expect(await railAction(page, "Withdraw")).toBeEnabled();
   expect(sent).toHaveLength(1);
 });
 
@@ -1242,14 +1261,14 @@ test("leaving the proposal and coming back never re-enables actions before the r
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await recordAction(page, "Withdraw");
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("button", { name: "Check the record" })).toBeFocused();
   await page.goto("/#/birthday-party/p/1");
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await expect(await railAction(page, "Withdraw")).toBeDisabled();
   await page.getByRole("button", { name: "Check the record" }).click();
-  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+  await expect(await railAction(page, "Withdraw")).toBeEnabled();
   expect(sent).toHaveLength(1);
 });
 
@@ -1318,7 +1337,7 @@ test("one gold button per layer: Comment, then Post comment, then the dialog's s
   await dlg.getByRole("button", { name: "Cancel" }).click();
   expect(await behind()).toBe(1);
   // The editor sheet owns the gold while it is open.
-  await aside(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await recordAction(page, "Edit");
   await expect(page.getByRole("dialog", { name: "Edit #4.2" })).toBeVisible();
   expect(await behind()).toBe(0);
 });
@@ -1497,7 +1516,7 @@ test("an instance admin without a set role can update one proposal", async ({ pa
   });
   await page.goto("/#/birthday-party/p/2");
   await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
-  await aside(page).getByRole("button", { name: "Update to the current text" }).click();
+  await recordAction(page, "Update to the current text");
   await expect(page.getByText("Updated.", { exact: true })).toBeVisible();
   expect(sent.map(({ path, body }) => [path, body])).toEqual([["/api/proposal/5/rebase", { set: "birthday-party", expectedRev: 1 }]]);
 });
@@ -1522,8 +1541,8 @@ test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-f
   await page.goto("/#/birthday-party/p/2");
   await expect(page.getByText("Passed first in 2025: up for ratification as it stands")).toBeVisible();
   for (const name of ["Edit", "Amend", "Preview wording", "Record as agreed wording"])
-    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Re-file as a new first-passage proposal" }).click();
+    await expect(page.getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
+  await recordAction(page, "Re-file as a new first-passage proposal");
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   await dialog.getByLabel("Title").fill("Re-filed wording");
   await dialog.getByLabel("Justification").fill("It needs another first passage.");

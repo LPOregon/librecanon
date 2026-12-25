@@ -511,8 +511,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
   and decision** opens with the stage in plain words (`.stage`: draft, vote open, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
-  part and read** holds Read in context (or Add to combination), Comment, Amend, Preview wording (for the chair, while the item is undecided, **Record as agreed wording** in the stage zone), Edit and
-  Withdraw. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
+  part and read** holds Read in context (or Add to combination), Comment and Amend in view (and Sign when it is the gold button), and one plain **More**
+  button (a `.menu` popover) for the rest; a lone extra action is a button of its own. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page.
 - A header's meta line adds “Revised <date>” once the wording has changed; “origin:” and
   “condition:” are their own `.meta` lines under it. A decision chip adds “· by consensus”, “· without objection” and
@@ -560,7 +560,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
   not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.
   **Placement votes and corrected counts (#63).** For the chair, on a recommendation in the package, “Record a placement vote”
-  (stage zone) opens a sheet: Question as put, a `.seg` for where the item goes if it carried (Main report / If time permits /
+  (under **More**) opens a sheet: Question as put, a `.seg` for where the item goes if it carried (Main report / If time permits /
   Removed from the report), a `.seg` Result (Carried / Did not carry, no default), the date, note and ballot fields, and the
   manner `.seg` (By consensus / Count / Roll call / Without objection), count and roll call, then the date (fields in the order a recorder speaks: what, how it was decided, the count, when). The
   date is checked before it is sent (`min` 2000-01-01, `max` today): a date outside that names its field with a `.error` under it, and the Worker's
@@ -585,13 +585,14 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   that was being voted on. Once decided, Edit and Withdraw stay absent and the way back is “Reopen”, which asks why.
   Where opening a vote or reopening also reopens a decision above, a `.meta` line says so before the button: “Taking this up reopens #1, which is decided.”
   The Reopen form adds, per reopened decision, “Reopening #1 drops its placement vote (…), …. Record what still applies again after the new decision.”
-  Beside the step stand at most three plain buttons (Set status, Record a placement vote, Competing versions, Record as agreed wording), never a menu.
   A withdrawn proposal shows “Restore” to its author and the chair; restoration does not bypass a
   remaining lock. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
 - **Aside in two zones** (SPEC §8, decided 2026-11-19; #10). First “Stage and decision”: the current
   stage in plain words and the chair's step, nothing else. Then “Take
-  part and read”: Read in context (or Add to combination), Amend, Comment, the author's Edit, and
-  Withdraw or Restore.
+  part and read”: Read in context (or Add to combination), Amend, Comment (and Sign when it is the gold button), then
+  **More**, or the one extra action as its own button. More holds everything
+  rarer (Set status, placement vote, Competing versions, agreed wording, Edit, Withdraw or Restore); a withdrawal is
+  in `--danger` inside the menu.
 - **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
   as the first item of its meta line, on its page and in its row.
 - **Condition line.** A proposal with a `condition` shows it directly under the title, in
@@ -623,11 +624,14 @@ Its head carries a chip once there is something to say: “Vote open”, “Held
 follows (#182). Each amendment is a row in its proposal's note, never a card: `#id`, chip, its words as a redline, its lines and its own step. A proposal decided against, or removed from the
 report, is not drawn in the text but keeps its note, which says “Not shown in the text: the committee decided against it.” and has no “Show only this” or “Hide”.
 Below the margin breakpoint notes sit under their paragraph. Competing proposals show each version
-stacked under “N proposed versions” with `.conflict`. Under the title: one `.meta` status line
-(#115) and one hint line, then “Waiting for you” and “Since your last visit” (plain links, #181; a mention has a plain “Done” after it), then “Yours” (the reader's own proposals, “no reason yet”, Restore), no
-panel. The view switch is a segmented control, “With proposed changes” | “Adopted text only”, with a
-plain “Report” link beside it; several documents get their own segmented control for 2–4, a labelled
-native select for 5 or more, above the title.
+stacked under “N proposed versions” with `.conflict`. The text comes first. Under the title: one `.meta` status line
+(#115); one toolbar line with the view switch, “With proposed changes” | “Adopted text only”, a plain “Report” link, “Start meeting”
+for the chair and a plain “More” (several documents get their own segmented control for 2–4, a labelled native select for 5 or more,
+above the title); and one `.meta` line with the count of changes shown and the click-or-select hint. “Waiting for you” and “Since your
+last visit” (plain links, #181; a mention has a plain “Done” after it; on a phone “Done” and “Mark all as seen” sit at the right,
+clear of the floating “Contents” button) and “Yours” (the reader's own proposals, “no reason yet”,
+Restore) follow only when they have something to say; no panel. A heading's “Copy link” and “Comment on this section” are behind one
+plain “…” at the end of its line, at every width.
 
 **The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above
 the bottom edge (and the phone nav), so that at the end of the page it stands below the last paragraph. In reading order: the last result with plain “Undo”; the counter “Item 3 of 21 · 2 decided” as `.meta` text; “Go to item” as `.btn`, which
@@ -637,7 +641,7 @@ and what is focused or typed in the text scrolls clear of it. After each move fo
 a plain list, “Copy for the minutes” as `.btn`, plain “Resume meeting”, “Dismiss” and “Open the report”. Neither prints.
 
 **Typing on the text.** The paragraph becomes a plain serif field where it stands, with one `.meta`
-line above it saying whose wording is being typed on. Beside it (under it when narrow) the card
+line above it saying whose wording is being typed on. Under it, in the text column at every width, the card
 “Your change”: old and new wording redlined, what it competes with, the title with “Change”, one
 optional “Why?” line, the gold “Propose” (or “Save”; the chair's “Record as agreed wording”, gold
 when it is the only one), plain “Discard” and “Open in the full editor”, and one line saying who

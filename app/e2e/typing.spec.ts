@@ -52,6 +52,17 @@ test("typing sends nothing, and Propose sends one proposal", async ({ page }) =>
   expect(sent[0]!.body).toMatchObject({ set: "birthday-party", title: shown, sections: [], changes: [{ doc: "bylaws" }] });
 });
 
+test("the card sits under the field, in the text column", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await toText(page);
+  await paragraph(page, DEBT).click();
+  await retype(page, "one thousand", "two thousand");
+  const above = (await field(page).boundingBox())!;
+  const below = (await card(page).boundingBox())!;
+  expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
+  expect(Math.abs(below.x - above.x)).toBeLessThan(2);
+});
+
 test("a reason typed in the card is filed as the justification", async ({ page }) => {
   await signIn(page, MEMBER);
   const sent = await mockWrites(page);
@@ -414,8 +425,13 @@ test("a withdrawn proposal is restored from Yours", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "7").state = "withdrawn";
   });
+  await page.setViewportSize({ width: 360, height: 740 });
   await toText(page);
-  await page.getByRole("group", { name: "Yours" }).getByRole("button", { name: "Restore" }).click();
+  const restore = page.getByRole("group", { name: "Yours" }).getByRole("button", { name: "Restore" });
+  // On a phone the button stays clear of the floating Contents button.
+  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
+  expect((await restore.boundingBox())!.x).toBeGreaterThan(contents.x + contents.width);
+  await restore.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body).toMatchObject({ action: "restore", expectedRev: 1 });
 });

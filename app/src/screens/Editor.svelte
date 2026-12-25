@@ -1788,8 +1788,8 @@
         here until the vote is decided.
       {:else}Until it is decided you can change the title and explanation, but not the wording or its blanks. To change those, choose Amend
         on the proposal’s page.
-        {#if proposal?.behind}The text this was written on has also changed: choose Update to the current text there before you save
-          anything here.{/if}{/if}
+        {#if proposal?.behind}The text this was written on has also changed: choose Update to the current text there (it may be under More)
+          before you save anything here.{/if}{/if}
     </p>{/if}
   {#if elsewhere}<p role="alert">
       This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.

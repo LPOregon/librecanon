@@ -43,9 +43,11 @@ When something needs putting right:
 
 Each of these, and **Close the vote**, asks for a reason, which stays in the history. **Correct the record** also asks where the right count is written down.
 
+Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, the two below, **Record as agreed wording**, **Edit**, **Declare as minority report**, **Withdraw** and **Restore**; if there is only one, it is a button of its own. On a phone or a narrow window, these and **Amend** are behind the **⋯** button.
+
 **Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow. It appears only when there is another status to choose.
 
-This page also has, for the chair:
+**More** also has, for the chair:
 
 - **Record a placement vote**, which moves a recommended item within the report or out of it.
 - **Competing versions**, which marks proposals the committee chooses between, one or the other.
@@ -60,7 +62,7 @@ This page also has, for the chair:
 
 ## Minority reports and held-over items
 
-A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** and pick the decided proposal it answers.
+A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** (it may be under **More**) and pick the decided proposal it answers.
 It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
 Other members can then **Sign** it, and its wording is frozen once declared: it can no longer be edited, and nobody can suggest changes to it or amend it.
 If you declared the report, you can **Withdraw the declaration** only while no one else's signature is on it.

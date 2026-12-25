@@ -1245,6 +1245,9 @@ dialog.sheet > .body {
 .menu > #more-actions > button:not(:disabled):hover {
   background: var(--surface);
 }
+.menu > button.is-danger {
+  color: var(--danger);
+}
 .menu > button:disabled,
 .menu > #more-actions > button:disabled {
   color: var(--ink-2);
@@ -1426,6 +1429,22 @@ dialog.sheet > .body {
   background: var(--paper);
   box-shadow: var(--shadow);
 }
+/* A line above the text and its button stay together. On a phone the button holds the right end, clear of the floating Contents button. */
+.waiting-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+@media (width < 48rem) {
+  .waiting-line {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .since-line > .btn {
+    margin-inline-start: auto;
+  }
+}
 @media (width >= 48rem) {
   .sel-btn {
     display: none;
@@ -1575,6 +1594,48 @@ dialog.sheet > .body {
 /* One source line (one sentence) is one span of a flowing paragraph; `data-line` is its 0-based source line (SPEC §4, §9). */
 .doc .changed {
   display: contents;
+}
+
+/* A heading's "…" sits at the end of its first line, not on a row of its own; a changed heading sits deeper, in its text cell. */
+@media screen {
+  .doc .sec-head:has(> .is-icon) {
+    position: relative;
+    max-width: var(--measure);
+  }
+  .doc .sec-head > .is-icon {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+  .doc .sec-head:has(> .is-icon) > :is(h2, h3) {
+    padding-inline-end: var(--s-7);
+  }
+  /* The heading is at least as tall as the button, so the button never lies over what follows. */
+  .doc .sec-head:has(> .is-icon) > h2 {
+    min-height: var(--control-h);
+  }
+  .doc .sec-head:has(> .is-icon):has(> h2) {
+    margin-bottom: var(--s-3);
+  }
+  .doc .sec-head:has(> .is-icon) > h3 {
+    padding-block: calc((var(--control-h) - 1lh) / 2);
+    margin-block-end: var(--s-1);
+  }
+  /* Beside margin cards the head is a grid: the heading's top margin no longer collapses out of it. */
+  @container (width >= 52rem) {
+    .doc > .sec-head:has(> .cards) {
+      max-width: none;
+    }
+    .doc > .sec-head:has(> .cards):has(> h2) > .is-icon {
+      inset-block-start: var(--s-7);
+    }
+    .doc > .sec-head:has(> .cards):has(> h3) > .is-icon {
+      inset-block-start: var(--s-5);
+    }
+    .doc > .sec-head:first-child:has(> .cards):has(> h2) > .is-icon {
+      inset-block-start: 0;
+    }
+  }
 }
 
 /* The first article follows the page head; .head already spaces it. */
@@ -1784,12 +1845,18 @@ dialog.sheet > .body {
 .version > button {
   display: inline-flex;
 }
-/* Typing on the text (SPEC §9): the field stands where the paragraph did, the card beside it. */
+/* Typing on the text (SPEC §9): the field stands where the paragraph did, the card under it. */
 .change-field textarea {
   width: 100%;
   font: 400 var(--t-read) / 1.65 var(--serif);
   field-sizing: content;
   min-height: calc(2 * 1.65em + 2 * var(--s-2));
+}
+/* The title wraps beside its button instead of around it. */
+.change-card .title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
 }
 .change-card p {
   margin: 0;
@@ -1848,9 +1915,6 @@ textarea.is-long {
   }
   .doc > .sec-head > :not(.cards) {
     grid-column: 1;
-  }
-  .doc > .sec-head > .btn {
-    justify-self: start;
   }
 }
 

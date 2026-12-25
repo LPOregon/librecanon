@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseSection, mockWrites, selectSentence, signIn, openMore, fullEditor } from "./helpers";
+import { chooseSection, mockWrites, selectSentence, signIn, openMore, fullEditor, recordAction } from "./helpers";
 
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
@@ -177,7 +177,7 @@ test("editing only the title still saves, and a blank typed away is not sent", a
   const sent = await mockWrites(page);
   await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Title", { exact: true }).fill("A new title only");
   await dialog.getByRole("button", { name: "Save edit" }).click();
@@ -219,7 +219,7 @@ test("Edit opens on the exact changed passage", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   await page.getByText("Redline", { exact: true }).click();
   const changed = await page.locator(".doc .hunk ins").first().innerText();
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await expect(dialog.getByLabel("Your wording").first()).toHaveValue(
     new RegExp(

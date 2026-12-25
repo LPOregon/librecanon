@@ -208,7 +208,7 @@
     narrowQuery.addEventListener("change", on);
     return () => narrowQuery.removeEventListener("change", on);
   });
-  // A sheet opened from "More actions" on a phone has no visible opener once it closes (the menu closed with the click), so the browser drops
+  // A sheet opened from "More actions" (sidebar or bottom bar) has no visible opener once it closes (the menu closed with the click), so the browser drops
   // focus on the page: put it back on that button. A dialog whose opener is still on screen keeps its own return.
   $effect(() => {
     const back = (e: Event) => {
@@ -272,12 +272,10 @@
       !!record?.declaredBy &&
       (isAuthor || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))),
   );
-  // Zone 1 is Stage and decision (the next lifecycle step); zone 2 is Take part and read (SPEC §8 item 3).
   type Action = {
     id?: "status";
     label: string;
     run: () => void;
-    zone: 1 | 2;
     primary?: boolean;
     danger?: boolean;
   };
@@ -310,7 +308,6 @@
       !parentBehind
         ? {
             label: "Update to the current text",
-            zone: 2,
             run: () =>
               void act("Updated.", (post) =>
                 post(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision }),
@@ -320,15 +317,14 @@
     if (!inCommittee) return update ? [update] : [];
     // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
     const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined;
-    const list: Action[] = [{ label: "Comment", zone: 2, primary: !signFirst, run: () => commentForm?.reveal() }];
+    const list: Action[] = [{ label: "Comment", primary: !signFirst, run: () => commentForm?.reveal() }];
     if (proposing && open && minority !== null && maySign)
-      list.push({ label: "Sign", zone: 2, primary: signFirst, run: () => minoritySheets?.openSign() });
+      list.push({ label: "Sign", primary: signFirst, run: () => minoritySheets?.openSign() });
     if (proposing && open && minority !== null && !redacted && mySignature !== undefined)
-      list.push({ label: "Change my note", zone: 2, run: () => minoritySheets?.openSign() });
+      list.push({ label: "Change my note", run: () => minoritySheets?.openSign() });
     if (mayUnsign)
       list.push({
         label: "Withdraw my signature",
-        zone: 2,
         run: () =>
           void act(redacted ? "If you had signed, your signature is withdrawn." : "Signature withdrawn.", (post) =>
             post(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" }),
@@ -337,7 +333,6 @@
     if (mayUndeclare)
       list.push({
         label: "Withdraw the declaration",
-        zone: 2,
         run: () => {
           if (isAuthor && !window.confirm("Withdraw the declaration and remove all signatures from this minority report?")) return;
           void act("Declaration withdrawn.", (post) =>
@@ -355,12 +350,11 @@
       answeredBy.length === 0 &&
       forChoices.length > 0
     )
-      list.push({ label: "Declare as minority report", zone: 2, run: () => minoritySheets?.openDeclare() });
-    if (canAmend) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
+      list.push({ label: "Declare as minority report", run: () => minoritySheets?.openDeclare() });
+    if (canAmend) list.push({ label: "Amend", run: () => startEdit("amend") });
     if (proposing && open && passedFirst)
       list.push({
         label: "Re-file as a new first-passage proposal",
-        zone: 2,
         run: () => {
           fresh = {
             passages: docs.flatMap((d) => changedSeeds(set, proposal, d.def.id)),
@@ -369,30 +363,27 @@
           };
         },
       });
-    // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it, so the chair's is a stage action named for that.
+    // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it, so the chair's is named for that.
     const records = isChair && !decidedLock && !frozen;
     if (proposing && open && !passedFirst)
-      list.push({ label: records ? "Record as agreed wording" : "Preview wording", zone: records ? 1 : 2, run: () => startEdit("agree") });
-    if (isAuthor && open && !proposal.locked && !passedFirst && !frozen)
-      list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
+      list.push({ label: records ? "Record as agreed wording" : "Preview wording", run: () => startEdit("agree") });
+    if (isAuthor && open && !proposal.locked && !passedFirst && !frozen) list.push({ label: "Edit", run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligible.some((s) => s.id !== p?.status))
-      list.push({ id: "status", label: "Set status", zone: 1, run: () => decisionSheets?.openStatus() });
+      list.push({ id: "status", label: "Set status", run: () => decisionSheets?.openStatus() });
     if (isChair && open && placementOf(set, proposal) !== null)
-      list.push({ label: "Record a placement vote", zone: 1, run: () => decisionSheets?.openPlacement() });
+      list.push({ label: "Record a placement vote", run: () => decisionSheets?.openPlacement() });
     if (isChair && open && !decidedLock && !proposal.minorityReport)
-      list.push({ label: "Competing versions", zone: 1, run: () => decisionSheets?.openAlternatives() });
+      list.push({ label: "Competing versions", run: () => decisionSheets?.openAlternatives() });
     if (update) list.push(update);
     if ((isAuthor || isChair) && open && !proposal.locked)
       list.push({
         label: "Withdraw",
-        zone: 2,
         danger: true,
         run: () => decisionSheets?.openWithdraw("withdraw"),
       });
     if ((isAuthor || isChair) && proposal.state === "withdrawn" && cycleSlug(proposal.cycle ?? "") === cycleSlug(set.config.cycle ?? "")) {
       list.push({
         label: "Restore",
-        zone: 2,
         run: () => decisionSheets?.openWithdraw("restore"),
       });
     }
@@ -417,6 +408,12 @@
   });
   const primary = $derived(actions.find((a) => a.primary) ?? actions[0]);
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
+  // The rail keeps taking part in view; the chair's other actions and the rarer ones wait under More. A lone one is shown as itself.
+  const rail = $derived.by(() => {
+    const keep = actions.filter((a) => a.primary || a.label === "Comment" || a.label === "Amend");
+    const more = actions.filter((a) => !keep.includes(a));
+    return more.length > 1 ? { keep, more } : { keep: actions, more: [] };
+  });
 
   const decidedStatus = $derived(new Set(set.config.statuses.filter((d) => d.decided === true).map((d) => d.id)));
   // The wording the committee froze, while the proposal is under consideration (closing the vote frees it).
@@ -1238,15 +1235,6 @@
           <div class="no-print">
             <NoteChair bind:this={chairStep} {set} p={proposal} {role} toast={(text) => toaster?.show(text)} pageRecovers />
           </div>
-          <div class="actions no-print">
-            {#if inCommittee}
-              {#each actions.filter((a) => a.zone === 1) as a (a.label)}
-                <button type="button" class="btn" data-action={a.id} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
-                  {a.label}
-                </button>
-              {/each}
-            {/if}
-          </div>
           {#if stage?.kind === "considering" || stage?.kind === "decided"}
             {@const g = guidanceOf(set)[0]}
             {@const basis = g?.rule?.basis ? ` (${g.rule.basis})` : ""}
@@ -1259,7 +1247,7 @@
           <div class="actions">
             <a class="btn" href={readIn.href}>{readIn.label}</a>
             {#if inCommittee || $session?.admin}
-              {#each actions.filter((a) => a.zone === 2) as a (a.label)}
+              {#each rail.keep as a (a.label)}
                 <button
                   type="button"
                   class="btn"
@@ -1272,6 +1260,14 @@
                   {a.label}
                 </button>
               {/each}
+              {#if rail.more.length > 0}
+                <button type="button" class="btn is-plain" popovertarget="proposal-more" aria-label="More actions">More</button>
+                <Popover id="proposal-more">
+                  {#each rail.more as a (a.label)}
+                    {@render menuItem("proposal-more", a)}
+                  {/each}
+                </Popover>
+              {/if}
             {:else if !$session}
               <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
             {/if}
@@ -1485,16 +1481,7 @@
           </button>
           <Popover id="proposal-actions">
             {#each rest as a (a.label)}
-              <button
-                type="button"
-                data-action={a.id}
-                popovertarget="proposal-actions"
-                popovertargetaction="hide"
-                disabled={busy || blocked}
-                onclick={a.run}
-              >
-                {a.label}
-              </button>
+              {@render menuItem("proposal-actions", a)}
             {/each}
           </Popover>
         {/if}
@@ -1502,6 +1489,19 @@
         <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
       {/if}
     </div>
+    {#snippet menuItem(menu: string, a: Action)}
+      <button
+        type="button"
+        data-action={a.id}
+        class:is-danger={a.danger}
+        popovertarget={menu}
+        popovertargetaction="hide"
+        disabled={busy || blocked}
+        onclick={a.run}
+      >
+        {a.label}
+      </button>
+    {/snippet}
     {#snippet corrections(
       e: { id: string; tally?: StatusEntry["tally"]; roll?: StatusEntry["roll"]; corrections?: Correction[] },
       label: string,

@@ -112,12 +112,15 @@
   };
   /** For a mention that needs no answer; a comment there clears it by itself. */
   let group = $state<HTMLElement>();
+  /** The last Done leaves a line to say so, and to hold the focus; on the next load there is nothing to show. */
+  let cleared = $state(false);
   const dones = () => [...(group?.querySelectorAll("button") ?? [])];
   async function finish(w: Extract<Waiting, { kind: "mention" | "idea-mention" }>, button: HTMLButtonElement) {
     const at = dones().indexOf(button);
     if (w.kind === "mention") markActivity(owner, set.id, proposalOf(w.proposal).number, "mentions", [w.comment]);
     else markIdeaMention(owner, set.id, w.ideaId, w.at);
     // The pressed button leaves with its line: the next Done takes the focus, or the group once none is left.
+    cleared = true;
     await tick();
     const left = dones();
     (left[at] ?? left.at(-1) ?? group)?.focus();
@@ -128,18 +131,23 @@
   }
 </script>
 
-{#if waiting}
-  <div class="toolbar no-print" role="group" aria-label="Waiting for you" tabindex="-1" bind:this={group}>
+{#if waiting && (waiting.length > 0 || suggestions || unread || unchecked || cleared)}
+  {@const any = waiting.length > 0 || unread || unchecked || cleared}
+  <!-- Checked with nothing to show, the group stays hidden: the text comes first. -->
+  <div class="no-print" class:toolbar={any} hidden={!any} role="group" aria-label="Waiting for you" tabindex="-1" bind:this={group}>
     <span class="meta">Waiting for you</span>
     {#each waiting as w (`${w.kind}:${"ideaId" in w ? w.ideaId : w.proposal}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`)}
-      <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
-      {#if w.kind === "mention" || w.kind === "idea-mention"}
-        <button type="button" class="btn is-plain" aria-label={`Done: ${label(w)}`} onclick={(e) => void finish(w, e.currentTarget)}>
-          Done
-        </button>
-      {/if}
+      <span class="waiting-line">
+        <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
+        {#if w.kind === "mention" || w.kind === "idea-mention"}
+          <button type="button" class="btn is-plain" aria-label={`Done: ${label(w)}`} onclick={(e) => void finish(w, e.currentTarget)}>
+            Done
+          </button>
+        {/if}
+      </span>
     {:else}
-      {#if !unread && suggestions}<span class="meta">Nothing is waiting for you.</span>{/if}
+      <!-- Suggestions not read yet: the line cannot say nothing is waiting, only that the press landed. -->
+      {#if cleared && !unread && !unchecked}<span class="meta">{suggestions ? "Nothing is waiting for you." : "Done."}</span>{/if}
     {/each}
     {#if unread}<span class="meta">
         Couldn’t check {[named && "who is named in comments", unfiled && "whose wording is waiting to be filed"]
@@ -150,7 +158,7 @@
   </div>
 {/if}
 {#if updated.length}
-  <div class="toolbar no-print" role="group" aria-label="Since your last visit">
+  <div class="toolbar since-line no-print" role="group" aria-label="Since your last visit">
     <span class="meta">Since your last visit</span>
     {#each updated as p (p.id)}
       <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })} onclick={(e) => follow(e, { proposal: p.id })}>#{p.id} {p.title}</a>

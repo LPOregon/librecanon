@@ -299,15 +299,12 @@ test.describe("covered controls", () => {
       await page.keyboard.press("Escape");
 
       await settle(page, "/#/birthday-party/p/4.2");
-      // Narrower screens fold the proposal's other actions into More actions; the widest shows them all in the bar.
-      const more = page.getByRole("button", { name: "More actions" });
-      if (viewport.width < 1440) {
-        await expect(more).toBeVisible();
-        await more.click();
-        await expect(page.locator("#proposal-actions")).toBeVisible();
-        expect(await covered(page, "#proposal-actions"), "proposal actions").toEqual([]);
-        await page.keyboard.press("Escape");
-      } else await expect(more).toHaveCount(0);
+      // The proposal's other actions fold into More: in the sidebar from 64rem, in the bottom bar below it.
+      const menu = viewport.width >= 1024 ? "#proposal-more" : "#proposal-actions";
+      await page.getByRole("button", { name: "More actions" }).click();
+      await expect(page.locator(menu)).toBeVisible();
+      expect(await covered(page, menu), "proposal actions").toEqual([]);
+      await page.keyboard.press("Escape");
 
       await settle(page, "/#/birthday-party/text");
       const contents = page.locator(".sel-btn");

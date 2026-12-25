@@ -206,7 +206,8 @@ test("a comment on a section that already has a card is written above it, not un
   const card = page.locator(".margin-card", { hasText: "Quorum idea" });
   await expect(card).toBeVisible();
   const head = page.locator(".sec-head", { has: card });
-  await head.getByRole("button", { name: /^Comment on / }).click();
+  await head.getByRole("button", { name: /^More about / }).click();
+  await head.getByRole("button", { name: "Comment on this section" }).click();
   const box = head.getByRole("region", { name: "Your comment" });
   await box.getByRole("textbox", { name: "Comment" }).click(); // fails when something covers it
   await page.keyboard.type("Why this number?");
@@ -288,4 +289,14 @@ test("the first minute: a chair changes one word and records it as agreed", asyn
   await page.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect(page.getByText("Recorded: #4.0 now reads as the committee agreed.")).toBeVisible();
   expect(sent.map((s) => s.path)).toEqual(["/api/proposal/7/agree"]);
+});
+
+test("a changed heading keeps its … on the heading's line", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  const head = page.locator(".doc .text-cell .sec-head:has(> .is-icon)").first();
+  await expect(head).toBeVisible();
+  const heading = (await head.locator(":scope > h2, :scope > h3").boundingBox())!;
+  const dots = (await head.locator(":scope > .is-icon").boundingBox())!;
+  expect(Math.abs(dots.y - heading.y)).toBeLessThan(1);
+  expect(dots.y + dots.height).toBeLessThan(heading.y + heading.height + 1);
 });

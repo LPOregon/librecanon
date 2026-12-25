@@ -1273,21 +1273,8 @@
 {#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
   {@const menu = `heading-menu-${b.line}`}
   {@const comment = () => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}
-  <!-- Drawn twice, one per layout (DESIGN §8): buttons on a wide screen, one "…" menu on a phone, where a pair under every heading buries the text. -->
-  <button
-    type="button"
-    class="btn is-plain no-print only-wide"
-    aria-label={`Copy link to ${b.text}`}
-    onclick={() => void copySectionLink(b.line)}
-  >
-    Copy link
-  </button>
-  {#if mayComment($session, set.id)}
-    <button type="button" class="btn is-plain no-print only-wide" aria-label={`Comment on ${b.text}`} onclick={comment}>
-      Comment on this section
-    </button>
-  {/if}
-  <button type="button" class="btn is-plain is-icon no-print only-narrow" popovertarget={menu} aria-label={`More about ${b.text}`}>
+  <!-- One "…" menu at every width: a pair of buttons under every heading buries the text (DESIGN §8). -->
+  <button type="button" class="btn is-plain is-icon no-print" popovertarget={menu} aria-label={`More about ${b.text}`}>
     <Icon name="more" />
   </button>
   <Popover id={menu}>
@@ -1345,7 +1332,7 @@
   {/if}
 {/snippet}
 
-<!-- The paragraph being typed on, with what it changes beside it; `b` is absent when the adopted text has moved under the draft. -->
+<!-- The paragraph being typed on, with what it changes under it; `b` is absent when the adopted text has moved under the draft. -->
 {#snippet draftRow(b: (typeof blocks)[number] | undefined)}
   {#if typing}
     {@const d = typing}
@@ -1363,32 +1350,32 @@
               onInput={(text) => change(set, { text }, typingOn)}
             />
           </div>
+          <div class="notes no-print">
+            <ChangeCard
+              {set}
+              {d}
+              p={typingOn}
+              can={typingHow}
+              to={suggestee}
+              redacted={typist.redacted}
+              {reading}
+              bind:held
+              inMeeting={!!meeting && d.target?.id === meeting.cur}
+              onRead={() => askAgain++}
+              {stale}
+              onType={(patch) => change(set, patch, typingOn)}
+              onSent={sent}
+              onDiscard={() => void discardDraft()}
+              onSwitch={(mode) => void switchTo(d, mode)}
+              onFull={() => {
+                // From a suggestion the chair goes on to record agreed wording; the full editor makes no suggestions.
+                const on = d.mode === "suggest" ? carryOn({ ...d, title: null, reason: "" }, "agree") : d;
+                if (on) openFull(on);
+              }}
+            />
+          </div>
           {#if b}<div class="print-only">{@render block(b, true)}</div>
             {@render thread(spanOf(b)[0], spanOf(b)[1])}{/if}
-        </div>
-        <div class="notes no-print">
-          <ChangeCard
-            {set}
-            {d}
-            p={typingOn}
-            can={typingHow}
-            to={suggestee}
-            redacted={typist.redacted}
-            {reading}
-            bind:held
-            inMeeting={!!meeting && d.target?.id === meeting.cur}
-            onRead={() => askAgain++}
-            {stale}
-            onType={(patch) => change(set, patch, typingOn)}
-            onSent={sent}
-            onDiscard={() => void discardDraft()}
-            onSwitch={(mode) => void switchTo(d, mode)}
-            onFull={() => {
-              // From a suggestion the chair goes on to record agreed wording; the full editor makes no suggestions.
-              const on = d.mode === "suggest" ? carryOn({ ...d, title: null, reason: "" }, "agree") : d;
-              if (on) openFull(on);
-            }}
-          />
         </div>
       </div>
     {/key}
@@ -1533,6 +1520,18 @@
                 Start meeting
               </button>
             {/if}
+            <details class="more no-print" bind:open={moreOpen}>
+              <summary class="btn is-plain">More</summary>
+              <div class="toolbar">
+                <NewProposal {set} docId={cur.id} />
+                <button type="button" class="btn is-plain" onclick={() => download(cur.id, cur.base.text)}>Download (Markdown)</button>
+              </div>
+              {#if unsent > 0 && $session?.activityOwner}
+                {#key set.id + "/" + $session.activityOwner}
+                  <SavedMotions setId={set.id} owner={$session.activityOwner} />
+                {/key}
+              {/if}
+            </details>
           </div>
           {#if kept && !meeting}
             <MeetingMinutes
@@ -1545,18 +1544,20 @@
             />
           {/if}
         {/if}
-        {#if showChanges}
+        {#if showChanges || (!edit && mayComment($session, set.id))}
           {@const count = drawn.length - hiddenIds.size}
           <p class="meta no-print">
-            {count} proposed {count === 1 ? "change is" : "changes are"} shown in the text.
-            {#if hiddenIds.size}
-              <button type="button" class="btn is-plain" onclick={showAll}>{hiddenIds.size} hidden. Show all</button>
+            {#if showChanges}
+              {count} proposed {count === 1 ? "change is" : "changes are"} shown in the text.
+              {#if hiddenIds.size}
+                <button type="button" class="btn is-plain" onclick={showAll}>{hiddenIds.size} hidden. Show all</button>
+              {/if}
+            {/if}
+            {#if !edit && mayComment($session, set.id)}
+              Click or tap a paragraph to {typist.mayPropose ? "change it" : "suggest a change"}, or select text to comment.
             {/if}
           </p>
         {/if}
-        {#if !edit && mayComment($session, set.id)}<p class="meta no-print">
-            Click or tap a paragraph to {typist.mayPropose ? "change it" : "suggest a change"}, or select text to comment.
-          </p>{/if}
         {#if !edit && role && $session}
           <AboveText
             {set}
@@ -1573,17 +1574,18 @@
           <div class="toolbar no-print" role="group" aria-label="Yours">
             <span class="meta">Yours</span>
             {#each yours as p (p.id)}
-              <span class="meta">
-                <a class="id" data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a>
-                {p.title}{#if missingReason(set, p)}
-                  · no reason yet{/if}
-                {#if p.state === "withdrawn"}
-                  · withdrawn
-                  {#if cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
-                    <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void setWithdrawn(p, "restore")}>
-                      Restore
-                    </button>
-                  {/if}
+              <span class="meta waiting-line">
+                <span>
+                  <a class="id" data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a>
+                  {p.title}{#if missingReason(set, p)}
+                    · no reason yet{/if}
+                  {#if p.state === "withdrawn"}
+                    · withdrawn{/if}
+                </span>
+                {#if p.state === "withdrawn" && cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
+                  <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void setWithdrawn(p, "restore")}>
+                    Restore
+                  </button>
                 {/if}
               </span>
             {/each}
@@ -1607,20 +1609,6 @@
             You have {unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`} of wording in this browser. Open the same paragraph again,
             on the adopted wording or the same proposal, to carry on.
           </p>{/if}
-        {#if !edit}
-          <details class="more no-print" bind:open={moreOpen}>
-            <summary class="btn is-plain">More</summary>
-            <div class="toolbar">
-              <NewProposal {set} docId={cur.id} />
-              <button type="button" class="btn is-plain" onclick={() => download(cur.id, cur.base.text)}>Download (Markdown)</button>
-            </div>
-            {#if unsent > 0 && $session?.activityOwner}
-              {#key set.id + "/" + $session.activityOwner}
-                <SavedMotions setId={set.id} owner={$session.activityOwner} />
-              {/key}
-            {/if}
-          </details>
-        {/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
           <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>
             {showResolved ? "Hide resolved" : "Show resolved"}
@@ -1737,6 +1725,16 @@
 <style>
   .doc-switch {
     margin-bottom: var(--s-5);
+  }
+  /* More stays where it was pressed; what it holds takes its own row under the toolbar. */
+  .more {
+    display: contents;
+  }
+  .more::details-content {
+    flex-basis: 100%;
+  }
+  .more:not([open])::details-content {
+    display: none;
   }
   @media screen {
     .print-only {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
+import { birthdayParty, mockRoster, mockWrites, nothingWaiting, patch, proposal, signIn } from "./helpers";
 
 // The lines above the text (SPEC §9): what someone else put to this person, and what changed since their last visit.
 const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
@@ -35,7 +35,7 @@ test("a comment that names you waits after you open it until you press Done, and
   await waiting(page).getByRole("button", { name: "Done: Wren Ashby named you in a comment on #7" }).click();
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");
   await page.reload();
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
 });
 
 test("Done passes the keyboard to the next line, and to the group after the last", async ({ page }) => {
@@ -120,7 +120,7 @@ test("opening the proposal's own page leaves the line; a later comment of one's 
   await expect(waiting(page).getByRole("link")).toHaveCount(1);
   answered = true;
   await page.reload();
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
 });
 
 test("a comment on the adopted text that names you opens its card from the line", async ({ page }) => {
@@ -185,7 +185,7 @@ test("the chair is told of an open vote, a held-over item come due and an amendm
   await expect(page).toHaveURL(/\/text$/);
   await signIn(page, MEMBER);
   await page.reload();
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
 });
 
 test("what changed since the last visit is listed and counted, and Mark all as seen clears it", async ({ page }) => {
@@ -197,7 +197,7 @@ test("what changed since the last visit is listed and counted, and Mark all as s
   await signIn(page, MEMBER);
   await mockRoster(page, PEOPLE);
   await toText(page);
-  await expect(waiting(page)).toBeVisible();
+  await nothingWaiting(page);
   await expect(since(page)).toHaveCount(0);
   const seven = page.locator('.notes .margin-card[data-proposal-id="7"]').first();
   await seven.locator(".note-head").click();
@@ -211,17 +211,23 @@ test("what changed since the last visit is listed and counted, and Mark all as s
   await expect(seven.getByText("Updated")).toBeVisible();
   const counts = page.locator(".toc").getByText(/\d updated/);
   await expect(counts.first()).toBeVisible();
+  // On a phone the button stays clear of the floating Contents button.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const seen = (await since(page).getByRole("button", { name: "Mark all as seen" }).boundingBox())!;
+  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
+  expect(seen.x).toBeGreaterThan(contents.x + contents.width);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await since(page).getByRole("button", { name: "Mark all as seen" }).click();
   await expect(since(page)).toHaveCount(0);
   await expect(counts).toHaveCount(0);
   await page.reload();
-  await expect(waiting(page)).toBeVisible();
+  await nothingWaiting(page);
   await expect(since(page)).toHaveCount(0);
 });
 
 test("a signed-out reader has neither line", async ({ page }) => {
   await toText(page);
-  await expect(waiting(page)).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Waiting for you", includeHidden: true })).toHaveCount(0);
   await expect(since(page)).toHaveCount(0);
 });
 
@@ -235,4 +241,21 @@ test("the lines fit a 360 px screen", async ({ page }) => {
   await toText(page);
   await expect(waiting(page).getByRole("link")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("on a narrow phone a Done sits beside its line, clear of the floating Contents button", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  const link = (await waiting(page).getByRole("link").boundingBox())!;
+  const done = (await waiting(page)
+    .getByRole("button", { name: /^Done: / })
+    .boundingBox())!;
+  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
+  expect(done.x).toBeGreaterThan(contents.x + contents.width);
+  expect(done.y).toBeLessThan(link.y + link.height);
 });

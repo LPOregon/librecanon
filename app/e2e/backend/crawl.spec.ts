@@ -162,7 +162,16 @@ async function openDialogs(page: Page, role: Role, screen: string, openers: RegE
   const out: DialogSeen[] = [];
   for (const name of openers) {
     const button = page.getByRole("button", { name }).first();
-    if (!(await button.count())) continue;
+    if (!(await button.count())) {
+      // The proposal page's rarer actions wait under More.
+      const more = page.getByRole("button", { name: "More actions" });
+      if (!(await more.isVisible())) continue;
+      await more.click();
+      if (!(await button.count())) {
+        await page.keyboard.press("Escape");
+        continue;
+      }
+    }
     const label = `${screen} › ${name.source.replace(/[\^$]/g, "")}`;
     await button.click();
     const shown = await page

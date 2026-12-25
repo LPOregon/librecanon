@@ -599,7 +599,12 @@
           date: today(),
           ...(wdNote.trim() && { note: wdNote.trim() }),
         }),
-      );
+      )
+        .then(() => tick())
+        .then(() => {
+          // The button that opened this can leave with the redraw (More goes when one action is left).
+          if (document.activeElement === document.body) document.querySelector<HTMLElement>("main")?.focus();
+        });
     }}
   >
     {wdAction === "restore" ? "Restore" : "Withdraw"} #{proposal.id}

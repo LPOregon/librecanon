@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { effectiveText } from "../core/edit/draft";
 import { linesOfWording } from "../core/edit/split";
-import { birthdayParty, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
+import { birthdayParty, mockRoster, mockWrites, nothingWaiting, patch, proposal, signIn } from "./helpers";
 
 // Slice 2 of two-verbs, suggesting (SPEC §9): typing on someone else's proposal suggests a change to its author.
 const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
@@ -346,7 +346,7 @@ test("the author accepts a suggestion in the note, and it stops waiting", async 
   await part(page).getByRole("button", { name: "Accept" }).click();
   await expect(page.getByText("#7 now has Nat Alternate’s wording.")).toBeVisible();
   await expect(part(page)).toContainText("This wording was suggested by Nat Alternate.");
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
   expect(reviewed).toEqual([{ set: "birthday-party", expectedRev: 1, action: "accept" }]);
 });
 
@@ -405,7 +405,7 @@ test("a suggestion waiting when the vote opens is no longer listed as waiting", 
   const { add } = await start(page, AUTHOR);
   add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
   await toText(page);
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
 });
 
 test("a declined suggestion goes to the committee as an amendment", async ({ page }) => {
@@ -444,9 +444,9 @@ test("Leave it clears a declined suggestion, also after a reload", async ({ page
   await waiting(page).getByRole("link", { name: "Your suggestion on #7 was declined" }).click();
   await openNote(page);
   await part(page).getByRole("button", { name: "Leave it" }).click();
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
   await page.reload();
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
 });
 
 test("a suggester withdraws after a second press", async ({ page }) => {
@@ -640,7 +640,7 @@ test("the chair finds wording suggested by a non-voting member under Waiting for
   await expect(idea.getByRole("link", { name: "File as a proposal" })).toHaveAttribute("href", /11111111-1111-4111-8111-111111111111/);
 });
 
-test("the chair's card, with its longest buttons, stays inside the margin beside the text", async ({ page }) => {
+test("the chair's card, with its longest buttons, does not overflow", async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 900 });
   await start(page, CHAIR);
   await toText(page);
@@ -819,7 +819,7 @@ test("the proposal's page offers a declined suggestion to the committee, or leav
   await expect(row.getByRole("button", { name: "Leave it" })).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Offer as amendment" })).toBeVisible();
   await toText(page);
-  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await nothingWaiting(page);
 });
 
 test("an amendment offered from the proposal's page in drafting is filed", async ({ page }) => {

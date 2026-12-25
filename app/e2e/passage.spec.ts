@@ -14,6 +14,7 @@ import {
   openMore,
   fullEditor,
   openFullEditor,
+  recordAction,
 } from "./helpers";
 
 const CHAIR = { name: "Wren Ashby", roles: { "birthday-party": "chair" } };
@@ -686,7 +687,7 @@ test("in Edit the left-out wording is never silently dropped: no per-change choi
   await noticeSet(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/12");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #12" });
   await field(dialog).fill((await field(dialog).inputValue()).replace("30 days’ notice by email", "50 days’ notice by mail"));
   await expect(review(dialog)).toBeVisible();

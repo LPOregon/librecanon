@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockWrites, patch, proposal, signIn } from "./helpers";
+import { mockWrites, patch, proposal, signIn, railAction } from "./helpers";
 
 // Preview wording and record it as agreed (SPEC §9). Writes are mocked; the real Worker and D1 are covered by backend.spec.ts.
 const CHAIR = { name: "Chris Chair", roles: { "birthday-party": "chair" } };
@@ -13,7 +13,7 @@ const open = async (page: import("@playwright/test").Page) => {
   const direct = page.getByRole("button", { name: /^(Preview wording|Record as agreed wording)$/ }).first();
   const more = page.getByRole("button", { name: "More actions" });
   await expect(direct.or(more)).toBeVisible();
-  // On a narrow screen the actions after the first sit under More actions.
+  // The action waits under More, in the sidebar or the bottom bar.
   if (!(await direct.isVisible())) await more.click();
   await direct.click();
 };
@@ -57,10 +57,8 @@ test("the chair previews wording and records it as agreed in one write, with no 
 test("the chair's button on an undecided item reads Record as agreed wording", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto(`/#/birthday-party/p/${ID}`);
-  await expect(
-    page.getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: "Record as agreed wording", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Preview wording", exact: true })).toHaveCount(0);
+  await expect(await railAction(page, "Record as agreed wording")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview wording", exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("the same flow is open on a draft", async ({ page }) => {

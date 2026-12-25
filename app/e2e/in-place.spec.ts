@@ -164,13 +164,7 @@ for (const [label, state] of [
     await signIn(page, MEMBER);
     await page.goto("/#/birthday-party/p/4.2");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
-    const more = page.getByRole("button", { name: "More actions" });
-    if (await more.count()) {
-      await more.click();
-      await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toHaveCount(0);
-      await page.keyboard.press("Escape");
-    }
+    await expect(page.getByRole("button", { name: "Edit", exact: true, includeHidden: true })).toHaveCount(0);
     await page.getByText("Redline", { exact: true }).click();
     await expect(async () => {
       await page
@@ -271,8 +265,7 @@ test("pasted double brackets are named on Save, single brackets go through", asy
   expect(sent.find((s) => s.path === "/api/propose")!.body.changes[0].text).toContain("[insert amount]");
 });
 
-// A member cannot select across a heading (its "Comment on this section" button stops the selection menu); someone signed out can,
-// and the sign-in trip brings that selection back as the open edit.
+// Someone signed out selects across a heading, and the sign-in trip brings that selection back as the open edit.
 test("a cut across a heading hides every block it covers; Cancel restores them and focuses the first", async ({ page }) => {
   await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));
   await page.goto("/#/birthday-party/text");

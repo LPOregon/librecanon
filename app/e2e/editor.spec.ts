@@ -11,6 +11,7 @@ import {
   selectSentence,
   fullEditor,
   voteOpenOn,
+  recordAction,
 } from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
@@ -140,7 +141,7 @@ test("a stale edit says someone changed it and retains the draft, including afte
   await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "stale-revision" } }]);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").first().fill("My retained draft.");
   await dialog.getByLabel("Justification").fill("Why.");
@@ -148,7 +149,7 @@ test("a stale edit says someone changed it and retains the draft, including afte
   await expect(dialog.getByRole("alert")).toContainText("Someone changed this since you opened it");
   await expect(dialog.getByLabel("Your wording").first()).toHaveValue("My retained draft.");
   await page.reload();
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   await expect(page.getByRole("dialog", { name: "Edit #4.2" }).getByLabel("Your wording").first()).toHaveValue("My retained draft.");
 });
 
@@ -160,7 +161,7 @@ test("an edit says the wording waits while the vote on an amendment to it is ope
   await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "amendment-pending" } }]);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").first().fill("My retained draft.");
   await dialog.getByLabel("Justification").fill("Why.");
@@ -175,7 +176,7 @@ test("a 401 during edit signs the person out and preserves the draft", async ({ 
   await mockWrites(page, [{ path: /\/edit$/, status: 401, json: { error: "expired" } }]);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").first().fill("My retained draft.");
   await dialog.getByLabel("Justification").fill("Why.");
@@ -194,7 +195,7 @@ test("edit sends the revision it was opened on, and keeps the proposal's parent-
     (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "birthday-party"),
   );
   const p = snap.proposals.find((q: any) => q.id === "4.0");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.0" });
   await dialog.getByLabel("Your wording").first().fill("Edited wording.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
@@ -224,7 +225,7 @@ test("edit writes the whole changed text of the document, on the base it was wri
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Edited wording.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
@@ -249,7 +250,7 @@ test("a behind but unlocked edit sends the current adopted base hash", async ({ 
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const editor = page.getByRole("dialog", { name: "Edit #4.2" });
   await editor.getByLabel("Your wording").first().fill("Edited after rebase.");
   await editor.getByRole("button", { name: "Save edit" }).click();
@@ -422,7 +423,7 @@ test("a title change is sent with the edit", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Edited wording.");
   await dialog.getByLabel("Title").fill("A clearer title");
@@ -652,7 +653,7 @@ test("editing a proposal without blanks sends no blanks key at all (the Worker r
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Edited wording.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
@@ -667,7 +668,7 @@ test("committee wording is not written to browser storage on opening, only the p
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
   const drafts = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")));
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await expect(dialog).toBeVisible();
   expect(await drafts()).toEqual([]);
@@ -892,7 +893,7 @@ test("a confirmed edit of an existing proposal whose refresh fails closes after 
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Title").fill("Retitled");
   await dialog.getByLabel("Your wording").first().fill("Edited wording.");
@@ -935,7 +936,7 @@ test("preserves repeated explanation headings and counts any nonempty required m
     ];
   });
   await page.goto("/#/birthday-party/p/4.0");
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await recordAction(page, "Edit");
   const dialog = page.getByRole("dialog", { name: "Edit #4.0" });
   await expect(dialog.getByText(/Justification must be added before the report can be published/)).toHaveCount(0);
   await expect(dialog.getByRole("textbox", { name: "Extra", exact: true })).toHaveCount(2);

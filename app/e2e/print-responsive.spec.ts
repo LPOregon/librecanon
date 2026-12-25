@@ -27,9 +27,10 @@ for (const viewport of SIZES) {
       .getByRole("button", { name: /^(Amend|More actions)$/ })
       .first()
       .waitFor();
-    const more = page.getByRole("button", { name: "More actions" });
-    if (await more.isVisible()) await more.click(); // narrow screens keep Amend in the menu
-    await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+    const amend = page.getByRole("button", { name: "Amend", exact: true }).first();
+    // Narrow screens keep Amend in the menu.
+    if (!(await amend.isVisible())) await page.getByRole("button", { name: "More actions" }).click();
+    await amend.click();
     const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
     await expect(dialog).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -213,7 +213,7 @@ test("another account on the same tab does not get the words", async ({ page }) 
   await signIn(page, { name: "Someone Else", email: "else@example.org", roles: MEMBER.roles });
   await page.reload();
   await expect(page.locator(".doc .line").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Comment on Article I – Name" })).toBeVisible();
+  await expect(page.getByText(/Click or tap a paragraph to/)).toBeVisible(); // drawn once the second account's role is known
   await expect(textBox(page)).toHaveCount(0);
 });
 
@@ -267,7 +267,8 @@ test("a second Comment does not take the place of words already typed; the secti
   await signIn(page, MEMBER);
   await mockIdeas(page, "Jon Bell");
   await toText(page);
-  await page.getByRole("button", { name: "Comment on Article I – Name" }).press("Enter");
+  await page.getByRole("button", { name: "More about Article I – Name" }).press("Enter");
+  await page.locator(":popover-open").getByRole("button", { name: "Comment on this section" }).press("Enter");
   await expect(words(page)).toBeFocused();
   await page.keyboard.type("On the name.");
   await selectSentence(page, QUORUM);
