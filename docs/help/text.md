@@ -33,9 +33,9 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Change a sentence:** click it and type, then choose **Propose**. On a phone, tap it and choose **Change**; with a keyboard, move to **Change this paragraph** and press Enter. Nothing is sent until you press the button. Everyone who can read this document will see your proposal, and you can withdraw it later. If the document changes, or your proposal is locked, before you send your wording, it is listed above the text for you to copy.
 - **Say why:** type one line in **Why?** beside your change. You can leave it until later; your proposal is listed as “no reason yet” until it has one.
 - **Change wording that is already proposed:** open its note and choose **Change the wording**. The author saves it; the chair can instead record it as the wording the committee agreed.
-- **Suggest a change to someone else's proposal:** change its wording as above and choose **Suggest to** with the author's name. Only people on the committee see it. The author can accept it or decline it; if the author has left the committee, the chair does. Once the committee is considering the proposal, the button is **Propose as an amendment** instead.
+- **Suggest a change to someone else's proposal:** change its wording as above and choose **Suggest to** with the author's name. Only people on the committee see it. The author can accept it or decline it; if the author has left the committee, the chair does. Once the vote on it is open, the button is **Propose as an amendment** instead.
 - **Answer a suggestion:** it is listed under **Waiting for you**. Open the proposal's note and choose **Accept**, which makes it the proposal's wording, or **Decline**. The chair answers for a proposal whose author has left the committee.
-- **Follow up a declined suggestion:** open the proposal's note. **Ask the committee to decide** files your wording as an amendment; **Leave it** clears the reminder on this device.
+- **Follow up a declined suggestion:** open the proposal's note. **Ask the committee to decide** files your wording as an amendment (if you are an alternate or a non-voting member, a voting member or the chair does this); **Leave it** clears the reminder on this device.
 - **Take back a proposal:** open its note and choose **Withdraw**. **Yours**, above the text, lists your proposals and restores a withdrawn one.
 - **Read some changes and not others:** open a note and choose **Hide**, or **Show only this**. **Show all** brings them back.
 - **Add a blank, an alternative or a second passage:** choose **Open in the full editor** beside your change; your words go with you.
@@ -43,11 +43,30 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Comment on a proposal:** open its note and write in the comment field there. Everyone who can read this document will see it.
 - **Bring a comment to someone:** type **@** and the start of their name, then choose the name; **@chair** reaches the chair. They find it under **Waiting for you** the next time they open the document. No email is sent.
 - **See what is waiting for you:** look above the text. **Waiting for you** lists comments that name you, suggestions for you to answer, suggestions of yours that were declined and, for the chair, votes still open and other decisions to finish. **Since your last visit** lists proposals that are new or changed; **Mark all as seen** clears it. Both are remembered on this device only.
-- **Amend a proposal that touches the words:** open its note, then its **Full record**.
 - **Find a word:** use your browser's Find (Ctrl/⌘ F, or Find on Page in the phone browser's menu); the whole adopted text is on this page. The contents list beside it jumps to a section.
 - **Remove or move a section:** a proposal can strike a section (the **Strike this** button, which names your document's own kind of heading, such as section or plank) and add it again where it belongs; there is no separate move.
 
-Alternates and non-voting members can use **Comment**, and can change a sentence the same way as anyone else: their button is **Suggest**, which sends the wording to the chair and files nothing.
+## Run a meeting
+
+This is for the chair.
+The meeting happens in the room; the app keeps the place and records each result as you enter it.
+
+- **Start:** choose **Start meeting** above the text. A bar at the foot of the screen shows one proposal at a time, amendments before the proposal they change, and the text moves to it. Proposals held over to a later date are left out.
+- **Record a result:** choose the outcome in the bar, then how it was decided. The bar goes on to the next item by itself. After an adopted amendment it waits: choose **Next item**, and its words go into the proposal it changes. You do not need to open the vote first, except on an amendment to a proposal that is already decided.
+- **Agree different words:** in the proposal's note beside the text, choose **Change the wording**, type what the committee agreed and choose **Record as agreed wording**. Then record the result in the bar.
+- **Put one off:** choose **Hold over**, then give a date and a reason.
+- **Take them in another order:** use **Next item** and **Previous item**, or press the count in the bar, such as “Item 3 of 17 · 2 decided”, to see the whole agenda and pick from it.
+- **Put a slip right:** **Undo** takes back the last result, until an amendment's words have gone into its proposal; after that, use **Reopen**. The history keeps both the result and the undoing; the list for the minutes leaves both out.
+- **Finish:** choose **End meeting**. **For the minutes** then lists what was recorded; **Copy for the minutes** copies it. **Resume meeting** goes on where you stopped. **Dismiss** clears the list from this browser, and nothing on the record changes; **Start meeting** comes back after that, for the next one.
+
+Every result recorded in the bar is dated today. To enter an earlier meeting, record each result from the proposal's note instead, where you can set the date.
+
+The meeting is kept in the browser you started it in.
+Another person or another device does not see the bar, only the results as they are recorded.
+
+## What each role can send
+
+Alternates and non-voting members can use **Comment**, and can change a sentence the same way as anyone else: their button is **Suggest**, which files nothing and sends the wording to the chair, or to the author when it changes someone's proposal.
 Filing a proposal is for members and the chair, and the chair can file an alternate's or non-voting member's suggested wording for them.
 
 ## Who can read what

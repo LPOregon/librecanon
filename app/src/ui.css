@@ -2031,9 +2031,6 @@ dialog.sheet > .body {
   display: grid;
   gap: var(--s-3);
 }
-.new-proposal {
-  margin-block: var(--s-3);
-}
 .editor details > summary {
   cursor: pointer;
   padding-block: var(--s-2);

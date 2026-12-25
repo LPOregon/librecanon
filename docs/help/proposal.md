@@ -9,44 +9,54 @@ The chair, or a member where the committee's settings allow, records here what w
 
 - by **consensus**: the committee agreed with no count;
 - **without objection**: nobody objected;
-- by a **count**: yes, no and abstain totals;
-- by a **roll call**: each named member's vote.
+- by a **count**: yes, no and abstain totals.
 
-The chair or recorder enters a roll call, not the members themselves.
-The names stay in the record and in any report that prints the decision, where everyone who reads the report can see them.
-If your committee does not publish how each member voted, record a count instead.
 Recording a count does not show who attended, who was eligible to vote or that a quorum was present; those remain the committee's own determinations.
 
 A **placement vote** is a vote on where a decided recommendation sits in the committee's report: the main report, the if-time-permits list, or out. It moves the item without changing the decision.
+It can be recorded as a count or as a **roll call**, which names how each member voted.
+The chair enters a roll call, not the members themselves.
+The names stay in the record and in any report that prints the vote, where everyone who reads the report can see them; an older decision may show a roll call too.
+If your committee does not publish how each member voted, record a count instead.
 
 The app records exactly the wording that was decided.
 Later edits never carry an earlier decision over to new words, so a changed proposal needs its own decision.
 
 ## The path of a proposal
 
-Each action explains itself when you choose it; this is the order they usually come in.
+The chair's next step is shown on the proposal, here and in its note on Text, one step at a time.
 
-1. **Filed.** The proposal is *Open*: its author can **Edit** it, and anyone with a role can comment or suggest wording. The author or the chair can **Withdraw** it, and **Restore** it later.
-2. **Under consideration.** The chair chooses **Mark under consideration** when the committee takes it up. The wording is now locked: changes go in as amendments, or the chair uses **Record as agreed wording**.
-3. **Decided.** After the committee decides in its meeting, the chair chooses **Record the committee's decision**, which keeps the outcome, how it was decided and the exact wording.
+1. **Open.** The author can change the wording, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later.
+2. **Vote open.** The chair chooses **Open the vote** when the committee takes it up. The wording is frozen: a change goes in as an amendment, or the chair records it as the wording the committee agreed. **Close the vote** lets the author change it again without a decision.
+3. **Decided.** After the committee decides in its meeting, the chair chooses the outcome and how it was decided. The record keeps both, with the exact wording.
 4. **Reported.** A recommended proposal needs its Report explanation (below) before an edition can be published.
 
-The chair's less common actions are under **Other actions**:
+An amendment is decided before the proposal it changes. Once it is adopted, its words go into that proposal. If they have not, the chair chooses **Fold in**.
 
-- **Set status** only marks where the proposal stands; it records no decision.
+At a meeting the chair can take the proposals in order from one bar: see *Run a meeting* on the help page for Text.
+
+When something needs putting right:
+
 - **Hold over** puts the proposal off to a date without deciding it.
-- **Return to drafting** unlocks the wording of a proposal that is under consideration.
-- **Undo this decision** puts a decided question before the committee again; use it only when the committee agrees to.
-- **Record a placement vote** moves a recommended item within the report or out of it.
-- **Competing versions** marks proposals the committee chooses between, one or the other.
+- **Reopen** puts a decided question before the committee again; use it only when the committee agrees to.
+- **Correct the record** fixes a count that was copied wrongly; it decides nothing.
 
-## Amend, Edit, Suggest and alternative
+Each of these, and **Close the vote**, asks for a reason, which stays in the history. **Correct the record** also asks where the right count is written down.
 
-- **Amend** files an amendment to this proposal, with its own wording and its own decision. The amendment shows *amends #N* and joins the proposal's wording only if it is adopted and folded in.
-- **Edit** is for the author to revise their own proposal while it is still *Open*. Once it is under consideration it is locked, and changes go in as amendments.
-- **Suggest wording** on a proposal offers exact replacement wording that the author can accept or decline; it files nothing by itself. If the author has left the committee, the chair answers instead. If it is declined, a member can still ask the committee to decide: that files it as an amendment.
-- **Alternative to #N** means a separate proposal that the committee chooses between and #N, one or the other. To file one, start a new proposal in the editor and pick **Competing version of**; it is not made with Amend.
-- **Comment** adds a remark to the discussion; it is part of the permanent record.
+**Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow.
+
+This page also has, for the chair:
+
+- **Record a placement vote**, which moves a recommended item within the report or out of it.
+- **Competing versions**, which marks proposals the committee chooses between, one or the other.
+
+## Changing a proposal, and commenting on it
+
+- **Change the wording**, in the proposal's note on Text, is for everyone with a role. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open.
+- **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If the author has left the committee, the chair answers instead. If it is declined, a voting member or the chair can still ask the committee to decide, which files it as an amendment.
+- **An amendment** has its own wording and its own decision. It shows *amends #N* and joins the proposal's wording only if it is adopted and folded in. **Amend** here files one in the full editor.
+- **An alternative to #N** is a separate proposal: the committee chooses between it and #N, one or the other. To file one, start a new proposal in the full editor and pick **Competing version of**.
+- **A comment** is a remark in the discussion; it is part of the permanent record.
 
 ## Minority reports and held-over items
 

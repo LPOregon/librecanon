@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tuck } from "../tuck";
   import RecoveryBar from "../RecoveryBar.svelte";
-  import { flushSync, onDestroy, tick, untrack } from "svelte";
+  import { flushSync, tick, untrack } from "svelte";
   import { editsOf as diffEdits } from "../../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit } from "../../core/merge/merge";
   import { drawnBlocks } from "../../core/drawn";
@@ -53,7 +53,6 @@
     textComment,
     textDraft,
     writeRecovery,
-    type TextComment,
     type TextDraft,
     refreshSnapshot,
   } from "../../core/state";

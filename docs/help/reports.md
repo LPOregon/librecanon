@@ -22,6 +22,12 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 - **Items to ratify:** proposals passed first at the last convention that must pass again (they carry the status *To ratify*, or whatever name your instance gave it); they come first in the Report, each part in the committee's order.
 - **Full text as amended:** an unofficial reading of the whole text with the recommended changes made, for reading only; it is not adopted text.
 
+## Where things stand
+
+The top of the page says how many proposals are in the report, how many are still to decide and which are held over.
+It then names what stops the report from being published, such as a missing explanation or wording that is behind the current text, and what leaves its text unsettled, such as a blank still to fill or two proposals that change the same words.
+Each proposal it names is a link.
+
 ## The live Report and Notice
 
 These are drafts from the current record, not a published edition.
