@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { birthdayParty, mockRoster, mockWrites, nothingWaiting, patch, proposal, signIn } from "./helpers";
 
 // The lines above the text (SPEC §9): what someone else put to this person, and what changed since their last visit.
@@ -38,6 +38,13 @@ test("a comment that names you waits after you open it until you press Done, and
   await nothingWaiting(page);
 });
 
+/** On a phone a button above the text stays clear of the floating Contents button. */
+async function clearOfContents(page: Page, button: Locator) {
+  const box = (await button.boundingBox())!;
+  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
+  expect(box.x).toBeGreaterThan(contents.x + contents.width);
+}
+
 test("Done passes the keyboard to the next line, and to the group after the last", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")];
@@ -55,6 +62,67 @@ test("Done passes the keyboard to the next line, and to the group after the last
   await page.keyboard.press("Enter");
   await expect(waiting(page)).toContainText("Nothing is waiting for you.");
   await expect(waiting(page)).toBeFocused();
+});
+
+test("past five, four show and the rest fold, and Done in the opened list keeps its place when the fold goes", async ({ page }) => {
+  await patch(page, (json) => {
+    for (const id of ["1", "2", "3", "5", "6", "7"]) proposal(json, id).comments = [said(Number(id) * 10, "Wren Ashby", "@Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  const links = waiting(page).getByRole("link");
+  const done = waiting(page).getByRole("button", { name: /^Done: / });
+  await expect(links).toHaveCount(4);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const more = waiting(page).getByRole("button", { name: "2 more" });
+  await more.scrollIntoViewIfNeeded();
+  await clearOfContents(page, more);
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(waiting(page).getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
+  await expect(links).toHaveCount(6);
+  // Down to five, nothing folds: a fold never holds a single line.
+  await done.nth(3).focus();
+  await page.keyboard.press("Enter");
+  await expect(links).toHaveCount(5);
+  await expect(done.nth(3)).toBeFocused();
+  await expect(waiting(page).getByText(/\d more/)).toHaveCount(0);
+});
+
+test("with the fold closed, the last Done that shows hands the keyboard to the one that moved up", async ({ page }) => {
+  await patch(page, (json) => {
+    for (const id of ["1", "2", "3", "5", "6", "7", "8"]) proposal(json, id).comments = [said(Number(id) * 10, "Wren Ashby", "@Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  const done = waiting(page).getByRole("button", { name: /^Done: / });
+  await expect(done).toHaveCount(4);
+  await done.nth(3).focus();
+  await page.keyboard.press("Enter");
+  await expect(done).toHaveCount(4);
+  await expect(done.nth(3)).toBeFocused();
+  await expect(done.nth(3)).toHaveAccessibleName("Done: Wren Ashby named you in a comment on #6");
+});
+
+test("an opened fold stays open while the list is still past five", async ({ page }) => {
+  await patch(page, (json) => {
+    for (const id of ["1", "2", "3", "5", "6", "7", "8"]) proposal(json, id).comments = [said(Number(id) * 10, "Wren Ashby", "@Jon Bell?")];
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await waiting(page).getByRole("button", { name: "3 more" }).click();
+  const links = waiting(page).getByRole("link");
+  await expect(links).toHaveCount(7);
+  await waiting(page)
+    .getByRole("button", { name: /^Done: / })
+    .last()
+    .click();
+  await expect(links).toHaveCount(6);
+  await waiting(page).getByRole("button", { name: "Show fewer" }).click();
+  await expect(links).toHaveCount(4);
 });
 
 test("where names are hidden, answering on the proposal still clears the mention", async ({ page }) => {
@@ -213,15 +281,36 @@ test("what changed since the last visit is listed and counted, and Mark all as s
   await expect(counts.first()).toBeVisible();
   // On a phone the button stays clear of the floating Contents button.
   await page.setViewportSize({ width: 360, height: 740 });
-  const seen = (await since(page).getByRole("button", { name: "Mark all as seen" }).boundingBox())!;
-  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
-  expect(seen.x).toBeGreaterThan(contents.x + contents.width);
+  await clearOfContents(page, since(page).getByRole("button", { name: "Mark all as seen" }));
   await page.setViewportSize({ width: 1280, height: 720 });
   await since(page).getByRole("button", { name: "Mark all as seen" }).click();
   await expect(since(page)).toHaveCount(0);
+  await expect(page.locator("#content")).toBeFocused();
   await expect(counts).toHaveCount(0);
   await page.reload();
   await nothingWaiting(page);
+  await expect(since(page)).toHaveCount(0);
+});
+
+test("past five, what changed since the last visit folds too", async ({ page }) => {
+  let later = false;
+  await patch(page, (json) => {
+    // Numbered after the newest one seen, so each counts as new.
+    if (!later) birthdayParty(json).proposals = birthdayParty(json).proposals.filter((p: { id: string }) => p.id === "1");
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await nothingWaiting(page);
+  later = true;
+  await page.reload();
+  const links = since(page).getByRole("link");
+  await expect(links).toHaveCount(4);
+  await since(page)
+    .getByRole("button", { name: /^\d+ more$/ })
+    .click();
+  await expect.poll(() => links.count()).toBeGreaterThan(5);
+  await since(page).getByRole("button", { name: "Mark all as seen" }).click();
   await expect(since(page)).toHaveCount(0);
 });
 

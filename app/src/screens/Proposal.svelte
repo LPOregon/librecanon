@@ -1476,7 +1476,13 @@
         {/if}
         <a class="btn" href={readIn.href}>{readIn.label}</a>
         {#if rest.length > 0}
-          <button type="button" class="btn is-plain is-icon" popovertarget="proposal-actions" aria-label="More actions">
+          <button
+            type="button"
+            class="btn is-plain is-icon"
+            popovertarget="proposal-actions"
+            aria-label="More actions"
+            title="More actions"
+          >
             <Icon name="more" />
           </button>
           <Popover id="proposal-actions">

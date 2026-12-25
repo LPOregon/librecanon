@@ -632,9 +632,11 @@ stacked under “N proposed versions” with `.conflict`. The text comes first. 
 (#115); one toolbar line with the view switch, “With proposed changes” | “Adopted text only”, a plain “Report” link, “Start meeting”
 for the chair and a plain “More” (several documents get their own segmented control for 2–4, a labelled native select for 5 or more,
 above the title); and one `.meta` line with the count of changes shown and the click-or-select hint. “Waiting for you” and “Since your
-last visit” (plain links, #181; a mention has a plain “Done” after it; on a phone “Done” and “Mark all as seen” sit at the right,
-clear of the floating “Contents” button) and “Yours” (the reader's own proposals, “no reason yet”,
-Restore) follow only when they have something to say; no panel. A heading's “Copy link” and “Comment on this section” are behind one
+last visit” (plain links, #181) follow as `.above`, two lists sharing one `.meta` label column, one item to a row at `--t-small`: a
+mention has a plain “Done” after its link; above five rows four show and a plain “N more” button (`aria-expanded`, then “Show
+fewer”) opens the rest in the same list; “Mark all as seen” is the last row. On a phone the label sits above its rows and “Done”,
+“Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. “Yours” (the reader's own proposals,
+“no reason yet”, Restore) follows. Each of the three shows only when it has something to say; no panel. A heading's “Copy link” and “Comment on this section” are behind one
 plain “…” at the end of its line, at every width.
 
 **The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above

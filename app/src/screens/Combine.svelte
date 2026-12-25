@@ -834,7 +834,13 @@
               <button type="button" class="btn is-plain only-wide" onclick={share}>Share</button>
               <button type="button" class="btn is-plain only-wide" popovertarget="export-menu">Export</button>
               <button type="button" class="btn is-plain only-wide" disabled={!!inlineSeed} onclick={togglePresent}>Present</button>
-              <button type="button" class="btn is-plain is-icon only-narrow" popovertarget="more-menu" aria-label="More actions">
+              <button
+                type="button"
+                class="btn is-plain is-icon only-narrow"
+                popovertarget="more-menu"
+                aria-label="More actions"
+                title="More actions"
+              >
                 <Icon name="more" />
               </button>
             </div>

@@ -110,11 +110,17 @@
     const inNote = w.kind === "vote-open" || w.kind === "held-over-due" || w.kind === "not-folded";
     return inNote && top !== w.proposal ? { proposal: top, amendment: w.proposal } : { proposal: w.proposal };
   };
-  /** For a mention that needs no answer; a comment there clears it by itself. */
+  const keyOf = (w: Waiting) =>
+    `${w.kind}:${"ideaId" in w ? w.ideaId : w.proposal}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`;
   let group = $state<HTMLElement>();
   /** The last Done leaves a line to say so, and to hold the focus; on the next load there is nothing to show. */
   let cleared = $state(false);
-  const dones = () => [...(group?.querySelectorAll("button") ?? [])];
+  /** Past five, four show and the rest fold: the text comes first, and a fold never holds a single line. An opened fold is that set's. */
+  let unfolded = $state<Record<"waiting" | "updated", string | undefined>>({ waiting: undefined, updated: undefined });
+  const folded = (list: readonly unknown[], which: "waiting" | "updated", at: number) =>
+    at >= 4 && list.length > 5 && unfolded[which] !== set.id;
+  const dones = () => [...(group?.querySelectorAll<HTMLElement>("li:not([hidden]) > [data-done]") ?? [])];
+  /** For a mention that needs no answer; a comment there clears it by itself. */
   async function finish(w: Extract<Waiting, { kind: "mention" | "idea-mention" }>, button: HTMLButtonElement) {
     const at = dones().indexOf(button);
     if (w.kind === "mention") markActivity(owner, set.id, proposalOf(w.proposal).number, "mentions", [w.comment]);
@@ -125,44 +131,80 @@
     const left = dones();
     (left[at] ?? left.at(-1) ?? group)?.focus();
   }
+  async function seenAll() {
+    updated.forEach((p) => markVisit(owner, set.id, p));
+    // The list leaves with its button, and nothing near it is sure to stay.
+    await tick();
+    document.getElementById("content")?.focus({ preventScroll: true });
+  }
   function follow(event: MouseEvent, at: Parameters<typeof reach>[0]) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (reach(at)) event.preventDefault();
   }
 </script>
 
-{#if waiting && (waiting.length > 0 || suggestions || unread || unchecked || cleared)}
-  {@const any = waiting.length > 0 || unread || unchecked || cleared}
-  <!-- Checked with nothing to show, the group stays hidden: the text comes first. -->
-  <div class="no-print" class:toolbar={any} hidden={!any} role="group" aria-label="Waiting for you" tabindex="-1" bind:this={group}>
-    <span class="meta">Waiting for you</span>
-    {#each waiting as w (`${w.kind}:${"ideaId" in w ? w.ideaId : w.proposal}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`)}
-      <span class="waiting-line">
-        <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
-        {#if w.kind === "mention" || w.kind === "idea-mention"}
-          <button type="button" class="btn is-plain" aria-label={`Done: ${label(w)}`} onclick={(e) => void finish(w, e.currentTarget)}>
-            Done
-          </button>
-        {/if}
-      </span>
-    {:else}
-      <!-- Suggestions not read yet: the line cannot say nothing is waiting, only that the press landed. -->
-      {#if cleared && !unread && !unchecked}<span class="meta">{suggestions ? "Nothing is waiting for you." : "Done."}</span>{/if}
-    {/each}
-    {#if unread}<span class="meta">
-        Couldn’t check {[named && "who is named in comments", unfiled && "whose wording is waiting to be filed"]
-          .filter(Boolean)
-          .join(" or ")}. Reload to try again.
-      </span>{/if}
-    {#if unchecked}<span class="meta">Couldn’t check for suggested wording. Reload to try again.</span>{/if}
-  </div>
-{/if}
-{#if updated.length}
-  <div class="toolbar since-line no-print" role="group" aria-label="Since your last visit">
-    <span class="meta">Since your last visit</span>
-    {#each updated as p (p.id)}
-      <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })} onclick={(e) => follow(e, { proposal: p.id })}>#{p.id} {p.title}</a>
-    {/each}
-    <button type="button" class="btn is-plain" onclick={() => updated.forEach((p) => markVisit(owner, set.id, p))}>Mark all as seen</button>
-  </div>
-{/if}
+{#snippet fold(count: number, which: "waiting" | "updated")}
+  {@const open = unfolded[which] === set.id}
+  <li class="above-action">
+    <button type="button" class="btn is-plain" aria-expanded={open} onclick={() => (unfolded[which] = open ? undefined : set.id)}>
+      {open ? "Show fewer" : `${count} more`}
+    </button>
+  </li>
+{/snippet}
+
+<div class="above no-print">
+  {#if waiting && (waiting.length > 0 || suggestions || unread || unchecked || cleared)}
+    {@const any = waiting.length > 0 || unread || unchecked || cleared}
+    <!-- Checked with nothing to show, the group stays hidden: the text comes first. -->
+    <div hidden={!any} role="group" aria-label="Waiting for you" tabindex="-1" bind:this={group}>
+      <span class="meta">Waiting for you</span>
+      <ul class="above-rows">
+        {#each waiting as w, i (keyOf(w))}
+          {#if i === 4 && waiting.length > 5}{@render fold(waiting.length - 4, "waiting")}{/if}
+          <li class="waiting-line" hidden={folded(waiting, "waiting", i)}>
+            <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
+            {#if w.kind === "mention" || w.kind === "idea-mention"}
+              <button
+                type="button"
+                class="btn is-plain"
+                data-done
+                aria-label={`Done: ${label(w)}`}
+                onclick={(e) => void finish(w, e.currentTarget)}
+              >
+                Done
+              </button>
+            {/if}
+          </li>
+        {:else}
+          <!-- Suggestions not read yet: the line cannot say nothing is waiting, only that the press landed. -->
+          {#if cleared && !unread && !unchecked}<li class="meta">{suggestions ? "Nothing is waiting for you." : "Done."}</li>{/if}
+        {/each}
+        {#if unread}<li class="meta">
+            Couldn’t check {[named && "who is named in comments", unfiled && "whose wording is waiting to be filed"]
+              .filter(Boolean)
+              .join(" or ")}. Reload to try again.
+          </li>{/if}
+        {#if unchecked}<li class="meta">Couldn’t check for suggested wording. Reload to try again.</li>{/if}
+      </ul>
+    </div>
+  {/if}
+  {#if updated.length}
+    <div role="group" aria-label="Since your last visit">
+      <span class="meta">Since your last visit</span>
+      <ul class="above-rows">
+        {#each updated as p, i (p.id)}
+          {#if i === 4 && updated.length > 5}{@render fold(updated.length - 4, "updated")}{/if}
+          <li class="waiting-line" hidden={folded(updated, "updated", i)}>
+            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })} onclick={(e) => follow(e, { proposal: p.id })}>
+              #{p.id}
+              {p.title}
+            </a>
+          </li>
+        {/each}
+        <li class="above-action">
+          <button type="button" class="btn is-plain" onclick={() => void seenAll()}>Mark all as seen</button>
+        </li>
+      </ul>
+    </div>
+  {/if}
+</div>

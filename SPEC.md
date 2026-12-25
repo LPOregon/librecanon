@@ -2096,7 +2096,7 @@ member to choose wording or reconcile in the wording field.
   two comments: each Post is deliberate. A duplicated tab carries the same id, so the same words posted from both are one comment.
 - **Words already quoted:** choosing **Comment** on other words does not change what an unposted or unconfirmed proposal comment is about.
 
-**Waiting for you (decided 2026-12-24; #181).** Above the text, anyone with a role in the set sees what waits for them; with nothing waiting and nothing to report the line is hidden, and the last **Done** leaves “Nothing is waiting for you.” until the next load. What waits: a comment by someone
+**Waiting for you (decided 2026-12-24; #181).** Above the text, anyone with a role in the set sees what waits for them; with nothing waiting and nothing to report the list is hidden, and the last **Done** leaves “Nothing is waiting for you.” until the next load. It lists one item to a row; past five, four show and the rest fold under “N more”, as under **Since your last visit**. What waits: a comment by someone
 else that names them (or `@chair`, for a chair) and, for a chair, a vote left open, a held-over item now due, an adopted amendment not yet
 folded in (each leads to the step that answers it, an amendment's to its row) and wording an alternate or non-voting member sent for filing. A suggestion on a proposal waits for whoever can accept it, until a vote opens;
 a declined one waits for its suggester until they put it to the committee or leave it. Comments on open, undecided proposals are scanned across the set, adopted-text comments in the open document only. A mention stays until the person named comments there,

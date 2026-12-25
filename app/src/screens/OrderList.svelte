@@ -43,6 +43,7 @@
             type="button"
             class="btn is-plain is-icon"
             aria-label={`Move #${id} up`}
+            title="Move up"
             disabled={i === 0 || crosses(i, i - 1)}
             onclick={() => move(id, -1)}
           >
@@ -52,6 +53,7 @@
             type="button"
             class="btn is-plain is-icon"
             aria-label={`Move #${id} down`}
+            title="Move down"
             disabled={i === order.length - 1 || crosses(i, i + 1)}
             onclick={() => move(id, 1)}
           >

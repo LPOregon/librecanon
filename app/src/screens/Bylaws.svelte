@@ -1274,7 +1274,13 @@
   {@const menu = `heading-menu-${b.line}`}
   {@const comment = () => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}
   <!-- One "…" menu at every width: a pair of buttons under every heading buries the text (DESIGN §8). -->
-  <button type="button" class="btn is-plain is-icon no-print" popovertarget={menu} aria-label={`More about ${b.text}`}>
+  <button
+    type="button"
+    class="btn is-plain is-icon no-print"
+    popovertarget={menu}
+    aria-label={`More about ${b.text}`}
+    title={`More about ${b.text}`}
+  >
     <Icon name="more" />
   </button>
   <Popover id={menu}>
