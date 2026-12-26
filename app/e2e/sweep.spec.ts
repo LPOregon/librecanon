@@ -51,7 +51,7 @@ async function coverage(page: Page, root = "body", scroll = true) {
         }
         checked += 1;
         if (scroll) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-        const r = el.getBoundingClientRect();
+        const r = el.getClientRects()[0]; // a link wrapped over two lines has nothing at the centre of its bounding box
         const x = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1);
         const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
         const hit = document.elementFromPoint(x, y);
