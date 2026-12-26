@@ -9,7 +9,7 @@
     unseenItems,
     updatedSince,
   } from "../../core/proposalActivity";
-  import { mayComment, session } from "../../core/session";
+  import { mayComment, mayPropose, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
   import { unsentDrafts } from "../../core/edit/draft";
   import { setUnitWords } from "../../core/edit/sections";
@@ -701,6 +701,12 @@
           Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
         </button>{/if}
       <NewProposal {set} onClosed={() => draftsRead++} />
+      {#if mayComment($session, set.id) && !mayPropose($session, set.id)}<a
+          class="btn is-plain"
+          href={hashFor({ kind: "text", set: set.id })}
+        >
+          Suggest a change
+        </a>{/if}
     </div>
     <UpdateAll {set} scope="all" />
   </div>
@@ -842,6 +848,13 @@
   /* Filters on a row of their own; then the search and the article filter, then the actions as one group that wraps whole. The search takes the free width, so the actions end at the right edge when they fit beside it. */
   .toolbar > .chips {
     flex: 1 1 100%;
+  }
+  /* Four filters on a phone stand two by two: wrapping left the fourth alone on a line. */
+  @media (width < 30rem) {
+    .toolbar > .chips:has(> :nth-child(4):last-child) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .toolbar > .input {
     text-overflow: ellipsis;

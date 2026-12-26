@@ -424,6 +424,7 @@ test("a chair renames and re-roles a person from the roster without typing an em
   await page.keyboard.press("Escape");
   const row = (name: string) => page.getByRole("table").getByRole("row", { name: new RegExp(name) });
   await expect(row("Ravi Roster")).toContainText("Member");
+  await page.getByLabel("More actions for Ravi Roster").click();
   await page.getByRole("button", { name: "Rename Ravi Roster" }).click();
   await page.getByLabel("New name").fill("Ravi Renamed");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -438,6 +439,7 @@ test("a chair renames and re-roles a person from the roster without typing an em
   await expect(page.getByLabel("Email")).toHaveValue("");
 
   // Removing the last role takes the address off the sign-in list, which this local run cannot reach: said plainly, and nothing was removed.
+  await page.getByLabel("More actions for Ravi Renamed").click();
   await page.getByRole("button", { name: "Remove Ravi Renamed" }).click();
   await page.getByRole("dialog", { name: "Remove Ravi Renamed?" }).getByRole("button", { name: "Remove from this set" }).click();
   await expect(page.getByRole("alert")).toContainText("not set up on this site");
@@ -2208,7 +2210,7 @@ test("a member proposes by typing, another sees it, its author withdraws and res
   await expect(author.locator(`.doc ins[data-owners~="${id}"]`)).toHaveCount(0);
   await author
     .getByRole("group", { name: "Yours" })
-    .locator("span", { hasText: `#${id} ` })
+    .locator("li", { hasText: `#${id} ` })
     .getByRole("button", { name: "Restore" })
     .click();
   await expect(author.locator(`.doc ins[data-owners~="${id}"]`).first()).toBeVisible();
@@ -2518,7 +2520,7 @@ statuses:
   await bar.getByLabel("No", { exact: true }).fill("5");
   await bar.getByLabel("Abstain", { exact: true }).fill("1");
   await press("Record count");
-  await expect(bar.locator(".what")).toHaveText("Nothing left to decide.");
+  await expect(bar.locator(".what")).toHaveText("Nothing is left to decide.");
   await press("End meeting");
   const list = page.getByRole("region", { name: /^For the minutes/ }).getByRole("listitem");
   await expect(list).toHaveText([

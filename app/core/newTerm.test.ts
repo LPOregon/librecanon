@@ -195,6 +195,8 @@ const backup = {
       question: "Remove it?",
     },
     { id: 3, set_id: "lp-national", proposal_id: "A", event_kind: "cycle-closed", note: "Not reached" },
+    { id: 4, set_id: "lp-national", proposal_id: "B", event_kind: "held-over" },
+    { id: 5, set_id: "lp-national", proposal_id: "B", event_kind: "hold-undone", target_event_id: 4 },
   ],
   comments: [
     {
@@ -218,6 +220,7 @@ it("makes the cycle's cut and withdrawn proposals readable with all wording, eve
   expect(out).toContain("placement · cut · carried");
   expect(out).toContain("7 yes, 2 no, 0 abstain");
   expect(out).toContain("Note: Not reached");
+  expect(out).toContain("Event 5: Hold-over taken back · Applies to event: 4");
   expect(out).toContain("**Lee** · 2026-05-02");
   expect(out).toContain("    # heading\n    [link](x) <b>");
   expect(out).toContain("    Original.");

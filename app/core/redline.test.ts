@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  peeled,
+  type BlankPart,
+  changedSentences,
+  type DiffPart,
   bodyStart,
   cleanPieces,
   contentStart,
@@ -7,7 +11,10 @@ import {
   renamedOnly,
   renumberedFrom,
   diffWithBlanks,
+  editBlocks,
+  paragraphsOf,
   sentenceDiff,
+  struckSentences,
   fillMergedBlanks,
   groupHunks,
   headingContext,
@@ -17,7 +24,6 @@ import {
   proposedPassage,
   proposedHunks,
   separated,
-  type DiffPart,
 } from "./redline";
 import type { Segment } from "./merge/merge";
 
@@ -267,8 +273,8 @@ describe("sentenceDiff", () => {
       .join("");
   it("keeps word marks when a sentence changes by a word or two", () => {
     const parts = sentenceDiff(["A quorum is one-fourth of its members."], ["A quorum is one-third of its members."]);
-    expect(text(parts, "del")).toBe("fourth");
-    expect(text(parts, "ins")).toBe("third");
+    expect(text(parts, "del")).toBe("one-fourth");
+    expect(text(parts, "ins")).toBe("one-third");
   });
   it("gathers changes with only spaces between them into one struck run and one added run", () => {
     const parts = sentenceDiff(
@@ -438,5 +444,88 @@ describe("cleanPieces", () => {
       reason: "overlap" as never,
     };
     expect(cleanPieces(base, [run(0, 3), conflict, run(4, 9)]).map((p) => p.kind)).toEqual(["base", "conflict", "base"]);
+  });
+});
+
+describe("changedSentences", () => {
+  const read = (parts: DiffPart[]) =>
+    parts.map((p) => `${p.change[0]}:${p.tokens.map((t) => ("text" in t ? t.text : t.blank)).join("")}`).join("|");
+  it("repeats only the sentences that differ, one redline each", () => {
+    const old = ["One stays.", "Two is old.", "Three stays."];
+    expect(changedSentences(old, old)).toEqual([]);
+    expect(changedSentences(old, ["One stays.", "Two is new.", "Three stays.", "Four."]).map(read)).toEqual([
+      "s:Two is |d:old|s: |i:new|s:.",
+      "i:Four.",
+    ]);
+    expect(changedSentences(old, []).map(read)).toEqual(["d:One stays.\nTwo is old.\nThree stays."]);
+  });
+});
+
+it("an edit that becomes a list keeps each item in a block of its own", () => {
+  const [whole] = editBlocks(["The Party runs candidates."], {
+    kind: "edit",
+    base: [0, 1],
+    from: ["1"],
+    lines: ["The Party acts by:", "", "(a) running candidates;", "(b) drafting law; and", "", "(c) publishing."],
+  });
+  const blocks = paragraphsOf(whole!.parts);
+  const added = (b: (typeof blocks)[number]) =>
+    b.parts
+      .flatMap((p) => (p.change === "del" ? [] : p.tokens.map((t) => ("text" in t ? t.text : ""))))
+      .join("")
+      .trim();
+  expect(blocks.map(added)).toEqual(["The Party acts by:", "(a) running candidates;", "(b) drafting law; and", "(c) publishing."]);
+});
+
+it("an added paragraph that starts with a blank line draws no empty block", () => {
+  expect(paragraphsOf([{ change: "ins", tokens: [{ text: "\nNew procedure.\n" }] }])).toHaveLength(1);
+});
+
+describe("struckSentences", () => {
+  const base = ["## A", "The chair presides.", "The treasurer keeps the accounts.", "", "Officers serve two years."];
+  const struck = (start: number, end: number, lines: string[]) =>
+    struckSentences(base, [{ kind: "edit", base: [start, end], from: ["1"], lines }]);
+
+  it("names a sentence that is struck, and not one that is reworded", () => {
+    expect(struck(2, 3, [])).toEqual(["The treasurer keeps the accounts."]);
+    expect(struck(1, 2, ["The chair presides at every meeting."])).toEqual([]);
+  });
+
+  it("names the struck sentence when its neighbour is reworded in the same edit", () => {
+    expect(struck(1, 3, ["The chair presides at every meeting."])).toEqual(["The treasurer keeps the accounts."]);
+    expect(struck(1, 3, ["The treasurer keeps all the accounts."])).toEqual(["The chair presides."]);
+  });
+
+  it("counts neither blank lines nor headings as sentences", () => {
+    expect(struck(0, 5, [])).toEqual(["The chair presides.", "The treasurer keeps the accounts.", "Officers serve two years."]);
+  });
+});
+
+describe("peeled", () => {
+  const one = (tokens: BlankPart[], change = "ins") => peeled([{ change, tokens }], 0);
+  it("sets a struck or added run's outer spaces outside it, without losing a character", () => {
+    expect(one([{ text: " registered" }])).toEqual([" ", [{ text: "registered" }], ""]);
+    expect(one([{ text: "  for " }, { blank: "X" }, { text: " days " }])).toEqual([
+      "  ",
+      [{ text: "for " }, { blank: "X" }, { text: " days" }],
+      " ",
+    ]);
+    expect(one([{ blank: "X" }])).toEqual(["", [{ blank: "X" }], ""]);
+  });
+  it("leaves no space before a full stop or after a bracket once the struck words are passed over", () => {
+    const beside = (before: string, struck: string, after: string) => {
+      const parts = [before, struck, after].map((text, i) => ({ change: i === 1 ? "del" : "same", tokens: [{ text }] }));
+      const [lead, , tail] = peeled(parts, 1);
+      return [lead, tail];
+    };
+    expect(beside("Every", " registered", " member")).toEqual([" ", ""]);
+    expect(beside("voting", " by ballot", ".")).toEqual(["", ""]);
+    expect(beside("(", "the ", "members")).toEqual(["", ""]);
+  });
+  it("leaves a run of spaces alone, and does not change the tokens it was given", () => {
+    const tokens = [{ text: " a" }];
+    one(tokens);
+    expect(tokens).toEqual([{ text: " a" }]);
+    expect(one([{ text: " " }])).toEqual(["", [{ text: " " }], ""]);
   });
 });

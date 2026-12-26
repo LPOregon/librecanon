@@ -3,7 +3,7 @@ import { boundWording, isDecided, mannerText, placedInPackage, standingDecision,
 import { applyEdits, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
 import { plainLine } from "./outline";
-import { heldOver, latestRecorded } from "./proposalView";
+import { heldOver, latestRecorded, standingState } from "./proposalView";
 import type { ConsiderationEntry, SetSnapshot, SnapProposal } from "./snapshot";
 
 /** `since`: the last event before it began; `last`: the decision Undo reaches; `until`: the last event when it ended. */
@@ -75,7 +75,7 @@ export function leftToDecide(set: SetSnapshot, m: Pick<Meeting, "items" | "since
     const p = find(set, id);
     if (!p || !agenda.has(id) || isDecided(set, p)) return false;
     // A hold from before the meeting is on the agenda only because it blocks what is above it, so it is still to settle.
-    return (heldOver(set, p)?.to ?? "") <= today || Number(p.stateHistory.at(-1)!.id) <= m.since;
+    return (heldOver(set, p)?.to ?? "") <= today || Number(standingState(p).at(-1)!.id) <= m.since;
   });
 }
 
@@ -95,8 +95,11 @@ export function foldPending(set: SetSnapshot, id: string): boolean {
   return !!parent && p.state === "open" && isDecided(set, p) && !against(set, p) && !isDecided(set, parent) && !parent.minorityReport;
 }
 
-/** The decision Undo would reopen: the last one recorded from the bar, while it stands, is not folded in, and no hold or agreed wording came after it. */
-export function undoable(set: SetSnapshot, m: Meeting): { p: SnapProposal; label: string } | null {
+/**
+ * What Undo would take back: the last decision or hold-over recorded from the bar. A decision must stand, not be folded in, and have no hold
+ * or agreed wording after it; a hold (`hold`, its event id) must stand with no hold, decision or agreed wording recorded after it.
+ */
+export function undoable(set: SetSnapshot, m: Meeting): { p: SnapProposal; label: string; hold?: string } | null {
   if (m.last === undefined || m.until !== undefined) return null;
   const later = (e: { id: string }) => Number(e.id) > m.last!;
   const newer = set.proposals.some(
@@ -106,7 +109,13 @@ export function undoable(set: SetSnapshot, m: Meeting): { p: SnapProposal; label
   );
   if (newer) return null;
   const p = set.proposals.find((x) => x.state === "open" && Number(standingDecision(set, x)?.id) === m.last);
-  return p ? { p, label: defOf(set, p.status)?.label ?? p.status } : null;
+  if (p) return { p, label: defOf(set, p.status)?.label ?? p.status };
+  const held = set.proposals.find((x) => {
+    const e = standingState(x).at(-1);
+    return x.state === "open" && !isDecided(set, x) && e?.event === "held-over" && Number(e.id) === m.last;
+  });
+  if (!held || set.proposals.some((x) => x.statusHistory.some(later))) return null;
+  return { p: held, label: "held over", hold: String(m.last) };
 }
 
 /** The lines of `a` that `b` does not have as often: a second copy of a sentence counts. */
@@ -146,6 +155,23 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
   const within = (id: string | undefined) => id !== undefined && Number(id) > m.since && Number(id) <= (m.until ?? Infinity);
   const why = (note: string | undefined) => (note ? ` (${note.trim().replace(/\.$/, "")})` : "");
   const out: Array<{ id: number; text: string }> = [];
+  /** The withdrawal of the meeting that still stands on `p`. */
+  const gone = (p: SnapProposal) => {
+    const last = p.stateHistory.filter((e) => (e.event === "withdraw" || e.event === "restore") && within(e.id)).at(-1);
+    return last?.event === "withdraw" ? last : undefined;
+  };
+  // An amendment that went with its parent is counted on the parent's line, the nearest one that has a line of its own.
+  const withParent = (p: SnapProposal) => !!gone(p)?.note?.startsWith("Withdrawn with its parent, proposal ");
+  const counted = new Map<string, number>();
+  const along = new Set<string>();
+  for (const p of set.proposals) {
+    if (!withParent(p)) continue;
+    let up = ownParent(set, p);
+    while (up && withParent(up)) up = ownParent(set, up);
+    if (!up || !gone(up)) continue;
+    along.add(p.id);
+    counted.set(up.id, (counted.get(up.id) ?? 0) + 1);
+  }
   for (const p of set.proposals) {
     const add = (id: string, text: string) => out.push({ id: Number(id), text: `#${p.id} ${p.title}: ${text}` });
     const slips = new Set(
@@ -176,9 +202,18 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
       add(e.id, `wording agreed${agreedText(set, p, e)}`);
     }
     // A hold stands until a later one, a decision or a change of state.
-    const hold = p.stateHistory.filter((e) => Number(e.id) <= (m.until ?? Infinity)).at(-1);
+    const hold = standingState(p)
+      .filter((e) => Number(e.id) <= (m.until ?? Infinity))
+      .at(-1);
     if (hold?.event === "held-over" && within(hold.id) && !decisions.some((e) => Number(e.id) > Number(hold.id)))
       add(hold.id, `held over until ${fmtDate(hold.to ?? "")}${why(hold.note)}`);
+    const withdrawn = gone(p);
+    if (withdrawn && !along.has(p.id)) {
+      const n = counted.get(p.id);
+      const rest = n ? `, with ${n} ${n === 1 ? "amendment" : "amendments"}` : "";
+      // The Worker's own note on an amendment whose parent has no line here says nothing a reader needs.
+      add(withdrawn.id, `withdrawn${rest}${withParent(p) ? "" : why(withdrawn.note)}`);
+    }
   }
   return out.sort((a, b) => a.id - b.id).map((x) => x.text);
 }

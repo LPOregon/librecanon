@@ -3,7 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { isDecided, standingDecision } from "../core/decision";
   import { decidedSince, foldPending, joinItems, lastEvent, leftToDecide, undoable, type Meeting } from "../core/meeting";
-  import { heldOver } from "../core/proposalView";
+  import { heldOver, standingState } from "../core/proposalView";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
   import NoteChair from "./NoteChair.svelte";
@@ -17,6 +17,7 @@
     blocked,
     toast,
     onKeep,
+    onShow,
   }: {
     set: SetSnapshot;
     m: Meeting;
@@ -27,6 +28,8 @@
     blocked: () => boolean;
     toast: (text: string) => void;
     onKeep: (m: Meeting) => void;
+    /** Brings the current item back into view. */
+    onShow: () => void;
   } = $props();
 
   type Found = (set: SetSnapshot, p: SnapProposal) => boolean;
@@ -51,6 +54,14 @@
     ).length,
   );
   const waiting = $derived(item ? unanswered(item.number) : 0);
+  const nothingLeft = $derived(`Nothing is left to decide.${heldBack ? ` ${heldBack} held over.` : ""}`);
+  // Said on the last item, where Next stops: what is still to do is behind the chair.
+  const atEnd = $derived.by(() => {
+    if (at < 0 || at < m.items.length - 1) return null;
+    const earlier = left.filter((x) => x !== m.cur).length;
+    if (earlier) return `${earlier} earlier ${earlier === 1 ? "item is" : "items are"} left to decide.`;
+    return left.length ? null : nothingLeft;
+  });
 
   // What came up since joins the agenda; nothing already on it leaves or moves.
   $effect(() => {
@@ -79,8 +90,9 @@
     if (p && found(now, p)) untrack(() => settled(id));
   });
 
+  /** The button that opened the list: it keeps the focus, or gets it back. */
+  let opener: HTMLButtonElement | undefined;
   // The bar's height, for what else sits at the bottom edge and for how far the page scrolls to show something.
-  let agendaButton = $state<HTMLButtonElement>();
   let height = $state(0);
   $effect(() => {
     document.documentElement.style.setProperty("--meeting-h", `${height}px`);
@@ -90,6 +102,15 @@
   const toHead = async () => {
     await tick();
     head?.focus({ preventScroll: true });
+  };
+  const toggle = (e: MouseEvent) => {
+    opener = e.currentTarget as HTMLButtonElement;
+    agenda = !agenda;
+  };
+  /** Opens the list at the current item; the list alone scrolls, so the buttons above it stay put. */
+  const toCurrent = (list: HTMLElement) => {
+    const row = list.querySelector<HTMLElement>("[aria-current]")?.closest("li");
+    if (row) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
   };
   /** The next item still to settle after `id`, then any passed over before it. */
   const after = (id: string | null, open = left) => {
@@ -124,14 +145,20 @@
     return false;
   }
   const goTo = async (id: string | null) => {
+    const listed = agenda; // "Previous item" comes through here too, and keeps its own focus
     // The item already in the bar: the list has done its work all the same.
     if (id === m.cur) {
       agenda = false;
-      agendaButton?.focus(); // the button pressed is gone with the list
+      if (listed) opener?.focus(); // the button pressed is gone with the list
+      onShow();
     } else if (await leave()) await move(id);
+    else {
+      agenda = false; // refused: the list would go on covering the step the words are about
+      if (listed) opener?.focus();
+    }
   };
   const next = async () => {
-    if (await leave()) await move(after(m.cur, leftToDecide(recordNow(), m, today())));
+    if (await leave()) await move(at < 0 ? (left[0] ?? null) : (m.items[at + 1] ?? m.cur));
   };
   const end = async () => {
     if (!(await leave())) return;
@@ -143,12 +170,13 @@
   };
   const undo = async () => {
     const id = last?.p.id;
+    const hold = last?.hold;
     if (id === undefined || off || unsent()) return;
     if (id !== m.cur) {
       if (!(await leave())) return;
       await move(id);
     }
-    step?.undo();
+    step?.undo(hold);
   };
 
   function done(id: string, became: string, found: Found) {
@@ -161,8 +189,9 @@
     refused = null;
     const now = recordNow();
     const p = now.proposals.find((x) => x.id === id);
-    const standing = p ? standingDecision(now, p) : null;
-    const kept = { ...m, ...(standing && { last: Number(standing.id) }) };
+    const held = p && standingState(p).at(-1);
+    const recorded = (p && standingDecision(now, p)) ?? (held?.event === "held-over" ? held : null);
+    const kept = { ...m, ...(recorded && { last: Number(recorded.id) }) };
     if (m.cur !== id) return onKeep(kept);
     // An adopted amendment stays until the chair goes on, so Undo still works.
     onKeep({ ...kept, cur: foldPending(now, id) ? id : after(id, leftToDecide(now, m, today())) });
@@ -175,12 +204,13 @@
 <section
   class="meeting-bar no-print"
   aria-label="Meeting"
+  class:is-listing={agenda}
   bind:offsetHeight={height}
   onkeydown={(e) => {
     // Only from the list or its button: Escape in the reason field is that field's own.
     if (e.key !== "Escape" || !agenda || !(e.target as Element).closest("#meeting-agenda, [aria-controls='meeting-agenda']")) return;
     agenda = false;
-    agendaButton?.focus();
+    opener?.focus();
   }}
 >
   {#if last}
@@ -190,21 +220,26 @@
     </p>
   {/if}
   <div class="line">
-    <p class="meta">
-      {at < 0 ? `${m.items.length} ${m.items.length === 1 ? "item" : "items"}` : `Item ${at + 1} of ${m.items.length}`} · {decided} decided
-    </p>
     <button
       type="button"
-      class="btn"
+      class="btn is-plain meta counter"
       aria-expanded={agenda}
       aria-controls={agenda ? "meeting-agenda" : undefined}
-      bind:this={agendaButton}
-      onclick={() => (agenda = !agenda)}
+      onclick={toggle}
     >
-      {agenda ? "Close the list" : "Go to item"}
+      {at < 0 ? `${m.items.length} ${m.items.length === 1 ? "item" : "items"}` : `Item ${at + 1} of ${m.items.length}`} · {decided} decided
+    </button>
+    <button
+      type="button"
+      class="btn list-toggle"
+      aria-expanded={agenda}
+      aria-controls={agenda ? "meeting-agenda" : undefined}
+      onclick={toggle}
+    >
+      {agenda ? "Close the list" : "List of items"}
     </button>
     {#if agenda}
-      <ol class="agenda" id="meeting-agenda">
+      <ol class="agenda" id="meeting-agenda" use:toCurrent>
         {#each m.items as id (id)}
           {@const p = set.proposals.find((x) => x.id === id)!}
           <li>
@@ -215,11 +250,10 @@
               disabled={off}
               onclick={() => void goTo(id)}
             >
-              #{id}
-              {p.title}
+              <span>#{id} {p.title}</span>
               {#if !left.includes(id)}
                 <span class="meta">
-                  · {isDecided(set, p)
+                  {isDecided(set, p)
                     ? (set.config.statuses.find((s) => s.id === p.status)?.label ?? p.status)
                     : p.state !== "open"
                       ? p.state
@@ -238,7 +272,7 @@
       {:else if left.length}
         {left.length} left to decide.
       {:else}
-        Nothing left to decide.{heldBack ? ` ${heldBack} held over.` : ""}
+        {nothingLeft}
       {/if}
     </p>
     {#if waiting}
@@ -259,9 +293,10 @@
         />
       {/key}
       {#if item.state !== "open"}
-        <p class="meta">#{item.id} is {item.state === "withdrawn" ? "withdrawn" : "closed"}.</p>
+        <p class="meta state">#{item.id} is {item.state === "withdrawn" ? "withdrawn" : "closed"}.</p>
       {/if}
     {/if}
+    {#if atEnd}<p class="meta state">{atEnd}</p>{/if}
     {#if $writeRecovery !== null && !step?.awaitingRecord()}<RecoveryBar />{/if}
     <div class="toolbar">
       {#if item}
@@ -270,7 +305,12 @@
         </button>
       {/if}
       {#if item || left.length}
-        <button type="button" class="btn" disabled={off || (left.length === 1 && left[0] === item?.id)} onclick={() => void next()}>
+        <button
+          type="button"
+          class="btn"
+          disabled={off || (at === m.items.length - 1 && !foldPending(set, m.cur!))}
+          onclick={() => void next()}
+        >
           Next item
         </button>
       {/if}
@@ -309,6 +349,16 @@
   :global(html:has(.meeting-bar):has(.doc textarea:focus)) {
     scroll-padding-bottom: calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-4));
   }
+  /* On a phone the bar lets go of the edge while a change card is open, so the card's buttons are not under it. */
+  @media (width < 48rem) {
+    /* Beats the measured height the script sets: what stands above the bar stands at the edge again. */
+    :global(html:has(.change-card)) {
+      --meeting-h: 0px !important;
+    }
+    :global(html:has(.change-card)) .meeting-bar {
+      position: static;
+    }
+  }
   .line {
     display: flex;
     flex-wrap: wrap;
@@ -337,14 +387,32 @@
     flex: 1 1 var(--tools-h);
     min-width: 0;
   }
+  .counter {
+    font-weight: inherit;
+  }
+  .state {
+    flex: 1 0 100%;
+  }
+  /* The open list has the bar to itself, so its buttons stay in view while it scrolls. What is typed below is only hidden. */
+  .is-listing > p,
+  .is-listing .line > :global(:not(.agenda, .counter, .list-toggle)) {
+    display: none;
+  }
   .agenda {
+    position: relative;
     flex: 1 1 100%;
+    max-height: calc(50dvh - var(--control-h) - 2 * var(--s-3));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  /* Where an item stands is a column of its own. */
   .agenda .btn {
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12ch;
+    gap: var(--s-3);
     width: 100%;
     text-align: left;
   }

@@ -15,6 +15,7 @@ import {
   undoable,
   type Meeting,
 } from "./meeting";
+import { standingState } from "./proposalView";
 import type { SetSnapshot, Snapshot, SnapProposal, StateEvent, StatusEntry } from "./snapshot";
 
 const sets = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets;
@@ -132,6 +133,30 @@ test("Undo reaches the last decision recorded from the bar, while it stands, is 
   expect(undoable(only({ "2": {}, "1a": { ...decided("11", "adopted"), parentId: "2", state: "closed" } }), at({ last: 11 }))).toBeNull();
 });
 
+const tookBack = (id: string, undoes: string): StateEvent => ({ id, event: "hold-undone", by: "Secretname", date: DATE, undoes });
+
+test("Undo reaches a hold-over recorded from the bar while it is the newest thing recorded", () => {
+  const hold = only({ "2": { stateHistory: [held("11", "2099-01-14")] }, "3": {} });
+  expect(undoable(hold, at({ last: 11 }))).toMatchObject({ p: { id: "2" }, label: "held over", hold: "11" });
+  expect(undoable(hold, at({ last: 11, until: 11 }))).toBeNull();
+  for (const later of [
+    { stateHistory: [held("12", "2099-01-14")] },
+    decided("12", "recommended"),
+    { considerationHistory: [{ id: "12", action: "agree", revision: 2, date: DATE, by: "Secretname" }] },
+  ] as Partial<SnapProposal>[])
+    expect(undoable(only({ "2": { stateHistory: [held("11", "2099-01-14")] }, "3": later }), at({ last: 11 }))).toBeNull();
+  const undone = only({ "2": { stateHistory: [held("11", "2099-01-14"), tookBack("12", "11")] } });
+  expect(undoable(undone, at({ last: 11 }))).toBeNull();
+});
+
+test("a hold taken back holds nothing: not off the agenda, not in the minutes, and an earlier one stands again", () => {
+  const undone = { "1": { stateHistory: [held("11", "2099-01-14"), tookBack("12", "11")] } };
+  expect(agenda(undone)).toEqual(["1"]);
+  expect(minutesOf(only(undone), at({ items: ["1"] }))).not.toContain("held over");
+  const earlier = only({ "1": { stateHistory: [held("5", TODAY), held("11", "2099-01-14"), tookBack("12", "11")] } });
+  expect(standingState(of(earlier, "1")).map((e) => e.id)).toEqual(["5"]);
+});
+
 test("the minutes list each decision with its manner, in the order recorded, and no recorder's name", () => {
   const set = only({
     "2": decided("13", "recommended", { tally: { yes: 7, no: 2, abstain: 0 } }),
@@ -201,7 +226,25 @@ test("a count corrected on an earlier decision and a vote closed without a resul
     `${title("2")}: Recommended, 7 yes, 2 no, 0 abstain · corrected`,
     `${title("1")}: count corrected to 7 yes, 2 no, 0 abstain (miscounted)`,
     `${title("3")}: vote closed without a result (no quorum)`,
+    `${title("5")}: withdrawn`,
   ]);
+});
+
+const gone = (id: string, note?: string): StateEvent => ({ id, event: "withdraw", by: "Secretname", date: DATE, ...(note && { note }) });
+
+test("a withdrawal of the meeting is one line that counts the amendments gone with it; one restored is not listed", () => {
+  const cascade = "Withdrawn with its parent, proposal 1";
+  const set = only({
+    "1": { state: "withdrawn", stateHistory: [gone("11", "no longer needed.")] },
+    "1a": { parentId: "1", depth: 1, state: "withdrawn", stateHistory: [gone("12", cascade)] },
+    "1b": { parentId: "1a", depth: 2, state: "withdrawn", stateHistory: [gone("13", cascade)] },
+    // Withdrawn by itself, and one restored again in the meeting.
+    "3": { parentId: "2", depth: 1, state: "withdrawn", stateHistory: [gone("14")] },
+    "5": { stateHistory: [gone("15"), { id: "16", event: "restore", by: "Secretname", date: DATE }] },
+  });
+  expect(minutesOf(set, at())).toEqual([`${title("1")}: withdrawn, with 2 amendments (no longer needed)`, `${title("3")}: withdrawn`]);
+  // Before the meeting: nothing.
+  expect(minutesOf(set, at({ since: 20 }))).toEqual([]);
 });
 
 test("a hold that no longer stands is not listed", () => {

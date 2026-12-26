@@ -293,7 +293,10 @@
           <p class="meta">Accepting makes this the wording of {record.proposer === "self" ? "your " : ""}#{p.id}.</p>
         {/if}
         {#if s.mine && !proposes && canAsk(s) && isDeclined(s)}
-          <p class="meta">A voting member or the chair can still ask the committee to decide.</p>
+          <p class="meta">
+            A voting member or the chair can still ask the committee to decide. Ask a voting member in a comment: they can choose “Propose
+            as an amendment” under your suggestion.
+          </p>
         {/if}
         {#if asking === s.suggestionId}
           <p role="alert">Withdraw this suggestion? It cannot be restored.</p>

@@ -31,6 +31,7 @@ Each proposal it names is a link.
 ## The live Report and Notice
 
 These are drafts from the current record, not a published edition.
+A printed copy leaves out the lines about what is left to do, and prints each change in the Notice once.
 They use only wording that is up to date with the current text. Each entry shows the voted wording, the reasons accepted for it, and any minority report that answers it.
 The chair or an admin can update all the recommended proposals with **Update all recommended proposals**.
 
@@ -39,8 +40,9 @@ The chair or an admin can update all the recommended proposals with **Update all
 ## The interim record
 
 Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip.
-The Word document holds the recommended wording and an index of the other proposals and amendments; their wording is under the pending proposals.
-The zip holds the report as Markdown, everything you can read on the site as one JSON file, and a manifest with the date and a checksum of each of those two.
+The Word document holds the recommended wording and an index of the other proposals and amendments, without comments; their wording is under the pending proposals.
+A proposal that was not recommended is listed with its result, and its reason where one is recorded.
+The zip holds the report with its comments as Markdown, everything you can read on the site as one JSON file, and a manifest with the date and a checksum of each of those two.
 Either is a copy for keeping, not a published edition, and like any downloaded copy it cannot be recalled later.
 A published edition, once opened, can be printed or downloaded as Markdown, plain text or a Word document.
 

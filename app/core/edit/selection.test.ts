@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { selectedParagraphRange, changedSeeds, mergeRanges, overlaps, proposalsTouching, touchesHunk } from "./selection";
+import { selectedParagraphRange, changedSeeds, refiledSeeds, mergeRanges, overlaps, proposalsTouching, touchesHunk } from "./selection";
 
 const TEXT = "# T\n## A\n### S\nOne.\nTwo.\nThree.\n\nFour.\n";
 const prop = (id: string, edits: SnapProposal["edits"], state = "open"): SnapProposal =>
@@ -124,5 +124,38 @@ describe("changedSeeds", () => {
     });
     const relative: [number, number, string[]][] = [[8, 9, ["Changed."]]];
     expect(changedSeeds(set([p]), p, "d", () => true, relative)).toEqual([{ docId: "d", start: 8, end: 9, baseSha: "sha1" }]);
+  });
+});
+
+describe("refiledSeeds", () => {
+  // The amendment's edits are against the adopted text, its parent's changes among them.
+  const seeds = (parent: SnapProposal["edits"]["d"], own: SnapProposal["edits"]["d"]) => {
+    const up = prop("P", { d: parent! });
+    const p = { ...prop("P.1", { d: own! }), parentId: "P" };
+    return refiledSeeds(set([up, p]), p, "d").map(({ start, end, text }) => ({ start, end, text }));
+  };
+
+  it("takes the amendment's own change and leaves its parent's behind", () => {
+    const parent: [number, number, string[]] = [3, 4, ["One p."]];
+    expect(seeds([parent], [parent, [7, 8, ["Four a."]]])).toEqual([{ start: 7, end: 8, text: "Four a." }]);
+  });
+  it("carries the parent's words that a change was built on, over the whole adopted paragraph", () => {
+    expect(seeds([[3, 4, ["One p."]]], [[3, 4, ["One p, more."]]])).toEqual([{ start: 3, end: 6, text: "One p, more. Two. Three." }]);
+  });
+  it("keeps a new section an insertion", () => {
+    const [seed, ...rest] = seeds([[3, 4, ["One p."]]], [[8, 8, ["", "### New", "Body."]]]);
+    expect(rest).toEqual([]);
+    expect(seed).toMatchObject({ start: 8, end: 8 });
+    expect(seed!.text).toBe("### New\nBody.");
+  });
+  it("keeps a sentence in its paragraph when a section went in with it", () => {
+    const own: [number, number, string[]] = [8, 8, ["Four b.", "", "### New", "Body."]];
+    expect(seeds([], [own])).toEqual([{ start: 7, end: 8, text: "Four. Four b.\n\n### New\nBody." }]);
+    expect(seeds([], [[3, 3, ["### New", "Body.", "", "Zero."]]])).toEqual([
+      { start: 3, end: 6, text: "### New\nBody.\n\nZero. One. Two. Three." },
+    ]);
+  });
+  it("opens a deletion's paragraph without the struck sentence", () => {
+    expect(seeds([[7, 8, ["Four p."]]], [[4, 5, []]])).toEqual([{ start: 3, end: 6, text: "One. Three." }]);
   });
 });

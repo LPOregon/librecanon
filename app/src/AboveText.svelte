@@ -1,6 +1,6 @@
 <script lang="ts">
   // The lines above the text (SPEC §9): what someone else put to this person, and what changed since they last looked.
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { loadCommittee } from "../core/client";
   import { ownParent } from "../core/edit/draft";
   import { fmtDate } from "../core/format";
@@ -21,6 +21,7 @@
     owner,
     updated,
     reach,
+    children,
   }: {
     set: SetSnapshot;
     who: { name: string; role: string };
@@ -34,6 +35,8 @@
     updated: readonly SnapProposal[];
     /** Opens the item's note or card on this page; false when it is not on it, and the link then goes to its record. */
     reach: (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }) => boolean;
+    /** A further list, sharing the two lists' label column. */
+    children?: Snippet;
   } = $props();
 
   // The roster tells "@Ann Lee" from "@Ann", and a member's own unfiled wording from wording the chair must file. Not read otherwise.
@@ -209,4 +212,5 @@
       </ul>
     </div>
   {/if}
+  {@render children?.()}
 </div>

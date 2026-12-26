@@ -26,7 +26,7 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 
 The chair's next step is shown on the proposal, here and in its note on Text, one step at a time.
 
-1. **Open.** The author can change the wording, unless the vote on an amendment to it is open, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later in the same cycle.
+1. **Open.** The author can change the wording, unless the vote on an amendment to it is open, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later in the same cycle. An amendment withdrawn with its proposal can go on by itself: its author chooses **File as a new proposal** on its page.
 2. **Vote open.** The chair chooses **Open the vote** when the committee takes it up. The wording is frozen: a change goes in as an amendment, or the chair records it as the wording the committee agreed. **Close the vote** lets the author change it again without a decision.
 3. **Decided.** After the committee decides in its meeting, the chair chooses the outcome and how it was decided. The record keeps both, with the exact wording.
 4. **Reported.** A recommended proposal needs its Report explanation (below) before an edition can be published.
@@ -63,6 +63,7 @@ Under **Take part and read**, **More** holds the rarer actions you may take, suc
 ## Minority reports and held-over items
 
 A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** (it may be under **More**) and pick the decided proposal it answers.
+You can declare a proposal someone else wrote; unless names are hidden, the sheet says who wrote it.
 It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
 Other members can then **Sign** it, and its wording is frozen once declared: it can no longer be edited, and nobody can suggest changes to it or amend it.
 If you declared the report, you can **Withdraw the declaration** only while no one else's signature is on it.

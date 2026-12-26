@@ -1,8 +1,10 @@
 // Pure redline helpers (framework-neutral): blank substitution and hunk
 // grouping for the Redline component.
-import { diffWordsWithSpace } from "diff";
+import { wordDiff } from "./wordDiff";
 import type { Selection } from "./select";
+import { editsOf } from "./merge/difflib";
 import { BLANK_SRC, type Edit, type Segment } from "./merge/merge";
+import { ITEM } from "./edit/split";
 import { blocksOf, paragraphAt } from "./outline";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
@@ -299,6 +301,32 @@ export function proposedHunks(base: string[], segments: Segment[]): Hunk[] {
 
 export type BlankPart = { text: string } | { blank: string; owners?: string[] };
 
+const textOf = (tokens: BlankPart[]): string => tokens.map((t) => ("text" in t ? t.text : "_")).join("");
+
+/** The struck or added run `parts[i]` with its outer spaces set outside its highlight, so it does not butt against the word beside it.
+ *  A run of spaces alone stays whole. A struck run keeps a space that would otherwise be left standing before a full stop, or after "(", once the struck words are passed over. */
+export function peeled(parts: { change: string; tokens: BlankPart[] }[], i: number): [lead: string, run: BlankPart[], tail: string] {
+  const { change, tokens } = parts[i]!;
+  const struck = change === "del";
+  const before = textOf(parts[i - 1]?.tokens ?? []);
+  const after = textOf(parts[i + 1]?.tokens ?? []);
+  const run = tokens.map((t) => ({ ...t }));
+  if (run.every((t) => "text" in t && t.text.trim() === "")) return ["", run, ""];
+  const first = run[0]!;
+  const last = run[run.length - 1]!;
+  let lead = "";
+  let tail = "";
+  if ("text" in first && !(struck && /^\S/.test(after))) {
+    lead = /^\s*/.exec(first.text)![0];
+    first.text = first.text.slice(lead.length);
+  }
+  if ("text" in last && !(struck && /\S$/.test(before))) {
+    tail = /\s*$/.exec(last.text)![0];
+    last.text = last.text.slice(0, last.text.length - tail.length);
+  }
+  return [lead, run, tail];
+}
+
 /** Split a line on `[[name]]` markers for chip rendering. */
 export function lineParts(line: string, owners?: string[][]): BlankPart[] {
   const parts: BlankPart[] = [];
@@ -320,7 +348,7 @@ export type DiffPart = { change: "same" | "del" | "ins"; tokens: BlankPart[] };
 /**
  * Word diff of two line lists in which every `[[name]]` marker stays one whole
  * `{ blank: name }` token. Each marker is swapped for an ASCII word-character
- * placeholder (one token to `diffWordsWithSpace`), then mapped back after the diff.
+ * placeholder (one token to `wordDiff`), then mapped back after the diff.
  */
 export function diffWithBlanks(oldLines: string[], newLines: string[]): DiffPart[] {
   const oldText = oldLines.join("\n");
@@ -336,7 +364,7 @@ export function diffWithBlanks(oldLines: string[], newLines: string[]): DiffPart
       return `${tag}${i}${tag}`;
     });
   const back = new RegExp(`${tag}(\\d+)${tag}`, "g");
-  return diffWordsWithSpace(swap(oldText), swap(newText)).map((p) => {
+  return wordDiff(swap(oldText), swap(newText)).map((p) => {
     const tokens: BlankPart[] = [];
     let last = 0;
     for (const m of p.value.matchAll(back)) {
@@ -442,6 +470,37 @@ export function separated(parts: DiffPart[]): DiffPart[] {
   );
 }
 
+/** The sentences (lines) of a passage that differ, one redline each; where the count changes, one for the run. */
+export function changedSentences(oldLines: string[], newLines: string[]): DiffPart[][] {
+  return editsOf(oldLines, newLines)
+    .flatMap(([start, end, rep]) => {
+      const old = oldLines.slice(start, end);
+      return old.length === rep.length
+        ? old.map((line, i) => separated(sentenceDiff([line], [rep[i]!])))
+        : [separated(sentenceDiff(old, rep))];
+    })
+    .filter((parts) => parts.some((p) => p.change !== "same" && p.tokens.some((t) => "blank" in t || t.text.trim() !== "")));
+}
+
+const words = (line: string): Set<string> => new Set(line.toLowerCase().match(/[\p{L}\p{N}]+/gu));
+
+/** Adopted sentences a change strikes without putting anything in their place; where sentences are reworded too, the most alike are those reworded. */
+export function struckSentences(base: string[], segments: Segment[]): string[] {
+  const sentences = (lines: string[]) => lines.filter((l) => l.trim() !== "" && !/^#{2,3} /.test(l));
+  return segments.flatMap((s) => {
+    if (s.kind !== "edit") return [];
+    const before = base.slice(...s.base);
+    return editsOf(before, s.lines).flatMap(([start, end, rep]) => {
+      const old = sentences(before.slice(start, end));
+      for (const line of sentences(rep)) {
+        const shared = old.map((o) => [...words(o)].filter((w) => words(line).has(w)).length);
+        if (old.length > 0) old.splice(shared.indexOf(Math.max(...shared)), 1);
+      }
+      return old;
+    });
+  });
+}
+
 export type PassageBlock = { level: 0 | 2 | 3; parts: DiffPart[] };
 
 const HEADING = /^(#{2,3}) /;
@@ -469,6 +528,32 @@ export function passageBlocks(oldLines: string[], newLines: string[]): PassageBl
     parts: [{ change, tokens: lineParts(strip(l)) }],
   });
   return [...o.map((l) => whole(l, "del")), ...n.map((l) => whole(l, "ins"))];
+}
+
+/** One redline cut where the text has a blank line or starts a list item, so the items do not run together. */
+export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
+  const out: PassageBlock[] = [{ level: 0, parts: [] }];
+  let newline = false;
+  let blank = false;
+  for (const { change, tokens } of parts)
+    for (const token of tokens)
+      for (const piece of "text" in token ? (token.text.match(/[^\n]*\n|[^\n]+/g) ?? []) : [null]) {
+        const block = out[out.length - 1]!;
+        if (piece === "\n") blank = true;
+        else if (
+          block.parts.some((p) => p.tokens.some((t) => !("text" in t) || t.text.trim() !== "")) &&
+          (blank || (newline && piece !== null && ITEM.test(piece)))
+        )
+          out.push({ level: 0, parts: [] });
+        if (piece !== "\n") blank = false;
+        newline = !!piece?.endsWith("\n");
+        const into = out[out.length - 1]!.parts;
+        const last = into[into.length - 1];
+        const t = piece === null ? token : { text: piece };
+        if (last?.change === change) last.tokens.push(t);
+        else into.push({ change, tokens: [t] });
+      }
+  return out;
 }
 
 /** Keep marker ownership on the new text of a redline, even when one name occurs multiple times. */

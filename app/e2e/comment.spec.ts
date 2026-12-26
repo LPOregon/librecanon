@@ -439,6 +439,7 @@ test("while a post is on its way its words are fixed, and leaving and returning 
   await toText(page);
   await askQuorum(page);
   await words(page).fill("In flight.");
+  const wide = (await textBox(page).boundingBox())!.width;
   await textBox(page).getByRole("button", { name: "Post" }).click();
   await expect(words(page)).toHaveAttribute("readonly", "");
   await page.evaluate(() => (location.hash = "#/birthday-party/p/7"));
@@ -450,7 +451,9 @@ test("while a post is on its way its words are fixed, and leaving and returning 
   go();
   await expect(textBox(page)).toHaveCount(0);
   await expect(page.getByText("Comment posted.")).toBeVisible();
-  await expect(page.locator(".margin-card", { hasText: "In flight." })).toBeVisible();
+  const posted = page.locator(".margin-card", { hasText: "In flight." });
+  await expect(posted).toBeVisible();
+  expect((await posted.boundingBox())!.width).toBeLessThanOrEqual(wide + 1);
   expect(sent).toHaveLength(1);
 });
 

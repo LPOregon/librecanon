@@ -37,7 +37,7 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Answer a suggestion:** it is listed under **Waiting for you**. Open the proposal's note and choose **Accept**, which makes it the proposal's wording, or **Decline**. The chair answers for a proposal whose author has left the committee.
 - **Follow up a declined suggestion:** open the proposal's note. **Ask the committee to decide** files your wording as an amendment (if you are an alternate or a non-voting member, a voting member or the chair does this); **Leave it** clears the reminder on this device.
 - **Take back wording you suggested on the adopted text, or a comment of yours nobody has answered:** open its card and choose **Take back**. **Show resolved** finds it again, and **Reopen** puts it back.
-- **Take back a proposal:** open its note and choose **Withdraw**. **Yours**, above the text, lists your proposals and restores one withdrawn in this cycle.
+- **Withdraw a proposal:** open its note and choose **Withdraw**. **Yours**, above the text, lists your proposals and restores one withdrawn in this cycle.
 - **Read some changes and not others:** open a note and choose **Hide**, or **Show only this**. **Show all** brings them back.
 - **Add a blank, an alternative or a second passage:** choose **Open in the full editor** under your change; your words go with you.
 - **Comment on a passage:** select the words, choose **Comment**, write in the box under the paragraph and choose **Post**. Only people on the committee see it. You can take it back, but it stays readable and cannot be edited, so reread it before you post. To comment on a whole section, open the **⋯** at the end of its heading and choose **Comment on this section**; **Copy link** is there too.
@@ -45,6 +45,7 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Bring a comment to someone:** type **@** and the start of their name, then choose the name; **@chair** reaches the chair. They find it under **Waiting for you** the next time they open the document. No email is sent.
 - **See what is waiting for you:** look above the text. **Waiting for you** lists comments that name you, suggestions for you to answer, suggestions of yours that were declined and, for the chair, votes still open and other decisions to finish. A comment that names you stays there until you answer it or press **Done**. **Since your last visit** lists proposals that are new or changed; **Mark all as seen** clears it. Each list appears only when it has something to show, and past five rows the rest fold under **N more**. Both are remembered on this device only.
 - **Find a word:** use your browser's Find (Ctrl/⌘ F, or Find on Page in the phone browser's menu); the whole adopted text is on this page. The contents list beside it jumps to a section.
+- **Rename a heading:** open the **⋯** at the end of its heading, choose **Rename this heading**, type the new name and choose **Propose**. The number stays as it is.
 - **Remove or move a section:** a proposal can strike a section (the **Strike this** button, which names your document's own kind of heading, such as section or plank) and add it again where it belongs; there is no separate move.
 
 ## Run a meeting
@@ -56,7 +57,7 @@ The meeting happens in the room; the app keeps the place and records each result
 - **Record a result:** choose the outcome in the bar, then how it was decided. The bar goes on to the next item by itself. After an adopted amendment it waits: choose **Next item**, and its words go into the proposal it changes. You do not need to open the vote first, except on an amendment to a proposal that is already decided.
 - **Agree different words:** in the proposal's note beside the text, choose **Change the wording**, type what the committee agreed and choose **Record as agreed wording**. Then record the result in the bar.
 - **Put one off:** choose **Hold over**, then give a date and a reason.
-- **Take them in another order:** use **Next item** and **Previous item**, or choose **Go to item** to see the whole agenda and pick from it.
+- **Take them in another order:** use **Next item** and **Previous item**, or choose **List of items** to see the whole agenda and pick from it.
 - **Put a slip right:** **Undo** takes back the last result, until you record something else or an amendment's words have gone into its proposal; after that, use **Reopen**. The history keeps both the result and the undoing; the list for the minutes leaves both out.
 - **Finish:** choose **End meeting**. **For the minutes** then lists what was recorded; **Copy for the minutes** copies it. **Resume meeting** goes on where you stopped. **Dismiss** clears the list from this browser, and nothing on the record changes; **Start meeting** comes back after that, for the next one.
 

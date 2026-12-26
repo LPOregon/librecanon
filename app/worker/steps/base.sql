@@ -229,7 +229,7 @@ CREATE TABLE status_events (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   status_id TEXT NOT NULL,
-  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over')),
+  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone')),
   bound_rev INTEGER,
   from_rev INTEGER,
   recorder_fingerprint TEXT,
@@ -262,8 +262,8 @@ CREATE TABLE status_events (
   -- Agreed wording names the revision it replaced and the one agreed; it carries no vote.
   CHECK ((from_rev IS NULL) = (event_kind <> 'agree')),
   CHECK (event_kind <> 'agree' OR (bound_rev IS NOT NULL AND bound_rev > from_rev AND reconsiders_event_id IS NULL AND as_amended = 0 AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
-  -- Only a placement or a correction names a target event.
-  CHECK ((event_kind IN ('placement', 'correction')) = (target_event_id IS NOT NULL)),
+  -- Only a placement, a correction or a hold taken back names a target event.
+  CHECK ((event_kind IN ('placement', 'correction', 'hold-undone')) = (target_event_id IS NOT NULL)),
   -- A placement states its question, the placement voted on and whether the motion carried; the recorder states it, never the counts.
   CHECK ((event_kind = 'placement') = (placement IS NOT NULL AND carried IS NOT NULL AND length(trim(coalesce(question, ''))) > 0)),
   -- A placement is bound to the wording decided, says how it was decided, and is never a reconsideration or an as-amended vote.

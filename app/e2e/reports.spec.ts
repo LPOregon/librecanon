@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readStoredZip } from "../test/read-zip";
 import { patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, signIn } from "./helpers";
 
@@ -50,16 +50,20 @@ test("once an edition is published, the live draft's line links to the latest ed
 test("the interim report links to pending proposals and live prints keep the edition label", async ({ page }) => {
   await patch(page, pack);
   await page.goto("/#/birthday-party/reports");
-  await expect(page.getByText(/an index of the other proposals and amendments/i)).toBeVisible();
+  // Beside both buttons: which of the two files holds the comments.
+  await expect(page.getByText(/^Interim report: .+ an index of the other proposals and amendments, without comments\./)).toBeVisible();
+  await expect(page.getByText(/^Full record: the report with its comments\b/)).toBeVisible();
   await expect(
     page.getByText("Proposals that are not recommended are left out of the Report, except for a closing list of those not recommended."),
   ).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeHidden();
-  await expect(page.getByRole("heading", { name: /: Reports$/ })).toBeVisible();
+  // Paper is headed by the document, without the screen's working lines.
+  await expect(page.getByRole("heading", { name: /: Committee Report$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Committee Report", exact: true })).toBeHidden();
   await expect(page.getByText(/Live draft from the current record/)).toBeVisible();
-  await expect(page.getByText(/^Record revision .+ · Printed \d{1,2} [A-Za-z]+ \d{4}$/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+  await expect(page.getByText("Where things stand:")).toBeHidden();
+  await expect(page.getByText(/Record revision \d/)).toHaveCount(0);
   await page.emulateMedia({ media: "screen" });
   await page.getByRole("link", { name: "pending proposals" }).click();
   await expect(page.getByRole("button", { name: /^Awaiting decision\b/ })).toHaveAttribute("aria-pressed", "true");
@@ -173,6 +177,14 @@ test("the live Report and Notice show the package", async ({ page }) => {
   expect(
     await statement.evaluate((a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), await current.elementHandle()),
   ).toBe(true);
+  // On paper each change appears once, in the redline, with no rows counting what did not change.
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("heading", { name: /: Notice of proposed amendments$/ })).toBeVisible();
+  await expect(statement).toBeVisible();
+  await expect(current).toBeHidden();
+  await expect(notice.locator(".doc ins").first()).toBeVisible();
+  await expect(notice.locator(".doc .gap").first()).toBeHidden();
+  await expect(notice.locator("h4").first()).toHaveCSS("break-after", "avoid");
 });
 
 test("a package proposal decided by consensus shows that manner in the Report, not a count", async ({ page }) => {
@@ -417,7 +429,7 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await expect(report.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
   await page.emulateMedia({ media: "print" });
-  await expect(page.getByRole("heading", { name: "Full text as amended (unofficial)", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /: Full text as amended \(unofficial\)$/ })).toBeVisible();
   expect(await page.locator("main").evaluate((el) => getComputedStyle(el).page)).toBe("composite");
   await expect(page.getByRole("heading", { name: "Sec. 5. Eligibility", exact: true })).toBeVisible();
   await expect(page.getByText("All residents qualify.", { exact: true })).toBeVisible();
@@ -752,7 +764,7 @@ test("the Report says where things stand to every reader: counts in the set's ow
   ]);
   await expect(page.getByRole("region", { name: "Before you publish" })).toHaveCount(0);
   await page.emulateMedia({ media: "print" });
-  await expect(standing(page).first()).toBeVisible();
+  await expect(standing(page)).toHaveCount(0);
   await page.emulateMedia({ media: "screen" });
   await standing(page).getByRole("link", { name: "#6", exact: true }).click();
   await expect(page.locator('.margin-card[data-proposal-id="6"] .note-head').first()).toHaveAttribute("aria-expanded", "true");
@@ -881,4 +893,18 @@ test("360 px: where things stand wraps without scrolling the page sideways", asy
   await page.goto("/#/birthday-party/reports");
   await expect(standing(page).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("the Reports headings have room above them", async ({ page }) => {
+  await signIn(page);
+  await patch(page, pack);
+  await page.goto("/#/birthday-party/reports");
+  const space = async (above: Locator, below: Locator) =>
+    (await below.boundingBox())!.y - (await above.boundingBox())!.y - (await above.boundingBox())!.height;
+  const todo = page.getByRole("region", { name: "Before you publish" });
+  expect(
+    await space(todo.getByRole("heading", { name: "Before you publish" }), todo.getByRole("heading", { level: 3 }).first()),
+  ).toBeGreaterThan(8);
+  const tabs = page.getByRole("group", { name: "Document" });
+  expect(await space(tabs, page.getByRole("heading", { name: "Committee Report" }))).toBeGreaterThan(8);
 });

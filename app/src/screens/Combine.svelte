@@ -39,6 +39,7 @@
   import { selectionActions } from "../popoverActions";
   import { navigate, snapshot } from "../../core/state";
   import { hashFor, type PassageAnchor } from "../../core/route";
+  import { listed } from "../../core/edit/inline";
   import { unchangedSourceRange, type SelectionHit } from "../../core/edit/selection";
   import type { SnapProposal, SetSnapshot } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
@@ -241,6 +242,23 @@
           : "Combined cleanly",
   );
   const recommendedIds = $derived(packageIds(set));
+  /** Selected ids outside the package, said only when others are in it (SPEC §8). "Recommended" is a proposal's word: of the amendments
+   *  outside it only a rejected one is named, under its own status label; a pending or agreed one is what Combined is for. */
+  const outsidePackage = $derived.by(() => {
+    const picked = dropWithdrawn(byId, cur.ids).ids;
+    const outside = picked.some((id) => recommendedIds.includes(id)) ? picked.filter((id) => !recommendedIds.includes(id)) : [];
+    const proposals: string[] = [];
+    const rejected = new Map<string, string[]>();
+    for (const id of outside) {
+      const p = byId.get(id);
+      if (!p?.parentId) proposals.push(id);
+      else {
+        const def = set.config.statuses.find((s) => s.id === p.status);
+        if (def?.decided && !def.enables_fold) rejected.set(def.label, [...(rejected.get(def.label) ?? []), id]);
+      }
+    }
+    return { proposals, rejected: [...rejected] };
+  });
   const conflictName = $derived.by(() => {
     for (const d of docs) {
       const first = d.result.segments.find((s) => s.kind === "conflict");
@@ -513,7 +531,7 @@
     } else manualLink = url;
   };
   const share = () => copyUrl(window.location.href);
-  const redlineMode = $derived(present ? "changes-only" : mode === "clean" && numberingBlocked ? "redline" : mode);
+  const redlineMode = $derived(present ? "changes-only" : mode);
   async function closeEditor() {
     const seed = inlineSeed;
     edit = null;
@@ -604,6 +622,15 @@
         .join("; ")}.
     </p>
   {/if}
+  {#if outsidePackage.proposals.length > 0}
+    <p class="meta">
+      {listed(outsidePackage.proposals)}
+      {outsidePackage.proposals.length === 1 ? "is" : "are"} selected but not recommended.
+    </p>
+  {/if}
+  {#each outsidePackage.rejected as [label, ids] (label)}
+    <p class="meta">{listed(ids)} {ids.length === 1 ? "is selected though its" : "are selected though their"} status is {label}.</p>
+  {/each}
   {#if conflictedIds.length > 0}
     <p class="notice">
       {`Left out of the combination (behind the current text and in conflict with it): ${conflictedIds.map((id) => `#${id}`).join(", ")}. Update before combining.`}
@@ -753,9 +780,11 @@
       {#if d.proc.label && set.documents.length > 1}
         <p class="meta"><ProcBadge label={d.proc.label} detail={d.proc.detail} warn={!!d.proc.exceptional} /></p>
       {/if}
-      {#each d.numbering.diagnostics as issue, i (i)}
-        <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map((id) => "#" + id).join(", ")})` : ""}</p>
-      {/each}
+      <div class="doc-notes">
+        {#each d.numbering.diagnostics as issue, i (i)}
+          <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map((id) => "#" + id).join(", ")})` : ""}</p>
+        {/each}
+      </div>
       {#if mode !== "clean"}
         {#each d.locations.filter((loc) => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
           <p class="meta">

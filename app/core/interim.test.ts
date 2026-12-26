@@ -245,7 +245,7 @@ it("renders punctuation and carriage returns in names as literal text", async ()
 
 it("the Word report is a well-formed document with real headings and no raw Markdown marks", async () => {
   const snapshot = fixture();
-  snapshot.sets[0]!.proposals[0]!.comments[0]!.body = "Bad \u0001 char & <tag> *not bold*";
+  snapshot.sets[0]!.proposals[0]!.body[0]!.text = "Bad \u0001 char & <tag> *not bold*";
   const files = extract(buildInterimReport(snapshot, "birthday-party", generatedAt));
   expect(Object.keys(files)).toEqual([
     "[Content_Types].xml",
@@ -288,9 +288,38 @@ it("the Word report names the organization and convention on every page, numbers
   expect(files["[Content_Types].xml"]).toContain("/word/footer1.xml");
 });
 
-it("the interim record is titled as a record of what the system showed, not as a committee document", async () => {
+it("leaves every comment out of the Word report and keeps them in the zip's report.md", async () => {
+  const snapshot = fixture();
+  const proposals = snapshot.sets.find((s) => s.id === "birthday-party")!.proposals;
+  const comment = (body: string) => ({ by: "Commenter Hidden", createdAt: "2026-11-20", quote: `quoted ${body}`, body });
+  proposals.find((p) => p.id === "3")!.comments = [comment("on the minority report")];
+  const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
+  const doc = extract(buildInterimReport(snapshot, "birthday-party", generatedAt))["word/document.xml"]!;
+  for (const text of ["A useful change.", "quoted on the minority report", "on the minority report"]) {
+    expect(report).toContain(text);
+    expect(doc).not.toContain(text);
+  }
+  expect(doc).not.toContain("Commenter Hidden");
+  expect(doc).not.toMatch(/>Comments</);
+});
+
+it("gives a turned-down proposal its result, count and recorded reason in the other-proposals line", async () => {
+  const snapshot = fixture();
+  const third = snapshot.sets.find((s) => s.id === "birthday-party")!.proposals.find((p) => p.id === "3")!;
+  Object.assign(third, {
+    status: "not-recommended",
+    locked: true,
+    statusHistory: [{ id: "9", status: "not-recommended", tally: { yes: 1, no: 6, abstain: 0 }, note: "Too wide for one vote" }],
+  });
+  const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
+  expect(report).toMatch(/- #3 — [^\n]*Not recommended, 1 yes, 6 no, 0 abstain\. Reason: Too wide for one vote\n/);
+  // An undecided one says only where it stands.
+  expect(report).toMatch(/- #3\.a1 — [^\n]*— draft\n/);
+});
+
+it("the interim report is titled as a record of what the system showed, not as a committee document", async () => {
   const report = extract(await buildInterimRecord(fixture(), "birthday-party", origin, generatedAt))["report.md"]!;
-  expect(report).toMatch(/^# Interim record — /);
+  expect(report).toMatch(/^# Interim report — /);
   expect(report).toContain("This record is interim and unofficial.");
 });
 

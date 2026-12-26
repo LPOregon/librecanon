@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../core/hash";
+import { heldOver } from "../core/proposalView";
 import { addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
@@ -1174,6 +1175,94 @@ describe("POST /api/proposal/<n>/hold-over", () => {
     await t.db.prepare("UPDATE proposals SET state = 'withdrawn', lock_state = 'draft'").run();
     expect(await json(await hold())).toEqual({ error: "closed" });
     expect(await count("status_events")).toBe(0);
+  });
+});
+
+describe("POST /api/proposal/<n>/hold-over/undo", () => {
+  const hold = (to = "2026-12-15") => call("/api/proposal/1/hold-over", { set: "birthday-party", to, note: "Out of time" }, CHAIR);
+  const holdId = async () => (await one<{ id: number }>("SELECT max(id) AS id FROM status_events WHERE event_kind = 'held-over'")).id;
+  const undo = (event: unknown, over: Record<string, unknown> = {}, as = CHAIR, d: WriteDeps = deps()) =>
+    call("/api/proposal/1/hold-over/undo", { set: "birthday-party", event, ...over }, as, d);
+  const held = async () => {
+    await seed();
+    await propose();
+    expect((await hold()).status).toBe(201);
+    return holdId();
+  };
+  const proposal = async () => (await assembleSnapshot(t.db)).sets[0]!.proposals[0]!;
+  const event = (kind: string) =>
+    t.db
+      .prepare(
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at) VALUES ('birthday-party', 'A', 'discussing', ?, 'Chris Chair', '2026-11-16', 'n')",
+      )
+      .bind(kind)
+      .run();
+
+  it("takes the hold back with a second event, keeping both and changing nothing else", async () => {
+    const id = await held();
+    const before = await one("SELECT status_id, state, lock_state, current_rev FROM proposals WHERE number = 1");
+    expect((await undo(id, { date: "2026-11-16" })).status).toBe(201);
+    expect(await one("SELECT status_id, state, lock_state, current_rev FROM proposals WHERE number = 1")).toEqual(before);
+    const p = await proposal();
+    expect(p.stateHistory.map((e) => [e.event, e.undoes, e.to])).toEqual([
+      ["held-over", undefined, "2026-12-15"],
+      ["hold-undone", String(id), undefined],
+    ]);
+    expect(heldOver((await assembleSnapshot(t.db)).sets[0]!, p)).toBeNull();
+  });
+
+  it("lets an earlier hold stand again", async () => {
+    await held();
+    expect((await hold("2026-12-20")).status).toBe(201);
+    expect((await undo(await holdId())).status).toBe(201);
+    const set = (await assembleSnapshot(t.db)).sets[0]!;
+    expect(heldOver(set, set.proposals[0]!)?.to).toBe("2026-12-15");
+  });
+
+  it("refuses a second identical send and writes no second row", async () => {
+    const id = await held();
+    expect((await undo(id)).status).toBe(201);
+    const v = await version();
+    expect(await json(await undo(id))).toEqual({ error: "hold-changed" });
+    expect([await count("status_events"), await version()]).toEqual([2, v]);
+  });
+
+  it("is the chair's alone and refuses a bad request, date, number, event or state", async () => {
+    const id = await held();
+    expect((await undo(id, {}, PAT)).status).toBe(403);
+    for (const bad of [undefined, String(id), 0, 1.5]) expect(await json(await undo(bad)), String(bad)).toEqual({ error: "bad-request" });
+    expect(await json(await undo(id, { set: "No Such" }))).toEqual({ error: "bad-request" });
+    expect(await json(await undo(id, { date: "2026-11-20" }))).toEqual({ error: "bad-date" });
+    expect(await json(await call("/api/proposal/9/hold-over/undo", { set: "birthday-party", event: id }, CHAIR))).toEqual({
+      error: "not-found",
+    });
+    expect(await json(await undo(id + 7))).toEqual({ error: "hold-changed" });
+    await lockIt("A", "decided");
+    expect(await json(await undo(id))).toEqual({ error: "decided" });
+    await lockIt("A", "draft");
+    await setState("A", "withdrawn");
+    expect(await json(await undo(id))).toEqual({ error: "closed" });
+    expect(await count("status_events")).toBe(1);
+  });
+
+  it.each(["withdraw", "restore", "fold", "cycle-closed"])("refuses a hold that a %s came after", async (kind) => {
+    const id = await held();
+    await event(kind);
+    expect(await json(await undo(id))).toEqual({ error: "hold-changed" });
+    expect(await count("status_events")).toBe(2);
+  });
+
+  it.each([
+    ["a later hold", () => hold("2026-12-20"), "hold-changed", 2],
+    ["the same undo", async () => undo(await holdId()), "hold-changed", 2],
+    ["a decision", () => lockIt("A", "decided"), "decided", 1],
+    ["the chair's removal", removeMember(CHAIR), "forbidden", 1],
+  ] as const)("writes nothing when %s lands between its read and its write", async (_, meanwhile, error, rows) => {
+    const id = await held();
+    // Only the standalone read, not the same text inside the batch's guard (a wrapped statement cannot be batched).
+    const raced = afterRead((sql) => sql.startsWith("SELECT 1 FROM status_events h"), meanwhile);
+    expect(await json(await undo(id, {}, CHAIR, deps({ db: raced })))).toEqual({ error });
+    expect(await count("status_events")).toBe(rows);
   });
 });
 

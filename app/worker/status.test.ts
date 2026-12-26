@@ -109,6 +109,14 @@ describe("POST /api/status: ordinary statuses", () => {
     expect((await one<{ f: string }>("SELECT recorder_fingerprint AS f FROM status_events")).f).toBe(await fingerprint(PAT, KEY));
   });
 
+  it("stores the reason given with a result that turns a proposal down", async () => {
+    await seed();
+    // "noted" is this set's result that is decided and leaves the proposal out of the package, as "not recommended" does.
+    const res = await status(1, { status: "noted", expectedRev: 1, note: "Costs too much" });
+    expect(res.status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ event_kind: "status", status_id: "noted", note: "Costs too much" });
+  });
+
   it("keeps a status that names no role for the chair: a member is refused, with nothing written", async () => {
     await seed();
     expect((await status(1, { status: "discussing" })).status).toBe(403);

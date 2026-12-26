@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import shared from "../../fixtures/structural-numbering.json";
 import { mergeEdits, type Edit } from "./merge/merge";
 import type { DocDef } from "./snapshot";
-import { projectNumbering } from "./structuralNumbering";
+import { headingPrefix, projectNumbering } from "./structuralNumbering";
 
 const { base, cases, extraCases } = shared;
 const edits = shared.edits as unknown as Record<string, Edit[]>;
@@ -39,7 +39,12 @@ it("keeps deletion and text-conflict safeguards", () => {
 it("blocks contradictory explicit numbers with the responsible ID", () => {
   const result = project(["F"]);
   expect(result.cleanLines).toBeNull();
-  expect(result.diagnostics[0]).toMatchObject({ line: 3, owners: ["F"] });
+  expect(result.diagnostics[0]).toMatchObject({
+    line: 3,
+    owners: ["F"],
+    message:
+      "The number in “Sec. 9. Registration” was typed by hand and may not match once other changes are in. Check the number, or leave it out of the heading so it is numbered automatically.",
+  });
 });
 
 it("follows repeated titles through unchanged segments", () => {
@@ -59,4 +64,15 @@ it.each(extraCases)("reviews or projects $name", ({ base: lines, structure, edit
   );
   expect(result.cleanLines).toEqual(cleanLines);
   expect(result.diagnostics[0]?.message ?? null).toEqual(message);
+});
+
+it("cuts a heading line before its title, keeping marks and the automatic number for a rename", () => {
+  const structure = { level1: "Article", level2: "Section" } as DocDef["structure"];
+  expect(headingPrefix("## Article IV. Membership", structure)).toBe("## Article IV. ");
+  expect(headingPrefix("### Sec. 2. Dues", structure)).toBe("### Sec. 2. ");
+  expect(headingPrefix("## Purposes", structure)).toBe("## ");
+  expect(headingPrefix("## Article IV", structure)).toBe("## Article IV. ");
+  expect(headingPrefix("## Article IV", structure, "## Article I – Name\n")).toBe("## Article IV – ");
+  expect(headingPrefix("### Sec. 2.", structure, "## Article I – Name\n### Sec. 1. Dues\n")).toBe("### Sec. 2. ");
+  expect(headingPrefix("Not a heading", structure)).toBe("");
 });

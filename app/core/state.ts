@@ -29,6 +29,9 @@ export function patchListView(set: string, patch: Partial<ListView>): void {
   listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });
 }
 
+/** The date and ballot name of the last result recorded by hand, offered for the next one in the same set. In memory only. */
+export const lastSitting = atom<{ set: string; date: string; ballot: string } | null>(null);
+
 /** The route of a screen just entered by in-app navigation, so the shell can move focus there; never set by the first load. */
 export const arrived = atom<Route | null>(null);
 /** How a route was reached. "quiet": the first load, or an edit of the URL in place. "push": a new history entry. "traverse": Back or Forward. */
@@ -206,6 +209,7 @@ export function forgetRecord(): void {
   textDraft.set(null);
   textComment.set(null);
   commentPosted.set(null);
+  lastSitting.set(null);
   commentRev.set(commentRev.get() + 1);
   revoke();
 }
@@ -344,6 +348,8 @@ export type TextDraft = {
   writtenOn: string;
   span: [number, number];
   initial: string;
+  /** The person's own open suggestion on these lines, which the field started from. */
+  suggested?: string;
   text: string;
   /** Typed by the person; null follows the wording. */
   title: string | null;

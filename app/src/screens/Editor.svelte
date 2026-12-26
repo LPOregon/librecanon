@@ -22,6 +22,8 @@
     };
     /** A new proposal re-filing this passed-first proposal's wording as a new first passage (SPEC §5): the Worker records where it came from. */
     refiledFrom?: number;
+    /** What a withdrawn amendment filed again starts with besides its wording (SPEC §5). */
+    prefill?: { title: string; body: SnapProposal["body"]; blanks: SnapProposal["blanks"] };
     /** Opened from the Text on someone else's proposal: the wording is filed as an amendment to it. */
     amend?: true;
   };
@@ -75,7 +77,7 @@
   import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
   import EditorBlankCard from "./EditorBlankCard.svelte";
-  import { projectNumbering, proposalLocations, provisionAt } from "../../core/structuralNumbering";
+  import { headingPrefix, projectNumbering, proposalLocations, provisionAt } from "../../core/structuralNumbering";
   import { plainLine } from "../../core/outline";
   import { capitalize, placesOf, setUnitWords, unitWords } from "../../core/edit/sections";
   import CitationWarnings from "./CitationWarnings.svelte";
@@ -262,9 +264,12 @@
       initial,
       draft,
       heading: saved?.heading ?? "",
-      text: section ? (saved?.text ?? "") : (saved?.text ?? suggested ?? (seed.strike ? "" : typedStart ? initial : null)),
+      text: section ? (saved?.text ?? "") : (saved?.text ?? suggested ?? seed.text ?? (seed.strike ? "" : typedStart ? initial : null)),
       from: initial,
-      span: section || (!saved && suggested === null && !typedStart && !seed.strike) ? null : (saved?.span ?? [seed.start, seed.end]),
+      span:
+        section || (!saved && suggested === null && seed.text === undefined && !typedStart && !seed.strike)
+          ? null
+          : (saved?.span ?? [seed.start, seed.end]),
       filed: section ? [] : (saved?.filed ?? []),
     };
   };
@@ -645,6 +650,12 @@
   const named = { [LOCAL]: "Your wording" };
   /** Lines of the text the passage is written on that this passage replaces. */
   const fspan = (p: Passage): [number, number] => p.span ?? views.get(p.key)?.targetSpan ?? [p.seed.start, p.seed.end];
+  /** The fixed start of a renamed heading's line; nothing where the field is not a rename, or a kept draft no longer begins with it. */
+  const renaming = (p: Passage): string | undefined => {
+    if (!p.seed.rename) return;
+    const prefix = headingPrefix(p.initial, set.config.documents.find((d) => d.id === p.seed.docId)?.structure, working(p.seed.docId));
+    return prefix && (shown(p) === p.initial || shown(p).startsWith(prefix)) ? prefix : undefined;
+  };
   const shown = (p: Passage): string => p.text ?? views.get(p.key)?.wording ?? p.initial;
   const currentOf = (p: Passage): string => wordingOf(splitlines(working(p.seed.docId)), ...fspan(p));
   const states = $derived(
@@ -717,11 +728,11 @@
   let titleTyped = untrack(() => restored?.title !== undefined && !restored.autoTitle);
   let title = $state(
     // A restored draft's Title is the person's own typing: it wins over the edited proposal's stored one.
-    untrack(() => restored?.title ?? proposal?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
+    untrack(() => restored?.title ?? proposal?.title ?? open.prefill?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
   );
   let sections = $state<Section[]>(
     untrack(() => {
-      const saved = restored?.body ?? proposal?.body ?? [];
+      const saved = restored?.body ?? proposal?.body ?? open.prefill?.body ?? [];
       return [
         ...set.config.template.flatMap(({ heading }) => {
           const matches = saved.filter((section) => section.heading === heading);
@@ -734,9 +745,14 @@
   const missingFields = $derived(parent || proposal?.parentId ? [] : missingRequiredHeadings(set.config.template, sections));
   const isRequired = (heading: string) => set.config.template.some((t) => t.heading === heading && t.required);
   let openSection = $state(untrack(() => sections.map((s) => s.text.trim() !== "")));
-  let blanks = $state<Blank[]>(
-    untrack(() => Object.entries(proposal?.blanks ?? {}).map(([name, b]) => ({ name, label: b.label, options: [...b.candidates] }))),
-  );
+  const proposalBlanks = (): Blank[] =>
+    Object.entries(proposal?.blanks ?? open.prefill?.blanks ?? {}).map(([name, b]) => ({
+      name,
+      label: b.label,
+      options: [...b.candidates],
+    }));
+  const openedBlanks = untrack(() => JSON.stringify(proposalBlanks()));
+  let blanks = $state<Blank[]>(untrack(proposalBlanks));
   let blanksOpen = $state(untrack(() => blanks.length > 0));
   let busy = $state(false);
   // After a result that could not be known the Save stays off until the record has been read again: a second click could write twice.
@@ -787,9 +803,14 @@
     return false;
   };
   const beforeClose = () => allowClose(false);
-  /** The wording as the proposal has it, dropping what was typed: the way out when the fields are locked (`frozen`). */
+  /** The wording as the proposal has it, dropping what was typed, its stored copy included: the way out when the fields are locked (`frozen`). */
   const putWordingBack = () => {
+    passages.forEach(forgetOwn);
     passages = open.passages.map((seed) => makePassage(seed, null));
+    blanks = proposalBlanks();
+    included = {};
+    card = null;
+    confirmUse = null;
   };
   const typedDirtyNow = (p: Passage): boolean => typedDirty(p, currentOf(p));
   /** The wording of this passage that goes in this motion: the person's, with any change they left out kept as it was. */
@@ -1150,6 +1171,8 @@
       if (!headingText(p.heading)) out.push({ id: `${uid}-p${p.key}-heading`, text: `The new ${noun} needs a heading.` });
       if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: `The new ${noun} needs wording.` });
     }
+    for (const p of ordered.filter((x) => renaming(x) !== undefined))
+      if (!shown(p).slice(renaming(p)!.length).trim()) out.push({ id: `${uid}-p${p.key}`, text: "The heading needs a name." });
     // A preview's selected changes are for comparison only: a conflict among them has no bearing on what the chair records.
     if (!agreeing)
       for (const x of openConflicts)
@@ -1391,7 +1414,7 @@
             changes,
             ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
             ...(agreeNote.trim() && { note: agreeNote.trim() }),
-            ...(agreeDate.trim() && { date: agreeDate.trim() }),
+            date: agreeDate.trim() || new Date().toLocaleDateString("en-CA"), // never the Worker's UTC day
             ...(open.agree?.suggestion &&
               passages.some((p) => p.kind === "wording" && p.text !== null && p.text !== p.initial) && {
                 suggestionId: open.agree.suggestion.suggestionId,
@@ -1798,7 +1821,7 @@
           before you save anything here.{/if}{/if}
     </p>
     <!-- Wording typed before the vote opened (a restored draft) cannot be typed back out of a locked field. -->
-    {#if frozen && passages.some(dirty)}<p>
+    {#if frozen && (passages.some(dirty) || JSON.stringify(blanks) !== openedBlanks)}<p>
         <button type="button" class="btn" disabled={busy} onclick={putWordingBack}>Put the wording back</button>
       </p>{/if}{/if}
   {#if elsewhere}<p role="alert">
@@ -1824,7 +1847,7 @@
     {:else if !canRecord}<p class="help">Preview only: the committee's chair records agreed wording.</p>{/if}
   {:else if !mayWrite}<p>Your role on this committee can comment but not propose.</p>{/if}
   {#if confirmDiscard}
-    <p role="alert">
+    <p role="alert" class="toolbar">
       Discard what you typed? It will not be kept.
       <button
         type="button"
@@ -2020,7 +2043,26 @@
             {/each}
           </details>
         {/if}
-        {#if p.kind === "section"}
+        {#if renaming(p)}
+          {@const prefix = renaming(p)!}
+          {@const hp = problemFor(`${uid}-p${p.key}`)}
+          <label class="field" for={`${uid}-p${p.key}`}>
+            New name for {prefix
+              .replace(/^#+/, "")
+              .replace(/[\s.:–—-]+$/, "")
+              .trim() || "this heading"}
+            <input
+              id={`${uid}-p${p.key}`}
+              value={shown(p).slice(prefix.length)}
+              readonly={elsewhere || busy || frozen}
+              aria-required="true"
+              aria-invalid={hp ? true : undefined}
+              aria-describedby={hp ? `${uid}-p${p.key}-error` : undefined}
+              oninput={(e) => change(p.key, { text: prefix + e.currentTarget.value })}
+            />
+            {#if hp}<span class="help" id={`${uid}-p${p.key}-error`}>{hp.text}</span>{/if}
+          </label>
+        {:else if p.kind === "section"}
           {@const hp = problemFor(`${uid}-p${p.key}-heading`)}
           {@const tp = problemFor(`${uid}-p${p.key}-text`)}
           {@const w = wordsOf(p.seed.docId)}
@@ -2079,7 +2121,7 @@
               <button type="button" class="btn is-plain" onclick={() => keepMine(p.key)}>Keep my wording</button>
             </p>
             {#if confirmUse === p.key}
-              <p role="alert">
+              <p role="alert" class="toolbar">
                 Replace what you typed with the selected changes’ wording? What you typed will not be kept.
                 <button type="button" class="btn" onclick={() => useSelected(p.key)}>Replace my wording</button>
                 <button
@@ -2286,6 +2328,7 @@
         }}
       />
     </label>
+    {#if title.length >= 100}<p class="meta">{title.length} of 120 characters</p>{/if}
     {#if mode === "new" && !open.idea}
       <label class="field">
         Competing version of<select

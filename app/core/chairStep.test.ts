@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { openAmendments, recordLines, stepOf } from "./chairStep";
+import { openAmendments, recordLines, reopenedWhy, stepOf } from "./chairStep";
 import type { SetSnapshot, Snapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 const base = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets.find(
@@ -237,4 +237,16 @@ test("one day's entries keep the order they were recorded in, and a correction c
     "Earlier: Recommended, 5 yes, 2 no, 0 abstain · corrected, 20 Dec 2026. Reopened 20 Dec 2026: recorded in error",
     "Earlier: Correction kept the count at 5 yes, 2 no, 0 abstain on 20 Dec 2026: miscopied",
   ]);
+});
+
+test("a vote open since a Reopen offers that reason, and only until the vote is closed or recorded", () => {
+  const history = [entry("10", "recommended"), entry("12", "discussing", { reconsiders: "10", note: "New figures arrived" })];
+  const why = (patch: Partial<SnapProposal>) => reopenedWhy(of(patched({ "3": patch }), "3"));
+  const released = { id: "13", action: "release" as const, boundRev: 1, by: "C", date: "2026-12-21" };
+  expect(why({ statusHistory: history })).toBe("New figures arrived");
+  expect(why({ statusHistory: history, considerationHistory: [{ ...released, id: "11" }] })).toBe("New figures arrived");
+  expect(why({ statusHistory: history, considerationHistory: [released] })).toBe("");
+  expect(why({ statusHistory: [...history, entry("14", "recommended")] })).toBe("");
+  expect(why({ statusHistory: [history[0]!, entry("12", "discussing", { reconsiders: "10", note: "Recorded in error" })] })).toBe("");
+  expect(why({})).toBe("");
 });

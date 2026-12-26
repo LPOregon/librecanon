@@ -2,7 +2,7 @@
   import { sha256Hex } from "../../core/hash";
   import { splitlines } from "../../core/merge/merge";
   import { tick } from "svelte";
-  import { diffWordsWithSpace } from "diff";
+  import { wordDiff } from "../../core/wordDiff";
   import { applySuggestion, MAX_SUGGESTION_CHARS } from "../../core/edit/suggestionTarget";
   import { readSuggestionDrafts, storeSuggestionDraft } from "../../core/edit/suggestionDraft";
   import { placesOf } from "../../core/edit/sections";
@@ -313,6 +313,18 @@
     persist();
   }
 
+  /** The Suggest wording button, here and in the proposal's actions; focus goes back to `from`. */
+  export function suggest(from: HTMLElement) {
+    if (!record.canSuggest || !ready()) return;
+    if (!draft || !origin?.isConnected) origin = from;
+    // Suggesting again starts from the person's own open suggestion on this revision, not the original words (a new one is saved).
+    const own = draft ? undefined : record.suggestions.findLast((s) => s.mine && s.disposition === "open" && !s.offeredId && onWording(s));
+    if (!own) return void open();
+    void open(undefined, false, false, own.range.docId, own.range).then(() => {
+      if (form && !form.suggestion && selected) replacement = own.replacement;
+    });
+  }
+
   export function openHighlight(highlight: Highlight) {
     if (!record.canSuggest || !ready()) return;
     if (draft) {
@@ -543,17 +555,7 @@
         class="btn"
         title={`Suggest wording offers text for the author or chair to use.${mayPropose($session, set.id) ? " Amend files a separate proposal for the committee to decide." : ""}`}
         disabled={!ready()}
-        onclick={(event) => {
-          if (!draft || !origin?.isConnected) origin = event.currentTarget;
-          // Suggesting again starts from the person's own open suggestion on this revision, not the original words (a new one is saved).
-          const own = draft
-            ? undefined
-            : record.suggestions.findLast((s) => s.mine && s.disposition === "open" && !s.offeredId && onWording(s));
-          if (!own) return void open();
-          void open(undefined, false, false, own.range.docId, own.range).then(() => {
-            if (form && !form.suggestion && selected) replacement = own.replacement;
-          });
-        }}
+        onclick={(event) => suggest(event.currentTarget)}
       >
         {draft ? "Resume your draft" : "Suggest wording"}
       </button>
@@ -716,7 +718,7 @@
 {/snippet}
 
 {#snippet phraseDifference(before: string, after: string)}
-  {@const parts = diffWordsWithSpace(before, after)}
+  {@const parts = wordDiff(before, after)}
   <div class="doc">
     <p>
       {#each parts as part, i (i)}
@@ -858,7 +860,7 @@
           {@const context = splitlines(source).slice(selected.start, selected.end)}
           {@const prefix = context[0]?.slice(0, selected.startColumn)}
           {@const suffix = context.at(-1)?.slice(selected.endColumn)}
-          {@const parts = diffWordsWithSpace(excerpt, replacement)}
+          {@const parts = wordDiff(excerpt, replacement)}
           <div class="doc">
             <p>
               {prefix}{#each parts as part, i (i)}

@@ -276,6 +276,7 @@ test("each manner sends itself, the typed date, and the ballot only when typed",
 
   await button(page, "1", "Recommended").click();
   await expect(step(page, "1").getByLabel("Decided on")).toBeFocused();
+  await expect(step(page, "1").getByLabel("Reason")).toHaveCount(0); // only a result that turns a proposal down takes one
   await button(page, "1", "Without objection").click();
   await expect(page.getByText("#1 recorded as Recommended, without objection.")).toBeVisible();
 
@@ -289,6 +290,7 @@ test("each manner sends itself, the typed date, and the ballot only when typed",
   await expect(button(page, "1", "Recommended")).toBeFocused();
 
   await button(page, "1", "Not recommended").click();
+  await step(page, "1").getByLabel("Reason").fill(" Too wide ");
   await step(page, "1").getByLabel("Yes", { exact: true }).fill("2");
   await step(page, "1").getByLabel("No", { exact: true }).fill("7");
   await step(page, "1").getByLabel("No", { exact: true }).press("Enter");
@@ -298,7 +300,15 @@ test("each manner sends itself, the typed date, and the ballot only when typed",
   expect(statuses(sent)).toEqual([
     { ...common, status: "recommended", date, withoutObjection: true },
     { ...common, status: "recommended", date: "2026-12-01", ballot: "Ballot 12", consensus: true },
-    { ...common, status: "not-recommended", date, tally: { yes: 2, no: 7, abstain: 0 } },
+    // The date and ballot name come back for the next result.
+    {
+      ...common,
+      status: "not-recommended",
+      date: "2026-12-01",
+      ballot: "Ballot 12",
+      note: "Too wide",
+      tally: { yes: 2, no: 7, abstain: 0 },
+    },
   ]);
 });
 
@@ -501,6 +511,55 @@ test("the chair closes a vote opened by mistake, saying why, and the wording is 
   expect(statuses(sent)).toEqual([
     { set: "birthday-party", number: 1, event: "return_to_drafting", date: await todayHere(page), note: "opened by mistake" },
   ]);
+});
+
+test("closing a vote straight after a Reopen starts from the reopening's reason, to edit", async ({ page }) => {
+  await patch(page, (json) => {
+    voteOpen(json, "1").statusHistory = [
+      { id: "9", status: "recommended", date: "2026-12-20", by: "Chris Chair", consensus: true },
+      {
+        id: "10",
+        status: "discussing",
+        date: "2026-12-21",
+        by: "Chris Chair",
+        reconsiders: "9",
+        note: "New figures arrived",
+      },
+    ];
+    proposal(json, "1").considerationHistory = [];
+    proposal(json, "1").status = "discussing";
+  });
+  const sent = await mockWrites(page);
+  await openNote(page, "1");
+  await button(page, "1", "Close the vote").click();
+  const why = field(page, "1", "Why close the vote without a result?");
+  await expect(why).toHaveValue("New figures arrived");
+  await why.fill("New figures arrived; back next month");
+  await button(page, "1", "Close the vote").click();
+  await expect.poll(() => statuses(sent).map((b) => b.note)).toEqual(["New figures arrived; back next month"]);
+});
+
+test("the next result by hand starts with the date and ballot name last used, until the page is reloaded", async ({ page }) => {
+  await patch(page, (json) => {
+    voteOpen(json, "1");
+    voteOpen(json, "2").considerationHistory[0].id = "2";
+  });
+  await mockWrites(page);
+  await openNote(page, "1");
+  await button(page, "1", "Recommended").click();
+  await expect(field(page, "1", "Decided on")).toHaveValue(await todayHere(page));
+  await field(page, "1", "Decided on").fill("2026-12-19");
+  await field(page, "1", "Ballot or meeting").fill("December email ballot");
+  await button(page, "1", "Without objection").click();
+  await expect(page.getByText("#1 recorded as Recommended, without objection.")).toBeVisible();
+  await note(page, "2").locator(".note-head").click();
+  await button(page, "2", "Recommended").click();
+  await expect(field(page, "2", "Decided on")).toHaveValue("2026-12-19");
+  await expect(field(page, "2", "Ballot or meeting")).toHaveValue("December email ballot");
+  await page.reload();
+  await note(page, "2").locator(".note-head").click();
+  await button(page, "2", "Recommended").click();
+  await expect(field(page, "2", "Ballot or meeting")).toHaveValue("");
 });
 
 test("the chair reopens a decision: what it drops is said first, and it stays in the note as history", async ({ page }) => {
@@ -1106,4 +1165,25 @@ test("with the vote open the chair's one gold button is Comment, and the step ha
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.locator(".action-bar .btn.is-primary")).toHaveText(["Comment"]);
   await expect(here.locator(".is-primary")).toHaveCount(0);
+});
+
+test("the date and ballot name of one set's results are not offered in another", async ({ page }) => {
+  await patch(page, (json) => {
+    voteOpen(json, "1");
+    const other = json.sets.find((s: any) => s.id === "lp-national").proposals.find((p: any) => p.id === "4");
+    Object.assign(other, {
+      locked: true,
+      considerationHistory: [{ id: "2", action: "begin", boundRev: 1, by: "Chris Chair", date: "2026-12-20" }],
+    });
+  });
+  await mockWrites(page);
+  await openNote(page, "1", { ...CHAIR, roles: { ...CHAIR.roles, "lp-national": "chair" } });
+  await button(page, "1", "Recommended").click();
+  await field(page, "1", "Ballot or meeting").fill("December email ballot");
+  await button(page, "1", "Without objection").click();
+  await expect(page.getByText("#1 recorded as Recommended, without objection.")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/lp-national/text"));
+  await note(page, "4").locator(".note-head").click();
+  await button(page, "4", "Keep").click();
+  await expect(field(page, "4", "Ballot or meeting")).toHaveValue("");
 });

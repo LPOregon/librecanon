@@ -37,7 +37,8 @@ export const draftTitle = (set: SetSnapshot, d: TextDraft, p?: SnapProposal): st
   d.mode === "amend" ? d.title?.trim() || changeTitle(set, d.doc, d.start, d.initial, d.text) : typedTitle(set, d, revised(d, p));
 
 /** Holds something of the person's that closing the field or clicking away would lose. */
-export const isDirty = (d: TextDraft): boolean => d.text !== d.initial || !!d.reason.trim() || !!d.title?.trim() || !!d.filingKey;
+export const isDirty = (d: TextDraft): boolean =>
+  d.text !== (d.suggested ?? d.initial) || !!d.reason.trim() || !!d.title?.trim() || !!d.filingKey;
 
 function keep(set: SetSnapshot, d: TextDraft, p?: SnapProposal): void {
   if (!isDirty(d)) return forget(d);
@@ -157,7 +158,7 @@ export function filing(set: SetSnapshot, d: TextDraft, how: How, p?: SnapProposa
     const baseSha = await sha256Hex(d.adopted);
     const changes = (await editChanges(set, p, edited)).map((c) => (c.doc === d.doc ? { ...c, baseSha } : c));
     const head = { set: set.id, expectedRev: d.target.revision };
-    if (how === "agree") return post(`/api/proposal/${p.number}/agree`, { ...head, changes });
+    if (how === "agree") return post(`/api/proposal/${p.number}/agree`, { ...head, changes, date: new Date().toLocaleDateString("en-CA") });
     return post(`/api/proposal/${p.number}/edit`, {
       ...head,
       title: draftTitle(set, d, p),

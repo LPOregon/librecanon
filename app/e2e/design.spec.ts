@@ -98,3 +98,27 @@ for (const route of [
     expect(over).toBeLessThanOrEqual(1);
   });
 }
+
+// DESIGN §7: the chosen side of a segmented control is told from the other by its ground, at least 3:1, in dark too.
+test("the chosen side of a segmented control stands out in dark", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/#/birthday-party/combine?sel=2");
+  const view = page.locator(".seg:visible").first();
+  await expect(view).toBeVisible();
+  const ratio = await view.evaluate((seg) => {
+    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const lum = (color: string) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [R, G, B] = Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)).map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * R! + 0.7152 * G! + 0.0722 * B!;
+    };
+    const chosen = seg.querySelector("label:has(:checked)")!;
+    const [a, b] = [lum(getComputedStyle(chosen).backgroundColor), lum(getComputedStyle(seg).backgroundColor)].sort((x, y) => y - x);
+    return (a! + 0.05) / (b! + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(3);
+});

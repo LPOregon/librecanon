@@ -1,8 +1,8 @@
-import { countOf, mannerText, PLACEMENT_PHRASE, placementOf, tallyWords } from "./decision";
+import { countOf, mannerText, PLACEMENT_PHRASE, placementOf, standingDecision, tallyWords } from "./decision";
 import { markdownToDocx } from "./docx";
 import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
-import { appliedRationales, docTitle, packageEntries, packageParts, proposalEntry, type PackageEntry } from "./report";
+import { appliedRationales, docTitle, notRecommended, packageEntries, packageParts, proposalEntry, type PackageEntry } from "./report";
 import { rationaleFor } from "./editionOutput";
 import { fmtLocalDate, recordHeader } from "./format";
 import { cycleProposals, isWithdrawn } from "./select";
@@ -70,6 +70,7 @@ function proposalDetails(
   set: SetSnapshot,
   { p, decision, wordingProblem, passages, numberingProblems, citations }: PackageEntry,
   heading: string,
+  comments: boolean,
 ): string[] {
   const lines = [`Status: ${proposalStatus(set, p)}`, `Proposed by: ${inline(p.author)}`];
   if (p.origin) lines.push("Origin:\n\n" + block(p.origin));
@@ -131,8 +132,9 @@ function proposalDetails(
     const note = rationaleFor(accepted, section.heading);
     if (note) lines.push(inline(note));
   }
-  if (p.comments.length) lines.push(`${heading} Comments`);
-  for (const c of p.comments) {
+  const thread = comments ? p.comments : [];
+  if (thread.length) lines.push(`${heading} Comments`);
+  for (const c of thread) {
     const reply = c.replyTo === undefined ? undefined : p.comments.find((o) => o.id === c.replyTo);
     lines.push(
       `${reply ? `Reply to ${inline(reply.by)}` : "Comment"} by ${inline(c.by)} — ${dateText(c.createdAt)}${c.withdrawnAt ? " (withdrawn by author)" : ""}`,
@@ -150,9 +152,10 @@ function proposalDetails(
   return lines;
 }
 
-export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt: Date): string {
+/** `comments: false` is the Word file, which gets passed on; the archive's report.md keeps them (SPEC §18 Interim record). */
+export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt: Date, { comments = true } = {}): string {
   const report = [
-    `# Interim record — ${inline(set.config.name)}`,
+    `# Interim report — ${inline(set.config.name)}`,
     "This record is interim and unofficial.",
     `Generated ${fmtLocalDate(generatedAt.toISOString(), true)} from data as of ${inline(fmtLocalDate(snapshot.generatedAt, true))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
     "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
@@ -176,15 +179,20 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
   for (const [i, entry] of entries.entries()) {
     const part = parts.get(i);
     if (part) report.push(`## ${part}`);
-    report.push(`### ${proposalTitle(entry.p)}`, ...proposalDetails(set, entry, "####"));
+    report.push(`### ${proposalTitle(entry.p)}`, ...proposalDetails(set, entry, "####", comments));
     for (const minority of reportsAgainst(set, entry.p)) {
       if (included.has(minority.id)) report.push(`Minority report: ${proposalTitle(minority)} (among the recommended proposals).`);
-      else report.push(`#### Minority report: ${proposalTitle(minority)}`, ...proposalDetails(set, proposalEntry(set, minority), "#####"));
+      else
+        report.push(
+          `#### Minority report: ${proposalTitle(minority)}`,
+          ...proposalDetails(set, proposalEntry(set, minority), "#####", comments),
+        );
     }
   }
   // This cycle's other proposals: earlier cycles' closed ones are in their own archives (SPEC §11).
   const current = new Set(cycleProposals(set, set.config.cycle).map((p) => p.id));
   const others = set.proposals.filter((p) => !included.has(p.id) && current.has(p.id)).sort((a, b) => a.number - b.number);
+  const turnedDown = new Set(notRecommended(set).map(({ p }) => p.id));
   report.push(
     "## Other proposals and amendments",
     others.length
@@ -192,7 +200,11 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
           .map((p) => {
             const namedParent = /^amendment to #([\w-]+)/i.exec(p.title)?.[1];
             const parent = p.parentId && p.parentId !== namedParent ? ` (amendment to #${inline(p.parentId)})` : "";
-            return `- ${proposalTitle(p)}${parent} — ${proposalStatus(set, p)}`;
+            const decision = turnedDown.has(p.id) ? standingDecision(set, p) : null;
+            const manner = decision ? mannerText(decision) : "";
+            const result = manner ? `, ${manner}` : "";
+            const reason = decision?.note ? `. Reason: ${inline(decision.note)}` : "";
+            return `- ${proposalTitle(p)}${parent} — ${proposalStatus(set, p)}${result}${reason}`;
           })
           .join("\n")
       : "None.",
@@ -214,7 +226,7 @@ function proposalRevision(p: SnapProposal) {
 export function buildInterimReport(snapshot: Snapshot, setId: string, generatedAt = new Date()): Uint8Array<ArrayBuffer> {
   const set = snapshot.sets.find((s) => s.id === setId);
   if (!set) throw new Error("The set is missing from the snapshot.");
-  return markdownToDocx(reportMarkdown(snapshot, set, generatedAt), {
+  return markdownToDocx(reportMarkdown(snapshot, set, generatedAt, { comments: false }), {
     header: recordHeader(snapshot.organization?.name, set.config),
     footer: `Interim and unofficial · Record revision ${snapshot.revision}`,
   });

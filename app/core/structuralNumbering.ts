@@ -86,8 +86,41 @@ function headingNumber(text: string, names: string[]): Numbered | undefined {
   if (parsed) return { ...parsed, prefix: match[1]!, suffix: match[3]!, label: match[0] };
 }
 
-function headings(lines: string[], structure: DocDef["structure"]): Heading[] {
+const headingNames = (depth: number, structure: DocDef["structure"]): string[] => {
   const config = structure && typeof structure === "object" ? structure : undefined;
+  const extra = depth === 2 ? config?.level1 : config?.level2;
+  return [
+    ...(depth === 2 ? ["Article", "Rule", "Plank", "Part"] : ["Sec.", "Sec", "Section", "Plank"]),
+    ...(typeof extra === "string" && extra ? [extra] : []),
+  ];
+};
+const titleAfter = (text: string, number: Numbered | undefined): string =>
+  text.slice(number?.label.length ?? 0).replace(/^\s*[-–—:]?\s*/, "");
+
+/** What of a heading line a rename leaves alone: its marks and its number, which the app keeps in order (SPEC §9 Rename a heading). */
+export function headingPrefix(line: string, structure: DocDef["structure"], text = ""): string {
+  const m = HEADING.exec(line);
+  if (!m) return "";
+  const names = headingNames(m[1]!.length, structure);
+  const number = headingNumber(m[2]!, names);
+  const title = titleAfter(m[2]!, number);
+  if (title) return line.slice(0, line.lastIndexOf(title));
+  if (!number) return line.trimEnd() + " ";
+  // A number with no name yet takes what stands before the name in the document's other headings of this level.
+  let between = ". ";
+  for (const other of text.split("\n")) {
+    const o = HEADING.exec(other);
+    if (!o || o[1] !== m[1]) continue;
+    const n = headingNumber(o[2]!, names);
+    const t = n ? titleAfter(o[2]!, n) : "";
+    if (!t) continue;
+    between = o[2]!.slice(n!.label.length - n!.suffix.length, o[2]!.lastIndexOf(t));
+    break;
+  }
+  return line.trimEnd().slice(0, line.trimEnd().length - number.suffix.length) + between;
+}
+
+function headings(lines: string[], structure: DocDef["structure"]): Heading[] {
   const out: Heading[] = [];
   let parent: Heading | null = null;
   for (let line = bodyStart(lines); line < lines.length; line++) {
@@ -95,11 +128,7 @@ function headings(lines: string[], structure: DocDef["structure"]): Heading[] {
     if (!m) continue;
     const depth = m[1]!.length;
     const text = m[2]!;
-    const extra = depth === 2 ? config?.level1 : config?.level2;
-    const names = [
-      ...(depth === 2 ? ["Article", "Rule", "Plank", "Part"] : ["Sec.", "Sec", "Section", "Plank"]),
-      ...(typeof extra === "string" && extra ? [extra] : []),
-    ];
+    const names = headingNames(depth, structure);
     const number = headingNumber(text, names);
     const prefix = names.map(escape).join("|");
     const unsupportedNumber =
@@ -110,7 +139,7 @@ function headings(lines: string[], structure: DocDef["structure"]): Heading[] {
       parent: depth === 2 ? null : parent,
       number,
       unsupportedNumber,
-      title: text.slice(number?.label.length ?? 0).replace(/^\s*[-–—:]?\s*/, ""),
+      title: titleAfter(text, number),
       owners: [],
     };
     out.push(h);
@@ -269,13 +298,13 @@ export function projectNumbering(base: string[], structure: DocDef["structure"],
         fail(h.line, owners, "Review the numbering convention for this heading.");
         continue;
       }
-      if (h.unsupportedNumber) {
-        fail(h.line, h.owners, `Review the explicit number in ${raw[h.line]!.replace(HEADING, "$2")}.`);
-        continue;
-      }
       const explicitlyChanged = h.number && (!h.old || h.number.label !== h.old.number?.label);
-      if (explicitlyChanged && (!sameFormat(h.number!, format) || String(h.number!.path) !== String(path))) {
-        fail(h.line, h.owners, `Review the explicit number in ${raw[h.line]!.replace(HEADING, "$2")}.`);
+      if (h.unsupportedNumber || (explicitlyChanged && (!sameFormat(h.number!, format) || String(h.number!.path) !== String(path)))) {
+        fail(
+          h.line,
+          h.owners,
+          `The number in “${raw[h.line]!.replace(HEADING, "$2")}” was typed by hand and may not match once other changes are in. Check the number, or leave it out of the heading so it is numbered automatically.`,
+        );
         continue;
       }
       const label = (h.number?.prefix ?? format.prefix) + token + (h.number?.suffix ?? format.suffix);

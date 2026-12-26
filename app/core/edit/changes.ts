@@ -1,6 +1,6 @@
 // The changes between the target's wording of a passage and the member's wording, word by word, so the member can file some of them
 // and keep the rest for another motion (SPEC §9 Working passage). Pure. The merge itself stays sentence-level (SPEC §6).
-import { diffWordsWithSpace } from "diff";
+import { wordDiff } from "../wordDiff";
 
 export type WordChange = {
   /** Stable while the change itself is: its two texts and which of the identical pairs it is. */
@@ -18,7 +18,7 @@ type Unit = { same: string } | { before: string; after: string; parts: Array<{ b
 
 const units = (current: string, working: string): Unit[] => {
   const out: Unit[] = [];
-  for (const p of diffWordsWithSpace(current, working)) {
+  for (const p of wordDiff(current, working)) {
     const last = out.at(-1);
     if (!p.added && !p.removed) {
       out.push({ same: p.value });

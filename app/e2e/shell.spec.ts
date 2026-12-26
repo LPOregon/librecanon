@@ -124,3 +124,63 @@ test("the document title follows the route", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   await expect(page).toHaveTitle(/^#4\.2 .+ · The Birthday Party — LibreCanon$/);
 });
+
+// DESIGN §6: on a tablet the wordmark gives way, so a chair who is also admin still reads the whole set name beside five nav items.
+for (const width of [768, 820, 896])
+  test(`the set name is whole at ${width}px for a chair who is also admin`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await signIn(page, { admin: true, roles: { "birthday-party": "chair" } });
+    await page.goto("/#/birthday-party/text");
+    const name = page.locator(".set-name");
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Admin" })).toBeVisible();
+    await expect(name).toHaveText("The Birthday Party");
+    expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.getByRole("link", { name: "LibreCanon" })).toBeVisible();
+    // Clear of the first nav item, so the two do not read as one.
+    const first = (await page.getByRole("navigation", { name: "Main" }).getByRole("link").first().boundingBox())!;
+    const box = (await name.boundingBox())!;
+    expect(first.x - (box.x + box.width)).toBeGreaterThanOrEqual(8);
+  });
+
+// DESIGN §7: the text's toolbar is one row once the column holds it; where the rail leaves it narrow, "Report" is under "More".
+for (const width of [900, 960, 1024, 1440])
+  test(`a chair's text toolbar is one row at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, { admin: true, roles: { "birthday-party": "chair" } });
+    await page.goto("/#/birthday-party/text");
+    const toolbar = page.locator(".head > .toolbar");
+    const start = toolbar.getByRole("button", { name: "Start meeting", exact: true });
+    await expect(start).toBeVisible();
+    const middles = await Promise.all(
+      [toolbar.getByRole("group", { name: "What to show" }), start, toolbar.locator("summary", { hasText: /^More$/ })].map(async (part) => {
+        const box = (await part.boundingBox())!;
+        return box.y + box.height / 2;
+      }),
+    );
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(12);
+    if (width < 1024) await toolbar.locator("summary", { hasText: /^More$/ }).click();
+    await expect(toolbar.getByRole("link", { name: "Report", exact: true })).toBeVisible();
+  });
+
+// Below 56rem the column cannot hold "Start meeting" beside the switch, so it is first under "More".
+for (const width of [768, 820, 895])
+  test(`at ${width}px a chair starts the meeting from More, on a one-row toolbar`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, { admin: true, roles: { "birthday-party": "chair" } });
+    await page.goto("/#/birthday-party/text");
+    const toolbar = page.locator(".head > .toolbar");
+    const more = toolbar.locator("summary", { hasText: /^More$/ });
+    const middles = await Promise.all(
+      [toolbar.getByRole("group", { name: "What to show" }), more].map(async (part) => {
+        const box = (await part.boundingBox())!;
+        return box.y + box.height / 2;
+      }),
+    );
+    expect(Math.abs(middles[0]! - middles[1]!)).toBeLessThan(12);
+    await more.click();
+    await toolbar.getByRole("button", { name: "Start meeting", exact: true }).click();
+    await expect(page.locator(".meeting-bar")).toBeVisible();
+    await page.getByRole("button", { name: "End meeting", exact: true }).click();
+    await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(more).toBeFocused();
+  });

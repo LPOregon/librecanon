@@ -89,8 +89,8 @@ export function versionsText(base: string[], sides: ReadonlyArray<[id: string, e
 }
 
 const wordsOf = (text: string): string[] => text.split(/\s+/).filter(Boolean);
-/** A tail word that was written against the change, with no space: punctuation, "'s", "-tenth". */
-const GLUED = /^([.,;:!?)\]”]|-\w|['’]s\b)/;
+/** A tail word that was written against the change, with no space: punctuation, "'s". */
+const GLUED = /^([.,;:!?)\]”]|['’]s\b)/;
 
 /** One side of a title: at most five words, without end punctuation. */
 const quoted = (text: string): string => {
@@ -106,9 +106,7 @@ export function changeTitle(set: SetSnapshot, docId: string, start: number, befo
   const changes = wordChanges(before, after).filter((c) => c.before.trim() !== c.after.trim());
   const first = changes[0];
   if (!first) return place;
-  // Half a hyphenated word changed ("one-fourth" to "one-half"): the title quotes the whole word.
-  const glued = first.before.trim() && first.after.trim() && /\w-$/.test(first.lead) ? first.lead.split(/\s+/).at(-1)! : "";
-  const [was, now] = [glued + first.before.trim(), glued + first.after.trim()];
+  const [was, now] = [first.before.trim(), first.after.trim()];
   // A short replacement borrows the words that follow, so "one" reads as "one thousand dollars".
   const padded = (side: string) =>
     wordsOf(side).length < 3

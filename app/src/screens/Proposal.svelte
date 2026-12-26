@@ -46,8 +46,9 @@
   } from "../../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../../core/minority";
   import Seg from "../Seg.svelte";
-  import { effectiveText, newBaseText, ownParent, thirdDegreeWarning } from "../../core/edit/draft";
-  import { changedSeeds } from "../../core/edit/selection";
+  import { amendable } from "../../core/chairStep";
+  import { effectiveText, newBaseText, ownParent } from "../../core/edit/draft";
+  import { changedSeeds, refiledSeeds } from "../../core/edit/selection";
   import { changedPhrase, suggestionSpan, suggestionText } from "../../core/edit/proposalSuggestion";
   import { selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
@@ -103,6 +104,18 @@
   // Back to the list keeps the ruleset's remembered selection (SPEC §8).
   const backHref = $derived(hashFor({ kind: "set", set: set.id, sel: $remembered[set.id] }));
   let commentForm = $state<CommentForm>();
+  // In a short window the sticky action bar would lie over "Post comment": it lets go while the comment box is on screen.
+  let commentArea = $state<HTMLElement>();
+  let commentSeen = $state(false);
+  $effect(() => {
+    if (!commentArea) return;
+    const seen = new IntersectionObserver((entries) => (commentSeen = entries.at(-1)!.isIntersecting));
+    seen.observe(commentArea);
+    return () => {
+      seen.disconnect();
+      commentSeen = false;
+    };
+  });
   let printedAt = $state(new Date());
   let printing = $state(false); // a phone prints the background lines too, not the folded summary
   let minoritySheets = $state<MinoritySheets>();
@@ -275,21 +288,13 @@
   type Action = {
     id?: "status";
     label: string;
-    run: () => void;
+    run: (event: Event & { currentTarget: HTMLElement }) => void;
     primary?: boolean;
     danger?: boolean;
   };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const decidedLock = $derived(p !== undefined && p.locked && decided);
-  const canAmend = $derived(
-    !!p &&
-      inCommittee &&
-      proposing &&
-      p.state === "open" &&
-      p.passedFirst === undefined &&
-      !p.minorityReport &&
-      !thirdDegreeWarning(p.depth),
-  );
+  const canAmend = $derived(!!p && inCommittee && proposing && amendable(p));
   // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item that is not a minority report, can record it.
   const records = $derived(isChair && !decidedLock && record === null);
   const actions = $derived.by((): Action[] => {
@@ -320,6 +325,9 @@
     // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
     const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined;
     const list: Action[] = [{ label: "Comment", primary: !signFirst, run: () => commentForm?.reveal() }];
+    // SPEC §8: someone who cannot propose has it among the actions; the panel that holds it sits down the page.
+    if (!proposing && privateDiscussion?.canSuggest)
+      list.push({ label: "Suggest wording", run: (event) => suggestionPanel?.suggest(event.currentTarget) });
     if (proposing && open && minority !== null && maySign)
       list.push({ label: "Sign", primary: signFirst, run: () => minoritySheets?.openSign() });
     if (proposing && open && minority !== null && !redacted && mySignature !== undefined)
@@ -368,6 +376,21 @@
     // The chair's button is named for what it does.
     if (proposing && open && !passedFirst)
       list.push({ label: records ? "Record as agreed wording" : "Preview wording", run: () => startEdit("agree") });
+    // An amendment withdrawn with its parent can go on by itself while the parent stays out (SPEC §5).
+    const parent = ownParent(set, proposal);
+    const current = (q: SnapProposal) => cycleSlug(q.cycle ?? "") === cycleSlug(set.config.cycle ?? "");
+    if (isAuthor && withdrawn && parent && parent.state !== "open" && current(proposal) && current(parent)) {
+      const passages = proposal.behind?.result === "conflict" ? [] : set.documents.flatMap((d) => refiledSeeds(set, proposal, d.id));
+      if (passages.length)
+        list.push({
+          label: "File as a new proposal",
+          run: () => {
+            const kept = passages.map((s) => s.text).join("\n");
+            const blanks = Object.entries({ ...parent.blanks, ...proposal.blanks }).filter(([name]) => kept.includes(`[[${name}]]`));
+            fresh = { passages, prefill: { title: proposal.title, body: proposal.body, blanks: Object.fromEntries(blanks) } };
+          },
+        });
+    }
     if (isAuthor && open && !proposal.locked && !passedFirst && !frozen) list.push({ label: "Edit", run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligible.some((s) => s.id !== p?.status))
       list.push({ id: "status", label: "Set status", run: () => decisionSheets?.openStatus() });
@@ -411,7 +434,7 @@
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
   // The rail keeps taking part in view; the chair's other actions and the rarer ones wait under More. A lone one is shown as itself.
   const rail = $derived.by(() => {
-    const keep = actions.filter((a) => a.primary || a.label === "Comment" || a.label === "Amend");
+    const keep = actions.filter((a) => a.primary || ["Comment", "Amend", "Suggest wording"].includes(a.label));
     const more = actions.filter((a) => !keep.includes(a));
     return more.length > 1 ? { keep, more } : { keep: actions, more: [] };
   });
@@ -852,25 +875,28 @@
             Updated
           </span>{/if}
       </div>
-      <p class="meta">
-        <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} {withdrawn} placement={chip?.placement} />
-        <span>·&nbsp;{proposal.author}</span>
-        {#if touchedText}<span>·&nbsp;{touchedText}</span>{/if}
+      <!-- The dots are drawn after each item, so a wrapped line never starts with one. -->
+      <p class="meta facts">
+        <span class="pair">
+          <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} {withdrawn} placement={chip?.placement} />
+        </span>
+        <span>{proposal.author}</span>
+        {#if touchedText}<span>{touchedText}</span>{/if}
         {#if proc.label}<span class="pair">
-            ·&nbsp;<ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} />
+            <ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} />
           </span>{/if}
-        {#if proposal.revisedAt}<span>·&nbsp;Revised {fmtLocalDate(proposal.revisedAt)}</span>{/if}
+        {#if proposal.revisedAt}<span>Revised {fmtLocalDate(proposal.revisedAt)}</span>{/if}
         {#if proposal.parentId}
-          <span>·&nbsp;amends <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.parentId })}>#{proposal.parentId}</a></span>
+          <span>amends <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.parentId })}>#{proposal.parentId}</a></span>
         {/if}
         {#if proposal.alternatives.length > 0}
           <span>
-            ·&nbsp;alternative:{#each proposal.alternatives as a, i (a)}{#if i > 0},{/if}
+            alternative:{#each proposal.alternatives as a, i (a)}{#if i > 0},{/if}
               <a href={hashFor({ kind: "proposal", set: set.id, id: a })}>#{a}</a>{/each}
           </span>
         {/if}
         {#if proposal.behind && (proposal.state !== "closed" || proposal.folded)}
-          <span>·&nbsp;<BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
+          <span><BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
         {/if}
       </p>
       {#if closedWith}
@@ -1196,7 +1222,7 @@
               <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
             {/if}
           {:else}
-            <div class="no-print">
+            <div class="no-print" bind:this={commentArea}>
               <CommentForm
                 bind:this={commentForm}
                 setId={set.id}
@@ -1464,7 +1490,7 @@
         {/if}
       </aside>
     </div>
-    <div class="tray action-bar" class:typing>
+    <div class="tray action-bar" class:typing={typing || commentSeen}>
       {#if inCommittee || primary}
         {#if primary}
           <button
@@ -1582,7 +1608,7 @@
       />
     {/if}
     <ProposalComparison bind:this={comparisonSheet} {set} {proposal} {owner} {wordingRev} />
-    <Toast bind:this={toaster} top={narrow} />
+    <Toast bind:this={toaster} />
   </main>
 {/if}
 

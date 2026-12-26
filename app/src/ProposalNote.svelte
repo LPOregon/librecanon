@@ -44,6 +44,7 @@
     onSuggestions,
     onWrite,
     toast,
+    own = false,
     busy = false,
     problem,
     inBar,
@@ -83,6 +84,8 @@
     onSuggestions: () => void;
     onWrite: () => void;
     toast: (text: string) => void;
+    /** The reader's own proposal. */
+    own?: boolean;
     /** A write is under way, so Withdraw waits. */
     busy?: boolean;
     /** What became of a Withdraw that did not simply succeed. */
@@ -105,7 +108,34 @@
       .filter((parts) => parts.some((part) => part.change !== "same"));
   };
 
+  // The person's own long reason is cut short, so the note's buttons stay in view.
+  let whole = $state(false);
+  let long = $state(false);
+  const measure = (el: HTMLElement) => {
+    const sized = new ResizeObserver(() => {
+      if (!whole) long = el.scrollHeight > el.clientHeight;
+    });
+    sized.observe(el);
+    return { destroy: () => sized.disconnect() };
+  };
   let card = $state<HTMLElement>();
+  /** What had focus when the note opened, to be handed it back. */
+  let opener: Element | null = null;
+  $effect.pre(() => {
+    if (!open) return;
+    const at = document.activeElement;
+    opener = card?.contains(at) || at === document.body ? null : at;
+  });
+  /** Escape closes the note, unless an inner menu takes the key or something is typed in it. */
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== "Escape" || !open || e.defaultPrevented || e.isComposing || (e.target as Element).closest("details[open]")) return;
+    const typed = card!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input[type='text'], input:not([type])");
+    if ([...typed].some((f) => f.value.trim())) return;
+    e.preventDefault();
+    onToggle();
+    ((opener?.isConnected ? opener : card!.querySelector(".note-head")) as HTMLElement).focus();
+  }
+
   /** Opens this note at the amendment's row. */
   async function toAmendment(e: MouseEvent, id: string) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -151,12 +181,13 @@
     {#if foldState(set, [child]).unfolded.length}
       <p class="meta">Not yet folded into #{child.parentId}, so the text does not show it.</p>
     {/if}
-    {#if child.id !== inBar}<NoteChair {set} p={child} {role} {toast} />{/if}
+    {#if child.id !== inBar}<NoteChair {set} p={child} {role} {toast} otherItem={inBar !== undefined} />{/if}
     {#each openAmendments(set, child) as c (c.id)}{@render amendment(c)}{/each}
   </div>
 {/snippet}
 
-<div class="margin-card" data-proposal-id={p.id} bind:this={card}>
+<!-- svelte-ignore a11y_no_static_element_interactions (the key is caught from the controls inside) -->
+<div class="margin-card" data-proposal-id={p.id} bind:this={card} {onkeydown}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
     <span class="meta">{p.author}</span> <span class="id">#{p.id}</span> <span class="note-title">{p.title}</span>
     {#if hidden}<span class="meta">· Hidden</span>{/if}
@@ -172,7 +203,24 @@
           : "the committee decided against it."}
       </p>
     {/if}
-    {#if reason}<Markdown text={reason} />{:else}<p class="meta">No reason yet.</p>{/if}
+    {#if !reason}<p class="meta">No reason yet.</p>
+    {:else if !own}<Markdown text={reason} />
+    {:else}
+      <div class="note-reason" class:is-clamped={!whole} use:measure><Markdown text={reason} /></div>
+      {#if long}
+        <div class="toolbar">
+          <button
+            type="button"
+            class="btn is-plain"
+            aria-label={`${whole ? "Less" : "More"} of the reason`}
+            aria-expanded={whole}
+            onclick={() => (whole = !whole)}
+          >
+            {whole ? "Less" : "More"}
+          </button>
+        </div>
+      {/if}
+    {/if}
     {#if competes.length}
       <p class="meta">
         Competes with {#each competes as id, i (id)}{#if i > 0},
@@ -184,7 +232,7 @@
     {#each [...record.lines, ...record.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
     {#if suggested.length}<NoteSuggestions {set} {p} rows={suggested} {owner} onWritten={onSuggestions} {toast} />{/if}
     <NoteComments setId={set.id} {p} {owner} {writing} {quiet} {onWrite} {toast} />
-    {#if p.id !== inBar}<NoteChair {set} {p} {role} {toast} />{/if}
+    {#if p.id !== inBar}<NoteChair {set} {p} {role} {toast} otherItem={inBar !== undefined} />{/if}
     {#if onChange || onWithdraw}
       <div class="toolbar">
         {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}

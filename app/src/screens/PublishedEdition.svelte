@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { diffLines, diffWordsWithSpace } from "diff";
+  import { diffLines } from "diff";
+  import { wordDiff } from "../../core/wordDiff";
   import Markdown from "../Markdown.svelte";
   import Seg from "../Seg.svelte";
   import { editionHistory } from "../../core/edition";
@@ -350,7 +351,7 @@
     {#each [...new Set([...current.proposals, ...older.proposals].map((p) => p.id))] as id (id)}
       {@const before = older.proposals.find((p) => p.id === id)}
       {@const after = current.proposals.find((p) => p.id === id)}
-      {@const changes = diffWordsWithSpace(proposalText(before), proposalText(after), { timeout: 100 })}
+      {@const changes = wordDiff(proposalText(before), proposalText(after), { timeout: 100 })}
       <section class="edition-compare-item">
         <h2>#{id} — {after?.title ?? before?.title}</h2>
         {#if changes?.some((part) => part.added || part.removed)}

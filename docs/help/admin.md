@@ -38,7 +38,7 @@ Roles in a set that already exists are given on that set's Admin page.
 
 ### Changing an address
 
-If someone's address was mistyped, has changed, or the sign-in code never reaches them, choose **Change address** beside their name.
+If someone's address was mistyped, has changed, or the sign-in code never reaches them, open **More** beside their name and choose **Change address**.
 It shows the address they sign in with now, and you type the new one.
 Their roles and everything they wrote move to the new address, so they are still the author of their proposals.
 Ask them to save any open draft first, because a draft is not carried over and the old address stops working at once.

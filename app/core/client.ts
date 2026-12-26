@@ -437,6 +437,7 @@ const WORDS: Record<string, string> = {
   "too-many-lines": "This wording has too many lines to save: the limit is twice the adopted document's lines plus 200.",
   "too-many-ideas":
     "There are already 20 open comments and suggested wordings by this person on this document. Resolve or take back one first.",
+  "hold-changed": "The hold-over changed while you were looking. Check it and try again.",
   decided: "It has been decided, so that cannot change.",
   folded: "It has been folded into its parent.",
   "out-of-package": "This proposal is no longer recommended.",

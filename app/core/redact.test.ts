@@ -194,6 +194,12 @@ describe("redactSnapshot", () => {
     expect(out?.revisedAt).toBe("2026-11-01T00:00:00Z");
   });
 
+  it("keeps which hold an undo takes back", () => {
+    const base = snapshot();
+    base.sets[0]!.proposals[0]!.stateHistory.push({ id: "2", event: "hold-undone", undoes: "1", by: "S-state-by", date: "2026-11-14" });
+    expect(redactSnapshot(base).sets[0]!.proposals[0]!.stateHistory[1]?.undoes).toBe("1");
+  });
+
   it("drops a roll call, which is only names, and keeps the tally computed from it", () => {
     const entry = redactSnapshot(snapshot()).sets[0]!.proposals[0]!.statusHistory[0]!;
     expect(entry.roll).toBeUndefined();

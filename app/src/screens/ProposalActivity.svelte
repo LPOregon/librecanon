@@ -60,6 +60,10 @@
     /* Clear of the view switch below: the links sat on its top edge. */
     margin-bottom: var(--s-3);
   }
+  /* In a list row the line under the links is the article and the name: no gap of its own. */
+  :global(.row) .proposal-activity {
+    margin-bottom: 0;
+  }
   .wording {
     flex: 0 0 100%;
   }

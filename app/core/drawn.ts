@@ -114,6 +114,44 @@ function structuralBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }
   return out;
 }
 
+/** Whether drawing these lines starts another block: a heading, a paragraph break or a list item. */
+const apart = (lines: string[]): boolean => structural(lines) || lines.some((l) => ITEM.test(l));
+
+/**
+ * A competing version's added sentences belong to its version: drawn on their own they read as passing whichever version does. Each
+ * conflict takes in the sentences its own sides add to the same paragraph, with the untouched sentences between.
+ */
+function withAdditions(base: string[], segments: Segment[]): Segment[] {
+  const out: Segment[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i]!;
+    if (s.kind !== "conflict" || structural([...base.slice(...s.base), ...s.sides.flatMap((side) => side.lines)])) {
+      out.push(s);
+      continue;
+    }
+    const sides = new Set(s.sides.map((side) => side.id));
+    const adds = (x: Segment) => x.kind === "edit" && x.base[0] === x.base[1] && x.from.every((id) => sides.has(id)) && !apart(x.lines);
+    const joins = (x: Segment) => adds(x) || (x.kind === "base" && !apart(base.slice(...x.base)));
+    let from = out.length;
+    if (!ITEM.test(base[s.base[0]] ?? "")) for (let k = out.length - 1; k >= 0 && joins(out[k]!); k--) if (adds(out[k]!)) from = k;
+    let to = i;
+    for (let k = i + 1; k < segments.length && joins(segments[k]!); k++) if (adds(segments[k]!)) to = k;
+    const run = [...out.splice(from), s, ...segments.slice(i + 1, to + 1)];
+    i = to;
+    out.push({
+      ...s,
+      base: [run[0]!.base[0], run.at(-1)!.base[1]],
+      sides: s.sides.map(({ id }, n) => ({
+        id,
+        lines: run.flatMap((x) =>
+          x.kind === "conflict" ? x.sides[n]!.lines : x.kind === "base" ? base.slice(...x.base) : x.from.includes(id) ? x.lines : [],
+        ),
+      })),
+    });
+  }
+  return out;
+}
+
 /** The blocks of `base[range)` as `segments` change it. `edits` are each proposal's own, for crediting words in a composed line. */
 export function drawnBlocks(
   base: string[],
@@ -142,11 +180,11 @@ export function drawnBlocks(
     else inPara(n, ITEM.test(text), { kind: "parts", base: [n, n + 1], parts });
   };
 
-  for (const s of segments) {
+  // An insertion belongs to the range it opens; one at the very end of the text to the last range.
+  const inside = ({ base: [start, end] }: Segment) =>
+    start === end ? start >= from && (start < to || start === base.length) && start <= to : start < to && end > from;
+  for (const s of withAdditions(base, segments.filter(inside))) {
     const [start, end] = s.base;
-    // An insertion belongs to the range it opens; one at the very end of the text to the last range.
-    const inside = start === end ? start >= from && (start < to || start === base.length) && start <= to : start < to && end > from;
-    if (!inside) continue;
     if (s.kind === "base") {
       for (let n = Math.max(start, from); n < Math.min(end, to); n++)
         sentence(n, [base[n]!], [{ change: "same", tokens: lineParts(plainLine(base[n]!)), owners: [] }]);

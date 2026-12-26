@@ -125,6 +125,7 @@ const state = (e: StateEvent): StateEvent => ({
   date: e.date,
   ...(e.note !== undefined && { note: e.note }),
   ...(e.to !== undefined && { to: e.to }),
+  ...(e.undoes !== undefined && { undoes: e.undoes }),
 });
 
 // A credit written while the instance was not redacted names its suggester (SPEC §20).

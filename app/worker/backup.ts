@@ -342,7 +342,7 @@ export function checkBackupEvent(
   e: Row,
   targetProposal: Row | undefined,
   statuses: StatusConfig[] | undefined,
-  references: { bound: boolean; from: boolean; reconsiders: boolean; aimed?: Row },
+  references: { bound: boolean; from: boolean; reconsiders: boolean; aimed?: Row; twice: boolean },
   bad: Bad,
 ): void {
   const key = idOf(e, ["set_id", "proposal_id"]);
@@ -375,12 +375,12 @@ export function checkBackupEvent(
   const target = e["reconsiders_event_id"];
   if (target !== null && !((target as number) < (e["id"] as number) && references.reconsiders))
     bad(`${where}: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);
-  // A placement moves a standing decision within the report; a correction fixes the count of a decision or a placement vote (SPEC §5).
+  // A placement moves a standing decision within the report; a correction fixes the count of a decision or a placement vote; a hold-undone takes a hold-over back (SPEC §5).
   const kind = e["event_kind"];
   const aims = e["target_event_id"];
   const blank = (k: string) => typeof e[k] !== "string" || (e[k] as string).trim() === "";
-  if ((aims !== null) !== (kind === "placement" || kind === "correction"))
-    bad(`${where}: target_event_id belongs to a placement or a correction`);
+  if ((aims !== null) !== (kind === "placement" || kind === "correction" || kind === "hold-undone"))
+    bad(`${where}: target_event_id belongs to a placement, a correction or a hold taken back`);
   else if (aims !== null) {
     const aimed = references.aimed;
     if (!((aims as number) < (e["id"] as number) && aimed !== undefined && idOf(aimed, ["set_id", "proposal_id"]) === key))
@@ -403,6 +403,9 @@ export function checkBackupEvent(
       )
     )
       bad(`${where}: a correction corrects a recorded count`);
+    else if (kind === "hold-undone" && aimed["event_kind"] !== "held-over")
+      bad(`${where}: target_event_id ${str(e, "target_event_id")} is no earlier hold-over of the proposal`);
+    else if (kind === "hold-undone" && references.twice) bad(`${where}: takes back a hold that is already taken back`);
   }
   // A held-over item names the later date it was put off to and why (SPEC §5), as the hold-over route requires.
   if (kind === "held-over" && (!isDate(e["held_to"]) || !isDate(e["recorded_date"]) || e["held_to"] < e["recorded_date"] || blank("note")))

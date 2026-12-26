@@ -130,8 +130,9 @@ a.meta:focus-visible {
   margin-inline-start: auto; /* no .nav to push it right on the picker */
 }
 /* The bar's "?" sits close to the control before it, so a crowded bar still has room for the set name. */
-/* A narrow phone shows the § mark alone, so a signed-out bar (Sign in, Theme, Help) still fits; the link keeps its name. */
-@media (width < 30rem) {
+/* A narrow phone shows the § mark alone, so a signed-out bar (Sign in, Theme, Help) still fits; the link keeps its name.
+   So does a tablet held upright: with the whole wordmark the set name was cut there, or ran into the nav. */
+@media (width < 30rem), (48rem <= width < 56rem) {
   .wordmark span {
     position: absolute;
     width: 1px;
@@ -290,8 +291,11 @@ a.meta:focus-visible {
     border-color var(--d-1) var(--ease),
     scale var(--d-1) var(--ease);
 }
-.btn:hover {
-  background: var(--surface);
+/* Only where something can hover: a tapped button would stay shaded. */
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--surface);
+  }
 }
 .btn:active {
   scale: 0.98;
@@ -310,8 +314,10 @@ a.meta:focus-visible {
   color: var(--on-gold);
   font-weight: 600;
 }
-.btn.is-primary:hover {
-  background: var(--gold-hover);
+@media (hover: hover) {
+  .btn.is-primary:hover {
+    background: var(--gold-hover);
+  }
 }
 .btn.is-plain {
   border-color: transparent;
@@ -320,8 +326,10 @@ a.meta:focus-visible {
   border-color: var(--danger);
   color: var(--danger);
 }
-.btn.is-danger:hover {
-  background: var(--danger-bg);
+@media (hover: hover) {
+  .btn.is-danger:hover {
+    background: var(--danger-bg);
+  }
 }
 .btn.is-icon {
   width: var(--control-h);
@@ -530,9 +538,10 @@ label.chip:has(:checked) {
   opacity: 0;
   pointer-events: none;
 }
+/* In dark, paper on the sunken track was barely a change: the chosen side is inverted there, as a chosen filter chip is. */
 .seg label:has(:checked) {
-  background: var(--paper);
-  color: var(--ink);
+  background: light-dark(var(--paper), var(--ink));
+  color: light-dark(var(--ink), var(--paper));
   box-shadow: 0 1px 2px oklch(0 0 0 / 0.15);
 }
 .seg label:has(:focus-visible) {
@@ -737,9 +746,9 @@ label.chip:has(:checked) {
 }
 .row.is-compact > .title {
   font: 500 var(--t-small) / 1.4 var(--sans);
-  /* One line cut a title to two words in the narrow rail. */
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  /* The side lists show the whole title: the narrow rail wraps it rather than cutting it. */
+  display: block;
+  overflow-wrap: anywhere;
 }
 @media (pointer: coarse) {
   .row.is-compact {
@@ -860,7 +869,7 @@ label.chip:has(:checked) {
   display: flex;
   flex-direction: column;
   max-height: calc(100dvh - var(--bar-h) - var(--s-6));
-  overflow: hidden;
+  overflow: hidden auto;
   padding: var(--s-4);
   background: var(--surface);
   border-radius: var(--r-2);
@@ -886,16 +895,35 @@ label.chip:has(:checked) {
   padding-bottom: var(--s-2);
   background: var(--surface);
 }
+/* The same edge cue downwards: the rail, and the list inside it, fade at the foot while there is more below. */
+@keyframes scroll-fade-down {
+  0%,
+  90% {
+    --fade-end: var(--s-6);
+  }
+  100% {
+    --fade-end: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .rail,
+  .rail .rail-list {
+    animation: scroll-fade-down linear both;
+    animation-timeline: scroll(self block);
+    mask-image: linear-gradient(to bottom, black calc(100% - var(--fade-end)), transparent);
+    /* What is focused scrolls clear of the fade. */
+    scroll-padding-bottom: var(--s-6);
+  }
+}
 .rail-foot {
   flex: none;
   margin-top: var(--s-3);
   padding-top: var(--s-3);
   border-top: 1px solid var(--line);
 }
-/* In the rail the foot scrolls within itself: with every proposal selected its notices once took the whole rail and squeezed the list to nothing. */
-.rail .rail-foot {
-  max-height: 40dvh;
-  overflow-y: auto;
+/* A foot with many notices never squeezes the list to nothing: the list keeps this much and the rail scrolls as one, so no notice is cut off. */
+.rail .rail-list:has(+ .rail-foot) {
+  min-height: 14rem;
 }
 .rail-body .label {
   display: flex;
@@ -926,9 +954,9 @@ label.chip:has(:checked) {
   position: sticky;
   top: var(--bar-h);
   z-index: 5;
-  /* Wider than the column by a focus ring, so the ring of a field scrolled under it does not show at its sides. */
-  margin: 0 calc(-1 * var(--s-2)) var(--s-4);
-  padding: var(--s-3) var(--s-2);
+  /* Wider than the column, so neither a focus ring nor the meeting's stripe scrolled under it shows at its sides. */
+  margin: 0 calc(-1 * var(--s-3)) var(--s-4);
+  padding: var(--s-3);
   background: var(--paper);
   border-bottom: 1px solid var(--line);
 }
@@ -938,7 +966,7 @@ label.chip:has(:checked) {
   }
 }
 /* A jump from Contents lands its heading under the "Back to where you were" bar, not behind it. */
-.sticky-tools ~ .doc :is([id^="h-"], .change-card, .change-field) {
+.sticky-tools ~ .doc :is([id^="h-"], [data-unit], .change-card, .change-field) {
   scroll-margin-top: calc(var(--control-h) + 2 * var(--s-3));
 }
 
@@ -946,15 +974,31 @@ label.chip:has(:checked) {
 
 /* Rule text: the published edition's lines (one sentence per line) read like the document, never monospace (DESIGN §7). */
 .doc,
+.doc-notes,
 .published-edition pre,
 .edition-composite {
   font: 400 var(--t-read) / 1.65 var(--serif);
 }
+/* The text's width. The measure counts characters of the font it is used in, so it is resolved once in the text's own serif:
+   headings and sans bars then end where the lines do. */
+@property --text-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
 .doc {
   container-type: inline-size;
+  --text-width: var(--measure);
 }
 .doc :is(h2, h3, p, .hunk, .gap) {
+  max-width: var(--text-width);
+}
+/* Warnings above a document, outside it, end where its lines do. */
+.doc-notes {
   max-width: var(--measure);
+}
+.doc-notes > .notice {
+  font: 400 var(--t-small) / 1.5 var(--sans);
 }
 .doc h2 {
   margin-top: var(--s-7);
@@ -1081,6 +1125,13 @@ ins::before {
 .blank.is-empty {
   color: var(--ink-3);
   font-weight: 400;
+}
+/* A bare grey letter read as a broken character: square brackets say something goes there. */
+.blank.is-empty::before {
+  content: "[";
+}
+.blank.is-empty::after {
+  content: "]";
 }
 
 .gap {
@@ -1217,7 +1268,8 @@ html:has(dialog.sheet[open]) {
 }
 @media (width < 48rem) {
   /* Same breakpoint as the sheet (DESIGN §7); Popover.svelte's matchMedia must match. */
-  [popover].menu {
+  [popover].menu,
+  .more > .menu {
     position: fixed;
     inset: auto auto calc(var(--nav-h, 0px) + var(--s-5)) 50%;
     translate: -50% 0;
@@ -1245,7 +1297,16 @@ html:has(dialog.sheet[open]) {
   }
 }
 
-[popover].menu {
+.more > .menu {
+  position: absolute;
+  z-index: 30;
+  inset: calc(100% + var(--s-2)) 0 auto auto;
+  width: max-content;
+  min-width: 100%;
+  max-width: var(--measure);
+}
+[popover].menu,
+.more > .menu {
   margin: 0;
   padding: var(--s-1);
   border: 1px solid var(--line);
@@ -1327,12 +1388,6 @@ html:has(dialog.sheet[open]) {
 .toast.is-top {
   inset-block: var(--s-5) auto;
 }
-/* On a phone the bottom-left corner holds the floating Contents button: the toast sits above it. */
-@media (width < 48rem) {
-  .toast:not(.is-top) {
-    bottom: calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-8));
-  }
-}
 @starting-style {
   .toast {
     opacity: 0;
@@ -1340,6 +1395,17 @@ html:has(dialog.sheet[open]) {
   }
   .toast.is-top {
     translate: -50% -0.5rem;
+  }
+}
+/* On a phone or a short window the foot of the screen holds card buttons and pinned bars: every toast stands at the top. */
+@media (width < 48rem), (height <= 30rem) {
+  .toast {
+    inset-block: var(--s-5) auto;
+  }
+  @starting-style {
+    .toast {
+      translate: -50% -0.5rem;
+    }
   }
 }
 
@@ -1525,8 +1591,13 @@ html:has(dialog.sheet[open]) {
 .above-rows > [hidden] {
   display: none;
 }
-/* A link alone on its row takes the whole height of it, for a finger. */
-.above-rows > li > a {
+/* The words after a row's link, on its line. */
+.above-rows > li > span > .meta {
+  margin: 0;
+}
+/* A link alone on its row takes the whole height of it, for a finger; so does one with a few words after it. */
+.above-rows > li > a,
+.above-rows > li > span > a {
   display: inline-flex;
   align-items: center;
   min-height: var(--control-h);
@@ -1591,7 +1662,10 @@ html:has(dialog.sheet[open]) {
 .head .meta {
   margin-top: var(--s-2);
 }
-/* A separator glued to its chip never strands alone at a wrap. Labels are short config text. */
+/* The facts under a title, a dot after all but the last. A dot glued to its chip never strands alone: labels are short config text. */
+.head .facts > :not(:last-child)::after {
+  content: "\00a0·";
+}
 .head .meta > .pair {
   white-space: nowrap;
 }
@@ -1694,6 +1768,11 @@ html:has(dialog.sheet[open]) {
   }
   .action-bar {
     display: flex;
+    margin-top: 0;
+  }
+  /* The stage line sits on the buttons it speaks of, not alone above a gap: the zone below it holds nothing here. */
+  .proposal > aside > .zone {
+    margin-bottom: var(--s-3);
   }
   /* While a form on the page is being filled in, the bar would lie over its fields: the comment box keeps its own rule below. */
   .proposal:has(:is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus:not(#comment-field)) + .action-bar {
@@ -1787,7 +1866,8 @@ html:has(dialog.sheet[open]) {
   display: block;
   width: 100%;
   min-height: var(--control-h);
-  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
+  /* The same space above and below the words on one line or two. */
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
   border: 0;
   border-radius: var(--r-1);
   background: none;
@@ -1894,6 +1974,10 @@ html:has(dialog.sheet[open]) {
   }
 }
 
+/* A posted comment is as wide as the box it was typed in. */
+.cards {
+  max-width: var(--measure);
+}
 .notes,
 .cards {
   display: flex;
@@ -1956,11 +2040,12 @@ html:has(dialog.sheet[open]) {
 }
 /* A plain button's words start where the card's text starts: its padding indented it, which read as a jumble beside the boxed ones. */
 .margin-card .btn.is-plain {
-  padding-inline: var(--s-1);
+  padding-inline: 0;
+  border-inline: 0;
 }
-/* Only the one at the start of its row: pulled back beside a neighbour it would crowd it. */
-.margin-card .btn.is-plain:first-child {
-  margin-inline-start: calc(-1 * var(--s-1) - 1px);
+.note-reason.is-clamped {
+  max-height: calc(6 * 1.4em);
+  overflow: hidden;
 }
 .margin-card blockquote {
   margin: 0;
@@ -2011,6 +2096,12 @@ html:has(dialog.sheet[open]) {
   font: 400 var(--t-read) / 1.65 var(--serif);
   field-sizing: content;
   min-height: calc(2 * 1.65em + 2 * var(--s-2));
+}
+/* A small phone: the field scrolls inside, so the card's send button stays under it on the screen. */
+@media (width < 48rem) and (height < 50rem) {
+  .change-field textarea {
+    max-height: 30dvh;
+  }
 }
 /* The title wraps beside its button instead of around it. */
 .change-card .title-line {
@@ -2303,6 +2394,14 @@ textarea.is-long {
 .chooser {
   display: grid;
   gap: var(--s-3);
+}
+/* Two by two: four long labels otherwise wrapped three and one. */
+.chooser > .editor-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.chooser > .editor-actions > .btn {
+  white-space: normal;
 }
 .editor details > summary {
   cursor: pointer;

@@ -1,7 +1,7 @@
 // Moving between screens: the list is as it was left, a new screen opens at its top with its heading focused,
 // and the bar holds enlarged text.
 import { chromium, expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { mockWrites, signIn } from "./helpers";
 
 const search = (page: Page) => page.getByRole("searchbox", { name: "Find a proposal" });
 const title = (page: Page, id: string) => page.locator(`[id="proposal-row-${id}"]`);
@@ -109,6 +109,32 @@ test("a link to a line keeps its own focus", async ({ page }) => {
     window.location.hash = "#/birthday-party/text?line=40";
   });
   await expect(page.locator("#h-40")).toBeFocused();
+});
+
+test("a link to a line is followed once: a reload of the record leaves the reader where they are", async ({ page }) => {
+  await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+  await mockWrites(page);
+  await page.goto("/#/birthday-party/text?line=40");
+  await expect(page.locator("#h-40")).toBeFocused();
+  const note = page.locator('.margin-card[data-proposal-id="7"]').first();
+  await note.locator(".note-head").click();
+  await note.getByRole("button", { name: "Comment on #7" }).click();
+  await note.getByLabel("Add a comment").fill("From the text.");
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  const read = page.waitForResponse("**/data/snapshot.json"); // a write is followed by a read of the record
+  await note.getByRole("button", { name: "Post comment" }).dispatchEvent("click"); // pressed without scrolling back to it
+  await read;
+  await page.waitForTimeout(500); // nothing to wait for: the page must stay put
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("pressing the current tab goes to its top", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.getByRole("navigation", { name: "Main" }).locator('a[aria-current="page"]').click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("a link to a line focuses the error if Text fails to load", async ({ page }) => {

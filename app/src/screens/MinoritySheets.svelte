@@ -98,6 +98,7 @@
 
 <Sheet bind:open={declareOpen} title="Declare #{proposal.id} a minority report" footer={declareFooter}>
   {#if mrChanged}<p class="notice" role="status">The wording changed. Close this form and read the proposal again.</p>{/if}
+  {#if !redacted && proposal.author}<p>{proposal.author} wrote #{proposal.id}.</p>{/if}
   <p>
     A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on another
     proposal. The proposal's text is the dissent statement. You sign first and others may add their names. You can withdraw your declaration

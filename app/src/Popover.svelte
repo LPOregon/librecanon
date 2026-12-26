@@ -11,6 +11,7 @@
     if (!r) return;
     node.style.position = "fixed";
     node.style.inset = "auto";
+    node.style.minWidth = `${r.width}px`; // a menu narrower than its button hung off the button's left part
     const below = r.bottom + 8;
     node.style.top = `${below + node.offsetHeight > window.innerHeight ? r.top - 8 - node.offsetHeight : below}px`;
     node.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - node.offsetWidth - 8))}px`;

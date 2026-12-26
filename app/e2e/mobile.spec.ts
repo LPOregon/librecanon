@@ -99,3 +99,35 @@ test("a member's selection on a phone opens the field on that paragraph", async 
   await expect(field).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
+
+// The floating button is whole at the top of the page: tucked off the left edge is for scrolling and typing only.
+for (const width of [360, 390])
+  test(`the Contents button is whole at the top of the page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await signIn(page, { roles: { "birthday-party": "member" } });
+    await page.goto("/#/birthday-party/text");
+    await expect(page.locator(".doc .line").first()).toBeVisible();
+    const button = page.locator(".sel-btn");
+    await expect(button).toBeVisible();
+    await expect(button).not.toHaveClass(/is-tucked/);
+    expect((await button.boundingBox())!.x).toBeGreaterThanOrEqual(0);
+  });
+
+// DESIGN §7: a row of "Yours" is a link like the rows above it: underlined, 44px for a finger, every row starting on one edge.
+test("the rows of Yours are underlined links on one edge, tall enough for a finger", async ({ page }) => {
+  await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  const links = page.getByRole("group", { name: "Yours" }).getByRole("link");
+  await expect(links.nth(1)).toBeVisible();
+  const rows = await links.evaluateAll((els) =>
+    els.map((el) => {
+      const box = el.getBoundingClientRect();
+      return { x: Math.round(box.x), height: box.height, line: getComputedStyle(el).textDecorationLine };
+    }),
+  );
+  expect(new Set(rows.map((r) => r.x)).size).toBe(1);
+  for (const row of rows) {
+    expect(row.height).toBeGreaterThanOrEqual(44);
+    expect(row.line).toBe("underline");
+  }
+});

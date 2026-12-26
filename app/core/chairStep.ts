@@ -1,8 +1,9 @@
 // What the chair's step offers on a proposal, and what its note says to everyone (SPEC §5). Pure.
 import { countOf, isDecided, mannerText, standingDecision, tallyWords, voteOpen } from "./decision";
-import { ownParent } from "./edit/draft";
+import { ownParent, thirdDegreeWarning } from "./edit/draft";
 import { fmtDate } from "./format";
-import { eligibleStatuses, foldState, heldNow, reopensAbove } from "./proposalView";
+import { IN_ERROR } from "./meeting";
+import { eligibleStatuses, foldState, heldNow, reopensAbove, standingState } from "./proposalView";
 import type { SetSnapshot, SnapProposal, StatusDef, StatusEntry } from "./snapshot";
 
 export type Step =
@@ -17,6 +18,18 @@ export const openAmendments = (set: SetSnapshot, p: SnapProposal): SnapProposal[
   set.proposals
     .filter((c) => c.parentId === p.id && c.state === "open")
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+/** Why `p`'s vote is open again, for closing it straight after a Reopen: "" once it was closed or recorded since, or after an Undo. */
+export const reopenedWhy = (p: SnapProposal): string => {
+  const last = p.statusHistory.at(-1);
+  if (last?.reconsiders === undefined || last.note === IN_ERROR) return "";
+  // Status and consideration events are numbered from one table, so a larger id is later.
+  return p.considerationHistory.some((e) => e.action !== "agree" && Number(e.id) > Number(last.id)) ? "" : (last.note ?? "");
+};
+
+/** Whether a further amendment may be filed under `p` (SPEC §5); who may file one is the caller's to check. */
+export const amendable = (p: SnapProposal): boolean =>
+  p.state === "open" && p.passedFirst === undefined && !p.minorityReport && !thirdDegreeWarning(p.depth);
 
 /** Whether everything `p` amends is still open; under a folded, withdrawn or closed one its record stays as it is (SPEC §5). */
 const openAbove = (set: SetSnapshot, p: SnapProposal): boolean => {
@@ -120,8 +133,9 @@ export const recordLines = (
     if (e.action === "release")
       past.push({ date: e.date, order: Number(e.id), text: `Vote closed without a result on ${fmtDate(e.date)}${tail(e.authorization)}` });
   }
-  for (const e of p.stateHistory) {
-    if (e.event !== "held-over" || (held && e === p.stateHistory.at(-1))) continue;
+  const stands = standingState(p);
+  for (const e of stands) {
+    if (e.event !== "held-over" || (held && e === stands.at(-1))) continue;
     past.push({ date: e.date, order: Number(e.id), text: `Held over until ${fmtDate(e.to ?? "")}${tail(e.note)}` });
   }
   return { chip, lines, earlier: past.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order).map((x) => `Earlier: ${x.text}`) };

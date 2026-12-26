@@ -72,9 +72,12 @@ test("the same flow is open on a draft", async ({ page }) => {
   await expect(dialog.getByText(/· draft$/)).toBeVisible();
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill(`${await wording.inputValue()} Agreed.`);
+  // A cleared date is the chair's own today, never left for the Worker to take the UTC day.
+  await dialog.getByLabel("Date agreed").fill("");
   await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.path).toMatch(/\/agree$/);
+  expect((sent[0]!.body as { date?: string }).date).toBe(await page.evaluate(() => new Date().toLocaleDateString("en-CA")));
 });
 
 test("wording shown for context stays out of what is recorded, and nothing offers to make it the wording", async ({ page }) => {

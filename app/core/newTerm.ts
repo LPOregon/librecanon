@@ -3,6 +3,7 @@
 import { mannerText, placementOf, standingDecision } from "./decision";
 import { cycleSlug } from "./admin";
 import { editionOutput, type EditionView } from "./editionOutput";
+import { STATE_WORDS } from "./proposalView";
 import { sha256Hex } from "./hash";
 import { block, inline, passageText } from "./interim";
 import { editsOf } from "./merge/difflib";
@@ -200,7 +201,8 @@ const sorted = (rows: BackupRow[], key: string) => rows.sort((a, b) => Number(a[
 
 function eventLine(event: BackupRow, labels: Map<string, string>): string {
   const status = field(event, "status_id");
-  const parts = [`Event ${prose(event, "id")}: ${prose(event, "event_kind")}`];
+  const kind = event["event_kind"] === "hold-undone" ? STATE_WORDS["hold-undone"] : prose(event, "event_kind");
+  const parts = [`Event ${prose(event, "id")}: ${kind}`];
   if (status) parts.push(inline(labels.get(status) ?? status));
   if (event["without_objection"]) parts.push("without objection");
   if (event["consensus"]) parts.push("by consensus");

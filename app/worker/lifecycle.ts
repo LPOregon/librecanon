@@ -171,6 +171,60 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   return created({ id: row.id, number: Number(numberText), affected, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
 }
 
+/** Bound to set, proposal and event: that hold is on file and nothing that ends or replaces it came after. */
+const HOLD_STANDS =
+  "SELECT 1 FROM status_events h WHERE h.set_id = ? AND h.proposal_id = ? AND h.id = ? AND h.event_kind = 'held-over' AND NOT EXISTS (SELECT 1 FROM status_events l WHERE l.set_id = h.set_id AND l.proposal_id = h.proposal_id AND l.id > h.id AND l.event_kind IN ('held-over', 'withdraw', 'restore', 'fold', 'cycle-closed', 'hold-undone'))";
+
+/** POST /api/proposal/<number>/hold-over/undo {set, event, date?}: the chair takes a hold-over back. A second event names it, and both stay in the history. Nothing else changes. */
+export async function undoHoldOver(ctx: Ctx, [numberText]: string[]) {
+  const { db, member, body, now } = ctx;
+  const { set, event } = body;
+  const date = decisionDate(body["date"], now);
+  if (date === undefined) return badDate();
+  if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(event) || (event as number) < 1)
+    return refuse(400, "bad-request");
+  if (member.roles[set] !== "chair") return refuse(403, "forbidden");
+  const number = Number(numberText);
+  const check = async () => {
+    const row = await db
+      .prepare("SELECT id, state, lock_state FROM proposals WHERE set_id = ? AND number = ?")
+      .bind(set, number)
+      .first<{ id: string; state: string; lock_state: string }>();
+    if (!row) return refuse(404, "not-found");
+    if (row.state !== "open") return refuse(409, "closed");
+    if (row.lock_state === "decided") return refuse(409, "decided");
+    if (!(await db.prepare(HOLD_STANDS).bind(set, row.id, event).first())) return refuse(409, "hold-changed");
+    return row;
+  };
+  const row = await check();
+  if (row instanceof Response) return row;
+  const done = await commit(db, [
+    roleGuard(db, member.fingerprint, set, ["chair"]),
+    guard(
+      db,
+      `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state <> 'decided') AND EXISTS (${HOLD_STANDS})`,
+      set,
+      row.id,
+      set,
+      row.id,
+      event,
+    ),
+    db
+      .prepare(
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_fingerprint, recorder_name, recorded_date, target_event_id, created_at) SELECT set_id, id, status_id, 'hold-undone', ?, ?, ?, ?, ? FROM proposals WHERE set_id = ? AND id = ?",
+      )
+      .bind(member.fingerprint, member.name, date, event, now, set, row.id),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) {
+    if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
+    const again = await check();
+    return again instanceof Response ? again : refuse(409, "conflict");
+  }
+  return created({ id: row.id, number, dataVersion: done.results.at(-1)?.results?.[0]?.["dataVersion"] });
+}
+
 /**
  * POST /api/proposal/<number>/hold-over {set, to, note, date?}: the chair records that the committee put an open, undecided
  * proposal off to a later date (SPEC §5, Held over). It decides nothing: status, lock and state stay as they are.

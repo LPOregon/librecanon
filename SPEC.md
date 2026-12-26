@@ -433,7 +433,7 @@ statuses:
   reconsideration path. There is no fallback that infers decision meaning from `roles`.
 - Recording a status or procedural event appends a row to the D1 `status_events` table (`event_kind`:
   `'status'`, `'consider'`, `'return_to_drafting'`, `'agree'`, `'withdraw'`, `'restore'`, `'fold'`,
-  `'cycle-closed'`, `'placement'` or `'correction'`), holding the `recorder_fingerprint` (server-side), attested `recorder_name`,
+  `'cycle-closed'`, `'placement'`, `'correction'`, `'held-over'` or `'hold-undone'`), holding the `recorder_fingerprint` (server-side), attested `recorder_name`,
   `recorded_date`, `status_id`, optional `note`, `ballot`, `tally_json` (`{ yes, no, abstain }`),
   `roll_json` (array of `{ member, vote }` where `vote` is `yes | no | abstain | absent`),
   `without_objection`, `consensus`, `as_amended`, `reconsiders_event_id` (foreign key to the reconsidered
@@ -441,7 +441,7 @@ statuses:
   event id or `recorded_date` label), `bound_rev`, and `from_rev` (on `agree` only: the revision the agreed wording replaced).
   The `status_events` rows in order produce `statusHistory` (`status`), `considerationHistory`
   (`consider` begins, `agree` records agreed wording and `return_to_drafting` releases; a release's `authorization`, an agreement's note, and a consideration's note (required when it reopens a decided level above) is the row's
-  `note`), `stateHistory` (`withdraw`, `restore`, `fold`, `cycle-closed`, and `held-over` with `held_to` as `to`), `placementHistory` (`placement`,
+  `note`), `stateHistory` (`withdraw`, `restore`, `fold`, `cycle-closed`, `held-over` with `held_to` as `to`, and `hold-undone` with `target_event_id`, the hold it takes back, as `undoes`), `placementHistory` (`placement`,
   with `target_event_id` the decision it concerns, `placement`, `carried` and `question`) and each entry's
   `corrections` (`correction`, attached to the event `target_event_id` names; `note` is the reason and
   `ballot` the source). Placement votes and corrections change no status or lock. The latest
@@ -625,7 +625,7 @@ statuses:
   again; placing revised wording before the committee freezes a new `bound_rev`. The earlier pending
   wording and release stay in `considerationHistory`, and the action never discards child amendments
   or decisions.
-  These actions record business conducted outside the app. The meeting bar (below) walks the chair through the agenda; it opens no ballot, counts no quorum and tells nobody else that a meeting is on.
+  These actions record business conducted outside the app. The meeting bar (below) walks the chair through the agenda; it opens no ballot, counts no quorum and tells nobody else that a meeting is on. Straight after a **Reopen**, its reason starts as the reopening's reason, to edit; once the vote has been closed or a result recorded since, or the reopening was an Undo, it starts empty.
 - **The chair's step** (decided 2026-12-24, #182; it replaces the decision, consideration, Undo and fold sheets). What the chair can record next is
   drawn in the proposal's note on Text, in each amendment's row inside that note, and on the full record: one component in three places, and in the meeting's bar for its current item, because
   a proposal with no edits in the open document, or an amendment to an amendment, would otherwise have nowhere to be decided. It shows the first of these that applies:
@@ -635,18 +635,18 @@ statuses:
   3. **Vote not open:** **Open the vote** and **Hold over**, with "Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed."
   4. **Vote open:** one button per outcome (the set's deciding statuses, `eligibleStatuses`), then **Hold over** and **Close the vote**.
   A result between meetings is therefore recorded only while the vote is open, so members have seen the frozen wording first. The Worker still accepts a decided status on an item whose
-  vote is not open; the app sends one only in a meeting (below). Below a standing decision it refuses one (`409 parent-decided`, checked again in the batch), because only **Open the vote** reopens that decision (#187). An outcome opens a short form: **Decided on**, **Ballot or meeting** (optional), then **Without objection**, **By consensus**, or a count with
-  **Record count**; each of the three records at once. It names a competing proposal already in the package. Everyone who can read the note sees, in words and without names, that the vote is
+  vote is not open; the app sends one only in a meeting (below). Below a standing decision it refuses one (`409 parent-decided`, checked again in the batch), because only **Open the vote** reopens that decision (#187). An outcome opens a short form: **Decided on**, **Ballot or meeting** (optional), for a result that turns a proposal down (never an amendment's) **Reason** (optional, at most 500 characters, printed in the interim report; offered in a meeting too), then **Without objection**, **By consensus**, or a count with
+  **Record count**; each of the three records at once. The date and ballot name start as the last ones used since the page was loaded, the date as today and the ballot empty before that; they are kept in memory only, and a meeting's bar neither shows nor changes them. It names a competing proposal already in the package. Everyone who can read the note sees, in words and without names, that the vote is
   open and since when, the result, a hold-over, and what was recorded earlier; the full record says who.
 - **The meeting** (decided 2026-12-25, #183). On Text the chair presses **Start meeting** and a bar at the bottom walks through what is left to decide, one item at a time.
   - **A view over the record.** The browser keeps where the meeting is (§20); D1 holds only the decisions. It is dropped when the record, read again, has no event as late as its start (an older backup was restored) or the reader is not the set's chair. A second device or a second chair sees the record, not the meeting.
-  - **What the bar shows.** The count is plain text; **Go to item** opens the agenda. Where the current item competes with others, the text draws its version, so the committee sees the words it is voting on. The step leaves out "The wording is frozen.", since the wording can be changed at the table (decided 2026-12-25, #184).
+  - **What the bar shows.** The count and **List of items** both open the agenda, scrolled to the current item. Picking the current item there, or closing the editor, brings that item back into view. **Next** and **Previous** walk the whole agenda, decided and held-over items included and marked as such; Next does not wrap, and on the last item the bar says how many earlier items are left, or "Nothing is left to decide." While the current item can be amended its step links to **Propose another version**; on another item's note its result buttons are preceded by "This is #4.2, not the item in the bar." Every write from the meeting is dated the chair's own day. Where the current item competes with others, the text draws its version, so the committee sees the words it is voting on. The step leaves out "The wording is frozen.", since the wording can be changed at the table (decided 2026-12-25, #184).
   - **Agenda.** Every open, undecided item whose ancestors are open and not decided against, less those held over past today unless the vote is open or the item amends an amendment. Documents in the set's order, then by place in the text, amendments before their proposal, items with no place last. It is fixed at the start; an item that comes up meanwhile joins it, and none is dropped or moved.
   - **One step.** The bar holds the chair's step for the current item, and that item's note and amendment row do not repeat it. An item whose vote is not open takes a result directly, because the committee is looking at the wording: no Open the vote, no date and no ballot field, and no Close the vote. An amendment to a decided proposal still needs **Open the vote** first, since that is what reopens the proposal.
   - **Going on.** A result or a hold-over goes on to the next item still to settle once it is confirmed saved, or, when its answer was lost, once the record shows exactly what was sent. Agreed wording stays on the item, which is still to be decided; on the current item **Record as agreed wording** is the change card's first and gold button, because at a meeting that is what the chair types for. An adopted amendment also stays, and is folded when the chair leaves it (Next, Previous, a jump, Undo of another item or End), so that a misclick can be undone before the words move. A refused fold is said once with **Fold in**, and leaving again goes on.
-  - **Undo** reaches only the last decision recorded from the bar, while it stands, is not folded and nothing later (a hold-over, an agreed wording) has been recorded. It is a reopening with the reason "Recorded in error", and it returns to that item. When it would reopen a decision above too it opens the reopening form with the reason empty, because that reason goes on both.
+  - **Undo** reaches only the last thing recorded from the bar. A hold-over is taken back (below), and the item is on the agenda again, while no later hold-over, agreed wording or decision has been recorded. A decision is reached while it stands, is not folded and nothing later (a hold-over, an agreed wording) has been recorded; undoing it is a reopening with the reason "Recorded in error", and it returns to that item. When it would reopen a decision above too it opens the reopening form with the reason empty, because that reason goes on both.
   - **Unsent typing** refuses Start, Resume, Next, Previous, a jump, Undo, End, a hold-over and every result with "Propose or discard your change first." Words typed in the bar's own form refuse Next, Previous, a jump, Undo and End with "Record what you typed, or press Back, first."; an open form with nothing typed does not.
-  - **For the minutes.** End meeting puts a list above the text: each result with its manner and count, each agreed wording in whole sentences (now “…”; was “…”, or adds “…”, or strikes “…”), each hold-over with its date and reason, each reopening. It is read from the record between the start and the end, not from what was pressed. A decision reopened with "Recorded in error" is left out; the full record keeps both. It also lists a count corrected on an earlier decision and a vote closed without a result, each with its reason; a withdrawal is the author's act and is not listed. The list stays across reloads until the chair dismisses it. Until then **Resume meeting** takes the meeting up again where it stopped, and its minutes go on as one list.
+  - **For the minutes.** End meeting puts a list above the text: each result with its manner and count, each agreed wording in whole sentences (now “…”; was “…”, or adds “…”, or strikes “…”), each hold-over not taken back, with its date and reason, each reopening. It is read from the record between the start and the end, not from what was pressed. A decision reopened with "Recorded in error" is left out; the full record keeps both. It also lists a count corrected on an earlier decision and a vote closed without a result, each with its reason; a withdrawal made during the meeting and not restored within it is one line with its reason, and the amendments withdrawn with it are counted in it ("withdrawn, with 2 amendments"). The list stays across reloads until the chair dismisses it. Until then **Resume meeting** takes the meeting up again where it stopped, and its minutes go on as one list.
 - **Dates.** Only a result asks for its date, today by default (in a meeting it does not ask: the date is today). Opening, closing, holding over, reopening, correcting and folding are dated the day they are recorded (decided 2026-12-24, #182).
   The step refuses a date before 2000-01-01 or after the recorder's own today before sending it; the Worker refuses any date outside 2000-01-01 to a day past its own UTC day as
   `400 bad-date`, so the app can say "check this device's clock" when the two disagree. A refused form keeps what was typed (#148).
@@ -654,11 +654,15 @@ statuses:
 - **Held over** (`event_kind = 'held-over'`, decided 2026-12-09) is the chair's record that the committee put an open, undecided item
   off to a later date without deciding it, from the step, with a date and a reason (`POST /api/proposal/<n>/hold-over {set, to, note, date?}`): `held_to` is that date (no earlier
   than the meeting's `date`, which follows the same rule as a decision's), and the note is required. It changes no status, lock or
-  state; it is listed in `stateHistory` (with `to`) and, while it is the item's latest state entry and the item stays open and undecided,
+  state; it is listed in `stateHistory` (with `to`) and, while it is the item's latest state entry that stands and the item stays open and undecided,
   the proposals list shows "Held over to <date>" and Reports lists it under "Held over"; once that date has passed it goes back to "no recorded decision".
   The date itself still counts as held: from the day after, the note's chip no longer says "Held over", the hold is listed with what was recorded earlier, the contents count the item
   as open again, and an amendment whose hold has passed must again be decided before its proposal's vote. The chair's "Waiting for you" lists a held-over item from its date on. Until then a hold wins over an open vote: the Report and the contents count the item as held over, though its note and its status chip also say "Vote open" (decided 2026-12-25, #182). **Next call** lists the held-over item and every open amendment to it (an amendment is on the call's agenda with its proposal, #148). A decided or closed item is
   refused (`409 decided` / `closed`), and a status changed by another session after the read is refused `409 status-changed`.
+  **The chair takes a hold-over back** from the meeting's bar (decided 2026-12-25): `POST /api/proposal/<n>/hold-over/undo {set, event, date?}` appends a `hold-undone` event naming the hold.
+  Both stay in the history ("Hold-over taken back"); every reader of what stands drops the pair, so an earlier hold stands again. It changes no status, lock or state.
+  It is refused `400 bad-request` / `bad-date`, `403 forbidden`, `404 not-found`, `409 closed` / `decided`, and `409 hold-changed` when `event` is not a hold on the proposal or
+  a later `held-over`, `withdraw`, `restore`, `fold`, `cycle-closed` or `hold-undone` was recorded, so a second send writes nothing.
 - **After a decision** (`lock_state = 'decided'`), the text remains locked against ordinary author
   Edit, Rebase and Withdraw (`409`), except that Update may bring a passed-first item (below) onto the published text as a
   rebase revision; its decision stays bound to the first-passage wording (decided 2026-11-30). Its vote cannot simply be closed: a change requires the
@@ -701,6 +705,11 @@ statuses:
   withdraws or restores a draft (in practice the chair) must say why in a note, so the history shows
   why someone else acted on the author's draft; the Worker refuses it without one (`400 note-required`,
   an audit-trail rule).
+- **An amendment withdrawn with its parent can be filed as a proposal of its own.** Its page offers **File as a new proposal** to its
+  author, when they may propose, the amendment is withdrawn, its parent is not open, both are of the current cycle and the amendment is
+  not in conflict with the current text. It opens the full editor with the amendment's own changes typed in (those that are not also
+  the parent's, each widened to its adopted paragraph, so a change built on words the parent added carries them), its title, sections
+  and blanks. Filing is the ordinary `POST /api/propose`, with no parent; the withdrawn amendment stays as it is.
 - **A decision says how it was decided.** A reported consensus is its own manner (`consensus: true`, shown “by consensus”). The app preselects no manner: each is its own button, so the record holds how the committee actually decided (decided 2026-12-05, #94; three buttons since 2026-12-24, #182). The form for a `decided` status needs `consensus: true`, a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; `consensus` never travels with another manner (`400`), nor on a consideration, release or reconsideration. With none of the four the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote. A count of only abstentions is accepted, and the recorder states the outcome. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later: every write that records a date (decision, consideration, reconsideration, release, withdrawal, restoration, fold, agreed wording) sends the browser's local day as `date`, and the Worker accepts it up to a day ahead of its UTC day, so an evening in a western time zone does not date the record a day ahead; an absent `date` falls back to the Worker's UTC day.
 - **Roll call.** A decision may carry how each member voted (`roll`). The app no longer offers one for a decision (decided 2026-12-24,
   #182: a roll call in a margin note is a second form); the Worker accepts it, the history and reports print it, and a placement vote still takes one. The names come from the
@@ -740,7 +749,7 @@ statuses:
   With a roster (D1 `members` / `member_roles`, §10), minority reports are made in the app through
   `POST /api/proposal/<number>/minority-report {set, action: "declare" | "undeclare" | "sign" | "unsign", for?, rev?, note?, was?}` (built in #10, decided 2026-11-21):
   - **Declare** (`for`: the id of the proposal answered; `rev`: the revision the declarer read; optional `note`): any `member` or `chair` of the set declares an existing
-    open top-level proposal (anyone's: a losing alternative is often what the dissenters want, 51:67) the minority report for a top-level
+    open top-level proposal (anyone's: a losing alternative is often what the dissenters want, 51:67; the sheet names the author, unless names are hidden) the minority report for a top-level
     proposal of the same set with a standing decision, and is its first signer. A proposal is the minority report for one proposal
     at most; a proposal may be answered by several (51:71). Refused `409 already-declared`, `not-open`, `bad-substitute` (an amendment), `stale-report` (a different revision), `bad-target` (itself, an
     amendment, withdrawn or closed, itself a minority report, or not in the set), `already-answered` (a minority report already
@@ -1153,7 +1162,7 @@ type Snapshot = {
       status: string;                  // proposals.status_id: the write endpoints keep it equal to the §5 derivation (one pure function in core/; restore and seed re-check it)
       statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
       considerationHistory: ConsiderationEntry[];  // oldest first; formal wording and releases (§5)
-      stateHistory: Array<{ event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over"; by: string; date: string; note?: string; to?: string }>;  // oldest first; kept out of statusHistory (§5)
+      stateHistory: Array<{ event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone"; by: string; date: string; note?: string; to?: string; undoes?: string }>;  // oldest first; kept out of statusHistory (§5)
       placementHistory?: PlacementEntry[];  // oldest first, only when there is one: placement votes on its recommendations (§5)
       rationales?: AcceptedRationale[];  // oldest first, only when there is one: report rationales accepted after the vote (§5, #65); never a pending one or a submitter
       reportNumber?: string;           // sorted naturally (§17)
@@ -1312,7 +1321,7 @@ writer or restore cannot store text no reader can parse; `snapshot_body.body` (n
    `reply_to` (the public comment answered) and `withdrawn_at` (the author's withdraw; the row keeps the text, §9).
    The snapshot selects ordinary comments.
 10. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
-   `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'agree' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed' | 'placement' | 'correction'`),
+   `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'agree' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed' | 'placement' | 'correction' | 'held-over' | 'hold-undone'`),
    `bound_rev` (populated whenever `decided = true` or `event_kind` is `'consider'`, `'return_to_drafting'` or `'agree'`),
    `recorder_fingerprint`, `recorder_name`, `recorded_date`, `note`, `ballot`, `tally_json`,
    `roll_json`, `without_objection`, `consensus`, `as_amended`, `from_rev` (a revision of the same proposal; set on `agree` events and only on them), `reconsiders_event_id` (foreign key to the
@@ -1597,11 +1606,11 @@ may remember a selection in memory for the same ruleset only.
 2. **Combined** `#/<set>/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10` — the main
    workspace. Selection rail; document in Redline / Clean / Changes only (opened with one proposal, not presenting, it is Redline, scrolled to the first change; otherwise Changes only, each passage under its article and section headings; the view does not change by itself as the selection does; the pinned adoption guidance names the articles it answers for); conflict panel;
    procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
-   hidden, `n`/`p` jump between changes). Combined is the **what-if workspace** (decided 2026-11-19; #23): it works from the reader's own selection and Export covers only that combination, saying why when conflicts disable merged text; the committee's outputs that ignore the selection (Report, Notice, interim record, editions) live in Reports. It has the same contents list as Text for long documents, its empty state offers **Load recommended proposals** (the "Select package" rule), and its summary is headed **Convention adoption** and leads with the configured rule `detail`, the configured `label` second (both are organization data, never engine text). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9): **Propose a change** and **Amend #x** open the editor with a local copy of the selection, blank picks and insertion order as its starting sources (§9 Working passage); the editor never writes them back.
+   hidden, `n`/`p` jump between changes). Combined is the **what-if workspace** (decided 2026-11-19; #23): it works from the reader's own selection and Export covers only that combination, saying why when conflicts disable merged text; the committee's outputs that ignore the selection (Report, Notice, interim record, editions) live in Reports. **Clean** stays clean while numbering is unresolved: the warning above the document says why, and merged-text export stays off. Where some of the selected proposals are recommended and others are not, the summary names the ones that are not. Of amendments, which are never "recommended", it names only a rejected one (decided, and not to be folded in), by its status label. It has the same contents list as Text for long documents, its empty state offers **Load recommended proposals** (the "Select package" rule), and its summary is headed **Convention adoption** and leads with the configured rule `detail`, the configured `label` second (both are organization data, never engine text). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9): **Propose a change** and **Amend #x** open the editor with a local copy of the selection, blank picks and insertion order as its starting sources (§9 Working passage); the editor never writes them back.
 3. **Proposal** `#/<set>/p/<id>` — directly below the title and metadata, show **Proposed wording**
    before justification, problems and notes. Show each affected passage as it would read in
    the proposal's current revision, with its governing heading. For a deletion with no
-   replacement, identify the passage as removed. An adjacent **Redline** control shows
+   replacement, identify the passage as removed. A sentence struck while the rest of its passage stays is named under it (“Strikes: “…””). An adjacent **Redline** control shows
    the exact edits, retaining **vs parent / vs current text** where applicable. Both views
    identify unresolved blanks. The page also includes blanks and candidates, amendments with their
    decisions, alternatives, its `condition` line and minority report if any, and for an open top-level proposal not yet decided, while the set's `convention` date (§11) is still ahead, a "Next:" line (the committee decides, then it can go to the convention on that date), comments, and actions:
@@ -1614,7 +1623,7 @@ may remember a selection in memory for the same ruleset only.
    lifecycle step the person may record, and nothing else: the step (§5). **Take part and read** (below) holds every other action. The Set status sheet says it only marks where the proposal stands and that the decision records the outcome. A held-over proposal says so, with the date and the reason, at the top of its page, and on a phone its background lines (procedure, origin, condition, next step) fold under **About this proposal**. Printed, the page carries the committee name and the print date and leaves out the action buttons, the wording switches and the comment box. Filing a proposal ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. The chair's gold button is Comment, as for a
    member; the step has none, because it offers several outcomes and none is the expected one (decided 2026-12-24, #182; DESIGN §8). **Take part and read** holds **Read in context** (opens Combined
    with this proposal selected, or **Add to combination** when a selection is active), Amend and
-   Comment in view (and Sign, on a minority report the person has not signed, where it is the gold button), and one **More**
+   Comment in view (and Sign, on a minority report the person has not signed, where it is the gold button; a person who may not propose but may suggest wording has **Suggest wording** there instead of Amend, on an amendment too), and one **More**
    button for the rest the person may do: **Set status**, the chair's **Record a placement vote** on a recommendation in the
    package and **Competing versions**, **Record as agreed wording** (the chair, on an undecided item; everyone else who may
    propose gets **Preview wording**, the same preview, §9), the author's Edit, Withdraw and Restore for the author or the chair,
@@ -1648,7 +1657,8 @@ may remember a selection in memory for the same ruleset only.
      `note=<id>` opens that note. Hide and Show only are not in the link and last until reload. While one change alone is shown, its note
      offers **Show all** in place of **Show only this**; a document with one drawn change offers neither.
    - **Competing versions.** Where proposals hard-conflict, the passage shows each version stacked
-     under “N proposed versions”, and each note says which it competes with.
+     under “N proposed versions”, and each note says which it competes with. A sentence that a version adds to the same paragraph
+     is drawn inside that version, not beside the conflict as if it passed with either.
    - **Yours.** Above the text, the signed-in person's own proposals, “no reason yet” where the
      reason is missing, and **Restore** on a withdrawn one. A `redacted` instance names no author, so
      it shows neither this nor the author's own buttons; the chair's stay.
@@ -1688,8 +1698,8 @@ may remember a selection in memory for the same ruleset only.
    preview omits the Interactions appendix that a published edition carries. With nothing in the package it says why
    (naming the statuses that put a proposal there, or that none does) and links to Proposals. While a package proposal
    is behind it shows **Behind the current text** with a link to each, instead of either document. The Notice view lives here, not in
-   Combined's Export. **Where things stand** comes first, for every reader, on screen
-   and in print (decided 2026-12-24, #182): how many top-level proposals are in the report under each status, still to decide, with the undecided amendments counted beside them by the agenda's own test (`toDecide`, `core/meeting.ts`: "3 still to decide, and 2 amendments"; with none left, "nothing left to decide", or "nothing else to decide" before what is held over, or "no proposals yet" in an empty set; #184), how many have the vote open, and what is held over until when.
+   Combined's Export. **Where things stand** comes first on screen, for every reader (decided 2026-12-24, #182), and is not printed: since 2026-12-25 a printed
+   Report, Notice or full text carries none of the screen's working lines and is headed by its own title (“<set>: Committee Report”). It says how many top-level proposals are in the report under each status, still to decide, with the undecided amendments counted beside them by the agenda's own test (`toDecide`, `core/meeting.ts`: "3 still to decide, and 2 amendments"; with none left, "nothing left to decide", or "nothing else to decide" before what is held over, or "no proposals yet" in an empty set; #184), how many have the vote open, and what is held over until when.
    Then it separates what stops publishing (behind the current text, a required field missing, wording that cannot be verified: "The report cannot be published yet")
    from what leaves the text unsettled though it can be published (a blank left to fill, competing versions that "compete and are both in the report", "all" for three or more
    and never a status's label, since a set may name several in-report statuses, and changes to the same words: "It can be published, but the text is not settled"; decided 2026-12-25, #182). Each number links to the note, or to the full record when the text draws no note for it. A **Before you publish** section at the top of the live draft (decided 2026-12-06, #117; not on a published
@@ -1791,7 +1801,10 @@ returns to proposal creation for the same set after sign-in, subject to the pers
 Highlight-to-edit remains a shortcut, not the only way to discover drafting. This adds no second
 editor, editing format or permanent route.
 Built (#9): the chooser lists a document's headings and offers **Change this section** (the section's own wording)
-or **Add a new section after it**; **Add another change** reuses it inside the editor. A selection made while signed out
+or **Add a new section after it**; **Add another change** reuses it inside the editor. A heading is renamed with **Rename this
+heading**, in the chooser and in the heading's menu on the text: the full editor opens on the heading alone and takes the new name,
+with the heading's marks and automatic number kept as they are. **Change this section** is not offered for a heading with no wording
+of its own. A selection made while signed out
 is stashed with the route under `librecanon/return` in `sessionStorage` (JSON `{ hash, resume }`) and reopens the editor on
 return. Cancel, Close and Escape on typed wording ask first and then delete the browser's draft, unless a save's result is
 unknown, when the draft is kept. Edit and Amend open on every changed passage of every document the proposal changes,
@@ -1833,7 +1846,11 @@ selection (on a changed sentence too) turns the paragraph into a plain text fiel
 selection, or lands on a link or button, types nothing. Under the field, in the text column, the card **Your change** shows the
 old and new wording, which open proposals the words compete with, the title the app wrote (place,
 then “old” to “new”; editable), one optional line **Why?** (filed as the Justification), and
-**Propose**. Nothing is sent before that press. **Propose** files a proposal at once through
+**Propose**. The old and new wording show once they differ, and only the sentences that changed; opening the field
+scrolls the page, where needed, so that the field and card both show when they fit (typing never scrolls). A title of
+100 or more characters says how much of the 120 it uses, here and in the full editor. A change refused because another
+is open (“Propose or discard your change first.”) brings that one into view, and the note of unsent drafts links to the
+first of them. The contents list keeps marking the section being typed in while the field has the keyboard. Nothing is sent before that press, and the card’s first line says so, naming the button (“Nothing is sent until you press Propose below.”). **Propose** files a proposal at once through
 `/api/propose`, visible to everyone who can read the set; its author can withdraw and restore it.
 The typed words are kept as a local draft, survive a reload and a refused or unanswered send, and
 are shown to no one else who signs in on that browser. Each **Propose** of a new proposal, here or
@@ -1849,13 +1866,18 @@ words over for blanks, alternatives, a second passage or a fuller explanation.
 - **Changing a proposal's wording.** **Change the wording** on a note, or a click on one's own
   changed words, puts the field on that proposal's wording. The author **Save**s; a chair
   presses **Record as agreed wording** (§5), which leaves the title as it was. Neither is offered
-  while an amendment to it is under consideration (§5): the author is offered an amendment. A proposal whose
+  while an amendment to it is under consideration (§5): the author is offered an amendment. An editor already open then
+  locks its fields, and **Put the wording back** drops what was typed, blanks included, with its stored draft. A proposal whose
   wording cannot be typed in place (a blank, an amendment, one that is behind and conflicts) opens
-  the full editor. A click on someone else's changed or competing words opens their note; on touch,
-  a click on one's own does too, so the keyboard does not open unasked.
+  the full editor, and so does a new paragraph or section, on the added words alone; a sentence added inside
+  a paragraph is typed on in that paragraph. A click on someone else's changed or competing words opens their note; on touch,
+  a click on one's own does too, so the keyboard does not open unasked. Escape closes an open note and returns focus to
+  what opened it, unless the note holds typed text or an open menu.
 
 **Typing on someone else's proposal** (decided 2026-12-24; #181). The same field and card open on another person's proposal;
 who is typing and where the proposal stands decide what the button does. No one ever writes into another person's proposal by typing.
+Where the person has an open suggestion on those lines of that wording, the field starts from it and the line above says so;
+words already typed, or kept in this browser, win, and the suggestion unchanged cannot be sent again.
 
 - **One's own, being drafted:** **Save**; **Propose as an amendment** while an amendment to it is under consideration.
 - **Someone else's, being drafted:** **Suggest to** its author by name. It goes to the chair instead when the proposal has no signed-in
@@ -2268,6 +2290,7 @@ there is one. The app records results; it does not run ballots.
 | Open the vote | `POST /api/status`, `event: "consider"` | the revision shown, and the decisions above that it said it would reopen (`reopens`) |
 | An outcome | `POST /api/status`, `event: "status"` with the manner, date and ballot | the revision shown |
 | Fold in | `POST /api/proposal/<amendment>/fold` | the amendment's revision |
+| Take a hold-over back | `POST /api/proposal/<n>/hold-over/undo` | the hold named is the item's, nothing later ended or replaced it, and the item is open and undecided |
 | Hold over | `POST /api/proposal/<n>/hold-over` | the item is still open and undecided |
 | Close the vote | `POST /api/status`, `event: "return_to_drafting"` with the reason | the vote is still open |
 | Reopen | `POST /api/status` with `reconsidersEventId`, the reason and `reopens` | the decision that stood when the form was opened |
@@ -2278,7 +2301,7 @@ there is one. The app records results; it does not run ballots.
 - **No answer:** the step offers **Check the record** and never sends again by itself. An adoption that was not confirmed sends no fold.
 - **Saved but not refreshed:** the step offers **Retry refresh**.
 - **Reload, or the note closed:** an open form and its words are lost. Nothing of the step is kept in the browser.
-- **From the meeting's bar** (§5; #183): the same requests. An outcome sends today's date and no ballot, Undo is Reopen with the reason "Recorded in error" (or the Reopen form with an empty reason when a decision above it would reopen too), and leaving an adopted amendment sends Fold in. While one is in flight or unanswered the bar cannot leave the item. After a reload the current item comes back, and an adopted amendment that is not folded is still folded on leaving. A meeting open in two tabs is one meeting: each takes up what the other stores.
+- **From the meeting's bar** (§5; #183): the same requests. An outcome sends today's date and no ballot, Undo of a decision is Reopen with the reason "Recorded in error" (or the Reopen form with an empty reason when a decision above it would reopen too), Undo of a hold-over takes it back (above), and leaving an adopted amendment sends Fold in. While one is in flight or unanswered the bar cannot leave the item. After a reload the current item comes back, and an adopted amendment that is not folded is still folded on leaving. A meeting open in two tabs is one meeting: each takes up what the other stores.
 - **The record moves under an open form:** the form stays while it still applies and otherwise gives way to what the record says. If the decision or count it was opened on
   changed, the first press says so and sends nothing.
 The full record shows the set's configured recommendation rule in one line, separately from convention adoption guidance (§5). The recorder confirms the applicable rule;
@@ -3857,7 +3880,7 @@ v2:
 | Document | Reader | Contents |
 |---|---|---|
 | **Committee Report** | delegates, members | Front matter (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), items to ratify first: when the package holds both, the passed-first items (§5, §19) come first under their status label (e.g. "To ratify") and the rest under "New proposals", each part in report order (decided 2026-11-30; the same parts in the Notice, the interim download and the Reports screen), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the recommendation decision as "Recommended 9 yes, 3 no, 1 abstain · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; on the Reports screen the Report ends with **Not recommended**, a list of the decided proposals the committee left out of the package (number, title, result and date, no wording; not in editions); then the minority reports in their own section, each headed as the views of the named signers who do not concur, **not a report of the committee** (a committee report holds only what the committee agreed, RONR 51:2), opening "The undersigned, a minority of the committee…" (51:66) and noting that its presentation is by leave of the convention (51:65); the committee's own report is never called "the majority report" (51:64); **Interactions** appendix (§17); **Removed from the report** appendix: each open recommendation a carried placement vote removed (§5), with the recommendation decision it removed and that vote (each with its count, roll and corrections) and the amendments that left with it, frozen with the edition (`cut` in `snapshot_json`; not in the Notice; no wording, since a cut item is not noticed). Carried-over items appear in the package with their `origin` line; unconsidered and held proposals are identified at New term (§19, #15). |
-| **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. Each proposal opens with **the amendment stated formally**, one sentence of the kind RONR gives, "To amend Article IV, Section 2, by striking out 'March' and inserting 'April' after the words 'second Tuesday in'" (57:14); the current and proposed texts and the redline sit beneath it as parallel columns, which RONR accepts only when that exact statement is set out above them. The redline shows the item's changed passages with their headings, not the whole document (unchanged text between them opens on request). It must fairly inform members of the changes contemplated (57:14). Built with the Reports shell (#26). Each statement is generated from the edit: insert, add, strike out, and strike out and insert are used for a single run of words (12:8, 12:26, 12:46, 12:56), with the place named when the words are ambiguous; when no words locate the change within its section, as in identical sentences, the sentence is also numbered within it ("in the second sentence"), and a whole sentence quoted for striking out or as the one an insertion follows is numbered when it repeats ("the third sentence"), so each statement names one occurrence. Wording for words or sentences that occur once is unchanged; anything else is struck out and inserted as whole sentences (12:47). Paragraph forms and "substitute" are not generated (Provisional). An amendment in the package with its parent also carries the parent's change (§5), so the two statements overlap; each is accurate against the current text. |
+| **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. Each proposal opens with **the amendment stated formally**, one sentence of the kind RONR gives, "To amend Article IV, Section 2, by striking out 'March' and inserting 'April' after the words 'second Tuesday in'" (57:14); the current and proposed texts and the redline sit beneath it as parallel columns, which RONR accepts only when that exact statement is set out above them. The redline shows the item's changed passages with their headings, not the whole document (unchanged text between them opens on request). The printed live Notice shows each change once (2026-12-25): the statement, then the redline, without the current and proposed columns or the rows counting unchanged sections. It must fairly inform members of the changes contemplated (57:14). Built with the Reports shell (#26). Each statement is generated from the edit: insert, add, strike out, and strike out and insert are used for a single run of words (12:8, 12:26, 12:46, 12:56), with the place named when the words are ambiguous; when no words locate the change within its section, as in identical sentences, the sentence is also numbered within it ("in the second sentence"), and a whole sentence quoted for striking out or as the one an insertion follows is numbered when it repeats ("the third sentence"), so each statement names one occurrence. Wording for words or sentences that occur once is unchanged; anything else is struck out and inserted as whole sentences (12:47). Paragraph forms and "substitute" are not generated (Provisional). An amendment in the package with its parent also carries the parent's change (§5), so the two statements overlap; each is accurate against the current text. |
 | **Composite (optional)** | delegates | Each document as it would read under the illustrated selection: clean text, change badges in the margin, "Unofficial full text as amended — not adopted text" on every page. On the live Reports screen it is the **Full text as amended (unofficial)** tab ("Each document in full, as it would read if every recommended change is adopted. For reading only: the Notice is what members vote on."), always offered and defaulting to the recommended package, with the chair's illustration from Combined replacing that default for the screen only (publishing freezes a selection only when the publisher chooses to use the illustration; decided 2026-12-06, #123). No Composite is produced while that selection has a hard conflict: the tab then opens to the reason, the proposals involved and the two ways out (choose an illustration in Combined, or publish without a Composite). A published edition names it the same way (its button, the publish dialog and the omission line); the stored key and the download file names keep "composite". Where recommendations are alternatives, the publisher may choose an illustration and print those choices in its header, or omit the Composite. This never removes recommendations from the Report or Notice. |
 
 Front matter is edited in the app and frozen into the edition. A report rationale accepted after the
@@ -3930,14 +3953,17 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   already holds (no publishing step), so it works at a meeting and still
   works if the site is unreachable the next hour. A member keeps the file; nothing about the
   committee's work then depends on the system staying up or staying honest. Most members only want
-  to read it, so the primary download is the **report alone as a `.docx`** (the same content as
-  `report.md`, with real headings, bullets and monospace passages; Word does not render Markdown).
+  to read it, so the primary download is the **report alone as a `.docx`** (`report.md` without
+  its comments, since a Word file gets passed on, with real headings, bullets and monospace
+  passages; Word does not render Markdown). It is titled "Interim report". The Reports screen says
+  beside both buttons which of the two holds the comments.
   The **full record** is a zip:
   - `report.md` (and a print view to PDF): first the **approved package** (effective placement under §5,
     in report order), each with its id, title, status, the vote with its roll call and
     tally, who recorded it and when, the full text of its change against the current text, its
     justification, its comments, and any minority report with its signers; then every other proposal
-    and amendment briefly, with its status, so nothing is silently omitted.
+    and amendment briefly, with its status, so nothing is silently omitted. A proposal the committee
+    did not recommend also gives its result and count there, and the reason when one is recorded.
   - `snapshot.json`: the exact data the report was made from.
   - `manifest.json`: when it was made, the instance, the snapshot `revision`, and for every
     proposal its number, id and current revision, plus the SHA-256 of

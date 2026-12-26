@@ -176,6 +176,30 @@ test("an edit says the wording waits while the vote on an amendment to it is ope
   await dialog.getByRole("button", { name: "Put the wording back" }).click();
   await expect(dialog.getByLabel("Your wording").first()).not.toHaveValue("My retained draft.");
   await expect(dialog.getByRole("button", { name: "Put the wording back" })).toHaveCount(0);
+  // The stored draft goes with it: a reload brings none of the dropped words back.
+  await page.reload();
+  await recordAction(page, "Edit");
+  await expect(dialog.getByLabel("Your wording").first()).not.toHaveValue("My retained draft.");
+});
+
+test("a blank changed before the vote opened is put back too, with the wording untouched", async ({ page }) => {
+  let open = false;
+  await patch(page, (json) => {
+    if (open) voteOpenOn(json, "9", "4.1");
+  });
+  await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "amendment-pending" } }]);
+  await signIn(page, { name: "Tobias Marsh", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/4.1");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.1" });
+  await dialog.getByRole("textbox", { name: "Option 1" }).fill("20");
+  await dialog.getByLabel("Justification").fill("Why.");
+  open = true;
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Option 1" })).toHaveAttribute("readonly", "");
+  await dialog.getByRole("button", { name: "Put the wording back" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Option 1" })).toHaveValue("10");
+  await expect(dialog.getByRole("button", { name: "Put the wording back" })).toHaveCount(0);
 });
 
 test("a 401 during edit signs the person out and preserves the draft", async ({ page }) => {
@@ -340,6 +364,26 @@ test("browse and search a long section picker by keyboard without losing editor 
   await expect(editor.getByLabel("Your wording").first()).toHaveValue("Rule 8.3.");
   await expect(editor.getByLabel("Your wording").last()).toHaveValue("Unsent wording.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("the chooser offers to rename a heading, and no change to a heading with no wording of its own (W1)", async ({ page }) => {
+  await patch(page, (snapshot) => {
+    const set = birthdayParty(snapshot);
+    const text = "# Rules\n\n## First article\n\n## Second article\n\n### Its section\n\nFirst rule.\n";
+    set.documents[0].base = { text, sha: createHash("sha256").update(text).digest("hex") };
+    set.proposals = [];
+  });
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "New proposal", exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  await chooseSection(chooser, "Its section");
+  await expect(chooser.getByRole("button", { name: "Change this section" })).toBeVisible();
+  await chooseSection(chooser, "First article");
+  await expect(chooser.getByRole("button", { name: "Rename this heading" })).toBeVisible();
+  await expect(chooser.getByRole("button", { name: /^Change this/ })).toHaveCount(0);
+  await chooser.getByRole("button", { name: "Rename this heading" }).click();
+  await expect(page.getByLabel(/^New name for/)).toHaveValue("First article");
 });
 
 test("a new proposal with no reasons asks once: Add reasons goes to the field, File anyway files it", async ({ page }) => {
@@ -524,6 +568,19 @@ test("preview shows context and expands without changing wording", async ({ page
   await expect(wording).toHaveValue(value);
   await wording.fill(value + " Additional wording.");
   await expect(preview.getByText("Additional wording.")).toBeVisible();
+});
+
+test("the preview on a phone keeps the items of a list on lines of their own", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/birthday-party/text");
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
+  await fullEditor(page);
+  const dialog = page.getByRole("region", { name: "Propose a change" });
+  await dialog.getByLabel("Your wording").first().fill("A quorum is:\n\n(a) one-fourth of the members; and\n\n(b) the Chair.");
+  const added = dialog.getByRole("region", { name: "Preview of this motion" }).locator("p", { has: page.locator("ins") });
+  await expect(added.filter({ hasText: "(a)" })).not.toContainText("(b)");
+  await expect(added.filter({ hasText: "(b)" })).toBeVisible();
 });
 
 for (const viewport of [

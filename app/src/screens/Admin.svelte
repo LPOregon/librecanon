@@ -379,7 +379,9 @@
     editing = null;
     current = undefined;
     await tick();
-    if (was) document.querySelector<HTMLElement>(`tr[data-person="${was.id}"] [data-edit="${was.kind}"]`)?.focus();
+    const opener = was && document.querySelector<HTMLElement>(`tr[data-person="${was.id}"] [data-edit="${was.kind}"]`);
+    opener?.closest("details")?.setAttribute("open", ""); // the row was redrawn, so its "More" is shut again
+    opener?.focus();
   };
   const escapeCancels = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || busy || e.isComposing || e.defaultPrevented) return;
@@ -843,40 +845,45 @@
                     >
                       Add address again
                     </button>{/if}
-                  <button
-                    class="btn is-plain"
-                    disabled={busy || blocked}
-                    aria-label={`Rename ${p.name}`}
-                    data-edit="name"
-                    onclick={() => void edit(p, "name")}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    class="btn is-plain"
-                    disabled={busy || blocked}
-                    aria-label={`Change the address of ${p.name}`}
-                    data-edit="address"
-                    onclick={() => void reveal(p)}
-                  >
-                    Change address
-                  </button>
-                  {#if isAdmin}<button
-                      class="btn is-plain"
-                      disabled={busy || blocked}
-                      aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`}
-                      onclick={() => askAdmin(p, !p.admin)}
-                    >
-                      {p.admin ? "Remove admin" : "Make admin"}
-                    </button>{/if}
-                  <button
-                    class="btn is-plain is-danger"
-                    disabled={busy || blocked}
-                    aria-label={`Remove ${p.name}`}
-                    onclick={() => askRemove(p)}
-                  >
-                    Remove…
-                  </button>
+                  <details class="more">
+                    <summary class="btn is-plain" aria-label={`More actions for ${p.name}`}>More</summary>
+                    <div class="toolbar">
+                      <button
+                        class="btn is-plain"
+                        disabled={busy || blocked}
+                        aria-label={`Rename ${p.name}`}
+                        data-edit="name"
+                        onclick={() => void edit(p, "name")}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        class="btn is-plain"
+                        disabled={busy || blocked}
+                        aria-label={`Change the address of ${p.name}`}
+                        data-edit="address"
+                        onclick={() => void reveal(p)}
+                      >
+                        Change address
+                      </button>
+                      {#if isAdmin}<button
+                          class="btn is-plain"
+                          disabled={busy || blocked}
+                          aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`}
+                          onclick={() => askAdmin(p, !p.admin)}
+                        >
+                          {p.admin ? "Remove admin" : "Make admin"}
+                        </button>{/if}
+                      <button
+                        class="btn is-plain is-danger"
+                        disabled={busy || blocked}
+                        aria-label={`Remove ${p.name}`}
+                        onclick={() => askRemove(p)}
+                      >
+                        Remove…
+                      </button>
+                    </div>
+                  </details>
                 {/if}
               </td>
             </tr>
@@ -1255,6 +1262,16 @@
     flex-wrap: wrap;
     gap: var(--s-3);
     align-items: center;
+  }
+  /* "More" stays where it was pressed; what it holds takes its own line in the cell. */
+  .more {
+    display: contents;
+  }
+  .more::details-content {
+    flex-basis: 100%;
+  }
+  .more:not([open])::details-content {
+    display: none;
   }
   h4 {
     margin-top: var(--s-6);

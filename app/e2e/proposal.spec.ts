@@ -194,6 +194,13 @@ test("hunk note omits the proposal's own attribution", async ({ page }) => {
   await expect(note).toHaveCount(0);
 });
 
+test("a sentence added above a paragraph the proposal also rewrites does not repeat that paragraph in its old words", async ({ page }) => {
+  await page.goto("/#/birthday-party/p/5");
+  await expect(page.getByText(/^Strikes: /)).toBeVisible();
+  await expect(page.locator(".doc .insertion-context")).toHaveCount(0);
+  await expect(page.locator(".doc p", { hasText: "The nominee for a public office" })).toHaveCount(1);
+});
+
 test("blank is a slot; the picker lives in the note", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.1");
   const hunk = page.locator(".doc .hunk", { has: page.locator(".blank") }).first();
@@ -1550,4 +1557,73 @@ test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-f
   await expect
     .poll(() => sent.find((x) => x.path === "/api/propose")?.body)
     .toMatchObject({ set: "birthday-party", refiledFrom: 5, title: "Re-filed wording" });
+});
+
+test("proposed wording says which sentence is only struck (W7)", async ({ page }) => {
+  await page.goto("/#/birthday-party/p/5");
+  await expect(
+    page.getByText("Strikes: “Failing that, a sustaining member who has a majority and the most votes is the nominee.”"),
+  ).toBeVisible();
+});
+
+// DESIGN §8: below 64rem the aside's buttons are the bar, so the stage line stands right on it at the foot of the page.
+test("the stage line sits on the action bar at the foot of a phone page", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 850 });
+  await signIn(page, { name: AUTHOR, roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/4.2");
+  const line = stageZone(page).locator(".stage");
+  await expect(page.locator(".action-bar")).toContainText("Read in context");
+  const gap = async () => {
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    const box = (await line.boundingBox())!;
+    return (await page.locator(".action-bar").boundingBox())!.y - (box.y + box.height);
+  };
+  await expect.poll(gap).toBeLessThanOrEqual(16);
+  expect(await gap()).toBeGreaterThanOrEqual(0);
+});
+
+for (const [who, parent, extra] of [
+  ["someone else", { state: "withdrawn" }, {}],
+  [AUTHOR, { state: "withdrawn" }, { behind: { onto: "adopted", result: "conflict" } }],
+  [AUTHOR, { state: "open" }, {}],
+] as const)
+  test(`no filing again as a proposal: signed in as ${who}, parent ${parent.state}${"behind" in extra ? ", in conflict" : ""}`, async ({
+    page,
+  }) => {
+    await patch(page, (json) => {
+      Object.assign(proposal(json, "4.2"), { cycle: "2027" }, parent);
+      Object.assign(
+        proposal(json, "4.4"),
+        { state: "withdrawn", cycle: "2027", parentId: "4.2", author: AUTHOR, status: "pending" },
+        extra,
+      );
+    });
+    await signIn(page, { name: who });
+    await page.goto("/#/birthday-party/p/4.4");
+    await expect(page.locator(".avatar")).toBeVisible(); // signed in, so the author's actions are decided
+    await expect(stageZone(page).locator(".stage")).toBeVisible();
+    const more = page.getByRole("complementary", { name: "Actions and history" }).getByRole("button", { name: "More actions" });
+    if (await more.isVisible()) await more.click();
+    await expect(page.getByRole("button", { name: "File as a new proposal" })).toHaveCount(0);
+  });
+
+test("an amendment withdrawn with its parent is filed again as a proposal, its own wording typed in (C4)", async ({ page }) => {
+  await patch(page, (json) => {
+    for (const id of ["4.2", "4.4"]) Object.assign(proposal(json, id), { state: "withdrawn", cycle: "2027" });
+    Object.assign(proposal(json, "4.4"), { parentId: "4.2", author: AUTHOR, status: "pending" });
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.4");
+  await recordAction(page, "File as a new proposal");
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  await expect(editor.getByLabel("Your wording").first()).toHaveValue(/by email at least thirty days/);
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toBe("/api/propose");
+  expect(sent[0]!.body).toMatchObject({ title: "Electronic convention notice" });
+  expect(sent[0]!.body).not.toHaveProperty("parent");
+  expect(sent[0]!.body).not.toHaveProperty("refiledFrom");
+  expect(JSON.stringify(sent[0]!.body)).toContain("by email at least thirty days");
+  expect(JSON.stringify(sent[0]!.body)).not.toContain("forty-five"); // the parent's other change stays behind
 });

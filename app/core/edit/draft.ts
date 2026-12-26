@@ -5,6 +5,7 @@ import { sha256Hex } from "../hash";
 import type { Edit } from "../merge/difflib";
 import { splitlines } from "../merge/merge";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
+import { adoptedRange } from "./workbench";
 
 export type DraftChange = { doc: string; baseSha: string; text: string };
 
@@ -135,6 +136,22 @@ export function unsentDrafts(keys: Iterable<string>, owner: string | undefined, 
   const seen = new Set<string>();
   for (const k of keys) if (k.startsWith(`${mine}${set}/`)) seen.add(k.slice(0, k.lastIndexOf("/")));
   return seen.size;
+}
+
+/** Where the first of the person's unsent drafts was typed, in adopted lines; null when none is on a passage of the set. */
+export function unsentDraftAt(set: SetSnapshot, keys: string[], owner: string | undefined): { doc: string; line: number } | null {
+  const mine = owner ? `${ownedDraftPrefix(owner)}${set.id}/` : "";
+  const found: Array<{ doc: string; line: number }> = [];
+  for (const key of mine ? keys.filter((k) => k.startsWith(mine)) : []) {
+    const [doc, target, , span] = key.slice(mine.length).split("/") as [string, string, string, string];
+    const [start, end] = span.split("-").map(Number) as [number, number];
+    // A draft on a proposal is keyed by that proposal's lines.
+    const on = set.proposals.find((p) => p.id === target.replace(/-r\d+$/, ""));
+    if (target !== "adopted" && !on) continue;
+    found.push({ doc, line: on ? adoptedRange(on.edits[doc] ?? [], [start, end])[0] : start });
+  }
+  const order = (doc: string) => set.documents.findIndex((d) => d.id === doc);
+  return found.sort((a, b) => order(a.doc) - order(b.doc) || a.line - b.line)[0] ?? null;
 }
 
 /** This person's stored drafts of this set that nothing reopens (the text or proposal revision changed, or the proposal closed to them), so their words are shown to copy. */

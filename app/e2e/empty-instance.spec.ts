@@ -103,10 +103,12 @@ test("before any set exists, an admin invites a founding chair or another admin 
   await page.getByRole("button", { name: "Add the address of Fran Founder again" }).click();
   await expect(page.getByRole("radio", { name: "Founding chair" })).toBeChecked();
 
+  await page.getByLabel("More actions for Ada Admin").click();
   await page.getByRole("button", { name: "Remove admin from Ada Admin" }).click();
   await page.getByRole("dialog", { name: "Stop Ada Admin being an admin?" }).getByRole("button", { name: "Remove admin" }).click();
   await expect(page.getByRole("alert")).toContainText("Give them a role on a set's Admin page first");
 
+  await page.getByLabel("More actions for Bea Member").click();
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
   const dialog = page.getByRole("dialog", { name: "Remove Bea Member?" });
   await expect(dialog.getByRole("button", { name: "Remove from this set" })).toHaveCount(0);

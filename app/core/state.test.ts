@@ -449,10 +449,11 @@ describe("passive reads", () => {
 
 describe("foreground and passive reads share one view of who may read", () => {
   it.each(["public", "private"] as const)("reads as nobody after sign-out for a %s instance", async (visibility) => {
-    const { accessRefused, forgetRecord, getCommentForm, refreshSnapshot, snapshot } = await import("./state");
+    const { accessRefused, forgetRecord, getCommentForm, lastSitting, refreshSnapshot, snapshot } = await import("./state");
     const { SnapshotRefused } = await import("./snapshotRefused");
     await refreshSnapshot(async () => fixture(5));
     getCommentForm("set", 1).body = "Unsent comment";
+    lastSitting.set({ set: "set", date: "2026-12-19", ballot: "December email ballot" });
     const signedOut = { ...fixture(6), visibility };
     loadSnapshot.mockImplementationOnce(async (_held, credentials) => {
       expect(credentials).toBe("omit");
@@ -461,6 +462,7 @@ describe("foreground and passive reads share one view of who may read", () => {
     });
     forgetRecord();
     expect(getCommentForm("set", 1).body).toBe("");
+    expect(lastSitting.get()).toBeNull();
     expect(snapshot.get()).toBeNull();
     if (visibility === "private") {
       await expect(refreshSnapshot()).rejects.toBeInstanceOf(SnapshotRefused);

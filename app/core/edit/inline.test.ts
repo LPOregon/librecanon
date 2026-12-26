@@ -112,6 +112,9 @@ describe("changeTitle", () => {
     expect(changeTitle(fixture, DOC, 246, "is one-fourth of its members", "is one-half of its members")).toBe(
       "Article XI: “one-fourth of its” to “one-half of its”",
     );
+    expect(changeTitle(fixture, DOC, 246, "shall be a Vice-Chair of it", "shall be two Vice-Chairs of it")).toBe(
+      "Article XI: “a Vice-Chair of it” to “two Vice-Chairs of it”",
+    );
     expect(title(246, "may not vote", `${"x".repeat(200)}`)).toHaveLength(120);
     const emoji = [0, 1].map((n) => title(246, "may not vote", "x".repeat(n) + "\u{1F600}".repeat(100)));
     for (const cut of emoji) expect(cut).not.toMatch(/[\uD800-\uDFFF]/u);

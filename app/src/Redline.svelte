@@ -2,12 +2,14 @@
   import {
     sentenceDiff,
     editBlocks,
+    paragraphsOf,
     mapEditBlanks,
     bodyStart,
     groupHunks,
     insertionContext,
     mergedBlankValue,
     lineParts,
+    peeled,
     cleanPieces,
     passageBlocks,
     proposedPassage,
@@ -18,6 +20,7 @@
     removedHeadingOf,
     renamedOnly,
     renumberedFrom,
+    struckSentences,
     type BlankDef,
     type BlankPart,
     type Changed,
@@ -380,15 +383,17 @@
 {/snippet}
 
 {#snippet diffParts(parts: DiffPart[], owners: string[])}
-  {#each separated(parts) as p, i (i)}
-    {#if p.change === "ins"}<ins>{@render marks(p.tokens, owners)}</ins>
-    {:else if p.change === "del"}<del>{@render marks(p.tokens, [])}</del>
+  {@const shown = separated(parts)}
+  {#each shown as p, i (i)}
+    {@const [lead, run, tail] = peeled(shown, i)}
+    {#if p.change === "ins"}{lead}<ins>{@render marks(run, owners)}</ins>{tail}
+    {:else if p.change === "del"}{lead}<del>{@render marks(run, [])}</del>{tail}
     {:else}{@render marks(p.tokens, owners)}{/if}
   {/each}
 {/snippet}
 
 {#snippet editPara(s: Extract<Changed, { kind: "edit" }>)}
-  {#each editBlocks(base.slice(...s.base), s) as b, i (i)}
+  {#each editBlocks(base.slice(...s.base), s).flatMap((b) => (b.level ? [b] : paragraphsOf(b.parts))) as b, i (i)}
     {#if b.level === 2}<h2>{@render diffParts(b.parts, s.from)}</h2>
     {:else if b.level === 3}<h3>{@render diffParts(b.parts, s.from)}</h3>
     {:else}<p>{@render diffParts(b.parts, s.from)}</p>{/if}
@@ -445,17 +450,20 @@
 
 {#snippet hunkBlock(h: Hunk, index: number, headed = proposalView)}
   {@const insertion = proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit")}
-  {@const context = insertion ? insertionContext(base, h.baseStart) : null}
+  {@const near = insertion ? insertionContext(base, h.baseStart) : null}
+  <!-- A paragraph that another change rewrites is shown there, not a second time here in its old words. -->
+  {@const context =
+    near && !segments.some((s) => s.kind !== "base" && s.base[0] < s.base[1] && s.base[0] < near[1] && s.base[1] > near[0]) ? near : null}
   {@const hidden = h.segments.some((s) => covered(...s.base, s.kind === "edit" ? s.lines : undefined))}
   {#if headed}
     <!-- A heading the change before this one has just shown as renamed is not printed a second time above the next change. -->
     {@const above = hunkAbove.get(h)}
     {@const articleOf = (x: Hunk) => contextOf(x).filter((line) => line.startsWith("## "))}
     <!-- Only under the same article: another article's section of the same name is a different heading. -->
+    {@const renamed = above && renumberedFrom(base, above).length ? above.segments.flatMap((s) => (s.kind === "edit" ? s.lines : [])) : []}
+    <!-- An article's own name is its alone, and a renamed article heading has no article above it to compare. -->
     {@const said =
-      above && renumberedFrom(base, above).length && articleOf(above).join("\n") === articleOf(h).join("\n")
-        ? above.segments.flatMap((s) => (s.kind === "edit" ? s.lines : []))
-        : []}
+      renamed.length && articleOf(above!).join("\n") !== articleOf(h).join("\n") ? renamed.filter((l) => l.startsWith("## ")) : renamed}
     <!-- Changes only: the article the change before this one stands under is not printed again above its next section. -->
     {@const article = mode === "changes-only" && above ? articleOf(above) : []}
     {#each contextOf(h).filter((line) => !said.includes(line) && !article.includes(line)) as line, i (i)}
@@ -506,6 +514,7 @@
       {:else}<p>
           Passage removed{removedHeading ? `: ${removedHeading}` : ""}.
         </p>{/if}
+      {#each struckSentences(base, h.segments) as line, i (i)}<p class="meta">Strikes: “{line}”</p>{/each}
       {@const was = renumberedFrom(base, h)}
       {@const renamed = renamedOnly(base, h)}
       {#if was.length}<p class="meta">{renamed ? "Renamed" : "Renumbered"} (was {was.join("; ")}).</p>{/if}

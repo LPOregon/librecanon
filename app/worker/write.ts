@@ -35,7 +35,7 @@ import { members } from "./members";
 import { minorityReport, reportOrder } from "./reports";
 import { settings } from "./settings";
 import { propose, edit } from "./propose";
-import { holdOver, relate, withdraw } from "./lifecycle";
+import { holdOver, relate, undoHoldOver, withdraw } from "./lifecycle";
 import { publishEdition } from "./editions";
 import { fold } from "./fold";
 import { rebase } from "./rebase";
@@ -336,6 +336,13 @@ const ROUTES: Route[] = [
     keys: ["set", "to", "note", "date"],
     maxBytes: 10_000,
     run: holdOver,
+  },
+  {
+    label: "hold-over-undo",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/hold-over\/undo$/,
+    keys: ["set", "event", "date"],
+    maxBytes: 10_000,
+    run: undoHoldOver,
   },
   {
     label: "alternatives",

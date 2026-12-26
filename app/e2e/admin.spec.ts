@@ -6,6 +6,12 @@ import { expect, test } from "@playwright/test";
 import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, signIn } from "./helpers";
 
 const admin = { name: "Ruth Root", admin: true, roles: {} };
+/** A row keeps its rarer actions under "More"; open it, unless closing an edit already has. */
+const more = async (page: import("@playwright/test").Page, name: string) => {
+  await expect(page.getByRole("table").getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  const summary = page.getByRole("table").getByLabel(`More actions for ${name}`);
+  if (!(await summary.evaluate((el) => (el.parentElement as HTMLDetailsElement).open))) await summary.click();
+};
 
 const backupFile = (visibility = "private", extra = {}) => ({
   format: BACKUP_FORMAT,
@@ -150,6 +156,7 @@ test("an admin can also make chairs and admins, and is told when the sign-in lis
   await page.getByLabel("Name", { exact: true }).fill("A Person");
   await page.getByRole("button", { name: "Add person" }).click();
   await expect(page.getByRole("status")).toContainText("could not be updated");
+  await more(page, "Bea Member");
   await page.getByRole("button", { name: "Make admin Bea Member" }).click();
   await page.getByRole("dialog", { name: "Make Bea Member an admin?" }).getByRole("button", { name: "Make admin" }).click();
   await expect.poll(() => sent.map((s) => s.body["action"])).toEqual(["add", "set-admin"]);
@@ -165,6 +172,7 @@ test("a people editor takes focus on open and gives it back to its button on Esc
   await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   const rename = page.getByRole("button", { name: "Rename Bea Member" });
+  await more(page, "Bea Member");
   await rename.click();
   await expect(page.getByLabel("New name")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -177,6 +185,7 @@ test("a people editor takes focus on open and gives it back to its button on Esc
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(role).toBeFocused();
 
+  await more(page, "Bea Member");
   await rename.click();
   await page.getByLabel("New name").fill("Beatrice Member");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -209,12 +218,14 @@ test("a chair changes a role, renames and removes a person from the table withou
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Role changed.");
 
+  await more(page, "Bea Member");
   await page.getByRole("button", { name: "Rename Bea Member" }).click();
   await expect(page.getByText("Earlier records keep the name they were written with.").first()).toBeVisible();
   await page.getByLabel("New name").fill("Beatrice Member");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Renamed.");
 
+  await more(page, "Bea Member");
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
   const sheet = page.getByRole("dialog", { name: "Remove Bea Member?" });
   await expect(sheet).toContainText("takes away Bea Member's role in");
@@ -242,6 +253,7 @@ test("an admin removes a person from the whole instance from the confirmation, a
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("table").getByRole("row", { name: /No Role/ })).toContainText("No role in");
   await expect(page.getByLabel("Confirm a large removal")).toHaveCount(0);
+  await more(page, "Bea Member");
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
   await page.getByRole("dialog", { name: "Remove Bea Member?" }).getByRole("button", { name: "Remove entirely" }).click();
   await expect(page.getByRole("status")).toContainText("5 addresses are still on the sign-in list");
@@ -260,6 +272,7 @@ test("a chair is told an admin must confirm a held removal, and is not offered t
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 5 } } }]);
   await page.goto("/#/birthday-party/admin");
+  await more(page, "Bea Member");
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
   await page.getByRole("dialog", { name: "Remove Bea Member?" }).getByRole("button", { name: "Remove from this set" }).click();
   await expect(page.getByRole("status")).toContainText("until an admin confirms");
@@ -847,6 +860,7 @@ test("a chair changes a person's address: the current one is shown, the new one 
   ]);
   await page.goto("/#/birthday-party/admin");
   const change = page.getByRole("button", { name: "Change the address of Bea Member" });
+  await more(page, "Bea Member");
   await change.click();
   await expect(page.getByText("Signs in now as bea.old@example.org.")).toBeVisible();
   await expect(page.getByLabel("New address")).toBeFocused(); // still there once the read finishes
@@ -939,6 +953,7 @@ test("typed settings survive a roster action: only a save or a recovery refills 
   const sent = await mockWrites(page);
   await page.goto("/#/admin");
   await page.getByLabel("Organization name").fill("Typed, not saved");
+  await more(page, "Bea Member");
   await page.getByRole("button", { name: "Make admin Bea Member" }).click();
   await page.getByRole("dialog", { name: "Make Bea Member an admin?" }).getByRole("button", { name: "Make admin" }).click();
   await expect.poll(() => sent.length).toBe(1);
@@ -1697,7 +1712,7 @@ test("returning from the file picker keeps the Import form, its scroll place and
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   await page.goto("/#/admin");
-  await expect(page.getByRole("cell", { name: "Bea Member" })).toBeVisible(); // the roster arrives after the page: measure once it has
+  await expect(page.getByRole("rowheader", { name: "Bea Member" })).toBeVisible(); // the roster arrives after the page: measure once it has
   const input = page.locator('input[type="file"][multiple]');
   await input.scrollIntoViewIfNeeded();
   const field = (await input.elementHandle())!;
@@ -1723,4 +1738,20 @@ test("returning from the file picker keeps the Import form, its scroll place and
   await expect(page.getByRole("button", { name: "Check and import" })).toBeVisible();
   expect(await field.evaluate((el: HTMLInputElement) => [el.isConnected, el.files?.length])).toEqual([true, 1]);
   expect(await page.evaluate(() => window.scrollY)).toBe(at);
+});
+
+// DESIGN §8: a row shows the two common actions; the rarer ones are under its "More", and closing an edit leaves focus on a button in sight.
+test("a person's rarer actions are under More on their row", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, [{ id: 2, name: "Bea Member", role: "member" }]);
+  await page.goto("/#/birthday-party/admin");
+  const row = page.getByRole("table").getByRole("row", { name: /Bea Member/ });
+  await expect(row.getByRole("button", { name: "Change role of Bea Member" })).toBeVisible();
+  for (const name of ["Rename Bea Member", "Change the address of Bea Member", "Make admin Bea Member", "Remove Bea Member"])
+    await expect(page.getByRole("button", { name })).toBeHidden();
+  await more(page, "Bea Member");
+  await page.getByRole("button", { name: "Rename Bea Member" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Rename Bea Member" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Rename Bea Member" })).toBeVisible();
 });

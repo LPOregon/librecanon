@@ -42,6 +42,8 @@ async function record(page: Page, ids: string[], setup: (json: any) => void = ()
       };
     if (path.endsWith("/hold-over"))
       return (json) => number(json, n).stateHistory.push({ id, event: "held-over", by, date: b["date"], to: b["to"], note: b["note"] });
+    if (path.endsWith("/hold-over/undo"))
+      return (json) => number(json, n).stateHistory.push({ id, event: "hold-undone", by, date: b["date"], undoes: String(b["event"]) });
     if (path.endsWith("/agree"))
       return (json) => {
         const p = number(json, n);
@@ -127,7 +129,7 @@ const bar = (page: Page) => page.getByRole("region", { name: "Meeting", exact: t
 const press = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true }).click();
 const what = (page: Page) => bar(page).locator(".what");
 const counter = (page: Page) => bar(page).locator(".meta", { hasText: / decided$/ });
-const agenda = (page: Page) => bar(page).getByRole("button", { name: /^(Go to item|Close the list)$/ });
+const agenda = (page: Page) => bar(page).getByRole("button", { name: /^(List of items|Close the list)$/ });
 const minutes = (page: Page) => page.getByRole("region", { name: /^For the minutes/ });
 const note = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
 const toText = async (page: Page, query = "") => {
@@ -197,13 +199,16 @@ for (const [name, viewport] of [
     await bar(page).getByLabel("Abstain", { exact: true }).fill("0");
     await press(page, "Record count");
 
-    // Agreed wording keeps the item, which is then decided. A new paragraph opens the full editor.
+    // Agreed wording keeps the item, which is then decided. Added words take a click and are typed on in their paragraph.
     await expect(counter(page)).toHaveText("Item 3 of 5 · 2 decided");
+    await page.locator(".doc ins[data-owners='2']").first().click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(/one-fourth of its members\. The Secretary shall send/);
+    await page.getByRole("region", { name: "Your change" }).getByRole("button", { name: "Discard" }).click();
     await note(page, "2").getByRole("button", { name: "Change the wording" }).click();
-    const whole = page.getByRole("textbox", { name: "Your wording" });
-    await whole.fill(`${await whole.inputValue()} Agreed at the table.`);
-    await page.getByRole("button", { name: "Record as agreed wording" }).click();
-    await expect(whole).toHaveCount(0);
+    await field.fill(`${await field.inputValue()} Agreed at the table.`);
+    await page.getByRole("region", { name: "Your change" }).getByRole("button", { name: "Record as agreed wording" }).click();
+    await expect(field).toHaveCount(0);
     await expect(counter(page)).toHaveText("Item 3 of 5 · 2 decided");
     await decide(page, "Recommended");
 
@@ -215,7 +220,7 @@ for (const [name, viewport] of [
     await expect(counter(page)).toHaveText("Item 5 of 5 · 3 decided");
     await decide(page, "Not recommended");
 
-    await expect(what(page)).toHaveText("Nothing left to decide. 1 held over.");
+    await expect(what(page)).toHaveText("Nothing is left to decide. 1 held over.");
     await expect(bar(page).getByRole("button", { name: "Next item" })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await press(page, "End meeting");
@@ -231,6 +236,10 @@ for (const [name, viewport] of [
       "#3 held over until 14 Jan 2099 (Waiting for the treasurer)",
       "#5 Not recommended, by consensus",
     ]);
+
+    // Every write carries the chair's own day: without one the Worker takes the UTC day.
+    const day = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+    expect(world.sent.filter((s) => s.path.endsWith("/agree")).map((s) => s.body["date"])).toEqual([day, day]);
 
     await page.reload();
     await expect(minutes(page).getByRole("listitem")).toHaveCount(7);
@@ -471,6 +480,40 @@ test("a lost hold-over goes on once the record shows it", async ({ page }) => {
   expect(world.sent).toHaveLength(1);
 });
 
+test("Undo takes a hold-over back, and the item is on the agenda again and undecided", async ({ page }) => {
+  const world = await record(page, ["1", "2"]);
+  await start(page);
+  await press(page, "Hold over");
+  await bar(page).locator('input[type="date"]').fill("2099-01-14");
+  await bar(page).getByLabel("Why?").fill("waiting for counsel");
+  await bar(page).locator("form button.btn:not(.is-plain)").click();
+  await expect(what(page)).toContainText("#2");
+  await expect(bar(page)).toContainText("Last recorded: #1, held over.");
+  await press(page, "Undo");
+  await expect(what(page)).toContainText("#1");
+  await expect(bar(page)).not.toContainText("Last recorded");
+  await expect(bar(page).getByRole("button", { name: "Hold over" })).toBeEnabled();
+  expect(world.paths()).toEqual(["proposal/1/hold-over", "proposal/1/hold-over/undo"]);
+  expect(world.sent[1]).toMatchObject({ body: { set: "birthday-party", event: 100 } });
+});
+
+test("a lost Undo of a hold-over is settled by checking the record", async ({ page }) => {
+  const world = await record(page, ["1", "2"]);
+  world.refuse({ path: /hold-over\/undo$/, lost: true, applied: true });
+  await start(page);
+  await press(page, "Hold over");
+  await bar(page).locator('input[type="date"]').fill("2099-01-14");
+  await bar(page).getByLabel("Why?").fill("waiting for counsel");
+  await bar(page).locator("form button.btn:not(.is-plain)").click();
+  await press(page, "Undo");
+  await expect(bar(page).getByRole("button", { name: "Next item" })).toBeDisabled();
+  await bar(page).getByRole("button", { name: /check/i }).click();
+  await expect(bar(page).getByRole("button", { name: "Next item" })).toBeEnabled();
+  await expect(what(page)).toContainText("#1");
+  await expect(bar(page)).not.toContainText("Last recorded");
+  expect(world.sent).toHaveLength(2);
+});
+
 test("a fold that never reached the record is tried again, also by End meeting", async ({ page }) => {
   const world = await record(page, ["1", "1a"]);
   world.refuse({ path: /\/fold$/, error: "stale-revision" });
@@ -534,7 +577,7 @@ test("what joins a finished agenda is offered, and an ended meeting resumes as o
   const world = await record(page, ["1", "2"], (json) => (proposal(json, "2").state = "withdrawn"));
   await start(page);
   await decide(page, "Recommended");
-  await expect(what(page)).toHaveText(/Nothing left to decide/);
+  await expect(what(page)).toHaveText(/Nothing is left to decide/);
   await press(page, "End meeting");
   await expect(minutes(page)).toBeVisible(); // ending reads the record again: #2 comes back only after that
   world.also((json) => (proposal(json, "2").state = "open"));
@@ -616,12 +659,17 @@ test("the current item's own words are drawn where it competes with others", asy
 });
 
 test("the current item's step is only in the bar", async ({ page }) => {
-  await record(page, ["1", "1a", "2"]);
+  // #2's vote is open, so its card has the result buttons.
+  await record(page, ["1", "1a", "2"], (json) => (proposal(json, "2").locked = true));
   await start(page);
   await expect(note(page, "1").locator(".note-head")).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator('[data-step="1a"]')).toHaveCount(1);
   await expect(bar(page).locator('[data-step="1a"]')).toBeVisible();
   await expect(note(page, "1").locator('[data-step="1"]')).toBeVisible();
+  // A card that is not the bar's item says so before its result buttons; the bar's item offers another version.
+  await note(page, "2").click();
+  await expect(note(page, "2").locator('[data-step="2"]')).toContainText("This is #2, not the item in the bar.");
+  await expect(bar(page).getByRole("link", { name: "Propose another version" })).toHaveAttribute("href", "#/birthday-party/p/1a");
 });
 
 test("a meeting ended in another tab ends here", async ({ page, context }) => {
@@ -723,3 +771,138 @@ for (const [name, viewport] of [
     });
     expect(end).toBeLessThanOrEqual((await bar(page).boundingBox())!.y);
   });
+
+test("Next and Previous walk the same list, and Next stops at its end", async ({ page }) => {
+  await record(page, ["1", "2", "3"]);
+  await start(page);
+  await press(page, "Next item");
+  await press(page, "Hold over");
+  await bar(page).locator('input[type="date"]').fill("2099-01-14");
+  await bar(page).getByLabel("Why?").fill("waiting for counsel");
+  await bar(page).locator("form button.btn:not(.is-plain)").click();
+  await expect(what(page)).toContainText("#3");
+  await press(page, "Previous item");
+  await expect(what(page)).toContainText("#2");
+  await press(page, "Previous item");
+  await expect(what(page)).toContainText("#1");
+  // The held item is still on the walk: Next does not skip what is settled.
+  await press(page, "Next item");
+  await expect(what(page)).toContainText("#2");
+  await expect(bar(page)).toContainText("Held over until");
+  await press(page, "Next item");
+  await expect(what(page)).toContainText("#3");
+  await expect(bar(page).getByRole("button", { name: "Next item" })).toBeDisabled();
+  await expect(bar(page)).toContainText("1 earlier item is left to decide.");
+  // Deciding the last goes back to what is left.
+  await decide(page, "Recommended");
+  await expect(what(page)).toContainText("#1");
+});
+
+test("the list opens at the current item, and picking that item or closing the editor shows it again", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await record(page, ["1", "1a", "2", "3", "5", "5-alt", "6", "7", "8", "9", "10", "11", "12"]);
+  await start(page);
+  const rows = bar(page).getByRole("listitem");
+  await counter(page).click();
+  await rows.last().getByRole("button").click();
+  const current = page.locator(".text-row.is-now");
+  await expect(current).toBeInViewport();
+  await counter(page).click();
+  await expect(rows.last().getByRole("button")).toBeInViewport({ ratio: 1 });
+  await expect(agenda(page)).toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(current).not.toBeInViewport();
+  await rows.last().getByRole("button").click();
+  await expect(current).toBeInViewport();
+
+  // A new paragraph opens the full editor in place of the text; its Cancel comes back to the item, far down the document.
+  await counter(page).click();
+  await rows.filter({ hasText: "#7 " }).getByRole("button").click();
+  await note(page, "7").getByRole("button", { name: "Change the wording" }).click();
+  await page.getByRole("button", { name: "Record agreed wording in the full editor" }).click();
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(current).toBeInViewport();
+});
+
+test("starting a meeting puts the way back from a Contents jump away", async ({ page }) => {
+  await record(page, ["2", "3"]);
+  await signIn(page, CHAIR);
+  await toText(page);
+  const back = page.getByRole("button", { name: "Back to where you were" });
+  // A way back to somewhere neither the Start button nor the first item is: reaching either does not count as going back.
+  await page.evaluate(() => window.scrollTo({ top: 3000, behavior: "instant" }));
+  await page.getByRole("navigation", { name: "Contents" }).getByRole("button").last().click();
+  await expect(back).toBeVisible();
+  await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+  await expect(bar(page)).toBeVisible();
+  await expect(back).toHaveCount(0);
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("a tapped button does not stay shaded", async ({ page }) => {
+    await record(page, ["1", "2", "3"]);
+    await start(page);
+    // A boxed button: a plain one paints over its hover colour anyway.
+    const next = bar(page).getByRole("button", { name: "Next item" });
+    const rest = await next.evaluate((e) => getComputedStyle(e).backgroundColor);
+    await next.tap();
+    await expect(what(page)).toContainText("#2");
+    // A real phone leaves :hover on what was tapped; headless Chromium does not, so the pointer is put there.
+    await next.hover();
+    await expect(next).toHaveCSS("background-color", rest);
+  });
+});
+
+test("words in a paragraph that a rewrite adds take a click", async ({ page }) => {
+  await record(page, ["2"], (json) => {
+    const base = birthdayParty(json).documents[0].base.text.split("\n");
+    proposal(json, "2").edits.bylaws = [[155, 156, [base[155], "", "A new closing paragraph."]]];
+  });
+  await start(page);
+  await page.locator(".doc ins[data-owners='2']", { hasText: "closing paragraph" }).click();
+  await expect(page.getByRole("textbox", { name: "Wording of this paragraph" })).toHaveValue(/A new closing paragraph\./);
+});
+
+test("on a small phone the bar lets go of the edge while a paragraph is typed on, and takes it back", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await record(page, ["1", "2"]);
+  await start(page);
+  const position = () => bar(page).evaluate((el) => getComputedStyle(el).position);
+  expect(await position()).toBe("sticky");
+  await note(page, "1").getByRole("button", { name: "Change the wording" }).click();
+  const field = page.getByRole("textbox", { name: "Wording of this paragraph" });
+  await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+  await page.keyboard.type(" Settled in the room.");
+  const card = page.getByRole("region", { name: "Your change" });
+  await expect(card.getByText("Nothing is sent until you press Record as agreed wording below.")).toBeVisible();
+  const send = card.getByRole("button", { name: "Record as agreed wording", exact: true });
+  await expect(send).toBeInViewport({ ratio: 1 });
+  const button = (await send.boundingBox())!;
+  expect(button.y + button.height).toBeLessThanOrEqual((await page.locator("nav.nav").boundingBox())!.y);
+  // Nothing lies over it: the meeting bar and the tabs are both pinned to that edge.
+  expect(
+    await send.evaluate((el) =>
+      el.contains(document.elementFromPoint(el.getBoundingClientRect().x + 2, el.getBoundingClientRect().bottom - 2)),
+    ),
+  ).toBe(true);
+  expect(await position()).toBe("static");
+  await card.getByRole("button", { name: "Discard" }).click();
+  expect(await position()).toBe("sticky");
+});
+
+test("a refused Previous item keeps the focus, after the list has been used", async ({ page }) => {
+  await record(page, ["1", "2", "3"]);
+  await start(page);
+  await agenda(page).click();
+  await bar(page).getByRole("listitem").nth(1).getByRole("button").click();
+  await expect(what(page)).toContainText("#2");
+  await press(page, "Hold over");
+  await bar(page).getByLabel("Why?").fill("waiting for counsel");
+  const previous = bar(page).getByRole("button", { name: "Previous item" });
+  await previous.click();
+  await expect(page.getByText("Record what you typed, or press Back, first.")).toBeVisible();
+  await expect(previous).toBeFocused();
+});

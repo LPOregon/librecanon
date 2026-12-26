@@ -788,3 +788,88 @@ test("a change of account while a send is on its way keeps the sender's filing k
     )
     .toContain(sent[0]!["filingKey"] as string);
 });
+
+test("a section a proposal adds opens in the full editor", async ({ page }) => {
+  await signIn(page, CHAIR);
+  await mockWrites(page);
+  await toText(page);
+  await changeOwn(page, "9");
+  await expect(page.getByRole("textbox", { name: /^Your wording/ }).first()).toHaveValue(/Absences and Vacated Seats/);
+});
+
+test("the contents keep the section being typed in as the current one", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await toText(page);
+  // The paragraph's own heading sits low in the window, so the one above it is what has been read.
+  const title = await paragraph(page, DEBT).evaluate((p) => {
+    const heading = [...document.querySelectorAll<HTMLElement>('.doc [id^="h-"]')].findLast(
+      (h) => h.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING,
+    )!;
+    window.scrollBy(0, heading.getBoundingClientRect().top - window.innerHeight * 0.6);
+    return heading.textContent!.replace(/^.*?\d+\.\s*/, "").trim();
+  });
+  const current = page.locator('[aria-current="location"]');
+  await expect(current).not.toContainText(title);
+  await paragraph(page, DEBT).click();
+  await expect(field(page)).toBeFocused();
+  await expect(current).toContainText(title);
+});
+
+test("Escape closes an open note and hands focus back, unless something is typed in it", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await toText(page);
+  const head = note(page, "7").locator(".note-head");
+  await head.click();
+  await note(page, "7").getByRole("button", { name: "Change the wording" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await expect(head).toBeFocused();
+  await head.click();
+  await note(page, "7")
+    .getByRole("button", { name: /comment/i })
+    .first()
+    .click();
+  const box = note(page, "7").getByRole("textbox").first();
+  await box.fill("Half a thought");
+  await page.keyboard.press("Escape");
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await expect(box).toHaveValue("Half a thought");
+});
+
+test("a long title says how much of the limit it has used", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await toText(page);
+  await paragraph(page, DEBT).click();
+  await retype(page, "one thousand", "two thousand");
+  await card(page).getByRole("button", { name: "Change", exact: true }).click();
+  const title = card(page).getByRole("textbox", { name: "Title" });
+  await title.fill("x".repeat(99));
+  await expect(card(page).getByText("of 120 characters")).toHaveCount(0);
+  await title.fill("x".repeat(112));
+  await expect(card(page).getByText("112 of 120 characters")).toBeVisible();
+  await card(page).getByRole("button", { name: "Open in the full editor" }).click();
+  await expect(page.getByRole("textbox", { name: /^Your wording/ }).first()).toBeVisible();
+  await expect(page.getByText("112 of 120 characters")).toBeVisible();
+  // And it counts what is typed there.
+  await page.getByRole("textbox", { name: "Title" }).fill("x".repeat(99));
+  await expect(page.getByText("of 120 characters")).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Title" }).fill("x".repeat(101));
+  await expect(page.getByText("101 of 120 characters")).toBeVisible();
+});
+
+test("an open change is brought into view when another is refused, and the unsent draft note links to it", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await toText(page);
+  await paragraph(page, DEBT).click();
+  await retype(page, "one thousand", "two thousand");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(field(page)).not.toBeInViewport();
+  await page.locator(".doc p[data-para]", { hasText: "This body is called" }).click();
+  await expect(page.getByText("Propose or discard your change first.")).toBeVisible();
+  await expect(field(page)).toBeInViewport();
+  await page.reload();
+  await expect(page.locator(".doc .line").first()).toBeVisible();
+  await page.getByRole("link", { name: "1 unsent draft" }).click();
+  await expect(paragraph(page, DEBT)).toBeInViewport();
+});

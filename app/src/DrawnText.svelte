@@ -4,7 +4,7 @@
   import type { DrawnBlock, DrawnPiece, OwnedPart } from "../core/drawn";
   import { versionsText } from "../core/edit/inline";
   import type { Edit } from "../core/merge/merge";
-  import { lineParts, separated, sentenceDiff, type BlankPart } from "../core/redline";
+  import { lineParts, peeled, separated, sentenceDiff, type BlankPart } from "../core/redline";
 
   let {
     blocks,
@@ -53,12 +53,13 @@
         {t.blank}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
-{#snippet version(
-  piece: DrawnPiece,
-  side: { lines: string[] },
-)}{#each separated(sentenceDiff(base.slice(...piece.base), side.lines)) as part, k (k)}{#if part.change === "del"}<del>
-        {@render words(part.tokens)}
-      </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}{/snippet}
+{#snippet version(piece: DrawnPiece, side: { lines: string[] })}{@const shown = separated(
+    sentenceDiff(base.slice(...piece.base), side.lines),
+  )}{#each shown as part, k (k)}{@const [lead, run, tail] = peeled(shown, k)}{#if part.change === "del"}{lead}<del>
+        {@render words(run)}
+      </del>{tail}{:else if part.change === "ins"}{lead}<ins>{@render words(run)}</ins>{tail}{:else}{@render words(
+        part.tokens,
+      )}{/if}{/each}{/snippet}
 
 {#snippet pieces(b: DrawnBlock, key: number)}
   <!-- No stray whitespace between these: the paragraph's textContent is what a selection quotes and counts occurrences in. -->
@@ -70,14 +71,17 @@
       data-base-end={ids.length && !idPrefix ? piece.base[1] : undefined}
     >
       {#if piece.kind === "parts"}
-        {#each piece.parts as part, k (k)}{#if gapBefore(piece.parts, k)}{" "}{/if}{#if part.change === "del"}<del
+        {#each piece.parts as part, k (k)}{@const [lead, run, tail] = peeled(
+            piece.parts,
+            k,
+          )}{#if gapBefore(piece.parts, k)}{" "}{/if}{#if part.change === "del"}{lead}<del
               class:is-space={part.tokens.every((t) => !("blank" in t) && t.text.trim() === "")}
               data-owners={part.owners.join(" ")}
             >
-              {@render words(part.tokens)}
-            </del>{:else if part.change === "ins"}<ins data-owners={part.owners.join(" ")}>
-              {@render words(part.tokens)}
-            </ins>{:else}{@render words(part.tokens)}{/if}{/each}
+              {@render words(run)}
+            </del>{tail}{:else if part.change === "ins"}{lead}<ins data-owners={part.owners.join(" ")}>
+              {@render words(run)}
+            </ins>{tail}{:else}{@render words(part.tokens)}{/if}{/each}
       {:else}
         {@const stack = `${key}:${i}`}
         {@const now = piece.sides.find((s) => s.id === current)}

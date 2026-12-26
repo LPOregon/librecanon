@@ -83,9 +83,19 @@ describe("drawnBlocks on the birthday-party proposals", () => {
         ["4.2", "4.3", "4.4"],
       ],
       [
-        [261, 262],
+        [260, 262],
         ["5", "5-alt"],
       ],
+    ]);
+  });
+
+  it("puts a competing version's added sentence in its version, not in the text as if it passed either way", () => {
+    const blocks = draw(only("5", "5-alt"));
+    expect(partsPieces(blocks).flatMap((p) => p.parts.filter((x) => x.change !== "same"))).toEqual([]);
+    const sides = blocks.flatMap((b) => b.pieces).flatMap((p) => (p.kind === "versions" ? p.sides : []));
+    expect(sides.map((s) => [s.id, s.lines.length, s.lines[0]!.startsWith("Nobody may be nominated")])).toEqual([
+      ["5", 2, true],
+      ["5-alt", 3, false],
     ]);
   });
 

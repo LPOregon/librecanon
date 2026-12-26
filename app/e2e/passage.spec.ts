@@ -1403,3 +1403,59 @@ test("a key written by another tab outlives typing, goes with Propose, and not w
   await expect(editor.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   expect((await storedDrafts(page)).join()).not.toContain(KEY);
 });
+
+for (const [width, height] of [
+  [390, 844],
+  [1280, 720],
+] as const)
+  test(`"Propose" is on screen after typing a change at ${width}×${height}, with only the changed sentence repeated`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await signIn(page, { name: "Jon Bell", roles: { "birthday-party": "member" } });
+    await page.goto("/#/birthday-party/text");
+    const para = page.locator(".doc p[data-para]", { hasText: "Officer elections belong to odd-year conventions" });
+    await para.evaluate((p) => window.scrollBy(0, p.getBoundingClientRect().top - 260));
+    await para.click();
+    const box = page.getByRole("textbox", { name: "Wording of this paragraph" });
+    const card = page.getByRole("region", { name: "Your change" });
+    await expect(box).toBeFocused();
+    await expect(card.locator(".change-preview")).toHaveCount(0);
+    await box.evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(t.value.length, t.value.length));
+    await page.keyboard.type(" Proxies do not count.");
+    await expect(card.locator(".change-preview")).toHaveText("Proxies do not count.");
+    const propose = card.getByRole("button", { name: "Propose" });
+    await expect(propose).toBeInViewport({ ratio: 1 });
+    // The phone's bottom nav covers the last of the window.
+    const nav = await page.locator(".nav").boundingBox();
+    const limit = width < 768 ? nav!.y : height;
+    const at = (await propose.boundingBox())!;
+    expect(at.y + at.height).toBeLessThanOrEqual(limit);
+  });
+
+// A small phone (DESIGN §7): the field scrolls inside itself, so the send button stays on the screen, above the tabs. The two
+// paragraphs run to 5 and 7 lines at these widths.
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 360, height: 740 },
+])
+  for (const words of ["Removing a member of the Appeals Committee", "Members of the Party are registered"])
+    test(`Propose stays on a ${viewport.width}x${viewport.height} phone under "${words}"`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await signIn(page, { name: "Jon Bell", roles: { "birthday-party": "member" } });
+      await page.goto("/#/birthday-party/text?view=adopted");
+      await page.locator(".doc p[data-para]", { hasText: words }).click();
+      const field = page.getByRole("textbox", { name: "Wording of this paragraph" });
+      await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+      await page.keyboard.type(" Proxies do not count.");
+      const card = page.getByRole("region", { name: "Your change" });
+      await expect(card.getByText("Nothing is sent until you press Propose below.")).toBeVisible();
+      const send = card.getByRole("button", { name: "Propose", exact: true });
+      await expect(send).toBeInViewport({ ratio: 1 });
+      const button = (await send.boundingBox())!;
+      expect(button.y + button.height).toBeLessThanOrEqual((await page.locator("nav.nav").boundingBox())!.y);
+      // Nothing lies over it: the meeting bar and the tabs are both pinned to that edge.
+      expect(
+        await send.evaluate((el) =>
+          el.contains(document.elementFromPoint(el.getBoundingClientRect().x + 2, el.getBoundingClientRect().bottom - 2)),
+        ),
+      ).toBe(true);
+    });

@@ -1,6 +1,6 @@
 <script lang="ts">
   // The card under the paragraph being typed on (SPEC §9): what will change, what it competes with, and the only buttons that send it.
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { readFiling, refusalText, saveWrite } from "../core/client";
   import { competing, drawnProposals, listed, reasonHeading, typedText } from "../core/edit/inline";
   import { touchesHunk } from "../core/edit/selection";
@@ -8,7 +8,7 @@
   import { inputProblems } from "../core/merge/blank-lines";
   import { editsOf } from "../core/merge/difflib";
   import { splitlines, type Edit } from "../core/merge/merge";
-  import { lineParts, separated, sentenceDiff, type BlankPart } from "../core/redline";
+  import { changedSentences, type BlankPart } from "../core/redline";
   import { loadPassages } from "../core/passageClient";
   import { hashFor } from "../core/route";
   import { markOwnActivity } from "../core/proposalActivity";
@@ -68,6 +68,33 @@
   let refusedStale = $state(false);
   let unconfirmed = $state(false);
   let retitling = $state(false);
+  let card = $state<HTMLElement>();
+  // When the field opens, move the page so the button stays on screen, if field and card fit. Never on a keystroke.
+  onMount(() => {
+    const frame = requestAnimationFrame(() => {
+      const field = card?.closest(".draft-row")?.querySelector("textarea");
+      if (!card || !field) return;
+      const style = getComputedStyle(card);
+      const top = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + parseFloat(style.scrollMarginTop);
+      // The phone's nav and a pinned meeting bar cover the foot of the window.
+      const bottom = Math.min(
+        window.innerHeight,
+        ...[...document.querySelectorAll(".nav, .meeting-bar")]
+          .filter((el) => getComputedStyle(el).position !== "static")
+          .map((el) => el.getBoundingClientRect().top)
+          .filter((y) => y > window.innerHeight / 2),
+      );
+      const f = field.getBoundingClientRect().top;
+      // Down to the buttons: the "who sees it" line under them may fall below the fold.
+      const end = (card.querySelector(":scope > .toolbar") ?? card).getBoundingClientRect().bottom;
+      if (end - f > bottom - top) return;
+      // Room for the changed sentence that appears above the button.
+      const room = 3 * parseFloat(style.fontSize) * 1.5;
+      const by = Math.min(f - top, end + room - bottom);
+      if (by > 0) window.scrollBy(0, by);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   /** The id the record was read for and does not hold. */
   let notThere = $state<string>();
   let settling = $state(false);
@@ -94,9 +121,13 @@
           ? "Suggest"
           : "Propose",
   );
+  /** The gold button's words, for the line that names it; null where nothing can be sent. */
+  const primary = $derived(
+    inMeeting && agree ? "Record as agreed wording" : main ? (main === "save" ? "Save" : again) : agree ? "Record as agreed wording" : null,
+  );
 
   const before = $derived(beside ? d.initial : wordingOf(splitlines(d.adopted), d.start, d.end));
-  const diff = $derived(separated(sentenceDiff(linesOfWording(before), linesOfWording(d.text))));
+  const changed = $derived(changedSentences(linesOfWording(before), linesOfWording(d.text)));
   const rivals = $derived.by(() => {
     // An amendment is read against its parent, and a suggestion competes with nothing until its author takes it.
     if (beside && !agree) return [];
@@ -157,6 +188,7 @@
       isStale ||
       unsettled ||
       unchanged ||
+      d.text === d.suggested ||
       newBlank ||
       problems.length > 0 ||
       ["pending", "uncertain"].includes($writeRecovery ?? ""),
@@ -300,17 +332,19 @@
   </button>
 {/snippet}
 
+{#snippet titleCount(title: string)}{#if title.length >= 100}<span class="meta">{title.length} of 120 characters</span>{/if}{/snippet}
+
 {#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
         {t.blank}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
-<section class="margin-card change-card" aria-label="Your change">
-  <p class="change-preview">
-    {#if unchanged}{@render words(lineParts(d.text))}{:else}{#each diff as part, i (i)}{#if part.change === "del"}<del>
-            {@render words(part.tokens)}
-          </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}{/if}
-  </p>
-  <p class="meta">Nothing is sent until you press the button.</p>
+<section class="margin-card change-card" aria-label="Your change" bind:this={card}>
+  {#if !unchanged}{#each changed as parts, n (n)}<p class="change-preview">
+        {#each parts as part, i (i)}{#if part.change === "del"}<del>
+              {@render words(part.tokens)}
+            </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}
+      </p>{/each}{/if}
+  {#if primary}<p class="meta">Nothing is sent until you press {primary} below.</p>{/if}
   {#if main === "suggest"}
     <p class="meta">
       Only people on the committee will see this.
@@ -338,6 +372,7 @@
           placeholder={draftTitle(set, d, p)}
           oninput={(e) => onType({ title: e.currentTarget.value })}
         />
+        {@render titleCount(d.title ?? draftTitle(set, d, p))}
       </div>
     {:else}
       <p class="title-line">

@@ -2,7 +2,7 @@
   // The chair's next step on one proposal, between meetings (SPEC §5): open the vote, record its result, and put either right.
   // Drawn from the record alone, so a snapshot that moves the proposal redraws the step; an open form and what is typed in it are only here.
   import { tick, untrack } from "svelte";
-  import { recordLines, stepOf } from "../core/chairStep";
+  import { amendable, recordLines, reopenedWhy, stepOf } from "../core/chairStep";
   import { refusalText, saveWrite, type WriteRequest } from "../core/client";
   import { mannerText, standingDecision } from "../core/decision";
   import { ownParent } from "../core/edit/draft";
@@ -15,7 +15,7 @@
   import { hashFor } from "../core/route";
   import { session } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
-  import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
+  import { lastSitting, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
   import { countOk, countReason, dateProblem, noVotes, voteCount } from "../core/voteForm";
   import RecoveryBar from "./RecoveryBar.svelte";
 
@@ -26,6 +26,7 @@
     toast,
     pageRecovers = false,
     meeting,
+    otherItem = false,
   }: {
     set: SetSnapshot;
     p: SnapProposal;
@@ -44,6 +45,8 @@
       sending: (on: boolean) => void;
       go: (id: string) => void;
     };
+    /** A meeting is running and its bar is on another item. */
+    otherItem?: boolean;
   } = $props();
 
   const uid = $props.id();
@@ -73,12 +76,17 @@
   });
   /** `stands` as the form was opened on it: a change that arrives while it is open is shown before anything is sent for it. */
   let bound = $state("");
+  /** What the form opened with: not typed here, so leaving loses nothing. */
+  let seed = { ballot: "", why: "" };
 
   let date = $state("");
   let ballot = $state("");
   let until = $state("");
   let why = $state("");
   let source = $state("");
+  /** Why a proposal was turned down: optional, printed in the interim report. */
+  let reason = $state("");
+  const takesReason = $derived(!!outcome?.decided && !outcome.in_package && p.parentId === undefined);
   /** Send was pressed: empty fields say what they need. */
   let tried = $state(false);
   let count = $state({ yes: "", no: "", abs: "" });
@@ -145,7 +153,8 @@
     if (form === null) return false;
     const was = form === "correct" && step.kind === "decided" ? step.count : null;
     const counted = was ? count.yes !== String(was.yes) || count.no !== String(was.no) || count.abs !== String(was.abstain) : false;
-    return counted || [ballot, until, why, source, ...(was ? [] : [count.yes, count.no, count.abs])].some((x) => x.trim() !== "");
+    const own = [ballot === seed.ballot ? "" : ballot, until, why === seed.why ? "" : why, source, reason];
+    return counted || [...own, ...(was ? [] : [count.yes, count.no, count.abs])].some((x) => x.trim() !== "");
   };
   export const focus = () => {
     section?.focus();
@@ -249,12 +258,18 @@
     chosen = status;
     bound = stands;
     error = null;
-    date = today();
-    ballot = until = why = source = "";
+    // Several results are often copied from one sitting: its date and ballot name come back, for this visit only.
+    const last = which === "result" && !meeting && lastSitting.get()?.set === set.id ? lastSitting.get() : null;
+    date = last?.date ?? today();
+    until = source = reason = "";
+    ballot = last?.ballot ?? "";
+    why = which === "close" ? reopenedWhy(p) : "";
+    seed = { ballot, why };
     const was = which === "correct" && step.kind === "decided" ? step.count : null;
     count = was ? { yes: String(was.yes), no: String(was.no), abs: String(was.abstain) } : { yes: "", no: "", abs: "" };
     countTouched = tried = false;
-    void show("input");
+    // The whole form, not only its first field, clear of the meeting's bar.
+    void show("input").then(() => meeting || section?.scrollIntoView({ block: "nearest" }));
   };
   const back = () => {
     const was = form === "result" ? `status:${chosen}` : form;
@@ -290,6 +305,7 @@
     if (dateError) return void show('input[type="date"]');
     if (manner === "tally" && (!countOk(count) || noVotes(manner, count, []))) return void show('.trio [aria-invalid="true"]');
     if (moved(STALE_RESULT)) return;
+    if (!meeting) lastSitting.set({ set: set.id, date, ballot: ballot.trim() });
     const how = voteCount(manner, count, []);
     const { id: status, label } = outcome;
     const body = {
@@ -300,6 +316,7 @@
       expectedRev: p.revision,
       date,
       ...(ballot.trim() && { ballot: ballot.trim() }),
+      ...(takesReason && reason.trim() && { note: reason.trim() }),
       ...how,
     };
     const { id, parentId } = p;
@@ -377,9 +394,17 @@
     };
     void send((post) => post(`/api/proposal/${p.number}/correction`, body), `Count corrected. The decision on #${p.id} stands.`);
   };
-  /** Takes back the decision just recorded: it stays in the history as a slip. One that would reopen others is shown first. */
-  export const undo = () => {
-    if (off || step.kind !== "decided") return;
+  /** Takes back the decision or hold-over (`hold`, its event id) just recorded: it stays in the history. A decision that would reopen others is shown first. */
+  export const undo = (hold?: string) => {
+    if (off) return;
+    if (hold !== undefined) {
+      const body = { set: set.id, date: today(), event: Number(hold) };
+      return void send(
+        (post) => post(`/api/proposal/${p.number}/hold-over/undo`, body),
+        `#${p.id} is no longer held over. Its history keeps the hold.`,
+      );
+    }
+    if (step.kind !== "decided") return;
     if (reopensAbove(set, p).length) {
       // Its reason goes on every decision it reopens, and only the one below is a slip.
       return start("reopen");
@@ -557,6 +582,7 @@
         <p class="meta">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
       {/if}
     {:else if step.kind === "open"}
+      {#if otherItem && step.outcomes.length}<p class="meta">This is #{p.id}, not the item in the bar.</p>{/if}
       {#if outcome}
         <div class="fields">
           {#if !meeting}
@@ -578,6 +604,12 @@
             </label>
           {/if}
           {#if !meeting || outcome.in_package}{#each rivals as r (r.id)}{@render rivalLine(r)}{/each}{/if}
+          {#if takesReason}
+            <label class="field">
+              <span>Reason</span>
+              <input type="text" maxlength="500" placeholder="optional" autocomplete="off" bind:value={reason} />
+            </label>
+          {/if}
           <p id="{uid}-how"><b>{outcome.label}.</b> How did the committee decide?</p>
           <div class="toolbar" role="group" aria-labelledby="{uid}-how">
             <button type="button" class="btn" disabled={off} onclick={() => void record("consent")}>Without objection</button>
@@ -633,6 +665,9 @@
         <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
       {/if}
     {/if}
+    {#if meeting && form === null && amendable(p)}
+      <a class="btn is-plain" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>Propose another version</a>
+    {/if}
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
     {#if unsure && !pageRecovers}<RecoveryBar />{/if}
   </div>
@@ -670,8 +705,14 @@
   .is-bar form {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
+    align-items: start; /* an error under one field must not push the others down */
     gap: var(--s-2) var(--s-3);
+  }
+  /* Beside labelled fields, the buttons and words stand level with the inputs, not the labels. */
+  @media (width >= 48rem) {
+    .is-bar form > :global(:is(.toolbar, p.meta)) {
+      padding-top: calc(1.4em + var(--s-1));
+    }
   }
   /* The grid's gap spaces the lines; on the full record a paragraph would add its own margin. */
   .step p {

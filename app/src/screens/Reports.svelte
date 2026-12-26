@@ -6,7 +6,6 @@
   import { editionDesignation, editionPlacementText } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet, statusChipOf } from "../../core/compute";
-  import { flushSync } from "svelte";
   import { fmtDate, fmtLocalDate, recordHeader } from "../../core/format";
   import { installPageRules } from "../print";
   import { buildInterimRecord, buildInterimReport } from "../../core/interim";
@@ -65,7 +64,6 @@
   let compareOlder = $state("");
   let compareNewer = $state("");
 
-  let printedAt = $state(new Date());
   let view = $state<"report" | "notice" | "composite">("report");
   // The full text shows the whole package until someone chooses an illustration in Combined. Publish edition still gets only a chosen one.
   const packageSel = $derived<Selection>({ ids: packageList(set).map((p) => p.id), blanks: {} });
@@ -77,6 +75,7 @@
   const choices = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.blanks])));
   let downloading = $state(false);
   let downloadError = $state(false);
+  const TITLES = { report: "Committee Report", notice: "Notice of proposed amendments", composite: "Full text as amended (unofficial)" };
   const views = $derived([
     { value: "report" as const, label: "Report" },
     { value: "notice" as const, label: "Notice" },
@@ -234,19 +233,13 @@
       id,
     )}{/each}{/snippet}
 
-<svelte:window
-  onbeforeprint={() =>
-    flushSync(() => {
-      printedAt = new Date();
-    })}
-/>
-
 {#if edition || compare}
   <PublishedEdition {set} {edition} {complete} {compare} visibility={snapshot.visibility} revision={snapshot.revision} />
 {:else}
   <main class:print-composite={view === "composite" && !illustrated.problem && behind.length === 0}>
     <h1 class="no-print">Reports</h1>
-    <h1 class="print-only">{set.config.name}: Reports</h1>
+    <!-- Paper is headed by what is printed, not by the screen it came from. -->
+    <h1 class="print-only">{set.config.name}: {TITLES[view]}</h1>
     <p class="meta">
       Live draft from the current record — not a published edition.
       {#if history.length}<span class="no-print">
@@ -258,8 +251,7 @@
         shows the draft itself.{:else if canPublish && entries.length > 0}First comes what to settle before publishing, then the published
         editions and downloads, then the draft itself.{/if}
     </p>
-    <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
-    <section aria-label="Where things stand">
+    <section class="no-print" aria-label="Where things stand">
       <p>
         <strong>Where things stand:</strong>
         {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
@@ -312,7 +304,7 @@
       </div>
     {/if}
     {#if entries.length > 0 && canPublish}
-      <section class="no-print" aria-label="Before you publish">
+      <section class="no-print todo" aria-label="Before you publish">
         <h2>Before you publish</h2>
         {#if todoCount === 0}<p>Nothing here stops publication or leaves the delegate text open.</p>{/if}
         {#if blockers > 0}
@@ -492,11 +484,12 @@
     </p>
 
     <p class="meta no-print">
-      {entries.length
-        ? "The DOCX includes the recommended wording and an index of the other proposals and amendments."
-        : "The DOCX is an index of proposals and amendments."} See
+      Interim report: {entries.length
+        ? "the recommended wording and an index of the other proposals and amendments"
+        : "an index of proposals and amendments"}, without comments. See
       <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
     </p>
+    <p class="meta no-print">Full record: the report with its comments, everything you can read as data, and a list of the files.</p>
     {#if view === "report" && (entries.length || declined.length)}<p class="meta no-print">
         Proposals that are not recommended are left out of the Report, except for a closing list of those not recommended.
       </p>{/if}
@@ -508,7 +501,7 @@
       {#if view === "report"}{@render closingList()}{/if}
     {:else}
       {#if behind.length === 0}
-        <div class="toolbar no-print">
+        <div class="toolbar no-print views">
           <Seg label="Document" name="reports-view" options={views} bind:value={view} />
           <span class="spacer"></span>
           <button
@@ -539,7 +532,7 @@
         {/if}
       {:else if view === "composite"}
         <section aria-label="Full text as amended">
-          <h2>Full text as amended (unofficial)</h2>
+          <h2 class="no-print">{TITLES.composite}</h2>
           <p>
             {illustration
               ? "Each document in full, as it would read under the illustrated selection."
@@ -576,7 +569,7 @@
         </section>
       {:else if view === "report"}
         <section id="report">
-          <h2>Committee Report</h2>
+          <h2 class="no-print">{TITLES.report}</h2>
           <p>Each proposal is shown against the current text alone; it does not account for other proposals.</p>
           {#if illustration}
             <section aria-label="Illustrated locations">
@@ -628,7 +621,7 @@
         </section>
       {:else}
         <section id="notice">
-          <h2>Notice of proposed amendments</h2>
+          <h2 class="no-print">{TITLES.notice}</h2>
           {#if noticedIds.length}
             <p>
               This notice covers: {noticedIds.join(", ")}. An amendment offered on the floor to a noticed bylaw amendment cannot go beyond
@@ -650,7 +643,8 @@
               {#each passages as x, i (i)}
                 <div>
                   <p>{x.statement}</p>
-                  {@render wording(x)}
+                  <!-- Paper shows each change once, in the redline below. -->
+                  <div class="no-print">{@render wording(x)}</div>
                 </div>
               {/each}
               {#if procedure}<ProcBadge label={procedure.label} detail={procedure.detail} />{/if}
@@ -710,6 +704,16 @@
   .insertion-context {
     color: var(--ink-2);
   }
+  /* Headings carry no margin of their own (tokens.css). */
+  .todo {
+    margin-top: var(--s-6);
+  }
+  .todo h3 {
+    margin: var(--s-4) 0 var(--s-2);
+  }
+  .views {
+    margin: var(--s-5) 0;
+  }
   /* Its button would otherwise touch the download buttons below it. */
   .publish {
     margin-bottom: var(--s-3);
@@ -720,6 +724,14 @@
     }
     main.print-composite {
       page: composite;
+    }
+    /* A count of unchanged sections opens nothing on paper, and the last one can take a page to itself. */
+    #notice :global(.gap) {
+      display: none;
+    }
+    /* The document's name stays with its first change. */
+    #notice h4 {
+      break-after: avoid;
     }
   }
 

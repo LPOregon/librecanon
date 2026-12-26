@@ -315,9 +315,11 @@ const REVIEWED: Record<string, Record<string, number>> = {
     BELOW: 3,
     CLOSED_ABOVE: 1,
     CONSIDERING_BELOW: 1,
+    HOLD_STANDS: 1,
     NOT_DECLARED: 1,
     "prepare(CLOSED_ABOVE)": 1,
     "prepare(CONSIDERING_BELOW)": 1,
+    "prepare(HOLD_STANDS)": 1,
   },
   "worker/members.ts": {
     column: 5,

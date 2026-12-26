@@ -31,12 +31,16 @@ const fixture = (
   });
 
 test("a member declares a proposal the minority report for a decided one, with a note", async ({ page }) => {
-  await fixture(page);
+  await fixture(page, undefined, (json) => {
+    proposal(json, "2").author = "Alex Writer";
+  });
   const sent = await mockWrites(page);
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
   await recordAction(page, "Declare as minority report");
   const sheet = page.getByRole("dialog");
+  // Anyone may declare anyone's proposal (SPEC §5), so the sheet says whose this is.
+  await expect(sheet.getByText("Alex Writer wrote #2.")).toBeVisible();
   await sheet.getByRole("button", { name: /^The committee's decision on #1 / }).click();
   const picker = page.getByRole("dialog", { name: "The committee's decision on" });
   await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#1 /]);
@@ -49,6 +53,19 @@ test("a member declares a proposal the minority report for a decided one, with a
       "/api/proposal/5/minority-report",
       { set: "birthday-party", action: "declare", for: "1", rev: expect.any(Number), note: "Except the proviso" },
     ]);
+});
+
+test("with names hidden the declare sheet does not say who wrote the proposal", async ({ page }) => {
+  await fixture(page, undefined, (json) => {
+    json.visibility = "redacted";
+    proposal(json, "2").author = "Committee member";
+  });
+  await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Declare as minority report");
+  const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
+  await expect(sheet.getByRole("button", { name: /^The committee's decision on/ })).toBeVisible();
+  await expect(sheet.getByText(/wrote #2/)).toHaveCount(0);
 });
 
 test("the decision picker starts on the proposal this one is an alternative to, not the lowest number", async ({ page }) => {

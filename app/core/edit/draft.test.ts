@@ -15,6 +15,7 @@ import {
   ownedDraftPrefix,
   signoutClears,
   staleDrafts,
+  unsentDraftAt,
   unsentDrafts,
   workingText,
 } from "./draft";
@@ -232,6 +233,20 @@ describe("unsentDrafts", () => {
   it("counts one draft per passage and mode, not per text it was written on", () => {
     const more = [...keys, `librecanon/draft/${me}/s1/bylaws/x/new/1-2/def`, `librecanon/draft/${me}/s1/bylaws/x/edit/1-2/abc`];
     expect(unsentDrafts(more, me, "s1")).toBe(2);
+  });
+});
+
+describe("unsentDraftAt", () => {
+  const me = "a".repeat(64);
+  const key = (target: string, span: string) => `librecanon/draft/${me}/birthday-party/bylaws/${target}/new/${span}/abc`;
+  const on = set([prop("7", { bylaws: [[0, 1, ["a", "b"]]] })]);
+  it("names the adopted line a draft was typed on, a proposal's lines mapped back", () => {
+    expect(unsentDraftAt(on, [key("adopted", "4-5")], me)).toEqual({ doc: "bylaws", line: 4 });
+    expect(unsentDraftAt(on, [key("7-r1", "4-5")], me)).toEqual({ doc: "bylaws", line: 3 });
+    expect(unsentDraftAt(on, [key("9-r1", "4-5")], me)).toBeNull();
+    expect(unsentDraftAt(on, [key("adopted", "4-5")], undefined)).toBeNull();
+    // By line, not by the key's text: "100-101" sorts before "20-21".
+    expect(unsentDraftAt(on, [key("adopted", "100-101"), key("adopted", "20-21")], me)).toEqual({ doc: "bylaws", line: 20 });
   });
 });
 

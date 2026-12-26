@@ -192,7 +192,7 @@ test("a saved idea shows as an Idea card with its redline, and no trace in Combi
   await page.goto("/#/birthday-party/text");
   const idea = page.locator(".margin-card", { hasText: "Quorum idea" });
   await expect(idea.getByText("Only people on the committee")).toBeVisible();
-  await expect(idea.locator("ins")).toHaveText("third");
+  await expect(idea.locator("ins")).toHaveText("one-third");
   await expect(idea).not.toContainText("11111111");
   await page.goto("/#/birthday-party/combine");
   await expect(page.getByText("one-third")).toHaveCount(0);
@@ -239,7 +239,7 @@ test("a filed idea is a link, not an Idea card, and its redline is gone", async 
   );
   await page.goto("/#/birthday-party/text");
   const card = page.locator(".margin-card", { hasText: "Quorum idea" });
-  await expect(card.locator("ins")).toHaveText("third");
+  await expect(card.locator("ins")).toHaveText("one-third");
   filed = true;
   await page.reload();
   await expect(page.locator(".doc").first()).toBeVisible();

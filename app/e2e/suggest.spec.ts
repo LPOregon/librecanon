@@ -384,6 +384,7 @@ test("a non-voting suggester is told who can still ask the committee, and a voti
   await toText(page);
   await openNote(page);
   await expect(part(page)).toContainText("A voting member or the chair can still ask the committee to decide.");
+  await expect(part(page)).toContainText("choose “Propose as an amendment” under your suggestion."); // how to go on (W3)
   await noProposing(page);
   await expect(part(page).getByRole("button", { name: "Ask the committee to decide" })).toHaveCount(0);
   const other = await context.newPage();
@@ -958,4 +959,72 @@ test("the author of suggested wording takes it back, its reason shows on the car
   await expect(idea).toContainText("Taken back");
   await idea.getByRole("button", { name: "Reopen" }).click();
   await expect(idea.getByRole("button", { name: "Take back" })).toBeVisible();
+});
+
+test("typing again on a proposal starts from one's own open suggestion", async ({ page }) => {
+  await start(page, MEMBER);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  const words = await field(page).inputValue();
+  await send(page).click();
+  await expect(field(page)).toHaveCount(0);
+  await page.reload();
+  await typeOn7(page);
+  await expect(page.getByText("It starts from your open suggestion on this paragraph.")).toBeVisible();
+  await expect(field(page)).toHaveValue(words);
+  // Nothing typed yet: the same words are not sent twice, and clicking away keeps nothing.
+  await expect(send(page)).toBeDisabled();
+  await retype(page, "Twenty days", "Thirty days");
+  await expect(send(page)).toBeEnabled();
+});
+
+test("two tabs: a paragraph starts from the suggestion sent in the other, and words typed there are not replaced", async ({ page }) => {
+  // Routes on the context, so both tabs read the one record.
+  await start(page.context() as unknown as Page, MEMBER);
+  await toText(page);
+  await typeOn7(page);
+  await retype(page, "Ten days", "Twenty days");
+  const words = await field(page).inputValue();
+  await send(page).click();
+  await expect(field(page)).toHaveCount(0);
+  const other = await page.context().newPage();
+  await toText(other);
+  await typeOn7(other);
+  await expect(field(other)).toHaveValue(words);
+  await retype(other, "Twenty days", "Thirty days");
+  await page.reload();
+  await typeOn7(page);
+  await expect(field(page)).toHaveValue(words.replace("Twenty days", "Thirty days"));
+});
+
+for (const disposition of ["withdrawn", "dismissed", "accepted"]) {
+  test(`typing again on a proposal does not start from a suggestion already ${disposition}`, async ({ page }) => {
+    const { held } = await start(page, MEMBER);
+    await toText(page);
+    await typeOn7(page);
+    const before = await field(page).inputValue();
+    await retype(page, "Ten days", "Twenty days");
+    await send(page).click();
+    await expect(field(page)).toHaveCount(0);
+    held[0].disposition = disposition;
+    await page.reload();
+    const asked = page.waitForResponse((r) => r.url().includes("/api/passage-ideas?") && !r.url().includes("doc="));
+    await typeOn7(page);
+    await asked;
+    await page.waitForTimeout(300); // the seeding follows a hash of the text: nothing to wait for when it must not happen
+    await expect(field(page)).toHaveValue(before);
+    await expect(page.getByText("It starts from your open suggestion on this paragraph.")).toHaveCount(0);
+  });
+}
+
+test("a reader who cannot propose finds Suggest wording among a proposal's actions, on an amendment too (B9)", async ({ page }) => {
+  await patch(page, (json) => Object.assign(proposal(json, "7"), { parentId: "2", status: "pending" }));
+  await start(page, NAT);
+  await page.goto("/#/birthday-party/p/7");
+  const action = page.getByRole("complementary", { name: "Actions and history" }).getByRole("button", { name: "Suggest wording" });
+  await action.click();
+  await expect(page.getByRole("dialog", { name: "Suggest wording" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(action).toBeFocused();
 });

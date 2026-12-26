@@ -531,6 +531,34 @@ describe("restore", { timeout: 60_000 }, () => {
             /statusEvents\[\d+\]: a held-over item names a date no earlier than the meeting, and a note/,
           ] as [string, (c: Archive) => void, RegExp],
       ),
+      ...(
+        [
+          ["naming no event", { target_event_id: null }, /target_event_id belongs to/],
+          ["of something not a hold", { target_event_id: "consider" }, /is no earlier hold-over of the proposal/],
+          ["of a later event", { id: 8 }, /is no earlier event of the proposal/],
+          ["of a hold already taken back", { id: 11, twice: true }, /takes back a hold that is already taken back/],
+        ] as const
+      ).map(
+        ([label, over, why]) =>
+          [
+            `a hold-undone ${label}`,
+            (c: Archive) => {
+              const considered = find(c, "statusEvents", { proposal_id: "A", event_kind: "consider" });
+              const row = { ...considered, bound_rev: null, note: null, held_to: null };
+              const undone = { ...row, id: 10, event_kind: "hold-undone", target_event_id: 9 };
+              const { twice, target_event_id, ...rest } = over as { twice?: boolean; target_event_id?: unknown; id?: number };
+              const events = rowsOf(c, "statusEvents");
+              events.push({ ...row, id: 9, event_kind: "held-over", note: "Out of time", held_to: "2026-12-01" });
+              if (twice) events.push(undone);
+              events.push({
+                ...undone,
+                ...rest,
+                ...(target_event_id !== undefined && { target_event_id: target_event_id === "consider" ? considered["id"] : null }),
+              });
+            },
+            why,
+          ] as [string, (c: Archive) => void, RegExp],
+      ),
     ])("must also hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
     });
@@ -1060,7 +1088,7 @@ describe("restore", { timeout: 60_000 }, () => {
         [
           "a target on an event that is neither",
           (c: Archive) => void (find(c, "statusEvents", { id: 2 })["target_event_id"] = 1),
-          /statusEvents\[2\]: target_event_id belongs to a placement or a correction/,
+          /statusEvents\[2\]: target_event_id belongs to a placement, a correction or a hold taken back/,
         ],
       ])("is refused with %s", async (_, change, why) => {
         await refused(tampered(a, change), why);

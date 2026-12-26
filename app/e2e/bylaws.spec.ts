@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { patch, proposal, signIn, selectSentence, fullEditor } from "./helpers";
+import { patch, proposal, signIn, selectSentence, fullEditor, mockWrites } from "./helpers";
 
 const toc = (page: Page) => page.getByRole("navigation", { name: "Contents" });
 /** A Contents entry's name, with or without its "· N open". */
@@ -284,6 +284,17 @@ test("contents: choosing an article lands its heading under the bar and marks it
   await expect(toc(page).getByRole("button", { name: named("Sec\\. 5\\. Meetings") })).toBeVisible();
 });
 
+test("contents: the way back is put away once the reader has gone back by themselves", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  await toc(page)
+    .getByRole("button", { name: named("Article VII – Executive Committee") })
+    .click();
+  const back = page.getByRole("button", { name: "Back to where you were" });
+  await expect(back).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(back).toHaveCount(0);
+});
+
 test("contents: scrolling marks the section you are reading", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await page
@@ -499,4 +510,45 @@ test("following a link in the account menu closes the menu", async ({ page }) =>
   await expect(menu).toBeVisible();
   await menu.getByRole("link").first().click();
   await expect(menu).toBeHidden();
+});
+
+test("a heading is renamed from its menu, keeping its number (W1)", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/birthday-party/text");
+  await page.getByRole("button", { name: /^More about Article IV\b/ }).click();
+  await page.locator(":popover-open").getByRole("button", { name: "Rename this heading" }).click();
+  const editor = page.getByRole("region", { name: "Propose a change" });
+  const name = editor.getByLabel(/^New name for Article IV/);
+  await expect(name).not.toHaveValue(/Article|^#/);
+  const propose = editor.getByRole("button", { name: "Propose", exact: true });
+  await name.fill("");
+  await propose.click();
+  const anyway = page.getByRole("button", { name: "File anyway" }); // no reasons were given
+  await anyway.click();
+  await expect(page.getByText("The heading needs a name.").first()).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await name.fill("Who Belongs");
+  await propose.click();
+  await anyway.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(JSON.stringify(sent[0]!.body)).toMatch(/## Article IV[^"]*Who Belongs/);
+});
+
+test("a heading with a number and no name is offered a name after the document's own separator", async ({ page }) => {
+  await patch(page, (json) => {
+    const doc = json.sets.find((s: any) => s.id === "birthday-party").documents[0];
+    doc.base.text = doc.base.text.replace(/^(## Article IV) .*$/m, "$1");
+  });
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/birthday-party/text");
+  await page.getByRole("button", { name: "More about Article IV", exact: true }).click();
+  await page.locator(":popover-open").getByRole("button", { name: "Rename this heading" }).click();
+  const editor = page.getByRole("region", { name: "Propose a change" });
+  await editor.getByLabel(/^New name for Article IV/).fill("Who Belongs");
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await page.getByRole("button", { name: "File anyway" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(JSON.stringify(sent[0]!.body)).toContain("## Article IV – Who Belongs");
 });

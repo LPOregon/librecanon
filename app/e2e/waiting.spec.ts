@@ -277,7 +277,7 @@ test("what changed since the last visit is listed and counted, and Mark all as s
   await expect(since(page)).toContainText("#7");
   await expect(since(page)).toContainText("#3a");
   await expect(seven.getByText("Updated")).toBeVisible();
-  const counts = page.locator(".toc").getByText(/\d updated/);
+  const counts = page.locator(".toc").getByText(/\d\s+updated/);
   await expect(counts.first()).toBeVisible();
   // On a phone the button stays clear of the floating Contents button.
   await page.setViewportSize({ width: 360, height: 740 });

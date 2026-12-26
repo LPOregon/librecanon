@@ -41,6 +41,12 @@ test("Select all picks every listed proposal at once, and Clear selection emptie
   await expect(rail(page).getByRole("button", { name: "Select all", exact: true })).toHaveCount(0);
   await expect(rail(page).getByText("Citations to sections that renumber are not checked")).toBeVisible();
   expect((await rail(page).locator(".rail-list").boundingBox())!.height).toBeGreaterThan(200); // the foot's notices once squeezed the list to nothing
+  // The foot is not a box that cuts its last warning off: the rail scrolls as one when it is too tall.
+  expect(
+    await rail(page)
+      .locator(".rail-foot")
+      .evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeLessThanOrEqual(1);
   await rail(page).getByRole("button", { name: "Clear selection" }).click();
   await expect(rail(page).getByRole("checkbox", { name: "Select #4.0", exact: true })).not.toBeChecked();
 });
@@ -254,6 +260,12 @@ test("gap stays expanded when the selection changes", async ({ page }) => {
   await rail(page).getByRole("checkbox", { name: "Select #4.1", exact: true }).check();
   await expect(page).toHaveURL(/sel=2,3,4\.1$/);
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toBeVisible();
+});
+
+test("an article heading a change renames is not printed again above the article's next change", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=3");
+  await page.getByText("Changes only", { exact: true }).click();
+  await expect(page.locator(".doc h2")).toHaveText([/^Article XI – Nominating/]);
 });
 
 test("changes under the same headings print them once, and Contents stays in Changes only", async ({ page }) => {
@@ -835,7 +847,13 @@ test("structural deletion, competing insertion order, and explicit numbering saf
   await page.goto("/#/birthday-party/combine?sel=F");
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
-  await expect(page.getByText(/Review the explicit number/)).toBeVisible();
+  await expect(page.getByText(/was typed by hand/)).toBeVisible();
+  // Clean stays clean while its numbering is unresolved: the warning says why, and no marks stand in for it.
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.getByText("Register annually.", { exact: true })).toBeVisible();
+  await expect(page.locator(".doc ins, .doc del")).toHaveCount(0);
+  await expect(page.getByText(/was typed by hand/)).toBeVisible();
 });
 
 test("deleting a citation target warns even when its number is reused", async ({ page }) => {
@@ -864,4 +882,65 @@ test("deleting a citation target warns even when its number is reused", async ({
   expect(text).toContain("See Article IV, Sec. 4 of the ");
   expect(text).toContain("\nSee Sec. 4.\n");
   expect(text).toContain("Its target is deleted.");
+});
+
+test("says which selected proposal is not recommended when the rest are (B5)", async ({ page }) => {
+  let amendment = "pending";
+  await patch(page, (json) => {
+    proposal(json, "2").status = "recommended";
+    Object.assign(proposal(json, "4.4"), { parentId: "2", status: amendment }); // an amendment to #2
+  });
+  const said = rail(page).getByText(/selected but not recommended/);
+  const rejected = rail(page).getByText(/is selected though its status/);
+  await page.goto("/#/birthday-party/combine?sel=2,4.4,6");
+  await expect(said).toHaveText("#6 is selected but not recommended.");
+  // "Recommended" is not a word for amendments: a pending or adopted one adds no line, a rejected one is named by its status.
+  await expect(rejected).toHaveCount(0);
+  amendment = "adopted";
+  await page.reload();
+  await expect(said).toHaveText("#6 is selected but not recommended.");
+  await expect(rejected).toHaveCount(0);
+  amendment = "rejected";
+  await page.reload();
+  await expect(rejected).toHaveText("#4.4 is selected though its status is Rejected.");
+  // Nothing to say when the whole selection is in the package, or none of it is.
+  for (const sel of ["2", "6"]) {
+    await page.goto(`/#/birthday-party/combine?sel=${sel}`);
+    await expect(rail(page).getByText(`Combining: #${sel}`)).toBeVisible();
+    await expect(said).toHaveCount(0);
+  }
+});
+
+test("the gap bar and the warnings are as wide as the text, and side-list titles wrap", async ({ page }) => {
+  const title = "A title long enough to need more than two lines in the narrow side list, which shows the whole of it";
+  await patchStructuralFixture(page, (set) => {
+    set.proposals.find((p: { id: string }) => p.id === "F").title = title;
+  });
+  await page.goto("/#/birthday-party/combine?sel=F");
+  const width = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().width);
+  const text = await width(".doc > p");
+  expect.soft(Math.abs((await width("main section .notice")) - text)).toBeLessThanOrEqual(1);
+  await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
+  expect.soft(Math.abs((await width(".doc button.gap")) - text)).toBeLessThanOrEqual(1);
+  const row = rail(page).locator(".row.is-compact > .title", { hasText: title });
+  expect.soft(await row.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+// DESIGN §7: a rail too tall for the window fades at its foot while there is more below, so a warning under the edge is not missed.
+test("the side column fades at its foot while warnings are below the edge", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/#/birthday-party/combine");
+  await page
+    .getByRole("button", { name: /^Select all/ })
+    .first()
+    .click();
+  const rail = page.getByRole("complementary", { name: "Selection" });
+  const fade = () => rail.evaluate((el) => getComputedStyle(el).getPropertyValue("--fade-end"));
+  await expect.poll(fade).not.toBe("0px");
+  await rail.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: "instant" }));
+  await expect.poll(fade).toBe("0px");
 });

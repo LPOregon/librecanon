@@ -21,7 +21,7 @@
   } from "../../core/edit/inline";
   import { isDecided } from "../../core/decision";
   import { cutText, fmtLocalDate } from "../../core/format";
-  import { shownUnits, textBlocks, tocOf } from "../../core/outline";
+  import { HEADING, shownUnits, textBlocks, tocOf } from "../../core/outline";
   import { groupHunks } from "../../core/redline";
   import { hashFor } from "../../core/route";
   import DrawnText from "../DrawnText.svelte";
@@ -32,14 +32,15 @@
   import { isAhead, leftToDecide, readMeeting, type Meeting } from "../../core/meeting";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
-  import { effectiveText, staleDrafts, unsentDrafts } from "../../core/edit/draft";
+  import { effectiveText, staleDrafts, unsentDraftAt, unsentDrafts } from "../../core/edit/draft";
   import { readDraft } from "../../core/edit/passage";
   import { selectionActions } from "../popoverActions";
   import { changedSeeds, highlightIn, touchesHunk, type Seed } from "../../core/edit/selection";
   import { wordingOf } from "../../core/edit/split";
   import { adoptedRange, targetRange } from "../../core/edit/workbench";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
-  import { quoteWithin, type IdeaSummary } from "../../core/passageIdeas";
+  import { quoteWithin, type IdeaSummary, type WordingSuggestion } from "../../core/passageIdeas";
+  import { sha256Hex } from "../../core/hash";
   import { loadPassages, loadSuggestionActivity, SuggestionActivityDenied, type SuggestionActivity } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
   import { refusalText, saveWrite } from "../../core/client";
@@ -186,7 +187,7 @@
       ? `${set.id}:${typingOn.number}:${typing.owner}`
       : null,
   );
-  let answer = $state.raw<{ key: string; standing?: Standing } | null>(null);
+  let answer = $state.raw<{ key: string; standing?: Standing; suggestions?: WordingSuggestion[] } | null>(null);
   let askAgain = $state(0);
   $effect(() => {
     void askAgain;
@@ -200,7 +201,10 @@
         if (current)
           answer = {
             key,
-            ...(record && { standing: { canSuggest: record.canSuggest, reviews: record.canDismiss, proposer: record.proposer } }),
+            ...(record && {
+              standing: { canSuggest: record.canSuggest, reviews: record.canDismiss, proposer: record.proposer },
+              suggestions: record.suggestions,
+            }),
           };
       })
       .catch(() => {
@@ -211,6 +215,29 @@
   const standing = $derived(asking !== null && answer?.key === asking ? answer.standing : undefined);
   const reading = $derived(asking === null || standing ? null : answer?.key === asking ? "failed" : "waiting");
   const suggestee = $derived(typingOn && standing ? suggestTo(typingOn, standing, typist.redacted) : "");
+  // Suggesting again starts from one's own open suggestion on these lines, as the proposal page does. Words already typed or stored stay.
+  $effect(() => {
+    const d = typing;
+    const list = asking !== null && answer?.key === asking ? answer.suggestions : undefined;
+    if (!d || !list || d.mode !== "suggest" || d.suggested !== undefined || d.text !== d.initial || isDirty(d)) return;
+    void sha256Hex(d.writtenOn).then((sha) => {
+      const own = list.findLast(
+        ({ mine, disposition, offeredId, range }) =>
+          mine &&
+          disposition === "open" &&
+          !offeredId &&
+          range.startColumn === undefined &&
+          range.sha === sha &&
+          range.docId === d.doc &&
+          range.start === d.span[0] &&
+          range.end === d.span[1],
+      );
+      if (!own || textDraft.get() !== d) return;
+      const lines = splitlines(own.replacement);
+      const text = wordingOf(lines, 0, lines.length);
+      textDraft.set({ ...d, text, suggested: text });
+    });
+  });
   /** The card is waiting to learn whether a suggestion landed: its words stay as they were sent. */
   let held = $state(false);
 
@@ -245,7 +272,13 @@
   /** The words typed as one kind of send carried on as another, unless this browser holds other words there already. */
   function carryOn(d: TextDraft, mode: TextDraft["mode"]): TextDraft | null {
     // An amendment's title is its own: it does not rename the proposal, nor the proposal's title name an amendment.
-    const next: TextDraft = { ...d, mode, filingKey: undefined, ...((mode === "edit" || d.mode === "edit") && { title: null }) };
+    const next: TextDraft = {
+      ...d,
+      mode,
+      suggested: undefined,
+      filingKey: undefined,
+      ...((mode === "edit" || d.mode === "edit") && { title: null }),
+    };
     const there = restore(set, { ...next, text: d.initial, title: null, reason: "" }, typingOn);
     if (there === "full" || isDirty(there)) {
       toaster?.show("This browser holds another change for this paragraph. Copy these words, then discard them to go on with it.");
@@ -495,6 +528,11 @@
   let tapped = $state<number | null>(null);
   /** A sentence that proposals already change was clicked on its plain words: the paragraph's first line, and which proposals. */
   let offered = $state<{ line: number; ids: string[] } | null>(null);
+  /** Another change waits for the open one: say so, and bring that one into view. */
+  const finishFirst = () => {
+    toaster?.show("Propose or discard your change first.");
+    document.querySelector(".draft-row")?.scrollIntoView({ block: "nearest" });
+  };
   const openFromWords = (event: MouseEvent) => {
     const target = event.target as Element;
     if (target.closest("a, button, summary, input, textarea, label, .change-card") || !getSelection()?.isCollapsed) return;
@@ -513,17 +551,20 @@
     if (words) {
       const owners = words.dataset["owners"]!.split(" ");
       const only = owners.length === 1 ? set.proposals.find((p) => p.id === owners[0]) : undefined;
-      // A finger gets the note first: it offers Change without taking the keyboard over.
-      if (only && block && !matchMedia("(pointer: coarse)").matches && typeOn(set, only, cur.id, spanOf(block), typist)?.inPlace)
-        return changeWording(only, ...spanOf(block));
       const unit = words.closest<HTMLElement>("[data-unit]")?.dataset["unit"];
+      const row = units.find((u) => u.first === Number(unit));
+      // A paragraph the proposal adds carries no source line: go where the note's button would.
+      const range = block ? spanOf(block) : only && row ? wordingRange(only, row) : null;
+      // A finger gets the note first: it offers Change without taking the keyboard over.
+      if (only && range && !matchMedia("(pointer: coarse)").matches && typeOn(set, only, cur.id, range, typist)?.inPlace)
+        return changeWording(only, ...range);
       if (unit !== undefined) void showNotes(Number(unit), owners, "nearest");
       return;
     }
     if (!para || !block || block.kind !== "para" || !typist.mayComment) return;
     const changed = target.closest<HTMLElement>("[data-owners]")?.dataset["owners"]?.split(" ");
     if (changed) {
-      if (typing && isDirty(typing)) return toaster?.show("Propose or discard your change first.");
+      if (typing && isDirty(typing)) return finishFirst();
       offered = { line: block.start, ids: changed };
       return;
     }
@@ -541,7 +582,8 @@
     if (d.target) {
       const mine = !!typingOn && (isOwn(typingOn, typist) || standing?.proposer === "self");
       const whose = d.mode !== "edit" && typingOn && !mine ? (typist.redacted ? "the author's" : `${typingOn.author}'s`) : "your";
-      return `You are typing on ${whose} wording in #${d.target.id}.`;
+      const from = d.suggested === undefined ? "" : " It starts from your open suggestion on this paragraph.";
+      return `You are typing on ${whose} wording in #${d.target.id}.${from}`;
     }
     const others = drawn.some((p) => p.edits[cur.id]!.some((e) => touchesHunk(e, d)));
     return `You are typing on the adopted wording.${others ? " Other people's changes to this paragraph are hidden while you type, and are not touched." : ""}`;
@@ -598,7 +640,7 @@
     if (typing) {
       if (typing.start === d.start && typing.end === d.end && typing.target?.id === d.target?.id)
         return document.querySelector<HTMLElement>(".draft-row textarea")?.focus();
-      if (isDirty(typing)) return toaster?.show("Propose or discard your change first.");
+      if (isDirty(typing)) return finishFirst();
     }
     let kept = restore(set, d, target);
     // Words typed before a vote opened or closed are stored as what they were then, also on one's own proposal.
@@ -662,10 +704,11 @@
     const block = blocks
       .slice(u.first, u.last + 1)
       .find((b) => b.kind === "para" && shownEdits.get(p.id)?.some((e) => touchesHunk(e, { start: spanOf(b)[0], end: spanOf(b)[1] })));
-    // What it only adds (a sentence, a paragraph, a section) is its wording, not the paragraph the words were added beside:
-    // an empty range, which opens the full editor on the added words alone (as it did before notes sat beside that paragraph).
+    // A paragraph or section it only adds is its wording, not the paragraph the words were added beside: an empty range,
+    // which opens the full editor on the added words alone. A sentence added inside a paragraph is typed on in that paragraph.
     const mine = (shownEdits.get(p.id) ?? []).filter((e) => e[0] >= u.lo && e[1] <= u.hi);
-    if (mine.length && mine.every((e) => e[0] === e[1])) return [mine[0]![0], mine[0]![0]];
+    const ownBlock = (e: Edit) => e[0] === e[1] && e[2].some((l) => !l.trim() || HEADING.test(l));
+    if (mine.length && mine.every(ownBlock)) return [mine[0]![0], mine[0]![0]];
     return block ? spanOf(block) : [u.lo, u.hi];
   };
   async function discardDraft() {
@@ -797,7 +840,10 @@
     await tick();
     // Read the drafts again once the editor is gone: a Discard deletes its draft as it closes, after `edit` already changed.
     draftsRead++;
-    if (!first) return;
+    if (!first) {
+      if (meeting) showCurrent();
+      return;
+    }
     const target =
       first.kind === "heading"
         ? document.getElementById(`h-${first.line}`)
@@ -839,10 +885,13 @@
     void toBar();
   };
   let startButton = $state<HTMLButtonElement>();
+  let moreSummary = $state<HTMLElement>();
   const dismiss = async () => {
     keep(null);
     await tick();
-    startButton?.focus();
+    // Under "More" where the column is narrow, so the menu's own summary takes focus there.
+    if (startButton?.offsetParent) startButton.focus();
+    else moreSummary?.focus();
   };
   const toBar = async () => {
     await tick();
@@ -865,7 +914,7 @@
   const unsaved = () => {
     const d = textDraft.get();
     if (!edit && !(d && isDirty(d))) return false;
-    toaster?.show("Propose or discard your change first.");
+    finishFirst();
     return true;
   };
   let starting = false;
@@ -901,7 +950,14 @@
   const elsewhere = () => doc !== undefined && !!itemRoot && placesOf(itemRoot).length > 0 && !placesOf(itemRoot).includes(doc);
   let shownItem: string | null = untrack(() => (note !== undefined || line !== undefined || elsewhere() ? (meeting?.cur ?? null) : null));
   let itemNote: string | null = null;
+  let showAsked = $state(0);
+  /** Goes to the bar's item again: the chair picked it in the list, or an editor closed and left the page elsewhere. */
+  const showCurrent = () => {
+    shownItem = null;
+    showAsked++;
+  };
   $effect(() => {
+    void showAsked;
     const [id, root, here] = [meeting?.cur ?? null, itemRoot, cur.id];
     if (!meeting) shownItem = null;
     // Not before the changes are drawn: there is nothing to go to yet.
@@ -1107,6 +1163,9 @@
   // section can never reach the line, and this keeps the entry the reader chose.
   // shortcut: reads layout on every scroll event; fine for a hundred headings, throttle if a document has many more.
   const track = () => {
+    // While a change is being typed, the draft's own section is the current one.
+    const own = typing && document.activeElement?.closest(".draft-row") ? headingOf(typing.start) : undefined;
+    if (own !== undefined) return void (current = own);
     if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) return;
     const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
     let at = -1;
@@ -1126,10 +1185,12 @@
     const on = () => track();
     window.addEventListener("scroll", on, { passive: true });
     window.addEventListener("resize", on);
+    window.addEventListener("focusin", on);
     return () => {
       alive = false;
       window.removeEventListener("scroll", on);
       window.removeEventListener("resize", on);
+      window.removeEventListener("focusin", on);
     };
   });
 
@@ -1166,18 +1227,22 @@
     localStorage.removeItem(key);
     draftsRead++;
   };
-  const unsent = $derived.by(() => {
+  const unsentKeys = $derived.by(() => {
     void draftsRead;
-    if (edit) return 0;
+    if (edit) return [];
     const gone = new Set(stranded.map((s) => s.key));
-    return unsentDrafts(
-      Object.keys(localStorage).filter((k) => !gone.has(k)),
-      $session?.activityOwner,
-      set.id,
-    );
+    return Object.keys(localStorage).filter((k) => !gone.has(k));
   });
+  const unsent = $derived(unsentDrafts(unsentKeys, $session?.activityOwner, set.id));
+  const unsentAt = $derived(unsentDraftAt(set, unsentKeys, $session?.activityOwner));
   // Where the page was before a Contents jump, so one button can return there (the address bar holds no scroll position).
   let cameFrom = $state<number | null>(null);
+  // A meeting that starts or ends moves the reader by itself: the way back from before it means nothing.
+  const inMeeting = $derived(!!meeting);
+  $effect(() => {
+    void inMeeting;
+    untrack(() => (cameFrom = null));
+  });
   // The way back is put away once the reader has gone back by themselves: it stayed over the text long after it meant anything.
   $effect(() => {
     const from = cameFrom;
@@ -1255,9 +1320,12 @@
       if (!entry || !list) return;
       const entryRect = entry.getBoundingClientRect();
       const listRect = list.getBoundingClientRect();
+      // A neighbour's height to spare on each side, below the pinned "Contents" label, so the entry is not on the edge.
+      const above = listRect.top + (list.querySelector<HTMLElement>(":scope > .label")?.offsetHeight ?? 0) + entry.offsetHeight;
+      const below = listRect.bottom - entry.offsetHeight;
       // Round outward: browsers can quantize scrollTop and leave a fractional edge clipped.
-      if (entryRect.top < listRect.top) list.scrollTop -= Math.ceil(listRect.top - entryRect.top);
-      else if (entryRect.bottom > listRect.bottom) list.scrollTop += Math.ceil(entryRect.bottom - listRect.bottom);
+      if (entryRect.top < above) list.scrollTop -= Math.ceil(above - entryRect.top);
+      else if (entryRect.bottom > below) list.scrollTop += Math.ceil(entryRect.bottom - below);
     });
     return () => {
       alive = false;
@@ -1314,6 +1382,20 @@
     <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => void copySectionLink(b.line)}>Copy link</button>
     {#if mayComment($session, set.id)}
       <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={comment}>Comment on this section</button>
+    {/if}
+    {#if mayPropose($session, set.id) && currentSha}
+      <button
+        type="button"
+        popovertarget={menu}
+        popovertargetaction="hide"
+        onclick={() => {
+          coverage = null;
+          editProposal = undefined;
+          edit = { passages: [{ docId: cur.id, start: b.line, end: b.line + 1, baseSha: currentSha, rename: true }] };
+        }}
+      >
+        Rename this heading
+      </button>
     {/if}
   </Popover>
   {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
@@ -1458,6 +1540,15 @@
 {/snippet}
 
 <svelte:window
+  onpointerdown={(e) => {
+    // "More" is a menu: a press outside it, or Escape, puts it away. Its dialogs stand inside it, so they do not count as outside.
+    if (moreOpen && !(e.target as Element).closest(".more")) moreOpen = false;
+  }}
+  onkeydown={(e) => {
+    if (e.key !== "Escape" || !moreOpen || e.defaultPrevented || (e.target as Element).closest("dialog")) return;
+    moreOpen = false;
+    document.querySelector<HTMLElement>(".more > summary")?.focus();
+  }}
   onbeforeprint={() =>
     flushSync(() => {
       printedAt = new Date();
@@ -1547,23 +1638,43 @@
                 bind:value={() => view ?? "changes", setView}
               />
             {/if}
-            <a class="btn is-plain" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
+            <a class="btn is-plain report-inline" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
             {#if meetKey !== null && !kept}
-              <button type="button" class="btn" bind:this={startButton} disabled={!!$writeRecovery} onclick={() => void startMeeting()}>
+              <button
+                type="button"
+                class="btn start-meeting"
+                bind:this={startButton}
+                disabled={!!$writeRecovery}
+                onclick={() => void startMeeting()}
+              >
                 Start meeting
               </button>
             {/if}
             <details class="more no-print" bind:open={moreOpen}>
-              <summary class="btn is-plain">More</summary>
-              <div class="toolbar">
+              <summary class="btn is-plain" bind:this={moreSummary}>More</summary>
+              <div class="menu">
+                {#if meetKey !== null && !kept}
+                  <button
+                    type="button"
+                    class="btn is-plain meeting-more"
+                    disabled={!!$writeRecovery}
+                    onclick={() => {
+                      moreOpen = false;
+                      void startMeeting();
+                    }}
+                  >
+                    Start meeting
+                  </button>
+                {/if}
+                <a class="btn is-plain report-more" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
                 <NewProposal {set} docId={cur.id} />
                 <button type="button" class="btn is-plain" onclick={() => download(cur.id, cur.base.text)}>Download (Markdown)</button>
+                {#if unsent > 0 && $session?.activityOwner}
+                  {#key set.id + "/" + $session.activityOwner}
+                    <SavedMotions setId={set.id} owner={$session.activityOwner} />
+                  {/key}
+                {/if}
               </div>
-              {#if unsent > 0 && $session?.activityOwner}
-                {#key set.id + "/" + $session.activityOwner}
-                  <SavedMotions setId={set.id} owner={$session.activityOwner} />
-                {/key}
-              {/if}
             </details>
           </div>
           {#if kept && !meeting}
@@ -1592,37 +1703,38 @@
           </p>
         {/if}
         {#if !edit && role && $session}
-          <AboveText
-            {set}
-            who={{ name: $session.name, role }}
-            {ideas}
-            suggestions={suggested}
-            {unchecked}
-            owner={seenBy}
-            {updated}
-            {reach}
-          />
-        {/if}
-        {#if !edit && yours.length}
-          <div class="toolbar no-print" role="group" aria-label="Yours">
-            <span class="meta">Yours</span>
-            {#each yours as p (p.id)}
-              <span class="meta waiting-line">
-                <span>
-                  <a class="id" data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a>
-                  {p.title}{#if missingReason(set, p)}
-                    · no reason yet{/if}
-                  {#if p.state === "withdrawn"}
-                    · withdrawn{/if}
-                </span>
-                {#if p.state === "withdrawn" && cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
-                  <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void setWithdrawn(p, "restore")}>
-                    Restore
-                  </button>
-                {/if}
-              </span>
-            {/each}
-          </div>
+          <AboveText {set} who={{ name: $session.name, role }} {ideas} suggestions={suggested} {unchecked} owner={seenBy} {updated} {reach}>
+            {#if yours.length}
+              <div role="group" aria-label="Yours">
+                <span class="meta">Yours</span>
+                <ul class="above-rows">
+                  {#each yours as p (p.id)}
+                    <li class="waiting-line">
+                      <span>
+                        <a data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>
+                        <span class="meta">
+                          {#if missingReason(set, p)}
+                            · no reason yet{/if}
+                          {#if p.state === "withdrawn"}
+                            · withdrawn{/if}
+                        </span>
+                      </span>
+                      {#if p.state === "withdrawn" && cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
+                        <button
+                          type="button"
+                          class="btn is-plain"
+                          disabled={!!$writeRecovery}
+                          onclick={() => void setWithdrawn(p, "restore")}
+                        >
+                          Restore
+                        </button>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+          </AboveText>
         {/if}
         {#if problem?.action === "restore"}
           <p class="notice no-print" role="alert">{problem.text}</p>
@@ -1638,9 +1750,10 @@
             </div>
           </div>
         {/each}
-        {#if unsent > 0 && !edit}<p class="meta no-print">
-            You have {unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`} of wording in this browser. Open the same paragraph again,
-            on the adopted wording or the same proposal, to carry on.
+        {#if unsent > 0 && !edit}{@const count = unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`}
+          <p class="meta no-print">
+            You have {#if unsentAt}<a href={hashFor({ kind: "text", set: set.id, ...unsentAt })}>{count}</a>{:else}{count}{/if} of wording in
+            this browser. Open the same paragraph again, on the adopted wording or the same proposal, to carry on.
           </p>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
           <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>
@@ -1708,6 +1821,7 @@
                       onShowAll={hiddenIds.size && drawn.length - hiddenIds.size === 1 ? showAll : undefined}
                       busy={!!$writeRecovery}
                       problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
+                      own={isOwn(p, typist)}
                       onWithdraw={isOwn(p, typist) && p.state === "open" && !p.locked ? () => void setWithdrawn(p, "withdraw") : undefined}
                       onChange={!offIds.has(p.id) && typeOn(set, p, cur.id, wordingRange(p, u), typist)
                         ? () => void changeWording(p, ...wordingRange(p, u))
@@ -1748,6 +1862,7 @@
       blocked={unsaved}
       toast={(text) => toaster?.show(text)}
       onKeep={keep}
+      onShow={showCurrent}
     />
   {/if}
   {#if !edit}<button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}>Contents</button>{/if}
@@ -1759,15 +1874,37 @@
   .doc-switch {
     margin-bottom: var(--s-5);
   }
-  /* More stays where it was pressed; what it holds takes its own row under the toolbar. */
+  /* "More" floats its actions over the page, like the other menus (DESIGN §7). */
   .more {
-    display: contents;
+    position: relative;
   }
-  .more::details-content {
-    flex-basis: 100%;
-  }
-  .more:not([open])::details-content {
+  /* One row under the title for a chair (DESIGN §7): where the rail leaves the column narrow, "Report" is under "More". */
+  .report-more,
+  .meeting-more {
     display: none;
+  }
+  @media (48rem <= width < 64rem) {
+    .head > .toolbar:has(> .start-meeting) {
+      gap: var(--s-2);
+    }
+    .head > .toolbar:has(> .start-meeting) :global(.seg label) {
+      padding-inline: var(--s-2);
+    }
+    .head > .toolbar:has(> .start-meeting) .report-inline {
+      display: none;
+    }
+    .head > .toolbar:has(> .start-meeting) .report-more {
+      display: flex;
+    }
+  }
+  /* From 48 to 56rem the column cannot hold the switch, "Start meeting" and "More" either. */
+  @media (48rem <= width < 56rem) {
+    .head > .toolbar > .start-meeting {
+      display: none;
+    }
+    .meeting-more {
+      display: flex;
+    }
   }
   @media screen {
     .print-only {

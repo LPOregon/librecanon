@@ -72,6 +72,9 @@
     const next = lines.findIndex((l, i) => i > chosen.line && (/^(#{1,6})\s/.exec(l)?.[1]?.length ?? 7) <= rank);
     onChoose({ docId: doc, start: chosen.line, end: next === -1 ? lines.length : next, strike: true, ...(sha && { baseSha: sha }) });
   };
+  const rename = () => {
+    if (chosen) onChoose({ docId: doc, start: chosen.line, end: chosen.line + 1, rename: true, ...(sha && { baseSha: sha }) });
+  };
   const addLabel = $derived(chosen ? `Add a new ${words.sub} after it` : `Add a new ${words.sub} here`);
   const canAddArticle = $derived(at === -2 || at === -1 || chosen?.level === 2);
   const addHeading = (article = false) => {
@@ -105,7 +108,12 @@
       />
     {/key}
     <div class="editor-actions">
-      <button type="button" class="btn" disabled={!body} onclick={change}>Change this {chosen?.level === 2 ? words.top : words.sub}</button>
+      {#if !chosen || body}
+        <button type="button" class="btn" disabled={!body} onclick={change}>
+          Change this {chosen?.level === 2 ? words.top : words.sub}
+        </button>
+      {/if}
+      {#if chosen}<button type="button" class="btn" onclick={rename}>Rename this heading</button>{/if}
       <button type="button" class="btn" disabled={!chosen || chosen.level === 2} onclick={strike}>Strike this {words.sub}</button>
       <button type="button" class="btn" disabled={at === null} onclick={() => addHeading()}>{addLabel}</button>
       <button type="button" class="btn" disabled={!canAddArticle} onclick={() => addHeading(true)}>
@@ -113,11 +121,6 @@
       </button>
       {#if !sheet}<button type="button" class="btn is-plain" onclick={onCancel}>Cancel</button>{/if}
     </div>
-    {#if chosen && !body}<p class="help">
-        This heading has no wording of its own. Choose one of its {words.sub}s to change wording, or add a new {chosen.level === 2
-          ? `${words.sub} or ${words.top}`
-          : words.sub}.
-      </p>{/if}
   </div>
 {/snippet}
 

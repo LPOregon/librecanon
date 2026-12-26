@@ -32,7 +32,7 @@ export function eligibleStatuses(
 
 /** The date an open, undecided proposal was last held over to, with the reason; null once something later happened to it (SPEC §5). */
 export function heldOver(set: SetSnapshot, p: SnapProposal): { to: string; note?: string | undefined } | null {
-  const last = p.stateHistory.at(-1);
+  const last = standingState(p).at(-1);
   return p.state === "open" && !isDecided(set, p) && last?.event === "held-over" && last.to ? { to: last.to, note: last.note } : null;
 }
 
@@ -105,7 +105,14 @@ export const STATE_WORDS: Record<StateEvent["event"], string> = {
   fold: "Folded into its parent",
   "cycle-closed": "Closed with the cycle",
   "held-over": "Held over",
+  "hold-undone": "Hold-over taken back",
 };
+
+/** `p.stateHistory` without any hold-over that was taken back, or the taking back: what stands. */
+export function standingState(p: SnapProposal): StateEvent[] {
+  const undone = new Set(p.stateHistory.flatMap((e) => (e.undoes === undefined ? [] : [e.undoes])));
+  return p.stateHistory.filter((e) => e.event !== "hold-undone" && !undone.has(e.id));
+}
 
 /** The newest event recorded on `proposals`: the highest row id, so a date the recorder chose cannot reorder it. Every kind of event counts. */
 export function latestRecorded(

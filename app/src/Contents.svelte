@@ -22,16 +22,18 @@
     return new Map<number, boolean>();
   });
   const isOpen = (line: number) => toggled.get(line) ?? line === openArticle;
+  // No break inside or before it: a wrapped count took its dot to the start of the next line.
+  const count = (n: number, word: string) => `\u00a0·\u00a0${n}\u00a0${word}`;
 </script>
 
 <ol class="toc">
   {#each toc as a (a.line)}
     <li>
       <button type="button" aria-current={current === a.line ? "location" : undefined} onclick={() => go(a.line)}>
-        {a.text}{#if counts?.get(a.line)}<span class="meta">{" · "}{counts.get(a.line)} open</span>{/if}{#if updated?.get(a.line)}<span
+        {a.text}{#if counts?.get(a.line)}<span class="meta">{count(counts.get(a.line)!, "open")}</span>{/if}{#if updated?.get(a.line)}<span
             class="meta"
           >
-            {" · "}{updated.get(a.line)} updated
+            {count(updated.get(a.line)!, "updated")}
           </span>{/if}
       </button>
       {#if a.sections.length > 0}

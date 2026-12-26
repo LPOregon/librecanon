@@ -605,6 +605,22 @@ test.describe("Set report order", () => {
     expect(post.body["order"]).toEqual(["2", "3", "1", "5"]);
   });
 
+  test("the ranking button and the line saying why it is off do not touch", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "chair" } });
+    await withPackage(page);
+    await page.route("**/api/rankings*", (route) => route.fulfill({ json: { rankings: [] } }));
+    await page.goto("/#/birthday-party");
+    await page.getByRole("button", { name: "Set report order" }).click();
+    const sheet = page.getByRole("dialog");
+    const button = sheet.getByRole("button", { name: "Sort by committee ranking" });
+    const why = sheet.getByText("No member has ranked the package yet.");
+    await expect(why).toBeVisible();
+    // Both ride the sheet's opening, so measure them in one frame.
+    const space = await why.evaluate((p) => p.getBoundingClientRect().top - p.previousElementSibling!.getBoundingClientRect().bottom);
+    await expect(button).toBeDisabled();
+    expect(space).toBeGreaterThanOrEqual(8);
+  });
+
   test("a row can be dragged to a new place", async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": "chair" } });
     await withPackage(page);
@@ -784,4 +800,12 @@ test("a row shows a status chip only once something has happened to the proposal
   await expect(rowOf(page, "5").locator(".status")).toHaveCount(0);
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
   await expect(rowOf(page, "9").locator(".status")).toHaveText("Withdrawn");
+});
+
+test("a role that may only suggest is led from the list to the text (W3)", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "alternate" } });
+  await page.goto("/#/birthday-party");
+  await expect(page.getByRole("button", { name: "New proposal" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Suggest a change" }).click();
+  await expect(page.getByText("Click or tap a paragraph to suggest a change, or select text to comment.")).toBeVisible();
 });

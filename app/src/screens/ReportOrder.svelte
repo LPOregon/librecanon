@@ -91,3 +91,10 @@
   <button type="button" class="btn is-primary" disabled={busy || $writeRecovery !== null} onclick={save}>Save</button>
 {/snippet}
 <Toast bind:this={toaster} />
+
+<style>
+  /* The line saying why the ranking button is off would otherwise touch it. */
+  button + p {
+    margin-top: var(--s-2);
+  }
+</style>
