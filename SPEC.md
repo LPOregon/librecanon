@@ -625,7 +625,7 @@ statuses:
   again; placing revised wording before the committee freezes a new `bound_rev`. The earlier pending
   wording and release stay in `considerationHistory`, and the action never discards child amendments
   or decisions.
-  These actions record business conducted outside the app. The meeting bar (below) walks the chair through the agenda; it opens no ballot, counts no quorum and tells nobody else that a meeting is on. Straight after a **Reopen**, its reason starts as the reopening's reason, to edit; once the vote has been closed or a result recorded since, or the reopening was an Undo, it starts empty.
+  These actions record business conducted outside the app. The meeting bar (below) walks the chair through the agenda; it opens no ballot, counts no quorum and tells nobody else that a meeting is on. While one is on, a proposal page in the same browser says so to the chair and links back to the text, where the bar is. Straight after a **Reopen**, its reason starts as the reopening's reason, to edit; once the vote has been closed or a result recorded since, or the reopening was an Undo, it starts empty.
 - **The chair's step** (decided 2026-12-24, #182; it replaces the decision, consideration, Undo and fold sheets). What the chair can record next is
   drawn in the proposal's note on Text, in each amendment's row inside that note, and on the full record: one component in three places, and in the meeting's bar for its current item, because
   a proposal with no edits in the open document, or an amendment to an amendment, would otherwise have nowhere to be decided. It shows the first of these that applies:

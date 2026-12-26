@@ -26,6 +26,8 @@
   import ReportRationale from "./ReportRationale.svelte";
   import MachineReview from "./MachineReview.svelte";
   import { flushSync, tick, untrack } from "svelte";
+  import { followMeeting, keptMeetings, meetingKey } from "../meeting";
+  import { readMeeting } from "../../core/meeting";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
   import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
@@ -191,6 +193,11 @@
       : [],
   );
   const role = $derived($session?.roles[set.id]);
+  // The bar is on the text, so a chair who leaves it mid-meeting is told the meeting is still on.
+  const meetKey = $derived(role === "chair" && $session?.activityOwner ? meetingKey($session.activityOwner, set.id) : null);
+  $effect(() => (meetKey === null ? undefined : followMeeting(meetKey)));
+  const kept = $derived(meetKey === null ? null : readMeeting($keptMeetings[meetKey] ?? null, set, role));
+  const meetingOn = $derived(kept !== null && kept.until === undefined);
   const eligible = $derived(eligibleStatuses(set, p, role).eligible);
   const standing = $derived(p ? standingDecision(set, p) : null);
   // The decisions a later reconsideration took back, so the history says which rows no longer stand.
@@ -856,6 +863,9 @@
     />
     <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
+      {#if meetingOn}<p class="meta no-print">
+          A meeting is in progress. <a href={hashFor({ kind: "text", set: set.id })}>Back to the meeting</a>
+        </p>{/if}
       {#if role === "nonvoting" || role === "alternate"}<p class="meta no-print">
           You can comment, but your role does not include voting.
         </p>{/if}

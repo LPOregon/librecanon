@@ -906,3 +906,18 @@ test("a refused Previous item keeps the focus, after the list has been used", as
   await expect(page.getByText("Record what you typed, or press Back, first.")).toBeVisible();
   await expect(previous).toBeFocused();
 });
+
+test("a proposal page says a meeting is on and leads back to the bar", async ({ page }) => {
+  await record(page, ["1", "2"]);
+  await signIn(page, CHAIR);
+  const back = page.getByRole("link", { name: "Back to the meeting" });
+  await page.goto("/#/birthday-party/p/1");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(back).toHaveCount(0);
+  await toText(page);
+  await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+  await expect(what(page)).toContainText("#1");
+  await page.evaluate(() => (location.hash = "#/birthday-party/p/2"));
+  await back.click();
+  await expect(what(page)).toContainText("#1");
+});
