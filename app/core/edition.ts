@@ -321,7 +321,8 @@ export function freezeEdition(
         combinedCitations.push(
           `Illustrated selection: ${docTitle(set, warning.sourceDoc)}, line ${warning.sourceLine + 1}: ${warning.from} ${warning.to ? `now refers to ${warning.to}` : "needs review"}.`,
         );
-      composite = { included: true, ids: illustrated, ...(Object.keys(picks).length > 0 && { blanks: picks }) };
+      const filled = Object.fromEntries(Object.entries(picks).filter(([, values]) => Object.keys(values).length > 0));
+      composite = { included: true, ids: illustrated, ...(Object.keys(filled).length > 0 && { blanks: filled }) };
     }
   }
 

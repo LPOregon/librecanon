@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { drawable, isExternalHref, isSafeHref, typedBullets, withoutRawHtml } from "./markdown";
+import { drawable, isExternalHref, isSafeHref, tooDeep, tooCostly, typedBullets, withoutRawHtml } from "./markdown";
 
 it("rejects normalized network paths and unsafe schemes", () => {
   for (const href of ["//evil.example", String.raw`/\evil.example`, String.raw`\\evil.example`, "  /\t/evil.example "]) {
@@ -124,4 +124,46 @@ it("draws what is nested past any real depth as plain text", () => {
   const tree = drawable(fromMarkdown(">".repeat(5_000) + " still here"));
   expect(depth(tree)).toBeLessThan(110);
   expect(plain(tree)).toBe("still here");
+});
+
+it("counts nesting from markers and indentation, which adds up across lines", () => {
+  const stair = Array.from({ length: 4 }, (_, i) => `${" ".repeat(64 * i)}${"- ".repeat(32)}x`);
+  for (const deep of [
+    `${"- ".repeat(33)}x`,
+    `${">".repeat(33)} x`,
+    `${"1. ".repeat(33)}x`,
+    `• ${"- ".repeat(32)}x`,
+    stair.join("\n"),
+    stair.join("\r"),
+    `x\r${"- ".repeat(33)}x`,
+  ])
+    expect(tooDeep(deep), deep.slice(0, 40)).toBe(true);
+  for (const fine of [`${"- ".repeat(32)}x`, stair[0]!, "- ".repeat(100), "* ".repeat(100), `${" ".repeat(10)}x`])
+    expect(tooDeep(fine), fine.slice(0, 40)).toBe(false);
+});
+
+it("does not count indentation on a line that opens nothing", () => {
+  for (const fine of [`${" ".repeat(80)}May 1`, `${"\t".repeat(20)}Secretary`]) expect(tooDeep(fine)).toBe(false);
+});
+
+it("counts the lines and container markers of a text", () => {
+  for (const many of [">\n\n".repeat(700), "a\n-\n".repeat(1001), "- - - - a\n".repeat(401)])
+    expect(tooCostly(many), JSON.stringify(many.slice(0, 12))).toBe(true);
+  for (const few of ["a\n".repeat(1999), "- - - - a\n".repeat(399)]) expect(tooCostly(few), JSON.stringify(few.slice(0, 12))).toBe(false);
+  expect(tooCostly("[a][".repeat(1001))).toBe(true);
+});
+
+it("counts emphasis marks in one paragraph, rule lines aside", () => {
+  const half = "*a ".repeat(501);
+  for (const many of ["*a ".repeat(1001), "_a ".repeat(1001), `${half}\n${half}`, `${half}\r\n${half}`, `${half}\r${half}`])
+    expect(tooCostly(many), JSON.stringify(many.slice(1500, 1510))).toBe(true);
+  for (const few of [
+    "*a ".repeat(1000),
+    `${half}\n\n${half}`,
+    `${half}\r\n \r\n${half}`,
+    `${half}\r\r${half}`,
+    "* ".repeat(2000),
+    `a\n${"*".repeat(1001)}`,
+  ])
+    expect(tooCostly(few), JSON.stringify(few.slice(0, 20))).toBe(false);
 });

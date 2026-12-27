@@ -186,7 +186,8 @@ function proposalDetails(
 }
 
 /**
- * `comments: false` is the Word file, which gets passed on; the archive's report.md keeps them (SPEC §18 Interim record).
+ * `comments: false` is the Word file, which gets passed on; the zip's report.md keeps them (SPEC §18 Interim record).
+ * A closing report goes without them only when they make it too large to store, and says so.
  * `closing` is the report a new term archives: final for its cycle, written on the server, so its times name UTC.
  */
 export function reportMarkdown(
@@ -206,6 +207,10 @@ export function reportMarkdown(
   ];
   if (snapshot.visibility === "redacted")
     report.push("This record hides the names in name fields and roll calls. Names typed into free text are not hidden.");
+  if (closing && !comments)
+    report.push(
+      "Comments are left out of this report to keep it small enough to store. The archive's proposals.md and backup.json have them.",
+    );
   const behind = set.proposals.filter((p) => p.behind !== undefined && !isWithdrawn(p));
   if (!closing)
     report.push(

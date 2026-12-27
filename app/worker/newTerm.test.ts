@@ -606,7 +606,7 @@ describe("new-term: what a close records", () => {
     }
   }, 60_000); // seven staged restores; over 5 s when the whole suite runs in parallel
 
-  it("preserves the live cycle when its own report would exceed a D1 row", async () => {
+  it("leaves comments out of the frozen report rather than refuse a close they make too large", async () => {
     await t.db
       .prepare(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 110)
@@ -614,6 +614,19 @@ describe("new-term: what a close records", () => {
       SELECT 'mini', 'A', 'Pat Member', ?, ? FROM n`,
       )
       .bind("é".repeat(10_000), NOW)
+      .run();
+    expect((await close(await body())).status).toBe(201);
+    const { c } = await one<{ c: string }>("SELECT new_term_json AS c FROM sets WHERE id = 'mini'");
+    const { report } = JSON.parse(c) as CycleArchive;
+    expect(report).toContain("Comments are left out of this report");
+    expect(report).not.toContain("é");
+    expect(await count("comments")).toBe(110);
+  });
+
+  it("preserves the live cycle when its report would exceed a D1 row even without comments", async () => {
+    await t.db
+      .prepare("UPDATE proposal_revisions SET sections_json = ? WHERE proposal_id = 'A'")
+      .bind(JSON.stringify([{ heading: "Rationale", text: "x\n".repeat(300_000) }]))
       .run();
     const before = await state();
     const response = await close(await body());

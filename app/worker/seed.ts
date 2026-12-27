@@ -7,6 +7,7 @@ import { splitlines } from "../core/merge/merge";
 import { sha256Hex } from "../core/hash";
 import { MAX_CHAIN, MAX_TEXT, PROPOSAL_ID, parseBlanks, type Draft } from "./propose";
 import { HIDDEN, LINE_BREAKS, byteLength, isObj, oneLine } from "./writeKit";
+import { tooDeep } from "../core/markdown";
 
 const MAX_PROPOSALS = 200;
 const MAX_SECTION = 10_000;
@@ -52,6 +53,7 @@ function bodyOf(p: Record<string, unknown>, template: SeedConfig["template"], fa
     const text = p[key];
     if (typeof text !== "string" || text.length > MAX_SECTION || text.includes("\u0000"))
       fail(`${key} must be text of at most ${MAX_SECTION} characters`);
+    else if (tooDeep(text)) fail(`${key} nests quotes or lists more than 32 deep`);
     else if (text.trim() !== "") out.push({ heading: t.heading, text: text.trim() });
   }
   return out;
@@ -160,6 +162,7 @@ export async function planSeed(
       const problems = [
         ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),
         ...(HIDDEN.test(text) ? ["contains a text-direction control, a tag character or half of a surrogate pair"] : []),
+        ...(tooDeep(text) ? ["nests quotes or lists more than 32 deep"] : []),
         ...inputProblems(splitlines(text)),
       ];
       for (const m of problems) fail(`${doc}: ${m}`);

@@ -58,6 +58,53 @@ function split(value: string, cut: boolean): PhrasingContent[] {
   return out;
 }
 
+/** A rule such as `* * * *` is one node however long it is. */
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+// A line's container prefix: quote marks, list markers, typed bullets and the indentation between them.
+const PREFIX = /^(?:[ \t>•◦▪‣]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))*/;
+const MARK = /(?:[>•◦▪‣]|[-+*]|\d{1,9}[.)])[ \t]?/g;
+const LINE_END = /\r\n|\r|\n/;
+
+/** The markers opening a line, and the columns of indentation between them. */
+function prefixOf(line: string): { marks: number; spare: number } {
+  let marks = 0;
+  const spare = PREFIX.exec(line)![0]
+    .replace(MARK, () => (marks++, ""))
+    .replace(/\t/g, "    ").length;
+  return { marks, spare };
+}
+
+/**
+ * Whether a line could be nested more than 32 deep: a marker is one level, and so is each two columns of indentation before or
+ * between markers (nesting adds up across lines). Indentation alone nests nothing. About 5,000 nested markers cost the parser seconds;
+ * 32 is far past anything written by hand.
+ */
+export const tooDeep = (s: string): boolean =>
+  s.split(LINE_END).some((line) => {
+    if (RULE.test(line)) return false;
+    const { marks, spare } = prefixOf(line);
+    return marks > 0 && marks + spare / 2 > 32;
+  });
+
+/**
+ * Whether the parser would take too long: it is quadratic in `*`, `_` and `[` within a paragraph (limit 1,000) and in the number of
+ * lines and container markers in a text (limit 2,000). For rendering; no save refuses it.
+ */
+export function tooCostly(s: string): boolean {
+  const lines = s.split(LINE_END);
+  let blocks = lines.length;
+  let marks = 0;
+  for (const line of lines) {
+    if (/^[ \t]*$/.test(line)) marks = 0;
+    else if (!RULE.test(line)) {
+      blocks += prefixOf(line).marks;
+      marks += line.split(/[*_[]/).length - 1;
+      if (marks > 1000) return true;
+    }
+  }
+  return blocks > 2000;
+}
+
 /** The words of a node, without recursion: what is left of a tree too deep to recurse into. */
 function words(node: Nodes): string {
   const out: string[] = [];

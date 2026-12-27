@@ -1,4 +1,5 @@
 import { CONSIDERING_BELOW } from "./lifecycle";
+import { tooDeep } from "../core/markdown";
 import { applySuggestion } from "../core/edit/suggestionTarget";
 import { linesOfWording } from "../core/edit/split";
 import { sha256Hex } from "../core/hash";
@@ -17,7 +18,7 @@ import {
   targetOf,
   type PassageTarget,
 } from "./passageIdeas";
-import { baseGuards, chainBases, lengthRefusal, MAX_TEXT, revisionRow, staleRefusal, type Draft } from "./propose";
+import { baseGuards, chainBases, growthRefusal, lengthRefusal, MAX_TEXT, revisionRow, staleRefusal, type Draft } from "./propose";
 import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
@@ -73,7 +74,8 @@ async function wordingAt(ctx: Ctx, set: string, target: PassageTarget, range: Su
   const base = bases.expected.get(range.docId);
   if (wording === undefined || base === undefined || (await sha256Hex(wording)) !== range.sha) return stale();
   const edit = applySuggestion(wording, range, replacement);
-  if (!edit || !edit.excerpt.trim() || edit.excerpt.length > 20_000) return bad();
+  // A fragment lands inside a line, so the composed wording is checked too: here, for suggest, offer and accept alike.
+  if (!edit || !edit.excerpt.trim() || edit.excerpt.length > 20_000 || tooDeep(edit.nextText)) return bad();
   return {
     draft,
     wording,
@@ -102,7 +104,8 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
     proposed.length > 20_000 ||
     proposed.includes("\u0000") ||
     LINE_BREAKS.test(proposed) ||
-    HIDDEN.test(proposed)
+    HIDDEN.test(proposed) ||
+    tooDeep(proposed)
   )
     return bad();
   const selector = isUuid(targetKey["ideaId"]) ? targetKey["ideaId"] : isRevision(targetKey["number"]) ? targetKey["number"] : undefined;
@@ -286,7 +289,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (nextText !== bases.text.get(range.docId)) draft.changes.push({ docId: range.docId, baseSha: base, text: nextText });
   if (draft.changes.length > 10 || draft.changes.reduce((total, c) => total + byteLength(c.text), 0) > MAX_TEXT)
     return refuse(413, "too-large");
-  const long = lengthRefusal(draft.changes, bases);
+  const long = lengthRefusal(draft.changes, bases) ?? (target.number === null ? growthRefusal(draft.changes, bases) : null);
   if (long) return long;
   if (draft.changes.length === 0 && (target.number !== null || target.question === "")) return refuse(409, "needs-wording");
   await retitle(db, set, draft, target, bases);

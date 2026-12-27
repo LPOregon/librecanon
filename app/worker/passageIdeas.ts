@@ -16,7 +16,7 @@ import {
   type WordingSuggestion,
 } from "../core/passageIdeas";
 import type { D1, D1Statement } from "./d1";
-import { alternativesRefusal, baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Draft } from "./propose";
+import { alternativesRefusal, baseGuards, baseRefusal, chainBases, growthRefusal, parseDraft, revisionRow, type Draft } from "./propose";
 import { privately, refuse, type ReadDeps } from "./read";
 import { retitle } from "./rebase";
 import { scheduleAutoReview } from "./review";
@@ -555,7 +555,7 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   if (!(await holds(db, [ROOM_FOR_IDEA, room]))) return refuse(409, "too-many-ideas");
   const id = `~${ideaId}`;
   const bases = wording ? await chainBases(db, set, null, true) : undefined;
-  const refusal = wording && bases ? baseRefusal(wording.changes, bases) : null;
+  const refusal = wording && bases ? (baseRefusal(wording.changes, bases) ?? growthRefusal(wording.changes, bases)) : null;
   if (refusal) return refusal;
   // Wording equal to the base would draw an Idea card that shows nothing.
   if (wording && bases && !changed(wording.changes, bases).length) return refuse(409, "needs-wording");
@@ -621,7 +621,8 @@ export async function editIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
   if (!sent) return bad();
   const { db, now } = ctx;
   const bases = await chainBases(db, set, null, true);
-  const refusal = baseRefusal(sent.changes, bases) ?? (await alternativesRefusal(db, set, sent.alternatives));
+  const refusal =
+    baseRefusal(sent.changes, bases) ?? growthRefusal(sent.changes, bases) ?? (await alternativesRefusal(db, set, sent.alternatives));
   if (refusal) return refusal;
   const draft = { ...sent, changes: changed(sent.changes, bases) };
   // An idea holds a question or wording: one with neither says nothing, and a backup holding it would not restore.

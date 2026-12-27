@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { birthdayParty, patch, proposal } from "./helpers";
 
 for (const view of ["Redline", "Changes only"]) {
@@ -88,4 +88,52 @@ test("unknown set shows the Nolan Chart", async ({ page }) => {
   await expect(page.getByRole("img", { name: "The Nolan Chart, with a point outside it" })).toBeVisible();
   await expect(page.getByText(/after David Nolan \(1943–2010\)/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to the start" })).toBeVisible();
+});
+
+// A stored comment is what a member wrote before any check, or what a restored backup holds: it must not take the screen with it.
+const storedComment = (page: Page, body: string) =>
+  patch(page, (json) =>
+    proposal(json, "7").comments.push({ id: 900, by: "Jon Bell", createdAt: "2027-01-02T00:00:00Z", quote: null, body }),
+  );
+
+test("a comment quoted 400 levels deep is drawn with its words, and the screen keeps working", async ({ page }) => {
+  await storedComment(page, `${">".repeat(400)} still here`);
+  await page.goto("/#/birthday-party/p/7");
+  await expect(page.locator("#comment-900")).toContainText("still here");
+  await page.getByRole("link", { name: "Proposals", exact: true }).click();
+  await expect(page).toHaveURL(/#\/birthday-party$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
+test("text that fails to draw shows as plain text, and the rest of the screen still draws", async ({ page }) => {
+  // Stands in for any failure while Markdown.svelte builds its nodes: only the sixth-level heading it draws is refused.
+  await page.addInitScript(() => {
+    const refuse = (node: Node) => {
+      if (node.nodeName === "H6") throw new Error("h6 refused");
+    };
+    const clone = Node.prototype.cloneNode;
+    Node.prototype.cloneNode = function (deep?: boolean) {
+      refuse(this);
+      return clone.call(this, deep);
+    };
+    const copy = document.importNode.bind(document);
+    document.importNode = <T extends Node>(node: T, deep?: boolean) => {
+      refuse(node);
+      return copy(node, deep);
+    };
+  });
+  await storedComment(page, "###### deep words");
+  await page.goto("/#/birthday-party/p/7");
+  const comment = page.locator("#comment-900");
+  await expect(comment).toContainText("###### deep words");
+  await expect(comment).toContainText("Jon Bell");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
+test("a comment with more emphasis marks than the parser can take quickly shows as written, on its own lines", async ({ page }) => {
+  await storedComment(page, `${"*a* ".repeat(501)}\nsecond line`);
+  await page.goto("/#/birthday-party/p/7");
+  const comment = page.locator("#comment-900");
+  await expect(comment).toContainText("*a* *a*");
+  expect(await comment.innerText()).toContain("\nsecond line");
 });

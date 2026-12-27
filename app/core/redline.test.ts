@@ -264,10 +264,19 @@ it("resolves markers by edit ownership", () => {
     { kind: "edit", base: [1, 1], lines: ["[[X]]"], from: ["a", "b"] },
   ];
   expect(fillMergedBlanks([], [{ kind: "conflict", base: [0, 1], reason: "overlap", sides: [] }], {}, {})).toBeNull();
-  const defs = { a: { X: { label: "A", candidates: [] } }, b: { X: { label: "B", candidates: [] } } };
+  const defs = { a: { X: { label: "A", candidates: ["10"] } }, b: { X: { label: "B", candidates: ["10", "20"] } } };
   expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" }, b: { X: "20" } }, defs)).toEqual(["[[X]]", "10", "20", "[[X]]"]);
   expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" } }, defs)).toEqual(["[[X]]", "10", "[[X]]", "[[X]]"]);
   expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" }, b: { X: "10" } }, defs)!.at(-1)).toBe("10");
+});
+
+it("leaves a blank unfilled when its pick is not a candidate of every declaring proposal", () => {
+  const segments: Segment[] = [{ kind: "edit", base: [0, 0], lines: ["[[X]]"], from: ["a", "b"] }];
+  const defs = { a: { X: { label: "A", candidates: ["10"] } }, b: { X: { label: "B", candidates: ["10", "20"] } } };
+  const fill = (value: string) => fillMergedBlanks([], segments, { a: { X: value }, b: { X: value } }, defs);
+  expect(fill("invented")).toEqual(["[[X]]"]);
+  expect(fill("20")).toEqual(["[[X]]"]);
+  expect(fill("10")).toEqual(["10"]);
 });
 
 it("fills each composed blank from its own source", () => {

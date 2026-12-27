@@ -31,6 +31,7 @@ import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { MAX_CHAIN, PROPOSAL_ID } from "./propose";
 import { editionDoc } from "./read";
 import { HIDDEN, LINE_BREAKS, SET_ID, byteLength, isObj, oneLine, text } from "./writeKit";
+import { tooDeep } from "../core/markdown";
 
 const REVISION_INDEX = "backup_validation_revisions";
 /**
@@ -373,6 +374,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       if ((await sha256Hex(str(row, "text"))) !== row.sha) bad(where + " text does not match its hash");
       if (HIDDEN.test(str(row, "text"))) bad(where + " text holds a text-direction control, a tag character or half of a surrogate pair");
       if (LINE_BREAKS.test(str(row, "text"))) bad(where + " text holds a line break other than a newline");
+      if (tooDeep(str(row, "text"))) bad(where + " text nests quotes or lists more than 32 deep");
       if (document) {
         if (byteLength(str(row, "text")) > 1_000_000) bad(where + " is longer than 1,000,000 bytes");
         const [config, base] = await related([configStmt, baseStmt(row.id, row.sha, "1")]);
@@ -393,6 +395,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       named(row.published_by_name, where + ".published_by_name");
       try {
         const edition = editionDoc(row, str(row, "set_id"), str(row, "slug"), true);
+        if (tooDeep(edition.notes ?? "")) bad(where + " notes nest quotes or lists more than 32 deep");
         for (const [sha, text] of Object.entries(edition.baseTexts)) {
           if ((await sha256Hex(text)) !== sha) bad(where + " edition base does not match its hash");
         }
@@ -584,6 +587,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         str(row, "replacement").includes("\u0000") ||
         HIDDEN.test(str(row, "replacement")) ||
         LINE_BREAKS.test(str(row, "replacement")) ||
+        tooDeep(str(row, "replacement")) ||
         (row.withdrawn === 1 && (row.reviewed_by === null || row.applied_rev !== null || row.offered_id !== null)) ||
         (row.applied_rev !== null &&
           !(
@@ -709,7 +713,8 @@ function revisionChanges(row: Row): { docId: string; text: string }[] | undefine
         onlyKeys(change, ["docId", "baseSha", "text"]) &&
         [change.docId, change.baseSha, change.text].every((value) => typeof value === "string") &&
         !HIDDEN.test(change.text as string) &&
-        !LINE_BREAKS.test(change.text as string),
+        !LINE_BREAKS.test(change.text as string) &&
+        !tooDeep(change.text as string),
     )
   )
     return undefined;

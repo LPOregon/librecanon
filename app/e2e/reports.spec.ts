@@ -1152,3 +1152,13 @@ test("a Final is named once and ends the interim report", async ({ page }) => {
   await expect(page.getByText("Interim report:")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download full record (.zip)" })).toBeVisible();
 });
+
+test("publishing with an illustration leaves out a link's blank value that the proposal does not offer", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
+  await patch(page, (json) => pack(json, "4.1"));
+  await page.goto("/#/birthday-party/reports?sel=4.1&blank.4.1.X=invented&blank.9.X=1");
+  await page.getByRole("button", { name: "Publish edition…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Publish edition" });
+  await dialog.getByLabel("Use the current illustrative selection").check();
+  await expect(dialog.getByRole("button", { name: "Confirm publication" })).toBeEnabled();
+});

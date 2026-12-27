@@ -1,6 +1,7 @@
 // The admin endpoints of the Worker (SPEC.md §7, §10, §12, §15): import a set, seed it, delete it. Admin (`members.admin = 1`), or the holder of a
 // founding-chair grant within it (§10); asserted again INSIDE the write transaction (as the role is for the other writes), so a demotion takes effect at once.
 // Each is one db.batch, guards first; a request refused by a check made beforehand changes nothing, and a lost race fails whole.
+import { tooDeep } from "../core/markdown";
 import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
 import { deriveState, type EventKind, type StatusConfig } from "../core/deriveState";
 import { validateSetConfig } from "../core/setConfig";
@@ -80,6 +81,7 @@ function documentProblems(text: string): string[] {
     ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []),
     ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),
     ...(HIDDEN.test(text) ? ["contains a text-direction control, a tag character or half of a surrogate pair"] : []),
+    ...(tooDeep(text) ? ["nests quotes or lists more than 32 deep"] : []),
     ...inputProblems(splitlines(text)),
     ...(frontMatter(text) ? [] : ["has front matter that is not a mapping"]),
     ...frontTooLong(text),

@@ -496,7 +496,7 @@ export function publishChecklist(
     }),
     blanks: pkg.flatMap((p) => {
       const names = Object.entries(p.blanks)
-        .filter(([name, b]) => b.candidates.length > 0 && !picks[p.id]?.[name])
+        .filter(([name, b]) => b.candidates.length > 0 && !b.candidates.includes(picks[p.id]?.[name] ?? ""))
         .map(([name, b]) => `${name} (${b.label})`);
       return names.length ? [{ p, names }] : [];
     }),

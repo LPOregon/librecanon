@@ -114,7 +114,7 @@ export function proposedHeadingContext(base: string[], segments: Segment[], at: 
 
 export { BLANK_SRC };
 
-/** Resolve a marker only when every owner declaring it has the same pick. */
+/** Resolve a marker only when every owner declaring it has the same pick and lists it as a candidate: a link can carry any words. */
 export function mergedBlankValue(
   name: string,
   owners: string[],
@@ -124,7 +124,7 @@ export function mergedBlankValue(
   const declaring = owners.filter((id) => Object.hasOwn(blanks, id) && Object.hasOwn(blanks[id]!, name));
   if (!declaring.length || declaring.some((id) => !Object.hasOwn(picks, id) || !Object.hasOwn(picks[id]!, name))) return undefined;
   const value = picks[declaring[0]!]![name]!;
-  return declaring.every((id) => picks[id]![name] === value) ? value : undefined;
+  return declaring.every((id) => picks[id]![name] === value && blanks[id]![name]!.candidates.includes(value)) ? value : undefined;
 }
 
 /** Map each edit's blanks in output order to its occurrence owners or the whole edit's owners. */

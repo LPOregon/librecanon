@@ -1,14 +1,15 @@
 <script lang="ts">
   import { fromMarkdown } from "mdast-util-from-markdown";
   import type { Nodes, Parent } from "mdast";
-  import { drawable, isExternalHref, isSafeHref, typedBullets } from "../core/markdown";
+  import { drawable, isExternalHref, isSafeHref, tooCostly, tooDeep, typedBullets } from "../core/markdown";
 
   // Single Markdown owner (§10, §20): no {@html} anywhere. Raw-HTML nodes and
   // unsafe-scheme links render as inert text; images render alt text only
   // (no external fetch). Unknown nodes render their children.
   // `minHeading`: the shallowest heading level to render, so text placed under a page's own h2 keeps the heading order (h1 becomes h3).
   let { text, minHeading = 1 }: { text: string; minHeading?: number } = $props();
-  const tree = $derived(drawable(fromMarkdown(typedBullets(text))));
+  // A text the parser would take seconds over is not parsed at all.
+  const tree = $derived(tooDeep(text) || tooCostly(text) ? undefined : drawable(fromMarkdown(typedBullets(text))));
 </script>
 
 {#snippet kids(parentNode: Parent)}
@@ -52,4 +53,19 @@
   {/if}
 {/snippet}
 
-{@render renderNode(tree)}
+{#snippet asWritten()}<p class="as-written">{text}</p>{/snippet}
+
+<!-- A text too costly to parse, or one the tree cannot be drawn for, shows as plain text, so one stored text cannot blank the screen it is on. -->
+{#key text}
+  <svelte:boundary>
+    {#if tree}{@render renderNode(tree)}{:else}{@render asWritten()}{/if}
+    {#snippet failed()}{@render asWritten()}{/snippet}
+  </svelte:boundary>
+{/key}
+
+<style>
+  .as-written {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>

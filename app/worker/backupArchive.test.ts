@@ -669,6 +669,25 @@ describe("restore", { timeout: 60_000 }, () => {
         /proposalRevisions\[\d+\]/,
       );
     });
+    it("is refused with a document or base text nested more than 32 deep", async () => {
+      const text = `# Mini Bylaws\n\n${">".repeat(33)} One.\n`;
+      const hash = await sha(text);
+      const based = (c: Archive) => void rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text });
+      await refused(tampered(a, based), /baseTexts\[\d+\] text nests quotes or lists more than 32 deep/);
+      await refused(
+        tampered(a, (c) => (Object.assign(find(c, "documents", { id: "bylaws" }), { text, sha: hash }), based(c))),
+        /documents\[1\] text nests quotes or lists more than 32 deep/,
+      );
+    });
+    it("is refused with a proposal section nested more than 32 deep", async () => {
+      await refused(
+        tampered(a, (c) => {
+          const rev = find(c, "proposalRevisions", { proposal_id: "A", rev: 1 });
+          rev["sections_json"] = JSON.stringify([{ heading: "Justification", text: `${">".repeat(33)} x` }]);
+        }),
+        /proposalRevisions\[\d+\] has a body/,
+      );
+    });
     it("is refused as an amendment more than ten deep", async () => {
       const chain = tampered(a, (c) => {
         const base = find(c, "proposals", { id: "A.a1" });

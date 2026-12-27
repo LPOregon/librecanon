@@ -270,8 +270,8 @@
   const valueFor = (name: string, owners: string[]) =>
     scopedBlanks && scopedPicks
       ? mergedBlankValue(name, owners, scopedPicks, scopedBlanks)
-      : Object.hasOwn(picks, name)
-        ? picks[name] || undefined
+      : Object.hasOwn(picks, name) && defFor(name, owners)?.candidates.includes(picks[name]!)
+        ? picks[name]
         : undefined;
   const defFor = (name: string, owners: string[]): BlankDef | undefined => {
     const own = scopedBlanks ? owners.map((id) => scopedBlanks[id]) : [blanks];
@@ -368,12 +368,10 @@
   {@const defs = scopedBlanks && Object.hasOwn(scopedBlanks, id) ? scopedBlanks[id]! : scopedBlanks ? {} : blanks}
   {@const values = scopedPicks && Object.hasOwn(scopedPicks, id) ? scopedPicks[id]! : scopedPicks ? {} : picks}
   {@const b = Object.hasOwn(defs, name) ? defs[name] : undefined}
-  {@const value = Object.hasOwn(values, name) ? values[name]! : ""}
-  {@const options = (() => {
-    const o = [...(b?.candidates ?? [])];
-    if (value && !o.includes(value)) o.unshift(value);
-    return o;
-  })()}
+  {@const picked = Object.hasOwn(values, name) ? values[name]! : ""}
+  {@const options = b?.candidates ?? []}
+  <!-- A value that is not an option leaves a select showing nothing, not "Choose an option". -->
+  {@const value = options.includes(picked) ? picked : ""}
   <select
     class="input blank-pick"
     aria-label={b?.label ?? name}

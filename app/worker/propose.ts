@@ -1,6 +1,7 @@
 // POST /api/propose and POST /api/proposal/<number>/edit (SPEC.md §5, §9). Each is one transaction. What a writer relied on
 // (the revision it saw, the text it was written on) is re-checked INSIDE that transaction by guards, so a write that lost a
 // race fails whole and changes nothing; the checks made beforehand only choose which refusal to explain it with.
+import { tooDeep } from "../core/markdown";
 import { MAX_AMENDMENT_DEPTH, PROPOSAL_LIMITS } from "../core/edit/draft";
 import { deriveState, type StatusConfig } from "../core/deriveState";
 import { FILING_KEY, PROPOSAL_ID, nextAmendment, nextLetter } from "../core/ids";
@@ -63,7 +64,7 @@ const line = (v: unknown, max: number): string | undefined =>
     ? v
     : undefined;
 const block = (v: unknown, max: number): string | undefined =>
-  typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) && !HIDDEN.test(v) ? v : undefined;
+  typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) && !HIDDEN.test(v) && !tooDeep(v) ? v : undefined;
 
 /** A proposal's blanks (SPEC §5): `{ name: { label, candidates } }`, or undefined when malformed. Shared with the seed importer. */
 export function parseBlanks(v: unknown): Draft["blanks"] | undefined {
@@ -117,7 +118,8 @@ export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false
       text.trim() === "" ||
       LINE_BREAKS.test(text) ||
       HIDDEN.test(text) ||
-      !noNul(text)
+      !noNul(text) ||
+      tooDeep(text)
     )
       return undefined;
     // One sentence per line and the blank-line rules (SPEC §4): text that would break the merge is refused here.
@@ -139,6 +141,8 @@ export type Bases = {
   behind: boolean;
   /** Newlines in each adopted text: what `lengthRefusal` measures a draft against. */
   lines: Map<string, number>;
+  /** UTF-8 bytes in each adopted text: what `growthRefusal` measures an idea's wording against. */
+  bytes: Map<string, number>;
   /** Each document's text as an amendment now has to be written on it; read only when asked for (`withText`). */
   text: Map<string, string>;
 };
@@ -148,7 +152,7 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
   const [docsResult, chainResult] = (await db.batch([
     db
       .prepare(
-        `SELECT id, sha, length(text) - length(replace(text, char(10), '')) AS lines${withText ? ", text" : ""} FROM documents WHERE set_id = ?`,
+        `SELECT id, sha, length(text) - length(replace(text, char(10), '')) AS lines, length(CAST(text AS BLOB)) AS bytes${withText ? ", text" : ""} FROM documents WHERE set_id = ?`,
       )
       .bind(set),
     // The whole ancestor chain, nearest first, in one query.
@@ -162,6 +166,7 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
   const docs = (docsResult?.results ?? []).map((d) => ({ id: String(d["id"]), sha: String(d["sha"]), text: String(d["text"] ?? "") }));
   const fromAdopted = new Map(docs.map((d) => [d.id, d.sha]));
   const lines = new Map((docsResult?.results ?? []).map((d) => [String(d["id"]), Number(d["lines"])]));
+  const bytes = new Map((docsResult?.results ?? []).map((d) => [String(d["id"]), Number(d["bytes"])]));
   const rows = chainResult?.results ?? [];
   const chain: Bases["chain"] = rows.map((r) => ({ id: String(r["id"]), rev: Number(r["current_rev"]), state: String(r["state"]) }));
   const expected = new Map(fromAdopted);
@@ -185,6 +190,7 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
     ancestorBases: new Map([...fromAdopted].filter(([doc]) => covered.has(doc))),
     behind,
     lines,
+    bytes,
     text,
   };
 }
@@ -195,6 +201,13 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
  */
 export const lengthRefusal = (changes: Change[], bases: Bases): Response | null =>
   changes.some((c) => splitlines(c.text).length > 2 * (bases.lines.get(c.docId) ?? 0) + 200) ? refuse(413, "too-many-lines") : null;
+
+/**
+ * The refusal for an unfiled idea's wording much longer than the adopted text (SPEC §20), or null. The ideas list returns every open idea's
+ * wording whole, and each person may hold 20 on a document.
+ */
+export const growthRefusal = (changes: Change[], bases: Bases): Response | null =>
+  changes.some((c) => byteLength(c.text) > (bases.bytes.get(c.docId) ?? 0) + 100_000) ? refuse(413, "too-large") : null;
 
 /** The refusal for a draft that is not written on the current base, or null. */
 export function staleRefusal(changes: Change[], bases: Bases): Response | null {

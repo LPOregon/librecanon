@@ -538,6 +538,15 @@ describe("import-document", () => {
     expect((await stored()).text).toBe(TEXT);
   });
 
+  it("refuses a text a later save would refuse for its nesting", async () => {
+    const text = `# Mini Bylaws\n\n${">".repeat(33)} One.\n`;
+    for (const res of [await importDoc(await body({ text })), await importSet(mini({ files: { "bylaws.md": text } }))]) {
+      expect(res.status).toBe(400);
+      expect(await listed(res)).toMatch(/nests quotes or lists more than 32 deep/);
+    }
+    expect((await stored()).text).toBe(TEXT);
+  });
+
   it("refuses an unknown set or document (404) and a malformed body (400)", async () => {
     expect((await importDoc(await body({ doc: "nope" }))).status).toBe(404);
     expect((await importDoc(await body({ set: "nope" }))).status).toBe(404);
@@ -685,6 +694,17 @@ describe("seed", () => {
     edits:
       - { find: "Three.", replace: "Drei." }
 `;
+  it("refuses a seed whose section or wording nests more than 32 deep", async () => {
+    await importSet(mini());
+    const deep = "> ".repeat(33) + "deep";
+    for (const text of [SEED.replace('replace: "Uno."', `replace: "${deep}"`), SEED + B.replace("Instead.", `"${deep}"`)]) {
+      const res = await seed(text);
+      expect(res.status).toBe(400);
+      expect(await listed(res)).toContain("nests quotes or lists more than 32 deep");
+    }
+    expect(await count("proposals")).toBe(0);
+  });
+
   it("a seed declares a minority report for another proposal of the seed, with no declarer and no signers", async () => {
     await importSet(mini());
     expect((await seed(SEED + B + '    minority_report: { for: "A" }\n')).status).toBe(201);

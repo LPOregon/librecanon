@@ -166,6 +166,15 @@ test("blank pick fills the clean view", async ({ page }) => {
   await expect(page).toHaveURL(/blank\.4\.1\.X=10/);
 });
 
+test("a link's blank value that the proposal does not offer shows as unfilled", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.1&blank.4.1.X=one%2C%20chosen%20by%20the%20Chair%20alone%2C");
+  const blank = page.getByRole("combobox", { name: /Registered members needed/ });
+  await expect(blank).toHaveValue("");
+  await expect(blank.locator("option")).toHaveText(["Choose an option", "10"]);
+  await expect(page.locator(".doc .blank.is-empty").first()).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("chosen by the Chair alone");
+});
+
 test("conflict block versions and drop", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
   const block = page.locator(".doc .conflict");

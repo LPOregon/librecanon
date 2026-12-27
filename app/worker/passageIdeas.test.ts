@@ -445,6 +445,26 @@ it("refuses an idea's wording over the line limit", async () => {
   expect([filed.status, await json(filed)]).toEqual([413, { error: "too-many-lines" }]);
 });
 
+it("refuses an idea's wording more than 100,000 bytes longer than the adopted text", async () => {
+  // Two-byte letters, so the limit is bytes and not characters.
+  const at = `${BASE}${"é".repeat(49_999)}x\n`;
+  const over = `${BASE}${"é".repeat(50_000)}\n`;
+  const captured = await capture({ draft: worded(over) });
+  expect([captured.status, await json(captured)]).toEqual([413, { error: "too-large" }]);
+  expect((await capture({ draft: worded(at) })).status).toBe(201);
+  const edited = await edit(1, over);
+  expect([edited.status, await json(edited)]).toEqual([413, { error: "too-large" }]);
+  const range = { ...anchor(), sha: await setSha(at) };
+  const suggested = await call(
+    "/api/wording-suggestions",
+    { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range, replacement: "Allow 30 days or so." },
+    lee,
+  );
+  expect(suggested.status, await suggested.clone().text()).toBe(201);
+  const accepted = await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 1, action: "accept" });
+  expect([accepted.status, await json(accepted)]).toEqual([413, { error: "too-large" }]);
+});
+
 it("says that an amendment under consideration holds up accepting", async () => {
   expect((await capture({ draft: worded(with45()) })).status).toBe(201);
   expect((await file(1)).status).toBe(201);

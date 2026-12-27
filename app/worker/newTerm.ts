@@ -216,6 +216,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   const included = cycleProposals(found, found.config.cycle).filter((p) => p.state === "open" || p.number > priorCutoff);
   const closing = { ...found, proposals: included };
   const receipt = { id: crypto.randomUUID(), cycle, previous: found.config.cycle, carried, closed: openRows.length, cleared: false };
+  const frozen = (comments: boolean) => reportMarkdown(snapshot, closing, new Date(now), { comments, closing: true, today: date });
   const archive: CycleArchive = {
     ...receipt,
     name: found.config.name,
@@ -223,15 +224,16 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     included: included.map((p) => p.number),
     rows: closeRows(closing),
     statuses: found.config.statuses.map((s) => [s.id, s.label, keepsOut(s)]),
-    report: reportMarkdown(snapshot, closing, new Date(now), { closing: true, today: date }),
+    report: frozen(true),
   };
 
   const configJson = JSON.stringify(merged);
-  const archiveJson = JSON.stringify(archive);
+  let archiveJson = JSON.stringify(archive);
   // Reserve room for the SQLite row header, sort order, and later updates to the cleared flag.
-  if (byteLength(configJson) + byteLength(archiveJson) + byteLength(set) + byteLength(now) + 128 > MAX_ROW) {
-    return refuse(409, "cycle-report-too-large");
-  }
+  const tooLarge = () => byteLength(configJson) + byteLength(archiveJson) + byteLength(set) + byteLength(now) + 128 > MAX_ROW;
+  // Posted comments cannot be shortened and anyone listed can add them, so they never refuse a close: they stay in D1 and the backup.
+  if (tooLarge()) archiveJson = JSON.stringify({ ...archive, report: frozen(false) });
+  if (tooLarge()) return refuse(409, "cycle-report-too-large");
   const done = await commit(db, [
     adminGuard(db, member.fingerprint),
     guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expectedDataVersion),

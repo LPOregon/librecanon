@@ -446,6 +446,11 @@ describe("review fixes", () => {
   });
 });
 
+it("stores no blank values for a proposal that has none left", () => {
+  const e = published([proposal("A", 1, ["One."])], { composite: { included: true, blanks: { A: {} } } });
+  expect(e.composite).toEqual({ included: true, ids: ["A"] });
+});
+
 describe("an edition belongs to its year (SPEC §18)", () => {
   const edition = (slug: string): SetSnapshot["editions"][number] => ({
     slug,

@@ -6,6 +6,7 @@ import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
 import { handleWrite, type WriteDeps } from "./write";
+import { parseDraft } from "./propose";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -129,6 +130,30 @@ describe("hidden characters", () => {
   it("are refused in a comment body", async () => {
     await seed();
     expect((await send(comment({ body: "Looks \u202Eright." })))?.status).toBe(400);
+  });
+});
+
+describe("quotes and list items opened on one line (SPEC §20)", () => {
+  it.each(["> ", ">", "- ", "1. ", "> - "])("are refused in a comment past 32 (%j), and accepted at 32", async (marker) => {
+    await seed();
+    // "> - " opens two at once, so it takes half as many.
+    const nested = (n: number) => "Intro.\n" + (marker === "> - " ? marker.repeat(n >> 1) + "> ".repeat(n % 2) : marker.repeat(n));
+    expect((await send(comment({ body: nested(33) + "deep" })))?.status).toBe(400);
+    expect((await send(comment({ quote: nested(33) + "deep" })))?.status).toBe(400);
+    expect(await count("comments")).toBe(0);
+    expect((await send(comment({ body: nested(32) + "deep" })))?.status).toBe(201);
+  });
+  it.each(["> ", "- "])("are refused in a proposal's section and in its change text (%j)", (marker) => {
+    const draft = (section: string, change: string) =>
+      parseDraft({
+        title: "T",
+        sections: [{ heading: "Rationale", text: section }],
+        changes: [{ doc: "bylaws", baseSha: "0".repeat(64), text: change }],
+      });
+    const nested = (n: number) => marker.repeat(n) + "deep";
+    expect(draft(nested(32), `# Bylaws\n\n${nested(32)}\n`)).toBeDefined();
+    expect(draft(nested(33), "# Bylaws\n")).toBeUndefined();
+    expect(draft("Why.", `# Bylaws\n\n${nested(33)}\n`)).toBeUndefined();
   });
 });
 

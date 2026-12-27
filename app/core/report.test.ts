@@ -836,6 +836,7 @@ describe("publishChecklist", () => {
     ]);
     expect(run(set).blanks.map((b) => [b.p.id, b.names])).toEqual([["a", ["n (Amount)"]]]);
     expect(run(set, { a: { n: "1" } }).blanks).toEqual([]);
+    expect(run(set, { a: { n: "invented" } }).blanks.map((b) => b.names)).toEqual([["n (Amount)"]]);
   });
   it("lists open amendments and top-level proposals the package leaves undecided, and no decided package item", () => {
     const set = withProposals(s, [

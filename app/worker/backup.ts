@@ -4,6 +4,7 @@
 // proposal's events derive) and then replaces the instance in ONE db.batch at finish: a refused archive changes nothing, and a lost race fails whole.
 import type { StatusConfig } from "../core/deriveState";
 import { isSafeName } from "../core/members";
+import { tooDeep } from "../core/markdown";
 import { IDEA_ID } from "../core/passageIdeas";
 import { markDriftStatement } from "./signInState";
 import { BACKUP_PAGE_BYTES, BACKUP_TABLES, MAX_BACKUP_ROW_BYTES } from "../core/backupFile";
@@ -320,7 +321,8 @@ const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number
 /** An archive row's JSON holds exactly the keys the writers make: an extra key would be served to anonymous readers as it stands. */
 export const onlyKeys = (o: object, keys: readonly string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
 export const sectionsOk = (v: unknown): boolean =>
-  Array.isArray(v) && v.every((x) => isObj(x) && onlyKeys(x, ["heading", "text"]) && isText(x["heading"]) && isText(x["text"]));
+  Array.isArray(v) &&
+  v.every((x) => isObj(x) && onlyKeys(x, ["heading", "text"]) && isText(x["heading"]) && isText(x["text"]) && !tooDeep(x["text"]));
 export const blanksOk = (v: unknown): boolean => isObj(v) && (Object.keys(v).length === 0 || parseBlanks(v) !== undefined);
 // Exactly these keys: a count or a roll entry carries nothing else into the snapshot or a frozen edition.
 const tallyOk = (v: unknown): boolean =>

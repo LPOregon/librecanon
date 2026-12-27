@@ -2328,6 +2328,10 @@ in the full admin archive.
 - **At most 20 open ideas per person on a document** (decided 2026-12-25, #186): the next one, or reopening a resolved one, is
   `409 too-many-ideas`. Filed and resolved ideas do not count, and a resent capture is answered as before. The document's list sends an open
   idea's wording; for a resolved one it says only that there is some (`worded`), and the full record carries it.
+- **An unfiled idea's wording is at most 100,000 bytes (UTF-8) longer than the adopted text**, for each document it changes
+  (decided 2026-12-27): capturing, editing and accepting a suggestion past that is `413 too-large`.
+  It is a margin and not a flat cap, so a long document can still be reworded.
+  A filed proposal keeps the limits it already had, and filing does not check this one.
 - The editor sends selected wording as an editable Markdown blockquote in `body`.
   The API also accepts a separate `quote` field and renders it for comments that use it.
 - Comments render through the single Markdown component, no raw HTML (§10, §20).
@@ -2464,6 +2468,10 @@ There is no second mode and no member path around the Worker.
   `expectedRev` (or base SHAs) the writer saw; a stale one refuses with `409` and the draft is
   preserved (§7). Text a member sends is stored verbatim and rendered only through the single
   Markdown component, never as raw HTML (§20).
+  Text that could nest quotes or lists more than 32 deep is refused (400), both what a member sends and
+  adopted text (seed, set or document import, restore). On a line, each leading quote mark, list marker
+  or typed bullet counts as one level, and so does each two columns of indentation before or between
+  them (a tab is four); indentation alone and a rule line such as `* * * *` do not count.
 - **Little stored.** The Worker keeps no member data of its own. D1 holds the records; portable
   backup files hold fingerprints, never email addresses (§7, §20).
 - **Secrets** (Worker secrets, set at setup, never in git): the
@@ -2789,8 +2797,9 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
      through the Committee settings validator, clears the chair's report order and deletes the set’s rankings and machine reviews.
      It is bound to the `data_version` the list was read at, so any write landing after that (a status, a proposal, a
      second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`), at most 2,000 of them (`409 too-many-open`). The same transaction
-     saves the set's latest close receipt, outgoing proposal identifiers and live report. The close is refused if the frozen report
-     exceeds the D1 row limit. Admin can resume the archive by receipt
+     saves the set's latest close receipt, outgoing proposal identifiers and live report. If the frozen report would exceed the D1 row limit,
+     it is written again without comments and says so; the close is refused (`409 cycle-report-too-large`) only if it is still too large.
+     The comments themselves stay in D1 and in the Admin export. Admin can resume the archive by receipt
      after reload, a lost response or a cycle rename. A pending receipt prevents a second close. The admin export holds the
      report and handover inputs. The private roster read returns the receipt summary;
   4. build the **cycle archive** (below) with the 1-click Admin export, and store the file
@@ -2815,6 +2824,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
   `proposals.md` (each proposal of the cycle, with final text, metadata, revisions, decision history and discussion as Markdown),
   and `editions/<slug>-<view>.md` (each edition's Report, Notice, and any included Composite or Supplement).
   Its `report.md` says it is the report as it stood when the cycle closed, omits 'Behind the current text', and gives times in UTC.
+  It leaves comments out, and says so, when they would make it too large to store (step 3); `proposals.md` and `backup.json` still have them.
   Keep it private and outside Cloudflare.
 - **Between committees:** the site stays up read-only: the text in force and past reports. With
   no roles in the set, nobody can write; on a `private` instance only admins and people with a
@@ -4531,6 +4541,9 @@ organization did not choose. Held wording is stored against the member's fingerp
   A successful private conditional read adds identity verification and a current membership
   lookup. Cache misses and unconditional or changed private snapshot reads cost one stored-body
   row while it is current (§7), and otherwise assemble the full snapshot. Measure assembly, payload and refresh cost (§15).
+- An unfiled idea's wording is held to the adopted text plus 100,000 bytes per document, and each person to 20 open ideas per
+  document (§9), because the document's idea list returns that wording whole.
+  The total still grows with the number of members.
 - Write routes enforce method, allowed fields and route-specific body limits. The optional
   `WRITE_LIMIT` binding applies per fingerprint to writes and admin export, except an admin's repeated backup-transfer steps (§7), each bounded in size and queries; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
   gives 429; limiter failure gives 503. The site Worker that `librecanon setup` creates binds it
@@ -4583,6 +4596,11 @@ organization did not choose. Held wording is stored against the member's fingerp
     `href` (`core/markdown.ts` `isSafeHref`). A bare `https://` address in prose is drawn as a link to itself through the same
     `isSafeHref`; code, HTML and written links are left as they are. It is left as plain text when Markdown split it, or it holds a
     user name before the host or a hidden character. Markdown nested past 100 levels is drawn as plain text.
+    The Worker refuses (400) a member's text, and adopted text, over the nesting limit of §10, since thousands of nested
+    markers cost the parser seconds. The parser is also quadratic in the marks of a paragraph and in the number of blocks:
+    the renderer does not parse a text over the nesting limit, with more than 1,000 `*`, `_` or `[` characters in one
+    paragraph, or with more than 2,000 lines and container markers, and draws it as plain text (those two limits are not
+    refused on save). A text that fails to draw also shows as plain text without taking the screen with it.
   - The CSP of §10 ships with the app and is asserted in the rendering Playwright spec.
 - No page, on this or any other origin, may frame the app, so a signed-in member cannot be tricked into clicking a hidden
   write (§10: `frame-ancestors 'none'` and `X-Frame-Options: DENY` on static and Worker responses alike, asserted in

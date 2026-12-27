@@ -384,6 +384,29 @@ it("writes an automatic title again when an accepted suggestion changes the word
   expect(held?.["title"]).not.toBe(titleOf(PROPOSED));
 });
 
+describe("the nesting limit", () => {
+  const other = "82468298-f890-4fd7-9b51-52c97dab8acf";
+  const suggest = (at: Record<string, unknown>, replacement: string, sourceRev = 1) =>
+    call("/api/wording-suggestions", { set: SET, target: { number: 1 }, suggestionId: other, sourceRev, range: at, replacement }, lee);
+
+  it("refuses a replacement that opens more than 32 quotes on a line", async () => {
+    expect(await answer(await suggest(range, "> ".repeat(33) + "deep"))).toEqual([400, "bad-request"]);
+  });
+
+  it("refuses a fragment that takes the line it lands in past 32", async () => {
+    const text = BASE.replace("Allow 30 days.", "> ".repeat(30) + "Allow 45 days.");
+    const edited = await call(
+      "/api/proposal/1/edit",
+      { set: SET, expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: base, text }] },
+      pat,
+    );
+    expect(edited.status, await edited.clone().text()).toBe(201);
+    const at = { ...range, sha: await sha256Hex(text), startColumn: 0, endColumn: 2 };
+    expect(await answer(await suggest(at, "> ".repeat(10), 2))).toEqual([400, "bad-request"]);
+    expect((await suggest(at, "> ".repeat(3), 2)).status).toBe(201);
+  });
+});
+
 describe("the line limit", () => {
   const LONG = "Line.\n".repeat(300);
   const other = "82468298-f890-4fd7-9b51-52c97dab8acf";

@@ -458,7 +458,7 @@ const WORDS: Record<string, string> = {
   "bad-date":
     "That date was not accepted. Dates run from 2000 to today. If the date is today's, this device's clock may be ahead: check its date and time.",
   "bad-request":
-    "That was not accepted: check what you entered. (For example, text-direction controls and tag characters are invisible and refused.)",
+    "That was not accepted: check what you entered. (For example, text-direction controls and tag characters are invisible and refused, as are quotes or lists nested very deep.)",
   "invalid-archive": "The backup was not accepted because some of its records are not valid. The details are listed below.",
   "bad-yaml": "That is not valid YAML, or it uses aliases (&name and *name), which are not accepted.",
   locked: "Its vote is open or it is decided, so its wording cannot change.",
@@ -471,7 +471,7 @@ const WORDS: Record<string, string> = {
   "address-in-use": "That address already belongs to someone on the list.",
   "term-incomplete": "Finish the previous new term (clear its committee's roles) before closing another cycle.",
   "cycle-report-too-large":
-    "The report of this cycle is too large to store, usually because of long comments and reasons. Posted comments cannot be shortened, so ask authors to shorten long reasons in proposals still being drafted, then try again. The cycle remains open.",
+    "The report of this cycle is too large to store, even with comments left out, usually because of long reasons. Ask authors to shorten long reasons in proposals still being drafted, then try again. The cycle remains open.",
   "invalid-backup-file": "That file is not a backup, or it is incomplete.",
   "backup-interrupted": "The backup transfer was interrupted, and the live record was not changed. Try again.",
   "backup-version-changed": "The records changed during export. Download the backup again.",

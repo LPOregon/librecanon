@@ -1,11 +1,12 @@
 <script lang="ts">
   import { asksAdoption } from "../../core/decision";
+  import { keptPicks } from "../../core/edit/passageSources";
   import { editionDesignation, editionIllustrationText, editionOutput } from "../../core/editionOutput";
   import Sheet from "../Sheet.svelte";
   import { refusalText, saveWrite } from "../../core/client";
   import { freezeEdition, nextEditionSlug, recordChanges, yearEditions, type PublishEditionInput } from "../../core/edition";
   import { hashFor } from "../../core/route";
-  import type { Selection } from "../../core/select";
+  import { restrictTo, selectionForMerge, type Selection } from "../../core/select";
   import type { EditionDoc, SetSnapshot, Snapshot } from "../../core/snapshot";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
 
@@ -32,6 +33,16 @@
   const hasFinal = $derived(yearEditions(set).some((e) => e.designation === "final"));
   const slug = $derived(nextEditionSlug(set, designation) ?? "");
   const suggested = $derived(slug ? editionDesignation({ slug, designation }) : "");
+  /** A link can carry blank values for proposals outside the selection, or values none offers: the edition leaves both out, as the screen does. */
+  function offered(selection: Selection) {
+    const byId = new Map(set.proposals.map((p) => [p.id, p]));
+    const picks = restrictTo(selection, selectionForMerge(byId, selection.ids)).blanks;
+    return Object.fromEntries(
+      Object.entries(picks)
+        .map(([id, values]) => [id, keptPicks(values, byId.get(id)?.blanks ?? {})] as const)
+        .filter(([, values]) => Object.keys(values).length > 0),
+    );
+  }
   const request = $derived<PublishEditionInput>({
     set: set.id,
     expectedRevision: reviewRevision,
@@ -45,7 +56,7 @@
       ? {
           included: true,
           ...(useIllustration && illustration
-            ? { ids: illustration.ids, blanks: illustration.blanks, ...(illustration.order && { order: illustration.order }) }
+            ? { ids: illustration.ids, blanks: offered(illustration), ...(illustration.order && { order: illustration.order }) }
             : {}),
         }
       : { included: false, reason: reason.trim() },
