@@ -105,7 +105,7 @@ test("composed blanks keep separate picks in Redline and Clean", async ({ page }
   await page.goto("/#/birthday-party/combine?sel=4.2,4.4");
   const hunk = page.locator(".doc [data-composed]");
   await hunk.getByRole("combobox", { name: "Notice period" }).selectOption("45");
-  await expect(hunk.locator(".blank")).toHaveText(["X", "45"]);
+  await expect(hunk.locator(".blank")).toHaveText(["Delivery method", "45"]);
   await hunk.getByRole("combobox", { name: "Delivery method" }).selectOption("email");
   await expect(hunk.locator(".blank")).toHaveText(["email", "45"]);
   await page.getByRole("radio", { name: "Clean" }).check({ force: true });
@@ -356,7 +356,8 @@ test("a proposal that conflicts with newer text is left out and flagged", async 
     proposal(json, "7").behind = { onto: "main", result: "conflict" };
   });
   await page.goto("/#/birthday-party/combine?sel=2,7");
-  await expect(page.getByText(/Left out of the combination/).filter({ visible: true })).toContainText("#7");
+  await expect(page.getByText("#7 is behind the current text and conflicts with it.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Combined, 1 left out").filter({ visible: true })).toBeVisible();
   const row = rail(page)
     .getByRole("listitem")
     .filter({ has: page.getByRole("checkbox", { name: "Select #7", exact: true }) });
@@ -540,7 +541,9 @@ test("Export > Copy as plain text copies the combined text and says so", async (
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("button", { name: "Copy as plain text", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Text copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^# The Birthday Party Bylaws/);
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toMatch(/^The Birthday Party Bylaws\n\n/);
+  expect(copied).not.toMatch(/^#/m);
 });
 
 test("Export > Print opens the print dialog", async ({ page }) => {
@@ -688,7 +691,7 @@ test("withdrawn ancestor excludes descendants", async ({ page }) => {
   await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeDisabled();
 });
 
-test("proposal picks remain independent across documents, and the Notice keeps raw blanks", async ({ page }) => {
+test("proposal picks remain independent across documents, and the Notice labels its unfilled blanks", async ({ page }) => {
   await patch(page, (json) => {
     const set = birthdayParty(json);
     set.documents = [
@@ -720,7 +723,7 @@ test("proposal picks remain independent across documents, and the Notice keeps r
   await page.getByRole("combobox", { name: "Choice B" }).selectOption("20");
   await expect(page).toHaveURL(/blank\.2\.X=10.*blank\.3\.X=20/);
   await page.getByRole("radio", { name: "Clean" }).check({ force: true });
-  await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("Base [[X]]");
+  await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("Base to be chosen");
   await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("A 10");
   await expect(page.locator('[data-doc-id="second"] .doc')).toContainText("B 20");
   await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -736,7 +739,7 @@ test("proposal picks remain independent across documents, and the Notice keeps r
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   const notice = page.locator("#notice");
-  await expect(notice).toContainText("A [[X]]");
+  await expect(notice).toContainText("A Choice A");
   await expect(notice).toContainText("10 / 11");
   await expect(notice.getByRole("combobox")).toHaveCount(0);
   // The reader's picks are still there when they go back to Combined.
@@ -1010,3 +1013,24 @@ for (const [width, height] of [
     expect((await pager.boundingBox())!.x).toBeGreaterThanOrEqual(textRight);
   });
 }
+
+test("left-out amendments are counted, and Present shows the text alone", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
+    Object.assign(
+      set.proposals.find((p: { id: string }) => p.id === "4.4"),
+      { parentId: "2", behind: { onto: "2", result: "conflict" } },
+    );
+  });
+  await page.goto("/#/birthday-party/combine?sel=2,4.4");
+  await expect(page.locator(".summary-line").first()).toContainText("Combined, 1 left out");
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stop presenting" })).toBeVisible();
+  await expect(page.locator(".what-if, .summary-line, .notice")).toHaveCount(0);
+});
+
+test("Read in context says what it selected, once", async ({ page }) => {
+  await page.goto("/#/birthday-party/p/2");
+  await page.getByRole("link", { name: "Read in context" }).first().click();
+  await expect(page.getByText("Showing #2 in the combined text")).toBeVisible();
+});

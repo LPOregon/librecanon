@@ -7,7 +7,13 @@ import {
   bodyStart,
   cleanPieces,
   contentStart,
+  blankWords,
+  continuedBlocks,
   continuedParagraph,
+  insertionContexts,
+  joinedHunks,
+  paragraphPassages,
+  plainBlanks,
   removedHeadingOf,
   renamedOnly,
   renumberedFrom,
@@ -27,7 +33,7 @@ import {
   unchangedLabel,
   separated,
 } from "./redline";
-import type { Segment } from "./merge/merge";
+import type { Edit, Segment } from "./merge/merge";
 
 it("finds the article and section governing a passage without carrying sections across articles", () => {
   const base = ["## Article I", "### Section 1", "First.", "## Article II", "Second."];
@@ -634,4 +640,156 @@ it("keeps Markdown bullets, quotes and table rows of a changed passage apart", (
   expect(read).toEqual(["B", "The Party may:", "- run candidates", "> quoted", "| a | b |", "after"]);
   const plain = paragraphsOf([{ change: "ins", tokens: [{ text: "Lead:\n- one\n- two" }] }]);
   expect(plain).toHaveLength(3);
+});
+
+describe("insertionContexts", () => {
+  const base = ["## Rules", "### 2.4 The Shed", "One.", "Two.", "Three.", "", "### 2.5 The Hall", "Four."];
+  const add = (at: number, lines: string[], id = "W"): Segment => ({ kind: "edit", base: [at, at], lines, from: [id] });
+  const contexts = (segments: Segment[], proposed = false) => insertionContexts(base, segments, joinedHunks(base, segments), proposed);
+
+  it("prints no context where another change is already drawn inside that paragraph", () => {
+    const segments = [add(3, ["Added."]), add(5, ["", "New paragraph."])];
+    expect(joinedHunks(base, segments)).toHaveLength(2);
+    expect(contexts(segments)).toEqual([null, null]);
+  });
+  it("gives a lone new paragraph the one before it", () => {
+    expect(contexts([add(5, ["", "New paragraph."])])).toEqual([[2, 5]]);
+  });
+  it("prints a paragraph two insertions share once", () => {
+    expect(contexts([add(2, ["Before.", ""]), add(5, ["", "After."])])).toEqual([[2, 5], null]);
+  });
+  it("gives none beside a replacement, a conflict, or a proposed section with a heading of its own", () => {
+    const rewrite: Segment = { kind: "edit", base: [2, 3], lines: ["Uno."], from: ["W"] };
+    const conflict: Segment = { kind: "conflict", base: [3, 4], reason: "overlap", sides: [] };
+    expect(contexts([rewrite, add(5, ["", "New paragraph."])])).toEqual([null, null]);
+    expect(contexts([conflict, add(5, ["", "New paragraph."])])).toEqual([null, null]);
+    expect(contexts([add(5, ["", "### 2.4a", "New."])], true)).toEqual([null]);
+    expect(contexts([add(5, ["", "### 2.4a", "New."])])).toEqual([[2, 5]]);
+  });
+});
+
+describe("a changed sentence is drawn inside its whole paragraph", () => {
+  const base = ["## A", "One is here.", "Two is here.", "Three is here.", "", "Alone is here."];
+  type Applied = Extract<Segment, { kind: "edit" }>;
+  const ed = (start: number, end: number, lines: string[], id = "a"): Applied => ({ kind: "edit", base: [start, end], lines, from: [id] });
+  const conflict = (start: number, end: number): Segment => ({ kind: "conflict", base: [start, end], reason: "overlap", sides: [] });
+  const paraOf = (segments: Segment[], k = 0) => continuedParagraph(base, segments, joinedHunks(base, segments)[k]!);
+  const drawn = (...edits: Applied[]) => continuedBlocks(base, [1, 4], edits);
+  const kinds = (blocks: ReturnType<typeof continuedBlocks>) => blocks.map((b) => b.chunks.map((c) => c.kind));
+
+  it("replaced or struck, with a sentence left standing", () => {
+    const edit = ed(2, 3, ["Two was here."]);
+    expect(paraOf([edit])).toEqual([1, 4]);
+    expect(kinds(drawn(edit))).toEqual([["adopted", "diff", "adopted"]]);
+    expect(paraOf([ed(2, 3, [])])).toEqual([1, 4]);
+  });
+  it("is one hunk with another change to the paragraph", () => {
+    const hunks = joinedHunks(base, [ed(1, 2, ["One was here."]), ed(3, 4, ["Three was here."])]);
+    expect(hunks.map((h) => [h.baseStart, h.baseEnd])).toEqual([[1, 4]]);
+  });
+  it("has nothing to widen to where the paragraph is replaced whole", () => {
+    expect(paraOf([ed(5, 6, ["Alone was here."])])).toBeNull();
+    expect(paraOf([ed(1, 4, ["All new."])])).toBeNull();
+  });
+  it("stays as it was beside a conflict", () => {
+    const segments = [ed(1, 2, ["One was here."]), conflict(3, 4)];
+    expect(joinedHunks(base, segments)).toHaveLength(2);
+    expect(paraOf(segments, 0)).toBeNull();
+    expect(paraOf(segments, 1)).toBeNull();
+  });
+  it("breaks where the new wording has a blank line or a bullet, each sentence once", () => {
+    const split = drawn(ed(2, 3, ["Two was here.", "", "Next is here."]));
+    expect(kinds(split)).toEqual([
+      ["adopted", "diff"],
+      ["diff", "adopted"],
+    ]);
+    expect(paraOf([ed(2, 3, ["Two was here.", "", "Next is here."])])).toEqual([1, 4]);
+    expect(kinds(drawn(ed(2, 3, ["- a bullet"])))).toEqual([["adopted"], ["diff"], ["adopted"]]);
+  });
+  it("keeps each owner on their own words", () => {
+    const [a, b] = [ed(1, 2, ["One was here."], "a"), ed(3, 4, ["Three was here."], "b")];
+    const [hunk, ...rest] = joinedHunks(base, [a, b]);
+    expect(rest).toEqual([]);
+    expect(hunk!.segments).toEqual([a, b]);
+    const [block, ...more] = drawn(a, b);
+    expect(more).toEqual([]);
+    expect(block!.chunks.map((c) => (c.kind === "adopted" ? null : c.segment.from))).toEqual([["a"], null, ["b"]]);
+  });
+  it("keeps a heading rewrite apart from the change under it", () => {
+    const segments = [ed(0, 1, ["## B"]), ed(1, 2, ["One was here."])];
+    expect(joinedHunks(base, segments)).toHaveLength(2);
+    expect(paraOf(segments, 0)).toBeNull();
+    expect(paraOf(segments, 1)).toEqual([1, 4]);
+    expect(paraOf([ed(2, 3, ["### New", "Two was here."])])).toBeNull();
+  });
+});
+
+describe("blanks as words", () => {
+  const defs = {
+    B1: { label: "the number of days", candidates: [] },
+    X: { label: " ", candidates: [] },
+    B2: { label: "B2", candidates: [] },
+  };
+  it("reads as its label, and never as its name", () => {
+    expect(blankWords("B1", defs.B1)).toBe("the number of days");
+    for (const def of [undefined, defs.X]) expect(blankWords("B1", def)).toBe("to be chosen");
+    expect(blankWords("B2", defs.B2)).toBe("to be chosen"); // filed with no label: the editor stores the name there
+  });
+  it("fills or names every blank of a plain line", () => {
+    const line = "for more than [[B1]] days";
+    expect(plainBlanks(line, () => undefined, defs)).toBe("for more than [the number of days] days");
+    expect(plainBlanks(line, () => "seven", defs)).toBe("for more than seven days");
+    expect(plainBlanks("[[B1]] or [[toString]]", (n) => (n === "B1" ? "$&" : undefined), defs)).toBe("$& or [to be chosen]");
+    expect(plainBlanks("No blank.", () => "x")).toBe("No blank.");
+  });
+});
+
+describe("paragraphPassages", () => {
+  const base = ["## Rules", "### 2.4 The Shed", "One.", "Two.", "Three.", "", "### 2.5 The Hall", "Four.", "Five.", "", "Six."];
+  const of = (...edits: Edit[]) => paragraphPassages(base, edits);
+
+  it("gathers a sentence added to a paragraph and a new paragraph after it", () => {
+    expect(of([3, 3, ["Added."]], [5, 5, ["", "New paragraph."]])).toEqual([
+      { edits: [0, 1], current: ["One.", "Two.", "Three."], proposed: ["One.", "Added.", "Two.", "Three.", "", "New paragraph."] },
+    ]);
+  });
+  it("gives the whole paragraph around a changed sentence, and one passage for each paragraph", () => {
+    expect(of([2, 3, ["Uno."]], [8, 9, []])).toEqual([
+      { edits: [0], current: ["One.", "Two.", "Three."], proposed: ["Uno.", "Two.", "Three."] },
+      { edits: [1], current: ["Four.", "Five."], proposed: ["Four."] },
+    ]);
+    expect(of([2, 3, ["Uno."]], [4, 5, ["Tres."]])).toEqual([
+      { edits: [0, 1], current: ["One.", "Two.", "Three."], proposed: ["Uno.", "Two.", "Tres."] },
+    ]);
+  });
+  it("keeps a lone insertion with its context", () => {
+    expect(of([5, 5, ["", "New paragraph."]])).toEqual([
+      { edits: [0], current: [], proposed: ["", "New paragraph."], context: ["One.", "Two.", "Three."] },
+    ]);
+  });
+  it("gives an insertion no context where another passage shows that paragraph changed", () => {
+    expect(of([2, 2, ["New paragraph.", ""]], [2, 3, ["Uno."]])).toEqual([
+      { edits: [0], current: [], proposed: ["New paragraph.", ""] },
+      { edits: [1], current: ["One.", "Two.", "Three."], proposed: ["Uno.", "Two.", "Three."] },
+    ]);
+    // A change to some other paragraph takes nothing away.
+    expect(of([2, 2, ["New paragraph.", ""]], [8, 9, []])[0]!.context).toEqual(["One.", "Two.", "Three."]);
+  });
+  it("gives two insertions beside one paragraph its context once", () => {
+    expect(of([2, 2, ["Before.", ""]], [5, 5, ["", "After."]])).toEqual([
+      { edits: [0], current: [], proposed: ["Before.", ""], context: ["One.", "Two.", "Three."] },
+      { edits: [1], current: [], proposed: ["", "After."] },
+    ]);
+  });
+  it("spans the paragraphs one edit reaches", () => {
+    expect(of([8, 11, ["Cinco.", "", "Seis."]])).toEqual([
+      { edits: [0], current: ["Four.", "Five.", "", "Six."], proposed: ["Four.", "Cinco.", "", "Seis."] },
+    ]);
+  });
+  it("keeps a heading change on its own", () => {
+    expect(of([1, 2, ["### 2.4 Sheds"]], [2, 3, ["Uno."]])).toEqual([
+      { edits: [0], current: ["### 2.4 The Shed"], proposed: ["### 2.4 Sheds"] },
+      { edits: [1], current: ["One.", "Two.", "Three."], proposed: ["Uno.", "Two.", "Three."] },
+    ]);
+  });
 });

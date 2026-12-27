@@ -26,7 +26,7 @@
   import PassageSuggestions from "./PassageSuggestions.svelte";
   import ReportRationale from "./ReportRationale.svelte";
   import MachineReview from "./MachineReview.svelte";
-  import { flushSync, tick, untrack } from "svelte";
+  import { flushSync, onDestroy, tick, untrack } from "svelte";
   import { followMeeting, keptMeetings, meetingKey } from "../meeting";
   import { readMeeting } from "../../core/meeting";
   import Markdown from "../Markdown.svelte";
@@ -35,7 +35,7 @@
   import type { SnapProposal } from "../../core/snapshot";
   import { refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../../core/state";
   import { numberedSegments, projectNumbering } from "../../core/structuralNumbering";
-  import { articlesTouched, procedureFor, statusChipOf, subUnitOf } from "../../core/compute";
+  import { articlesTouched, procedureFor, shortCite, statusChipOf, subUnitOf } from "../../core/compute";
   import { conflictMap } from "../../core/report";
   import {
     guidanceOf,
@@ -75,7 +75,9 @@
     decidedTitle,
     docTitle,
     eligibleStatuses,
+    heldNow,
     heldOver as heldOverOf,
+    heldWords,
     histMeta,
     stateWords,
     withdrawAsk,
@@ -230,10 +232,7 @@
   // What happens next for an open top-level proposal the committee has not decided; absent when the committee set no convention date,
   // or the date has passed (SPEC §8).
   // The held-over line is the page's first news for someone arriving on a phone, so it stays out of the folded part.
-  const heldOver = $derived.by(() => {
-    const held = p ? heldOverOf(set, p) : null;
-    return held && { ...held, past: held.to < new Date().toLocaleDateString("en-CA") };
-  });
+  const heldOver = $derived(p ? heldOverOf(set, p) : null);
   const narrowQuery = typeof matchMedia === "function" ? matchMedia("(width < 48rem)") : null;
   let narrow = $state(narrowQuery?.matches ?? false);
   $effect(() => {
@@ -275,7 +274,7 @@
   const waits = $derived(p ? waitsFor(set, p, { name: $session?.name, mayPropose: proposing, redacted }) : "");
   const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
   /** Location line: same expressions as the Proposals row, for this one proposal. */
-  const touchedText = $derived(docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; "));
+  const touchedText = $derived(docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; "));
   const proc = $derived(docs[0] ? procedureFor(set, docs[0].def.id, docs[0].touched) : { label: "" });
 
   const rule = $derived($snapshot ? ruleFor($snapshot, set) : null);
@@ -819,6 +818,13 @@
     if (suggestionIds) markActivity(owner, set.id, p.number, "suggestions", suggestionIds, true);
   });
 
+  // Leaving the page reads its comments: the Discussion was on it. While it is open they stay "new".
+  onDestroy(() => {
+    // Not after sign-out, which unmounts the page: teardown still reads the old values, so the live session is asked.
+    if (session.get() === null || session.get() !== activityAccount?.who) return;
+    if (p && owner && commentIds.length === liveComments.length) markActivity(owner, set.id, p.number, "comments", commentIds);
+  });
+
   $effect(() => {
     const section = activity;
     if (section === handledActivity || !p || activityAccount?.who !== $session || (section === "suggestions" && !privateDiscussion)) return;
@@ -958,7 +964,7 @@
       {/each}
       {#if heldOver}
         <p class="meta">
-          {heldOver.past ? "Was held" : "Held"} over to {fmtDate(heldOver.to)}{heldOver.note ? `: ${heldOver.note}` : ""}
+          {heldWords(heldOver.to)}{heldOver.note && heldNow(set, proposal) ? `: ${heldOver.note}` : ""}
         </p>
       {/if}
       <!-- On a phone these background lines fold away, so the wording is nearer the top of the page (#146). -->
@@ -1301,7 +1307,7 @@
         <section class="zone" aria-label="Stage and decision" tabindex="-1">
           <p class="stage">{stage?.text}</p>
           <!-- Said here too: on a phone the line under the title is a long way above the buttons it explains. -->
-          {#if heldOver && !heldOver.past}<p class="meta">Held over to {fmtDate(heldOver.to)}.</p>{/if}
+          {#if heldOver}<p class="meta">{heldWords(heldOver.to)}.</p>{/if}
           {#if stage?.kind === "decided" && stage.entry}
             {@const e = stage.entry}
             {#if e.boundRev !== undefined}

@@ -12,7 +12,7 @@ The adopted text changes only when the organization adopts amendments; Admin imp
 ## Who uses this
 
 - A **chair** manages the people and the committee settings of their own committee.
-- An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups and **New term**. An admin does not need a role in a document set to do this.
+- An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups, **Adopted text changed** (the organization adopted new text during the year) and **New term**. An admin does not need a role in a document set to do this.
 - A **founding chair**, invited by an admin, sets up one new document set and chairs it.
 
 ## People

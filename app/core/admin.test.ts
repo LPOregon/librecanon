@@ -262,15 +262,106 @@ describe("a PDF copy of a stored text imports back to it exactly", () => {
   });
 });
 
+describe("pasted headings (E1)", () => {
+  const money = "## Article III – Money\n\n### Sec. 1. Dues\n\nText.\n";
+  it.each(["Late Payment Because of Illness or Loss of Work", "Members Who Are Ill or Out of Work", "Notice of meetings"])(
+    "keeps the whole title of a section line that is a paragraph by itself: %s",
+    (title) => {
+      const r = importDocument(`Article III – Money\n\nSec. 3. ${title}\n\nA member may ask to pay late.\n`, money);
+      expect(r.errors).toEqual([]);
+      expect(r.text).toBe(`## Article III – Money\n\n### Sec. 3. ${title}\n\nA member may ask to pay late.\n`);
+      expect(importDocument(`Sec. 3. ${title}`, money).text).toBe(`### Sec. 3. ${title}\n`);
+    },
+  );
+  it("still joins a wrapped first line of a sentence, with or without a page break in it", () => {
+    for (const gap of ["\n", "\n\n7\n\n"])
+      expect(importDocument(`Sec. 2. The Executive Committee shall${gap}meet monthly.\n`, money).text).toBe(
+        "### Sec. 2.\n\nThe Executive Committee shall meet monthly.\n",
+      );
+  });
+
+  it("does not take a first line broken after a joining word as a title", () => {
+    const r = importDocument("Sec. 1. Members may appeal a ruling of the Chair to the\n\nJudicial Committee within thirty days.\n", money);
+    expect(r.text).toBe("### Sec. 1.\n\nMembers may appeal a ruling of the Chair to the Judicial Committee within thirty days.\n");
+  });
+
+  const stored =
+    "# Larkspur Court House Rules\n\nThese rules are made under the bylaws.\n\n## 1. Living Here\n\n### 1.1 Quiet Hours\n\nText.\n";
+  const pasted =
+    "Larkspur Court House Rules\n\nThese rules are made under Article II, Section 5 of the bylaws.  They apply to members.\n\n1. Living Here\n\n1.1 Quiet Hours\n\nQuiet hours are from ten at night to seven in the morning.  Washing machines are not used during quiet hours.\n\n1. Each home keeps one key.\n2. Each home names a contact.\n";
+  it("builds decimal headings where the stored text has them, keeping the title, preamble and numbered lists", () => {
+    const r = importDocument(pasted, stored);
+    expect(r.errors).toEqual([]);
+    expect(r.builtWords).toBe(r.sourceWords);
+    const text =
+      "# Larkspur Court House Rules\n\nThese rules are made under Article II, Section 5 of the bylaws.\nThey apply to members.\n\n## 1. Living Here\n\n### 1.1 Quiet Hours\n\nQuiet hours are from ten at night to seven in the morning.\nWashing machines are not used during quiet hours.\n\n1. Each home keeps one key.\n\n2. Each home names a contact.\n";
+    expect(r.text).toBe(text);
+    expect(composeDocument(r, stored, "")).toBe(text);
+  });
+  it("takes a decimal heading only where its number follows on, not from a list without periods", () => {
+    const head = "1. Living Here\n\n1.1 Quiet Hours\n\n";
+    const tail = "\n\n1.2 Guests\n\nText.\n\n2. Shared Places\n\n2.1 Laundry\n\nText.\n";
+    for (const list of ["The rules are:\n\n1. No loud music\n\n2. No shouting", "Rules\n\n1. No loud music\n\n2. No shouting"]) {
+      const r = importDocument(head + list + tail, stored);
+      expect(r.errors).toEqual([]);
+      expect(r.text.split("\n").filter((l) => l.startsWith("#"))).toEqual([
+        "## 1. Living Here",
+        "### 1.1 Quiet Hours",
+        "### 1.2 Guests",
+        "## 2. Shared Places",
+        "### 2.1 Laundry",
+      ]);
+    }
+  });
+  it("keeps the unnumbered headings and prose before the first number, as the preamble (second review 2)", () => {
+    const text =
+      "# P\n\n## Statement of Principles\n\nWe hold these.\n\n## Preamble\n\nWe adopt this.\n\n## 1. The Individual\n\n### 1.1 Speech\n\nText.\n\n## 2. Trade\n\nMore.\n";
+    const r = importDocument(pdfCopy(`---\n---\n${text}`), text);
+    expect(r.errors).toEqual([]);
+    expect(r.dropped).toEqual([]);
+    expect(composeDocument(r, text, "")).toBe(text);
+    const lprc = readFileSync(resolve(import.meta.dirname, "../../texts/lprc/platform.md"), "utf8");
+    const copy = importDocument(pdfCopy(lprc), lprc);
+    expect(copy.errors).toEqual([]);
+    expect(bodyStats(composeDocument(copy, lprc, "")).words).toBe(bodyStats(lprc).words);
+  });
+  it("gives no heading marks to a lone line after the first number that matches a deleted unnumbered heading", () => {
+    const stored = "# P\n\n## Preamble\n\nWe adopt this.\n\n## 1. The Individual\n\nText.\n\n## 2. Trade\n\nMore.\n";
+    const next = "# P\n\n## 1. The Individual\n\nText.\n\n## 2. Trade\n\nPreamble\n\nMore.\n";
+    const r = importDocument(pdfCopy(`---\n---\n${next}`), stored);
+    expect(composeDocument(r, stored, "")).not.toMatch(/^#+ Preamble$/m);
+    expect(composeDocument(r, stored, "")).toMatch(/^Preamble$/m);
+  });
+  it("leaves numbered lines alone where the stored headings are not decimal", () => {
+    const r = importDocument(pasted, money);
+    expect(r.text).not.toMatch(/^#/m);
+  });
+});
+
 describe("comparing with the stored text", () => {
   const STORED = "---\ntitle: X\n---\n\n# T\n\n## Article I\n\n" + "Word ".repeat(100).trim() + ".\n";
   it("counts the body's words, headings and paragraphs", () => {
     expect(bodyStats(STORED)).toEqual({ words: 103, headings: 2, paragraphs: 1 });
   });
+  it("warns when a top heading comes twice, though the count matches (a contents page pasted with the text)", () => {
+    const words = "Word ".repeat(100).trim() + ".\n";
+    const stored = `# T\n\n## 1. A\n\n## 2. B\n\n${words}`;
+    expect(compareWarning(stored, stored)).toBeNull();
+    expect(compareWarning(stored, `# T\n\n## 1. A\n\n## 1. A\n\n${words}`)).toBe(
+      "Check before importing: this text has the heading “1. A” twice. Check that the whole document was pasted and that nothing was lost.",
+    );
+    // A section title may repeat from one article to the next.
+    expect(compareWarning(`${stored}\n### Name\n\n### Name\n`, `${stored}\n### Name\n\n### Name\n`)).toBeNull();
+  });
   it("warns on any change in headings, and on much fewer words or paragraphs", () => {
     expect(compareWarning(STORED, "# T\n\n## Article I\n\nWord.\n")).toMatch(/words/);
     expect(compareWarning(STORED, "# T\n\n" + "Word ".repeat(100).trim() + ".\n")).toMatch(/1 heading/);
-    expect(compareWarning(STORED, "# T\n\n## Article I\n\n## Article II\n\n" + "Word ".repeat(100).trim() + ".\n")).toMatch(/3 headings/);
+    expect(compareWarning(STORED, "# T\n\n## Article I\n\n## Article II\n\n" + "Word ".repeat(100).trim() + ".\n")).toMatch(
+      /^Check before importing: .*3 headings.*added or removed one\.$/,
+    );
+    expect(compareWarning(STORED, "# T\n\n## A\n\n## B\n\n## C\n\n" + "Word ".repeat(100).trim() + ".\n")).toMatch(
+      /added or removed some\.$/,
+    );
     expect(compareWarning("# T\n\nA.\n\nB.\n\nC.\n\nD.\n", "# T\n\nA. B. C. D.\n")).toMatch(/1 paragraph/);
     expect(compareWarning(STORED, STORED.replace("Word.", "Word word."))).toBeNull();
   });

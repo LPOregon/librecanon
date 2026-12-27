@@ -4,7 +4,7 @@ import { FILING_KEY, PROPOSAL_ID } from "../core/ids";
 // (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
 import { readRankings } from "./rankings";
-import { editionBaseShas } from "../core/edition";
+import { editionBaseShas, type ClosingItem, type EditionExtras } from "../core/edition";
 import { sha256Hex } from "../core/hash";
 import { isSafeName } from "../core/members";
 import { ANONYMOUS, redactEdition, redactSnapshot } from "../core/redact";
@@ -33,6 +33,7 @@ import { assembleSnapshot } from "./snapshot";
 import { PLACEHOLDER_ENGINE, readStored, storeSnapshot, storingEngine } from "./storedBody";
 import { SET_ID, isObj, memberOf, oneLine, type Member } from "./writeKit";
 import { driftOf, driftStatement } from "./signInState";
+import { isDate } from "./status";
 
 /** The slice of the Cloudflare Cache API used (`caches.default`). Keys are synthetic URLs the Worker builds itself. */
 export type EdgeCache = { match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void> };
@@ -233,7 +234,7 @@ const accepted = (list: unknown): boolean =>
     ));
 
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
-export function editionDoc(row: Record<string, unknown>, set: string, slug: string, strict = false): EditionDoc {
+export function editionDoc(row: Record<string, unknown>, set: string, slug: string, strict = false): EditionDoc & EditionExtras {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
   if (
     typeof f !== "object" ||
@@ -515,6 +516,34 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
       !strings(supplement["removed"]))
   )
     throw new Error("edition supplement unreadable");
+  // The closing lists and the meeting: one that is malformed is left out of a read, and refused in a restore.
+  const shaped = <T>(value: unknown, ok: boolean, project: (value: T) => T): T | undefined => {
+    if (ok) return project(value as T);
+    if (strict && value !== undefined) throw new Error("edition closing lists unreadable");
+    return undefined;
+  };
+  const closingList = (value: unknown, day: "date" | "to") =>
+    shaped<ClosingItem[]>(
+      value,
+      Array.isArray(value) &&
+        value.every(
+          (i: unknown) =>
+            isObj(i) &&
+            typeof i["id"] === "string" &&
+            PROPOSAL_ID.test(i["id"]) &&
+            typeof i["title"] === "string" &&
+            typeof i["statusLabel"] === "string" &&
+            (isDate(i[day]) || (day === "date" && i[day] === undefined)),
+        ),
+      (items) => items.map((i) => pick(i, ["id", "title", "statusLabel", day])),
+    );
+  const declined = closingList(f["declined"], "date");
+  const held = closingList(f["held"], "to");
+  const meeting = shaped<NonNullable<EditionExtras["meeting"]>>(
+    f["meeting"],
+    isObj(f["meeting"]) && typeof f["meeting"]["name"] === "string" && isDate(f["meeting"]["date"]),
+    (m) => pick(m, ["name", "date"]),
+  );
   return {
     ...common,
     v: 2,
@@ -536,6 +565,9 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     }),
     ...(interactions !== undefined && { interactions }),
     ...(cut !== undefined && { cut: cut as NonNullable<EditionDoc["cut"]> }),
+    ...(declined && { declined }),
+    ...(held && { held }),
+    ...(meeting && { meeting }),
     ...(supplement !== undefined && {
       supplement: {
         final: supplement["final"] as string,
@@ -643,16 +675,18 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
   } catch {
     return unavailable("members");
   }
-  if (!member) return refuse(403, "not-on-list");
+  // A browser storage key scoped to this verified caller, derived from the keyed fingerprint: the address cannot be guessed from it (TP-05).
+  const activityOwner = await sha256Hex("activity:" + print);
+  // The refusal carries the caller's own key and nothing else, so their browser can show them what they had typed (SPEC §10, §20).
+  if (!member) return new Response(JSON.stringify({ error: "not-on-list", activityOwner }), { status: 403, headers: PRIVATE });
   // The name goes into the page and every record, so one that could break rendering is a broken roster row, not a sign-in.
   if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
-  // A browser storage key scoped to this verified caller, derived from the keyed fingerprint: the address cannot be guessed from it (TP-05).
   return ok({
     name: member.name,
     admin: member.admin,
     roles: member.roles,
     ...(member.founding !== null && { founding: member.founding }),
-    activityOwner: await sha256Hex("activity:" + print),
+    activityOwner,
   });
 }
 

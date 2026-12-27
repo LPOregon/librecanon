@@ -7,6 +7,13 @@ import { CONFIG_FORMAT_V, type SetConfig } from "./snapshot";
 /** A proposal id as `report_order` and a member ranking carry it. */
 export const isReportId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/.test(id);
 
+/** A real calendar day written YYYY-MM-DD. */
+export const isDate = (v: unknown): v is string =>
+  typeof v === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) &&
+  new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const KINDS = ["proposal", "amendment"] as const;
 /** The roles that may record a status. `alternate` and `nonvoting` may only comment (SPEC §10), so a status reserved to them could never be recorded. */
@@ -174,8 +181,7 @@ export function validateSetConfig(raw: unknown): ConfigResult {
 
   if (raw["convention"] !== undefined) {
     const c = raw["convention"];
-    if (!isObj(c) || !line(c["name"]) || typeof c["date"] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(c["date"]))
-      bad("convention must be { name, date: YYYY-MM-DD } (quote the date)");
+    if (!isObj(c) || !line(c["name"]) || !isDate(c["date"])) bad("convention must be { name, date: YYYY-MM-DD } (quote the date)");
     else only("convention", c, ["name", "date"]);
   }
   if (

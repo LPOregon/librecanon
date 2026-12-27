@@ -316,6 +316,7 @@
   // A proposal decided against keeps its note, where the chair reopens it, and is never drawn: it is left out of the text the way a hidden one is.
   const withNotes = $derived(notedProposals(set, cur.id));
   const offIds = $derived(new Set(withNotes.filter((p) => !drawn.includes(p)).map((p) => p.id)));
+  const blankDefs = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.blanks])));
   const editsMap = $derived(new Map(withNotes.map((p) => [p.id, p.edits[cur.id]!] as [string, Edit[]])));
   const hiddenIds = $derived(new Set(($hiddenChanges[set.id] ?? []).filter((id) => editsMap.has(id) && !offIds.has(id))));
   const showChanges = $derived(view !== "adopted" && !edit);
@@ -1950,6 +1951,7 @@
                       {base}
                       edits={editsMap}
                       {authorOf}
+                      {blankDefs}
                       onShowOnly={hide}
                       extras={headingExtras}
                       after={paraTools}

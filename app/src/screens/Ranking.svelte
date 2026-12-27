@@ -17,6 +17,9 @@
   let view = $state<RankingsView | null>(null);
   let draft = $state<string[]>([""]);
   const order = $derived(rankingDraft([...titles.keys()], draft));
+  let loaded = $state<string[]>([""]);
+  const dirty = $derived(voter && !!view && order.join() !== rankingDraft([...titles.keys()], loaded).join());
+  const mayClose = () => !dirty || window.confirm("Discard your changes to the ranking?");
   let busy = $state(false);
   let error = $state("");
   let toaster = $state<Toast>();
@@ -38,7 +41,7 @@
     const data = await loadRankings(id);
     if (!data) throw new Error("Couldn’t load committee rankings.");
     view = data;
-    draft = [...(data.mine?.order ?? []), "", ...(data.mine?.out ?? [])];
+    draft = loaded = [...(data.mine?.order ?? []), "", ...(data.mine?.out ?? [])];
     error = "";
   }
   async function save() {
@@ -55,8 +58,11 @@
       );
       if (result.kind === "refused") error = refusalText(result.refusal);
       else if (result.kind === "preflight-failed") error = result.message;
-      else if (result.kind === "uncertain") error = "Close this sheet and choose Check the record to reload your saved ranking.";
-      else {
+      else if (result.kind === "uncertain") {
+        error = "Close this sheet and choose Check the record to reload your saved ranking.";
+        // They may be saved: nothing to ask about until the next move.
+        loaded = submitted;
+      } else {
         open = false;
         toaster?.show("Ranking saved.");
       }
@@ -70,9 +76,16 @@
 
 {#if ($session?.admin || mayComment($session, set.id)) && current.length > 1}
   <button class="btn is-plain" type="button" disabled={busy} onclick={show}>Committee ranking</button>
-  <Sheet bind:open title="Committee ranking" {footer}>
+  <Sheet bind:open title="Committee ranking" wide {footer} beforeClose={mayClose}>
     {#if error}<p role="alert" class="notice">{error}</p>{/if}
     {#if view}
+      {#if voter}<h3>My ranking</h3>
+        <p class="help">
+          Drag or use the arrows to put your first choice at the top. Move items you’d omit below Would leave out. An item you never move is
+          still ranked where it stands. The committee sees your name and ranking.
+        </p>
+        <OrderList bind:order={() => order, (next) => (draft = next)} {titles} />
+        <h3>The committee’s rankings</h3>{/if}
       {#if view.rankings.length}
         <div class="grid">
           <table aria-label="Committee ranking">
@@ -99,17 +112,11 @@
         </div>
         <p class="help">A dash counts as last place. Only items explicitly left out count toward Would leave out.</p>
       {:else}<p>No member has ranked the package yet.</p>{/if}
-      {#if voter}<h3>My ranking</h3>
-        <p class="help">
-          Drag or use the arrows to put your first choice at the top. Move items you’d omit below Would leave out. The committee sees your
-          name and ranking.
-        </p>
-        <OrderList bind:order={() => order, (next) => (draft = next)} {titles} />{/if}
     {:else if busy}<p>Loading rankings…</p>{/if}
   </Sheet>
 {/if}
 {#snippet footer()}
-  <button type="button" class="btn is-plain" onclick={() => (open = false)}>{voter ? "Cancel" : "Close"}</button>
+  <button type="button" class="btn is-plain" onclick={() => (open = !mayClose())}>{voter ? "Cancel" : "Close"}</button>
   {#if voter && view}<button type="button" class="btn is-primary" disabled={busy || $writeRecovery !== null} onclick={save}>
       Save
     </button>{/if}

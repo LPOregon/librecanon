@@ -173,7 +173,7 @@ test("changed passage is one paragraph, struck before added", async ({ page }) =
   await page.getByText("Redline", { exact: true }).click();
   const para = page.locator(".doc .hunk p", { has: page.locator("del") }).first();
   await expect(para.locator("del", { hasText: "registered" })).toHaveCount(1);
-  await expect(para.locator("ins", { hasText: "forty-five" })).toHaveCount(1);
+  await expect(para.locator("ins", { hasText: /^forty-five$/ })).toHaveCount(1);
   // Where struck and added text meet, the struck text comes first, a space apart (so copied text is not "fourthree").
   const meet = await para.evaluate((p) => {
     const next = (el: Element, space: boolean) => {
@@ -210,7 +210,9 @@ test("a sentence added above a paragraph the proposal also rewrites does not rep
 test("blank is a slot; the picker lives in the note", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.1");
   const hunk = page.locator(".doc .hunk", { has: page.locator(".blank") }).first();
-  await expect(hunk.locator(".blank.is-empty")).toContainText("X");
+  await expect(hunk.locator(".blank.is-empty")).toContainText(
+    "Registered members needed to nominate a member not registered with the Party",
+  );
   await hunk.locator(".note select").selectOption("10");
   await expect(hunk.locator(".blank:not(.is-empty)")).toContainText("10");
 });
@@ -799,7 +801,7 @@ test("history is a timeline", async ({ page }) => {
     "5 yes, 2 no, 1 abstain",
     "Maya Chen",
     "9 Nov 2026",
-    "ballot B-7",
+    "B-7",
     "After discussion.",
   ]) {
     await expect(items.nth(1)).toContainText(text);
@@ -875,7 +877,7 @@ test("an open proposal follows the record without a wording change or comment ac
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(stageZone(page)).toContainText("Recommended");
   await page.goto("/#/birthday-party");
-  await expect(page.getByText("Latest recorded")).toContainText("#2");
+  await expect(page.locator("p.latest")).toContainText("#2");
 });
 
 test("a member's open proposal follows the record through its one private poll, not a second one", async ({ page }) => {
@@ -1019,7 +1021,7 @@ test("a held-over proposal says so and why at the top, and a phone folds the bac
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/birthday-party/p/4.2");
   const head = page.locator(".head");
-  await expect(head).toContainText("Held over to 14 Jan 2099: Omar brings the numbers");
+  await expect(head).toContainText("Held over until 14 Jan 2099: Omar brings the numbers");
   await expect(head.getByText("Origin: 2024 report, p. 3")).toBeHidden();
   await head.getByText("About this proposal").click();
   await expect(head.getByText("Origin: 2024 report, p. 3")).toBeVisible();
@@ -1803,4 +1805,98 @@ test("an amendment filed again under a title the app made is named for its own w
   await editor.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect((sent[0]!.body as { title: string }).title).not.toMatch(/^Amendment to|^$/);
+});
+
+test("the facts line quotes a new section that has no number", async ({ page }) => {
+  await patch(page, (json) => {
+    const lines: string[] = birthdayParty(json).documents[0].base.text.split("\n");
+    const at = lines.findIndex((l) => l.startsWith("## Article III")) + 1;
+    proposal(json, "8").edits = { bylaws: [[at, at, ["", "### Late Payment", "A member may ask to pay late."]]] };
+  });
+  await page.goto("/#/birthday-party/p/8");
+  await expect(page.locator(".head .facts")).toContainText("Art. III, new section “Late Payment”");
+});
+
+/** The first adopted paragraph of exactly three plain sentences: its first line, and the lines. */
+const threeSentences = (text: string): [number, string[]] => {
+  const lines = text.split("\n");
+  const plain = (l: string | undefined) => !!l && /^[A-Z]/.test(l);
+  const at = lines.findIndex((_, i) => !lines[i - 1]?.trim() && [0, 1, 2].every((k) => plain(lines[i + k])) && !lines[i + 3]?.trim());
+  return [at, lines.slice(at, at + 3)];
+};
+
+test("Changes only shows a changed sentence inside its whole paragraph", async ({ page }) => {
+  let lines: string[] = [];
+  await patch(page, (json) => {
+    const [at, found] = threeSentences(birthdayParty(json).documents[0].base.text);
+    lines = found;
+    proposal(json, "2").edits = { bylaws: [[at + 1, at + 2, [found[1]!.replace(/\.$/, " at noon.")]]] };
+  });
+  await page.goto("/#/birthday-party/p/2");
+  await page.getByText("Redline", { exact: true }).click();
+  const para = page.locator(".doc").first().locator("p", { hasText: lines[0]! });
+  await expect(para).toHaveCount(1);
+  await expect(para).toContainText(lines[2]!);
+  await expect(para.locator("ins")).toHaveCount(1);
+});
+
+test("a paragraph with an added sentence and a new paragraph after it is drawn once", async ({ page }) => {
+  let lines: string[] = [];
+  await patch(page, (json) => {
+    const [at, found] = threeSentences(birthdayParty(json).documents[0].base.text);
+    lines = found;
+    proposal(json, "2").edits = {
+      bylaws: [
+        [at + 1, at + 1, ["An added sentence."]],
+        [at + 3, at + 3, ["", "A new paragraph."]],
+      ],
+    };
+  });
+  await page.goto("/#/birthday-party/p/2");
+  const doc = page.locator(".doc").first();
+  await expect(doc.getByText("A new paragraph.")).toBeVisible();
+  await expect(doc.locator("p", { hasText: lines[0]! })).toHaveCount(1);
+});
+
+for (const width of [1280, 390])
+  test(`the blank's picker stays inside the document column at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#/birthday-party/p/4.1");
+    const picker = page.locator(".doc .hunk .note select").first();
+    await expect(picker).toBeVisible();
+    const [box, doc] = [(await picker.boundingBox())!, (await page.locator(".doc").first().boundingBox())!];
+    expect(box.x).toBeGreaterThanOrEqual(doc.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(doc.x + doc.width + 1);
+  });
+
+/** A signed-in member on #1, which has one comment this browser has not seen. */
+async function openWithUnreadComment(page: Page) {
+  const key = `librecanon:activity:${createHash("sha256").update("e2e@example.org").digest("hex")}:birthday-party:1`;
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await patch(page, (json) => {
+    proposal(json, "1").comments = [{ id: 501, by: "Maya Chen", createdAt: "2026-11-09T14:02:00Z", body: "Thirty is workable for us." }];
+  });
+  // Seeded from another screen, once: an init script would seed again on the page sign-out goes to.
+  await page.goto("/#/");
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ comments: [] })), key);
+  await page.goto("/#/birthday-party/p/1");
+  await expect(page.getByText("Thirty is workable for us.")).toBeVisible();
+  const seen = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}").comments, key);
+  expect(await seen()).toEqual([]);
+  return seen;
+}
+
+test("leaving a proposal page stores its comments as seen", async ({ page }) => {
+  const seen = await openWithUnreadComment(page);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Proposals" }).click();
+  await expect.poll(seen).toEqual([501]);
+});
+
+test("signing out on a proposal page does not store its unread comment again", async ({ page }) => {
+  const seen = await openWithUnreadComment(page);
+  await page.route("**/cdn-cgi/access/logout", (route) => route.fulfill({ contentType: "text/html", body: "<p>Signed out</p>" }));
+  await page.getByRole("button", { name: /Open account menu/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByText("Signed out", { exact: true })).toBeVisible();
+  expect(await seen()).toBeUndefined();
 });

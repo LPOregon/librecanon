@@ -1,6 +1,7 @@
 // Redaction (SPEC §15, Visibility): every structured name becomes "Committee member"; prose is left alone.
 import { describe, expect, it } from "vitest";
 import { ANONYMOUS, redactEdition, redactSnapshot } from "./redact";
+import type { EditionExtras } from "./edition";
 import type { EditionDoc, SnapProposal, Snapshot, StatusEntry, Wording } from "./snapshot";
 
 /** Every place a person's name can sit, each with a unique sentinel the output must never contain. */
@@ -628,6 +629,21 @@ describe("redactEdition", () => {
       declaredAt: "2026-11-20T00:00:00Z",
       signers: [{ name: ANONYMOUS, note: "Frozen note (prose stays)" }],
     });
+  });
+  it("keeps the closing lists and the meeting, field by field", () => {
+    const item = { id: "D", title: "Declined", statusLabel: "Not recommended", date: "2026-11-14" };
+    const held = { id: "H", title: "Held", statusLabel: "Discussing", to: "2027-01-01" };
+    const meeting = { name: "Convention", date: "2027-02-01" };
+    const extra = { by: "S-recorder", note: "S-note" };
+    const e = redactEdition({
+      ...edition(),
+      declined: [{ ...item, ...extra }],
+      held: [{ ...held, ...extra }],
+      meeting: { ...meeting, ...extra },
+    } as EditionDoc & EditionExtras);
+    expect(e).toMatchObject({ declined: [item], held: [held], meeting });
+    expect(JSON.stringify(e)).not.toMatch(/S-recorder|S-note/);
+    for (const key of ["declined", "held", "meeting"]) expect(redactEdition(edition())).not.toHaveProperty(key);
   });
   it("hides a field it does not know about", () => {
     const e = { ...edition(), approvedBy: "S-edition-by" };

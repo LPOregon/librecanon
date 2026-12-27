@@ -39,10 +39,13 @@ export function fmtRelative(iso: string, now: number = Date.now()): string {
   return fmtDate(iso);
 }
 
-/** The set's convention while it is still ahead (today counts, by the reader's calendar); null when none is set or it has passed. */
-export function upcomingConvention(config: Record<string, unknown>): { name: string; date: string } | null {
+/** The set's convention while it is still ahead (today counts; the reader's calendar unless a day is given); null when none is set or it has passed. */
+export function upcomingConvention(
+  config: Record<string, unknown>,
+  today = new Date().toLocaleDateString("en-CA"),
+): { name: string; date: string } | null {
   const conv = config["convention"] as { name?: string; date?: string } | undefined;
-  if (!conv?.name || !conv.date || conv.date < new Date().toLocaleDateString("en-CA")) return null;
+  if (!conv?.name || !conv.date || conv.date < today) return null;
   return { name: conv.name, date: conv.date };
 }
 

@@ -11,6 +11,7 @@
     packageCycleArchive,
     closeRows,
     GROUPS,
+    markRecommended,
     MAX_NOTE,
     OUTCOME_NOTES,
     ratifyStatuses,
@@ -41,32 +42,42 @@
     signInNeedsCheck,
     report,
     backupTaken = false,
+    holders = [],
+    textOnly = false,
   }: {
     set: SetSnapshot;
     busy: boolean;
     blocked: boolean;
     run: (where: string, label: string, request: WriteRequest) => Promise<Record<string, unknown> | null>;
     exportBackup: (pack?: (download: BackupDownload, signal: AbortSignal) => Promise<{ blob: Blob; filename: string }>) => Promise<boolean>;
-    clearRoles: (setId: string, version: number, transition: string) => Promise<boolean>;
-    receipt: CycleClose | undefined;
-    chairAssigned: boolean;
-    signInControls: Snippet<[string]>;
-    signInNeedsCheck: boolean;
+    clearRoles?: (setId: string, version: number, transition: string) => Promise<boolean>;
+    receipt?: CycleClose;
+    chairAssigned?: boolean;
+    signInControls?: Snippet<[string]>;
+    signInNeedsCheck?: boolean;
     report: Snippet<[string]>;
     /** A backup downloaded from the Backup section on this page counts as this step's. */
     backupTaken?: boolean;
+    /** Everyone who holds a role in this set, named before the roles are cleared. */
+    holders?: { id: number; name: string; role: string }[];
+    /** Only the backup and import steps: the organization adopted new text and the year stays open (SPEC §19). */
+    textOnly?: boolean;
   } = $props();
 
-  const AREA = "new-term";
+  // Admin mounts this twice (textOnly and the whole term): each says its own results and has its own ids.
+  const AREA = untrack(() => (textOnly ? "adopted-text" : "new-term"));
+  const today = () => new Date().toLocaleDateString("en-CA"); // the admin's calendar day, never the Worker's UTC one
   const MAX_ADOPTED = 500; // the Worker refuses a longer front-matter value
   // Before the cycle closes, a reload starts again from the restore-point backup.
   let ownBackup = $state(false);
   const backedUp = $derived(ownBackup || backupTaken);
   // The step whose action ran last: its result is said there, not under the last step.
   let at = $state("");
+  let importing = $state(""); // the document the last import was of
   let pasted = $state<Record<string, string>>({});
   let adopted = $state<Record<string, string>>({});
-  // The exact text the admin confirmed despite the comparison warning: any other text (a new paste, a refreshed stored text) asks again.
+  // What was compared when the admin confirmed despite the warning (stored text's sha and the paste): a new paste or a refreshed stored
+  // text asks again; typing the Adopted line does not.
   let confirmed = $state<Record<string, string>>({});
   let done = $state<Record<string, "imported" | "same" | "unchanged">>({});
   // A document whose stored text changed under a refused import: the page now compares with the current one.
@@ -81,7 +92,7 @@
   };
   const titleOf = (id: string) => set.config.documents.find((d) => d.id === id)?.title ?? id;
   const conv = $derived(set.config["convention"] as { name: string; date: string } | undefined);
-  const adoptedOf = (id: string) => adopted[id] ?? (conv ? `${conv.date} (${conv.name})` : "");
+  const adoptedOf = (id: string) => adopted[id] ?? (conv && conv.date <= today() ? `${conv.date} (${conv.name})` : ""); // never a meeting still ahead
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   // What an import would change, body against body (the front matter always differs by its adopted line).
   const storedLines = (text: string) => {
@@ -115,10 +126,13 @@
         }),
     ),
   );
-  const ready = (id: string): boolean => {
-    const p = prepared[id];
-    return !!p && p.built.errors.length === 0 && (!p.warning || confirmed[id] === p.text);
+  const comparedOf = (d: Doc) => `${d.base.sha}|${pasted[d.id]}`;
+  /** Everything an import needs but the Adopted line. */
+  const checked = (d: Doc): boolean => {
+    const p = prepared[d.id];
+    return !!p && p.built.errors.length === 0 && (!p.warning || confirmed[d.id] === comparedOf(d));
   };
+  const ready = (d: Doc): boolean => checked(d) && adoptedOf(d.id).trim() !== "";
   const allDone = $derived(set.documents.length > 0 && set.documents.every((d) => done[d.id]));
   const lines = (list: Array<{ line: number; text: string }>) => list.map((d) => `${d.text} (line ${d.line})`).join(", ");
 
@@ -152,7 +166,7 @@
   $effect(() => {
     if (immediate?.id === receipt?.id && immediate) immediate = null;
   });
-  const closed = $derived(active && (!active.cleared || active.id !== finished) ? active : null);
+  const closed = $derived(!textOnly && active && (!active.cleared || active.id !== finished) ? active : null);
   const progressOf = (id: string): Progress => (progress?.id === id ? progress : { id });
   const archiveVersion = $derived(closed && progressOf(closed.id).archiveVersion);
   const phase = $derived(closed?.cleared ? "cleared" : archiveVersion != null ? "archived" : "closed");
@@ -212,16 +226,17 @@
   );
   // Where the first passage is recorded (the Worker's rule): the convention in Committee settings unless it is dated after today.
   const passedAt = $derived.by(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    return conv && conv.date <= today
+    return conv && conv.date <= today()
       ? `Recorded as passed first at ${conv.name} on ${conv.date}.`
       : `Recorded as passed first in ${set.config.cycle}, dated today, because Committee settings has no convention dated today or earlier.`;
   });
   const firstPassage = (n: number) => set.proposals.find((p) => p.number === n)?.passedFirst;
   const BEHIND = { empty: "already in the published text", conflict: "conflicts with the new text", rebased: "will need Update" } as const;
 
+  /** The record as it stood when the dialog opened: one that moves under it is refused by the Worker, not closed unread. */
+  let confirmVersion: number | undefined;
   const closeCycle = async () => {
-    const version = $snapshot?.revision;
+    const version = confirmVersion;
     if (!canClose || version === undefined) return;
     confirmOpen = false;
     at = "close";
@@ -245,7 +260,7 @@
     const cycle = newCycle.trim();
     const convention = convName.trim() || convDate.trim() ? { name: convName.trim(), date: convDate.trim() } : null;
     const data = await run(AREA, "The cycle is closed.", (post) =>
-      post("/api/admin/new-term", { set: setId, expectedDataVersion: version, expected, cycle, convention, rows: sent }),
+      post("/api/admin/new-term", { set: setId, expectedDataVersion: version, expected, cycle, convention, rows: sent, date: today() }),
     );
     if (data) immediate = data["receipt"] as CycleClose;
     // Refused: the list re-reads, so what changed shows before the next try.
@@ -296,7 +311,7 @@
     if (!transition || phase !== "archived" || version == null) return;
     clearOpen = false;
     at = "clear";
-    if (await clearRoles(setId, version, transition.id)) {
+    if (await clearRoles?.(setId, version, transition.id)) {
       at = "archive"; // the archive went stale: the refusal belongs beside the button that takes a fresh one
       remember({ ...progressOf(transition.id), archiveVersion: undefined });
     }
@@ -319,8 +334,16 @@
     moved = {};
     done = {};
     choice = {};
+    markSaid = "";
     newCycle = convName = convDate = "";
     remember(null);
+  };
+
+  let markSaid = $state("");
+  const markAdopted = () => {
+    const { mark, said } = markRecommended(rows, choice);
+    for (const n of mark) choice[n]!.note = "Adopted at convention";
+    markSaid = said;
   };
 
   const backup = async () => {
@@ -334,16 +357,24 @@
   };
   const importOne = async (doc: Doc) => {
     const p = prepared[doc.id];
-    if (!p || !ready(doc.id)) return;
+    if (!p || !ready(doc)) return;
     const sentSha = doc.base.sha;
     moved = { ...moved, [doc.id]: false };
+    delete done[doc.id];
     at = "import";
+    importing = doc.id;
     ownBackup = backedUp; // the import moves the record: the backup that opened this step stays this term's restore point
     const data = await run(AREA, `${titleOf(doc.id)}: import finished.`, (post) =>
       post("/api/admin/import-document", { set: setId, doc: doc.id, expectedSha: sentSha, text: p.text }),
     );
     if (data) {
       done = { ...done, [doc.id]: data["changed"] === false ? "same" : "imported" };
+      // A text-only import can be run again (a second correction), so its fields empty and stay.
+      if (textOnly) {
+        delete pasted[doc.id];
+        delete adopted[doc.id];
+        delete confirmed[doc.id];
+      }
       return;
     }
     // Refused (most likely another import landed): read the record again so the comparison and the next try use the stored text as it is now.
@@ -354,10 +385,10 @@
   };
 </script>
 
-<p class="help">
-  At the end of a convention cycle: take a backup, then bring in the text the organization published. Each step opens when the one before it
-  is done.
-</p>
+{#if !textOnly}<p class="help">
+    At the end of a convention cycle: take a backup, then bring in the text the organization published. Each step opens when the one before
+    it is done.
+  </p>{/if}
 <ol class="steps">
   <li>
     <h4>Download a backup</h4>
@@ -373,8 +404,8 @@
   <li>
     <h4>Import the published text</h4>
     <p class="help">
-      Paste each document as the organization published it, or choose its file. Never type the convention's changes in by hand. Check the
-      result before importing.
+      Paste each document as the organization published it, or choose its file. Never type the changes in by hand. Check the result before
+      importing.
     </p>
     {#if closed && !allDone}
       <p>Done: every document is imported or unchanged.</p>
@@ -383,13 +414,13 @@
         {@const p = prepared[doc.id]}
         {@const title = titleOf(doc.id)}
         {@const was = bodyStats(doc.base.text)}
-        <section aria-labelledby={`nt-${doc.id}`}>
-          <h5 id={`nt-${doc.id}`}>{title}</h5>
+        <section aria-labelledby={`${AREA}-${doc.id}`}>
+          <h5 id={`${AREA}-${doc.id}`}>{title}</h5>
           <p role="status">
             {#if moved[doc.id] && !done[doc.id]}The stored text changed since this page was loaded (another import). The comparison below
               now uses it: check it before importing again.{/if}
           </p>
-          {#if done[doc.id]}
+          {#if done[doc.id] && !(textOnly && pasted[doc.id])}
             <p>
               Done: {done[doc.id] === "imported"
                 ? "the published text is imported."
@@ -397,7 +428,8 @@
                   ? "the published text is the one already stored; nothing changed."
                   : "marked unchanged."}
             </p>
-          {:else}
+          {/if}
+          {#if textOnly || !done[doc.id]}
             <div class="fields">
               <label class="field">
                 Published text
@@ -406,10 +438,10 @@
                   rows={8}
                   aria-label={`Published text, ${title}`}
                   aria-invalid={p?.built.errors.length ? true : undefined}
-                  aria-describedby={p?.built.errors.length ? `nt-${doc.id}-error` : undefined}
+                  aria-describedby={p?.built.errors.length ? `${AREA}-${doc.id}-error` : undefined}
                   value={pasted[doc.id] ?? ""}
                   oninput={(e) => (pasted = { ...pasted, [doc.id]: e.currentTarget.value })}></textarea>
-                {#if p?.built.errors.length}<span class="error" aria-hidden="true" id={`nt-${doc.id}-error`}>
+                {#if p?.built.errors.length}<span class="error" aria-hidden="true" id={`${AREA}-${doc.id}-error`}>
                     {p.built.errors.join("; ")}
                   </span>{/if}
               </label>
@@ -426,6 +458,7 @@
                 Adopted (when and by whom) <input
                   class="input"
                   maxlength={MAX_ADOPTED}
+                  required
                   aria-label={`Adopted (when and by whom), ${title}`}
                   value={adoptedOf(doc.id)}
                   oninput={(e) => (adopted = { ...adopted, [doc.id]: e.currentTarget.value })}
@@ -465,19 +498,19 @@
                 </summary>
                 {#each p.changes as c (c.at)}
                   <div class="doc">
-                    {#if c.gone.length}<p><del>{c.gone.join(" ")}</del></p>{/if}
-                    {#if c.come.length}<p><ins>{c.come.join(" ")}</ins></p>{/if}
+                    {#each c.gone as line}<p><del>{line}</del></p>{/each}
+                    {#each c.come as line}<p><ins>{line}</ins></p>{/each}
                   </div>
                 {/each}
               </details>
               {#if p.warning}
-                <p class="warn">{p.warning}</p>
+                <p class="notice is-info">{p.warning}</p>
                 <label class="field">
                   <span>
                     <input
                       type="checkbox"
-                      checked={confirmed[doc.id] === p.text}
-                      onchange={(e) => (confirmed = { ...confirmed, [doc.id]: e.currentTarget.checked ? p.text : "" })}
+                      checked={confirmed[doc.id] === comparedOf(doc)}
+                      onchange={(e) => (confirmed = { ...confirmed, [doc.id]: e.currentTarget.checked ? comparedOf(doc) : "" })}
                     /> I checked the difference; import this text.
                   </span>
                 </label>
@@ -487,174 +520,190 @@
               <button
                 class="btn"
                 aria-label={`Import ${title}`}
-                disabled={busy || blocked || !ready(doc.id)}
+                disabled={busy || blocked || !ready(doc)}
                 onclick={() => void importOne(doc)}
               >
                 Import
               </button>
-              <button
-                class="btn is-plain"
-                aria-label={`Nothing changed, ${title}`}
-                disabled={busy || blocked}
-                onclick={() => (done = { ...done, [doc.id]: "unchanged" })}
-              >
-                Nothing changed
-              </button>
+              {#if !textOnly}<button
+                  class="btn is-plain"
+                  aria-label={`Nothing changed, ${title}`}
+                  disabled={busy || blocked}
+                  onclick={() => (done = { ...done, [doc.id]: "unchanged" })}
+                >
+                  Nothing changed
+                </button>{/if}
             </div>
+            {#if checked(doc) && !adoptedOf(doc.id).trim()}<p class="help">Say when and by whom this text was adopted.</p>{/if}
           {/if}
+          {#if at === "import" && importing === doc.id}{@render report(AREA)}{/if}
         </section>
       {/each}
-      {#if allDone}<p>Done: every document is imported or unchanged.</p>{/if}
-      {#if at === "import"}{@render report(AREA)}{/if}
+      {#if allDone && !textOnly}<p>Done: every document is imported or unchanged.</p>{/if}
     {/if}
   </li>
-  <li>
-    <h4>Close the cycle</h4>
-    <p class="help">
-      Every open proposal closes with this cycle; note what became of each. Choose Carry for one the new committee should take up. What you
-      note is part of the record: anyone who can read the proposals sees it.
-    </p>
-    {#if closed}
-      <p>
-        Done: {plural(closed.closed, "proposal")} closed; the cycle is now {receipt?.id === closed.id
-          ? set.config.cycle
-          : closed.cycle}.{closed.carried.length
-          ? ` Carried forward: ${closed.carried.map((c) => `#${c.from} as #${c.number} (${c.id})`).join(", ")}.`
-          : ""}
-      </p>
-    {:else if allDone}
-      <div class="fields">
-        <label class="field">
-          New cycle <input
-            class="input"
-            required
-            aria-invalid={cycleTaken || undefined}
-            aria-describedby={cycleTaken ? "nt-cycle-error" : undefined}
-            value={newCycle}
-            oninput={(e) => (newCycle = e.currentTarget.value)}
-          />
-          {#if cycleTaken}<span class="error" aria-hidden="true" id="nt-cycle-error">
-              This set has used that cycle name before. Choose a new one.
-            </span>{/if}
-        </label>
-        <label class="field">
-          Next convention name <input class="input" value={convName} oninput={(e) => (convName = e.currentTarget.value)} />
-        </label>
-        <label class="field">
-          Next convention date <input class="input" type="date" value={convDate} oninput={(e) => (convDate = e.currentTarget.value)} />
-        </label>
-      </div>
+  {#if !textOnly}<li>
+      <h4>Close the cycle</h4>
       <p class="help">
-        Closing {set.config.cycle}{conv ? `; last convention: ${conv.name}, ${conv.date}` : ""}. Leave the next convention blank if it is
-        not set yet.
+        Every open proposal closes with this cycle; note what became of each. Choose Carry for one the new committee should take up. What
+        you note is part of the record: anyone who can read the proposals sees it.
       </p>
-      <datalist id="nt-notes">
-        {#each OUTCOME_NOTES as n (n)}<option value={n}></option>{/each}
-      </datalist>
-      {#if rows.length === 0}<p>No proposal is open.</p>{/if}
-      {#each GROUPS as [group, heading] (group)}
-        {@const list = rows.filter((r) => r.group === group)}
-        {#if list.length}
-          <h5>{heading}</h5>
-          <ul class="close-list">
-            {#each list as r (r.number)}
-              {@render closeRow(r)}
-            {/each}
-          </ul>
-        {/if}
-      {/each}
-      <div class="actions">
-        <button class="btn is-danger" disabled={busy || blocked || !canClose} onclick={() => (confirmOpen = true)}>Close the cycle…</button>
-      </div>
-      {#if !canClose}<p class="help">
-          {newCycle.trim() === ""
-            ? "Name the new cycle above to close this one."
-            : cycleTaken
-              ? "Choose a cycle name this set has not used."
-              : "Choose what becomes of each proposal, and keep each note within its limit, to close the cycle."}
-        </p>{/if}
-    {/if}
-    {#if at === "close"}{@render report(AREA)}{/if}
-  </li>
-  <li>
-    <h4>Download the cycle archive</h4>
-    {#if !closed}<p class="help">
-        A complete copy of the finished cycle for the organization's records. It opens once the cycle is closed.
-      </p>{/if}
-    {#if closed}
-      <p class="help">The archive includes the outgoing roster, names and unpublished work. Keep it private and outside Cloudflare.</p>
-      {#if phase === "closed"}
-        <div class="actions">
-          <button class="btn" disabled={busy || blocked} onclick={() => void downloadArchive()}>Download cycle archive</button>
-        </div>
-      {:else}
-        <p>{archiveVersion != null ? "Done: cycle archive downloaded." : "Role reset recorded for this cycle."}</p>
-      {/if}
-    {/if}
-    {#if at === "archive"}{@render report(AREA)}{/if}
-  </li>
-  <li>
-    <h4>Clear the committee's roles</h4>
-    <p class="help">
-      Ends every role in this set so the incoming committee can be named. People keep their sign-in address on the list until you check it
-      below. Do the archive first: this cannot be undone.
-    </p>
-    {#if closed && phase === "archived"}
-      <div class="actions">
-        <button class="btn is-danger" disabled={busy || blocked} onclick={() => (clearOpen = true)}>Clear this committee's roles…</button>
-      </div>
-    {:else if closed && phase === "cleared"}
-      <p>Done: committee roles cleared.</p>
-      {#if signInNeedsCheck}<div class="actions" aria-label="New term sign-in list">{@render signInControls(AREA)}</div>{/if}
-    {/if}
-    {#if at === "clear" || (at === "" && phase === "cleared")}{@render report(AREA)}{/if}
-  </li>
-  <li>
-    <h4>Re-confirm rules and assign the incoming chair</h4>
-    <p class="help">
-      The rules below carry over from the last term. Read each one and its basis, then name the chair who will run the new committee.
-    </p>
-    {#if closed && phase === "cleared"}
-      <dl>
-        {#if minority}
-          <dt>Minority-report minimum</dt>
-          <dd>
-            {minority.minSigners}
-            {minority.minSigners === 1 ? "signer" : "signers"}{minority.allowed ? "" : " (minority reports disabled)"} · Basis: {minority.basis}
-          </dd>
-        {/if}
-        {#each guidanceOf(set) as { title, rule } (title)}
-          <dt>{title}</dt>
-          <dd>{rule?.label}{rule?.detail ? ` · ${rule.detail}` : ""} · Basis: {rule?.basis ?? "Unspecified"}</dd>
-        {/each}
-        {#each set.config.documents as doc (doc.id)}
-          <dt>{doc.title}: votes needed to adopt (change by importing config.yml alone)</dt>
-          {#each doc.amendment_rules ?? [] as rule}
-            <dd>
-              {rule.articles?.join(", ") || `All ${unitWords(doc.structure).top}s`}: {rule.label} · Basis: {rule.detail || "Unspecified"}
-            </dd>
-          {/each}
-          <dd>Default: {doc.default_rule?.label ?? "Unspecified"} · Basis: {doc.default_rule?.detail || "Unspecified"}</dd>
-        {/each}
-      </dl>
-      <p>
-        <a href="#admin-committee" onclick={(e) => jump(e, "admin-committee")}>Committee settings</a> ·
-        <a href="#/admin">Instance settings</a>
-      </p>
-      {#if !rulesChecked}
-        <button class="btn" disabled={!rulesHash} onclick={() => remember({ ...progressOf(closed.id), rules: rulesHash })}>
-          Rules re-confirmed
-        </button>
-      {:else if chairAssigned}
-        <p>Done: rules re-confirmed and incoming chair assigned.</p>
-        <button class="btn is-plain" onclick={startAnother}>Start another new term</button>
-      {:else}
+      {#if closed}
         <p>
-          Done: rules re-confirmed. <a href="#admin-people" onclick={(e) => jump(e, "admin-people")}>Add the incoming chair in People</a>.
+          Done: {plural(closed.closed, "proposal")} closed; the cycle is now {receipt?.id === closed.id
+            ? set.config.cycle
+            : closed.cycle}.{closed.carried.length
+            ? ` Carried forward: ${closed.carried.map((c) => `#${c.from} as #${c.number} (${c.id})`).join(", ")}.`
+            : ""}
         </p>
+      {:else if allDone}
+        <div class="fields">
+          <label class="field">
+            New cycle <input
+              class="input"
+              required
+              aria-invalid={cycleTaken || undefined}
+              aria-describedby={cycleTaken ? "nt-cycle-error" : undefined}
+              value={newCycle}
+              oninput={(e) => (newCycle = e.currentTarget.value)}
+            />
+            {#if cycleTaken}<span class="error" aria-hidden="true" id="nt-cycle-error">
+                This set has used that cycle name before. Choose a new one.
+              </span>{/if}
+          </label>
+          <label class="field">
+            Next convention name <input class="input" value={convName} oninput={(e) => (convName = e.currentTarget.value)} />
+          </label>
+          <label class="field">
+            Next convention date <input class="input" type="date" value={convDate} oninput={(e) => (convDate = e.currentTarget.value)} />
+          </label>
+        </div>
+        <p class="help">
+          Closing {set.config.cycle}{conv ? `; last convention: ${conv.name}, ${conv.date}` : ""}. Leave the next convention blank if it is
+          not set yet.
+        </p>
+        <datalist id="nt-notes">
+          {#each OUTCOME_NOTES as n (n)}<option value={n}></option>{/each}
+        </datalist>
+        {#if rows.length === 0}<p>No proposal is open.</p>{:else}<p class="help">
+            Suggested: carry what the committee never decided and what your statuses mark to carry forward; close the rest.
+          </p>{/if}
+        {#each GROUPS as [group, heading] (group)}
+          {@const list = rows.filter((r) => r.group === group)}
+          {#if list.length}
+            <h5>{heading}</h5>
+            {#if group === "recommended"}<div class="actions">
+                <button class="btn is-plain" onclick={markAdopted}>Mark every recommended proposal: Adopted at convention</button>
+              </div>
+              <p class="help" role="status">{markSaid}</p>{/if}
+            <ul class="close-list">
+              {#each list as r (r.number)}
+                {@render closeRow(r)}
+              {/each}
+            </ul>
+          {/if}
+        {/each}
+        <div class="actions">
+          <button
+            class="btn is-danger"
+            disabled={busy || blocked || !canClose}
+            onclick={() => {
+              confirmVersion = $snapshot?.revision;
+              confirmOpen = true;
+            }}
+          >
+            Close the cycle…
+          </button>
+        </div>
+        {#if !canClose}<p class="help">
+            {newCycle.trim() === ""
+              ? "Name the new cycle above to close this one."
+              : cycleTaken
+                ? "Choose a cycle name this set has not used."
+                : "Choose what becomes of each proposal, and keep each note within its limit, to close the cycle."}
+          </p>{/if}
       {/if}
-    {/if}
-  </li>
+      {#if at === "close"}{@render report(AREA)}{/if}
+    </li>
+    <li>
+      <h4>Download the cycle archive</h4>
+      {#if !closed}<p class="help">
+          A complete copy of the finished cycle for the organization's records. It opens once the cycle is closed.
+        </p>{/if}
+      {#if closed}
+        <p class="help">The archive includes the outgoing roster, names and unpublished work. Keep it private and outside Cloudflare.</p>
+        {#if phase === "closed"}
+          <div class="actions">
+            <button class="btn" disabled={busy || blocked} onclick={() => void downloadArchive()}>Download cycle archive</button>
+          </div>
+        {:else}
+          <p>{archiveVersion != null ? "Done: cycle archive downloaded." : "Role reset recorded for this cycle."}</p>
+        {/if}
+      {/if}
+      {#if at === "archive"}{@render report(AREA)}{/if}
+    </li>
+    <li>
+      <h4>Clear the committee's roles</h4>
+      <p class="help">
+        Ends every role in this set so the incoming committee can be named. To keep someone on the new committee, add them again in People
+        afterwards: you will need their email address. Do the archive first: this cannot be undone.
+      </p>
+      {#if closed && phase === "archived"}
+        <div class="actions">
+          <button class="btn is-danger" disabled={busy || blocked} onclick={() => (clearOpen = true)}>Clear this committee's roles…</button>
+        </div>
+      {:else if closed && phase === "cleared"}
+        <p>Done: committee roles cleared.</p>
+        {#if signInNeedsCheck}<div class="actions" aria-label="New term sign-in list">{@render signInControls?.(AREA)}</div>{/if}
+      {/if}
+      {#if at === "clear" || (at === "" && phase === "cleared")}{@render report(AREA)}{/if}
+    </li>
+    <li>
+      <h4>Re-confirm rules and assign the incoming chair</h4>
+      <p class="help">
+        The rules below carry over from the last term. Read each one and its basis, then name the chair who will run the new committee.
+      </p>
+      {#if closed && phase === "cleared"}
+        <dl>
+          {#if minority}
+            <dt>Minority-report minimum</dt>
+            <dd>
+              {minority.minSigners}
+              {minority.minSigners === 1 ? "signer" : "signers"}{minority.allowed ? "" : " (minority reports disabled)"} · Basis: {minority.basis}
+            </dd>
+          {/if}
+          {#each guidanceOf(set) as { title, rule } (title)}
+            <dt>{title}</dt>
+            <dd>{rule?.label}{rule?.detail ? ` · ${rule.detail}` : ""} · Basis: {rule?.basis ?? "Unspecified"}</dd>
+          {/each}
+          {#each set.config.documents as doc (doc.id)}
+            <dt>{doc.title}: votes needed to adopt (change by importing config.yml alone)</dt>
+            {#each doc.amendment_rules ?? [] as rule}
+              <dd>
+                {rule.articles?.join(", ") || `All ${unitWords(doc.structure).top}s`}: {rule.label} · Basis: {rule.detail || "Unspecified"}
+              </dd>
+            {/each}
+            <dd>Default: {doc.default_rule?.label ?? "Unspecified"} · Basis: {doc.default_rule?.detail || "Unspecified"}</dd>
+          {/each}
+        </dl>
+        <p>
+          <a href="#admin-committee" onclick={(e) => jump(e, "admin-committee")}>Committee settings</a> ·
+          <a href="#/admin">Instance settings</a>
+        </p>
+        {#if !rulesChecked}
+          <button class="btn" disabled={!rulesHash} onclick={() => remember({ ...progressOf(closed.id), rules: rulesHash })}>
+            Rules re-confirmed
+          </button>
+        {:else if chairAssigned}
+          <p>Done: rules re-confirmed and incoming chair assigned.</p>
+          <button class="btn is-plain" onclick={startAnother}>Start another new term</button>
+        {:else}
+          <p>
+            Done: rules re-confirmed. <a href="#admin-people" onclick={(e) => jump(e, "admin-people")}>Add the incoming chair in People</a>.
+          </p>
+        {/if}
+      {/if}
+    </li>{/if}
 </ol>
 
 {#snippet closeRow(r: Row)}
@@ -681,7 +730,9 @@
         />
         {#if x.outcome === "carry" && ratifiable.length}
           <label class="field">
-            <span><input type="checkbox" bind:checked={x.passedFirst} /> Passed first: carry it to be ratified</span>
+            <span>
+              <input type="checkbox" bind:checked={x.passedFirst} /> It passed the first of the two votes it needs: carry it to be ratified
+            </span>
           </label>
           {#if x.passedFirst}<p class="help">
               {firstPassage(r.number) ? `It keeps its first passage in ${firstPassage(r.number)}.` : passedAt}
@@ -721,6 +772,12 @@
 </Sheet>
 <Sheet bind:open={clearOpen} title="Clear this committee's roles?">
   <p>Everyone loses their role in {set.config.name}. Instance admins and people with roles in other sets keep their sign-in.</p>
+  {#if holders.length}
+    <ul>
+      {#each holders as h (h.id)}<li>{h.name}: {h.role}</li>{/each}
+    </ul>
+  {/if}
+  <p>To keep someone on the new committee, add them again in People afterwards: you will need their email address.</p>
   <div class="actions">
     <button class="btn is-danger" disabled={busy || blocked} onclick={() => void clear()}>Clear this committee's roles</button>
     <button class="btn is-plain" onclick={() => (clearOpen = false)}>Cancel</button>
@@ -756,9 +813,6 @@
     gap: var(--s-3);
     align-items: center;
     margin-top: var(--s-4);
-  }
-  .warn {
-    color: var(--danger);
   }
   .close-list {
     list-style: none;

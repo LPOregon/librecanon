@@ -9,9 +9,10 @@ import { heldNow } from "./proposalView";
 import { decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
-import { headingContext, insertionParagraph } from "./redline";
+import { headingContext, paragraphPassages, plainBlanks, type ParagraphPassage } from "./redline";
 import type { CitationWarning } from "./structuralCitations";
 import type { AcceptedRationale, EditionDoc, FrozenPassage, SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import type { EditionExtras } from "./edition";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
 export function reportList(set: SetSnapshot): SnapProposal[] {
@@ -212,6 +213,14 @@ export function packageWordingProblem(set: SetSnapshot, p: SnapProposal, decisio
   return undefined;
 }
 
+/** Edits as the passages a report prints: one per paragraph, but blank lines put in or taken out, which leave its words alone, as they are. */
+export const reportPassages = (base: string[], edits: Edit[]): ParagraphPassage[] =>
+  paragraphPassages(base, edits).flatMap((g) =>
+    g.current.join("\n") === g.proposed.join("\n")
+      ? g.edits.map((i) => ({ edits: [i], current: base.slice(edits[i]![0], edits[i]![1]), proposed: edits[i]![2] }))
+      : [g],
+  );
+
 /** The standing decision, strictest amendment procedure and each edit with its formal statement (Notice, RONR 57:14). */
 export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording = false, showContext = true } = {}): PackageEntry {
   const decision = standingDecision(set, p);
@@ -266,8 +275,8 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording
       })
       .join(" ");
     let first = true;
-    for (const edit of edits) {
-      const [start, end, authored] = edit;
+    const drafts: { edit: Edit; statement: string; consequential?: string }[] = [];
+    for (const [start, end, authored] of edits) {
       heading += lines.slice(cursor, start).filter((l) => HEADING.test(l)).length;
       const proposed = authored.map((l) => {
         if (!HEADING.test(l)) return l;
@@ -294,16 +303,25 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording
           .join(" ")}” before ${where}.`;
       }
       if (first && consequential) statement += ` ${consequential}`;
-      const insertionContext = showContext && insertionParagraph(lines, edit);
+      drafts.push({ edit: [start, end, proposed], statement, ...(first && consequential && { consequential }) });
+      first = false;
+    }
+    const words = (text: string) => plainBlanks(text, () => undefined, p.blanks);
+    // One passage per paragraph, however many edits it has. Its lines keep their `[[blank]]` markers; each printer words them.
+    for (const group of reportPassages(
+      lines,
+      drafts.map((d) => d.edit),
+    )) {
+      const mine = group.edits.map((i) => drafts[i]!);
+      const renumbered = mine.find((d) => d.consequential)?.consequential;
       passages.push({
         doc: doc.id,
-        current,
-        proposed,
-        statement,
-        ...(first && consequential && { consequential }),
-        ...(insertionContext && { insertionContext }),
+        current: group.current,
+        proposed: group.proposed,
+        statement: words(mine.map((d) => d.statement).join(" ")),
+        ...(renumbered && { consequential: words(renumbered) }),
+        ...(showContext && group.context && { insertionContext: group.context }),
       });
-      first = false;
     }
   }
   const top = procs.sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0];
@@ -381,11 +399,11 @@ export function conflictGroups(set: SetSnapshot, report: Pick<ReturnType<typeof 
 }
 
 /** Where the committee's work stands (SPEC §18), what the report holds by status, and what is still to decide, amendments counted apart. */
-export function standingOf(set: SetSnapshot) {
+export function standingOf(set: SetSnapshot, today?: string) {
   const top = packageList(set).filter((p) => !p.parentId);
   const amendments = set.proposals.filter((p) => p.parentId && toDecide(set, p));
   const open = [...reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p)), ...amendments];
-  const undecided = open.filter((p) => !heldNow(set, p));
+  const undecided = open.filter((p) => !heldNow(set, p, today));
   return {
     inReport: set.config.statuses
       .filter((s) => s.in_package)
@@ -395,7 +413,7 @@ export function standingOf(set: SetSnapshot) {
     amendments: undecided.filter((p) => p.parentId),
     voting: undecided.filter((p) => p.locked),
     held: open.flatMap((p) => {
-      const held = heldNow(set, p);
+      const held = heldNow(set, p, today);
       return held ? [{ p, ...held }] : [];
     }),
   };
@@ -460,8 +478,15 @@ const stableJson = (value: unknown) =>
       : item,
   );
 
+/** Held-over items by the date they were put off to, earliest first, each group in the order given. */
+export function heldByDate<T extends { to: string }>(held: readonly T[]): Array<{ to: string; items: T[] }> {
+  const groups = new Map<string, T[]>();
+  for (const item of held) groups.set(item.to, [...(groups.get(item.to) ?? []), item]);
+  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([to, items]) => ({ to, items }));
+}
+
 /** Compare the report's stable working IDs. Report labels and position are independent of identity. */
-export function diffEditions(older: EditionDoc, newer: EditionDoc) {
+export function diffEditions(older: EditionDoc & EditionExtras, newer: EditionDoc & EditionExtras) {
   const old = new Map(older.proposals.map((p) => [p.id, p]));
   const next = new Map(newer.proposals.map((p) => [p.id, p]));
   const added = newer.proposals.filter((p) => !old.has(p.id)).map((p) => p.id);
@@ -494,9 +519,41 @@ export function diffEditions(older: EditionDoc, newer: EditionDoc) {
     return reasons.length ? [{ id, reasons }] : [];
   });
   const previousOrder = older.package.filter((id) => newer.package.includes(id));
-  const reordered = newer.package.filter((id) => older.package.includes(id)).some((id, index) => id !== previousOrder[index]);
-  const front = (e: EditionDoc) => [e.name, e.date, e.notes, e.organization, e.committee, e.cycle];
-  const frontMatterChanged = stableJson(front(older)) !== stableJson(front(newer));
+  const nextOrder = newer.package.filter((id) => older.package.includes(id));
+  const reordered = nextOrder.some((id, index) => id !== previousOrder[index]);
+  // The number an edition prints for an item: its stored report number, else its place in the package.
+  const printed = (e: EditionDoc, id: string) => e.proposals.find((p) => p.id === id)?.reportNumber ?? e.package.indexOf(id) + 1;
+  const moved = nextOrder
+    .filter((id, index) => previousOrder.indexOf(id) !== index)
+    .map((id) => ({ id, from: printed(older, id), to: printed(newer, id) }))
+    .filter((m) => m.from !== m.to);
+  const front: Array<[string, (e: EditionDoc & EditionExtras) => unknown]> = [
+    ["Title", (e) => e.name],
+    ["Date", (e) => e.date],
+    ["Cover note", (e) => e.notes],
+    ["Organization", (e) => e.organization],
+    ["Committee", (e) => e.committee],
+    ["Cycle", (e) => e.cycle],
+    ["Meeting", (e) => e.meeting],
+  ];
+  const frontMatter = front.filter(([, of]) => stableJson(of(older)) !== stableJson(of(newer))).map(([label]) => label);
+  const newIn = (list: "held" | "declined") => {
+    const had = new Set((older[list] ?? []).map((i) => i.id));
+    return (newer[list] ?? []).map((i) => i.id).filter((id) => !had.has(id));
+  };
+  // Entries the older edition listed: gone from the newer list, or listed differently.
+  const since = (list: "held" | "declined") => {
+    const now = new Map((newer[list] ?? []).map((i) => [i.id, i]));
+    const before = older[list] ?? [];
+    return {
+      left: before.filter((i) => !now.has(i.id)).map((i) => i.id),
+      altered: before.flatMap((i) => {
+        const next = now.get(i.id);
+        return next && stableJson(i) !== stableJson(next) ? [{ id: i.id, redated: i.to !== next.to }] : [];
+      }),
+    };
+  };
+  const [held, declined] = [since("held"), since("declined")];
   const appendix = (e: EditionDoc) => e.cut ?? [];
   // Removed ids the newer appendix explains, each with the cut item it left with (itself for the item); appendix entries that are new
   // since the older edition, changed in it, or no longer listed (the item was withdrawn after its cut).
@@ -517,5 +574,60 @@ export function diffEditions(older: EditionDoc, newer: EditionDoc) {
   const cutDropped = appendix(older)
     .filter((c) => !listed.has(c.id))
     .map((c) => c.id);
-  return { added, removed, changed, reordered, frontMatterChanged, cut, cutNew, cutChanged, cutDropped };
+  return {
+    added,
+    removed,
+    changed,
+    reordered,
+    moved,
+    frontMatter,
+    heldNew: newIn("held"),
+    declinedNew: newIn("declined"),
+    // One that moved into the report is already listed as added.
+    heldLeft: held.left.filter((id) => !next.has(id)),
+    declinedLeft: declined.left.filter((id) => !next.has(id)),
+    heldChanged: held.altered,
+    declinedChanged: declined.altered,
+    cut,
+    cutNew,
+    cutChanged,
+    cutDropped,
+  };
+}
+
+/** The change list between two editions, one line each, as the published page and the publish dialog print it. */
+export function changeLines(diff: ReturnType<typeof diffEditions>): string[] {
+  const listed = new Set([...diff.heldNew, ...diff.declinedNew]);
+  const lines = [
+    ...diff.added.map((id) => `#${id} added`),
+    ...diff.removed
+      .filter((id) => diff.cut[id] || !listed.has(id))
+      .map((id) =>
+        diff.cut[id] === id
+          ? `#${id} removed from the report by placement vote`
+          : diff.cut[id]
+            ? `#${id} left the report with #${diff.cut[id]}`
+            : `#${id} removed`,
+      ),
+    ...diff.heldNew.map((id) => `#${id} held over`),
+    ...diff.declinedNew.map((id) => `#${id} not recommended`),
+    ...diff.heldLeft.map((id) => `#${id} no longer held over`),
+    ...diff.declinedLeft.map((id) => `#${id} no longer listed as not recommended`),
+    ...diff.heldChanged.map(({ id, redated }) => (redated ? `#${id} held over to a new date` : `#${id}: its held-over entry changed`)),
+    ...diff.declinedChanged.map(({ id }) => `#${id}: its not-recommended entry changed`),
+    ...diff.changed.map(({ id, reasons }) => `#${id} ${reasons.join(", ")}`),
+    ...(diff.reordered
+      ? [
+          [
+            "Report order changed",
+            ...(diff.moved.length ? [diff.moved.map((m) => `#${m.id} moved from ${m.from} to ${m.to}`).join(", ")] : []),
+          ].join(": "),
+        ]
+      : []),
+    ...diff.frontMatter.map((label) => `${label} changed`),
+    ...diff.cutNew.filter((id) => !diff.removed.includes(id)).map((id) => `#${id} newly removed from the report`),
+    ...diff.cutChanged.map((id) => `#${id}: the record of its removal from the report changed`),
+    ...diff.cutDropped.map((id) => `#${id} no longer listed as removed`),
+  ];
+  return lines.length ? lines : ["No report changes"];
 }

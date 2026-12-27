@@ -61,9 +61,15 @@
     if (!packageBackup) backupRunning = "export";
     const { signal, unsubscribe } = backupSignal();
     try {
-      const archive = packageBackup
-        ? await packageBackup(await openBackupDownload(signal), signal)
-        : { blob: await downloadBackup(signal), filename: "librecanon-backup-" + new Date().toLocaleDateString("en-CA") + ".json.gz" };
+      const attempt = async () =>
+        packageBackup
+          ? await packageBackup(await openBackupDownload(signal), signal)
+          : { blob: await downloadBackup(signal), filename: "librecanon-backup-" + new Date().toLocaleDateString("en-CA") + ".json.gz" };
+      // Someone else's write cancels an export: on a busy evening one more run by itself usually gets through (SPEC §7).
+      const archive = await attempt().catch((e: unknown) => {
+        if (current() && e instanceof BackupRefused && e.refusal.error === "backup-version-changed") return attempt();
+        throw e;
+      });
       if (!current()) return false;
       const url = URL.createObjectURL(archive.blob);
       const a = document.createElement("a");

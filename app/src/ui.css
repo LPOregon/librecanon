@@ -1508,14 +1508,28 @@ html:has(dialog.sheet[open]) {
 .toast.is-top {
   inset-block: var(--s-5) auto;
 }
-/* A phone's top bar scrolls away: the toast stands above the bottom navigation and the meeting bar. A page with an action bar or a
-   comment box keeps both at its foot, so there the toast is at the top. */
-@media (width < 48rem) {
+/* Below 64rem the top bar has no room that is not a tab: the toast stands above the bottom navigation and the meeting bar (both only
+   where they are fixed there). A page with an action bar, a selection tray or a comment box keeps them at its foot, so there the toast
+   is at the top. */
+@media (width < 64rem) {
   .toast:not(.is-top) {
     inset-block: auto calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-2));
   }
-  html:has(.action-bar, #comment-field) .toast:not(.is-top) {
+  html:has(.action-bar, .tray:not(.is-empty), #comment-field) .toast:not(.is-top) {
     inset-block: var(--s-2) auto;
+  }
+}
+/* On a tablet that top is the bar, and centred it would lie on the tabs: at the start, narrow enough to stop short of them. */
+@media (48rem <= width < 64rem) {
+  html:has(.action-bar, .tray:not(.is-empty), #comment-field) .toast:not(.is-top) {
+    left: var(--s-4);
+    translate: none;
+    max-width: calc(2 * var(--s-8) + var(--s-7));
+  }
+  @starting-style {
+    html:has(.action-bar, .tray:not(.is-empty), #comment-field) .toast:not(.is-top) {
+      translate: 0 -0.5rem;
+    }
   }
 }
 
@@ -2608,6 +2622,10 @@ textarea.is-long {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s-4);
+}
+/* A published edition reads as one column of text, centred in a wide window. */
+.published-edition {
+  max-width: calc(var(--measure) + 2 * var(--s-7));
 }
 .published-edition pre,
 .edition-composite {

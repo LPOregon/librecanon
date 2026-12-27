@@ -1,6 +1,6 @@
 import { crc32 } from "node:zlib";
 import { expect, it } from "vitest";
-import { storeZip } from "./zip";
+import { storeZip, storeZipBlobs } from "./zip";
 
 it("writes UTF-8 stored entries with matching central records and CRCs", () => {
   const files = { "café.md": "Café — ☕\n", "empty.txt": "" };
@@ -38,4 +38,20 @@ it("writes UTF-8 stored entries with matching central records and CRCs", () => {
   }
   expect(local).toBe(directory);
   expect(central).toBe(end);
+});
+
+it("stamps the files with the time given, not with 1980", () => {
+  const at = new Date(2026, 11, 26, 6, 44, 30);
+  const bytes = Buffer.from(storeZip({ "a.txt": "a" }, at));
+  expect(bytes.readUInt16LE(10)).toBe((6 << 11) | (44 << 5) | 15);
+  expect(bytes.readUInt16LE(12)).toBe(((2026 - 1980) << 9) | (12 << 5) | 26);
+});
+
+it("stamps a streamed archive with the time given, now when none is", async () => {
+  const stamp = async (at?: Date) => {
+    const zip = await storeZipBlobs({ "a.txt": "a" }, new AbortController().signal, at);
+    return Buffer.from(await zip.arrayBuffer()).readUInt16LE(12);
+  };
+  expect(await stamp(new Date(2026, 11, 26))).toBe(((2026 - 1980) << 9) | (12 << 5) | 26);
+  expect(await stamp()).toBeGreaterThan(33);
 });

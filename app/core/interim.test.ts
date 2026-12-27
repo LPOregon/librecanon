@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { expect, it } from "vitest";
 import { readStoredZip as extract } from "../test/read-zip";
-import { buildInterimRecord, buildInterimReport } from "./interim";
+import { buildInterimRecord, buildInterimReport, reportMarkdown } from "./interim";
 import { redactSnapshot } from "./redact";
 import type { Snapshot } from "./snapshot";
 
@@ -292,6 +292,20 @@ it("shows an inserted and a removed blank line as changes against the current te
   expect(report).toContain("Current text:\n\n(insertion point)\n\nProposed text:\n\n(blank line)");
 });
 
+it("prints an unfilled blank as its label, and rule text with a < as it stands in Word", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const doc = set.documents[0]!;
+  doc.base.text = "The term is <two> years.\n";
+  set.proposals[0]!.blanks = { TERM: { label: "Length of term", candidates: ["three"] } };
+  set.proposals[0]!.edits = { [doc.id]: [[0, 1, ["The term is [[TERM]] years."]]] };
+  const report = reportMarkdown(snapshot, set, generatedAt);
+  expect(report).toContain("The term is [Length of term] years.");
+  expect(report).not.toContain("[[TERM]]");
+  const xml = new TextDecoder().decode(buildInterimReport(snapshot, "birthday-party", generatedAt));
+  expect(xml).toContain("The term is &lt;two&gt; years.");
+});
+
 it("renders punctuation and carriage returns in names as literal text", async () => {
   const snapshot = fixture();
   snapshot.sets.find((s) => s.id === "birthday-party")!.proposals[0]!.comments[0]!.by = "# Chair\r## Second &copy;";
@@ -473,6 +487,8 @@ it("lists held-over items with their date and reason", async () => {
   });
   const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
   expect(report).toMatch(/## Held over\n\n- #3\.a1 — .+ — until 2999-01-14\. Reason: Being redrafted\./);
+  // Once, under "Held over": not again among the other proposals.
+  expect(report.split("#3.a1 ")).toHaveLength(2);
 });
 
 it("writes a heading inside a passage as plain words in the Word report", () => {
@@ -510,4 +526,14 @@ it("says what became of the amendments of a proposal turned down, under a status
   );
   const files = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt));
   expect(files["report.md"]).toContain("— Declined, without objection · with its amendments");
+});
+
+it("says what a closing report is, names the time zone and leaves out what is behind", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const report = reportMarkdown(snapshot, set, generatedAt, { closing: true });
+  expect(report).toContain("# Closing report — ");
+  expect(report).toContain("What the meeting decided is in handover.md.");
+  expect(report).toContain("Generated 21 Nov 2026, 12:05 UTC");
+  expect(report).not.toContain("## Behind the current text");
 });

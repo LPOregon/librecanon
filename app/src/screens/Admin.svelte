@@ -267,6 +267,7 @@
   let rosterRead = 0;
   let rosterSet = $state("");
   let termReceipt = $state<CycleClose>();
+  let textOpen = $state(false);
   const loadPeople = async () => {
     const mine = ++rosterRead;
     const who = session.get();
@@ -313,11 +314,28 @@
     run("people", label, (post) => post("/api/members", { action, ...body }));
   let held = $state(0);
   let confirmTidy = $state(false);
-  /** People in the tables whose address is not on the sign-in list: a count only; Find people who cannot sign in names them. */
-  const missingNote = (n: number | undefined): string =>
-    n ? ` ${n} ${n === 1 ? "person" : "people"} on the list cannot sign in: choose Find people who cannot sign in.` : "";
+  /**
+   * People in the tables whose address is not on the sign-in list. The answer carries a count only, so they are asked for by name (a second
+   * read of the sign-in list); if that cannot be had, or names fewer (a chair is told their own set's), the button is the way.
+   */
+  const missingNote = async (n: number | undefined): Promise<string> => {
+    if (!n) return "";
+    busy = true;
+    try {
+      // An admin asks for everyone: the count is instance-wide.
+      const out = await send("/api/members", { action: "unmatched", ...(!isAdmin && set && { set: setId }) });
+      const list = out.ok ? out.data["unmatched"] : undefined;
+      if (Array.isArray(list) && list.length >= n)
+        return ` ${list.map((p: { name: string }) => p.name).join(", ")} cannot sign in: add ${list.length === 1 ? "their" : "each one's"} address again.`;
+    } catch {
+      // The count and the button below still say it.
+    } finally {
+      busy = false;
+    }
+    return ` ${n} ${n === 1 ? "person" : "people"} on the list cannot sign in: choose Find people who cannot sign in.`;
+  };
   /** The sign-in list's part of an answer: a failed step is told, a held tidy is counted and waits for an admin (SPEC §10). */
-  const signInNote = (data: Record<string, unknown> | null): string => {
+  const signInNote = async (data: Record<string, unknown> | null): Promise<string> => {
     const s = data?.["signIn"] as { failed?: string; held?: number; missing?: number; skipped?: boolean } | undefined;
     held = s?.held ?? 0;
     if (!held) confirmTidy = false; // the box is only shown while something is held: a tick left behind must not travel on
@@ -348,7 +366,7 @@
     if (data) {
       // Without a set the same address may already be someone's: say what changed for them, since no new row appears.
       const known = !set && (data["signIn"] as { added?: boolean } | undefined)?.added === false;
-      notice = `${known ? `Their address was already on the sign-in list; they ${grantKind === "admin" ? "are now an instance admin" : "may now set up a document set"}.` : "Added."}${signInNote(data)}`;
+      notice = `${known ? `Their address was already on the sign-in list; they ${grantKind === "admin" ? "are now an instance admin" : "may now set up a document set"}.` : "Added."}${await signInNote(data)}`;
       email = name = "";
       makeAdmin = false;
       grantKind = "founding"; // full admin is chosen each time, never carried over
@@ -420,7 +438,7 @@
           ? await people("re-address", { id: p.id, email: draft.trim() }, "Address changed.")
           : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
     if (!data && kind === "address") addressRefused();
-    if (data && kind === "address") notice = `${p.name} now signs in with the new address.${signInNote(data)}`;
+    if (data && kind === "address") notice = `${p.name} now signs in with the new address.${await signInNote(data)}`;
     if (data) {
       void closeEdit();
       return;
@@ -462,7 +480,7 @@
       { id: p.id, ...(!whole && { set: setId }) },
       whole ? `${p.name} removed from every set.` : `${p.name} removed from this set.`,
     );
-    if (data) notice = `${notice}${signInNote(data)}`;
+    if (data) notice = `${notice}${await signInNote(data)}`;
     void loadPeople(); // the sign-in marker can change without the revision moving
   };
   /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
@@ -477,7 +495,7 @@
     if (data) {
       held = s?.held ?? 0;
       if (!held) confirmTidy = false;
-      notice = `Sign-in list checked: ${s?.tidied ?? 0} ${s?.tidied === 1 ? "address" : "addresses"} removed${s?.held ? `; ${s.held} held back as a large removal: tick Confirm a large removal and check again to remove ${s.held === 1 ? "it" : "them"}` : ""}.${missingNote(s?.missing)}`;
+      notice = `Sign-in list checked: ${s?.tidied ?? 0} ${s?.tidied === 1 ? "address" : "addresses"} removed${s?.held ? `; ${s.held} held back as a large removal: tick Confirm a large removal and check again to remove ${s.held === 1 ? "it" : "them"}` : ""}.${await missingNote(s?.missing)}`;
     }
     // A check changes no record, so the revision does not move: read the roster again for the marker it may have cleared.
     void loadPeople();
@@ -610,7 +628,7 @@
     toast: (label) => toaster?.show(label),
     clearedPeople: async (data) => {
       confirmTidy = false;
-      const note = signInNote(data);
+      const note = await signInNote(data);
       await loadPeople();
       return note;
     },
@@ -642,7 +660,7 @@
             ["admin-delete-set", "Delete a set"] as const,
           ]),
       ["admin-backup", "Backup"],
-      ...(set ? [["admin-new-term", "New term"] as const] : []),
+      ...(set ? [["admin-adopted-text", "Adopted text changed"] as const, ["admin-new-term", "New term"] as const] : []),
     ];
     return [
       ...(set ? [{ part: "Committee", items: committee }] : []),
@@ -723,7 +741,7 @@
 {/snippet}
 {#snippet peopleSection()}
   <section>
-    <h3 id="admin-people" tabindex="-1">People</h3>
+    <h3 id="admin-people" tabindex="-1">{set ? `People of ${set.config.name}` : "Everyone on this instance"}</h3>
     <p class="help">
       {set
         ? `The people of ${set.config.name}, and what each may do.`
@@ -1035,21 +1053,21 @@
             <p><a href={`#/${set.id}/people`}>See who holds a role in {set.config.name}</a></p>
           {/if}
 
-          <section>
-            <h3 id="admin-config" tabindex="-1">Configuration check</h3>
-            {#each statusCheck.errors as m, i (i)}
-              <p role="alert">{m}</p>
-            {/each}
-            {#each statusCheck.warnings as w, i (i)}<p>Warning: {w}</p>{/each}
-            {#each ruleMessages as message, i (i)}<p>{message}</p>{/each}
-            {#if chairRulesLine}<p>{chairRulesLine}</p>{/if}
-            {#each unknown as k (k)}
-              <p>Warning: config.yml has a setting this version does not recognize: {k}</p>
-            {/each}
-            {#if statusCheck.errors.length === 0 && statusCheck.warnings.length === 0 && ruleMessages.length === 0 && !chairRulesLine && unknown.length === 0}<p>
-                No configuration problems found.
-              </p>{/if}
-          </section>
+          {#if isAdmin || isChair || !$session}<section>
+              <h3 id="admin-config" tabindex="-1">Configuration check</h3>
+              {#each statusCheck.errors as m, i (i)}
+                <p role="alert">{m}</p>
+              {/each}
+              {#each statusCheck.warnings as w, i (i)}<p>Warning: {w}</p>{/each}
+              {#each ruleMessages as message, i (i)}<p>{message}</p>{/each}
+              {#if chairRulesLine}<p>{chairRulesLine}</p>{/if}
+              {#each unknown as k (k)}
+                <p>Warning: config.yml has a setting this version does not recognize: {k}</p>
+              {/each}
+              {#if statusCheck.errors.length === 0 && statusCheck.warnings.length === 0 && ruleMessages.length === 0 && !chairRulesLine && unknown.length === 0}<p>
+                  No configuration problems found.
+                </p>{/if}
+            </section>{/if}
         </section>
       {:else if $session && !isAdmin && !founderPage}
         <p>Only an admin can use this page.</p>
@@ -1094,6 +1112,28 @@
 
           {#if set}
             <section>
+              <h3 id="admin-adopted-text" tabindex="-1">Adopted text changed</h3>
+              <p class="help">
+                The organization adopted new text during the year. Import it here: the year stays open, and each proposal is then brought
+                onto the new text with Update.
+              </p>
+              <!-- Opened by a button: shown always, it would repeat New term's backup and import controls on the same page. -->
+              {#if textOpen}
+                {#key set.id}<NewTerm
+                    {set}
+                    {busy}
+                    {blocked}
+                    {run}
+                    exportBackup={async () => (await backupSection?.exportBackup("adopted-text")) ?? false}
+                    {report}
+                    backupTaken={backupTaken !== undefined && backupTaken === $snapshot?.revision}
+                    textOnly
+                  />{/key}
+              {:else}
+                <button class="btn" onclick={() => (textOpen = true)}>Import changed text…</button>
+              {/if}
+            </section>
+            <section>
               <h3 id="admin-new-term" tabindex="-1">New term</h3>
               {#if rosterFailure === "read"}
                 <p role="status">The new-term record could not be read.</p>
@@ -1110,6 +1150,9 @@
                   {report}
                   backupTaken={backupTaken !== undefined && backupTaken === $snapshot?.revision}
                   {signInControls}
+                  holders={(rosterSet === setId ? (roster ?? []) : [])
+                    .filter((p) => p.role !== null)
+                    .map((p) => ({ id: p.id, name: p.name, role: words(p.role)?.label ?? String(p.role) }))}
                   signInNeedsCheck={held > 0 || !!drift}
                   receipt={rosterSet === setId ? termReceipt : undefined}
                   chairAssigned={rosterSet === setId &&
@@ -1125,7 +1168,7 @@
                     });
                     if (data) {
                       confirmTidy = false;
-                      notice = `Committee roles cleared.${signInNote(data)}`;
+                      notice = `Committee roles cleared.${await signInNote(data)}`;
                     }
                     await loadPeople();
                     return staleArchive;

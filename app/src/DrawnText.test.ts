@@ -36,3 +36,24 @@ describe("competing rewrites of a plank", () => {
     expect(words).not.toContain("beta");
   });
 });
+
+it("reads an unfilled blank as its own proposal's label, and as words where no definition is in reach", () => {
+  const text = ["## A", "One."];
+  const adds: [string, Edit[]][] = [["K", [[2, 2, ["Wait [[B1]] days."]]]]];
+  const page = (blankDefs?: Record<string, Record<string, { label: string; candidates: string[] }>>) =>
+    render(DrawnText, {
+      props: {
+        blocks: drawnBlocks(text, [0, 2], mergeEdits(text, adds).segments, new Map(adds)),
+        base: text,
+        edits: new Map(adds),
+        authorOf: (id: string) => id,
+        blankDefs,
+      },
+    })
+      .body.replace(/<!--.*?-->|<[^>]*>/g, "")
+      .replace(/\s+/g, " ");
+  const label = (words: string) => ({ B1: { label: words, candidates: [] } });
+  expect(page({ K: label("the number of days"), L: label("another") })).toContain("Wait the number of days days.");
+  expect(page({ L: label("another") })).toContain("Wait to be chosen days.");
+  expect(page()).not.toContain("B1");
+});

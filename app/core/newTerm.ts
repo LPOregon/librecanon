@@ -45,7 +45,7 @@ function decisionText(set: SetSnapshot, p: SnapProposal): string {
 /**
  * Every open filed proposal of the set, whatever its cycle label (an admin can rename the cycle in Committee settings mid-cycle), top-level ones
  * first, each list by number. An amendment is never suggested for carrying (its wording is relative to an old parent revision); a top-level one
- * is when its status carries forward and its change is not already in the text.
+ * is when the committee never decided it (unfinished business) or its status carries forward, and its change is not already in the text.
  */
 export function closeRows(set: SetSnapshot): Row[] {
   const open = set.proposals
@@ -54,7 +54,8 @@ export function closeRows(set: SetSnapshot): Row[] {
   return open.map((p) => {
     const placed = placementOf(set, p);
     const group: Group = p.parentId ? "amendment" : !placed ? "held" : placed.placement === "primary" ? "recommended" : placed.placement;
-    const carry = !p.parentId && statusOf(set, p.status)?.carry_forward === true && p.behind?.result !== "empty";
+    const status = statusOf(set, p.status);
+    const carry = !p.parentId && (status?.decided !== true || status.carry_forward === true) && p.behind?.result !== "empty";
     const reason = group === "cut" ? (placed?.vote?.note ?? placed?.vote?.question) : undefined;
     return {
       number: p.number,
@@ -95,6 +96,33 @@ export const GROUPS: Array<[Group, string]> = [
   ["held", "Held or undecided"],
   ["amendment", "Amendments"],
 ];
+
+/**
+ * "Mark every recommended proposal": the numbers it marks adopted and the line that says so. A row set to Carry was not adopted as written,
+ * and a row with a note keeps it.
+ */
+export function markRecommended(rows: Pick<Row, "number" | "group">[], choice: Record<number, { outcome: string; note: string }>) {
+  const mark: number[] = [];
+  const left = new Map<string, number>();
+  for (const { number, group } of rows) {
+    const x = choice[number];
+    if (!x) continue;
+    let why: string;
+    if (group === "reserve") why = "marked if time permits";
+    else if (group === "cut") why = "removed from the report";
+    else if (group === "held") why = "held or undecided";
+    else if (group === "amendment") why = "in Amendments";
+    else if (x.outcome === "carry") why = "set to Carry";
+    else if (x.note.trim()) why = "with a note already";
+    else {
+      mark.push(number);
+      continue;
+    }
+    left.set(why, (left.get(why) ?? 0) + 1);
+  }
+  const rest = [...left].map(([why, n]) => `${n} ${why}`).join(", ");
+  return { mark, said: `Marked ${mark.length}.${rest && ` Left as they were: ${rest}.`}` };
+}
 
 /**
  * The incoming committee's handover (2026-11-24 acceptance): every proposal the cycle closed, by where it stood (main report, if time permits,

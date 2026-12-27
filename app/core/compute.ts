@@ -50,7 +50,8 @@ export type CombineResult = {
 };
 
 /** `unit` is the document's own word for a `### ` heading (`structure.level2`), set only when it has one: the cite's label when a heading names none. */
-export type Touched = { article: string; section: string; unit?: string };
+/** `added`: the section's heading is one the edit itself writes. */
+export type Touched = { article: string; section: string; unit?: string; added?: boolean };
 
 /** The document's own word for a `### ` heading ("Plank"), or undefined when its structure does not say. */
 export const subUnitOf = (structure: DocStructure | string | undefined): string | undefined =>
@@ -81,13 +82,15 @@ const labelOf = (section: string, fallback = "Section"): { unit: string; bare: s
   return { unit: unitWord(m[1]!), bare: section.slice(m[0].length) };
 };
 
-/** "Art. VII §4", "Rule 8 §1"; the article alone when no section was touched. */
+/** "Art. VII §4", "Rule 8 §1", "Art. III, new section “Dues”"; the article alone when no section was touched. */
 export const shortCite = (t: Touched): string => {
   const art = isNumberedArticle(t.article) ? `Art. ${t.article}` : t.article;
   const { unit, bare } = labelOf(t.section, t.unit);
-  // "5. Meetings" -> "5", "4.1 Quorum" -> "4.1", "12(a) Votes" -> "12(a)", "1: Name" -> "1"; any other heading stays whole up to a dash.
-  const sec = SECTION_NUM.exec(bare)?.[0] ?? bare.split(DASH)[0]!.trim();
-  return sec ? `${art} ${unit === "Section" ? "§" : `${unit} `}${sec}` : art;
+  // "5. Meetings" -> "5", "4.1 Quorum" -> "4.1", "12(a) Votes" -> "12(a)", "1: Name" -> "1"; a heading with no number is quoted up to a dash.
+  const num = SECTION_NUM.exec(bare)?.[0];
+  if (num) return `${art} ${unit === "Section" ? "§" : `${unit} `}${num}`;
+  const title = bare.split(DASH)[0]!.trim();
+  return title ? `${art}, ${t.added ? `new ${unit.toLowerCase()} ` : ""}“${title}”` : art;
 };
 
 /** The pieces of a formal citation: the article, and the section's label word and number when it has one. */
@@ -135,11 +138,11 @@ export function articlesTouched(baseLines: string[], edits: Edit[], unit?: strin
       }
     }
     let article = aIdx >= 0 ? articleToken(baseLines[aIdx]!) : "";
-    const emit = () => {
+    const emit = (added = false) => {
       const key = `${article}|${section}`;
       if (!seen.has(key)) {
         seen.add(key);
-        out.push({ article, section, ...(unit && section && { unit }) });
+        out.push({ article, section, ...(unit && section && { unit }), ...(added && { added }) });
       }
     };
     // An insertion beginning with a heading creates its own provision at the anchor.
@@ -152,7 +155,7 @@ export function articlesTouched(baseLines: string[], edits: Edit[], unit?: strin
         emit();
       } else if (line.startsWith("### ")) {
         section = line.slice(4);
-        emit();
+        emit(inserted);
       }
     }
   }

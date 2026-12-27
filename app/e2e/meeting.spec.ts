@@ -240,13 +240,13 @@ for (const [name, viewport] of [
     await expect(bar(page)).toHaveCount(0);
     await expect(minutes(page).getByRole("heading")).toBeFocused();
     const lines = await minutes(page).getByRole("listitem").allTextContents();
-    expect(lines.map((l) => l.replace(/^(#\S+) .*?: (?=Adopted|Recommended|Not rec|wording|held)/, "$1 "))).toEqual([
+    expect(lines.map((l) => l.replace(/^(#\S+) .*?: (?=Adopted|Recommended|Not rec|wording|held|was )/, "$1 "))).toEqual([
       "#1a Adopted, without objection; folded into #1",
-      // One line for each item: what stands, newest first, then what was taken back.
+      // One line for each item: in the order it happened, ending on what stands.
       expect.stringMatching(
-        /^#1 Recommended, .*7.*2.*0.*; wording agreed, adds “Settled in the room\.”; was Not recommended, .*, reopened \(Recorded in error\)$/,
+        /^#1 was Not recommended, .*, reopened \(Recorded in error\); wording agreed, adds “Settled in the room\.”; Recommended, .*7.*2.*0.*$/,
       ),
-      "#2 Recommended, by consensus; wording agreed, adds “Agreed at the table.”",
+      "#2 wording agreed, adds “Agreed at the table.”; Recommended, by consensus",
       "#3 held over until 14 Jan 2099 (Waiting for the treasurer)",
       "#5 Not recommended, by consensus",
     ]);
@@ -258,7 +258,13 @@ for (const [name, viewport] of [
     await page.reload();
     await expect(minutes(page).getByRole("listitem")).toHaveCount(5);
     await expect(page.getByRole("button", { name: "Start meeting" })).toBeVisible();
+    // Not copied since the reload, so Dismiss asks first.
     await minutes(page).getByRole("button", { name: "Dismiss" }).click();
+    await expect(minutes(page)).toContainText("Close the minutes without copying them?");
+    await minutes(page).getByRole("button", { name: "Go back" }).click();
+    await expect(minutes(page).getByRole("listitem")).toHaveCount(5);
+    await minutes(page).getByRole("button", { name: "Dismiss" }).click();
+    await minutes(page).getByRole("button", { name: "Close the minutes" }).click();
     await expect(minutes(page)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Start meeting" })).toBeVisible();
     expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBeNull();
@@ -366,7 +372,15 @@ test("words typed and not sent refuse every way of going on", async ({ page }) =
   await refused(() => minutes(page).getByRole("button", { name: "Resume meeting" }).click());
   await expect(bar(page)).toHaveCount(0);
   await minutes(page).getByRole("button", { name: "Dismiss" }).click();
+  await minutes(page).getByRole("button", { name: "Close the minutes" }).click();
   await expect(page.getByRole("button", { name: "Start meeting" })).toBeFocused();
+});
+
+test("the bar stays one row at 1280px", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await record(page, ["1", "2"]);
+  await start(page);
+  expect((await bar(page).boundingBox())!.height).toBeLessThan(70);
 });
 
 test("adopting an amendment and undoing it folds nothing", async ({ page }) => {

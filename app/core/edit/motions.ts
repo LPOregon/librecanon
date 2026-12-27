@@ -57,7 +57,7 @@ export function splitMotion(
   newKey: string,
 ): [Motion, Motion] | null {
   if (source.filed || source.pendingHash) return null;
-  const eligible = wordChanges(current, source.wording).filter((c) => !filedBy(c, filed));
+  const eligible = wordChanges(current, source.wording).filter((c) => c.spacing !== "none" && !filedBy(c, filed));
   if (!eligible.some((c) => selected.has(c.key)) || !eligible.some((c) => !selected.has(c.key))) return null;
   const first = applyChanges(current, source.wording, (c) => !filedBy(c, filed) && selected.has(c.key));
   const second = applyChanges(current, source.wording, (c) => !filedBy(c, filed) && !selected.has(c.key));

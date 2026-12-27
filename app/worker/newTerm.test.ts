@@ -290,7 +290,45 @@ describe("new-term: who may close a cycle, and races", () => {
 const recordClear = () =>
   t.db.prepare("UPDATE sets SET new_term_json = json_set(new_term_json, '$.cleared', json('true')) WHERE id = 'mini'").run();
 
+describe("new-term: the admin's calendar day", () => {
+  const dates = async () =>
+    (await all<{ d: string }>("SELECT DISTINCT recorded_date AS d FROM status_events WHERE event_kind = 'cycle-closed'")).map((r) => r.d);
+
+  it("dates the close with the day the browser sends", async () => {
+    expect((await close(await body({ date: "2026-11-16" }))).status).toBe(201);
+    expect(await dates()).toEqual(["2026-11-16"]);
+  });
+
+  it("uses the Worker's day when none is sent", async () => {
+    expect((await close(await body())).status).toBe(201);
+    expect(await dates()).toEqual(["2026-11-17"]);
+  });
+
+  it("takes the day ahead of the Worker's, where the admin is east of it", async () => {
+    expect((await close(await body({ date: "2026-11-18" }))).status).toBe(201);
+    expect(await dates()).toEqual(["2026-11-18"]);
+  });
+
+  it.each(["2026-11-15", "2000-01-01", "2026-11-19", "17 Nov 2026"])("refuses %s (400) and writes nothing", async (date) => {
+    const before = await state();
+    const res = await close(await body({ date }));
+    expect([res.status, (await json(res))["error"]]).toEqual([400, "bad-date"]);
+    expect(await state()).toEqual(before);
+  });
+});
+
 describe("new-term: what a close records", () => {
+  it("dates the closing report's held-over list by the admin's day, not the Worker's", async () => {
+    const yesterday = new Date(Date.parse(NOW) - 86_400_000).toISOString().slice(0, 10);
+    // A hold ends on its day: by the admin's yesterday it still runs, by the Worker's today it is over.
+    const to = NOW.slice(0, 10);
+    const held = await call("/api/proposal/2/hold-over", { set: "mini", to, note: "Later", date: yesterday }, CHAIR);
+    expect(held.status).toBe(201);
+    expect((await close(await body({ date: yesterday }))).status).toBe(201);
+    const receipt = (await one<{ receipt: string }>("SELECT new_term_json AS receipt FROM sets WHERE id = 'mini'")).receipt;
+    expect(JSON.parse(receipt).report).toContain("## Held over");
+  });
+
   it("records a close with no open proposals and keeps its withdrawn rows out of the next archive", async () => {
     await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE set_id = 'mini'").run();
     const first = await close(await body({ rows: [] }));
@@ -299,6 +337,7 @@ describe("new-term: what a close records", () => {
       JSON.parse((await one<{ receipt: string }>("SELECT new_term_json AS receipt FROM sets WHERE id = 'mini'")).receipt);
     expect(await archive()).toMatchObject({ cycle: "2029", closed: 0, included: [1, 2, 3, 4], cutoff: 4, cleared: false });
     const original = await archive();
+    expect(original.report).toMatch(/^# Closing report — /);
     await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', 'Renamed') WHERE id = 'mini'").run();
     const next = await body({ expected: { cycle: "Renamed", convention: CONVENTION }, cycle: "2031", rows: [] });
     const blocked = await close(next);

@@ -11,7 +11,7 @@ import unittest
 
 import yaml
 
-from bylaws2md import ARTICLE, SECTION, split_sentences
+from bylaws2md import ARTICLE, SECTION, convert, split_sentences
 
 
 class SplitSentencesTest(unittest.TestCase):
@@ -49,6 +49,19 @@ class HeadingTest(unittest.TestCase):
             self.assertTrue(ARTICLE.match(line), line)
         self.assertTrue(SECTION.match("Section 3."))
         self.assertTrue(SECTION.match("Section 2. Classes of Membership. There shall be."))
+
+    def test_a_section_line_alone_keeps_its_whole_title(self):
+        title = "Late Payment Because of Illness or Loss of Work"
+        out = convert(["ARTICLE III", "", f"Sec. 3. {title}", "", "A member may ask to pay late."], "T")
+        self.assertIn(f"### Sec. 3. {title}\n\nA member may ask to pay late.\n", out)
+        wrapped = convert(["ARTICLE III", "Sec. 2. The Executive Committee shall", "", "meet monthly."], "T")
+        self.assertIn("### Sec. 2.\n", wrapped)
+        self.assertNotIn("### Sec. 2. The", wrapped)
+
+    def test_a_first_line_broken_after_a_joining_word_is_not_a_title(self):
+        out = convert(["ARTICLE III", "Sec. 1. Members may appeal to the", "", "Judicial Committee within thirty days."], "T")
+        self.assertIn("### Sec. 1.\n", out)
+        self.assertNotIn("### Sec. 1. Members", out)
 
 
 if __name__ == "__main__":

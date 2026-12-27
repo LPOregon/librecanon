@@ -54,10 +54,10 @@ This is for the chair.
 The meeting happens in the room; the app keeps the place and records each result as you enter it.
 
 - **Start:** choose **Start meeting** above the text. A bar at the foot of the screen shows one proposal at a time, amendments before the proposal they change, and the text moves to it. Proposals held over to a later date are left out.
-- **Record a result:** choose the outcome in the bar, then how it was decided. The bar goes on to the next item by itself. After an adopted amendment it waits: choose **Next item**, and its words go into the proposal it changes. You do not need to open the vote first, except on an amendment to a proposal that is already decided.
+- **Record a result:** choose the outcome in the bar, then how it was decided. The bar goes on to the next item by itself. After an adopted amendment it waits: choose **Next**, and its words go into the proposal it changes. You do not need to open the vote first, except on an amendment to a proposal that is already decided.
 - **Agree different words:** in the proposal's note beside the text, choose **Change the wording**, type what the committee agreed and choose **Record as agreed wording**. Then record the result in the bar.
 - **Put one off:** choose **Hold over**, then give a date and a reason.
-- **Take them in another order:** use **Next item** and **Previous item**, or choose **List of items** to see the whole agenda and pick from it.
+- **Take them in another order:** use **Next** and **Previous**, or choose **List of items** to see the whole agenda and pick from it.
 - **Put a slip right:** **Undo** takes back the last result, until you record something else or an amendment's words have gone into its proposal; after that, use **Reopen**. The history keeps both the result and the undoing; the list for the minutes shows the result that stands and notes the one taken back; an item with nothing else to show has no line.
 - **Finish:** choose **End meeting**. **For the minutes** then lists what was recorded; **Copy for the minutes** copies it. **Resume meeting** goes on where you stopped. **Dismiss** clears the list from this browser, and nothing on the record changes. **Start meeting** is there beside the list too, for the next meeting; if the list has not been copied, it asks before clearing it.
 

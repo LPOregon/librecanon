@@ -35,8 +35,8 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(attendance.getByRole("heading", { level: 3, name: "Inserted: Registered members", exact: true })).toBeVisible();
     await expect(residency.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Residency eligibility$/ })).toBeVisible();
     await expect(residency.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
-    await expect(attendance.getByText("Attendance requires X registered members.", { exact: true })).toBeVisible();
-    await expect(attendance.locator(".blank.is-empty")).toHaveText("X");
+    await expect(attendance.getByText("Attendance requires Attendance minimum registered members.", { exact: true })).toBeVisible();
+    await expect(attendance.locator(".blank.is-empty")).toHaveText("Attendance minimum");
     await expect(residency.getByText("Members must register forty-five days before the convention.", { exact: true })).toBeVisible();
     await expect(conflict.getByText(/^#{2,3} /)).toHaveCount(0);
     await expect(attendance.getByRole("link", { name: "#4.0", exact: true })).toHaveAttribute("href", "#/birthday-party/p/4.0");

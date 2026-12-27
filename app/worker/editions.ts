@@ -2,6 +2,7 @@ import { editionHistory, freezeEdition, nextEditionSlug, type PublicationProblem
 import { PROPOSAL_ID } from "./propose";
 import { diffEditions } from "../core/report";
 import { editionDoc, refuse } from "./read";
+import { badDate, callerDay } from "./status";
 import { assembleSnapshot } from "./snapshot";
 import {
   SET_ID,
@@ -91,6 +92,9 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
   if (!request) return refuse(400, "bad-request");
   const { set, expectedRevision, slug, title, designation } = request;
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
+  // The chair's own day, as in the year's close: it settles what is still held over and whether the meeting is ahead.
+  const today = callerDay(body["today"], now);
+  if (today === undefined) return badDate();
 
   const snapshot = await assembleSnapshot(db);
   if (snapshot.revision !== expectedRevision) return refuse(409, "stale-preview");
@@ -98,7 +102,7 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
   if (!current) return refuse(404, "not-found");
   if (slug !== nextEditionSlug(current.editions, designation)) return refuse(409, "edition-sequence");
 
-  const frozen = freezeEdition(snapshot, request);
+  const frozen = freezeEdition(snapshot, { ...request, today });
   if (!frozen.ok)
     return Response.json(
       {
@@ -139,7 +143,21 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
   const fields = [set, slug, title, designation, member.name, now, serialized];
   // Leave room for SQLite's row encoding within the D1 2 MB row limit.
   if (fields.reduce((sum, field) => sum + byteLength(field), 0) > 1_999_900) return refuse(413, "edition-too-large");
-  editionDoc({ title, designation, published_by_name: member.name, published_at: now, snapshot_json: serialized }, set, slug);
+  const stored = { title, designation, published_by_name: member.name, published_at: now, snapshot_json: serialized };
+  // What no reader could open is a fault; what only a restore would refuse is the set's settings, and said so.
+  editionDoc(stored, set, slug);
+  try {
+    editionDoc(stored, set, slug, true);
+  } catch (error) {
+    return Response.json(
+      {
+        error: "publication-problems",
+        problems: [`The edition could not be read back (${(error as Error).message}). Check the set's settings.`],
+        publicationProblems: [],
+      },
+      { status: 422, headers: { "cache-control": "private, no-store" } },
+    );
+  }
   const result = await commit(db, [
     roleGuard(db, member.fingerprint, set, CHAIR),
     guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND data_version = ?)", expectedRevision),

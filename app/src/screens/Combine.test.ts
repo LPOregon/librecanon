@@ -7,10 +7,17 @@ import Combine from "./Combine.svelte";
 
 const data = readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8");
 
-function page(patch: (byId: (id: string) => SnapProposal) => void, ids: string[], glance?: boolean): string {
+function page(
+  patch: (byId: (id: string) => SnapProposal) => void,
+  ids: string[],
+  glance?: boolean,
+  setId = "birthday-party",
+  tune?: (s: Snapshot["sets"][number]) => void,
+): string {
   vi.stubGlobal("localStorage", { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-  const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
+  const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === setId)!;
+  tune?.(set);
   patch((id) => set.proposals.find((p) => p.id === id)!);
   return render(Combine, { props: { set, sel: { ids, blanks: {} }, glance } }).body.replace(/<!--.*?-->/g, "");
 }
@@ -31,8 +38,8 @@ it("reads a decided proposal alone in context under its status, without calling 
 
 it("lists an amendment left out for a conflict only there, and still combines its proposal (B14)", () => {
   const html = page((at) => Object.assign(at("4.4"), { parentId: "2", behind: { onto: "2", result: "conflict" } }), ["2", "4.4"]);
-  expect(html).toMatch(/Combining: #2</);
-  expect(html).toContain("in conflict with it): #4.4.");
+  expect(html).toMatch(/Combining 1 of 2: #2\s*</);
+  expect(html).toMatch(/#4\.4\s+is behind the current text and conflicts with it\./);
   expect(html).toContain("send draft minutes of each meeting");
 });
 
@@ -48,4 +55,28 @@ it("counts in Not selected only what this cycle could still select (B21)", () =>
     ["2"],
   );
   expect(count(html)).toBe(all - 2);
+});
+
+it("says how many were left out, never that the text combined cleanly (B9)", () => {
+  const html = page((at) => Object.assign(at("4.4"), { parentId: "2", behind: { onto: "2", result: "conflict" } }), ["2", "4.4"]);
+  expect(chip(html)).toBe("Combined, 1 left out");
+  expect(html).toMatch(/#4\.4\s+is behind the current text and conflicts with it\./);
+  expect(html).toMatch(/Combining 1 of 2: #2\s*</);
+});
+
+it("names a required vote only from the documents the selection changes (B10)", () => {
+  const html = page(
+    () => {},
+    ["1"],
+    false,
+    "lp-national",
+    (set) => {
+      const [bylaws, rules] = set.config.documents;
+      bylaws!.default_rule = { label: "Two thirds", detail: "Two thirds of members (Article X)." };
+      rules!.default_rule = { label: "Majority", detail: "A majority (Rule 5.3)." };
+    },
+  );
+  const box = html.slice(html.indexOf("Convention adoption")).slice(0, 400);
+  expect(box).toContain("A majority (Rule 5.3).");
+  expect(box).not.toContain("Two thirds");
 });

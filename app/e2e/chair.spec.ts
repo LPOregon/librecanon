@@ -191,13 +191,13 @@ test("a result on wording that moved is refused, and the form keeps what was typ
   const sent = await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "stale-revision" }, times: 1 }]);
   await openNote(page, "1");
   await button(page, "1", "Recommended").click();
-  await step(page, "1").getByLabel("Ballot or meeting").fill("Ballot 12");
+  await step(page, "1").getByLabel("Decided at or by").fill("Ballot 12");
   rev = 2;
   await button(page, "1", "By consensus").click();
   await expect(step(page, "1").getByRole("alert")).toHaveText(
     "Its wording changed since this page was read. Read it again, then record the result.",
   );
-  await expect(step(page, "1").getByLabel("Ballot or meeting")).toHaveValue("Ballot 12");
+  await expect(step(page, "1").getByLabel("Decided at or by")).toHaveValue("Ballot 12");
   await button(page, "1", "By consensus").click();
   await expect(page.getByText("#1 recorded as Recommended, by consensus.")).toBeVisible();
   expect(statuses(sent).map((b) => b.expectedRev)).toEqual([1, 2]);
@@ -301,12 +301,29 @@ test("a refusal returns focus to the step, but not out of a field being typed in
   for (const typing of [false, true]) {
     await button(page, "1", "By consensus").click();
     await expect.poll(() => held.length).toBe(1);
-    const ballot = step(page, "1").getByLabel("Ballot or meeting");
+    const ballot = step(page, "1").getByLabel("Decided at or by");
     if (typing) await ballot.focus();
     await held.pop()!();
     await expect(button(page, "1", "By consensus")).toBeEnabled();
     await expect(typing ? ballot : step(page, "1")).toBeFocused();
   }
+});
+
+test("a refused result does not offer its date and name afterwards", async ({ page }) => {
+  await patch(page, (json) => {
+    voteOpen(json, "1");
+    voteOpen(json, "2").considerationHistory[0].id = "2";
+  });
+  await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "decided" } }]);
+  await openNote(page, "1");
+  await button(page, "1", "Recommended").click();
+  await step(page, "1").getByLabel("Decided at or by").fill("email");
+  await button(page, "1", "By consensus").click();
+  await expect(step(page, "1").getByRole("alert")).toBeVisible();
+  await note(page, "2").locator(".note-head").click();
+  await button(page, "2", "Recommended").click();
+  await expect(step(page, "2").getByLabel("Decided at or by")).toBeVisible();
+  await expect(step(page, "2").getByRole("button", { name: /^Same as the last one/ })).toHaveCount(0);
 });
 
 test("a refusal whose reread fails says to reload", async ({ page }) => {
@@ -335,7 +352,7 @@ test("each manner sends itself, the typed date, and the ballot only when typed",
 
   await button(page, "1", "Recommended").click();
   await step(page, "1").getByLabel("Decided on").fill("2026-12-01");
-  await step(page, "1").getByLabel("Ballot or meeting").fill(" Ballot 12 ");
+  await step(page, "1").getByLabel("Decided at or by").fill(" Ballot 12 ");
   await button(page, "1", "By consensus").click();
   await expect(page.getByText("#1 recorded as Recommended, by consensus.")).toBeVisible();
   await button(page, "1", "Recommended").click();
@@ -353,12 +370,11 @@ test("each manner sends itself, the typed date, and the ballot only when typed",
   expect(statuses(sent)).toEqual([
     { ...common, status: "recommended", date, withoutObjection: true },
     { ...common, status: "recommended", date: "2026-12-01", ballot: "Ballot 12", consensus: true },
-    // The date and ballot name come back for the next result.
+    // The form opens on today with no name: an earlier result's date and name are offered, never filled in.
     {
       ...common,
       status: "not-recommended",
-      date: "2026-12-01",
-      ballot: "Ballot 12",
+      date,
       note: "Too wide",
       tally: { yes: 2, no: 7, abstain: 0 },
     },
@@ -592,7 +608,7 @@ test("closing a vote straight after a Reopen starts from the reopening's reason,
   await expect.poll(() => statuses(sent).map((b) => b.note)).toEqual(["New figures arrived; back next month"]);
 });
 
-test("the next result by hand starts with the date and ballot name last used, until the page is reloaded", async ({ page }) => {
+test("a new result form starts today and blank, and one button repeats the last date and name", async ({ page }) => {
   await patch(page, (json) => {
     voteOpen(json, "1");
     voteOpen(json, "2").considerationHistory[0].id = "2";
@@ -600,19 +616,33 @@ test("the next result by hand starts with the date and ballot name last used, un
   await mockWrites(page);
   await openNote(page, "1");
   await button(page, "1", "Recommended").click();
-  await expect(field(page, "1", "Decided on")).toHaveValue(await todayHere(page));
-  await field(page, "1", "Decided on").fill("2026-12-19");
-  await field(page, "1", "Ballot or meeting").fill("December email ballot");
+  await expect(step(page, "1").getByRole("button", { name: /^Same as the last one/ })).toHaveCount(0);
+  await field(page, "1", "Decided on").fill("2026-12-03");
+  await field(page, "1", "Decided at or by").fill("Committee meeting 3 Dec");
   await button(page, "1", "Without objection").click();
   await expect(page.getByText("#1 recorded as Recommended, without objection.")).toBeVisible();
   await note(page, "2").locator(".note-head").click();
   await button(page, "2", "Recommended").click();
-  await expect(field(page, "2", "Decided on")).toHaveValue("2026-12-19");
-  await expect(field(page, "2", "Ballot or meeting")).toHaveValue("December email ballot");
-  await page.reload();
-  await note(page, "2").locator(".note-head").click();
-  await button(page, "2", "Recommended").click();
-  await expect(field(page, "2", "Ballot or meeting")).toHaveValue("");
+  await expect(field(page, "2", "Decided on")).toHaveValue(await todayHere(page));
+  await expect(field(page, "2", "Decided at or by")).toHaveValue("");
+  await step(page, "2")
+    .getByRole("button", { name: /^Same as the last one: 3 Dec(ember)? 2026, Committee meeting 3 Dec$/ })
+    .click();
+  await expect(field(page, "2", "Decided on")).toHaveValue("2026-12-03");
+  await expect(field(page, "2", "Decided at or by")).toHaveValue("Committee meeting 3 Dec");
+});
+
+test("a decision already made is recorded in one step, dated back, with no vote opened", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await openNote(page, "1");
+  await button(page, "1", "Record a decision already made").click();
+  await button(page, "1", "Recommended").click();
+  await field(page, "1", "Decided on").fill("2026-12-03");
+  await field(page, "1", "Decided at or by").fill("email");
+  await button(page, "1", "By consensus").click();
+  await expect(page.getByText("#1 recorded as Recommended, by consensus.")).toBeVisible();
+  expect(statuses(sent)).toEqual([expect.objectContaining({ event: "status", date: "2026-12-03", ballot: "email" })]);
+  expect(sent.map((s) => s.path)).toEqual(["/api/status"]);
 });
 
 test("the chair reopens a decision: what it drops is said first, and it stays in the note as history", async ({ page }) => {
@@ -719,7 +749,7 @@ test("the chair corrects a miscopied count, and the decision stands", async ({ p
   await button(page, "1", "Save the correction").click();
   await expect(page.getByText("Count on #1 corrected. The decision is unchanged.")).toBeVisible();
   await expect(button(page, "1", "Correct the record")).toBeVisible(); // the form closed
-  await expect(note(page, "1")).toContainText("Recommended, 6 yes, 3 no, 0 abstain · corrected. Decided 20 Dec 2026, Ballot 12.");
+  await expect(note(page, "1")).toContainText("Recommended, 6 yes, 3 no, 0 abstain · count corrected. Decided 20 Dec 2026, Ballot 12.");
   await expect(note(page, "1")).toContainText(
     "Earlier: Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain on 22 Dec 2026: miscopied",
   );
@@ -1141,7 +1171,7 @@ test("a correction whose answer was lost is found on the record, and its form is
   await field(page, "1", "Where the right count is recorded").fill("minutes");
   await button(page, "1", "Save the correction").click();
   await button(page, "1", "Check the record").click();
-  await expect(note(page, "1")).toContainText("6 yes, 3 no, 0 abstain · corrected");
+  await expect(note(page, "1")).toContainText("6 yes, 3 no, 0 abstain · count corrected");
   await expect(field(page, "1", "Why?")).toHaveCount(0);
   await expect(button(page, "1", "Correct the record")).toBeEnabled();
 });
@@ -1151,7 +1181,8 @@ test("a hold whose day has passed is history, and the amendment is to decide aga
     amends(json, "7", "2").stateHistory = [{ event: "held-over", to: "2026-12-21", by: "C", date: "2026-12-20", note: "waiting" }];
   });
   await openNote(page, "2");
-  await expect(row(page, "2", "7")).toContainText("Earlier: Held over until 21 Dec 2026: waiting");
+  await expect(row(page, "2", "7")).toContainText("Back on the list since 21 Dec 2026.");
+  await expect(row(page, "2", "7")).not.toContainText("Earlier: Held over");
   await expect(row(page, "2", "7").locator(".chip")).toHaveCount(0);
   await expect(step(page, "2")).toContainText("Decide #7 first");
 });
@@ -1232,11 +1263,12 @@ test("the date and ballot name of one set's results are not offered in another",
   await mockWrites(page);
   await openNote(page, "1", { ...CHAIR, roles: { ...CHAIR.roles, "lp-national": "chair" } });
   await button(page, "1", "Recommended").click();
-  await field(page, "1", "Ballot or meeting").fill("December email ballot");
+  await field(page, "1", "Decided at or by").fill("December email ballot");
   await button(page, "1", "Without objection").click();
   await expect(page.getByText("#1 recorded as Recommended, without objection.")).toBeVisible();
   await page.evaluate(() => (location.hash = "#/lp-national/text"));
   await note(page, "4").locator(".note-head").click();
   await button(page, "4", "Keep").click();
-  await expect(field(page, "4", "Ballot or meeting")).toHaveValue("");
+  await expect(field(page, "4", "Decided at or by")).toHaveValue("");
+  await expect(note(page, "4").getByRole("button", { name: /^Same as the last one/ })).toHaveCount(0);
 });

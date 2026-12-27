@@ -3,6 +3,7 @@
   import PublishedEdition from "./PublishedEdition.svelte";
   import { editionHistory, publishableMinority } from "../../core/edition";
   import { plainLine } from "../../core/outline";
+  import { blankWords, plainBlanks } from "../../core/redline";
   import { editionDesignation, editionPlacementText } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet, statusChipOf } from "../../core/compute";
@@ -27,6 +28,7 @@
     publicationFieldProblems,
     publishChecklist,
     standingOf,
+    heldByDate,
     illustratedReport,
     type ReportPassage,
   } from "../../core/report";
@@ -111,6 +113,11 @@
       todo.citations.length,
   );
   const standing = $derived(standingOf(set));
+  // A Final's own name already says "Final"; do not print it twice.
+  const editionLabel = (e: (typeof history)[number]) =>
+    e.name.toLowerCase().includes(editionDesignation(e).toLowerCase()) ? e.name : `${e.name} · ${editionDesignation(e)}`;
+  // Once the Final is out, an interim report has nothing left to say.
+  const hasFinal = $derived(history.some((e) => e.designation === "final"));
   const amendmentWords = $derived(`${standing.amendments.length} ${standing.amendments.length === 1 ? "amendment" : "amendments"}`);
   // "3 still to decide, and 2 amendments"; with no proposal left, "2 amendments still to decide". An item held over is named after it.
   const toDecideWords = $derived.by(() => {
@@ -249,11 +256,12 @@
           proposalView={true}
           omitId={p.id}
           literalBlanks={true}
+          blanks={p.blanks}
           {titles}
           linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
         />
       {:else}
-        {#each own as x, i (i)}{@render wording(x)}{/each}
+        {#each own as x, i (i)}{@render wording(x, p.blanks)}{/each}
       {/if}
       {#each own.filter((x) => x.consequential) as x, i (i)}<p>{x.consequential}</p>{/each}
     </div>
@@ -289,16 +297,17 @@
   {/if}
 {/snippet}
 
-{#snippet wording(x: ReportPassage)}
+{#snippet wording(x: ReportPassage, blanks: SnapProposal["blanks"])}
+  {@const words = (l: string) => plainBlanks(plainLine(l), () => undefined, blanks)}
   {#if x.insertionContext}
     <p>Unchanged context:</p>
-    <p class="insertion-context">{x.insertionContext.join(" ")}</p>
+    <p class="insertion-context">{x.insertionContext.map(words).join(" ")}</p>
   {:else}
     <p>Current:</p>
-    {#each shown(x.current, "(insertion point)") as l, k (k)}<p>{plainLine(l)}</p>{/each}
+    {#each shown(x.current, "(insertion point)") as l, k (k)}<p>{words(l)}</p>{/each}
   {/if}
   <p>Proposed:</p>
-  {#each shown(x.proposed, "(deletion)") as l, k (k)}<p>{plainLine(l)}</p>{/each}
+  {#each shown(x.proposed, "(deletion)") as l, k (k)}<p>{words(l)}</p>{/each}
 {/snippet}
 
 {#snippet ids(group: string[])}{#each group as id, i (id)}{#if i > 0}{i === group.length - 1 ? " and " : ", "}{/if}<a
@@ -333,7 +342,11 @@
     <section class="no-print" aria-label="Where things stand">
       <p>
         <strong>Where things stand:</strong>
-        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
+        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length > 3}{`, ${standing.held.length} held over: `}{#each heldByDate(standing.held) as g, j (g.to)}{j
+              ? "; "
+              : ""}{#each g.items as { p }, i (p.id)}{i ? ", " : ""}{@render note(
+                p.id,
+              )}{/each}{` until ${fmtDate(g.to)}`}{/each}{:else if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
               ? ", "
               : ""}{@render note(p.id)}{` until ${fmtDate(to)}`}{/each}){/if}.
       </p>
@@ -526,23 +539,25 @@
         <ul>
           {#each history as item (item.slug)}
             <li>
-              <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a> · {editionDesignation(item)} · published
+              <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{editionLabel(item).slice(
+                item.name.length,
+              )} · published
               {reportDate(item.date)}
             </li>
           {/each}
         </ul>
         {#if history.length > 1}
-          <div class="toolbar">
+          <div class="toolbar compare">
             <label>
               Older edition <select bind:value={compareOlder}>
                 <option value="">Choose edition</option>
-                {#each history as item (item.slug)}<option value={item.slug}>{item.name} · {editionDesignation(item)}</option>{/each}
+                {#each history as item (item.slug)}<option value={item.slug}>{editionLabel(item)}</option>{/each}
               </select>
             </label>
             <label>
               Newer edition <select bind:value={compareNewer}>
                 <option value="">Choose edition</option>
-                {#each history as item (item.slug)}<option value={item.slug}>{item.name} · {editionDesignation(item)}</option>{/each}
+                {#each history as item (item.slug)}<option value={item.slug}>{editionLabel(item)}</option>{/each}
               </select>
             </label>
             {#if compareOlder && compareNewer && compareOlder !== compareNewer}
@@ -554,20 +569,20 @@
     {/if}
 
     <p class="no-print toolbar">
-      <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("docx")}>
-        {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
-      </button>
+      {#if !hasFinal}<button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("docx")}>
+          {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
+        </button>{/if}
       <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("zip")}>
         Download full record (.zip)
       </button>
     </p>
 
-    <p class="meta no-print">
-      Interim report: {entries.length
-        ? "the recommended wording and an index of the other proposals and amendments"
-        : "an index of proposals and amendments"}, without comments. See
-      <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
-    </p>
+    {#if !hasFinal}<p class="meta no-print">
+        Interim report: {entries.length
+          ? "the recommended wording and an index of the other proposals and amendments"
+          : "an index of proposals and amendments"}, without comments. See
+        <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
+      </p>{/if}
     <p class="meta no-print">Full record: the report with its comments, everything you can read as data, and a list of the files.</p>
     {#if view === "report" && (entries.length || declined.length)}<p class="meta no-print">
         Report: the recommended proposals in full. Those decided against or held over are listed at its end.
@@ -722,7 +737,7 @@
                 <div>
                   <p>{x.statement}</p>
                   <!-- Paper shows each change once, in the redline below. -->
-                  <div class="no-print">{@render wording(x)}</div>
+                  <div class="no-print">{@render wording(x, p.blanks)}</div>
                 </div>
               {/each}
               {#if procedure}<ProcBadge label={procedure.label} detail={procedure.detail} />{/if}
@@ -751,6 +766,7 @@
                     segments={numberedSegments(r.segments, single.numbering[docId]!)}
                     mode="changes-only"
                     literalBlanks={true}
+                    blanks={p.blanks}
                     {titles}
                     linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
                   />
@@ -761,7 +777,7 @@
                   <h4>Blanks</h4>
                   <ul>
                     {#each Object.entries(p.blanks) as [bname, b] (bname)}
-                      <li>{bname} ({b.label}): options: {b.candidates.join(" / ") || "(none)"}</li>
+                      <li>{blankWords(bname, b)}: options: {b.candidates.join(" / ") || "(none)"}</li>
                     {/each}
                   </ul>
                 </div>
@@ -806,6 +822,10 @@
   }
   .views {
     margin: var(--s-5) 0;
+  }
+  /* The pickers would otherwise touch the download buttons below them. */
+  .compare {
+    margin-bottom: var(--s-4);
   }
   /* Its button would otherwise touch the download buttons below it. */
   .publish {

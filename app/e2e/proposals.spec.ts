@@ -303,7 +303,7 @@ test("the reader's views: Mine, Next call, Decided by date and Updated, each a c
   await search.clear();
   await chip("Next call 2").click();
   await expect(rowOf(page, "4.2")).toBeVisible();
-  await expect(rowOf(page, "5")).toContainText("Held over to");
+  await expect(rowOf(page, "5")).toContainText("Held over until");
   await expect(page.locator("a.title")).toHaveCount(2);
 
   // Decided reads by meeting, newest first; an amendment sits under its own decision's date, not its proposal's.
@@ -373,7 +373,7 @@ test("selection survives a filter", async ({ page }) => {
   await page.getByRole("checkbox", { name: "Select #4.2" }).check();
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("Rowan");
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #4.2");
+  await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected (1 not in this list) · #4.2");
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("");
   await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
 });
@@ -702,6 +702,45 @@ test.describe("Set report order", () => {
   });
 });
 
+test("after an uncertain ranking save, closing the sheet asks nothing", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
+  await withPackage(page);
+  await page.route("**/api/rankings*", (route) =>
+    route.request().method() === "POST" ? route.abort() : route.fulfill({ json: { rankings: [], mine: null } }),
+  );
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "Committee ranking" }).click();
+  const sheet = page.getByRole("dialog", { name: "Committee ranking" });
+  await sheet.getByRole("button", { name: "Move #1 down" }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toContainText("Check the record");
+  let asked = false;
+  page.once("dialog", (d) => {
+    asked = true;
+    void d.dismiss();
+  });
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  expect(asked).toBe(false);
+});
+
+test("another account does not see the list search left before", async ({ page }) => {
+  const roles = { "birthday-party": "member" };
+  await signIn(page, { name: "Ann Able", email: "ann@example.org", roles });
+  await page.goto("/#/birthday-party");
+  await expect(page.getByRole("button", { name: /Signed in as Ann Able/ })).toBeVisible();
+  const rows = page.locator('[id^="proposal-row-"]');
+  const box = page.getByRole("searchbox", { name: "Find a proposal" });
+  const word = (await rows.first().innerText()).trim().split(/\s+/)[0]!;
+  await box.fill(word);
+  await rows.first().click();
+  await signIn(page, { name: "Bea Bell", email: "bea@example.org", roles });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("button", { name: /Signed in as Bea Bell/ })).toBeVisible();
+  await page.goBack();
+  await expect(box).toHaveValue("");
+});
+
 test("an admin can update a behind proposal hidden by the list filter", async ({ page }) => {
   await signIn(page, { admin: true, roles: {} });
   const sent = await mockWrites(page);
@@ -712,7 +751,7 @@ test("an admin can update a behind proposal hidden by the list filter", async ({
   await page.goto("/#/birthday-party");
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("unmatched search");
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
-  await page.getByRole("button", { name: "Update all behind proposals" }).click();
+  await page.getByRole("button", { name: /^Update all \d+ behind proposals?$/ }).click();
   await expect(page.getByRole("listitem").filter({ hasText: /#2.*Updated/ })).toBeVisible();
   expect(sent.map(({ path }) => path)).toEqual(["/api/proposal/5/rebase"]);
 });
@@ -868,11 +907,56 @@ test("on a phone a decided item's count, corrected too, shows on its list row an
     );
   });
   await page.goto("/#/birthday-party");
-  const count = "6 yes, 3 no, 0 abstain · corrected";
+  const count = "6 yes, 3 no, 0 abstain · count corrected";
   await expect(page.locator(".row .chip > .vote")).toHaveText(count);
   await expect(page.locator(".row .chip > .vote")).toBeVisible();
   await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head .chip > .vote")).toHaveText(count);
   await expect(page.locator(".head .chip > .vote")).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("search finds words in any order; Text clears it, a proposal keeps it", async ({ page }) => {
+  await page.goto("/#/birthday-party");
+  const rows = page.locator('[id^="proposal-row-"]'); // the id is on the title link itself
+  const title = (await rows.first().innerText()).trim();
+  const words = title.split(/\s+/);
+  const query = `${words.at(-1)} ${words[0]}`;
+  const box = page.getByRole("searchbox");
+  await box.fill(query);
+  await expect(page.locator("main")).toContainText(title);
+  await rows.first().click();
+  await page.goBack();
+  await expect(box).toHaveValue(query);
+  await page.goto("/#/birthday-party/text");
+  await page.goto("/#/birthday-party");
+  await expect(box).toHaveValue("");
+});
+
+test("no status line starts with a dot on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/birthday-party");
+  await expect(page.locator(".row > .meta").first()).toBeVisible();
+  const starts = await page
+    .locator(".row > .meta > .item")
+    .evaluateAll((items) => items.filter((i) => getComputedStyle(i, "::before").content.includes("·")).length);
+  expect(starts).toBe(0);
+});
+
+test("closing the ranking with unsaved moves asks first", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
+  await withPackage(page);
+  await page.route("**/api/rankings*", (route) => route.fulfill({ json: { rankings: [], mine: null } }));
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "Committee ranking" }).click();
+  const sheet = page.getByRole("dialog", { name: "Committee ranking" });
+  await sheet.getByRole("button", { name: "Move #1 down" }).click();
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    void d.dismiss();
+  });
+  await page.keyboard.press("Escape");
+  await expect.poll(() => asked).toBe("Discard your changes to the ranking?");
+  await expect(sheet).toBeVisible();
 });

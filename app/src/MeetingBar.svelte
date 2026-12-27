@@ -39,6 +39,7 @@
   const today = () => new Date().toLocaleDateString("en-CA");
   const recordNow = () => snapshot.get()?.sets.find((s) => s.id === set.id) ?? set;
   const item = $derived(set.proposals.find((p) => p.id === m.cur));
+  const amends = $derived(item?.parentId === undefined ? "" : `, amendment to #${item.parentId}`);
   const at = $derived(m.cur === null ? -1 : m.items.indexOf(m.cur));
   const left = $derived(leftToDecide(set, m, today()));
   const decided = $derived(decidedSince(set, m));
@@ -265,10 +266,10 @@
         {/each}
       </ol>
     {/if}
-    <p class="what" tabindex="-1" bind:this={head}>
+    <p class="what" tabindex="-1" title={item && `#${item.id} ${item.author}: ${item.title}${amends}`} bind:this={head}>
       {#if item}
         <b class="id">#{item.id}</b>
-        {item.author}: {item.title}{item.parentId === undefined ? "" : `, amendment to #${item.parentId}`}
+        {item.author}: {item.title}{amends}
       {:else if left.length}
         {left.length} left to decide.
       {:else}
@@ -289,7 +290,7 @@
           p={item}
           {role}
           {toast}
-          meeting={{ blocked, done, busy: sending, sending: (on) => (sending = on), go: (id) => void goTo(id) }}
+          meeting={{ blocked, done, busy: sending, sending: (on) => (sending = on), go: (id) => void goTo(id), opened: onShow }}
         />
       {/key}
       {#if item.state !== "open"}
@@ -300,8 +301,14 @@
     {#if $writeRecovery !== null && !step?.awaitingRecord()}<RecoveryBar />{/if}
     <div class="toolbar">
       {#if item}
-        <button type="button" class="btn is-plain" disabled={off || at === 0} onclick={() => void goTo(m.items[at - 1]!)}>
-          Previous item
+        <button
+          type="button"
+          class="btn is-plain"
+          aria-label="Previous item"
+          disabled={off || at === 0}
+          onclick={() => void goTo(m.items[at - 1]!)}
+        >
+          Previous
         </button>
       {/if}
       {#if item || left.length}
@@ -309,9 +316,10 @@
           type="button"
           class="btn"
           disabled={off || (at === m.items.length - 1 && !foldPending(set, m.cur!))}
+          aria-label="Next item"
           onclick={() => void next()}
         >
-          Next item
+          Next
         </button>
       {/if}
       <button type="button" class="btn is-plain" disabled={off} onclick={() => void end()}>End meeting</button>
@@ -387,8 +395,33 @@
     flex: 1 1 var(--tools-h);
     min-width: 0;
   }
+  /* A desk screen keeps the closed bar to one row: a long title is cut, and whole on hover. */
+  @media (width >= 48rem) {
+    .what {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
   .counter {
     font-weight: inherit;
+  }
+  /* The whole closed bar on one row at 1280px: the title takes what the buttons leave, and they stand closer. */
+  @media (width >= 64rem) {
+    .what {
+      flex: 1 1 0;
+      min-width: var(--s-8);
+    }
+    .line,
+    .meeting-bar :global(.step.is-bar) {
+      column-gap: var(--s-2);
+    }
+    .line :global(.btn:not(.is-wrap)) {
+      padding-inline: var(--s-2);
+    }
+    .line :global(.btn.is-plain:not(.is-wrap)) {
+      padding-inline: var(--s-1);
+    }
   }
   .state {
     flex: 1 0 100%;

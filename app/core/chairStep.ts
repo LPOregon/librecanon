@@ -4,7 +4,7 @@ import { effectiveText, ownParent, thirdDegreeWarning } from "./edit/draft";
 import { fmtDate } from "./format";
 import { IN_ERROR } from "./meeting";
 import { rebase, splitlines } from "./merge/merge";
-import { eligibleStatuses, foldState, heldNow, reopensAbove, standingState } from "./proposalView";
+import { ballotLabel, eligibleStatuses, foldState, heldNow, heldOver, heldWords, reopensAbove, standingState } from "./proposalView";
 import type { SetSnapshot, SnapProposal, StatusDef, StatusEntry } from "./snapshot";
 
 export type Step =
@@ -99,8 +99,8 @@ export const recordLines = (
   const decided = isDecided(set, p);
   const reopening = p.statusHistory.filter((e) => e.reconsiders !== undefined);
   const voting = voteOpen(set, p);
-  const held = heldNow(set, p);
-  const chip = decided ? label(p.status) : (voting ?? (held ? "Held over" : null));
+  const chip = decided ? label(p.status) : (voting ?? (heldNow(set, p) ? "Held over" : null));
+  const hold = heldOver(set, p);
 
   const lines: string[] = [];
   if (voting) {
@@ -118,12 +118,13 @@ export const recordLines = (
           set.config.statuses.find((s) => s.id === standing.status),
         )
       : "";
-    const ballot = standing?.ballot ? `, ${standing.ballot}` : "";
+    const ballot = standing?.ballot ? `, ${ballotLabel(standing.ballot)}` : "";
     const when = standing?.date ? ` Decided ${fmtDate(standing.date)}${ballot}.` : "";
     lines.push(`${label(p.status)}${manner ? `, ${manner}` : ""}.${when}`);
   }
-  if (held) {
-    const line = `Held over until ${fmtDate(held.to)}${tail(held.note)}`;
+  if (hold) {
+    // The reason is for the wait: once the day has come, History keeps it.
+    const line = `${heldWords(hold.to)}${heldNow(set, p) ? tail(hold.note) : ""}`;
     lines.push(/[.!?]$/.test(line) ? line : `${line}.`);
   }
 
@@ -156,8 +157,9 @@ export const recordLines = (
       past.push({ date: e.date, order: Number(e.id), text: `Vote closed without a result on ${fmtDate(e.date)}${tail(e.authorization)}` });
   }
   const stands = standingState(p);
-  for (const e of stands) {
-    if (e.event !== "held-over" || (held && e === stands.at(-1))) continue;
+  // With the vote open or the result in, an old hold is for History alone.
+  for (const e of voting || decided ? [] : stands) {
+    if (e.event !== "held-over" || (hold && e === stands.at(-1))) continue;
     past.push({ date: e.date, order: Number(e.id), text: `Held over until ${fmtDate(e.to ?? "")}${tail(e.note)}` });
   }
   return { chip, lines, earlier: past.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order).map((x) => `Earlier: ${x.text}`) };

@@ -1,5 +1,7 @@
+import type { SetSnapshot, SnapProposal } from "./snapshot";
 import { expect, test, vi } from "vitest";
 import {
+  changesSince,
   activityOwner,
   forgetPrivateActivity,
   markActivity,
@@ -10,6 +12,7 @@ import {
   readIdeaMentions,
   unseenItems,
   updatedSince,
+  type Seen,
 } from "./proposalActivity";
 import { session } from "./session";
 import { snapshot } from "./state";
@@ -198,4 +201,22 @@ test("a refused read drops the marks that say what this account wrote there", as
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("what changed since the last visit is named in a fixed order, and nothing on a first visit", () => {
+  const set = {
+    config: {
+      statuses: [
+        { id: "open", label: "Open" },
+        { id: "rec", label: "Recommended", decided: true },
+        { id: "wait", label: "Waiting" },
+      ],
+    },
+  } as unknown as SetSnapshot;
+  const p = { revision: 2, status: "rec", comments: [{}, { withdrawnAt: "x" }] } as unknown as SnapProposal;
+  const visit: Seen["visit"] = [1, "open", 1, 0];
+  expect(changesSince(set, {}, p)).toEqual([]);
+  expect(changesSince(set, { visit }, p)).toEqual(["recommended", "wording changed", "1 new comment", "comment withdrawn"]);
+  expect(changesSince(set, { visit: [2, "open", 2, 1] }, { ...p, status: "wait" })).toEqual(["status changed to waiting"]);
+  expect(changesSince(set, { visit }, p, { wording: 2, comments: "1 new comment" })).toEqual(["recommended", "comment withdrawn"]);
 });

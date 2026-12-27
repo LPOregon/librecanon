@@ -203,7 +203,7 @@ const ROUTES: Route[] = [
   {
     label: "editions",
     path: /^\/api\/editions$/,
-    keys: ["set", "expectedRevision", "slug", "title", "designation", "date", "notes", "composite"],
+    keys: ["set", "expectedRevision", "slug", "title", "designation", "date", "today", "notes", "composite"],
     maxBytes: 60_000,
     run: publishEdition,
   },
@@ -419,7 +419,7 @@ const ROUTES: Route[] = [
   {
     label: "admin-new-term",
     path: /^\/api\/admin\/new-term$/,
-    keys: ["set", "expectedDataVersion", "expected", "cycle", "convention", "committee_rules", "rows"],
+    keys: ["set", "expectedDataVersion", "expected", "cycle", "convention", "committee_rules", "rows", "date"],
     maxBytes: 200_000,
     admin: true,
     run: newTerm,

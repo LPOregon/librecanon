@@ -3,7 +3,16 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BACKUP_FORMAT, BACKUP_TABLES, readBackup } from "./backupFile";
 import { BACKUP_FORMAT_V } from "./snapshot";
-import { packageCycleArchive, closeNote, type CycleArchive, closeRows, handoverMarkdown, originText, ratifyStatuses } from "./newTerm";
+import {
+  packageCycleArchive,
+  closeNote,
+  type CycleArchive,
+  closeRows,
+  markRecommended,
+  handoverMarkdown,
+  originText,
+  ratifyStatuses,
+} from "./newTerm";
 import type { EditionDoc, PlacementEntry, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
 const lpNational = (): SetSnapshot =>
@@ -66,6 +75,24 @@ describe("closeRows", () => {
       proposals: set.proposals.map((p) => (p.number === e.number ? { ...p, parentId: a.id, status: "hold" } : p)),
     } as SetSnapshot;
     expect(closeRows(held).find((r) => r.number === e.number)?.suggested).toEqual({ kind: "close" });
+  });
+
+  it("suggests carrying what the committee never decided, and lets a declined one follow carry_forward", () => {
+    const { set, c, d, e } = fixture();
+    // c is open and undecided, d is undecided with its change already in the text, e is an amendment.
+    const open = (status: string, carry_forward?: boolean) => {
+      const statuses = [
+        ...set.config.statuses.filter((x) => x.id !== "new" && x.id !== "declined"),
+        { id: "new", label: "New", applies_to: ["proposal"] },
+        { id: "declined", label: "Declined", applies_to: ["proposal"], decided: true, carry_forward },
+      ];
+      const proposals = set.proposals.map((p) => ([c.number, d.number, e.number].includes(p.number) ? { ...p, status } : p));
+      const rows = closeRows({ ...set, config: { ...set.config, statuses }, proposals } as SetSnapshot);
+      return [c.number, d.number, e.number].map((n) => rows.find((r) => r.number === n)!.suggested.kind);
+    };
+    expect(open("new")).toEqual(["carry", "close", "close"]);
+    expect(open("declined")).toEqual(["close", "close", "close"]);
+    expect(open("declined", true)).toEqual(["carry", "close", "close"]);
   });
 
   it("uses the cut vote's question when it has no note", () => {
@@ -342,3 +369,18 @@ function zipEntries(zip: Buffer): Record<string, string> {
   }
   return entries;
 }
+
+describe("markRecommended", () => {
+  it("marks only recommended rows with no note and not set to Carry, and says what it left", () => {
+    const groups = ["recommended", "recommended", "recommended", "reserve", "reserve", "cut", "held", "amendment"] as const;
+    const choice = Object.fromEntries(groups.map((_, i) => [i + 1, { outcome: "close", note: "" }]));
+    choice[2] = { outcome: "carry", note: "" };
+    choice[3] = { outcome: "close", note: "Failed" };
+    const rows = groups.map((group, i) => ({ number: i + 1, group }));
+    expect(markRecommended(rows, choice)).toEqual({
+      mark: [1],
+      said: "Marked 1. Left as they were: 1 set to Carry, 1 with a note already, 2 marked if time permits, 1 removed from the report, 1 held or undecided, 1 in Amendments.",
+    });
+    expect(markRecommended(rows.slice(0, 1), choice).said).toBe("Marked 1.");
+  });
+});

@@ -614,7 +614,7 @@ rule("10 · the plain Proposed wording view names every section it strikes", und
           part
             .replace(/\u00a0/g, " ")
             .trim()
-            .match(/^[IVXLC]+ (Sec\. .+)$/)?.[1],
+            .match(/^Art\. [IVXLC]+ §(\S+)$/)?.[1],
       )
       .filter((section): section is string => !!section)
       .map((section) => ({ s, section })),
@@ -622,8 +622,12 @@ rule("10 · the plain Proposed wording view names every section it strikes", und
   expect(named.length, "struck pages whose facts line names a section").toBeGreaterThan(0);
   none(
     named
-      .filter(({ s, section }) => !s.wordingHeadings.includes(section) && !s.text.includes(`Passage removed: ${section}`))
-      .map(({ s, section }) => `${where(s)}: struck "${section}" is not named in the wording (${s.wordingHeadings.join(" / ")})`),
+      // The facts line cites the section by number ("Art. II §2"); the wording gives its whole heading ("Sec. 2. Title").
+      .filter(
+        ({ s, section }) =>
+          !s.wordingHeadings.some((h) => h.startsWith(`Sec. ${section}.`)) && !s.text.includes(`Passage removed: Sec. ${section}.`),
+      )
+      .map(({ s, section }) => `${where(s)}: struck "§${section}" is not named in the wording (${s.wordingHeadings.join(" / ")})`),
   );
 });
 

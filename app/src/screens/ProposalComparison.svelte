@@ -133,7 +133,7 @@
         structure={set.config.documents.find((c) => c.id === doc.id)?.structure}
         segments={editsOf(doc.before, doc.after).map(([start, end, lines]) => ({ kind: "edit", base: [start, end], lines, from: [] }))}
         mode="changes-only"
-        blanks={{}}
+        blanks={proposal.blanks}
         titles={{}}
         literalBlanks
       />

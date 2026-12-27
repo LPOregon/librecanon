@@ -4,7 +4,7 @@ import { atom } from "nanostores";
 import { noteVersion } from "./passageUpdates";
 import { hashFor, parseHash, screenOf, type Route } from "./route";
 import type { Selection } from "./select";
-import { loadSnapshot, type Snapshot } from "./snapshot";
+import { isWorkerSnapshot, loadSnapshot, type Snapshot } from "./snapshot";
 import { SnapshotRefused } from "./snapshotRefused";
 
 export const route = atom<Route>({ kind: "picker" });
@@ -28,6 +28,16 @@ export const listViews = atom<Record<string, ListView>>({});
 export function patchListView(set: string, patch: Partial<ListView>): void {
   listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });
 }
+// The list comes back as it was left only from a proposal: once any other screen, or another set's list, is shown it starts unfiltered, in the cycle last chosen.
+route.listen((next) => {
+  if (next.kind === "proposal") return;
+  const clean = Object.entries(listViews.get()).map(
+    ([set, view]) => [set, next.kind === "set" && next.set === set ? view : { ...LIST_VIEW, cycle: view.cycle }] as const,
+  );
+  if (clean.length) listViews.set(Object.fromEntries(clean));
+});
+/** The proposals a move from a proposal page to Combined added to the reader's selection ("Read in context"), for Combined to say once. */
+export const readInto = atom<{ set: string; ids: string[] } | null>(null);
 
 /** The date and ballot name of the last result recorded by hand, offered for the next one in the same set. In memory only. */
 export const lastSitting = atom<{ set: string; date: string; ballot: string } | null>(null);
@@ -60,6 +70,11 @@ let started = false;
 let followed = "";
 
 function accept(next: Route, how: How): void {
+  if (next.kind === "combine" && !next.glance && route.get().kind === "proposal") {
+    const had = remembered.get()[next.set]?.ids ?? [];
+    const ids = next.sel.ids.filter((id) => !had.includes(id));
+    if (ids.length) readInto.set({ set: next.set, ids });
+  }
   if (next.kind === "set" || (next.kind === "combine" && !next.glance))
     remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
   followed = hashFor(next);
@@ -82,6 +97,7 @@ function accept(next: Route, how: How): void {
   }
   route.set(next);
   if (entering) arrived.set(next);
+  rereadRecord();
 }
 
 /** Accept a parsed route inside a same-document view transition when the browser
@@ -166,6 +182,7 @@ export function init(): Promise<void> {
   };
   window.addEventListener("hashchange", follow);
   window.addEventListener("popstate", follow);
+  window.addEventListener("focus", rereadRecord);
   return refreshSnapshot().then(() => {
     const only = singleSet();
     // The route can lag the URL it was asked to follow, so the URL decides. Replaced, as in follow: Back must not bounce off `#/`.
@@ -287,6 +304,17 @@ export async function readPassively(
   noteVersion(fresh.revision);
   heldSeq = mine;
   return "updated";
+}
+
+let rereadAt = -Infinity;
+/**
+ * An open tab's own read, on a route change and on window focus, so a screen that never reads for itself does not keep last year's
+ * text. At most one every 30 seconds; conditional on the ETag, so an unchanged record costs a 304. A failed read waits for the next.
+ */
+function rereadRecord(): void {
+  if (!isWorkerSnapshot(snapshot.get()) || Date.now() - rereadAt < 30_000) return;
+  rereadAt = Date.now();
+  void readPassively().catch(() => {});
 }
 
 /**

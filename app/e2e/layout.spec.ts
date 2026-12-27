@@ -443,3 +443,13 @@ test("the editor's preview starts on a whole line", async ({ page }) => {
     await expect.poll(async () => (await box(change)).y - (await box(pane)).y, { message: name }).toBeGreaterThanOrEqual(6);
   }
 });
+
+test("on a tablet the longest toast covers no tab", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-write"]);
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await signIn(page, AUTHOR);
+  await open(page, "/text");
+  await copyLink(page);
+  const at = await longest(page);
+  for (const tab of await page.locator(".nav a").all()) expect(apart(at, await box(tab))).toBe(true);
+});

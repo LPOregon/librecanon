@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { drawnBlocks, type DrawnBlock, type DrawnPiece, type OwnedPart } from "./drawn";
 import { mergedLines, mergeEdits, splitlines, type Edit } from "./merge/merge";
 import { paragraphAt, plainLine } from "./outline";
-import { bodyStart } from "./redline";
+import { bodyStart, passageBlocks } from "./redline";
 import type { Snapshot } from "./snapshot";
 
 const set = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets.find(
@@ -137,4 +137,31 @@ it("keeps a new section's Markdown bullets on lines of their own", () => {
       .join(""),
   );
   expect(read).toEqual(["A", "Text.", "B", "Lead:", "- one", "- two"]);
+});
+
+describe("bullets in proposed wording", () => {
+  const text = (b: DrawnBlock) =>
+    b.pieces.map((p) => textOf(p.kind === "parts" ? p.parts.filter((x) => x.change !== "del") : []).trim()).join(" ");
+  const drawWith = (lines: string[], edit: Edit) =>
+    drawnBlocks(lines, [0, lines.length], mergeEdits(lines, [["W", [edit]]]).segments, new Map([["W", [edit]]]));
+
+  it("each stand in a paragraph of their own, with a blank line before the list or without one", () => {
+    const added = ["Batteries:", "• One.", "• Two."];
+    const cut = passageBlocks(["## A"], ["## A", "", ...added])!.slice(1);
+    expect(cut).toHaveLength(3);
+    const after = drawWith(["## A", "Text."], [2, 2, ["", ...added]]);
+    expect(after.map((b) => text(b))).toEqual(["A", "Text.", ...added]);
+    expect(after.map((b) => b.line)).toEqual([0, 1, null, null, null]);
+    const joined = drawWith(["## A", "Text.", "", "Last."], [2, 2, added]);
+    expect(joined.map((b) => text(b))).toEqual(["A", "Text. Batteries:", "• One.", "• Two.", "Last."]);
+  });
+  it("a bullet replaced by a bullet is one paragraph", () => {
+    const blocks = drawWith(["## A", "• One is old.", "• Two."], [1, 2, ["• One is new."]]);
+    expect(blocks.map((b) => text(b))).toEqual(["A", "• One is new.", "• Two."]);
+    expect(blocks.map((b) => b.line)).toEqual([0, 1, 2]);
+  });
+  it("nothing joins an added bullet", () => {
+    const blocks = drawWith(["## A", "One.", "Two."], [2, 2, ["• Bullet."]]);
+    expect(blocks.map((b) => text(b))).toEqual(["A", "One.", "• Bullet.", "Two."]);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtDate, fmtDateTime, fmtRelative, recordHeader } from "./format";
+import { fmtDate, fmtDateTime, fmtRelative, recordHeader, upcomingConvention } from "./format";
 
 describe("fmtDate", () => {
   it("prints a date-time as day, short month, year", () => {
@@ -47,6 +47,14 @@ describe("fmtRelative", () => {
     expect(fmtRelative(new Date(now + 6 * MIN).toISOString(), now)).toBe(fmtDate(new Date(now + 6 * MIN).toISOString()));
   });
   it("passes unparseable text through", () => expect(fmtRelative("later", now)).toBe("later"));
+});
+
+describe("upcomingConvention", () => {
+  it("counts from the day it is given", () => {
+    const config = { convention: { name: "C", date: "2001-05-01" } };
+    expect(upcomingConvention(config, "2001-05-01")).toEqual(config.convention);
+    expect(upcomingConvention(config, "2001-05-02")).toBeNull();
+  });
 });
 
 describe("recordHeader", () => {

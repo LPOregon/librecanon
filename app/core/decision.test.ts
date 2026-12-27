@@ -232,7 +232,7 @@ describe("corrected counts", () => {
   it("takes the latest of two corrections, and says the count was corrected", () => {
     const e = entry({ tally: { yes: 9, no: 2, abstain: 1 }, corrections: [fix("7", 7), fix("8", 8)] });
     expect(countOf(e)).toEqual({ tally: { yes: 8, no: 3, abstain: 1 }, corrected: true });
-    expect(mannerText(e)).toBe("8 yes, 3 no, 1 abstain · corrected");
+    expect(mannerText(e)).toBe("8 yes, 3 no, 1 abstain · count corrected");
   });
   it("keeps the recorded count when nothing was corrected", () => {
     expect(countOf(entry({ tally: { yes: 9, no: 2, abstain: 1 } }))).toEqual({ tally: { yes: 9, no: 2, abstain: 1 }, corrected: false });

@@ -2469,7 +2469,7 @@
   <Toast bind:this={toaster} top silent />
   {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
   <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />
-  {#if canSplit && reviewPassages[0] && reviewPassages[0].changes.filter((c) => c.filedAs === undefined).length > 1}
+  {#if canSplit && reviewPassages[0] && reviewPassages[0].changes.filter((c) => c.filedAs === undefined && c.spacing !== "none").length > 1}
     <p class="help">Untick changes to put them in a separate motion. The checked changes go in the first motion.</p>
     <button type="button" class="btn" disabled={!splitReady || busy} onclick={prepareMotions}>Prepare separate motions</button>
   {/if}

@@ -45,6 +45,25 @@ describe("wordChanges", () => {
   });
 });
 
+describe("a change of white space only", () => {
+  const spacing = (a: string, b: string) => wordChanges(a, b).map((c) => c.spacing);
+  it("is a paragraph break made or removed, or nothing a reader can see", () => {
+    expect(spacing("A. B.", "A.\n\nB.")).toEqual(["break"]);
+    expect(spacing("A.\nB.", "A.\n\nB.")).toEqual(["break"]);
+    expect(spacing("A.\n\nB.", "A. B.")).toEqual(["join"]);
+    expect(spacing("A. B.", "A.\nB.")).toEqual(["none"]);
+    expect(spacing("A.", "A.\n\n")).toEqual(["none"]);
+  });
+  it("is not marked on a change with words", () => {
+    expect(spacing(CURRENT, WORKING)).toEqual([undefined, undefined]);
+    expect(wordChanges(CURRENT, WORKING)[0]).not.toHaveProperty("spacing");
+  });
+  it("is always kept where a reader cannot see it, and is a choice where it moves a paragraph", () => {
+    expect(applyChanges("A. B.", "A.\nB.", () => false)).toBe("A.\nB.");
+    expect(applyChanges("A. B.", "A.\n\nB.", () => false)).toBe("A. B.");
+  });
+});
+
 describe("filedBy", () => {
   const filed = [{ before: "30", after: "50", n: 0 }];
   it("a filed change is still filed after the member edits right next to it", () => {

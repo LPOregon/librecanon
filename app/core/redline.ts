@@ -27,11 +27,6 @@ export function insertionContext(base: string[], at: number): [number, number] |
   return paragraphAt(base, before) ?? paragraphAt(base, after);
 }
 
-export function insertionParagraph(base: string[], [start, end, proposed]: Edit): string[] | undefined {
-  const context = start === end && proposed.some((line) => line.trim()) && insertionContext(base, start);
-  return context ? base.slice(...context) : undefined;
-}
-
 export function proposedPassage(base: string[], range: [number, number], replacement: string[], changes?: Changed[]): string[] {
   const first = paragraphAt(base, range[0]);
   const last = range[1] > range[0] ? paragraphAt(base, range[1] - 1) : first;
@@ -42,6 +37,59 @@ export function proposedPassage(base: string[], range: [number, number], replace
   for (const edit of [...edits].reverse())
     if (edit.kind === "edit") lines.splice(edit.base[0] - start, edit.base[1] - edit.base[0], ...edit.lines);
   return lines;
+}
+
+export type ParagraphPassage = { edits: number[]; current: string[]; proposed: string[]; context?: string[] };
+
+/**
+ * A proposal's edits as passages of whole paragraphs, in document order: every edit to one paragraph in one passage, with a new paragraph
+ * put in straight after it. A heading change stands alone. `edits` indexes the list given; a lone insertion has `context` in place of `current`,
+ * unless another passage changes that paragraph or an earlier one has given it.
+ */
+export function paragraphPassages(base: string[], edits: Edit[]): ParagraphPassage[] {
+  const blank = (from: number, to: number) => !hasWords(base.slice(from, to));
+  const groups: Array<{ edits: number[]; from: number; to: number; heading: boolean }> = [];
+  const order = edits.map((_, i) => i).sort((a, b) => edits[a]![0] - edits[b]![0] || edits[a]![1] - edits[b]![1] || a - b);
+  for (const i of order) {
+    const [start, end, lines] = edits[i]!;
+    const heading = [...base.slice(start, end), ...lines].some((l) => HEADING_LINE.test(l));
+    let [from, to] = [start, end];
+    if (!heading && start === end) {
+      const around = paragraphAt(base, start);
+      const para = addsTo(base, { kind: "edit", base: [start, end], lines, from: [] }) ?? (around && around[0] < start ? around : null);
+      if (para) [from, to] = para;
+    } else if (!heading) {
+      // Taking out only a blank line joins the paragraphs on either side of it.
+      const gap = blank(start, end) ? 1 : 0;
+      from = paragraphAt(base, start - gap)?.[0] ?? start;
+      to = paragraphAt(base, end - 1 + gap)?.[1] ?? end;
+    }
+    const last = groups.at(-1);
+    const joins = last && !last.heading && !heading && (from < last.to || (from === to && last.from < last.to && blank(last.to, from)));
+    if (joins) {
+      last.edits.push(i);
+      last.from = Math.min(last.from, from);
+      last.to = Math.max(last.to, to);
+    } else groups.push({ edits: [i], from, to, heading });
+  }
+  const trimmed = (lines: string[]) => {
+    const [first, last] = [lines.findIndex((l) => l.trim()), lines.findLastIndex((l) => l.trim())];
+    return first < 0 ? [] : lines.slice(first, last + 1);
+  };
+  const given = new Set<number>();
+  return groups.map(({ edits: own, from, to, heading }) => {
+    const only = own.length === 1 ? edits[own[0]!]! : undefined;
+    if (only && (heading || only[0] === only[1])) {
+      const near = only[0] === only[1] && hasWords(only[2]) ? insertionContext(base, only[0]) : null;
+      // "Unchanged" would be untrue of a paragraph another passage changes, and would print it twice.
+      const changed = near && groups.some((g) => g.edits !== own && near[0] < g.to && near[1] > g.from);
+      const context = near && !changed && !given.has(near[0]) ? base.slice(...near) : undefined;
+      if (near) given.add(near[0]);
+      return { edits: own, current: base.slice(only[0], only[1]), proposed: only[2], ...(context && { context }) };
+    }
+    const changes = own.map((i): Changed => ({ kind: "edit", base: [edits[i]![0], edits[i]![1]], lines: edits[i]![2], from: [] }));
+    return { edits: own, current: trimmed(base.slice(from, to)), proposed: trimmed(proposedPassage(base, [from, to], [], changes)) };
+  });
 }
 
 export function headingContext(base: string[], at: number, includeCurrent = false): string[] {
@@ -352,6 +400,15 @@ function addsTo(base: string[], s: Segment): [number, number] | null {
   return isSentence(last) && isSentence(base[start]) && !startsBlock(base[start]!, last) ? paragraphAt(base, start) : null;
 }
 
+/** The adopted paragraph a change is drawn inside: one it adds a sentence to, or one it rewrites or strikes only some sentences of. */
+function paragraphOf(base: string[], s: Segment): [number, number] | null {
+  const adds = addsTo(base, s);
+  if (adds || s.kind !== "edit" || s.base[0] === s.base[1] || s.lines.some((l) => HEADING_LINE.test(l))) return adds;
+  const [start, end] = s.base;
+  const para = paragraphAt(base, start);
+  return para && end <= para[1] && end - start < para[1] - para[0] ? para : null;
+}
+
 /** Whether a change lies inside a paragraph: at either edge, an insertion does only by adding to it. */
 function within(base: string[], s: Segment, [from, to]: [number, number]): boolean {
   const [start, end] = s.base;
@@ -359,19 +416,38 @@ function within(base: string[], s: Segment, [from, to]: [number, number]): boole
   return start < end || (start > from && start < to) || addsTo(base, s)?.[0] === from;
 }
 
-/** The paragraph a change is drawn whole inside, with every other change to it; null where the change adds no sentence to one. */
+/** The paragraph a change is drawn whole inside, with every other change to it; null where it replaces the paragraph whole or lies in none. */
 export function continuedParagraph(base: string[], segments: Segment[], h: Hunk): [number, number] | null {
-  const para = h.segments.map((s) => addsTo(base, s)).find((p) => p !== null);
+  const para = h.segments.map((s) => paragraphOf(base, s)).find((p) => p !== null);
   if (!para || !h.segments.every((s) => s.kind === "edit" && within(base, s, para))) return null;
   const [from, to] = para;
   const elsewhere = segments.some((s) => s.kind !== "base" && !h.segments.includes(s) && s.base[0] < to && s.base[1] > from);
   return elsewhere ? null : para;
 }
 
-/** `groupHunks`, with the changes to one paragraph that gains a sentence gathered into one, and changes that show nothing left out. */
+/**
+ * For each change, the adopted paragraph printed beside it to show where it goes: only for an insertion drawn in no paragraph of its own.
+ * None where another change already draws that paragraph, and one that two insertions share is printed once.
+ */
+export function insertionContexts(base: string[], segments: Segment[], hunks: Hunk[], proposed: boolean): Array<[number, number] | null> {
+  const given = new Set<number>();
+  return hunks.map((h) => {
+    if (h.baseStart !== h.baseEnd || !h.segments.every((s) => s.kind === "edit") || continuedParagraph(base, segments, h)) return null;
+    // In proposed wording nothing is marked: the old paragraph above a new section would read as part of what is proposed.
+    if (proposed && ownHeading(base, h)) return null;
+    const near = insertionContext(base, h.baseStart);
+    if (!near || given.has(near[0])) return null;
+    const drawn = (s: Segment) => (s.base[0] < near[1] && s.base[1] > near[0]) || within(base, s, near);
+    if (segments.some((s) => s.kind !== "base" && !h.segments.includes(s) && drawn(s))) return null;
+    given.add(near[0]);
+    return near;
+  });
+}
+
+/** `groupHunks`, with the changes drawn inside one paragraph gathered into one, and changes that show nothing left out. */
 export function joinedHunks(base: string[], segments: Segment[]): Hunk[] {
   const hunks = groupHunks(segments).filter((h) => !drawsNothing(base, h));
-  const gained = hunks.flatMap((h) => h.segments.flatMap((s) => (s.kind === "edit" ? [addsTo(base, s)] : [])));
+  const gained = hunks.flatMap((h) => h.segments.flatMap((s) => (s.kind === "edit" ? [paragraphOf(base, s)] : [])));
   for (const para of gained) {
     if (!para) continue;
     const [from, to] = para;
@@ -518,6 +594,19 @@ export function lineParts(line: string, owners?: string[][]): BlankPart[] {
   if (!parts.length) parts.push({ text: line });
   return parts;
 }
+
+/** What an unfilled blank reads as: its label, never its name. The editor files a blank with no label under its name. */
+export const blankWords = (name: string, def?: BlankDef): string => {
+  const label = def?.label.trim();
+  return label && label !== name ? label : "to be chosen";
+};
+
+/** A line for plain text: each blank as the value `words` gives it, else its words in brackets. */
+export const plainBlanks = (line: string, words: (name: string) => string | undefined, defs: Record<string, BlankDef> = {}): string =>
+  line.replace(
+    new RegExp(BLANK_SRC, "g"),
+    (_m, name: string) => words(name) ?? `[${blankWords(name, Object.hasOwn(defs, name) ? defs[name] : undefined)}]`,
+  );
 
 export type DiffPart = { change: "same" | "del" | "ins"; tokens: BlankPart[] };
 
@@ -774,7 +863,10 @@ export function passageBlocks(oldLines: string[], newLines: string[], joined = t
   return out;
 }
 
-/** One redline cut where the text has a blank line or starts a list item, bullet, quote or table row, so those do not run together. */
+/**
+ * One redline cut where the text has a blank line or starts a list item, bullet, quote or table row, so those do not run together.
+ * A block's `line` counts from the first old line; one split in several stays with its first block, so no two claim it.
+ */
 export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
   const out: PassageBlock[] = [{ level: 0, parts: [] }];
   let newline = false;
@@ -783,6 +875,7 @@ export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
   let oldEnded = false;
   let newEnded = false;
   let alone = false; // the line being read is one nothing joins
+  let oldLine = 0;
   for (const { change, tokens } of parts)
     for (const token of tokens)
       for (const piece of "text" in token ? (token.text.match(/[^\n]*\n|[^\n]+/g) ?? []) : [null]) {
@@ -799,7 +892,12 @@ export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
         newline = !!piece?.endsWith("\n");
         if (change !== "ins") oldEnded = newline;
         if (change !== "del") newEnded = newline;
-        const into = out[out.length - 1]!.parts;
+        const target = out[out.length - 1]!;
+        if (change !== "ins") {
+          if ((piece === null || piece.trim()) && out.every((b) => b.line !== oldLine)) target.line ??= oldLine;
+          if (newline) oldLine++;
+        }
+        const into = target.parts;
         const last = into[into.length - 1];
         const t = piece === null ? token : { text: piece };
         if (last?.change === change) last.tokens.push(t);

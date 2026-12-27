@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { blankDefs, plainText } from "../../core/plainText";
   import { tuck } from "../tuck";
   import { numberedSegments, proposalLocations } from "../../core/structuralNumbering";
   import CitationWarnings from "./CitationWarnings.svelte";
@@ -39,7 +40,7 @@
   } from "../../core/select";
   import { session } from "../../core/session";
   import { selectionActions } from "../popoverActions";
-  import { navigate, snapshot } from "../../core/state";
+  import { navigate, readInto, snapshot } from "../../core/state";
   import { hashFor, type PassageAnchor } from "../../core/route";
   import { listed } from "../../core/edit/inline";
   import { setUnitWords, unitWords } from "../../core/edit/sections";
@@ -228,8 +229,10 @@
       coverage = undefined;
     }
   });
+  // Only the documents the selection changes have a say; with none, the box is as before.
+  const changed = $derived(docs.filter((d) => d.edits.length > 0));
   const worst = $derived(
-    docs
+    (changed.length ? changed : docs)
       .map((d) => d.proc)
       .filter((proc) => proc.label)
       .sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0],
@@ -249,16 +252,19 @@
 
   // Summary line.
   const nConflicts = $derived(docs.reduce((n, d) => n + d.result.segments.filter((s) => s.kind === "conflict").length, 0));
+  const leftOut = $derived(conflictedIds.filter((id) => picked.includes(id)).length);
   const stateText = $derived(
     unselectable
       ? (statusLabel.get(unselectable.status) ?? unselectable.status)
       : mergeIds.length === 0
         ? "Nothing combined"
-        : combined.status === "clean-ordered"
-          ? "Combined in automatic order"
-          : altWarnings.length
-            ? "Combined"
-            : "Combined cleanly",
+        : leftOut > 0
+          ? `Combined, ${leftOut} left out`
+          : combined.status === "clean-ordered"
+            ? "Combined in automatic order"
+            : altWarnings.length
+              ? "Combined"
+              : "Combined cleanly",
   );
   const recommendedIds = $derived(packageIds(set));
   /** Selected ids outside the package, said only when others are in it (SPEC §8). "Recommended" is a proposal's word: of the amendments
@@ -360,6 +366,20 @@
       window.removeEventListener("scroll", on);
       window.removeEventListener("resize", on);
     };
+  });
+
+  // "Read in context" made this the reader's selection: said once, and gone at the next change.
+  let arrival = $state("");
+  let arrivalSel = "";
+  onMount(() => {
+    const read = readInto.get();
+    readInto.set(null);
+    if (read?.set !== set.id) return;
+    arrivalSel = JSON.stringify(sel);
+    void tick().then(() => (arrival = `Showing ${listed(read.ids)} in the combined text. It is now your selection.`));
+  });
+  $effect(() => {
+    if (arrival && JSON.stringify(sel) !== arrivalSel) arrival = "";
   });
 
   onMount(() => {
@@ -599,7 +619,8 @@
   };
   const copyText = () => {
     if (mergedReason) return;
-    void copy(cleanText(), "Text copied.", "Couldn’t copy the text.");
+    const text = docs.map((d) => plainText(docTitle(set, d.def.id), d.merged!, blankDefs(set.proposals, mergeIds, d.def.id))).join("\n\n");
+    void copy(text, "Text copied.", "Couldn’t copy the text.");
   };
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
 </script>
@@ -652,7 +673,10 @@
   {/each}
   {#if conflictedIds.length > 0}
     <p class="notice">
-      {`Left out of the combination (behind the current text and in conflict with it): ${conflictedIds.map((id) => `#${id}`).join(", ")}. Update before combining.`}
+      {listed(conflictedIds)}
+      {conflictedIds.length === 1
+        ? "is behind the current text and conflicts with it. Its author or the chair updates it before it can be combined."
+        : "are behind the current text and conflict with it. Their authors or the chair update them before they can be combined."}
     </p>
   {/if}
   {#each altWarnings as w, i (i)}
@@ -704,6 +728,11 @@
         <div class="label"><span>Selected</span><span>{selectedRows.length}</span></div>
         <div class="actions">
           <button type="button" class="btn is-plain" onclick={() => drop(selectedRows.map((p) => p.id))}>Clear selection</button>
+          {#if recommendedIds.length > 0}
+            <button type="button" class="btn is-plain" onclick={() => write(restrictTo(cur, recommendedIds))}>
+              Replace with the recommended proposals
+            </button>
+          {/if}
         </div>
         <ul class="rows">
           {#each selectedRows as p (p.id)}{@render railRow(p)}{/each}
@@ -729,7 +758,9 @@
             <p><ProcBadge label={rule.primary} warn={!!worst.exceptional} /></p>
           {/if}
         {/if}
-        {#if displaySelection}<p class="meta">Combining: {displaySelection}</p>{/if}
+        {#if displaySelection}<p class="meta">
+            Combining{leftOut > 0 ? ` ${picked.length - leftOut} of ${picked.length}` : ""}: {displaySelection}
+          </p>{/if}
         {@render warnings()}
       </div>
     {/if}
@@ -795,22 +826,22 @@
 {/snippet}
 
 {#snippet documents()}
-  <CitationWarnings {set} warnings={combined.citations} />
+  {#if !present}<CitationWarnings {set} warnings={combined.citations} />{/if}
   {#each docs as live (live.def.id)}
     {@const view = editingView?.doc.def.id === live.def.id ? editingView : undefined}
     {@const d = view?.doc ?? live}
     {@const seed = inlineSeed?.docId === d.def.id ? inlineSeed : undefined}
     <section id={`doc-${d.def.id}`} data-doc-id={d.def.id}>
       <h2 class="doc-title">{docTitle(set, d.def.id)}</h2>
-      {#if d.proc.label && set.documents.length > 1}
+      {#if !present && d.proc.label && set.documents.length > 1}
         <p class="meta"><ProcBadge label={d.proc.label} detail={d.proc.detail} warn={!!d.proc.exceptional} /></p>
       {/if}
       <div class="doc-notes">
-        {#each d.numbering.diagnostics as issue, i (i)}
+        {#each present ? [] : d.numbering.diagnostics as issue, i (i)}
           <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map((id) => "#" + id).join(", ")})` : ""}</p>
         {/each}
       </div>
-      {#if mode !== "clean"}
+      {#if !present && mode !== "clean"}
         {#each d.locations.filter((loc) => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
           <p class="meta">
             <a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> ·
@@ -856,7 +887,8 @@
   {#if !edit}<EditPopover {set} sourceIds={cur.ids} resolve={passageActions} />{/if}
   {#if edit?.parent}<Editor {set} parent={edit.parent} open={edit} onClose={closeEditor} />{/if}
   <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
-  <p class="meta what-if">{illustrationNotice}</p>
+  {#if !present}<p class="meta what-if">{illustrationNotice}</p>{/if}
+  <p class="meta" aria-live="polite">{arrival}</p>
   {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}
   {#if !present && conflictedIds.length > 0}<p class="notice print-warning">{staleNote}</p>{/if}
 
@@ -864,13 +896,7 @@
     <div class="toolbar no-print">
       <button type="button" class="btn" disabled={!!inlineSeed} onclick={togglePresent}>Stop presenting</button>
     </div>
-    {#if effIds.length === 0}
-      {@render emptyState()}
-    {:else}
-      {@render summaryLine()}
-    {/if}
-    {@render warnings()}
-    {@render orderNotes()}
+    {#if effIds.length === 0}{@render emptyState()}{/if}
     {#if effIds.length > 0 || inlineSeed}{@render documents()}{/if}
   {:else}
     <div class="workspace">
@@ -886,9 +912,12 @@
             <div class="toolbar">
               <Seg label="View" name="view" options={VIEWS} bind:value={mode} disabled={!!inlineSeed} />
               <span class="spacer"></span>
-              <button type="button" class="btn is-plain only-wide" onclick={share}>Share</button>
-              <button type="button" class="btn is-plain only-wide" popovertarget="export-menu">Export</button>
-              <button type="button" class="btn is-plain only-wide" disabled={!!inlineSeed} onclick={togglePresent}>Present</button>
+              <!-- One group, so they wrap together and Present is never left alone on a line. -->
+              <div class="toolbar only-wide">
+                <button type="button" class="btn is-plain" onclick={share}>Share</button>
+                <button type="button" class="btn is-plain" popovertarget="export-menu">Export</button>
+                <button type="button" class="btn is-plain" disabled={!!inlineSeed} onclick={togglePresent}>Present</button>
+              </div>
               <button
                 type="button"
                 class="btn is-plain is-icon only-narrow"

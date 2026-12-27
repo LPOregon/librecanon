@@ -56,4 +56,5 @@ test("a non-voting member who types the Admin address is told it is for the chai
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText(/This page is for the chair of .* and admins/)).toBeVisible();
   await expect(page.getByRole("link", { name: /See who holds a role in/ })).toHaveAttribute("href", "#/birthday-party/people");
+  await expect(page.getByRole("heading", { name: "Configuration check" })).toHaveCount(0);
 });

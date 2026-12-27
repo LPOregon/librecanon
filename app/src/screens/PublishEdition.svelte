@@ -1,12 +1,12 @@
 <script lang="ts">
   import { asksAdoption } from "../../core/decision";
-  import { editionIllustrationText } from "../../core/editionOutput";
+  import { editionIllustrationText, editionOutput } from "../../core/editionOutput";
   import Sheet from "../Sheet.svelte";
   import { refusalText, saveWrite } from "../../core/client";
-  import { freezeEdition, nextEditionSlug, type PublishEditionInput } from "../../core/edition";
+  import { freezeEdition, nextEditionSlug, recordChanges, type PublishEditionInput } from "../../core/edition";
   import { hashFor } from "../../core/route";
   import type { Selection } from "../../core/select";
-  import type { SetSnapshot, Snapshot } from "../../core/snapshot";
+  import type { EditionDoc, SetSnapshot, Snapshot } from "../../core/snapshot";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
 
   let { set, snapshot, illustration }: { set: SetSnapshot; snapshot: Snapshot; illustration?: Selection | undefined } = $props();
@@ -15,6 +15,7 @@
   let designation = $state<PublishEditionInput["designation"]>("draft");
   let title = $state("");
   let date = $state("");
+  let today = $state("");
   let notes = $state("");
   let includeComposite = $state(true);
   let reason = $state("");
@@ -23,6 +24,9 @@
   let diagnostics = $state<string[]>([]);
   let reviewRevision = $state(0);
   let attemptedLink = $state("");
+  let opening = $state(false);
+  // The record as last reviewed, to say what a later change to it changed here.
+  let seen: Snapshot | undefined = $state.raw();
   const hasFinal = $derived(set.editions.some((e) => e.designation === "final"));
   const slug = $derived(nextEditionSlug(set.editions, designation) ?? "");
   const suggested = $derived(slug ? slug.replace(/^[a-z]/, (c) => c.toUpperCase()).replace("-", " ") : "");
@@ -32,6 +36,7 @@
     slug,
     title: title.trim() || suggested,
     date,
+    today,
     designation,
     notes: notes.trim(),
     composite: includeComposite
@@ -52,13 +57,39 @@
     }
   });
 
-  function begin() {
+  // The preview as the edition it would be published as; nobody has published it yet.
+  const previewed = $derived<EditionDoc | undefined>(
+    preview?.ok
+      ? { ...preview.payload, set: set.id, slug, name: request.title, designation, publishedBy: "", publishedAt: date }
+      : undefined,
+  );
+  const changes = $derived.by(() => {
+    if (!open || !seen || reviewRevision === snapshot.revision) return [];
+    const lines = recordChanges(seen, snapshot, request);
+    return lines.join() === "No report changes" ? ["Nothing in this edition changed."] : lines;
+  });
+  const localDay = () => new Date().toLocaleDateString("en-CA");
+  function review() {
+    // A dialog can stay open for days; the Worker takes only a day next to its own.
+    today = localDay();
+    reviewRevision = snapshot.revision;
+    seen = snapshot;
+  }
+
+  async function begin() {
+    if (opening) return;
+    opening = true;
+    // An open tab does not re-read by itself: without this the first Confirm can be refused for a change made before it opened.
+    await refreshSnapshot().catch(() => {});
+    opening = false;
+    today = localDay();
     designation = hasFinal ? "supplement" : "draft";
     if (!date) date = new Date().toLocaleDateString("sv-SE");
     message = "";
     diagnostics = [];
     reviewRevision = snapshot.revision;
     attemptedLink = "";
+    seen = snapshot;
     open = true;
   }
 
@@ -88,6 +119,7 @@
               : result.refusal.error === "publication-problems"
                 ? "Resolve the publication problems below."
                 : refusalText(result.refusal);
+        if (result.refusal.error === "bad-date") today = localDay();
         if (result.refusal.status === 409) {
           await refreshSnapshot().catch(() => {
             message = "Couldn’t refresh the recommended proposals. Reload Reports before confirming.";
@@ -102,7 +134,8 @@
   }
 </script>
 
-<button type="button" class="btn" onclick={begin}>Publish edition…</button>
+<!-- Not disabled while it reads: a disabled button drops focus, and the closed dialog would have nowhere to return it. -->
+<button type="button" class="btn" aria-busy={opening} onclick={() => void begin()}>Publish edition…</button>
 <Sheet bind:open title="Publish edition" beforeClose={() => !pending}>
   <form
     id="publish-edition"
@@ -122,7 +155,7 @@
     </label>
     <label>Title <input bind:value={title} placeholder={suggested} maxlength="250" /></label>
     <label>Date <input type="date" bind:value={date} required /></label>
-    <label>Committee notes and feedback route <textarea bind:value={notes} maxlength="12000"></textarea></label>
+    <label>Cover note (printed at the top of the report) <textarea bind:value={notes} maxlength="12000"></textarea></label>
     <p>Included outputs: Committee Report and Notice.</p>
     <label><input type="checkbox" bind:checked={includeComposite} /> Include the full text as amended (unofficial)</label>
     {#if includeComposite && illustration}
@@ -183,15 +216,16 @@
     {/if}
     {#if reviewRevision !== snapshot.revision}
       <p class="notice">The record changed while you were reviewing it.</p>
-      <button
-        type="button"
-        class="btn is-plain"
-        onclick={() => {
-          reviewRevision = snapshot.revision;
-        }}
-      >
-        Use the refreshed list
-      </button>
+      {#if changes.length}<ul>
+          {#each changes as line}<li>{line}</li>{/each}
+        </ul>{/if}
+      <button type="button" class="btn is-plain" onclick={review}> Use the refreshed list </button>
+    {/if}
+    {#if previewed}
+      <details>
+        <summary>Read the report as it will be published</summary>
+        <pre class="preview-report">{editionOutput(previewed, "report", false)}</pre>
+      </details>
     {/if}
     <p>The edition gets a permanent link. Later changes require a new edition.</p>
     {#if message}<p class="notice" role="alert">{message}</p>{/if}
@@ -223,3 +257,11 @@
     </button>
   {/snippet}
 </Sheet>
+
+<style>
+  .preview-report {
+    max-block-size: var(--measure);
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+</style>

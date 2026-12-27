@@ -2,7 +2,7 @@
 import { editsOf } from "./merge/difflib";
 import { tokens, type Edit, type Segment } from "./merge/merge";
 import { blocksOf, HEADING, plainLine, startsBlock } from "./outline";
-import { editBlocks, gathered, lineParts, type BlankPart } from "./redline";
+import { editBlocks, gathered, lineParts, paragraphsOf, type BlankPart, type DiffPart } from "./redline";
 
 export type OwnedPart = { change: "same" | "del" | "ins"; tokens: BlankPart[]; owners: string[] };
 
@@ -58,55 +58,21 @@ function ownedWords(base: string, sides: ReadonlyArray<{ id: string; line: strin
   return gathered(out, (a, b) => a.owners.join() === b.owners.join());
 }
 
-/** Cut a redline at its blank lines. `offset` is the adopted line, counted from the edit's start, where each paragraph begins. */
-function paragraphsOf(parts: OwnedPart[]): Array<{ offset: number | null; parts: OwnedPart[] }> {
-  const out: Array<{ offset: number | null; parts: OwnedPart[] }> = [{ offset: null, parts: [] }];
-  let breaks = 0; // newlines since the last word, which may arrive in separate tokens
-  let oldLine = 0;
-  for (const part of parts) {
-    let open: OwnedPart | undefined;
-    for (const token of part.tokens) {
-      for (const run of "text" in token ? token.text.split(/(\s+)/).filter(Boolean) : [token]) {
-        const text = typeof run === "string" ? run : null;
-        const newlines = text !== null && !text.trim() ? text.split("\n").length - 1 : null;
-        if (newlines === null) {
-          if (breaks > 1 && out.at(-1)!.parts.length) {
-            out.push({ offset: null, parts: [] });
-            open = undefined;
-          }
-          breaks = 0;
-          // A line split in several stays with its first paragraph, so no two blocks claim it.
-          if (part.change !== "ins" && out.every((p) => p.offset !== oldLine)) out.at(-1)!.offset ??= oldLine;
-        } else {
-          breaks += newlines;
-          if (part.change !== "ins") oldLine += newlines;
-        }
-        if (!open) out.at(-1)!.parts.push((open = { ...part, tokens: [] }));
-        open.tokens.push(typeof run === "string" ? { text: run } : run);
-      }
-    }
-  }
-  return out.filter((p) => p.parts.length);
-}
+const owned = (parts: DiffPart[], from: string[]): OwnedPart[] => parts.map((p) => ({ ...p, owners: p.change === "same" ? [] : from }));
 
 /** An edit that adds, removes or rewrites headings or paragraph breaks, as blocks of its own. */
 function structuralBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>): DrawnBlock[] {
   const [start] = edit.base;
-  const blocks = editBlocks(old, edit, true).map((b) => ({
-    ...b,
-    parts: b.parts.map((p): OwnedPart => ({ ...p, owners: p.change === "same" ? [] : edit.from })),
-  }));
-  const piece = (parts: OwnedPart[]): DrawnPiece => ({ kind: "parts", base: edit.base, parts });
-
-  if (![...old, ...edit.lines].some((l) => HEADING.test(l)))
-    // With no heading, editBlocks gives one redline of the whole passage.
-    return paragraphsOf(blocks[0]!.parts).map((p) => ({
-      level: 0,
-      line: p.offset === null ? null : start + p.offset,
-      pieces: [piece(p.parts)],
+  const found = editBlocks(old, edit, true);
+  // With no heading, editBlocks gives one redline of the whole passage.
+  const blocks = [...old, ...edit.lines].some((l) => HEADING.test(l)) ? found : paragraphsOf(found[0]!.parts);
+  return blocks
+    .filter((b) => b.parts.length)
+    .map((b) => ({
+      level: b.level,
+      line: b.line === undefined ? null : start + b.line,
+      pieces: [{ kind: "parts", base: edit.base, parts: owned(b.parts, edit.from) }],
     }));
-
-  return blocks.map((b) => ({ level: b.level, line: b.line === undefined ? null : start + b.line, pieces: [piece(b.parts)] }));
 }
 
 /** One competing version of the adopted lines `of`, as headings and paragraphs. */
@@ -259,13 +225,14 @@ export function drawnBlocks(
       const old = base.slice(start, end);
       if (structural([...old, ...s.lines])) alone(...structuralBlocks(old, s));
       else {
-        const parts = editBlocks(old, s)[0]!.parts.map((p): OwnedPart => ({ ...p, owners: p.change === "same" ? [] : s.from }));
-        if (parts.length)
-          inPara(old.length ? start : null, startsBlock(old[0] ?? s.lines[0] ?? "", base[start - 1]), {
-            kind: "parts",
-            base: s.base,
-            parts,
-          });
+        const starts = [old[0], s.lines[0]].some((l) => l !== undefined && startsBlock(l, base[start - 1]));
+        paragraphsOf(editBlocks(old, s)[0]!.parts).forEach((b, k) => {
+          if (!b.parts.length) return;
+          const line = b.line === undefined ? null : start + b.line;
+          inPara(line, k > 0 || starts, { kind: "parts", base: s.base, parts: owned(b.parts, s.from) });
+        });
+        // Nothing joins a bullet, quote or table row.
+        if (startsBlock("", s.lines.at(-1))) para = null;
       }
     }
   }

@@ -5,6 +5,8 @@
   import Icon from "./Icon.svelte";
   import Popover from "./Popover.svelte";
   import Seg from "./Seg.svelte";
+  import Toast from "./Toast.svelte";
+  import { copyLink } from "./copyLink";
   import { roleWords } from "../core/members";
   import NotFound from "./screens/NotFound.svelte";
   import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
@@ -24,6 +26,8 @@
     SIGNOUT_KEY,
     loadSession,
     notOnList,
+    notOnListOwner,
+    unsentWording,
     pendingResume,
     session,
     settleSession,
@@ -175,7 +179,7 @@
   const unlisted = $derived($notOnList);
   /** Sign out discards unsent wording (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
   function leave() {
-    const mine = ownedDraftPrefix($session?.activityOwner);
+    const mine = ownedDraftPrefix($session?.activityOwner ?? $notOnListOwner);
     let drafts = Object.keys(readSuggestionDrafts()).length > 0;
     try {
       drafts ||= Object.keys(localStorage).some((k) => signoutClears(k, mine));
@@ -183,6 +187,23 @@
       /* none to lose */
     }
     if (!drafts || confirm("Signing out discards your unsaved wording.")) signOut();
+  }
+  // A person taken off the list has no screen that opens a draft: their own unsent wording is listed here to copy. Read only.
+  const unsent = $derived.by(() => {
+    if (!unlisted) return [];
+    try {
+      return unsentWording(Object.keys(localStorage), (k) => localStorage.getItem(k), readSuggestionDrafts(), $notOnListOwner);
+    } catch {
+      return [];
+    }
+  });
+  let toast = $state<Toast>();
+  /** The wording the clipboard refused, shown to select by hand. */
+  let byHand = $state("");
+  async function copyWording(id: string, text: string) {
+    const copied = await copyLink(text);
+    byHand = copied ? "" : id;
+    toast?.show(copied ? "Wording copied." : "Could not copy. Select the wording and copy it by hand.");
   }
   // The signed-in person's role in the active set, in plain words; null on the picker, where no set is active.
   const myRole = $derived(set && $session ? roleWords($session.roles[set.id]) : null);
@@ -377,11 +398,34 @@
 <div id="content" tabindex="-1">
   {#if unlisted}
     <div class="notice" role="alert">
-      <span>
+      <!-- Where access ended under an open screen, the editor that held focus is gone: focus starts here. -->
+      <span
+        tabindex="-1"
+        {@attach (el) => {
+          if (!snap && $accessRefused) el.focus();
+        }}
+      >
         Signed in, but that email address isn't on this committee's list. Ask the chair to add it, or sign out to try another address.
       </span>
       <button type="button" class="btn is-plain" onclick={leave}>Sign out</button>
     </div>
+    {#if unsent.length}
+      <section class="unsent" aria-label="Unsent wording">
+        <p>Wording you had not sent is still on this device. Copy what you want to keep: it cannot be sent from here.</p>
+        <ul>
+          {#each unsent as draft (draft.id)}
+            <li>
+              <span>{draft.label}</span>
+              <button type="button" class="btn" aria-label={`Copy ${draft.label}`} onclick={() => void copyWording(draft.id, draft.text)}>
+                Copy
+              </button>
+              {#if byHand === draft.id}<p class="by-hand">{draft.text}</p>{/if}
+            </li>
+          {/each}
+        </ul>
+        <Toast bind:this={toast} />
+      </section>
+    {/if}
   {/if}
   {#if SAMPLE}
     <p
@@ -397,7 +441,7 @@
     </p>
   {/if}
   {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
-  {#if failed && unlisted}
+  {#if unlisted && (failed || (!snap && $accessRefused))}
     <!-- The banner above is the whole answer: not "Couldn't read the record". -->
   {:else if failed}
     <main>
@@ -418,8 +462,7 @@
       <div class="empty">
         <h1 class="lead" tabindex="-1" aria-describedby="access-ended-why" {@attach (el) => el.focus()}>Your access has ended.</h1>
         <p id="access-ended-why">
-          Your session expired or your access to this committee changed. Wording you were typing is kept on this device. Sign in again to
-          continue.
+          Your session expired or your access to this committee changed. Wording you were typing is kept on this device.
         </p>
         <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
       </div>
@@ -560,6 +603,30 @@
     color: var(--ink);
     font: 600 var(--t-small) / 1 var(--sans);
     cursor: pointer;
+  }
+  .unsent {
+    max-width: 40rem;
+    padding: var(--s-4);
+  }
+  .unsent ul {
+    list-style: none;
+    margin: var(--s-4) 0 0;
+    padding: 0;
+    display: grid;
+    gap: var(--s-3);
+  }
+  .unsent li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+    overflow-wrap: anywhere;
+  }
+  .by-hand {
+    flex-basis: 100%;
+    white-space: pre-wrap;
+    user-select: all;
   }
   .picker {
     list-style: none;

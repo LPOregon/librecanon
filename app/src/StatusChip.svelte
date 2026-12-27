@@ -11,7 +11,7 @@
   }: { def: StatusDef | null; id: string; entry?: StatusEntry | null; withdrawn?: boolean; placement?: Placement | null } = $props();
 
   const counted = $derived(entry ? countOf(entry) : null);
-  const vote = $derived(counted?.tally ? `${tallyWords(counted.tally)}${counted.corrected ? " · corrected" : ""}` : null);
+  const vote = $derived(counted?.tally ? `${tallyWords(counted.tally)}${counted.corrected ? " · count corrected" : ""}` : null);
   // Gold means in the committee's report (DESIGN §3): a recommendation removed from the report by a placement vote is decided but quiet.
   const cls = $derived(
     withdrawn

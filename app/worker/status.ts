@@ -5,6 +5,7 @@
 import { deriveState, standingDecision, type Derived, type EventKind, type StateEvent, type StatusConfig } from "../core/deriveState";
 import { recorders } from "../core/snapshot";
 import { isSafeName } from "../core/members";
+import { isDate } from "../core/setConfig";
 import { chainBases, MAX_CHAIN, type Change } from "./propose";
 import { textAt } from "./rebase";
 import { CONSIDERING_BELOW } from "./lifecycle";
@@ -12,6 +13,8 @@ import { refuse } from "./read";
 import type { D1 } from "./d1";
 import { commitStored, statusPatch, type Recorded } from "./stored";
 import { bump, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, sameWording, SET_ID, type Ctx } from "./writeKit";
+
+export { isDate };
 
 export type Tally = { yes: number; no: number; abstain: number };
 export type Roll = Array<{ member: string; vote: string }>;
@@ -41,11 +44,6 @@ const EARLIEST = "2000-01-01"; // a decision date before this is a typing slip
 const ATTEMPTS = 5; // each round of simultaneous recorders lets one win; the rest look again. A committee is small.
 const bad = () => refuse(400, "bad-request");
 
-export const isDate = (v: unknown): v is string =>
-  typeof v === "string" &&
-  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
-  !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) &&
-  new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 export const tallyOf = (v: unknown): Tally | undefined => {
   if (!isObj(v) || Object.keys(v).length !== 3) return undefined;
   const { yes, no, abstain } = v;
@@ -100,6 +98,12 @@ export function decisionDate(value: unknown, now: string): string | undefined {
   if (value === undefined) return now.slice(0, 10);
   const tomorrow = new Date(Date.parse(`${now.slice(0, 10)}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   return isDate(value) && value <= tomorrow && value >= EARLIEST ? value : undefined;
+}
+
+/** The caller's own calendar day: the Worker's, the day before or the day after; the Worker's when absent. */
+export function callerDay(value: unknown, now: string): string | undefined {
+  const day = decisionDate(value, now);
+  return day !== undefined && day >= new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10) ? day : undefined;
 }
 
 /** The refusal for a date outside that window, named so the sheet can say which field (a device clock a day ahead of ours makes a normal-looking date fail). */

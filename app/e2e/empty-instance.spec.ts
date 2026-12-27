@@ -123,7 +123,8 @@ test("a founding chair is led to import documents, and sees nothing else of the 
   await page.getByRole("link", { name: "Import documents" }).click();
   await expect(page.getByRole("heading", { name: "Set up your document set" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Import a set" })).toBeVisible();
-  for (const name of ["People", "Instance settings", "Backup", "Seed proposals"])
+  await expect(page.getByRole("heading", { name: /^(People|Everyone)/ })).toHaveCount(0);
+  for (const name of ["Instance settings", "Backup", "Seed proposals"])
     await expect(page.getByRole("heading", { name, exact: true })).toHaveCount(0);
   await expect(page.getByText("Only an admin can use this page.")).toHaveCount(0);
 });

@@ -60,6 +60,17 @@ describe("the live Report", () => {
     expect(html).toMatch(/<ins>[^<]*three/);
   });
 
+  it("prints an unfilled blank as its label, never its code name", () => {
+    const { html } = report(undefined, {}, (of) => {
+      const p = of("2");
+      p.blanks = { TERM: { label: "Length of term", candidates: ["three", "four"] } };
+      p.edits = { [Object.keys(p.edits)[0]!]: [[4, 5, ["The term is [[TERM]] years."]]] };
+      p.statusHistory = [decided(p, "recommended", 7, 2)];
+    });
+    expect(html).toMatch(/<ins>.*?Length of term/s);
+    expect(text(html)).not.toMatch(/\bTERM\b/);
+  });
+
   it("gives a minority report its own wording and count", () => {
     const { html } = report();
     const minority = region(html, 'aria-label="Minority report #1"');

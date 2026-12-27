@@ -12,6 +12,21 @@ const xml = (text: string): string =>
     .replace(/>/g, "&gt;");
 const unescape = (text: string): string => text.replace(/\\([\\`*_\[\]<>#&~|\-+.)(])/g, "$1");
 
+/** Words of a redline: struck, inserted (underlined) or kept. */
+export type DocxRun = { text: string; change: "del" | "ins" | "same" };
+
+const MARKS = { del: "<w:rPr><w:strike/></w:rPr>", ins: `<w:rPr><w:u w:val="single"/></w:rPr>`, same: "" };
+const redline = (runs: DocxRun[]): string =>
+  `<w:p><w:pPr><w:pStyle w:val="Passage"/></w:pPr>${runs
+    .map(
+      ({ text, change }) =>
+        `<w:r>${MARKS[change]}${text
+          .split("\n")
+          .map((line) => `<w:t xml:space="preserve">${xml(line)}</w:t>`)
+          .join("<w:br/>")}</w:r>`,
+    )
+    .join("")}</w:p>`;
+
 const run = (text: string): string => `<w:r><w:t xml:space="preserve">${xml(text)}</w:t></w:r>`;
 const para = (text: string, style?: string): string =>
   `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}${run(text)}</w:p>`;
@@ -32,11 +47,17 @@ function contents(entries: Array<[number, string]>): string[] {
   ];
 }
 
-function paragraphs(markdown: string): string[] {
+function paragraphs(blocks: Array<string | DocxRun[]>): string[] {
   const out: string[] = [];
   const toc: Array<[number, string]> = [];
   let tocAt = -1;
-  for (const chunk of markdown.trimEnd().split("\n\n")) {
+  for (const chunk of blocks.flatMap((block): Array<string | DocxRun[]> =>
+    typeof block === "string" ? block.trimEnd().split("\n\n") : [block],
+  )) {
+    if (typeof chunk !== "string") {
+      out.push(redline(chunk));
+      continue;
+    }
     const lines = chunk.split("\n");
     const heading = /^(#{1,5}) (.*)$/.exec(chunk);
     if (heading) {
@@ -77,31 +98,34 @@ const field = (instruction: string) => `<w:fldSimple w:instr=" ${instruction} ">
 const part = (tag: "hdr" | "ftr", paragraph: string) => `${HEAD}<w:${tag} ${NS}><w:p>${paragraph}</w:p></w:${tag}>`;
 
 /**
- * A .docx (stored zip of WordprocessingML) from the interim report's Markdown. Every page carries `header` at the top and `footer` with
+ * A .docx (stored zip of WordprocessingML) from a report's Markdown, or from its blocks where some are redlines. Every page carries `header` at the top and `footer` with
  * "Page x of y" at the bottom; a Word table of contents lists the level 2 and 3 headings.
  */
 export function markdownToDocx(
-  markdown: string,
-  { header = "", footer = "" }: { header?: string; footer?: string } = {},
+  markdown: string | Array<string | DocxRun[]>,
+  { header = "", footer = "", at }: { header?: string; footer?: string; at?: Date } = {},
 ): Uint8Array<ArrayBuffer> {
   const rel = (type: string, target: string, id: string) =>
     `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`;
   const relationships = (...items: string[]) =>
     `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items.join("")}</Relationships>`;
-  return storeZip({
-    "[Content_Types].xml": `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`,
-    "_rels/.rels": relationships(rel("officeDocument", "word/document.xml", "rId1")),
-    "word/_rels/document.xml.rels": relationships(
-      rel("styles", "styles.xml", "rId1"),
-      rel("header", "header1.xml", "rId2"),
-      rel("footer", "footer1.xml", "rId3"),
-    ),
-    "word/styles.xml": STYLES,
-    "word/header1.xml": part("hdr", header && smallRun(header)),
-    "word/footer1.xml": part(
-      "ftr",
-      `<w:pPr><w:tabs><w:tab w:val="right" w:pos="9360"/></w:tabs></w:pPr>${footer && smallRun(footer)}<w:r>${small}<w:tab/></w:r>${smallRun("Page ")}${field("PAGE")}${smallRun(" of ")}${field("NUMPAGES")}`,
-    ),
-    "word/document.xml": `${HEAD}<w:document ${NS} ${NS_R}><w:body>${paragraphs(markdown).join("")}<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/></w:sectPr></w:body></w:document>`,
-  });
+  return storeZip(
+    {
+      "[Content_Types].xml": `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`,
+      "_rels/.rels": relationships(rel("officeDocument", "word/document.xml", "rId1")),
+      "word/_rels/document.xml.rels": relationships(
+        rel("styles", "styles.xml", "rId1"),
+        rel("header", "header1.xml", "rId2"),
+        rel("footer", "footer1.xml", "rId3"),
+      ),
+      "word/styles.xml": STYLES,
+      "word/header1.xml": part("hdr", header && smallRun(header)),
+      "word/footer1.xml": part(
+        "ftr",
+        `<w:pPr><w:tabs><w:tab w:val="right" w:pos="9360"/></w:tabs></w:pPr>${footer && smallRun(footer)}<w:r>${small}<w:tab/></w:r>${smallRun("Page ")}${field("PAGE")}${smallRun(" of ")}${field("NUMPAGES")}`,
+      ),
+      "word/document.xml": `${HEAD}<w:document ${NS} ${NS_R}><w:body>${paragraphs(typeof markdown === "string" ? [markdown] : markdown).join("")}<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/></w:sectPr></w:body></w:document>`,
+    },
+    at,
+  );
 }

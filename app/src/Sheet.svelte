@@ -9,6 +9,7 @@
     footer,
     actions,
     wide = false,
+    reading = false,
     beforeClose,
   }: {
     open?: boolean;
@@ -17,11 +18,13 @@
     footer?: Snippet;
     /** Buttons in the header before Close (the editor's Help). */ actions?: Snippet;
     wide?: boolean;
+    /** Opened to be read: focus starts on the body, so the keys scroll it at once. */ reading?: boolean;
     /** Asked before Escape or Close dismisses the sheet; false keeps it open. */ beforeClose?: () => boolean;
   } = $props();
 
   const uid = $props.id();
   let dlg: HTMLDialogElement | undefined = $state();
+  let body: HTMLDivElement | undefined = $state();
 
   function syncClosed(event: Event & { currentTarget: HTMLDialogElement }) {
     // A queued close event can arrive after the dialog has opened again.
@@ -31,8 +34,10 @@
   // Native modal dialog: Esc closes it and focus returns to the opener without any code here.
   $effect(() => {
     if (!dlg) return;
-    if (open && !dlg.open) dlg.showModal();
-    else if (!open && dlg.open) dlg.close();
+    if (open && !dlg.open) {
+      dlg.showModal();
+      if (reading) body?.focus();
+    } else if (!open && dlg.open) dlg.close();
   });
 </script>
 
@@ -60,7 +65,14 @@
       <Icon name="close" />
     </button>
   </header>
-  <div class="body">
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (-1 only: focus on open, not a tab stop) -->
+  <div
+    class="body"
+    bind:this={body}
+    tabindex={reading ? -1 : undefined}
+    role={reading ? "region" : undefined}
+    aria-labelledby={reading ? `${uid}-title` : undefined}
+  >
     {#if open}{@render children()}{/if}
   </div>
   {#if footer && open}

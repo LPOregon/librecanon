@@ -39,7 +39,7 @@
 
 <button type="button" class="btn is-plain is-icon help-btn" aria-label="Help" title="Help" onclick={show}>?</button>
 {#if request}
-  <Sheet bind:open wide title="Help">
+  <Sheet bind:open wide reading title="Help">
     {#await Promise.all([import("./HelpContent.svelte"), request.pages, request.first])}
       <p role="status">Loading…</p>
     {:then [{ default: HelpContent }, pages, first]}

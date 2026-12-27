@@ -22,6 +22,7 @@ ITEM = re.compile(r"^(\([a-z0-9]{1,4}\)|[a-z]\)|\d+\.)\s+")
 PAGENUM = re.compile(r"^\s*\d{1,3}\s*$")
 END_MARK = re.compile(r"^\s*#{3}\s*$")
 SENTENCE_END = re.compile(r"[.:;”\"]$")
+UNFINISHED = re.compile(r"(?:[.:;,?!”\"-]|(?:^|\s)(?:the|a|an|of|to|in|by|for|and|or|with|on|at|from|that|which|as))$")
 
 
 def section_title(rest):
@@ -32,30 +33,44 @@ def section_title(rest):
     return None, rest
 
 
+def lone_title(texts, i):
+    """A section line that is a paragraph by itself: all that follows its number is its title, however long."""
+    s = SECTION.match(texts[i])
+    if not s or not s.group(3) or UNFINISHED.search(s.group(3)) or (i + 1 < len(texts) and texts[i + 1]):
+        return False
+    # A lowercase next line means this one is only the wrapped start of a sentence.
+    return not re.match(r"[a-z]", next((t for t in texts[i + 1:] if t), ""))
+
+
 def blocks(lines):
-    """Yield logical blocks (joined paragraphs) from layout text."""
-    cur = []
-    prev_blank = False
+    """Yield (block, lone title) for each logical block (joined paragraph) of layout text."""
+    texts = []
     for raw in lines:
         line = raw.replace("\f", "").rstrip()
         if END_MARK.match(line):
             break
         if PAGENUM.match(line):
             continue  # page footer; may sit mid-paragraph
-        text = line.strip()
+        texts.append(line.strip())
+    cur = []
+    prev_blank = False
+    lone = False
+    for i, text in enumerate(texts):
         if not text:
             prev_blank = True
             continue
         starts_new = bool(ARTICLE.match(text) or SECTION.match(text) or ITEM.match(text)
                           or re.match(r"^Provisos?:?$", text))
-        heading_done = len(cur) == 1 and ARTICLE.match(cur[0])
+        heading_done = len(cur) == 1 and (lone or ARTICLE.match(cur[0]))
         if cur and (starts_new or heading_done or (prev_blank and SENTENCE_END.search(cur[-1]))):
-            yield join(cur)
+            yield join(cur), lone
             cur = []
+        if not cur:
+            lone = lone_title(texts, i)
         cur.append(text)
         prev_blank = False
     if cur:
-        yield join(cur)
+        yield join(cur), lone
 
 
 def join(parts):
@@ -86,7 +101,7 @@ def split_sentences(par):
 def convert(lines, title):
     out = [f"# {title}", ""]
     started = False
-    for b in blocks(lines):
+    for b, lone in blocks(lines):
         a = ARTICLE.match(b)
         if a:
             started = True
@@ -100,7 +115,7 @@ def convert(lines, title):
             continue
         s = SECTION.match(b)
         if s:
-            t, body = section_title(s.group(3) or "")
+            t, body = (s.group(3), "") if lone else section_title(s.group(3) or "")
             out += [f"### Sec. {s.group(2)}." + (f" {t}" if t else ""), ""]
             if body:
                 out += [split_sentences(body), ""]

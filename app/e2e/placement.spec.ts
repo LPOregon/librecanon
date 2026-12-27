@@ -99,7 +99,7 @@ test("a corrected count shows in the chip, and the history keeps what was first 
     ],
   );
   await page.goto("/#/birthday-party/p/2");
-  await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("8 yes, 3 no, 1 abstain · corrected");
+  await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("8 yes, 3 no, 1 abstain · count corrected");
   await expect(page.getByText("9 yes, 2 no, 1 abstain")).toBeVisible();
   await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstain · Miscopied · source Minutes p\. 2/)).toBeVisible();
 });

@@ -7,6 +7,8 @@ import {
   mayComment,
   mayPropose,
   notOnList,
+  notOnListOwner,
+  unsentWording,
   pendingResume,
   session,
   sessionEpoch,
@@ -17,11 +19,12 @@ import {
 import type { Seen } from "./proposalActivity";
 import type { SetSnapshot } from "./snapshot";
 import { updatedProposals } from "./waiting";
-import { COMMENT_DRAFTS, getCommentForm, writeRecovery } from "./state";
+import { COMMENT_DRAFTS, getCommentForm, listViews, patchListView, readInto, remembered, snapshot, writeRecovery } from "./state";
 
 afterEach(() => {
   session.set(null);
   notOnList.set(false);
+  notOnListOwner.set(undefined);
 });
 
 it("loads only validated current worker identity and roles", async () => {
@@ -73,6 +76,65 @@ it("replaces the rights held when the answer differs, and drops them when the lo
     throw new Error("offline");
   }) as typeof fetch);
   expect(session.get()).toBeNull();
+});
+
+it("an account switch drops the prior person's list search; a failed lookup keeps it", async () => {
+  const answer =
+    (owner: string): typeof fetch =>
+    async () =>
+      Response.json({ name: "Jane", admin: true, roles: {}, activityOwner: owner.repeat(64) });
+  await loadSession(answer("a"));
+  patchListView("set", { query: "notice", filter: "@mine" });
+  await loadSession((async () => Promise.reject(new Error("offline"))) as typeof fetch);
+  await loadSession(answer("a"));
+  expect(listViews.get()["set"]).toMatchObject({ query: "notice", filter: "@mine" });
+  await loadSession(answer("b"));
+  expect(listViews.get()).toEqual({});
+});
+
+it("an account switch to someone not on the list resets too; being taken off the list loses nothing", async () => {
+  const [a, b] = ["a".repeat(64), "b".repeat(64)];
+  const listed = async () => Response.json({ name: "Ann", admin: false, roles: {}, activityOwner: a });
+  const unlisted = (activityOwner: string) => async () => Response.json({ error: "not-on-list", activityOwner }, { status: 403 });
+  await loadSession(listed);
+  patchListView("set", { query: "notice" });
+  const epoch = sessionEpoch();
+  await loadSession(unlisted(a));
+  expect([sessionEpoch(), listViews.get()["set"]?.query]).toEqual([epoch, "notice"]);
+  await loadSession(unlisted(b));
+  expect(sessionEpoch()).toBeGreaterThan(epoch);
+  expect(listViews.get()).toEqual({});
+});
+
+it("a switch to someone not on the list reads an open record again, and a private one not", async () => {
+  const [a, b] = ["a".repeat(64), "b".repeat(64)];
+  const listed = async () => Response.json({ name: "Ann", admin: false, roles: {}, activityOwner: a });
+  const unlisted = async () => Response.json({ error: "not-on-list", activityOwner: b }, { status: 403 });
+  const asked = vi.fn(async () => new Response("", { status: 500 }));
+  vi.stubGlobal("fetch", asked);
+  const settle = () => new Promise((done) => setTimeout(done));
+  for (const [visibility, reads] of [
+    ["public", 1],
+    ["private", 0],
+  ] as const) {
+    await loadSession(listed);
+    await settle();
+    snapshot.set({ visibility } as never);
+    asked.mockClear();
+    await loadSession(unlisted);
+    await settle();
+    expect(asked, visibility).toHaveBeenCalledTimes(reads);
+  }
+  vi.unstubAllGlobals();
+});
+
+it("an account switch drops the prior person's Combined selection", async () => {
+  const answer = (owner: string) => async () => Response.json({ name: "Jane", admin: false, roles: {}, activityOwner: owner.repeat(64) });
+  await loadSession(answer("a"));
+  remembered.set({ set: { ids: ["2"], blanks: {} } });
+  readInto.set({ set: "set", ids: ["2"] });
+  await loadSession(answer("b"));
+  expect([remembered.get(), readInto.get()]).toEqual([{}, null]);
 });
 
 it("a verified account switch clears the prior person's unsent comment and pending save, even with the same display name", async () => {
@@ -497,4 +559,120 @@ it("signOut removes the return key even when clearing the drafts throws", () => 
     () => {},
   );
   expect(kept.data.size).toBe(0);
+});
+
+const OWNER = "c".repeat(64);
+const answer = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
+// Earlier tests here sign out; asking to sign in is what lifts that.
+const signedIn = () => ensureWorkerSession(answer(401, {}), () => {});
+const unlistedAs = (activityOwner: unknown) => answer(403, { error: "not-on-list", activityOwner });
+
+it("keeps an unlisted person's storage owner beside the banner, without making a session of it", async () => {
+  await signedIn();
+  await loadSession(unlistedAs(OWNER));
+  expect([notOnList.get(), notOnListOwner.get(), session.get()]).toEqual([true, OWNER, null]);
+  await loadSession((async () => {
+    throw new Error("offline");
+  }) as typeof fetch);
+  expect(notOnListOwner.get()).toBe(OWNER); // only an answer changes it, as the banner
+  await loadSession(unlistedAs("not an owner"));
+  expect(notOnListOwner.get()).toBeUndefined();
+});
+
+it("drops the unlisted owner when a session is found or the answer is another refusal", async () => {
+  await signedIn();
+  await loadSession(unlistedAs(OWNER));
+  expect(notOnListOwner.get()).toBe(OWNER);
+  await loadSession(answer(200, { name: "Jane", admin: false, roles: {} }));
+  expect(notOnListOwner.get()).toBeUndefined();
+  await loadSession(unlistedAs(OWNER));
+  await loadSession(answer(403, { error: "forbidden", activityOwner: OWNER }));
+  expect([notOnList.get(), notOnListOwner.get()]).toEqual([false, undefined]);
+});
+
+it("sign-out from the not-on-list banner clears that person's drafts and nobody else's", async () => {
+  await signedIn();
+  await loadSession(unlistedAs(OWNER));
+  const mine = `librecanon/draft/${OWNER}/set/doc/adopted/new/1-2/sha`;
+  const theirs = `librecanon/draft/${"d".repeat(64)}/set/doc/adopted/new/1-2/sha`;
+  const items = new Map([
+    [mine, "{}"],
+    [theirs, "{}"],
+  ]);
+  const local = {
+    get length() {
+      return items.size;
+    },
+    key: (i: number) => [...items.keys()][i] ?? null,
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => void items.set(k, v),
+    removeItem: (k: string) => void items.delete(k),
+  };
+  signOut(local, { removeItem: () => {} }, () => {});
+  expect([...items.keys()]).toEqual([theirs]);
+  expect(notOnListOwner.get()).toBeUndefined();
+});
+
+it("lists one person's unsent wording from storage, as plain text to copy", () => {
+  const key = (owner: string, rest: string) => `librecanon/draft/${owner}/larkspur/house-rules/${rest}`;
+  const items: Record<string, string> = {
+    [key(OWNER, "adopted/new/26-29/sha")]: JSON.stringify({
+      text: "A home may also keep one hedgehog.",
+      span: [26, 29],
+      title: "Hedgehogs",
+      body: [
+        { heading: "Why", text: "They are small." },
+        { heading: "Cost", text: "" },
+      ],
+    }),
+    [key(OWNER, "adopted/new/30-31/sha")]: JSON.stringify({ text: "One two three four five six seven eight nine ten." }),
+    [key(OWNER, "adopted/new/40-41/sha")]: JSON.stringify({ removed: true, text: "" }),
+    [key(OWNER, "adopted/new/50-51/sha")]: "not json",
+    [key("d".repeat(64), "adopted/new/1-2/sha")]: JSON.stringify({ text: "somebody else's" }),
+    "librecanon/theme": "dark",
+  };
+  const suggestions = {
+    [JSON.stringify([OWNER, "larkspur", 4])]: { replacement: "Two hedgehogs." },
+    [JSON.stringify(["d".repeat(64), "larkspur", 4])]: { replacement: "somebody else's" },
+  };
+  const found = unsentWording(Object.keys(items), (k) => items[k] ?? null, suggestions, OWNER);
+  expect(found.map(({ label, text }) => [label, text])).toEqual([
+    ["Hedgehogs", "A home may also keep one hedgehog.\n\nWhy\nThey are small."],
+    ["One two three four five six seven eight…", "One two three four five six seven eight nine ten."],
+    ["Two hedgehogs.", "Two hedgehogs."],
+  ]);
+  expect(unsentWording(Object.keys(items), (k) => items[k] ?? null, suggestions, undefined)).toEqual([]);
+});
+
+const draftFor = (value: unknown, owner = OWNER) => {
+  const id = `librecanon/draft/${owner}/set/doc/adopted/new/1-2/sha`;
+  return unsentWording([id], () => JSON.stringify(value), {}, owner).map(({ label, text }) => [label, text]);
+};
+
+it("lists what is readable of a draft with a malformed field", () => {
+  const kept = [["Keep me.", "Keep me."]];
+  expect(draftFor({ text: "Keep me.", motions: "no" })).toEqual(kept);
+  expect(draftFor({ text: "Keep me.", motions: [null, { sections: 3 }, { sections: [null] }] })).toEqual(kept);
+  expect(draftFor({ text: "Keep me.", body: [null] })).toEqual(kept);
+  expect(draftFor({ text: "Keep me.", body: "no" })).toEqual(kept);
+  expect(draftFor({ text: "Keep me.", body: [null, { heading: "Why", text: "Because." }] })).toEqual([
+    ["Keep me. Why Because.", "Keep me.\n\nWhy\nBecause."],
+  ]);
+});
+
+it("labels a draft of motions alone with the first motion's title", () => {
+  expect(draftFor({ motions: [{ sections: [] }, { title: "Buy a hutch", sections: [{ heading: "Why", text: "Cold." }] }] })).toEqual([
+    ["Buy a hutch", "Title\nBuy a hutch\n\nWhy\nCold."],
+  ]);
+});
+
+it("shows a second unlisted account none of the first one's drafts", async () => {
+  await ensureWorkerSession(answer(401, {}), () => {});
+  const other = "d".repeat(64);
+  const key = `librecanon/draft/${OWNER}/set/doc/adopted/new/1-2/sha`;
+  const listed = () => unsentWording([key], () => JSON.stringify({ text: "Mine." }), {}, notOnListOwner.get());
+  await loadSession(unlistedAs(OWNER));
+  expect(listed()).toHaveLength(1);
+  await loadSession(unlistedAs(other));
+  expect([notOnListOwner.get(), listed()]).toEqual([other, []]);
 });

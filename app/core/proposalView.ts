@@ -36,13 +36,23 @@ export function eligibleStatuses(
 /** The date an open, undecided proposal was last held over to, with the reason; null once something later happened to it (SPEC §5). */
 export function heldOver(set: SetSnapshot, p: SnapProposal): { to: string; note?: string | undefined } | null {
   const last = standingState(p).at(-1);
-  return p.state === "open" && !isDecided(set, p) && last?.event === "held-over" && last.to ? { to: last.to, note: last.note } : null;
+  if (p.state !== "open" || isDecided(set, p) || last?.event !== "held-over" || !last.to) return null;
+  // Opening the vote again, or reopening, takes it up: an earlier hold no longer holds it.
+  const votes = [
+    ...(p.considerationHistory ?? []).filter((e) => e.action === "begin"),
+    ...(p.statusHistory ?? []).filter((e) => e.reconsiders !== undefined),
+  ];
+  return votes.some((e) => Number(e.id) > Number(last.id)) ? null : { to: last.to, note: last.note };
 }
 
-/** `heldOver` while its date is still ahead, the day itself included; from the day after, the hold is history (SPEC §5). */
+/** What a hold reads as: still ahead, or its day reached and the proposal back on the list (SPEC §5). */
+export const heldWords = (to: string, today = new Date().toLocaleDateString("en-CA")): string =>
+  to > today ? `Held over until ${fmtDate(to)}` : `Back on the list since ${fmtDate(to)}`;
+
+/** `heldOver` while its date is still ahead; from the day itself the proposal is back on the list (SPEC §5). */
 export function heldNow(set: SetSnapshot, p: SnapProposal, today = new Date().toLocaleDateString("en-CA")): ReturnType<typeof heldOver> {
   const held = heldOver(set, p);
-  return held && held.to >= today ? held : null;
+  return held && held.to > today ? held : null;
 }
 
 /** Before the committee at its next call: open and undecided, and either under consideration or held over to a date. */
@@ -86,7 +96,7 @@ export function foldState(set: SetSnapshot, children: SnapProposal[]): { unfolde
 export const decidedTitle = (e: StatusEntry): string => (e.date ? `Wording decided ${fmtDate(e.date)}` : "Wording decided");
 
 /** "ballot 3", or the name alone when it already says so ("Email ballot 3"). */
-export const ballotLabel = (name: string): string => (/ballot/i.test(name) ? name : `ballot ${name}`);
+export const ballotLabel = (name: string): string => (/^\d+$/.test(name) ? `ballot ${name}` : name);
 
 export const histMeta = (s: StatusEntry): string[] => {
   const out: string[] = [];

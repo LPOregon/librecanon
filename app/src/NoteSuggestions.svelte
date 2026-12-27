@@ -12,7 +12,7 @@
   import { loadPassages, type SuggestionActivity } from "../core/passageClient";
   import type { PassageRecord, WordingSuggestion } from "../core/passageIdeas";
   import { activityChanged, markActivity, markOwnActivity, readActivity } from "../core/proposalActivity";
-  import { separated, sentenceDiff, type BlankPart } from "../core/redline";
+  import { blankWords, separated, sentenceDiff, type BlankPart } from "../core/redline";
   import { hashFor } from "../core/route";
   import { loadSession, mayComment, mayPropose, session } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
@@ -269,7 +269,7 @@
 {/snippet}
 
 {#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
-        {t.blank}
+        {blankWords(t.blank, p.blanks[t.blank])}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
 <section class="suggestions" aria-label={`Suggested wording for #${p.id}`} tabindex="-1" bind:this={section}>

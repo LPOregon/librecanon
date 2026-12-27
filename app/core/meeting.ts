@@ -5,6 +5,7 @@ import { fmtDate } from "./format";
 import { plainLine } from "./outline";
 import { wentWith } from "./proposalActivity";
 import { heldOver, latestRecorded, standingState } from "./proposalView";
+import { plainBlanks } from "./redline";
 import type { ConsiderationEntry, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 /** `since`: the last event before it began; `day`: the date it was started; `last`: the decision Undo reaches; `until`: the last event when it ended. */
@@ -36,7 +37,7 @@ function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
   return doc < 0 ? [Infinity, 0] : [doc, Math.min(...p.edits[set.config.documents[doc]!.id]!.map((e) => e[0]))];
 }
 
-/** What a meeting has to decide, in document order, amendments before what they amend. */
+/** What a meeting has to decide: the top-level items the chair put in report order first, the rest in document order, amendments before what they amend. */
 export function agendaOf(set: SetSnapshot, today: string): string[] {
   const wanted = new Set<string>();
   for (const p of set.proposals) {
@@ -48,12 +49,21 @@ export function agendaOf(set: SetSnapshot, today: string): string[] {
     wanted.add(p.id);
     for (const a of above) if (isDecided(set, a)) wanted.add(a.id);
   }
+  const listed = Array.isArray(set.config["report_order"]) ? (set.config["report_order"] as string[]) : [];
+  // Only a top-level item has a place in the report order; two without one stay as the text has them.
+  const rank = (p: SnapProposal) => {
+    const i = p.parentId === undefined ? listed.indexOf(p.id) : -1;
+    return i < 0 ? listed.length : i;
+  };
   const walk = (parent: string | undefined): string[] =>
     set.proposals
       .filter((p) => p.parentId === parent)
       .map((p) => ({ p, at: place(set, p) }))
       // Not a subtraction: Infinity - Infinity is NaN.
-      .sort(({ p: a, at: x }, { p: b, at: y }) => (x[0] === y[0] ? x[1] - y[1] || a.number - b.number : x[0] < y[0] ? -1 : 1))
+      .sort(
+        ({ p: a, at: x }, { p: b, at: y }) =>
+          rank(a) - rank(b) || (x[0] === y[0] ? x[1] - y[1] || a.number - b.number : x[0] < y[0] ? -1 : 1),
+      )
       .flatMap(({ p }) => [...walk(p.id), p.id]);
   return walk(undefined).filter((id) => wanted.has(id));
 }
@@ -129,11 +139,11 @@ function beyond(a: string[], b: string[]): string[] {
   });
 }
 
-/** What an agreed wording changed, in whole sentences: the ones it has that the wording before it did not, and the other way round. */
-function agreedText(set: SetSnapshot, p: SnapProposal, e: ConsiderationEntry): string {
-  const was = boundWording(set, p, { boundRev: e.fromRev ?? 0, ...(e.fromWording && { wording: e.fromWording }) });
-  const now = boundWording(set, p, e);
-  if (was.kind !== "shown" || now.kind !== "shown") return "";
+/** What the agreements from `first` to `last` changed, in whole sentences: the ones the last has that the wording before the first did not, and the other way round. Null where a wording cannot be shown. */
+function agreedText(set: SetSnapshot, p: SnapProposal, first: ConsiderationEntry, last: ConsiderationEntry): string | null {
+  const was = boundWording(set, p, { boundRev: first.fromRev ?? 0, ...(first.fromWording && { wording: first.fromWording }) });
+  const now = boundWording(set, p, last);
+  if (was.kind !== "shown" || now.kind !== "shown") return null;
   const text = (w: typeof now, docId: string, base: string[]) =>
     applyEdits(base.join("\n"), w.docs.find((d) => d.docId === docId)?.edits ?? [])
       .split("\n")
@@ -146,16 +156,32 @@ function agreedText(set: SetSnapshot, p: SnapProposal, e: ConsiderationEntry): s
     added.push(...beyond(after, before));
     struck.push(...beyond(before, after));
   }
-  const quoted = (lines: string[]) => `“${lines.join(" ")}”`;
-  if (added.length && struck.length) return `, now ${quoted(added)}; was ${quoted(struck)}`;
-  return added.length ? `, adds ${quoted(added)}` : struck.length ? `, strikes ${quoted(struck)}` : "";
+  const quoted = (lines: string[], w: typeof now) => `“${lines.map((l) => plainBlanks(l, () => undefined, w.blanks)).join(" ")}”`;
+  if (added.length && struck.length) return `, now ${quoted(added, now)}; was ${quoted(struck, was)}`;
+  return added.length ? `, adds ${quoted(added, now)}` : struck.length ? `, strikes ${quoted(struck, was)}` : "";
 }
 
 /** An event of the meeting: after it began, and no later than it ended. */
 const inMeeting = (m: Meeting, id: string | undefined): boolean =>
   id !== undefined && Number(id) > m.since && Number(id) <= (m.until ?? Infinity);
 
-/** One line per item the meeting acted on: what stands, newest first, then what was undone or reopened on the way. In the order the results were recorded. */
+/** Results recorded on the meeting's day outside it, and still standing: not in the list, so the page says how many. */
+export function outsideOn(set: SetSnapshot, m: Meeting): number {
+  return set.proposals.reduce((n, p) => {
+    const undone = new Set(p.statusHistory.map((e) => e.reconsiders));
+    const outside = p.statusHistory.filter(
+      (e) =>
+        e.date === m.day &&
+        !inMeeting(m, e.id) &&
+        e.reconsiders === undefined &&
+        !undone.has(e.id) &&
+        defOf(set, e.status)?.decided === true,
+    );
+    return n + (m.day ? outside.length : 0);
+  }, 0);
+}
+
+/** One line per item the meeting acted on, its parts in the order they happened, so it ends on what stands. In the order the results were recorded. */
 export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
   const within = (id: string | undefined) => inMeeting(m, id);
   const why = (note: string | undefined) => (note ? ` (${note.trim().replace(/\.$/, "")})` : "");
@@ -212,14 +238,21 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
     for (const e of p.considerationHistory) {
       if (!within(e.id)) continue;
       if (e.action === "release") add(e.id, `vote closed without a result${why(e.authorization)}`);
-      if (e.action !== "agree") continue;
-      add(e.id, `wording agreed${agreedText(set, p, e)}`);
+    }
+    // Agreed more than once in the meeting is one change: the wording before the first against the one after the last.
+    const agreed = p.considerationHistory.filter((e) => e.action === "agree" && within(e.id)).sort((a, b) => Number(a.id) - Number(b.id));
+    if (agreed.length) {
+      const last = agreed.at(-1)!;
+      const change = agreedText(set, p, agreed[0]!, last);
+      add(last.id, `wording agreed${change || (change === "" && agreed.length > 1 ? ", unchanged in the end" : "")}`);
     }
     // A hold stands until a later one, a decision or a change of state.
     const hold = standingState(p)
       .filter((e) => Number(e.id) <= (m.until ?? Infinity))
       .at(-1);
-    if (hold?.event === "held-over" && within(hold.id) && !decisions.some((e) => Number(e.id) > Number(hold.id)))
+    // Opening the vote later lifts it, as a later decision does.
+    const later = [...decisions, ...p.considerationHistory.filter((e) => e.action === "begin" && within(e.id))];
+    if (hold?.event === "held-over" && within(hold.id) && !later.some((e) => Number(e.id) > Number(hold.id)))
       add(hold.id, `held over until ${fmtDate(hold.to ?? "")}${why(hold.note)}`);
     const withdrawn = gone(p);
     if (withdrawn && !along.has(p.id)) {
@@ -229,10 +262,9 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
       add(withdrawn.id, `withdrawn${rest}${withParent(p) ? "" : why(withdrawn.note)}`);
     }
     if (!stands.length && misclicksOnly) continue;
-    stands.sort((a, b) => b.id - a.id);
-    past.sort((a, b) => a.id - b.id);
-    const parts = [...stands, ...past].map((x) => x.text);
-    out.push({ id: (stands[0] ?? past.at(-1))!.id, text: `#${p.id} ${p.title}: ${parts.join("; ")}` });
+    const parts = [...stands, ...past].sort((a, b) => a.id - b.id).map((x) => x.text);
+    // Placed among the lines by the newest thing that stands.
+    out.push({ id: Math.max(...(stands.length ? stands : past).map((x) => x.id)), text: `#${p.id} ${p.title}: ${parts.join("; ")}` });
   }
   return out.sort((a, b) => a.id - b.id).map((x) => x.text);
 }

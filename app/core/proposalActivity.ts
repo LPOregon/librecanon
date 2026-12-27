@@ -3,7 +3,7 @@ import { ACTIVITY_PREFIX } from "./activityKeys";
 import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDraft";
 import { sha256Hex } from "./hash";
 import { session, whoami, type Session } from "./session";
-import type { SnapProposal } from "./snapshot";
+import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 const ACTIVITY_SECTIONS = ["wording", "comments", "suggestions", "amendments"] as const;
 export type ActivitySection = (typeof ACTIVITY_SECTIONS)[number];
@@ -141,6 +141,29 @@ const visitOf = (p: Pick<SnapProposal, "revision" | "status" | "comments">): Vis
 /** True when this browser opened the proposal before and its revision, status or comments (added or withdrawn) changed since; never on a first visit. */
 export function updatedSince(seen: Seen, p: Pick<SnapProposal, "revision" | "status" | "comments">): boolean {
   return seen.visit !== undefined && JSON.stringify(seen.visit) !== JSON.stringify(visitOf(p));
+}
+/**
+ * What changed since the last visit, in words and in a fixed order; empty on a first visit.
+ * `shown` is the row's line of activity (ProposalActivity): what it already says is not said again.
+ */
+export function changesSince(
+  set: SetSnapshot,
+  seen: Seen,
+  p: SnapProposal,
+  shown: { wording?: number | undefined; comments?: string | undefined } = {},
+): string[] {
+  if (seen.visit === undefined) return [];
+  const [revision, status, comments, withdrawn] = seen.visit;
+  const [nowRevision, nowStatus, nowComments, nowWithdrawn] = visitOf(p);
+  const def = set.config.statuses.find((s) => s.id === nowStatus);
+  const label = (def?.label ?? nowStatus).toLowerCase();
+  const added = nowComments - comments;
+  return [
+    ...(status === nowStatus ? [] : [def?.decided ? label : `status changed to ${label}`]),
+    ...(revision === nowRevision || shown.wording !== undefined ? [] : ["wording changed"]),
+    ...(added > 0 && !shown.comments ? [`${added} new ${added === 1 ? "comment" : "comments"}`] : []),
+    ...(nowWithdrawn > withdrawn ? ["comment withdrawn"] : []),
+  ];
 }
 
 /** The event that withdrew a proposal still withdrawn. */

@@ -94,7 +94,7 @@ test("nobody signed in sees only the sign-in prompt and the configuration check"
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Configuration check" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "People" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(People|Everyone)/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Backup" })).toHaveCount(0);
 });
 
@@ -1336,7 +1336,7 @@ test.describe("New term", () => {
     let reads = 0;
     await patch(page, (snapshot) => {
       const birthdayPartySet = snapshot.sets.find((set: { id: string }) => set.id === "birthday-party");
-      birthdayPartySet.config.convention = { name: "2027 Convention", date: "2027-04-17" };
+      birthdayPartySet.config.convention = { name: "2027 Convention", date: "2026-04-17" };
       // The fixture has no proposal in a package status. Mark #5 (id 2) as recommended so the close list has a Recommended group.
       const two = birthdayPartySet.proposals.find((p: { id: string }) => p.id === "2");
       Object.assign(two, {
@@ -1379,7 +1379,7 @@ test.describe("New term", () => {
     await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(
       /# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/,
     );
-    await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2027-04-17 (2027 Convention)");
+    await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2026-04-17 (2027 Convention)");
     // What the import would change is listed before it is sent: the stored wording struck, the pasted wording added.
     const changes = newTerm(page).locator("details", { hasText: /passages? would change/ });
     await changes.locator("summary").click();
@@ -1395,7 +1395,7 @@ test.describe("New term", () => {
     expect(req.body).toMatchObject({ set: "birthday-party", doc: "bylaws" });
     expect(req.body["expectedSha"]).toMatch(/^[0-9a-f]{64}$/);
     expect(req.body["text"]).toMatch(
-      /^---\ntitle: The Birthday Party Bylaws\nsource: https:\/\/\S+\nadopted: "2027-04-17 \(2027 Convention\)"\n---\n\n# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/,
+      /^---\ntitle: The Birthday Party Bylaws\nsource: https:\/\/\S+\nadopted: "2026-04-17 \(2027 Convention\)"\n---\n\n# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/,
     );
   });
 
@@ -1471,8 +1471,11 @@ test.describe("New term", () => {
     await expect(newTerm(page).getByText("This set has used that cycle name before.")).toBeVisible();
     await expect(close).toBeDisabled();
     await newTerm(page).getByLabel("New cycle").fill("2029");
+    const choices = newTerm(page).getByRole("group", { name: /^Carry or close #/ });
+    await expect(choices.first()).toBeVisible();
+    for (const r of await choices.all()) await r.getByText("Close", { exact: true }).click();
     await newTerm(page).getByRole("group", { name: "Carry or close #1", exact: true }).getByText("Carry", { exact: true }).click();
-    await newTerm(page).getByLabel("Passed first: carry it to be ratified").check();
+    await newTerm(page).getByLabel("It passed the first of the two votes it needs: carry it to be ratified").check();
     await expect(newTerm(page).getByLabel("Status to carry #1 in", { exact: true })).toHaveValue("ratify");
     await newTerm(page).getByLabel("What became of #5", { exact: true }).fill("Not reached");
     await close.click();
@@ -1487,9 +1490,10 @@ test.describe("New term", () => {
     const req = sent.find((x) => x.path === "/api/admin/new-term")!;
     expect(req.body).toMatchObject({
       set: "birthday-party",
-      expected: { cycle: "2027", convention: { name: "2027 Convention", date: "2027-04-17" } },
+      expected: { cycle: "2027", convention: { name: "2027 Convention", date: "2026-04-17" } },
       cycle: "2029",
       convention: null,
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     expect(typeof req.body["expectedDataVersion"]).toBe("number");
     const rows = req.body["rows"] as Array<Record<string, unknown>>;
@@ -1615,6 +1619,8 @@ test.describe("New term", () => {
     await expect(page.getByRole("row", { name: /Bea Member/ })).toBeVisible();
     const confirmClear = async () => {
       await scope.getByRole("button", { name: "Clear this committee's roles…" }).click();
+      await expect(page.getByRole("dialog", { name: "Clear this committee's roles?" })).toContainText("Bea Member: Member");
+      await expect(page.getByRole("dialog", { name: "Clear this committee's roles?" })).toContainText("you will need their email address");
       await page
         .getByRole("dialog", { name: "Clear this committee's roles?" })
         .getByRole("button", { name: "Clear this committee's roles", exact: true })
@@ -1637,7 +1643,7 @@ test.describe("New term", () => {
     await scope.getByRole("button", { name: "Rules re-confirmed" }).click();
     await page.reload();
     await scope.getByRole("link", { name: "Add the incoming chair in People" }).click();
-    await expect(page.getByRole("heading", { name: "People", exact: true })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "People of The Birthday Party", exact: true })).toBeFocused();
   });
 
   test("a refused close reads the record again and says why", async ({ page }) => {
@@ -1658,6 +1664,66 @@ test.describe("New term", () => {
     await expect(page.getByRole("button", { name: "Close the cycle…" })).toBeEnabled();
   });
 
+  test("the import keeps one line per stored line, says its result under its document, and opens no future date", async ({ page }) => {
+    await setUp(page);
+    await patch(page, (snap) => {
+      birthdayParty(snap).config.convention = { name: "Annual Meeting", date: "2999-03-20" };
+    });
+    await page.reload();
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download a backup" }).click();
+    await download;
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
+    await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("");
+    await page.getByLabel("I checked the difference; import this text.").check();
+    const go = page.getByRole("button", { name: `Import ${DOC}` });
+    await expect(go).toBeDisabled();
+    const changes = newTerm(page).locator("details", { hasText: /passages? would change/ });
+    await changes.locator("summary").click();
+    await expect(changes.locator("del").nth(1)).toBeVisible();
+    await expect(newTerm(page).locator("p.notice.is-info", { hasText: "Check before importing: this text has" })).toBeVisible();
+    await page.getByLabel(`Adopted (when and by whom), ${DOC}`).fill("2026-12-01 (Special meeting)");
+    await go.click();
+    await expect(page.getByRole("region", { name: DOC }).getByText(`${DOC}: import finished.`)).toBeVisible();
+  });
+
+  test("an empty Adopted box is the only thing missing, and says so", async ({ page }) => {
+    await setUp(page);
+    await patch(page, (snap) => {
+      birthdayParty(snap).config.convention = { name: "Annual Meeting", date: "2999-03-20" };
+    });
+    await page.reload();
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download a backup" }).click();
+    await download;
+    const why = newTerm(page).getByText("Say when and by whom this text was adopted.");
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
+    await expect(page.getByLabel("I checked the difference; import this text.")).toBeVisible();
+    await expect(why).toHaveCount(0); // the difference is still unticked
+    await page.getByLabel("I checked the difference; import this text.").check();
+    await expect(why).toBeVisible();
+    await page.getByLabel(`Adopted (when and by whom), ${DOC}`).fill("2026-12-01 (Special meeting)");
+    await expect(why).toHaveCount(0);
+  });
+
+  test("every recommended row without an outcome is marked adopted at once, and the close carries the local day", async ({ page }) => {
+    const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }]);
+    await closeReady(page);
+    await expect(newTerm(page).getByText("Suggested: carry what the committee never decided")).toBeVisible();
+    await newTerm(page).getByRole("button", { name: "Mark every recommended proposal: Adopted at convention" }).click();
+    await expect(newTerm(page).getByLabel("What became of #5", { exact: true })).toHaveValue("Adopted at convention");
+    await expect(
+      newTerm(page)
+        .getByRole("status")
+        .filter({ hasText: /^Marked \d+\./ }),
+    ).toBeVisible();
+    await newTerm(page).getByLabel("New cycle").fill("2029");
+    await newTerm(page).getByRole("button", { name: "Close the cycle…" }).click();
+    await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
+    const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+    await expect.poll(() => sent.find((x) => x.path === "/api/admin/new-term")?.body["date"]).toBe(today);
+  });
+
   test("the same text again is reported as nothing changed", async ({ page }) => {
     await setUp(page, [{ path: "/api/admin/import-document", json: { ok: true, changed: false, dataVersion: null } }]);
     await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
@@ -1672,7 +1738,14 @@ test("Admin has a section nav that jumps to a section and focuses its heading", 
   await mockRoster(page, []);
   await page.goto("/#/birthday-party/admin");
   const nav = page.getByRole("navigation", { name: "Admin sections" });
-  await expect(nav.getByRole("button")).toHaveText(["People", "Committee settings", "Configuration check", "Backup", "New term"]);
+  await expect(nav.getByRole("button")).toHaveText([
+    "People",
+    "Committee settings",
+    "Configuration check",
+    "Backup",
+    "Adopted text changed",
+    "New term",
+  ]);
   await nav.getByRole("button", { name: "Backup" }).click();
   await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeFocused();
   await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeInViewport();
@@ -1773,4 +1846,40 @@ test("a person's rarer actions are under More on their row", async ({ page }) =>
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Rename Bea Member" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Rename Bea Member" })).toBeVisible();
+});
+
+test("people who cannot sign in are named where the answer reports them", async ({ page }) => {
+  await signIn(page, admin);
+  await page.route(/\/api\/members(\?|$)/, (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === "GET"
+          ? {
+              people: [{ id: 7, name: "Bea Member", role: "member", admin: false }],
+              drift: { since: "2026-11-20T12:00:00.000Z", step: "tidy" },
+            }
+          : route.request().postDataJSON().action === "unmatched"
+            ? { unmatched: [{ id: 7, name: "Bea Member" }] }
+            : { ok: true, signIn: { tidied: 0, held: 0, missing: 1 } },
+    }),
+  );
+  await page.goto("/#/birthday-party/admin");
+  await page.locator(".notice").getByRole("button", { name: "Check sign-in list" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Bea Member cannot sign in: add their address again." })).toBeVisible();
+});
+
+test("an export cancelled once by another write is run again by itself", async ({ page }) => {
+  await signIn(page, admin);
+  await mockExport(page);
+  let refused = false;
+  await page.route("**/api/admin/export/page", (route) => {
+    if (refused) return route.fallback();
+    refused = true;
+    return route.fulfill({ status: 409, json: { error: "backup-version-changed" } });
+  });
+  await page.goto("/#/birthday-party/admin");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
+  await download;
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });

@@ -116,3 +116,20 @@ for (const width of [360, 820, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 }
+
+test("Help scrolls by keyboard as soon as it opens", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/#/birthday-party/text");
+  const opener = page.getByRole("button", { name: "Help", exact: true });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  const body = page.getByRole("dialog", { name: "Help", exact: true }).locator(".body");
+  await expect(body.getByRole("heading").first()).toBeVisible();
+  await expect(body).toBeFocused();
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+});

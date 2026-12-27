@@ -9,8 +9,8 @@
     joinedHunks,
     continuedBlocks,
     type RunChunk,
-    insertionContext,
-    ownHeading,
+    insertionContexts,
+    blankWords,
     mergedBlankValue,
     lineParts,
     peeled,
@@ -92,6 +92,7 @@
     scopedBlanks?: Record<string, Record<string, BlankDef>>;
     scopedPicks?: Record<string, Record<string, string>>;
     onScopedPick?: (id: string, name: string, candidate: string) => void;
+    /** Every blank unfilled, whatever is picked: what was filed. */
     literalBlanks?: boolean;
     proposalView?: boolean;
     proposed?: boolean;
@@ -128,11 +129,6 @@
 
   type Piece = { kind: "base"; start: number; end: number } | { kind: "hunk"; hunk: Hunk; index: number };
 
-  /** Each change drawn to the change drawn before it. */
-  const hunkAbove = $derived.by(() => {
-    const shown = pieces.flatMap((x) => (x.kind === "hunk" ? [x.hunk] : []));
-    return new Map(shown.map((h, k) => [h, shown[k - 1]] as const));
-  });
   /** Editing in place keeps each change apart: the editor's slot sits between the adopted paragraphs. */
   const inPlace = $derived(!!(editor || coverage));
   /** The paragraph a change is drawn inside. Proposed wording needs it only for an insertion: any other change it prints whole, saying what it strikes. */
@@ -178,6 +174,15 @@
       }
       return start < end ? [{ kind: "base", start, end }] : [];
     });
+  });
+
+  const shownHunks = $derived(pieces.flatMap((x) => (x.kind === "hunk" ? [x.hunk] : [])));
+  /** Each change drawn to the change drawn before it. */
+  const hunkAbove = $derived(new Map(shownHunks.map((h, k) => [h, shownHunks[k - 1]] as const)));
+  /** The adopted paragraph printed beside each insertion to show where it goes. */
+  const contexts = $derived.by(() => {
+    const found = insertionContexts(base, segments, shownHunks, proposed);
+    return new Map(shownHunks.map((h, k) => [h, found[k]!] as const));
   });
 
   /** Changes only: whether the run at `pieces[i]` is a gap with a button. The runs before the first and after the last change are left off the proposal's own views. */
@@ -268,6 +273,10 @@
       : Object.hasOwn(picks, name)
         ? picks[name] || undefined
         : undefined;
+  const defFor = (name: string, owners: string[]): BlankDef | undefined => {
+    const own = scopedBlanks ? owners.map((id) => scopedBlanks[id]) : [blanks];
+    return own.find((defs) => defs && Object.hasOwn(defs, name))?.[name];
+  };
   const participants = (s: Extract<Changed, { kind: "conflict" }>) =>
     s.sides.filter(({ id }) => !s.clash || s.clash.includes(id)).map(({ id }) => named?.[id] ?? idLabel(id));
 </script>
@@ -277,9 +286,8 @@
     {#if "blank" in t}
       {@const sources = t.owners ?? owners}
       {@const value = valueFor(t.blank, sources)}
-      {#if literalBlanks || (scopedBlanks && sources.length === 0)}{`[[${t.blank}]]`}
-      {:else if value !== undefined}<span class="blank">{value}</span>
-      {:else}<span class="blank is-empty">{t.blank}</span>{/if}
+      {#if value !== undefined && !literalBlanks}<span class="blank">{value}</span>
+      {:else}<span class="blank is-empty">{blankWords(t.blank, defFor(t.blank, sources))}</span>{/if}
     {:else}{t.text}{/if}
   {/each}
 {/snippet}
@@ -512,14 +520,10 @@
 
 {#snippet hunkBlock(h: Hunk, index: number, headed = proposalView)}
   {@const joined = joinedTo(h)}
+  {@const [drawnFrom, drawnTo] = joined ?? [h.baseStart, h.baseEnd]}
   {@const wording = proposed && h.segments.every((s) => s.kind === "edit") ? proposedWording(base, h, proposalView) : null}
   {@const insertion = wording ? wording.insertion : proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit")}
-  <!-- A new section needs no paragraph of the one before it: stripped of its heading, that read as the article's own words. -->
-  <!-- In proposed wording nothing is marked, so the old paragraph above a new section would read as part of what is proposed. -->
-  {@const near = insertion && !joined && !(proposed && ownHeading(base, h)) ? insertionContext(base, h.baseStart) : null}
-  <!-- A paragraph that another change rewrites is shown there, not a second time here in its old words. -->
-  {@const context =
-    near && !segments.some((s) => s.kind !== "base" && s.base[0] < s.base[1] && s.base[0] < near[1] && s.base[1] > near[0]) ? near : null}
+  {@const context = insertion && !joined ? contexts.get(h) : null}
   {@const hidden = h.segments.some((s) => covered(...s.base, s.kind === "edit" ? s.lines : undefined))}
   {#if headed}
     <!-- A heading the change before this one has just shown as renamed is not printed a second time above the next change. -->
@@ -547,7 +551,7 @@
     data-base-end={h.baseEnd}
     data-parent-relative={parentRelative ? "" : undefined}
     data-owners={hunkIds(h).join(" ")}
-    data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}
+    data-editor-preview-focus={focusBaseLine !== undefined && drawnFrom <= focusBaseLine && focusBaseLine <= drawnTo ? "" : undefined}
   >
     {@render note(
       hunkIds(h),

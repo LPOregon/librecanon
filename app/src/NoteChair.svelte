@@ -10,7 +10,7 @@
   import { fmtDate } from "../core/format";
   import { IN_ERROR } from "../core/meeting";
   import { deriveState } from "../core/deriveState";
-  import { dropsOf, heldOver, reopensAbove } from "../core/proposalView";
+  import { ballotLabel, dropsOf, heldOver, reopensAbove } from "../core/proposalView";
   import { markOwnActivity } from "../core/proposalActivity";
   import { conflictMap, packageList } from "../core/report";
   import { hashFor } from "../core/route";
@@ -45,6 +45,8 @@
       busy: boolean;
       sending: (on: boolean) => void;
       go: (id: string) => void;
+      /** A form opened in the bar, which made the bar taller. */
+      opened?: () => void;
     };
     /** A meeting is running and its bar is on another item. */
     otherItem?: boolean;
@@ -54,7 +56,14 @@
   // The person's own day, never the Worker's UTC day: that reads as tomorrow in the evening.
   const today = () => new Date().toLocaleDateString("en-CA");
 
-  const step = $derived(stepOf(set, p, role, !!meeting));
+  /** A decision already made is being recorded: the results stand open with no vote opened here, as the meeting's bar has them. */
+  let already = $state(false);
+  const step = $derived(stepOf(set, p, role, !!meeting || already));
+  /** Nothing to offer without a result this set records for it. */
+  const recordable = $derived.by(() => {
+    const open = stepOf(set, p, role, true);
+    return open.kind === "open" && open.outcomes.length > 0;
+  });
   let form = $state<"result" | "hold" | "close" | "reopen" | "correct" | null>(null);
   /** The outcome being recorded, by status id. */
   let chosen = $state("");
@@ -68,6 +77,9 @@
   // A form the record no longer allows is dropped, not kept for when it does again.
   $effect(() => {
     if (form !== null && !applies) form = null;
+  });
+  $effect(() => {
+    if (already && (p.locked || step.kind !== "open")) already = false;
   });
   /** What the open form is about: the wording, or the decision and what goes with it. */
   const stands = $derived.by(() => {
@@ -104,6 +116,8 @@
       if (held) void show(".trio input").then(() => keepFocus());
     });
   });
+  /** Several results are often copied from one sitting: the last one's date and name are one press away, for this visit only. */
+  const again = $derived(!meeting && $lastSitting?.set === set.id ? $lastSitting : null);
   const dateError = $derived(outcome ? dateProblem(date, today()) : null);
   const STALE_RESULT = "Its wording changed since this page was read. Read it again, then record the result.";
   const REOPEN_AGAIN = "What this reopens has changed. Read it again, then reopen.";
@@ -218,6 +232,7 @@
       });
       if (out.kind === "saved" || out.kind === "saved-refresh-failed") {
         form = null;
+        already = false;
         // A fold rewrites the parent: its new wording is this person's own act, not news to them.
         const parent = set.proposals.find((x) => x.id === out.data["parent"]);
         if (parent && typeof out.data["revision"] === "number")
@@ -290,19 +305,18 @@
     chosen = status;
     bound = stands;
     error = null;
-    // Several results are often copied from one sitting: its date and ballot name come back, for this visit only.
-    const last = which === "result" && !meeting && lastSitting.get()?.set === set.id ? lastSitting.get() : null;
-    date = last?.date ?? today();
+    date = today();
     until = source = reason = "";
     confirming = false;
-    ballot = last?.ballot ?? "";
+    ballot = "";
     why = which === "close" ? reopenedWhy(p) : "";
     seed = { ballot, why };
     const was = which === "correct" && step.kind === "decided" ? step.count : null;
     count = was ? { yes: String(was.yes), no: String(was.no), abs: String(was.abstain) } : { yes: "", no: "", abs: "" };
     countTouched = tried = false;
     // The whole form, not only its first field, clear of the meeting's bar.
-    void show("input").then(() => meeting || section?.scrollIntoView({ block: "nearest" }));
+    // In the meeting the bar has just grown over the text: the paragraph under decision is brought back above it.
+    void show("input").then(() => (meeting ? meeting.opened?.() : section?.scrollIntoView({ block: "nearest" })));
   };
   const back = () => {
     const was = form === "result" ? `status:${chosen}` : form;
@@ -338,7 +352,6 @@
     if (dateError) return void show('input[type="date"]');
     if (manner === "tally" && (!countOk(count) || noVotes(manner, count, []))) return void show('.trio [aria-invalid="true"]');
     if (moved(STALE_RESULT)) return;
-    if (!meeting) lastSitting.set({ set: set.id, date, ballot: ballot.trim() });
     const how = voteCount(manner, count, []);
     const { id: status, label } = outcome;
     const body = {
@@ -362,10 +375,13 @@
           ? ` It is folded into #${parentId} when you go on.`
           : ` The chair still has to fold it into #${parentId}.`;
     const said = `#${id} recorded as ${label}, ${mannerText(how)}.${later}`;
+    // Taken now: offered as "Same as the last one" only if this result is saved.
+    const sitting = { set: set.id, date, ballot: ballot.trim() };
     const recorded = await send((post) => post("/api/status", body), folds ? null : said, {
       decided: "A result is already recorded.",
       "stale-revision": STALE_RESULT,
     });
+    if (!meeting && (recorded === "saved" || recorded === "saved-refresh-failed")) lastSitting.set(sitting);
     meeting?.done(id, recorded, (now, q) => {
       const standing = standingDecision(now, q);
       // The Worker adds "as amended" itself, so it is not part of what was sent.
@@ -650,6 +666,20 @@
       <div class="toolbar">
         <button type="button" class="btn" disabled={off} onclick={() => void openVote(reopens)}>Open the vote</button>
         {@render opens("hold", "Hold over")}
+        {#if !meeting && !reopens.length && recordable}
+          <button
+            type="button"
+            class="btn is-plain"
+            data-opens="already"
+            disabled={off}
+            onclick={() => {
+              already = true;
+              void show("[data-opens^='status:']");
+            }}
+          >
+            Record a decision already made
+          </button>
+        {/if}
       </div>
       {#if !meeting}
         <p class="meta">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
@@ -658,6 +688,18 @@
       {#if otherItem && step.outcomes.length}<p class="meta">This is #{p.id}, not the item in the bar.</p>{/if}
       {#if outcome}
         <div class="fields">
+          {#if again}
+            <button
+              type="button"
+              class="btn is-plain"
+              onclick={() => {
+                date = again.date;
+                ballot = again.ballot;
+              }}
+            >
+              Same as the last one: {fmtDate(again.date)}{again.ballot ? `, ${ballotLabel(again.ballot)}` : ""}
+            </button>
+          {/if}
           {#if !meeting}
             <label class="field">
               <span>Decided on</span>
@@ -672,8 +714,8 @@
               {#if dateError}<span class="error" id="{uid}-date" aria-hidden="true">Decided on {dateError}.</span>{/if}
             </label>
             <label class="field">
-              <span>Ballot or meeting</span>
-              <input type="text" maxlength="200" placeholder="optional" autocomplete="off" bind:value={ballot} />
+              <span>Decided at or by</span>
+              <input type="text" maxlength="200" placeholder="optional, e.g. email, 3 Dec meeting" autocomplete="off" bind:value={ballot} />
             </label>
           {/if}
           {#if !meeting || outcome.in_package}{#each rivals as r (r.id)}{@render rivalLine(r)}{/each}{/if}
@@ -718,7 +760,20 @@
         {:else}
           <p class="meta">This set has no result to record for this kind of proposal.</p>
         {/if}
-        {#if step.chair}
+        {#if already}
+          <div class="toolbar">
+            <button
+              type="button"
+              class="btn is-plain"
+              onclick={() => {
+                already = false;
+                void show("[data-opens='already']");
+              }}
+            >
+              Back
+            </button>
+          </div>
+        {:else if step.chair}
           <div class="toolbar">
             {@render opens("hold", "Hold over")}
             {#if !meeting}{@render opens("close", "Close the vote")}{/if}
@@ -742,7 +797,9 @@
       {/if}
     {/if}
     {#if meeting && form === null && amendable(p)}
-      <a class="btn is-plain" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>Propose another version</a>
+      <a class="btn is-plain" aria-label="Propose another version" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>
+        Another version
+      </a>
     {/if}
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
     {#if unsure && !pageRecovers}<RecoveryBar />{/if}

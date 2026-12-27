@@ -1369,8 +1369,8 @@ template:
   await expect(page.getByRole("heading", { name: `#${c} — Offer a late substitute` })).toBeVisible();
   await expect(page.getByRole("heading", { name: `#${a} — Extend the deadline` })).toHaveCount(0);
   await expect(page.getByText("Late recommendation rationale.")).toBeVisible();
-  await expect(page.locator("del").first()).toContainText("ten days");
-  await expect(page.locator("ins").first()).toContainText("forty days");
+  await expect(page.locator("del").first()).toHaveText("ten");
+  await expect(page.locator("ins").first()).toHaveText("forty");
   await page.pdf({ path: testInfo.outputPath("supplement.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
   await page.getByRole("radio", { name: "Complete report" }).check({ force: true });
   await expect(page.getByRole("heading", { name: `#${b} — Choose a different deadline` })).toBeVisible();
@@ -1391,6 +1391,25 @@ template:
   } finally {
     await reader.close();
   }
+});
+
+test("Publish re-reads the record before the first Confirm", async ({ page, request }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/birthday-party/reports");
+  await expect(page.getByRole("button", { name: "Publish edition…" })).toBeVisible();
+  // Another session writes after this tab loaded.
+  const written = await post(request, ADMIN_EMAIL, "/api/comment", { set: "birthday-party", number: 1, body: "While you were away." });
+  expect(written.status()).toBe(201);
+  const headers = { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) };
+  const { revision } = await (await request.get("/api/snapshot", { headers })).json();
+  let sent: number | undefined;
+  await page.route("**/api/editions", (route) => {
+    sent = route.request().postDataJSON().expectedRevision;
+    return route.abort();
+  });
+  await page.getByRole("button", { name: "Publish edition…" }).click();
+  await page.getByRole("dialog", { name: "Publish edition" }).getByRole("button", { name: "Confirm publication" }).click();
+  await expect.poll(() => sent).toBe(revision);
 });
 
 test("the chair records a carried cut and corrects a count; a member sees neither control, and both survive a reload", async ({ page }) => {
@@ -1758,6 +1777,7 @@ statuses:
   await page.getByRole("button", { name: "Download a backup" }).click();
   await download;
   await page.getByLabel("Published text, NT Bylaws").fill(TEXT.replace("Four.", "Vier."));
+  await page.getByLabel("Adopted (when and by whom), NT Bylaws").fill("2026-12-01 (Special meeting)");
   const confirm = page.getByLabel("I checked the difference; import this text.");
   if (await confirm.isVisible()) await confirm.check();
   await page.getByRole("button", { name: "Import NT Bylaws" }).click();
@@ -1768,7 +1788,7 @@ statuses:
     .getByRole("group", { name: `Carry or close #${number}`, exact: true })
     .getByText("Carry", { exact: true })
     .click();
-  await page.getByLabel("Passed first: carry it to be ratified").check();
+  await page.getByLabel("It passed the first of the two votes it needs: carry it to be ratified").check();
   await page.getByRole("button", { name: "Close the cycle…" }).click();
   await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
   const done = page.getByText(/^Done: 1 proposal closed; the cycle is now 2029\. Carried forward: #\d+ as #\d+ \(\w+\)\.$/);
@@ -1853,6 +1873,7 @@ statuses:
   await page.getByRole("button", { name: "Download a backup", exact: true }).click();
   await restore;
   await page.getByLabel("Published text, Archive Bylaws").fill(original.replace("Four.", "Vier."));
+  await page.getByLabel("Adopted (when and by whom), Archive Bylaws").fill("2026-12-01 (Special meeting)");
   await page.getByRole("button", { name: "Import Archive Bylaws" }).click();
   await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
   await page.getByLabel("New cycle", { exact: true }).fill("2029");
@@ -2527,13 +2548,70 @@ statuses:
   await press("End meeting");
   const list = page.getByRole("region", { name: /^For the minutes/ }).getByRole("listitem");
   await expect(list).toHaveText([
-    // The undone result stays as a note on the line that stands (SPEC §5, For the minutes).
-    `#${amendment.id} Thirty instead: Adopted, without objection; folded into #${main.id}; was Rejected, by consensus, reopened (Recorded in error)`,
+    // Each line runs in the order things happened and ends on what stands; the undone result stays as a note (SPEC §5, For the minutes).
+    `#${amendment.id} Thirty instead: was Rejected, by consensus, reopened (Recorded in error); Adopted, without objection; folded into #${main.id}`,
     `#${main.id} Extend the deadline: Recommended, without objection · as amended`,
     new RegExp(
-      `^#${speech.id} Shorter speeches: Not recommended, .*2.*5.*1.*; wording agreed, now “A speech may last four minutes\\.”; was “A speech may last three minutes\\.”$`,
+      `^#${speech.id} Shorter speeches: wording agreed, now “A speech may last four minutes\\.”; was “A speech may last three minutes\\.”; Not recommended, .*2.*5.*1.*$`,
     ),
   ]);
   await page.reload();
   await expect(list).toHaveCount(3);
+});
+
+test("text adopted during the year is imported under Adopted text changed: the year stays open and the proposal shows behind", async ({
+  page,
+  request,
+}) => {
+  const TEXT = "# Mid Bylaws\n\n## Article I – Name\n\nOne.\nTwo.\nThree.\nFour.\nFive.\n";
+  const config = `v: 2
+id: mid
+name: Mid Committee
+short: MID
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Mid Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+`;
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": TEXT } })).status()).toBe(201);
+  // An admin files only where they hold a role.
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'mid', 'chair')`);
+  const baseSha = createHash("sha256").update(TEXT).digest("hex");
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+    set: "mid",
+    title: "Spanish four",
+    sections: [],
+    changes: [{ doc: "bylaws", baseSha, text: TEXT.replace("Four.", "Cuatro.") }],
+  });
+  expect(filed.status()).toBe(201);
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/mid/admin");
+  await page.getByRole("button", { name: "Import changed text…" }).click();
+  // The innermost: Admin's own section holds this one, and its own "Download a backup".
+  const section = page.locator("section", { has: page.getByRole("heading", { name: "Adopted text changed" }) }).last();
+  const download = page.waitForEvent("download");
+  await section.getByRole("button", { name: "Download a backup" }).click();
+  await download;
+  await section.getByLabel("Published text, Mid Bylaws").fill(TEXT.replace("Four.", "Vier."));
+  await section.getByLabel("Adopted (when and by whom), Mid Bylaws").fill("2026-12-01 (Special meeting)");
+  const confirm = section.getByLabel("I checked the difference; import this text.");
+  if (await confirm.isVisible()) await confirm.check();
+  await section.getByRole("button", { name: "Import Mid Bylaws" }).click();
+  await expect(section.getByText("Done: the published text is imported.")).toBeVisible();
+  await expect(section.getByRole("heading", { name: "Close the cycle" })).toHaveCount(0);
+  const snapshot = await (await page.request.get("/api/snapshot")).json();
+  const set = snapshot.sets.find((s: { id: string }) => s.id === "mid");
+  expect(set.config.cycle).toBe("2027");
+  expect(set.proposals.map((p: { state: string; status: string }) => [p.state, p.status])).toEqual([["open", "discussing"]]);
+  expect(set.proposals[0].behind).toBeTruthy();
+  // The finished import leaves the step ready for another one.
+  await expect(section.getByRole("button", { name: /^Nothing changed/ })).toHaveCount(0);
+  await expect(section.getByLabel("Published text, Mid Bylaws")).toHaveValue("");
+  await section.getByLabel("Published text, Mid Bylaws").fill(TEXT.replace("Four.", "Fier."));
+  if (await confirm.isVisible()) await confirm.check();
+  await section.getByLabel("Adopted (when and by whom), Mid Bylaws").fill("2026-12-02 (Special meeting)");
+  await section.getByRole("button", { name: "Import Mid Bylaws" }).click();
+  await expect(section.getByText("Done: the published text is imported.")).toBeVisible();
 });

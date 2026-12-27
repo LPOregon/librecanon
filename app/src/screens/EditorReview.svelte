@@ -20,34 +20,46 @@
     onToggle?: (passage: number, change: string, included: boolean) => void;
   } = $props();
 
+  // Spacing a reader cannot see goes with the motion and is not listed.
+  const shown = $derived(passages.map((p) => ({ ...p, changes: p.changes.filter((c) => c.spacing !== "none") })));
   const quote = (s: string) => `“${s.trim()}”`;
+  const moved = (c: WordChange): string | undefined =>
+    c.spacing === "break"
+      ? `Start a new paragraph after “…${c.lead}”`
+      : c.spacing === "join"
+        ? `Join this paragraph to the one before: “${c.tail}…”`
+        : undefined;
   const describe = (c: WordChange): string =>
-    c.before.trim() && c.after.trim()
+    moved(c) ??
+    (c.before.trim() && c.after.trim()
       ? `change ${quote(c.before)} to ${quote(c.after)}`
       : c.after.trim()
         ? `add ${quote(c.after)}`
-        : `remove ${quote(c.before)}`;
+        : `remove ${quote(c.before)}`);
   // A choice exists once there are two changes to tell apart, or one has already been filed.
-  const total = $derived(passages.reduce((n, p) => n + p.changes.length, 0));
+  const total = $derived(shown.reduce((n, p) => n + p.changes.length, 0));
   // Editing a proposal replaces its whole revision: there is no other motion to leave a change for, so nothing is left out.
-  const choice = $derived(canChoose && (total > 1 || passages.some((p) => p.changes.some((c) => c.filedAs))));
+  const choice = $derived(canChoose && (total > 1 || shown.some((p) => p.changes.some((c) => c.filedAs))));
 </script>
 
 <div class="editor-review" role="group" aria-label="In this motion">
   <p>{target}</p>
   {#if choice || showChanges}
     {#if choice}<p class="help">Untick a change to leave it out of this proposal.</p>{/if}
-    {#each passages as p (p.key)}
+    {#each shown as p (p.key)}
       {#if p.changes.length > 0}
         {#if choice}<p class="label">{p.label}</p>{/if}
         <ul class="editor-changes" aria-label={p.label}>
           {#each p.changes as c (c.key)}
             <li>
               {#snippet wording()}<span>
-                  {c.lead}
-                  {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
-                  {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}
-                  {c.tail}
+                  {#if moved(c)}{moved(c)}
+                  {:else}
+                    {c.lead}
+                    {#if c.before.trim()}<del>{c.before.trim()}</del>{/if}
+                    {#if c.after.trim()}<ins>{c.after.trim()}</ins>{/if}
+                    {c.tail}
+                  {/if}
                 </span>{/snippet}
               {#if choice}
                 <label>

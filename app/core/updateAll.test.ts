@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Outcome, WriteRequest } from "./client";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
-import { updateAll } from "./updateAll";
+import { behindCount, updateAll } from "./updateAll";
 
 const draft = (id: string, fields: Partial<SnapProposal> = {}) =>
   ({
@@ -33,6 +33,21 @@ function setup(proposals: SnapProposal[]) {
 }
 
 describe("Update all", () => {
+  it("counts for its button the proposals a run then tries", async () => {
+    const env = setup([
+      draft("1"),
+      draft("2", { parentId: "1" }),
+      draft("3", { behind: undefined }),
+      draft("4", { state: "withdrawn" }),
+      draft("5", { locked: true }),
+    ]);
+    env.post.mockResolvedValueOnce({ ok: false, refusal: { status: 409, error: "stale-revision" } });
+    const count = behindCount(env.set, "all");
+    const { items } = await updateAll(env.set, "all", env);
+    expect(items.filter((item) => !item.reason?.startsWith("The vote"))).toHaveLength(count);
+    expect(count).toBe(2);
+  });
+
   it("processes a parent ahead of a child that becomes behind, retaining the captured revisions", async () => {
     const child = draft("2", { parentId: "1", behind: undefined, revision: 4 });
     const parent = draft("1", { revision: 3 });

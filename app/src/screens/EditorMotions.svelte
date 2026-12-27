@@ -58,7 +58,9 @@
     {@const locked = disabled || !!row.filed || !!row.pendingHash}
     {@const lines = linesOfWording(row.wording)}
     {@const wording = wordingOf(lines, 0, lines.length)}
-    {@const changes = wordChanges(current, wording).map((c) => ({ ...c, included: !excluded[row.filingKey]?.includes(c.key) }))}
+    {@const changes = wordChanges(current, wording)
+      .filter((c) => c.spacing !== "none")
+      .map((c) => ({ ...c, included: !excluded[row.filingKey]?.includes(c.key) }))}
     {@const selection = changes.filter((c) => c.included).map((c) => c.key)}
     <fieldset>
       <legend>Motion {i + 1}</legend>

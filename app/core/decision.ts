@@ -50,13 +50,13 @@ const amendedMark = (keptOut: boolean) => (keptOut ? "with its amendments" : "as
 /** What follows the status's name on a decision recorded as amended: "Keep as amended", "Cut, with its amendments". */
 export const amendedWords = (def: StatusDef | undefined): string => `${keepsOut(def) ? "," : ""} ${amendedMark(keepsOut(def))}`;
 
-/** "7 yes, 2 no, 0 abstain", "without objection", "by consensus", or "", with " · corrected" after a corrected count and, when recorded as amended, " · as amended" (or what `def` says instead). */
+/** "7 yes, 2 no, 0 abstain", "without objection", "by consensus", or "", with " · count corrected" after a corrected count and, when recorded as amended, " · as amended" (or what `def` says instead). */
 export function mannerText(
   e: Counted & Pick<Recorded, "consensus" | "withoutObjection" | "asAmended" | "keptOut">,
   def?: StatusDef,
 ): string {
   const { tally, corrected } = countOf(e);
-  const count = tally ? `${tallyWords(tally)}${corrected ? " · corrected" : ""}` : "";
+  const count = tally ? `${tallyWords(tally)}${corrected ? " · count corrected" : ""}` : "";
   const base = e.consensus ? "by consensus" : e.withoutObjection ? "without objection" : count;
   const mark = e.asAmended ? amendedMark(e.keptOut === true || keepsOut(def)) : "";
   return [base, mark].filter(Boolean).join(" · ");

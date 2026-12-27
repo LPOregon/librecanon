@@ -4,7 +4,7 @@
   import { loadCommittee, mentionNotice, refusalText, saveWrite } from "../core/client";
   import type { Person } from "../core/mentions";
   import { onRecord } from "../core/passageClient";
-  import { ensureWorkerSession, session, sessionEpoch } from "../core/session";
+  import { ensureWorkerSession, notOnList, session, sessionEpoch } from "../core/session";
   import { checkWriteRecord, commentPosted, textComment, writeRecovery, type TextComment } from "../core/state";
   import MentionOffer from "./MentionOffer.svelte";
   import { forgetComment, patchComment, posting } from "./textComment";
@@ -178,7 +178,7 @@
     </p>
   {:else if c.sent && !flying}<p class="notice" role="alert">Not confirmed. Post again: it cannot be saved twice.</p>{/if}
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
-  {#if signedOut && !busy}<p class="notice" role="alert">
+  {#if signedOut && !busy && !$notOnList}<p class="notice" role="alert">
       You are signed out. Your words are kept: sign in again to post them.
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
     </p>{/if}

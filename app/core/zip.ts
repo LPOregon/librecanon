@@ -15,10 +15,12 @@ function crcUpdate(bytes: Uint8Array, crc = 0xffffffff): number {
 }
 
 // Fields shared by the local and central headers, starting at version needed.
-function metadata(view: DataView, offset: number, crc: number, size: number, nameLength: number): void {
+function metadata(view: DataView, offset: number, crc: number, size: number, nameLength: number, at?: Date): void {
   view.setUint16(offset, 10, true);
   view.setUint16(offset + 2, 0x0800, true); // UTF-8 file name
-  view.setUint16(offset + 8, 33, true); // Fixed DOS date, 1980-01-01. The manifest holds the generation time.
+  // DOS time and date, local like every zip tool; with no time given, a fixed 1980-01-01.
+  if (at) view.setUint16(offset + 6, (at.getHours() << 11) | (at.getMinutes() << 5) | (at.getSeconds() >> 1), true);
+  view.setUint16(offset + 8, at ? ((at.getFullYear() - 1980) << 9) | ((at.getMonth() + 1) << 5) | at.getDate() : 33, true);
   view.setUint32(offset + 10, crc, true);
   view.setUint32(offset + 14, size, true);
   view.setUint32(offset + 18, size, true);
@@ -26,7 +28,7 @@ function metadata(view: DataView, offset: number, crc: number, size: number, nam
 }
 
 /** A single-disk ZIP32 archive of UTF-8 text files, stored without compression. */
-export function storeZip(files: Readonly<Record<string, string>>): Uint8Array<ArrayBuffer> {
+export function storeZip(files: Readonly<Record<string, string>>, at?: Date): Uint8Array<ArrayBuffer> {
   const encode = new TextEncoder();
   const entries = Object.entries(files).map(([name, text]) => ({
     name: encode.encode(name),
@@ -49,13 +51,13 @@ export function storeZip(files: Readonly<Record<string, string>>): Uint8Array<Ar
   for (const { name, data } of entries) {
     const crc = (crcUpdate(data) ^ 0xffffffff) >>> 0;
     u32(local, 0x04034b50);
-    metadata(view, local + 4, crc, data.length, name.length);
+    metadata(view, local + 4, crc, data.length, name.length, at);
     zip.set(name, local + LOCAL_HEADER);
     zip.set(data, local + LOCAL_HEADER + name.length);
 
     u32(central, 0x02014b50);
     u16(central + 4, 10);
-    metadata(view, central + 6, crc, data.length, name.length);
+    metadata(view, central + 6, crc, data.length, name.length, at);
     u32(central + 42, local);
     zip.set(name, central + CENTRAL_HEADER);
 
@@ -71,7 +73,7 @@ export function storeZip(files: Readonly<Record<string, string>>): Uint8Array<Ar
 }
 
 /** Build a ZIP from already encoded entries without allocating another copy of the archive. */
-export async function storeZipBlobs(files: Readonly<Record<string, string | Blob>>, signal: AbortSignal): Promise<Blob> {
+export async function storeZipBlobs(files: Readonly<Record<string, string | Blob>>, signal: AbortSignal, at = new Date()): Promise<Blob> {
   const encoder = new TextEncoder();
   const parts: BlobPart[] = [];
   const index: BlobPart[] = [];
@@ -94,12 +96,12 @@ export async function storeZipBlobs(files: Readonly<Record<string, string | Blob
     crc = (crc ^ 0xffffffff) >>> 0;
     const local = new DataView(new ArrayBuffer(LOCAL_HEADER));
     local.setUint32(0, 0x04034b50, true);
-    metadata(local, 4, crc, data.size, name.length);
+    metadata(local, 4, crc, data.size, name.length, at);
     parts.push(local, name, data);
     const central = new DataView(new ArrayBuffer(CENTRAL_HEADER));
     central.setUint32(0, 0x02014b50, true);
     central.setUint16(4, 10, true);
-    metadata(central, 6, crc, data.size, name.length);
+    metadata(central, 6, crc, data.size, name.length, at);
     central.setUint32(42, offset, true);
     index.push(central, name);
     offset += LOCAL_HEADER + name.length + data.size;

@@ -18,6 +18,8 @@ const flat = (s: string) =>
 const all = (page: string, tag: string): string[] =>
   [...page.matchAll(new RegExp(`<${tag}\\b[^>]*>(.*?)</${tag}>`, "gs"))].map((m) => flat(m[1]!));
 
+const attrsOf = (page: string, name: string): string[] => [...page.matchAll(new RegExp(`${name}="([^"]*)"`, "g"))].map((m) => m[1]!);
+
 const base = ["## A", "One.", "Two.", "Three.", "", "Four."];
 const add = (at: number, lines: string[], id = "1"): Segment => ({ kind: "edit", base: [at, at], lines, from: [id] });
 const rewrite: Segment = { kind: "edit", base: [1, 2], lines: ["First."], from: ["1"] };
@@ -48,6 +50,56 @@ describe("a sentence added to a paragraph", () => {
     expect(drawn).toHaveLength(2);
     expect(drawn[0]).toContain("One. Two.");
     expect(drawn[0]).toContain("Added.");
+  });
+});
+
+describe("a changed sentence", () => {
+  const middle: Segment = { kind: "edit", base: [2, 3], lines: ["Second."], from: ["1"] };
+
+  for (const mode of ["redline", "changes-only"])
+    it(`is drawn inside its whole paragraph, once, in ${mode}`, () => {
+      const page = html({ base, segments: [middle], mode, proposalView: true });
+      const drawn = all(page, "p").filter((p) => p.includes("Second."));
+      expect(drawn).toEqual(["One. Two. Second. Three."]);
+      expect([all(page, "del"), all(page, "ins")]).toEqual([["Two."], ["Second."]]);
+      expect(page.match(/One\./g)).toHaveLength(1);
+      expect(attrsOf(page, "data-line").filter((n) => Number(n) < 4)).toEqual(mode === "redline" ? ["0", "1", "3"] : ["1", "3"]);
+    });
+
+  it("names every proposal that changes the paragraph beside it", () => {
+    const last: Segment = { kind: "edit", base: [3, 4], lines: ["Third."], from: ["2"] };
+    const page = html({ base, segments: [rewrite, last] });
+    expect(all(page, "p").slice(0, 1)).toEqual(["One. First. Two. Three. Third."]);
+    expect(attrsOf(page, "data-owners")).toContain("1 2");
+  });
+});
+
+it("draws a paragraph once where one change adds a sentence to it and another a paragraph after it", () => {
+  const segments = [add(2, ["Added."]), add(4, ["", "New paragraph."])];
+  const page = html({ base, segments, mode: "changes-only", proposalView: true });
+  expect(page.match(/Three\./g)).toHaveLength(1);
+  expect(all(page, "p")).toEqual(["One. Added. Two. Three.", "New paragraph."]);
+  // Alone, the new paragraph has the one before it for context.
+  expect(all(html({ base, segments: segments.slice(1), mode: "changes-only", proposalView: true }), "p")).toEqual([
+    "One. Two. Three.",
+    "New paragraph.",
+  ]);
+});
+
+describe("an unfilled blank", () => {
+  const blanks = { B1: { label: "the number of days", candidates: ["five", "seven"] } };
+  const segments = [add(4, ["Wait [[B1]] days."])];
+  const words = (props: Record<string, unknown>) => all(html({ base, segments, ...props }), "ins");
+
+  it("reads as its label, and never as its name", () => {
+    expect(words({ blanks })).toEqual(["Wait the number of days days."]);
+    expect(words({ blanks, literalBlanks: true, picks: { B1: "five" } })).toEqual(["Wait the number of days days."]);
+    expect(words({ scopedBlanks: { 1: blanks }, scopedPicks: {} })).toEqual(["Wait the number of days days."]);
+    expect(words({})).toEqual(["Wait to be chosen days."]);
+    expect(words({ scopedBlanks: { 2: blanks }, scopedPicks: {} })).toEqual(["Wait to be chosen days."]);
+  });
+  it("reads as the value picked", () => {
+    expect(words({ blanks, picks: { B1: "five" } })).toEqual(["Wait five days."]);
   });
 });
 

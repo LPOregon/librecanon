@@ -629,6 +629,55 @@ test("a reader downloads a published edition as a Word document", async ({ page 
   expect(broken).toBe(0);
 });
 
+test("a published edition strikes and inserts only the changed words, and names an unfilled blank by its label", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  const now = "The term is two years. Others stay.";
+  const next = "The term is [[TERM]] years. Others stay.";
+  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+    route.fulfill({
+      json: {
+        v: 2,
+        set: "birthday-party",
+        slug: "draft-1",
+        name: "Town hall packet",
+        designation: "draft",
+        date: "2026-11-24",
+        publishedAt: "2026-11-28",
+        publishedBy: "Chair",
+        package: ["2"],
+        composite: { included: false, reason: "Separate consideration." },
+        organization: "Organization",
+        committee: "Committee",
+        cycle: "2027",
+        documents: [{ id: "bylaws", title: "Bylaws", sha: "s" }],
+        proposals: [
+          {
+            id: "2",
+            number: 2,
+            title: "Terms",
+            status: "recommended",
+            statusLabel: "Recommended",
+            revision: 1,
+            body: [],
+            alternatives: [],
+            statusHistory: [],
+            blanks: { TERM: { label: "Length of term", candidates: ["three", "four"] } },
+            edits: { bylaws: [[0, 1, [next]]] },
+            passages: [{ doc: "bylaws", current: [now], proposed: [next], statement: "Amend the term." }],
+          },
+        ],
+        baseTexts: { s: now + "\n" },
+      },
+    }),
+  );
+  await page.goto("/#/birthday-party/reports/draft-1");
+  const passage = page.locator(".edition-passage");
+  await expect(passage.locator("del")).toHaveText("two");
+  await expect(passage.locator("ins")).toHaveText("Length of term");
+  await expect(passage).toContainText("The term is [Length of term] years.");
+  await expect(passage).not.toContainText("TERM");
+});
+
 test("an ordinary member can open an edition but cannot publish", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/reports");
@@ -813,14 +862,14 @@ test("an edition lists each item removed from the report with the recommendation
   await expect(page.getByText(/Standing decision · Recommended · 9 yes, 3 no, 1 abstain/)).toBeVisible();
   await expect(
     page.getByText(
-      /Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1 yes, 2 no, 0 abstain · corrected, first recorded 2 yes, 1 no, 0 abstain/,
+      /Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1 yes, 2 no, 0 abstain · count corrected, first recorded 2 yes, 1 no, 0 abstain/,
     ),
   ).toBeVisible();
   await expect(page.getByText("Roll call as first recorded: Ann: yes, Bo: yes, Cy: no")).toBeVisible();
   await expect(page.getByText("Roll call corrected: Bo: yes → no")).toBeVisible();
   // A packaged item: the corrected count leads, the first one is kept, and the cut on the replaced decision no longer applies.
   await expect(
-    page.getByText(/Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · corrected, first recorded 7 yes, 2 no, 0 abstain/),
+    page.getByText(/Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · count corrected, first recorded 7 yes, 2 no, 0 abstain/),
   ).toBeVisible();
   await expect(
     page.getByText(
@@ -1068,4 +1117,18 @@ test("the Notice names a competing version that only the other proposal declared
   await expect(item("2")).toContainText(/Competing versions in this notice:\s*#3a/);
   await expect(item("2")).toContainText(/Competing versions not in this notice:\s*#4\.0/);
   await expect(item("3a")).toContainText(/Competing versions in this notice:\s*#2/);
+});
+
+test("a Final is named once and ends the interim report", async ({ page }) => {
+  await patch(page, (json) => {
+    json.sets
+      .find((s: { id: string }) => s.id === "birthday-party")
+      .editions.push({ slug: "final", name: "Final", designation: "final", date: "2026-11-24", publishedBy: "Chair" });
+  });
+  await page.goto("/#/birthday-party/reports");
+  const published = page.getByRole("region", { name: "Published editions" });
+  await expect(published.getByRole("listitem")).toHaveText("Final · published 24 Nov 2026");
+  await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toHaveCount(0);
+  await expect(page.getByText("Interim report:")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download full record (.zip)" })).toBeVisible();
 });

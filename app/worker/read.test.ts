@@ -1191,7 +1191,12 @@ describe("GET /api/whoami, /api/session and /api/login (SPEC §8, §10)", () => 
   it("session refuses a caller who is not on the list, and reads the list fresh each time", async () => {
     const before = await handleRead(get("/api/session", ME), deps());
     expect(before?.status).toBe(403);
-    expect(await body(before!)).toEqual({ error: "not-on-list" });
+    // Their own storage key, so this browser can show them their unsent wording, and nothing else.
+    expect(await body(before!)).toEqual({
+      error: "not-on-list",
+      activityOwner: await sha256Hex("activity:" + (await fingerprint(ME, KEY))),
+    });
+    expectPrivate(before!);
     await join();
     expect((await handleRead(get("/api/session", ME), deps()))?.status).toBe(200);
     await t.db.prepare("DELETE FROM members").run();

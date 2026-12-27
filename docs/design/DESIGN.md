@@ -134,7 +134,7 @@ Colour comes from what the status *does*:
 
 A recommendation's placement (SPEC §5) is words inside the same chip, after the vote: “Recommended 9 yes, 3 no, 1 abstain · if time
 permits” stays `.chip.is-gold` (it is in the report); “Recommended 9 yes, 3 no, 1 abstain · removed from report” is `.chip.is-decided`.
-A corrected count adds “ · corrected” inside the `.vote` span, so the two show or hide together; the chip's `title`
+A corrected count adds “ · count corrected” inside the `.vote` span, so the two show or hide together; the chip's `title`
 always holds the full text.
 
 Gold on a chip means exactly one thing: this is in the committee's report. A proposal the
@@ -389,7 +389,7 @@ its lines do (`--text-width`, the measure resolved in the document's serif; `.do
 - Unchanged text between hunks in “Changes only” collapses to a centred hairline with
   “· 14 unchanged sections ·” (in the document’s own words: planks, articles) as a button that expands it. Outside a proposal’s own views, the text before the first change and after the last collapses the same way.
 - **Blank** (`[[X]]`): a dotted-underline slot in the text showing the chosen value in sans
-  600, or the blank's name in `--ink-3` if none is chosen; the picker lives in the margin note,
+  600, or the blank's label in `--ink-3` if none is chosen ("to be chosen" when it has no label); the picker lives in the margin note,
   using plain human text for its unpicked option (`Choose…` or the unbracketed label, full label
   in `title`/`aria-label`), never raw `[[…]]` syntax.
 - **Conflict `.conflict`**: `--surface` ground, the hazard edge on the left, a heading naming the proposals and
@@ -404,7 +404,7 @@ Combine selection and the Text table of contents. On phones a rail becomes a `.s
 40rem, radius `--r-2`, `--shadow`, backdrop `--ink` at 40%. Phone: anchored to the bottom,
 full width, max 85dvh, top corners rounded, a 36 px grab bar (decorative; `dialog.sheet::before`, no markup). The editor is a
 full-height sheet on phones and a 56rem dialog on desktop. Always: a visible title, a close
-button, Esc closes, focus returns to the opener.
+button, Esc closes, focus returns to the opener. A sheet opened to be read (Help) starts with focus on its body, named by the title, so the keys scroll it at once.
 
 **Popover**: native `popover` attribute, `--paper`, hairline, `--r-2`, `--shadow`. Used for
 the person menu, Export menu and the highlight-to-edit bubble. A menu is never narrower than its button. Anchor positioning is
@@ -418,9 +418,7 @@ browser's own copy bar; if they collide, restore bottom-centre on phones.
 Phone here is < 48rem, the same breakpoint as the sheet. (A chip’s vote hides at 40rem, §3:
 that one is about room, not the phone layout, and is deliberately different.)
 
-**Toast `.toast`**: in the top bar; from 64rem at its start, at most 20rem wide, over the wordmark and set name and never a navigation tab or the text column (a long one wraps below the bar beside the text), and centred from 48rem to that width; no pointer events, `--ink` ground, `--paper` text,
-`--r-2`, short enough to read in 6 s, which is how long it stays, `role="status"`. Copy confirmations say what was copied (“Link copied.”). Every toast is a sentence and ends with a full stop.
-On a phone (< 48rem) the top bar scrolls away, so it stands above the bottom navigation and the meeting bar; on a page that keeps an action bar or a comment box at its foot (the proposal page, the text with a comment box open) it is at the top of the screen, so that it never covers either. Raised inside a sheet or the editor it takes `.is-top`, the top centre of that window at every width, because the bottom edge there is the footer: “Filed as #4.”.
+**Toast `.toast`**: from 64rem in the top bar at its start, at most 20rem wide, over the wordmark and set name and never a navigation tab or the text column (a long one wraps below the bar beside the text); no pointer events, `--ink` ground, `--paper` text, `--r-2`, short enough to read in 6 s, which is how long it stays, `role="status"`. Copy confirmations say what was copied (“Link copied.”). Every toast is a sentence and ends with a full stop. Below 64rem it stands at the foot, above the bottom navigation and the meeting bar where those are there; on a page that keeps an action bar or a comment box at its foot (the proposal page, the text with a comment box open) it is at the top of the screen, so that it never covers either, and from 48rem at the start there, at most 11rem wide, so that it never covers a tab. Raised inside a sheet or the editor it takes `.is-top`, the top centre of that window at every width, because the bottom edge there is the footer: “Filed as #4.”.
 
 **Empty `.empty`**: a serif sentence in `--t-title` `--ink-2`, one sans line, optionally one
 button. Left-aligned at the top of the content area, not centred on the screen, no illustration.
@@ -554,13 +552,13 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - **The decision is the committee's, and the chair's step records it** (SPEC §5, decided 2026-12-24; #182). One component, `NoteChair.svelte`, in the
   proposal's note, in each amendment's row there and at the top of the stage zone: a `role="group"` named “Decision” between two `--line` hairlines,
   opened for the chair by a `.meta` “Chair”. It shows one thing at a time:
-  - Vote not open: “Open the vote”, plain “Hold over”, and one `.meta` line on what opening does.
+  - Vote not open: “Open the vote”, plain “Hold over” and plain “Record a decision already made” (never below a standing decision), and one `.meta` line on what opening does.
   - Vote open: one button per outcome in the set's own words, then plain “Hold over” and “Close the vote” on their own line. An outcome replaces them with its
-    form: “Decided on” and “Ballot or meeting”, the outcome in bold with “How did the committee decide?”, “Without objection” and “By consensus”, then “or counted:”
+    form: “Decided on” and “Decided at or by”, the outcome in bold with “How did the committee decide?”, “Without objection” and “By consensus”, then “or counted:”
     with Yes, No and Abstain in a `.trio` and “Record count”, and plain “Back”.
   - Decided: plain “Correct the record” when there is a count; then, at the far end of the row, “Fold in” where it applies and plain “Reopen”; and a `.meta` line telling Reopen and Correct apart.
     A corrected count that turns the result round shows a `.notice` that takes focus, and the button reads “Correct the count anyway”; only a press of it sends (the placement sheet does the same).
-  - “Decided on” and “Ballot or meeting” start as last used in this visit. “Close the vote” straight after a Reopen starts its reason with the reopening’s, to edit.
+  - “Decided on” starts as today and “Decided at or by” empty; once a result has been recorded in this visit, plain “Same as the last one: <date>, <name>” fills both. “Close the vote” straight after a Reopen starts its reason with the reopening’s, to edit.
   - Waiting on an amendment: one sentence that links to its row, and no button.
   **No gold in the step:** several notes are open at once, and no outcome is the expected one. A button that records or moves the question forward is `.btn`; one that only opens
   a remedy's form, and “Back”, is `.btn is-plain`. Problems are `.error` under their field; a refusal is one `.notice` under the step and keeps what was typed. When the pressed button
@@ -655,7 +653,7 @@ plain “…” at the end of its line, at every width.
 
 **The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above
 the bottom edge (and the phone nav), so that at the end of the page it stands below the last paragraph. In reading order: the last result or hold-over (“Last recorded: #7, held over.”) with plain “Undo”; the counter “Item 3 of 21 · 2 decided” as a plain `.meta` button and “List of items” as `.btn`;
-either opens the agenda below, scrolled to the current item, and the second reads “Close the list” while it is open (Escape closes it too). While it is open the list alone scrolls, under the counter and that button, and the rest of the bar is hidden (typed words are kept); statuses stand in one column; the item in one sentence; its step; then plain “Previous item”, “Next item” as `.btn` (disabled on the last item), plain “End meeting”. One line at 1360 px, wrapping below that; an open form takes lines of its own.
+either opens the agenda below, scrolled to the current item, and the second reads “Close the list” while it is open (Escape closes it too). While it is open the list alone scrolls, under the counter and that button, and the rest of the bar is hidden (typed words are kept); statuses stand in one column; the item in one sentence; its step; then plain “Previous”, “Next” as `.btn` (named “Previous item”, “Next item”; Next disabled on the last item), plain “End meeting”. One line from 1280 px, the item’s title giving way first (cut with an ellipsis, whole in its tooltip), wrapping below that; an open form takes lines of its own.
 It is at most 50dvh high and scrolls inside. No gold in it, though on the current item the change card's gold button is “Record as agreed wording”, and it comes first: the 3 px gold rule beside the current paragraph is the meeting's one mark in the text. The phone's “Contents” button and, on a phone, a page's toast stand above it,
 and what is focused or typed in the text scrolls clear of it. After each move focus goes to the item's sentence, and after “Dismiss” to “Start meeting”. The list “For the minutes” stands under the title between two `--line` hairlines:
 a plain list, “Copy for the minutes” as `.btn`, plain “Resume meeting”, “Dismiss” and “Open the report”. Neither prints. “Start meeting” over a list not yet copied asks first, on one `.toolbar` line above the list: “Start the meeting” as `.btn`, plain “Go back”.
@@ -793,7 +791,7 @@ both views list it in two parts, each an `h2` before its first item: the passed-
 “New proposals”; with only one kind, no part heading. A passed-first proposal's page says “Passed first in <cycle>: up for ratification as
 it stands, so its wording cannot change.” as a `.meta` line under its origin, and offers **Re-file as a new first-passage proposal** in
 place of Edit, Amend and Preview wording. The Notice lists each with its procedure chip, **the amendment stated
-formally first** (RONR 57:14), then current and proposed text, the redline with raw `[[blanks]]`, and every option.
+formally first** (RONR 57:14), then current and proposed text, the redline with unfilled blanks as their labels, and every option.
 In print each change appears once: the statement and the redline, with no current and proposed text and no rows counting unchanged sections.
 Headings carry no margin of their own, so “Before you publish”, its subheadings and the view tabs are given space above and below.
 With nothing in the package an `.empty` block says why and offers Go to proposals; with a behind package member a

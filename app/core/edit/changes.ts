@@ -12,6 +12,8 @@ export type WordChange = {
   /** Up to three unchanged words either side, for showing the change in place. */
   lead: string;
   tail: string;
+  /** Set where only white space changes: a paragraph break made ("break") or removed ("join"), or nothing a reader can see ("none"). */
+  spacing?: "break" | "join" | "none";
 };
 
 type Unit = { same: string } | { before: string; after: string; parts: Array<{ before: string; after: string }> };
@@ -55,6 +57,13 @@ const words = (text: string, n: number, end: "start" | "end"): string => {
   return (end === "start" ? w.slice(0, n) : w.slice(-n)).join(" ");
 };
 
+/** What a change of white space alone does, read with the white space left standing on either side of it. */
+const spacingOf = (before: string, after: string, prev?: string, next?: string): NonNullable<WordChange["spacing"]> => {
+  if (prev === undefined || next === undefined) return "none";
+  const breaks = (gap: string) => /\n\s*\n/.test(/\s*$/.exec(prev)![0] + gap + /^\s*/.exec(next)![0]);
+  return breaks(before) === breaks(after) ? "none" : breaks(after) ? "break" : "join";
+};
+
 export function wordChanges(current: string, working: string): WordChange[] {
   const all = units(current, working);
   const seen = new Map<string, number>();
@@ -71,21 +80,21 @@ export function wordChanges(current: string, working: string): WordChange[] {
       seenParts.set(k, m + 1);
       return { ...x, n: m };
     });
-    const prev = all[i - 1];
-    const next = all[i + 1];
+    const [prev, next] = [all[i - 1], all[i + 1]].map((x) => (x && "same" in x ? x.same : undefined));
     out.push({
       key: `${pair}\u0000${n}`,
       before: u.before,
       after: u.after,
       parts,
-      lead: prev && "same" in prev ? words(prev.same, 3, "end") : "",
-      tail: next && "same" in next ? words(next.same, 3, "start") : "",
+      lead: words(prev ?? "", 3, "end"),
+      tail: words(next ?? "", 3, "start"),
+      ...(!`${u.before}${u.after}`.trim() && { spacing: spacingOf(u.before, u.after, prev, next) }),
     });
   });
   return out;
 }
 
-/** The working wording with only the changes `include` accepts made: every other change keeps the current wording. */
+/** The working wording with only the changes `include` accepts made: every other change keeps the current wording. Spacing nobody can see is no choice, and is made. */
 export function applyChanges(current: string, working: string, include: (c: WordChange) => boolean): string {
   const all = units(current, working);
   const changes = wordChanges(current, working);
@@ -93,7 +102,8 @@ export function applyChanges(current: string, working: string, include: (c: Word
   return all
     .map((u) => {
       if ("same" in u) return u.same;
-      return include(changes[k++]!) ? u.after : u.before;
+      const change = changes[k++]!;
+      return change.spacing === "none" || include(change) ? u.after : u.before;
     })
     .join("");
 }

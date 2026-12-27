@@ -1,11 +1,16 @@
 import { articlesTouched, combineSet, orderIds, shortCite, subUnitOf } from "./compute";
+import { upcomingConvention } from "./format";
 import { minorityView, ruleFor } from "./minority";
 import { splitlines } from "./merge/merge";
 import { fillMergedBlanks } from "./redline";
 import { asksAdoption, keepsOut, placementOf, standingDecision } from "./decision";
 import {
+  changeLines,
+  diffEditions,
   appliedRationales,
   conflictMap,
+  notRecommended,
+  standingOf,
   docTitle,
   missingRequiredHeadings,
   packageList,
@@ -34,13 +39,20 @@ export function editionBaseShas(documents: EditionDoc["documents"], proposals: F
   return shas;
 }
 
-export type StoredEdition = Omit<EditionDoc, "set" | "slug" | "name" | "designation" | "publishedBy" | "publishedAt">;
+/** One line in the report's closing lists (not recommended, held over): no wording. */
+export type ClosingItem = { id: string; title: string; statusLabel: string; date?: string; to?: string };
+/** What an edition freezes beyond `EditionDoc`: the closing lists and the meeting the report goes to. */
+export type EditionExtras = { declined?: ClosingItem[]; held?: ClosingItem[]; meeting?: { name: string; date: string } };
+
+export type StoredEdition = EditionExtras & Omit<EditionDoc, "set" | "slug" | "name" | "designation" | "publishedBy" | "publishedAt">;
 export type PublishEditionInput = {
   set: string;
   expectedRevision: number;
   slug: string;
   title: string;
   date: string;
+  /** The publisher's own calendar day, for what is still held over or ahead; this machine's when absent. */
+  today?: string;
   designation: EditionDoc["designation"];
   notes?: string;
   composite:
@@ -349,6 +361,19 @@ export function freezeEdition(
       ];
     })
     .sort((a, b) => a.number - b.number);
+  const printed = new Set(proposals.map((p) => p.id));
+  const declined: ClosingItem[] = notRecommended(set)
+    .filter(({ p }) => !printed.has(p.id))
+    .map(({ p, label, date }) => ({ id: p.id, title: p.title, statusLabel: label, ...(date && { date }) }));
+  const held: ClosingItem[] = standingOf(set, request.today)
+    .held.filter(({ p }) => !printed.has(p.id))
+    .map(({ p, to }) => ({
+      id: p.id,
+      title: p.title,
+      statusLabel: set.config.statuses.find((s) => s.id === p.status)?.label ?? p.status,
+      to,
+    }));
+  const meeting = upcomingConvention(set.config, request.today);
   return {
     ok: true,
     payload: {
@@ -365,7 +390,20 @@ export function freezeEdition(
       baseTexts,
       interactions,
       ...(cut.length > 0 && { cut }),
+      ...(declined.length > 0 && { declined }),
+      ...(held.length > 0 && { held }),
+      ...(meeting && { meeting }),
       ...(compositeTexts && { compositeTexts, compositeBadges }),
     },
   };
+}
+
+/** What the record changed in the preview since `seen`: both frozen from the same form, so the publisher's own typing is no change. */
+export function recordChanges(seen: Snapshot, current: Snapshot, request: PublishEditionInput): string[] {
+  const { set, slug, title: name, designation, date } = request;
+  const [older, newer] = [seen, current].map((snapshot): EditionDoc | undefined => {
+    const frozen = freezeEdition(snapshot, request);
+    return frozen.ok ? { ...frozen.payload, set, slug, name, designation, publishedBy: "", publishedAt: date } : undefined;
+  });
+  return older && newer ? changeLines(diffEditions(older, newer)) : [];
 }

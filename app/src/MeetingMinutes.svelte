@@ -6,8 +6,9 @@
 
 <script lang="ts">
   // What the meeting recorded, for the minutes (SPEC §5): read from the record, and here until it is dismissed.
-  import { onMount } from "svelte";
-  import { minutesOf, minutesText, type Meeting } from "../core/meeting";
+  import { onMount, tick } from "svelte";
+  import { fmtDate } from "../core/format";
+  import { minutesOf, minutesText, outsideOn, type Meeting } from "../core/meeting";
   import { hashFor } from "../core/route";
   import type { SetSnapshot } from "../core/snapshot";
   import { copyLink } from "./copyLink";
@@ -32,7 +33,13 @@
   } = $props();
 
   const lines = $derived(minutesOf(set, m));
+  const outside = $derived(outsideOn(set, m));
+  const day = $derived(m.day === new Date().toLocaleDateString("en-CA") ? "today" : `on ${fmtDate(m.day ?? "")}`);
   let failed = $state(false);
+  /** Dismiss was pressed on a list not copied in this visit: it asks first. */
+  let asked = $state(false);
+  let closer = $state<HTMLElement>();
+  let dismisser = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
   onMount(() => {
     if (fresh) heading?.focus();
@@ -44,21 +51,48 @@
     copied = text;
     toast("Copied.");
     oncopied();
+    asked = false;
+  }
+  async function dismiss() {
+    if (!lines.length || isCopied(minutesText(set, m))) return onDismiss();
+    asked = true;
+    await tick();
+    closer?.focus();
+  }
+  async function keep() {
+    asked = false;
+    await tick();
+    dismisser?.focus();
   }
 </script>
 
 <section class="minutes no-print" aria-labelledby="minutes-heading">
-  <h2 id="minutes-heading" tabindex="-1" bind:this={heading}>For the minutes: {lines.length} recorded at this meeting</h2>
+  <h2 id="minutes-heading" tabindex="-1" bind:this={heading}>
+    For the minutes{m.day ? `, ${fmtDate(m.day)}` : ""}: {lines.length} recorded at this meeting
+  </h2>
   {#if lines.length}
     <ul>
       {#each lines as line, i (i)}<li>{line}</li>{/each}
     </ul>
   {:else}<p>Nothing was recorded at this meeting.</p>{/if}
+  {#if outside}
+    <p class="meta">
+      {outside}
+      {outside === 1 ? "result was" : "results were"} dated {day} and recorded outside the meeting and {outside === 1 ? "is" : "are"} not listed.
+    </p>
+  {/if}
   {#if failed}<p class="notice" role="alert">Could not copy. Select the list and copy it.</p>{/if}
+  {#if asked}
+    <p role="alert">Close the minutes without copying them?</p>
+    <div class="toolbar">
+      <button type="button" class="btn" bind:this={closer} onclick={onDismiss}>Close the minutes</button>
+      <button type="button" class="btn is-plain" onclick={() => void keep()}>Go back</button>
+    </div>
+  {/if}
   <div class="toolbar">
     {#if lines.length}<button type="button" class="btn" onclick={() => void copy()}>Copy for the minutes</button>{/if}
     <button type="button" class="btn is-plain" onclick={onResume}>Resume meeting</button>
-    <button type="button" class="btn is-plain" onclick={onDismiss}>Dismiss</button>
+    <button type="button" class="btn is-plain" bind:this={dismisser} onclick={() => void dismiss()}>Dismiss</button>
     <a class="btn is-plain" href={hashFor({ kind: "reports", set: set.id })}>Open the report</a>
   </div>
 </section>

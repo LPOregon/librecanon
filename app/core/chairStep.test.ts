@@ -77,10 +77,20 @@ test("a held-over or rejected amendment does not block its parent", () => {
 test("a hold counts on its day and not from the day after", () => {
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA");
   const held = (to: string) => ({ stateHistory: [{ id: "1", event: "held-over" as const, by: "x", date: "2026-12-20", to }] });
-  expect(step({ "3a": held(day(0)) }, "3").kind).toBe("closed");
-  expect(step({ "3a": held(day(-1)) }, "3")).toMatchObject({ kind: "first", why: "decide", child: { id: "3a" } });
-  expect(lines(held(day(0))).chip).toBe("Held over");
-  expect(lines(held("2026-12-21"))).toEqual({ chip: null, lines: [], earlier: ["Earlier: Held over until 21 Dec 2026"] });
+  expect(step({ "3a": held(day(1)) }, "3").kind).toBe("closed");
+  expect(step({ "3a": held(day(0)) }, "3")).toMatchObject({ kind: "first", why: "decide", child: { id: "3a" } });
+  expect(lines(held(day(1))).chip).toBe("Held over");
+  expect(lines(held(day(1))).lines[0]).toMatch(/^Held over until /);
+  expect(lines(held(day(0))).chip).toBeNull();
+  expect(lines(held("2026-12-21"))).toEqual({ chip: null, lines: ["Back on the list since 21 Dec 2026."], earlier: [] });
+});
+
+test("a vote opened after a hold leaves the hold to History", () => {
+  const stateHistory = [{ id: "1", event: "held-over" as const, by: "x", date: "2026-12-20", to: "2099-01-03" }];
+  const considerationHistory = [{ id: "2", action: "begin" as const, by: "x", date: "2026-12-21", boundRev: 1 }];
+  const out = lines({ locked: true, stateHistory, considerationHistory });
+  expect([...out.lines, ...out.earlier].join(" ")).not.toContain("Held over");
+  expect(lines({ stateHistory, considerationHistory }).lines.join(" ")).not.toContain("Held over");
 });
 
 test("an amendment waits for every undecided amendment to it, held over or not, and not for a rejected one", () => {
@@ -236,7 +246,7 @@ test("one day's entries keep the order they were recorded in, and a correction c
   });
   expect(out.earlier).toEqual([
     "Earlier: Vote closed without a result on 20 Dec 2026: opened by mistake",
-    "Earlier: Recommended, 5 yes, 2 no, 0 abstain · corrected, 20 Dec 2026. Reopened 20 Dec 2026: recorded in error",
+    "Earlier: Recommended, 5 yes, 2 no, 0 abstain · count corrected, 20 Dec 2026. Reopened 20 Dec 2026: recorded in error",
     "Earlier: Correction kept the count at 5 yes, 2 no, 0 abstain on 20 Dec 2026: miscopied",
   ]);
 });
@@ -280,4 +290,8 @@ test("the pending amendments a new wording of their parent puts out of date", ()
 test("a proposal that is behind takes no amendment, since Save refuses one", () => {
   const behind = (result: "conflict" | "rebased") => of(patched({ "3": { behind: { onto: "adopted", result } } }), "3");
   expect([amendable(of(patched(), "3")), amendable(behind("rebased")), amendable(behind("conflict"))]).toEqual([true, false, false]);
+});
+
+test("a bare ballot number is named as a ballot on the decided line", () => {
+  expect(lines(decided("recommended", { ballot: "7" })).lines.join(" ")).toContain("Decided 20 Dec 2026, ballot 7.");
 });

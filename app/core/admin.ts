@@ -71,6 +71,10 @@ const LETTER_ITEM = /^[a-z]\.\s+[A-Z“"(]/;
 const NUMBER_ITEM = /^\d+\.\s/;
 const SENTENCE_END = /[.:;?!”"]$/;
 const MD_HEADING = /^#{1,6} /;
+// "1. Living Here" (##) or "1.1 Quiet Hours" (###): a heading only where the stored text's headings are decimal.
+const DECIMAL = /^(?:(\d+)\.|(\d+\.\d+)\.?)\s+([A-Z“"(].*)$/;
+// Ends in punctuation, a broken word or a joining word: the wrapped start of a sentence, not a title.
+const UNFINISHED = /(?:[.:;,?!”"\-\uE000]|(?:^|\s)(?:the|a|an|of|to|in|by|for|and|or|with|on|at|from|that|which|as))$/;
 // A soft hyphen at a line end marks a word the PDF broke there; it stays as this private mark until the lines are joined.
 const SOFT_BREAK = "\uE000";
 // What follows a heading's number: nothing, a separator, or a name or title. Lowercase ("shall not be amended", "of Article IV") is a sentence.
@@ -103,17 +107,37 @@ type Line = { text: string; line: number };
  * The stored text's heading words, so an import writes headings the way the document already does: its `##` word ("Article", "Rule")
  * and its `###` form ("Sec. 3." or "Section 3"). Without a stored text: bylaws2md.py's "Article" and "Sec. N.".
  */
-function headingStyle(stored: string): { top: string; sub: "Sec." | "Section" } {
+function headingStyle(stored: string): { top: string; sub: "Sec." | "Section"; decimal: boolean } {
   const top = /^## ([A-Z][a-z]+) (?:[IVXLC]+|\d+)\b/m.exec(stored)?.[1] ?? "Article";
-  return { top, sub: /^### Section \d/m.test(stored) && !/^### Sec\. \d/m.test(stored) ? "Section" : "Sec." };
+  return {
+    top,
+    sub: /^### Section \d/m.test(stored) && !/^### Sec\. \d/m.test(stored) ? "Section" : "Sec.",
+    decimal: stored.split("\n").some((l) => DECIMAL_HEADING.test(l)),
+  };
 }
 
-/** Whether the stored body has prose before its first `##` heading (a preamble): if not, a PDF's cover and contents lines are left out. */
-function storedPreamble(stored: string): boolean {
+const DECIMAL_HEADING = /^(?:## \d+\.|### \d+\.\d+) /;
+
+/**
+ * Whether the stored body has prose before its first `##` heading (its first numbered one, where headings are decimal: unnumbered
+ * headings there are part of the preamble). If not, a PDF's cover and contents lines are left out.
+ */
+function storedPreamble(stored: string, decimal: boolean): boolean {
   const lines = stored.split("\n");
   const body = lines.slice(bodyStart(lines));
-  const first = body.findIndex((l) => l.startsWith("## "));
-  return first < 0 || body.slice(0, first).some((l) => l.trim() !== "" && !l.startsWith("# "));
+  const first = body.findIndex((l) => (decimal ? DECIMAL_HEADING.test(l) : l.startsWith("## ")));
+  return first < 0 || body.slice(0, first).some((l) => l.trim() !== "" && !MD_HEADING.test(l));
+}
+
+/** A decimal document's headings before its first number, its `# ` title among them, by their words: a plain paste has no marks. */
+function unnumberedHeadings(stored: string): Map<string, string> {
+  const lines = stored.split("\n");
+  const found = new Map<string, string>();
+  for (const l of lines.slice(bodyStart(lines))) {
+    if (DECIMAL_HEADING.test(l)) break;
+    if (MD_HEADING.test(l)) found.set(l.replace(MD_HEADING, "").trim(), l.trim());
+  }
+  return found;
 }
 
 /** What the import did that the admin should look at: lines left out, words joined across a line end, lines that repeat (running headers), Markdown lines that look wrapped. */
@@ -208,11 +232,20 @@ export function importDocument(source: string, stored = ""): ImportedDocument {
       out.push(...(MD_HEADING.test(text) || MD_BLOCK.test(text) || keepWhole(text) ? [text] : splitSentences(text)));
     });
   } else {
-    type Kind = "article" | "section" | "provisos" | "text";
-    const blocks: Array<{ text: string; kind: Kind; line: number }> = [];
+    type Kind = "article" | "section" | "decimal" | "stored" | "provisos" | "text";
+    // `lone`: a section line that is a paragraph by itself, so all that follows its number is its title, however long.
+    const blocks: Array<{ text: string; kind: Kind; line: number; lone: boolean }> = [];
     let cur: Line[] = [];
+    // Each is taken back once, so the title is not added twice by composeDocument and a repeat of it stays text.
+    const kept = style.decimal ? unnumberedHeadings(stored) : new Map<string, string>();
     let kind: Kind = "text";
+    let lone = false;
     let prevBlank = false;
+    // Where the decimal numbering stands, and the number of the "N." line just above that was refused as a heading (else 0).
+    let article = 0;
+    let section = 0;
+    let refused = 0;
+    let colon = false;
     // A new block can start (a numbered or lettered item, or a heading) first, after a blank line, after the end of a sentence,
     // or after a heading or list-item line. A heading may also follow a title or cover line ("BYLAWS OF THE PARTY").
     let strong = true;
@@ -230,25 +263,49 @@ export function importDocument(source: string, stored = ""): ImportedDocument {
           joined += next;
         } else joined += " " + next;
       }
-      blocks.push({ text: unmark(joined), kind, line: cur[0]!.line });
+      blocks.push({ text: unmark(joined), kind, line: cur[0]!.line, lone });
       cur = [];
       kind = "text";
+      lone = false;
     };
-    for (const l of lines) {
+    for (const [i, l] of lines.entries()) {
       if (l.text === "") {
         prevBlank = true;
         continue;
       }
       const may: boolean = strong || prevBlank;
-      const h: Kind = may || titled ? head(l.text) : "text";
+      const alone = !lines[i + 1]?.text;
+      const d = style.decimal && alone && !lines[i - 1]?.text ? DECIMAL.exec(l.text) : null;
+      // A decimal heading's number follows on, and it does not continue a list: after a colon, or counting on from a refused line.
+      let numbered = false;
+      if (d && !/[.:;,?!]$/.test(d[3]!)) {
+        const [n, m] = (d[1] ?? d[2]!).split(".").map(Number) as [number, number?];
+        const next = m === undefined ? n === article + 1 : !article || (n === article && m === section + 1);
+        numbered = next && !colon && !(m === undefined && refused && n === refused + 1);
+        if (numbered) [article, section] = m === undefined ? [n, 0] : [article, m];
+        refused = !numbered && m === undefined ? n : 0;
+      } else refused = 0;
+      colon = l.text.endsWith(":");
+      const own = alone && !lines[i - 1]?.text && kept.has(l.text);
+      const h: Kind = numbered ? "decimal" : own ? "stored" : may || titled ? head(l.text) : "text";
       const item = ITEM.test(l.text) && !NUMBER_ITEM.test(l.text) ? true : (NUMBER_ITEM.test(l.text) || LETTER_ITEM.test(l.text)) && may;
       // A heading line alone is a block: an article, Provisos, or a section line holding only its number or its title.
       const rest = kind === "section" ? (SECTION.exec(cur[0]!.text)?.[2] ?? "") : null;
       const headingDone =
-        cur.length === 1 && (kind === "article" || kind === "provisos" || (rest !== null && (rest === "" || titleOnly(rest))));
+        cur.length === 1 &&
+        (kind === "stored" ||
+          kind === "article" ||
+          kind === "decimal" ||
+          kind === "provisos" ||
+          (rest !== null && (lone || rest === "" || titleOnly(rest))));
       if (cur.length && (h !== "text" || item || headingDone || (prevBlank && SENTENCE_END.test(unmark(cur[cur.length - 1]!.text)))))
         join();
-      if (!cur.length) kind = h;
+      if (!cur.length) {
+        kind = h;
+        // A lowercase next line means this one is only the wrapped start of a sentence (a page break, a double-spaced paste).
+        const title = h === "section" && alone ? (SECTION.exec(l.text)?.[2] ?? "") : "";
+        lone = title !== "" && !UNFINISHED.test(title) && !/^[a-z]/.test(lines.slice(i + 1).find((n) => n.text)?.text ?? "");
+      }
       cur.push(l);
       prevBlank = false;
       const t = unmark(l.text);
@@ -257,17 +314,25 @@ export function importDocument(source: string, stored = ""): ImportedDocument {
     }
     if (cur.length) join();
     // A PDF's cover, title and contents lines come before Article I; the stored text has none there unless it has a preamble.
-    const firstArticle = blocks.findIndex((b) => b.kind === "article");
-    const skip = firstArticle > 0 && !storedPreamble(stored) ? firstArticle : 0;
+    const firstArticle = blocks.findIndex((b) => b.kind === "article" || b.kind === "decimal");
+    const skip = firstArticle > 0 && !storedPreamble(stored, style.decimal) ? firstArticle : 0;
     for (const b of blocks.slice(0, skip)) dropped.push({ line: b.line, text: b.text });
-    for (const b of blocks.slice(skip)) {
+    for (const [at, b] of blocks.entries()) {
+      if (at < skip) continue;
       sourceWords += wordCount(b.text);
       const a = b.kind === "article" ? ARTICLE.exec(b.text) : null;
       const sec = b.kind === "section" ? SECTION.exec(b.text) : null;
-      if (a) out.push(`## ${style.top} ${a[1]}${a[2]!.trim() ? ` – ${a[2]!.trim()}` : ""}`);
+      const d = b.kind === "decimal" ? DECIMAL.exec(b.text) : null;
+      // The stored headings kept are those before the first number: a matching line further down is the meeting's own words.
+      const heading = b.kind === "stored" && (firstArticle < 0 || at < firstArticle) ? kept.get(b.text) : undefined;
+      if (heading) {
+        kept.delete(b.text);
+        out.push(heading);
+      } else if (d) out.push(d[1] ? `## ${d[1]}. ${d[3]}` : `### ${d[2]} ${d[3]}`);
+      else if (a) out.push(`## ${style.top} ${a[1]}${a[2]!.trim() ? ` – ${a[2]!.trim()}` : ""}`);
       else if (b.kind === "provisos") out.push("## Provisos");
       else if (sec) {
-        const [title, body] = sectionTitle(sec[2] ?? "");
+        const [title, body] = b.lone ? [sec[2]!, ""] : sectionTitle(sec[2] ?? "");
         out.push(
           style.sub === "Sec." ? `### Sec. ${sec[1]}.${title ? ` ${title}` : ""}` : `### Section ${sec[1]}${title ? ` – ${title}` : ""}`,
         );
@@ -308,7 +373,11 @@ export function compareWarning(stored: string, next: string): string | null {
   const was = bodyStats(stored);
   const now = bodyStats(next);
   const short = (n: number, of: number) => of > 0 && n < of * 0.9;
+  // Section titles repeat from article to article; a top heading that comes twice is a contents page or a doubled paste.
+  const tops = next.split("\n").flatMap((l) => /^## (.+)$/.exec(l)?.[1] ?? []);
+  const twice = tops.find((t, i) => tops.indexOf(t) < i);
   const notes = [
+    ...(twice ? [`the heading “${twice}” twice`] : []),
     ...(now.headings !== was.headings ? [`${plural(now.headings, "heading")} where the stored text has ${was.headings}`] : []),
     ...(short(now.words, was.words) ? [`${plural(now.words, "word")} where the stored text has ${was.words}`] : []),
     ...(short(now.paragraphs, was.paragraphs)
@@ -316,7 +385,11 @@ export function compareWarning(stored: string, next: string): string | null {
       : []),
   ];
   return notes.length
-    ? `This text has ${notes.join("; ")}. Check that the whole document was pasted and that no heading or paragraph was lost or added.`
+    ? `Check before importing: this text has ${notes.join("; ")}. ${
+        notes.length === 1 && now.headings !== was.headings
+          ? `That is right if the meeting added or removed ${Math.abs(now.headings - was.headings) === 1 ? "one" : "some"}.`
+          : "Check that the whole document was pasted and that nothing was lost."
+      }`
     : null;
 }
 

@@ -12,6 +12,7 @@ import {
   leftToDecide,
   minutesOf,
   minutesText,
+  outsideOn,
   readMeeting,
   undoable,
   type Meeting,
@@ -190,7 +191,7 @@ test("a misclick is a note on the item's line; a real reopening, and one of an e
     },
   });
   expect(minutesOf(slip, at())).toEqual([
-    `${title("2")}: Not recommended, without objection; was Recommended, reopened (Recorded in error)`,
+    `${title("2")}: was Recommended, reopened (Recorded in error); Not recommended, without objection`,
   ]);
   const earlier = only({ "2": { statusHistory: [entry("9", "recommended"), back("12", "9", IN_ERROR)] } });
   expect(minutesOf(earlier, at())).toEqual([`${title("2")}: was Recommended, at an earlier meeting, reopened (Recorded in error)`]);
@@ -205,7 +206,7 @@ test("a misclick is a note on the item's line; a real reopening, and one of an e
     },
   });
   expect(minutesOf(again, at())).toEqual([
-    `${title("2")}: Not recommended, without objection; was Recommended, without objection, at an earlier meeting, reopened (new facts)`,
+    `${title("2")}: was Recommended, without objection, at an earlier meeting, reopened (new facts); Not recommended, without objection`,
   ]);
   const real = only({ "2": { statusHistory: [entry("11", "recommended", { withoutObjection: true }), back("12", "11", "new facts")] } });
   expect(minutesOf(real, at())).toEqual([`${title("2")}: was Recommended, without objection, reopened (new facts)`]);
@@ -230,7 +231,7 @@ test("an item has one line: its standing result, with what was undone or reopene
     },
   });
   expect(minutesOf(set, at())).toEqual([
-    `${title("2")}: Not recommended, without objection; was Recommended, without objection, reopened (Recorded in error); was Recommended, by consensus, reopened (Miscounted)`,
+    `${title("2")}: was Recommended, without objection, reopened (Recorded in error); was Recommended, by consensus, reopened (Miscounted); Not recommended, without objection`,
   ]);
 });
 
@@ -277,7 +278,7 @@ test("a count corrected on an earlier decision and a vote closed without a resul
     "5": { state: "withdrawn", stateHistory: [{ id: "15", event: "withdraw", by: "Secretname", date: DATE }] },
   });
   expect(minutesOf(set, at())).toEqual([
-    `${title("2")}: Recommended, 7 yes, 2 no, 0 abstain · corrected`,
+    `${title("2")}: Recommended, 7 yes, 2 no, 0 abstain · count corrected`,
     `${title("1")}: count corrected to 7 yes, 2 no, 0 abstain (miscounted)`,
     `${title("3")}: vote closed without a result (no quorum)`,
     `${title("5")}: withdrawn`,
@@ -339,6 +340,35 @@ test("an agreed wording is listed as whole sentences, now and was, or what it ad
   expect(minutesOf(strikes, at())).toEqual([`${title("2")}: wording agreed, strikes “Within two weeks.”`]);
   const twice = only({ "2": { considerationHistory: [{ ...agree, wording: wording(2, "Kept sentence."), fromWording: plain(1) }] } });
   expect(minutesOf(twice, at())).toEqual([`${title("2")}: wording agreed, adds “Kept sentence.”`]);
+  // Two agreements in one meeting are one part: before the first against after the last.
+  const second = { ...agree, id: "13", wording: wording(3, "Within a week."), fromRev: 2, fromWording: wording(2, "Within ten days.") };
+  const net = only({ "2": { considerationHistory: [agree, second] } });
+  expect(minutesOf(net, at())).toEqual([`${title("2")}: wording agreed, now “Within a week.”; was “Within two weeks.”`]);
+  const back = only({ "2": { considerationHistory: [agree, { ...second, wording: wording(3, "Within two weeks.") }] } });
+  expect(minutesOf(back, at())).toEqual([`${title("2")}: wording agreed, unchanged in the end`]);
+  // The parts stand in the order they happened, so the line ends on what stands.
+  const then = only({ "2": { ...decided("15", "recommended", { withoutObjection: true }), considerationHistory: [agree] } });
+  expect(minutesOf(then, at())).toEqual([
+    `${title("2")}: wording agreed, now “Within ten days.”; was “Within two weeks.”; Recommended, without objection`,
+  ]);
+});
+
+test("results recorded on the meeting's day outside it are counted, and no others", () => {
+  const set = only({
+    "1": decided("5", "recommended", { date: TODAY }),
+    "2": decided("12", "recommended", { date: TODAY }),
+    "3": decided("6", "recommended"),
+  });
+  expect(outsideOn(set, at({ day: TODAY }))).toBe(1);
+  expect(outsideOn(set, at())).toBe(0);
+});
+
+test("top-level items the chair put in report order come first, in that order; an amendment stays before what it amends", () => {
+  const patches = { "1": {}, "1a": { parentId: "1" }, "2": {}, "3": {} };
+  const doc = agendaOf(only(patches), TODAY);
+  const set = only(patches);
+  const ordered = agendaOf({ ...set, config: { ...set.config, report_order: ["3", "1"] } }, TODAY);
+  expect(ordered).toEqual(["3", "1a", "1", ...doc.filter((id) => id === "2")]);
 });
 
 test("a kept meeting is read back only by the chair, about this record, and never half-read", () => {
@@ -385,4 +415,18 @@ test("what is left leaves out the decided, the held over and what is no longer o
   expect(left({ "2": { locked: true, stateHistory: [held("9", "2099-01-14")] } })).toEqual(items);
   expect(left({ "2": { locked: true, stateHistory: [held("9", "2099-01-14"), held("11", "2099-02-14")] } })).toEqual(["1a", "1", "3"]);
   expect(leftToDecide(only({ "1": {} }), { items, since: 10 }, TODAY)).toEqual(["1"]);
+});
+
+test("a result dated another day is not counted as outside the meeting, however late it was recorded", () => {
+  expect(outsideOn(only({ "2": decided("99", "recommended", { date: "2026-12-03" }) }), at({ day: TODAY, until: 20 }))).toBe(0);
+});
+
+test("a hold lifted by opening the vote later in the meeting is not listed", () => {
+  const set = only({
+    "2": {
+      stateHistory: [held("11", "2099-01-14")],
+      considerationHistory: [{ id: "12", action: "begin", boundRev: 1, by: "Secretname", date: DATE }],
+    },
+  });
+  expect(minutesOf(set, at())).toEqual([]);
 });

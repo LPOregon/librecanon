@@ -4,6 +4,7 @@
 // comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
 import { SUGGESTED_BY } from "./passageIdeas";
 import { rollTally } from "./decision";
+import type { ClosingItem, EditionExtras } from "./edition";
 import type {
   AcceptedRationale,
   ConsiderationEntry,
@@ -299,7 +300,15 @@ export function redactSnapshot(s: Snapshot): Snapshot {
   };
 }
 
-export function redactEdition(e: EditionDoc): EditionDoc {
+const closingItem = ({ id, title, statusLabel, date, to }: ClosingItem): ClosingItem => ({
+  id,
+  title,
+  statusLabel,
+  ...(date !== undefined && { date }),
+  ...(to !== undefined && { to }),
+});
+
+export function redactEdition(e: EditionDoc & EditionExtras): EditionDoc & EditionExtras {
   return {
     set: e.set,
     slug: e.slug,
@@ -361,6 +370,9 @@ export function redactEdition(e: EditionDoc): EditionDoc {
         ...(amendments !== undefined && { amendments: amendments.map(({ id, title }) => ({ id, title })) }),
       })),
     }),
+    ...(e.declined !== undefined && { declined: e.declined.map(closingItem) }),
+    ...(e.held !== undefined && { held: e.held.map(closingItem) }),
+    ...(e.meeting !== undefined && { meeting: { name: e.meeting.name, date: e.meeting.date } }),
     ...(e.supplement !== undefined && {
       supplement: {
         final: e.supplement.final,

@@ -2,19 +2,16 @@
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onDestroy } from "svelte";
   import { send } from "../../core/client";
-  import { behindInPackage } from "../../core/report";
   import { hashFor, parseHash } from "../../core/route";
   import { session, settleSession } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
   import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
-  import { updateAll } from "../../core/updateAll";
+  import { behindCount, updateAll } from "../../core/updateAll";
 
   let { set, scope }: { set: SetSnapshot; scope: "package" | "all" } = $props();
   const allowed = (id: string) => session.get()?.admin === true || session.get()?.roles[id] === "chair";
   const canUpdate = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
-  const hasBehind = $derived(
-    scope === "package" ? behindInPackage(set).length > 0 : set.proposals.some((p) => p.state === "open" && p.behind),
-  );
+  const count = $derived(behindCount(set, scope));
   let active = true;
   onDestroy(() => {
     active = false;
@@ -66,16 +63,23 @@
   }
 </script>
 
-{#if (canUpdate && hasBehind) || busy || result || $writeRecovery === "refresh" || $writeRecovery === "uncertain"}
+{#if (canUpdate && count > 0) || busy || result || $writeRecovery === "refresh" || $writeRecovery === "uncertain"}
   <div class="update no-print">
-    {#if canUpdate && hasBehind}
+    {#if canUpdate && count > 0}
       <div class="toolbar">
         <button type="button" class="btn" disabled={busy || refreshing || $writeRecovery !== null} onclick={run}>
-          {scope === "package" ? "Update all recommended proposals" : "Update all behind proposals"}
+          {scope === "package"
+            ? "Update all recommended proposals"
+            : `Update all ${count} behind ${count === 1 ? "proposal" : "proposals"}`}
         </button>
         <p class="meta">
-          {scope === "package" ? "The recommended proposals are the ones the committee put in the Report and Notice. " : ""}Updating brings
-          the wording of each proposal that is behind the current text up to date.
+          {#if scope === "package"}
+            The recommended proposals are the ones the committee put in the Report and Notice. Updating brings the wording of each proposal
+            that is behind the current text up to date.
+          {:else}
+            Brings the wording of every proposal that is behind the current text up to date, whoever wrote it and whatever the list is
+            narrowed to.
+          {/if}
         </p>
       </div>
     {/if}

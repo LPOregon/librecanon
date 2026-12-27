@@ -1,5 +1,16 @@
 import { SAMPLE, sampleAsked } from "./sample";
-import { COMMENT_DRAFTS, forgetRecord, refreshSnapshot, resumeRecordAccess, setPrivateRecovery, writeRecovery } from "./state";
+import {
+  COMMENT_DRAFTS,
+  forgetRecord,
+  listViews,
+  readInto,
+  refreshSnapshot,
+  remembered,
+  resumeRecordAccess,
+  snapshot,
+  setPrivateRecovery,
+  writeRecovery,
+} from "./state";
 import { atom } from "nanostores";
 import { ownedDraftPrefix, signoutClears } from "./edit/draft";
 import { ACTIVITY_PREFIX, keptAtSignOut } from "./activityKeys";
@@ -13,6 +24,8 @@ export type Session = { name: string; admin: boolean; roles: Record<string, stri
 export const session = atom<Session | null>(null);
 /** Signed in at Access but not in the committee's tables (`403 not-on-list`): the app shows a standing banner, never a dead Sign in (SPEC §8). */
 export const notOnList = atom<boolean>(false);
+/** That person's own storage key, so their unsent wording can be shown to them. It is no session: no name, roles or rights. */
+export const notOnListOwner = atom<string | undefined>(undefined);
 
 export const SIGNOUT_KEY = "librecanon:sign-out";
 let signedOutInBrowser = false;
@@ -41,21 +54,28 @@ export async function settleSession(): Promise<void> {
 // picker is one), and dropping them first tore down the open form. A refused, failed or unreadable answer drops them (SPEC §8 Sign-in).
 async function readSession(fetchImpl: typeof fetch): Promise<void> {
   const current = ++requestId;
-  const { found, unlisted } = await lookUp(fetchImpl);
+  const { found, unlisted, owner: unlistedOwner } = await lookUp(fetchImpl);
   if (current !== requestId) return;
-  if (found) {
-    const owner = found.activityOwner ?? found.name;
+  // Someone not on the list has no session, but is still a different person from the last one.
+  const owner = found ? (found.activityOwner ?? found.name) : unlistedOwner;
+  let reopen = false;
+  if (owner !== undefined) {
     if (lastOwner !== undefined && owner !== lastOwner) {
+      // An open record is anyone's to read: someone not on the list gets it back, read anonymously (as after a sign-out elsewhere).
+      reopen = !found && !!snapshot.get() && snapshot.get()?.visibility !== "private";
       clearTabSession();
       resetSessionState();
     }
     lastOwner = owner;
   }
   // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
-  if (unlisted !== undefined) notOnList.set(unlisted);
+  if (unlisted !== undefined) {
+    notOnList.set(unlisted);
+    notOnListOwner.set(unlistedOwner);
+  }
   // Both sides are built by lookUp, in one key order (roles sorted), so equal text means nothing changed.
   if (JSON.stringify(found) !== JSON.stringify(session.get())) session.set(found);
-  if (found && resumeRecordAccess()) void refreshSnapshot().catch(() => {});
+  if ((found && resumeRecordAccess()) || reopen) void refreshSnapshot().catch(() => {});
 }
 
 /** Whom Access now names, beside `who`: the cookie is shared, so another window can change it unseen. "gone" is no session found, or no answer. */
@@ -66,16 +86,19 @@ export async function standing(who: Session, fetchImpl: typeof fetch = fetch): P
   return other ? "other" : "same";
 }
 
-async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null; unlisted?: boolean }> {
+const isOwner = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
+
+async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null; unlisted?: boolean; owner?: string }> {
   if (SAMPLE) return { found: null };
   let unlisted: boolean | undefined;
-  const none = () => ({ found: null, ...(unlisted !== undefined && { unlisted }) });
+  let unlistedOwner: string | undefined;
+  const none = () => ({ found: null, ...(unlisted !== undefined && { unlisted }), ...(unlistedOwner && { owner: unlistedOwner }) });
   try {
     const response = await fetchImpl("/api/session", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
-    unlisted =
-      !response.ok &&
-      response.status === 403 &&
-      ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error === "not-on-list";
+    const refusal =
+      response.status === 403 ? ((await response.json().catch(() => null)) as { error?: unknown; activityOwner?: unknown } | null) : null;
+    unlisted = refusal?.error === "not-on-list";
+    if (unlisted && isOwner(refusal!.activityOwner)) unlistedOwner = refusal!.activityOwner;
     if (!response.ok) return none();
     const value: unknown = await response.json();
     if (!value || typeof value !== "object" || Array.isArray(value)) return none();
@@ -100,7 +123,7 @@ async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null;
         admin: data["admin"],
         roles: Object.fromEntries(Object.entries(roles).sort()) as Record<string, string>,
         ...(typeof founding === "string" && /^(?:[a-z0-9][a-z0-9-]*)?$/.test(founding) && { founding }),
-        ...(typeof owner === "string" && /^[a-f0-9]{64}$/.test(owner) && { activityOwner: owner }),
+        ...(isOwner(owner) && { activityOwner: owner }),
       },
     };
   } catch {
@@ -251,6 +274,10 @@ function resetSessionState(): void {
   pendingResume.set(null);
   setPrivateRecovery();
   writeRecovery.set(null);
+  // The list's search and filters and the Combined selection are the person's own.
+  listViews.set({});
+  remembered.set({});
+  readInto.set(null);
   forgetRecord();
 }
 
@@ -262,7 +289,7 @@ export function clearBrowserSession(
   signedOutInBrowser = true;
   requestId++;
   // Only this sign-in's drafts go: a lapse without sign-out leaves another person's drafts under their own prefix, and sign-out keeps them for their return.
-  const mine = ownedDraftPrefix(session.get()?.activityOwner);
+  const mine = ownedDraftPrefix(session.get()?.activityOwner ?? notOnListOwner.get());
   try {
     if (local)
       for (const k of Array.from({ length: local.length }, (_, i) => local.key(i))) {
@@ -286,6 +313,7 @@ export function clearBrowserSession(
   lastOwner = undefined;
   session.set(null);
   notOnList.set(false);
+  notOnListOwner.set(undefined);
   resetSessionState();
 }
 
@@ -298,4 +326,48 @@ export function signOut(local?: DraftStorage, tab?: TabStorage, go: (url: string
     /* Storage can be disabled. Logout still proceeds. */
   }
   go("/cdn-cgi/access/logout");
+}
+
+export type Unsent = { id: string; label: string; text: string };
+
+/**
+ * One person's unsent wording in this browser, as plain text to copy: the passage drafts (`localStorage`) and the suggestion drafts
+ * (`sessionStorage`, keyed `[owner, set, target]`). It reads only. A person who is no longer listed has no screen that opens a draft.
+ */
+export function unsentWording(
+  keys: readonly string[],
+  read: (key: string) => string | null,
+  suggestions: Record<string, { replacement?: unknown }>,
+  owner: string | undefined,
+): Unsent[] {
+  const mine = ownedDraftPrefix(owner);
+  if (mine === null) return [];
+  const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+  // A stored draft may hold anything: each field is read on its own, so one bad value does not hide the rest.
+  const list = (v: unknown) => (Array.isArray(v) ? v : []) as Array<Record<string, unknown> | null>;
+  const short = (text: string) => {
+    const words = text.split(/\s+/);
+    return words.length > 8 ? `${words.slice(0, 8).join(" ")}…` : words.join(" ");
+  };
+  const out: Unsent[] = [];
+  for (const id of keys.filter((k) => k.startsWith(mine))) {
+    try {
+      const v = JSON.parse(read(id) ?? "null") as Record<string, unknown>;
+      const motions = list(v["motions"]);
+      const reasons = [list(v["body"]), ...motions.map((m) => [{ heading: "Title", text: m?.["title"] }, ...list(m?.["sections"])])]
+        .flat()
+        .filter((row) => str(row?.["text"]))
+        .map((row) => `${str(row!["heading"])}\n${str(row!["text"])}`);
+      const text = [str(v["text"]), ...new Set(reasons)].filter(Boolean).join("\n\n");
+      const title = str(v["title"]) || motions.map((m) => str(m?.["title"])).find(Boolean);
+      if (text) out.push({ id, label: title || short(text), text });
+    } catch {
+      /* not a draft this can read */
+    }
+  }
+  for (const [id, draft] of Object.entries(suggestions)) {
+    const text = str(draft?.replacement);
+    if (text && id.startsWith(`${JSON.stringify([owner]).slice(0, -1)},`)) out.push({ id, label: short(text), text });
+  }
+  return out;
 }

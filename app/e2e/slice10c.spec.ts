@@ -111,11 +111,13 @@ test("a selection from adopted text into changed text resolves to the hunk, not 
   await expect(async () => {
     await page.evaluate(() => {
       const hunk = document.querySelector(".doc .hunk")!;
-      const before = hunk.previousElementSibling?.matches("p[data-para]") ? hunk.previousElementSibling : null;
-      const ins = hunk.querySelector("ins")!;
+      const text = (el: Element) => document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+      // The hunk draws the whole paragraph: its unchanged first sentence is adopted text, the `ins` is changed text.
+      const kept = text(hunk.querySelector(".line[data-kept]")!);
+      const added = text(hunk.querySelector("ins")!);
       const r = document.createRange();
-      r.setStart(before ? before.querySelector(".line")!.firstChild! : ins.firstChild!, 0);
-      r.setEnd(ins.firstChild!, Math.min(8, ins.firstChild!.textContent!.length));
+      r.setStart(kept, 0);
+      r.setEnd(added, Math.min(8, added.textContent!.length));
       getSelection()!.removeAllRanges();
       getSelection()!.addRange(r);
       hunk.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));

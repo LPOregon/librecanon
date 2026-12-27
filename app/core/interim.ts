@@ -12,6 +12,7 @@ import {
 import { markdownToDocx } from "./docx";
 import { publishableMinority } from "./edition";
 import { sha256Hex } from "./hash";
+import { plainBlanks } from "./redline";
 import { signerLine } from "./minority";
 import {
   appliedRationales,
@@ -24,7 +25,7 @@ import {
   type PackageEntry,
 } from "./report";
 import { minorityPointer, rationaleFor } from "./editionOutput";
-import { fmtLocalDate, recordHeader } from "./format";
+import { fmtDateTime, fmtLocalDate, recordHeader } from "./format";
 import { cycleProposals, isWithdrawn } from "./select";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
@@ -140,14 +141,15 @@ function proposalDetails(
     lines.push(
       `Review citation in ${inline(docTitle(set, citation.sourceDoc))} at line ${citation.sourceLine + 1}. Adopted ${inline(citation.from)} ${citation.to ? `becomes ${inline(citation.to)}` : "is deleted"} in ${inline(docTitle(set, citation.targetDoc))}.`,
     );
+  const words = (text: string[]) => asWords(text.map((line) => plainBlanks(line, () => undefined, p.blanks)));
   for (const passage of passages) {
     lines.push(`${heading} ${inline(docTitle(set, passage.doc))}`, inline(passage.statement));
     lines.push(
       passage.insertionContext
-        ? "Unchanged context:\n\n" + passageText(asWords(passage.insertionContext), "")
-        : "Current text:\n\n" + passageText(asWords(passage.current), "(insertion point)"),
+        ? "Unchanged context:\n\n" + passageText(words(passage.insertionContext), "")
+        : "Current text:\n\n" + passageText(words(passage.current), "(insertion point)"),
     );
-    lines.push("Proposed text:\n\n" + passageText(asWords(passage.proposed), "(deletion)"));
+    lines.push("Proposed text:\n\n" + passageText(words(passage.proposed), "(deletion)"));
   }
   if (wordingProblem) lines.push(wordingProblem);
   else if (!passages.length && p.behind?.result !== "conflict") lines.push("No change against the current text.");
@@ -176,21 +178,33 @@ function proposalDetails(
   return lines;
 }
 
-/** `comments: false` is the Word file, which gets passed on; the archive's report.md keeps them (SPEC §18 Interim record). */
-export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt: Date, { comments = true } = {}): string {
+/**
+ * `comments: false` is the Word file, which gets passed on; the archive's report.md keeps them (SPEC §18 Interim record).
+ * `closing` is the report a new term archives: final for its cycle, written on the server, so its times name UTC.
+ */
+export function reportMarkdown(
+  snapshot: Snapshot,
+  set: SetSnapshot,
+  generatedAt: Date,
+  { comments = true, closing = false, today = undefined as string | undefined } = {},
+): string {
+  const when = (iso: string) => (closing ? fmtDateTime(iso) : fmtLocalDate(iso, true));
   const report = [
-    `# Interim report — ${inline(set.config.name)}`,
-    "This record is interim and unofficial.",
-    `Generated ${fmtLocalDate(generatedAt.toISOString(), true)} from data as of ${inline(fmtLocalDate(snapshot.generatedAt, true))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
+    `# ${closing ? "Closing" : "Interim"} report — ${inline(set.config.name)}`,
+    closing
+      ? "The committee's report as it stood when the cycle closed. What the meeting decided is in handover.md."
+      : "This record is interim and unofficial.",
+    `Generated ${when(generatedAt.toISOString())} from data as of ${inline(when(snapshot.generatedAt))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
     "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
   ];
   if (snapshot.visibility === "redacted")
     report.push("This record hides the names in name fields and roll calls. Names typed into free text are not hidden.");
   const behind = set.proposals.filter((p) => p.behind !== undefined && !isWithdrawn(p));
-  report.push(
-    "## Behind the current text",
-    behind.length ? behind.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n") : "No proposals are behind.",
-  );
+  if (!closing)
+    report.push(
+      "## Behind the current text",
+      behind.length ? behind.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n") : "No proposals are behind.",
+    );
 
   const entries = packageEntries(set);
   const included = new Set(entries.map(({ p }) => p.id));
@@ -214,7 +228,7 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
   if (minority.length) report.push("## Minority reports");
   for (const m of minority)
     report.push(`### Minority report: ${proposalTitle(m)}`, ...proposalDetails(set, proposalEntry(set, m), "####", comments));
-  const { held } = standingOf(set);
+  const { held } = standingOf(set, today);
   if (held.length)
     report.push(
       "## Held over",
@@ -222,7 +236,11 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
     );
   // This cycle's other proposals: earlier cycles' closed ones are in their own archives (SPEC §11).
   const current = new Set(cycleProposals(set, set.config.cycle).map((p) => p.id));
-  const others = set.proposals.filter((p) => !included.has(p.id) && current.has(p.id)).sort((a, b) => a.number - b.number);
+  // A held-over one is listed under "Held over" above, once.
+  const onHold = new Set(held.map(({ p }) => p.id));
+  const others = set.proposals
+    .filter((p) => !included.has(p.id) && !onHold.has(p.id) && current.has(p.id))
+    .sort((a, b) => a.number - b.number);
   const turnedDown = new Set(notRecommended(set).map(({ p }) => p.id));
   report.push(
     "## Other proposals and amendments",
@@ -265,6 +283,7 @@ export function buildInterimReport(snapshot: Snapshot, setId: string, generatedA
   return markdownToDocx(reportMarkdown(snapshot, set, generatedAt, { comments: false }), {
     header: recordHeader(snapshot.organization?.name, set.config),
     footer: `Interim and unofficial · Record revision ${snapshot.revision}`,
+    at: generatedAt,
   });
 }
 
@@ -295,5 +314,5 @@ export async function buildInterimRecord(
     })),
     sha256: Object.fromEntries(await Promise.all(Object.entries(files).map(async ([name, text]) => [name, await sha256Hex(text)]))),
   };
-  return storeZip({ ...files, "manifest.json": JSON.stringify(manifest, null, 2) + "\n" });
+  return storeZip({ ...files, "manifest.json": JSON.stringify(manifest, null, 2) + "\n" }, generatedAt);
 }

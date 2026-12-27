@@ -5,7 +5,7 @@
   import { versionsText } from "../core/edit/inline";
   import type { Edit } from "../core/merge/merge";
   import { plainLine } from "../core/outline";
-  import { lineParts, peeled, separated, sentenceDiff, type BlankPart } from "../core/redline";
+  import { blankWords, lineParts, peeled, separated, sentenceDiff, type BlankDef, type BlankPart } from "../core/redline";
 
   let {
     blocks,
@@ -17,6 +17,7 @@
     after,
     idPrefix = "",
     current,
+    blankDefs = {},
   }: {
     blocks: DrawnBlock[];
     base: string[];
@@ -31,6 +32,8 @@
     idPrefix?: string;
     /** The meeting's item: where versions compete, its own is drawn. */
     current?: string;
+    /** Each proposal's own blanks, for their labels. */
+    blankDefs?: Record<string, Record<string, BlankDef>>;
   } = $props();
 
   let openStacks = $state<Set<string>>(new Set());
@@ -48,20 +51,22 @@
   const here = (id: string, [lo, hi]: [number, number]): Edit[] =>
     (edits.get(id) ?? []).filter((e) => (e[0] === e[1] ? e[0] >= lo && e[0] <= hi : e[0] < hi && e[1] > lo)) as Edit[];
   const gapBefore = (parts: OwnedPart[], i: number) => parts[i]!.change === "ins" && parts[i - 1]?.change === "del";
+  const defFor = (name: string, ids: string[]): BlankDef | undefined =>
+    ids.map((id) => blankDefs[id]).find((defs) => defs && Object.hasOwn(defs, name))?.[name];
   const drawn = $derived(withItem(blocks, base, current));
 </script>
 
-{#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
-        {t.blank}
+{#snippet words(tokens: BlankPart[], from: string[] = [])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
+        {blankWords(t.blank, defFor(t.blank, t.owners ?? from))}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
-{#snippet version(piece: DrawnPiece, side: { lines: string[] })}{@const shown = separated(
+{#snippet version(piece: DrawnPiece, side: { id: string; lines: string[] })}{@const shown = separated(
     sentenceDiff(base.slice(...piece.base), side.lines),
   )}{#each shown as part, k (k)}{@const [lead, run, tail] = peeled(shown, k)}{#if part.change === "del"}{lead}<del>
         {@render words(run)}
-      </del>{tail}{:else if part.change === "ins"}{lead}<ins>{@render words(run)}</ins>{tail}{:else}{@render words(
-        part.tokens,
-      )}{/if}{/each}{/snippet}
+      </del>{tail}{:else if part.change === "ins"}{lead}<ins>{@render words(run, [side.id])}</ins>{tail}{:else}{@render words(part.tokens, [
+        side.id,
+      ])}{/if}{/each}{/snippet}
 
 {#snippet marked(parts: OwnedPart[])}
   {#each parts as part, k (k)}{@const [lead, run, tail] = peeled(
@@ -73,7 +78,7 @@
       >
         {@render words(run)}
       </del>{tail}{:else if part.change === "ins"}{lead}<ins data-owners={part.owners.join(" ")}>
-        {@render words(run)}
+        {@render words(run, part.owners)}
       </ins>{tail}{:else}{@render words(part.tokens)}{/if}{/each}
 {/snippet}
 

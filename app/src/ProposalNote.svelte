@@ -9,7 +9,7 @@
   import { foldState } from "../core/proposalView";
   import { editsOf } from "../core/merge/difflib";
   import { splitlines } from "../core/merge/merge";
-  import { separated, sentenceDiff, type BlankPart } from "../core/redline";
+  import { blankWords, separated, sentenceDiff, type BlankDef, type BlankPart } from "../core/redline";
   import { docTitle } from "../core/report";
   import { hashFor } from "../core/route";
   import type { SuggestionActivity } from "../core/passageClient";
@@ -162,8 +162,10 @@
   {:else if chip}<span class="chip">{chip}</span>{/if}
 {/snippet}
 
-{#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
-        {t.blank}
+{#snippet words(tokens: BlankPart[], blanks: Record<string, BlankDef>)}{#each tokens as t, i (i)}{#if "blank" in t}<span
+        class="blank is-empty"
+      >
+        {blankWords(t.blank, blanks[t.blank])}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
 {#snippet amendment(child: SnapProposal)}
@@ -175,9 +177,11 @@
       <a class="id" href={href(child.id)}>#{child.id}</a>
       {@render chipOf(child, said.chip)}
       {#each here as parts, h (h)}
-        {#each parts as part, i (i)}{#if part.change === "del"}<del>{@render words(part.tokens)}</del>{:else if part.change === "ins"}<ins>
-              {@render words(part.tokens)}
-            </ins>{:else}{@render words(part.tokens)}{/if}{/each}{" "}
+        {#each parts as part, i (i)}{#if part.change === "del"}<del>
+              {@render words(part.tokens, child.blanks)}
+            </del>{:else if part.change === "ins"}<ins>
+              {@render words(part.tokens, child.blanks)}
+            </ins>{:else}{@render words(part.tokens, child.blanks)}{/if}{/each}{" "}
       {:else}{child.title}.
       {/each}
       <!-- Words in another document are named, so nobody decides having seen half of them. -->
@@ -268,8 +272,10 @@
     <div class="note-amendments">
       {#if pending.undecided.length}
         <p class="meta">
-          {pending.undecided.length}
-          {pending.undecided.length === 1 ? "amendment" : "amendments"} to decide
+          <a href={hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "amendments" })}>
+            {pending.undecided.length}
+            {pending.undecided.length === 1 ? "amendment" : "amendments"} to decide
+          </a>
         </p>
         {#if open}
           <p class="meta">Not shown in the text until the committee adopts {pending.undecided.length === 1 ? "it" : "them"}.</p>

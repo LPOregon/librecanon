@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "./snapshot";
 
-const { loadSnapshot } = vi.hoisted(() => ({ loadSnapshot: vi.fn() }));
-vi.mock("./snapshot", () => ({ loadSnapshot }));
+const { loadSnapshot, isWorkerSnapshot } = vi.hoisted(() => ({ loadSnapshot: vi.fn(), isWorkerSnapshot: vi.fn() }));
+vi.mock("./snapshot", () => ({ loadSnapshot, isWorkerSnapshot }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -49,11 +49,19 @@ function stubWindow() {
 }
 
 /** Boot the app and return what a browser does after the URL changes: a followed link starts an unmarked entry, Back returns to a marked one. */
+/** What a window focus does: every "focus" listener the app added. */
+const focus = () =>
+  (window.addEventListener as ReturnType<typeof vi.fn>).mock.calls
+    .filter(([name]) => name === "focus")
+    .forEach(([, handler]) => (handler as () => void)());
+
 async function booted(hash = "#/") {
   stubWindow();
   window.location.hash = hash;
   const handlers: Array<() => void> = [];
-  (window.addEventListener as ReturnType<typeof vi.fn>).mockImplementation((_n: string, h: () => void) => handlers.push(h));
+  (window.addEventListener as ReturnType<typeof vi.fn>).mockImplementation((n: string, h: () => void) => {
+    if (n !== "focus") handlers.push(h); // `go` is a URL change
+  });
   loadSnapshot.mockResolvedValue(fixture(1, "a"));
   const state = await import("./state");
   await state.init();
@@ -68,6 +76,7 @@ async function booted(hash = "#/") {
 beforeEach(() => {
   vi.resetModules();
   loadSnapshot.mockReset();
+  isWorkerSnapshot.mockReset();
   stubWindow();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -599,5 +608,53 @@ describe("entering a screen", () => {
     go("#/a/p/5", "follow");
     go("#/a", "back");
     expect(state.listViews.get()["a"]).toMatchObject({ row: "3", query: "minutes" });
+  });
+});
+
+describe("an open tab re-reads the record (A9)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("reads once on a route change and once on a focus, and not again within 30 seconds", async () => {
+    vi.useFakeTimers();
+    isWorkerSnapshot.mockImplementation((v: unknown) => v !== null);
+    const { state, go } = await booted("#/a/text");
+    loadSnapshot.mockClear();
+    go("#/a/reports", "follow");
+    expect(loadSnapshot).toHaveBeenCalledTimes(1);
+    expect(loadSnapshot).toHaveBeenCalledWith(state.snapshot.get());
+    vi.advanceTimersByTime(29_000);
+    focus();
+    go("#/a/text", "follow");
+    expect(loadSnapshot).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1_000);
+    focus();
+    expect(loadSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-reads when the window regains focus, and not on a second focus within 30 seconds", async () => {
+    vi.useFakeTimers();
+    isWorkerSnapshot.mockImplementation((v: unknown) => v !== null);
+    await booted("#/a/text");
+    loadSnapshot.mockClear();
+    focus();
+    expect(loadSnapshot).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(29_000);
+    focus();
+    expect(loadSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads nothing for a static record, and ignores a failed read", async () => {
+    vi.useFakeTimers();
+    const { state, go } = await booted("#/a/text");
+    await vi.advanceTimersByTimeAsync(30_000); // past any read boot made, so only the static guard can stop the next one
+    loadSnapshot.mockClear();
+    go("#/a/reports", "follow");
+    focus();
+    expect(loadSnapshot).not.toHaveBeenCalled();
+    isWorkerSnapshot.mockImplementation((v: unknown) => v !== null);
+    loadSnapshot.mockRejectedValueOnce(new Error("offline"));
+    focus();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(state.snapshot.get()?.revision).toBe(1);
   });
 });

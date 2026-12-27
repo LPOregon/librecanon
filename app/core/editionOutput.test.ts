@@ -74,7 +74,7 @@ describe("an edition's vote history (SPEC §5, §18)", () => {
       ],
     });
     expect(editionDecisionLines(owner([e], "1"), e)).toEqual([
-      "Standing decision · Recommended · 1 yes, 1 no, 0 abstain · corrected, first recorded 2 yes, 1 no, 0 abstain · 2026-03-01 · Chair",
+      "Standing decision · Recommended · 1 yes, 1 no, 0 abstain · count corrected, first recorded 2 yes, 1 no, 0 abstain · 2026-03-01 · Chair",
       "Roll call as corrected: M1: yes, M3: no",
       "Roll call as first recorded: M1: yes, M2: yes, M3: no",
       "Count corrected from 2 yes, 1 no, 0 abstain to 1 yes, 2 no, 0 abstain · Reason 2 · source Minutes 2 · 2026-03-05 · Chair",
@@ -91,7 +91,7 @@ describe("an edition's vote history (SPEC §5, §18)", () => {
       corrections: [fix("2", { yes: 6, no: 3, abstain: 0 }, { by: "Committee member" })],
     });
     expect(editionDecisionLines(owner([e], "1"), e)).toEqual([
-      "Standing decision · Recommended · 6 yes, 3 no, 0 abstain · corrected, first recorded 7 yes, 2 no, 0 abstain · as amended · 2026-03-01 · Committee member",
+      "Standing decision · Recommended · 6 yes, 3 no, 0 abstain · count corrected, first recorded 7 yes, 2 no, 0 abstain · as amended · 2026-03-01 · Committee member",
       "Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Reason 2 · source Minutes 2 · 2026-03-05 · Committee member · this count stands",
     ]);
   });
@@ -126,9 +126,9 @@ describe("an edition's vote history (SPEC §5, §18)", () => {
       corrections: [fix("4", { yes: 1, no: 2, abstain: 0 }, { roll: roll("yes no no") })],
     });
     expect(editionCutLines({ id: "7", title: "T", number: 7, statusLabel: "Recommended", decision, vote: removal })).toEqual([
-      "Standing decision · Recommended · 6 yes, 3 no, 0 abstain · corrected, first recorded 7 yes, 2 no, 0 abstain · 2026-03-01 · Chair",
+      "Standing decision · Recommended · 6 yes, 3 no, 0 abstain · count corrected, first recorded 7 yes, 2 no, 0 abstain · 2026-03-01 · Chair",
       "Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Reason 2 · source Minutes 2 · 2026-03-05 · Chair · this count stands",
-      "Placement vote in effect · Move it? · removed from the report · carried · 1 yes, 2 no, 0 abstain · corrected, first recorded 2 yes, 1 no, 0 abstain · Chair",
+      "Placement vote in effect · Move it? · removed from the report · carried · 1 yes, 2 no, 0 abstain · count corrected, first recorded 2 yes, 1 no, 0 abstain · Chair",
       "Roll call as corrected: M1: yes, M2: no, M3: no",
       "Roll call as first recorded: M1: yes, M2: yes, M3: no",
       "Count corrected from 2 yes, 1 no, 0 abstain to 1 yes, 2 no, 0 abstain · Reason 4 · source Minutes 4 · 2026-03-05 · Chair · this count stands",
@@ -142,7 +142,7 @@ describe("an edition's vote history (SPEC §5, §18)", () => {
       corrections: [fix("2", { yes: 1, no: 1, abstain: 0 }, { roll: roll("yes no") })],
     });
     expect(editionDecisionLines(owner([added], "1"), added)).toEqual([
-      "Standing decision · Recommended · 1 yes, 1 no, 0 abstain · corrected, first recorded 2 yes, 0 no, 0 abstain · 2026-03-01 · Chair",
+      "Standing decision · Recommended · 1 yes, 1 no, 0 abstain · count corrected, first recorded 2 yes, 0 no, 0 abstain · 2026-03-01 · Chair",
       "Roll call as corrected: M1: yes, M2: no",
       "Count corrected from 2 yes, 0 no, 0 abstain to 1 yes, 1 no, 0 abstain · Reason 2 · source Minutes 2 · 2026-03-05 · Chair · this count stands",
       "Roll call first recorded with this correction (shown as corrected)",
@@ -157,7 +157,7 @@ describe("an edition's vote history (SPEC §5, §18)", () => {
       ],
     });
     expect(editionDecisionLines(owner([swapped], "1"), swapped)).toEqual([
-      "Standing decision · Recommended · 1 yes, 1 no, 0 abstain · corrected · 2026-03-01 · Chair",
+      "Standing decision · Recommended · 1 yes, 1 no, 0 abstain · count corrected · 2026-03-01 · Chair",
       "Roll call as first recorded and as corrected: M1: yes, M2: no",
       "Correction kept the count at 1 yes, 1 no, 0 abstain · Reason 2 · source Minutes 2 · 2026-03-05 · Chair",
       "Roll call corrected: M1: yes → no, M2: no → yes",
@@ -171,7 +171,7 @@ describe("an edition's vote history (SPEC §5, §18)", () => {
   it("takes the count from a roll recorded without a tally, corrected or not", () => {
     const e = decided({ tally: undefined, roll: roll("yes yes no"), corrections: [fix("2", { yes: 1, no: 2, abstain: 0 })] });
     expect(editionDecisionLines(owner([e], "1"), e)[0]).toBe(
-      "Standing decision · Recommended · 1 yes, 2 no, 0 abstain · corrected, first recorded 2 yes, 1 no, 0 abstain · 2026-03-01 · Chair",
+      "Standing decision · Recommended · 1 yes, 2 no, 0 abstain · count corrected, first recorded 2 yes, 1 no, 0 abstain · 2026-03-01 · Chair",
     );
     const plain = decided({ tally: undefined, roll: roll("yes yes no") });
     expect(editionDecisionLines(owner([plain], "1"), plain)[0]).toBe(

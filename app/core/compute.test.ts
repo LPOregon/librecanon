@@ -229,7 +229,7 @@ it("reports headings consumed by edits while preserving insertion boundaries", (
 it("cites a new plank instead of the preceding insertion anchor", () => {
   const base = ["## Article I", "### 1.24 Gambling", "Body"];
   const touched = articlesTouched(base, [[3, 3, ["", "### 1.25 Right to Repair", "Text"]]], "Plank");
-  expect(touched).toEqual([{ article: "I", section: "1.25 Right to Repair", unit: "Plank" }]);
+  expect(touched).toEqual([{ article: "I", section: "1.25 Right to Repair", unit: "Plank", added: true }]);
   expect(shortCite(touched[0]!)).toContain("Plank 1.25");
 });
 
@@ -260,10 +260,10 @@ it("articleToken and shortCite handle articles, numbered rules and bare headings
   expect(shortCite({ article: "VII", section: "Sec. 5. Meetings" })).toBe("Art. VII §5");
   expect(shortCite({ article: "VII", section: "Section 1" })).toBe("Art. VII §1");
   expect(shortCite({ article: "15", section: "Sec. 1. Scope" })).toBe("Art. 15 §1");
-  expect(shortCite({ article: "VII", section: "Quorum – how many" })).toBe("Art. VII §Quorum");
-  expect(shortCite({ article: "VII", section: "Secretary" })).toBe("Art. VII §Secretary");
-  expect(shortCite({ article: "VII", section: "Second Vice-Chair" })).toBe("Art. VII §Second Vice-Chair");
-  expect(shortCite({ article: "VII", section: "Officers and Duties" })).toBe("Art. VII §Officers and Duties");
+  expect(shortCite({ article: "VII", section: "Quorum – how many" })).toBe("Art. VII, “Quorum”");
+  expect(shortCite({ article: "VII", section: "Secretary" })).toBe("Art. VII, “Secretary”");
+  expect(shortCite({ article: "VII", section: "Second Vice-Chair" })).toBe("Art. VII, “Second Vice-Chair”");
+  expect(shortCite({ article: "VII", section: "Officers and Duties" })).toBe("Art. VII, “Officers and Duties”");
   expect(shortCite({ article: "VII", section: "Section 1: Name" })).toBe("Art. VII §1");
   expect(shortCite({ article: "VII", section: "Section 12(a) Votes" })).toBe("Art. VII §12(a)");
   expect(shortCite({ article: "VII", section: "4.1 Quorum" })).toBe("Art. VII §4.1");
@@ -477,4 +477,12 @@ describe("ruleScope", () => {
 it("a strike starting at the blank line above a section names only the section it removes", () => {
   const base = ["## Article IV", "### Sec. 3. Sustaining", "Text.", "", "### Sec. 4. Emeritus", "Text."];
   expect(articlesTouched(base, [[3, 6, []]]).map((t) => t.section)).toEqual(["Sec. 4. Emeritus"]);
+});
+
+it("cites a heading with no number by its title, saying when the edit adds it (B4)", () => {
+  const base = ["## Article III – Money", "", "### Refunds", "Text."];
+  const added = (unit?: string) => articlesTouched(base, [[4, 4, ["", "### Parcels left by the mailboxes", "Text."]]], unit)[0]!;
+  expect(shortCite(added())).toBe("Art. III, new section “Parcels left by the mailboxes”");
+  expect(shortCite(added("Rule"))).toBe("Art. III, new rule “Parcels left by the mailboxes”");
+  expect(shortCite(articlesTouched(base, [[3, 4, ["New."]]])[0]!)).toBe("Art. III, “Refunds”");
 });

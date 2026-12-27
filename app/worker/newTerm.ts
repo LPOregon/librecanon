@@ -18,6 +18,7 @@ import { MAX_ROW } from "./backup";
 import { adminGuard, lost, problems, endFounding } from "./admin";
 import { FIELDS, canon, mergeConfig } from "./committee";
 import { refuse } from "./read";
+import { badDate, callerDay } from "./status";
 import { assembleSnapshot } from "./snapshot";
 import { SET_ID, bump, byteLength, commit, created, guard, isObj, oneLine, readVersion, type Ctx } from "./writeKit";
 
@@ -75,6 +76,9 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     !rows
   )
     return bad();
+  // The admin's own calendar day dates everything the close records: the Worker's day or one either side, never a back-dated close.
+  const date = callerDay(body["date"], now);
+  if (date === undefined) return badDate();
 
   // Everything the close relies on, read in one transaction at one data_version.
   const [version, setRow, open, used, cycles, max] = (await db.batch([
@@ -128,7 +132,6 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   } catch {
     return refuse(500, "bad-config"); // a set with no default proposal status cannot take a carried proposal
   }
-  const date = now.slice(0, 10);
   // The convention that passed it: the one in the closing config, unless that is dated after today (the next one, set early).
   const convention =
     isObj(held["convention"]) && String(held["convention"]["date"]) <= date
@@ -220,7 +223,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     included: included.map((p) => p.number),
     rows: closeRows(closing),
     statuses: found.config.statuses.map((s) => [s.id, s.label, keepsOut(s)]),
-    report: reportMarkdown(snapshot, closing, new Date(now)),
+    report: reportMarkdown(snapshot, closing, new Date(now), { closing: true, today: date }),
   };
 
   const configJson = JSON.stringify(merged);

@@ -39,7 +39,7 @@ The chair or an admin can update all the recommended proposals with **Update all
 
 ## The interim record
 
-Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip.
+Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip. Once the Final edition is published, only the full record is offered.
 The Word document holds the recommended wording, the minority reports (those that answer it, and those asking that a proposal decided against be adopted), the proposals held over and an index of the other proposals and amendments, without comments; the wording of the other proposals is under the pending proposals.
 A proposal that was not recommended is listed with its result, and its reason where one is recorded.
 The zip holds the report with its comments as Markdown, everything you can read on the site as one JSON file, and a manifest with the date and a checksum of each of those two.

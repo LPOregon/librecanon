@@ -5,6 +5,7 @@ import {
   decidedTitle,
   eligibleStatuses,
   heldOver,
+  ballotLabel,
   histMeta,
   latestRecorded,
   onForNextCall,
@@ -59,6 +60,8 @@ test("the list's views: next call takes what is under consideration or held over
       status: "open",
       locked: false,
       stateHistory: [],
+      statusHistory: [],
+      considerationHistory: [],
       ...over,
     } as unknown as SnapProposal;
     set.proposals.push(p);
@@ -170,4 +173,13 @@ test("competing versions are chosen from proposals that change the same place, a
 test("a fold names the proposal it folded into", () => {
   expect(stateWords({ parentId: "4.0" } as SnapProposal, "fold")).toBe("Folded into #4.0");
   expect(stateWords({} as SnapProposal, "withdraw")).toBe("Withdrawn");
+});
+
+test('a name is shown as typed, and "ballot" goes before a bare number only', () => {
+  expect(["7", "email", "Committee meeting 3 Dec", "Email ballot 3"].map(ballotLabel)).toEqual([
+    "ballot 7",
+    "email",
+    "Committee meeting 3 Dec",
+    "Email ballot 3",
+  ]);
 });

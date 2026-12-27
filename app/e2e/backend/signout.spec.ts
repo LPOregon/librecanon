@@ -1,7 +1,16 @@
 // Not-on-list banner and Sign out against the real Worker behind the stub Access (SPEC §8 Sign-in; §20): an unlisted address is told so
 // and can leave; a listed person who signs out loses their unsent wording. Independent of backend.spec.ts: it imports its own small set.
+import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { ADMIN_EMAIL } from "./constants.mjs";
+import { ADMIN_EMAIL, KEY, STATE } from "./constants.mjs";
+
+const fingerprint = (email: string) => createHmac("sha256", KEY).update(email.trim().toLowerCase()).digest("hex");
+/** The roster is changed in D1 directly: changing it through the Worker needs the Access policy token, which a local run does not have. */
+const sql = (command: string) =>
+  void execFileSync("npx", ["wrangler", "d1", "execute", "librecanon", "--local", "--persist-to", STATE, "--command", command], {
+    stdio: "pipe",
+  });
 
 const tokenFor = async (request: APIRequestContext, email: string) =>
   (await (await request.get(`http://127.0.0.1:8791/token?email=${encodeURIComponent(email)}`)).text()).trim();
@@ -84,4 +93,38 @@ test("a listed person on a screen with no ruleset (the picker, an unknown route)
   const logout = page.waitForRequest((r) => new URL(r.url()).pathname === "/cdn-cgi/access/logout");
   await page.getByRole("button", { name: "Sign out" }).click();
   await logout;
+});
+
+test("a removed member is told once, can copy their unsent wording, and nobody else sees it", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const gone = "gone@e2e.example";
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(gone)}', 'Gone Person', 0, '2026-12-27T00:00:00Z'); INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(gone)}', 'signout', 'member')`,
+  );
+  await as(page, gone);
+  await page.goto("/#/signout/text");
+  await page.locator(".doc p[data-para]", { hasText: "One." }).click();
+  await page.getByRole("textbox", { name: "Wording of this paragraph" }).fill("One hedgehog.");
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("librecanon/draft/")))).toBe(true);
+  sql(
+    `DELETE FROM member_roles WHERE fingerprint = '${fingerprint(gone)}'; DELETE FROM members WHERE fingerprint = '${fingerprint(gone)}'`,
+  );
+
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const banner = page.getByRole("alert");
+  await expect(banner).toContainText("isn't on this committee's list");
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
+  // The open change card offers no Sign in either: the banner is the only word on it.
+  await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
+  await page.reload();
+  const unsent = page.getByRole("region", { name: "Unsent wording" });
+  await unsent.getByRole("button", { name: /^Copy / }).click();
+  await expect(page.locator(".toast")).toHaveText("Wording copied.");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("One hedgehog.");
+
+  await as(page, "other@e2e.example");
+  await page.reload();
+  await expect(banner).toContainText("isn't on this committee's list");
+  await expect(unsent).toHaveCount(0);
+  await expect(page.getByText("One hedgehog.")).toHaveCount(0);
 });

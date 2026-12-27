@@ -6,6 +6,7 @@ import { editionDecisionLines, editionOutput } from "./editionOutput";
 import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 import { splitlines } from "./merge/merge";
 import {
+  reportPassages,
   diffEditions,
   behindInPackage,
   illustratedReport,
@@ -305,7 +306,10 @@ describe("the package", () => {
       for (const d of set.documents) {
         const edits = (p.edits[d.id] ?? []) as unknown as Array<[number, number, string[]]>;
         const mine = passages.filter((x) => x.doc === d.id);
-        expect(mine.map((x) => x.current)).toEqual(edits.map((e) => splitlines(d.base.text).slice(e[0], e[1])));
+        // Several edits to one paragraph share a passage: one passage per group, and every edit in exactly one group.
+        const groups = reportPassages(splitlines(d.base.text), edits);
+        expect(mine.map((x) => x.current)).toEqual(groups.map((g) => g.current));
+        expect(groups.flatMap((g) => g.edits).sort((x, y) => x - y)).toEqual(edits.map((_, i) => i));
       }
     }
   });
@@ -601,7 +605,7 @@ describe("published packets", () => {
     }
   });
 
-  it("keeps alternatives and raw blank candidates in Notice while an explicit Composite selection fills its own blank", () => {
+  it("keeps alternatives and labelled blank candidates in Notice while an explicit Composite selection fills its own blank", () => {
     const a = recommended("2", 2, "The limit is [[DAYS]] days.", {
       alternatives: ["4"],
       blanks: { DAYS: { label: "Days", candidates: ["20", "30"] } },
@@ -612,7 +616,7 @@ describe("published packets", () => {
     });
     const notice = editionOutput(e, "notice", true);
     expect(e.package).toEqual(["4", "2"]);
-    for (const value of ["#2", "#4", "[[DAYS]]", "20, 30", "If time permits"]) expect(notice).toContain(value);
+    for (const value of ["#2", "#4", "The limit is [Days] days.", "Days: 20, 30", "If time permits"]) expect(notice).toContain(value);
     const composite = editionOutput(e, "composite", true);
     expect(composite).toContain("Illustrated selection: #2");
     expect(composite).toContain("The limit is 30 days.");
@@ -632,8 +636,8 @@ describe("published packets", () => {
   });
 
   it("freezes the selected insertion order and keys each Composite change to its proposal", () => {
-    const a = recommended("2", 2, "", { edits: { [doc(s)]: [[3, 3, ["First wording."]]] } });
-    const b = recommended("4", 4, "", { edits: { [doc(s)]: [[3, 3, ["Second wording."]]] } });
+    const a = recommended("2", 2, "", { edits: { [doc(s)]: [[11, 11, ["First wording."]]] } });
+    const b = recommended("4", 4, "", { edits: { [doc(s)]: [[11, 11, ["Second wording."]]] } });
     const edition = published(withProposals(s, [a, b]), { composite: { included: true, ids: ["2", "4"], order: ["2", "4"] } });
     const output = editionOutput(edition, "composite", false);
     expect(output).toContain("Illustrated selection: #4, #2");
@@ -651,7 +655,7 @@ describe("published packets", () => {
     expect(e.proposals.find((p) => p.id === "R")?.passedFirst).toBe("2025");
     for (const kind of ["report", "notice"] as const) {
       const out = editionOutput(e, kind, true);
-      expect(out, kind).toMatch(/## To ratify\n\n### #R [\s\S]*## New proposals\n\n### #4 /);
+      expect(out, kind).toMatch(/## To ratify\n\n### 1\. #R [\s\S]*## New proposals\n\n### 2\. #4 /);
     }
     const one = published(withProposals(s, [recommended("4", 4, "New wording.")]));
     expect(editionOutput(one, "report", true)).not.toContain("## New proposals");

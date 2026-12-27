@@ -9,12 +9,12 @@
   import { inputProblems } from "../core/merge/blank-lines";
   import { editsOf } from "../core/merge/difflib";
   import { splitlines, type Edit } from "../core/merge/merge";
-  import { changedSentences, type BlankPart } from "../core/redline";
+  import { blankWords, changedSentences, type BlankPart } from "../core/redline";
   import { loadPassages } from "../core/passageClient";
   import { hashFor } from "../core/route";
   import { markOwnActivity } from "../core/proposalActivity";
   import { readersLine, withdrawLine } from "../core/proposalView";
-  import { ensureWorkerSession, session, sessionEpoch } from "../core/session";
+  import { ensureWorkerSession, notOnList, session, sessionEpoch } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { readPassively, refreshSnapshot, snapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
   import { draftTitle, filing, forget, keyOf, type How } from "./textDraft";
@@ -362,7 +362,7 @@
 {#snippet titleCount(title: string)}{#if title.length >= 100}<span class="meta">{title.length} of 120 characters</span>{/if}{/snippet}
 
 {#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
-        {t.blank}
+        {blankWords(t.blank, p?.blanks[t.blank])}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
 <section class="margin-card change-card" aria-label="Your change" bind:this={card}>
@@ -466,7 +466,7 @@
   {:else if unanswered && main && !problem}<p class="meta">
       These words have been sent once already. Pressing {again} again cannot file them twice.
     </p>{/if}
-  {#if signedOut && !busy}<p class="notice" role="alert">
+  {#if signedOut && !busy && !$notOnList}<p class="notice" role="alert">
       You are signed out. Your words are kept: sign in again to send them.
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
     </p>{/if}

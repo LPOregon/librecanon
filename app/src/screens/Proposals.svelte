@@ -5,13 +5,14 @@
     activityLabel,
     activityOwner,
     forgetPrivateActivity,
+    changesSince,
     readActivity,
     unseenItems,
     updatedSince,
   } from "../../core/proposalActivity";
   import { mayComment, mayPropose, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
-  import { unsentDrafts } from "../../core/edit/draft";
+  import { unsentList } from "../../core/unsentList";
   import { setUnitWords } from "../../core/edit/sections";
   import { loadSuggestionActivity, SuggestionActivityDenied } from "../../core/passageClient";
   import ProposalActivity from "./ProposalActivity.svelte";
@@ -42,7 +43,8 @@
     snapshot,
     UPDATED,
   } from "../../core/state";
-  import { heldOver, latestRecorded, onForNextCall } from "../../core/proposalView";
+  import { blankWords } from "../../core/redline";
+  import { heldOver, heldWords, latestRecorded, onForNextCall } from "../../core/proposalView";
   import { ruleFor } from "../../core/minority";
   import {
     cycleProposals,
@@ -64,6 +66,7 @@
   import IdChip from "../IdChip.svelte";
   import ProcBadge from "../ProcBadge.svelte";
   import StatusChip from "../StatusChip.svelte";
+  import Toast from "../Toast.svelte";
 
   type TouchedDoc = { docId: string; touched: Touched[] };
   type RowItem = { p: SnapProposal; child: boolean };
@@ -98,7 +101,7 @@
   // The read was refused: the role is gone, so a kept Awaiting pickup filter falls back (a load failure or a read still pending keeps it).
   let privateDenied = $state(false);
   let reloadActivity = $state(0);
-  // Filters and search live outside the component, so leaving the list and coming back keeps them.
+  // Filters and search live outside the component, so reading a proposal and coming back keeps them (core/state.ts).
   const view = $derived($listViews[set.id] ?? LIST_VIEW);
   // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
   const filter = $derived(
@@ -121,6 +124,8 @@
   // One cycle at a time (SPEC §11): the current one unless the reader chose an earlier one for this set.
   const cycles = $derived(cyclesOf(set));
   const cycle = $derived(view.cycle !== undefined && view.cycle !== null && cycles.includes(view.cycle) ? view.cycle : set.config.cycle);
+  // A past cycle is for reading: nothing that files, selects for or reports on the current one is offered beside it.
+  const past = $derived(cycle !== set.config.cycle);
   const inView = $derived(cycleProposals(set, cycle));
   const ids = $derived(sel.ids);
 
@@ -202,14 +207,20 @@
     for (let hops = 0; q && hops <= inView.length; hops++, q = ownParent(set, q)) if (q.id === root.id) return true; // the hop bound ends a parent loop
     return false;
   };
-  const matches = (p: SnapProposal): boolean =>
-    needle === "" ||
-    p.id.toLowerCase().includes(needle) ||
-    p.title.toLowerCase().includes(needle) ||
-    p.author.toLowerCase().includes(needle) ||
-    p.body.some((part) => part.text.toLowerCase().includes(needle)) ||
-    Object.values(p.edits).some((edits) => edits.some(([, , rep]) => rep.join("\n").toLowerCase().includes(needle)));
-  // The search and the article choice narrow the header and every status count, so they always agree with the list.
+  // Every word typed is found somewhere in the proposal, in any order.
+  const matches = (p: SnapProposal): boolean => {
+    const text = [
+      p.id,
+      p.title,
+      p.author,
+      ...p.body.map((part) => part.text),
+      ...Object.values(p.edits).flatMap((edits) => edits.map(([, , rep]) => rep.join("\n"))),
+    ]
+      .join("\n")
+      .toLowerCase();
+    return needle.split(/\s+/).every((word) => text.includes(word));
+  };
+  // The search and the article choice narrow the list and its header; the chips ignore the search (`counted`, B21).
   const searched = $derived(exactId ? inView.filter((p) => inTree(p, exactId)) : inView.filter(matches));
   const scoped = $derived(section === "" ? searched : searched.filter((p) => keysOf(p).includes(section)));
   const awaitingPickup = $derived(
@@ -239,14 +250,6 @@
               : f === UPDATED
                 ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
                 : visibleProposals(from, f);
-  // The reader's views of the same list, each shown only while it has something in it (or is chosen).
-  const VIEWS = [
-    [MINE, "Mine"],
-    [NEXT_CALL, "Next call"],
-    [DECIDED, "Decided"],
-    [UPDATED, "Updated"],
-  ] as const;
-  const views = $derived(VIEWS.map(([id, label]) => ({ id, label, n: countOf(id) })).filter((v) => filter === v.id || v.n > 0));
   // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
   // Where undecided proposals go next (SPEC §8): the same date the proposal page shows, absent once it has passed.
   const convention = $derived.by(() => {
@@ -257,15 +260,32 @@
   const me = $derived($session);
   // Read again when the editor closes: a Discard deletes its draft as it closes, after the page last read them.
   let draftsRead = $state(0);
-  const unsent = $derived((void draftsRead, unsentDrafts(Object.keys(localStorage), me?.activityOwner, set.id)));
-  // The name of the tab the drafts are reopened from, as the navigation shows it.
-  const textTab = $derived((set.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
+  const unsent = $derived((void draftsRead, unsentList(set, Object.keys(localStorage), me?.activityOwner)));
   const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
   // Chips keep their counts while a search narrows the list; the chosen article still applies.
   const counted = $derived(section === "" ? inView : inView.filter((p) => keysOf(p).includes(section)));
   const countOf = (f: string): number => filtered(f, counted).length;
-  // Shown once there is something to pick up (or while chosen), so a list with no suggestions has no empty chip.
-  const showPickup = $derived(filter === AWAITING_PICKUP || countOf(AWAITING_PICKUP) > 0);
+  const CHIPS = [
+    [AWAITING_DECISION, "Awaiting decision"],
+    [AWAITING_PICKUP, "Not yet taken up"],
+    [MINE, "Mine"],
+    [NEXT_CALL, "Next call"],
+    [DECIDED, "Decided"],
+    [UPDATED, "Updated"],
+    ["withdrawn", "Withdrawn"],
+  ] as const;
+  // A chip is drawn once it has something in it (or is chosen) and then stays for this visit, at 0 and disabled, so none moves under the pointer.
+  const drawn = $derived.by(() => {
+    void cycle;
+    void $session;
+    return new Set<string>();
+  });
+  const chips = $derived(
+    CHIPS.map(([id, label]) => ({ id, label, n: countOf(id) })).filter(({ id, n }) => {
+      if (n > 0) drawn.add(id);
+      return filter === id || drawn.has(id);
+    }),
+  );
   // Proposals per article under the current status and search, counted once rather than per option.
   const perSection = $derived.by(() => {
     const counts = new Map<string, number>();
@@ -278,15 +298,7 @@
       .split(" · ")
       .slice(0, set.config.documents.length > 1 ? 2 : 1)
       .join(" · ");
-  const filterName = $derived(
-    filter === AWAITING_DECISION
-      ? "Awaiting decision"
-      : filter === AWAITING_PICKUP
-        ? "Not yet taken up"
-        : filter === "withdrawn"
-          ? "Withdrawn"
-          : (VIEWS.find(([id]) => id === filter)?.[1] ?? filter),
-  );
+  const filterName = $derived(CHIPS.find(([id]) => id === filter)?.[1] ?? filter);
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
     const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter
@@ -379,7 +391,7 @@
       alive = false;
     };
   });
-  let listNote = $state("");
+  let toaster = $state<Toast>();
   const liveRecord = $derived(isWorkerSnapshot($snapshot));
   $effect(() => {
     if (!liveRecord) return;
@@ -388,11 +400,13 @@
       const before = snapshot.get()?.sets.find((x) => x.id === set.id);
       const result = await readPassively(undefined, () => mounted && alive());
       // A refresh that moved the list says what moved, so a reorder is never silent.
-      if (result === "updated" && mounted)
-        listNote = listChanges(
+      if (result === "updated" && mounted) {
+        const moved = listChanges(
           before,
           snapshot.get()?.sets.find((x) => x.id === set.id),
         );
+        if (moved) toaster?.show(`List updated: ${moved}.`);
+      }
       return result;
     };
     void read().catch(() => {});
@@ -487,6 +501,7 @@
   }
 
   const checked = $derived(new Set(ids));
+  const unlisted = $derived(ids.filter((id) => !shown.some((p) => p.id === id)).length);
   // Print is the reading packet: the ticked proposals if any are ticked, else the whole list as filtered and grouped on screen (so Decided prints by date); ticked ones print by section in document order.
   const packet = $derived.by(() => {
     if (ids.length === 0) return groups.map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
@@ -546,12 +561,15 @@
     <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
     <div class="proposal-row-content">
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
-      {#if isUpdated(p)}<span
+      {#if isUpdated(p)}
+        {@const changed = changesSince(set, readActivity(owner, set.id, p.number), p, activityFor(p))}
+        <span
           class="chip"
           title="Changed since you last opened it in this browser. Opening it clears this mark; new comments and wording stay marked until you read them."
         >
-          Updated
-        </span>{/if}
+          Updated{changed.length ? `: ${changed.join(", ")}` : ""}
+        </span>
+      {/if}
       <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
     </div>
     <!-- The status everything starts in says nothing in a list, so it draws no chip. -->
@@ -561,7 +579,7 @@
     {#if words}
       <span class="marks">
         {#if blanks.length > 0}
-          <span title={blanks.map((b) => `[[${b}]]`).join(", ")}>{blankWord}</span>
+          <span title={blanks.map((b) => blankWords(b, p.blanks[b])).join(", ")}>{blankWord}</span>
         {/if}
         {#if behind}<BehindBadge short onto={behind.onto} result={behind.result} />{/if}
         {#if conflictWord}<span class="is-conflict">
@@ -583,7 +601,7 @@
       {#if heldOver(set, p)}
         {@const to = heldOver(set, p)?.to ?? ""}
         <!-- Past the date (local, as the sheet's date picker reads it), the hold is history. -->
-        <span class="item">{to < new Date().toLocaleDateString("en-CA") ? "Was held" : "Held"} over to {fmtDate(to)}</span>
+        <span class="item">{heldWords(to)}</span>
       {/if}
       {#if p.parentId}
         <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
@@ -613,28 +631,26 @@
 />
 
 <main>
+  <Toast bind:this={toaster} />
   <div class="head">
     <h1>{set.config.name}</h1>
     <p class="meta">
-      {summary}{#if updatedCount > 0}<span class="no-print"> · {updatedCount} updated since your last visit</span>{/if}
+      {summary}{#if updatedCount > 0}<span class="no-print">{" · "}{updatedCount} updated since your last visit</span>{/if}
     </p>
-    {#if convention}<p class="meta">{convention}</p>{/if}
+    {#if convention && !past}<p class="meta">{convention}</p>{/if}
     <p class="meta print-only">
       Reading packet: {ids.length > 0 ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its
       wording and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
     </p>
-    {#if latest}<p class="meta no-print">
-        Latest recorded · <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })}>#{latest.p.id} {latest.p.title}</a> · {latest.label}{latest.date
-          ? ` · ${fmtDate(latest.date)}`
-          : ""}
+    <!-- Always one line, so a refresh that names a longer title moves no row. -->
+    {#if latest}<p class="meta latest no-print">
+        <span>Latest recorded ·</span>
+        <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })} title={latest.p.title}>#{latest.p.id} {latest.p.title}</a>
+        <span>· {latest.label}{latest.date ? ` · ${fmtDate(latest.date)}` : ""}</span>
       </p>{/if}
-    {#if listNote}<p class="notice is-info" role="status">
-        <span>List updated: {listNote}.</span>
-        <button type="button" class="btn is-plain" onclick={() => (listNote = "")}>Dismiss</button>
-      </p>{/if}
-    {#if unsent > 0}<p class="meta">
-        You have {plural(unsent, "unsent draft")} of wording in this browser. Open the same paragraph again in {textTab}, or Edit or Amend
-        the same proposal again, to carry on.
+    {#if unsent.length > 0}<p class="meta">
+        Unsent wording in this browser:
+        {#each unsent as d, i (d.key)}{i > 0 ? ", " : ""}<a href={hashFor(d.route)}>{d.label}</a>{/each}.
       </p>{/if}
   </div>
 
@@ -653,27 +669,18 @@
       <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
         All {countOf("all")}
       </button>
-      {#if filter === AWAITING_DECISION || countOf(AWAITING_DECISION) > 0}
-        <button type="button" class="chip" aria-pressed={filter === AWAITING_DECISION} onclick={() => toggleFilter(AWAITING_DECISION)}>
-          Awaiting decision {countOf(AWAITING_DECISION)}
-        </button>
-      {/if}
-      {#if showPickup}
-        <button type="button" class="chip" aria-pressed={filter === AWAITING_PICKUP} onclick={() => toggleFilter(AWAITING_PICKUP)}>
-          Not yet taken up {countOf(AWAITING_PICKUP)}
-        </button>
-      {/if}
-      {#each views as v (v.id)}
-        <button type="button" class="chip" aria-pressed={filter === v.id} onclick={() => toggleFilter(v.id)}>
-          {v.label}
-          {v.n}
+      {#each chips as c (c.id)}
+        <button
+          type="button"
+          class="chip"
+          aria-pressed={filter === c.id}
+          disabled={c.n === 0 && filter !== c.id}
+          onclick={() => toggleFilter(c.id)}
+        >
+          {c.label}
+          {c.n}
         </button>
       {/each}
-      {#if filter === "withdrawn" || countOf("withdrawn") > 0}
-        <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
-          Withdrawn {countOf("withdrawn")}
-        </button>
-      {/if}
     </div>
     <span class="spacer"></span>
     <input
@@ -708,7 +715,7 @@
     </div>
     <!-- Every action in one group after the filters, so it wraps as a unit and never interleaves with them. -->
     <div class="toolbar">
-      {#if isChair}<button
+      {#if isChair && !past}<button
           type="button"
           class="btn is-plain"
           onclick={selectPackage}
@@ -717,23 +724,25 @@
         >
           Select recommended{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}
         </button>{/if}
-      {#key [set.id, $session?.activityOwner].join("/")}<Ranking {set} />{/key}
-      <ReportOrder {set} />
+      {#if !past}
+        {#key [set.id, $session?.activityOwner].join("/")}<Ranking {set} />{/key}
+        <ReportOrder {set} />
+      {/if}
       {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
           <!-- As wide as its longest label, so ticking a box does not rewrap the toolbar and shift the list. -->
           <span class="print-label" data-widest="Print {countable.length} selected">
             Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
           </span>
         </button>{/if}
-      <NewProposal {set} onClosed={() => draftsRead++} />
-      {#if mayComment($session, set.id) && !mayPropose($session, set.id)}<a
+      {#if !past}<NewProposal {set} onClosed={() => draftsRead++} />{/if}
+      {#if !past && mayComment($session, set.id) && !mayPropose($session, set.id)}<a
           class="btn is-plain"
           href={hashFor({ kind: "text", set: set.id })}
         >
           Suggest a change
         </a>{/if}
     </div>
-    <UpdateAll {set} scope="all" />
+    {#if !past}<UpdateAll {set} scope="all" />{/if}
   </div>
 
   <!-- The empty state below has its own Clear filters, so this line is only for a list that still has rows. -->
@@ -822,7 +831,7 @@
               structure={set.config.documents.find((c) => c.id === docId)?.structure}
               segments={edits.map(([start, end, lines]) => ({ kind: "edit", base: [start, end], lines, from: [] }))}
               mode="changes-only"
-              blanks={{}}
+              blanks={p.blanks}
               titles={{}}
               literalBlanks
             />
@@ -841,7 +850,11 @@
   <!-- Rendered empty too: it holds its room, so the first tick neither grows the page nor lands the bar on the last row. -->
   {#if ids.length > 0 || shown.length > 0}
     <div class="tray no-print" class:is-empty={ids.length === 0} role="region" aria-label="Selection">
-      <span class="summary"><strong>{ids.length} selected</strong> · {ids.map((id) => `#${id}`).join(" ")}</span>
+      <span class="summary">
+        <strong>{ids.length} selected</strong>{unlisted > 0 ? ` (${unlisted} not in this list)` : ""} · {ids
+          .map((id) => `#${id}`)
+          .join(" ")}
+      </span>
       <button type="button" class="btn is-plain" onclick={clearSelection}>Clear</button>
       <a class="btn is-primary" href={combineHref}>{ids.length === 1 ? "Read in context" : `Combine ${ids.length} proposals`}</a>
     </div>
@@ -935,9 +948,14 @@
     align-items: center;
     column-gap: var(--s-1);
   }
-  .item + .item::before {
+  /* The dot ends the item before it, so a wrapped line never starts with one. */
+  .item:has(~ .item:not(.narrow))::after {
     content: "·";
-    margin-inline-end: var(--s-1);
+    margin-inline-start: var(--s-1);
+  }
+  /* A conflict note that only holds its room keeps the dot's room too, unseen, so ticking a box moves no row. */
+  .item:has(+ .is-reserved)::after {
+    visibility: hidden;
   }
   /* Below 40rem of list width `.marks` is hidden by ui.css, so its facts are repeated here as words. */
   .narrow {
@@ -947,5 +965,25 @@
     .narrow {
       display: block;
     }
+    .item:has(~ .item)::after {
+      content: "·";
+      margin-inline-start: var(--s-1);
+    }
+  }
+  @container (width >= 40rem) {
+    .item:has(+ .narrow + .is-reserved)::after {
+      visibility: hidden;
+    }
+  }
+  .latest {
+    display: flex;
+    gap: var(--s-1);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .latest > a {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { editionDecisionText, editionOutput } from "../core/editionOutput";
 import { diffEditions } from "../core/report";
 import { ANONYMOUS } from "../core/redact";
+import type { EditionExtras } from "../core/edition";
 import type { EditionDoc } from "../core/snapshot";
 import { fingerprint } from "../core/members";
 import { handleRead } from "./read";
@@ -462,7 +463,7 @@ it("keeps an earlier edition's count after a correction, and the next edition sh
   const [d1, d2] = [await read("draft-1"), await read("draft-2")];
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).toContain("4 yes, 1 no, 0 abstain");
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).not.toContain("corrected");
-  expect(editionDecisionText(d2.proposals[0]!, d2.proposals[0]!.statusHistory[0]!)).toContain("3 yes, 2 no, 0 abstain · corrected");
+  expect(editionDecisionText(d2.proposals[0]!, d2.proposals[0]!.statusHistory[0]!)).toContain("3 yes, 2 no, 0 abstain · count corrected");
   expect(diffEditions(d1, d2).changed).toEqual([{ id: "2", reasons: ["decision record changed"] }]);
   expect(editionOutput(d2, "report", true)).toContain(
     "Count corrected from 4 yes, 1 no, 0 abstain to 3 yes, 2 no, 0 abstain · Miscopied · source Minutes p. 2",
@@ -503,7 +504,7 @@ it("prints the count first recorded, each correction, and which placement applie
     expect(e.package).toEqual(["2"]);
     const report = editionOutput(e, "report", false);
     expect(report).toMatch(
-      /Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · corrected, first recorded 7 yes, 2 no, 0 abstain · 2026-03-01/,
+      /Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · count corrected, first recorded 7 yes, 2 no, 0 abstain · 2026-03-01/,
     );
     expect(report).toMatch(
       /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes p\. 2 · [^\n]+ · this count stands/,
@@ -701,4 +702,90 @@ it("freezes the accepted rationale with its acceptor; a later correction reaches
   expect(
     JSON.parse((await t.db.prepare("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = '2'").first<{ s: string }>())!.s),
   ).toEqual([]);
+});
+
+it("publishes nothing that a restore would refuse", async () => {
+  await t.db
+    .prepare(`UPDATE sets SET config_json = json_set(config_json, '$.convention', json('{"name":"Convention","date":"2027-02-30"}'))`)
+    .run();
+  const res = await publish();
+  expect([res.status, await json(res)]).toEqual([422, expect.objectContaining({ error: "publication-problems" })]);
+  expect(await count()).toBe(0);
+});
+
+const closing = {
+  declined: [{ id: "5", title: "Declined", statusLabel: "Not recommended", date: "2026-11-10" }],
+  held: [{ id: "6", title: "Held", statusLabel: "Discussing", to: "2027-01-01" }],
+  meeting: { name: "Convention", date: "2027-02-01" },
+};
+const storeClosing = async (over: Record<string, unknown>) => {
+  const row = await t.db.prepare("SELECT snapshot_json AS s FROM editions").first<{ s: string }>();
+  await t.db
+    .prepare("UPDATE editions SET snapshot_json = ?")
+    .bind(JSON.stringify({ ...JSON.parse(row!.s), ...closing, ...over }))
+    .run();
+};
+
+it("reads the closing lists and the meeting of a frozen edition, for the redacted public view too", async () => {
+  expect((await publish()).status).toBe(201);
+  await storeClosing({ declined: [{ ...closing.declined[0], by: "Private recorder" }] });
+  expect(await read("draft-1")).toMatchObject(closing);
+  await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
+  const anonymous = deps({ verify: async () => new Response(null, { status: 401 }) });
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`), anonymous))!;
+  const doc = (await res.json()) as EditionDoc & EditionExtras;
+  expect({ declined: doc.declined, held: doc.held, meeting: doc.meeting }).toEqual(closing);
+  expect(JSON.stringify(doc)).not.toMatch(/Private recorder|Chair Person/);
+});
+
+it("publishes a declined and a held-over proposal and reads them back", async () => {
+  await t.db
+    .prepare(
+      `UPDATE sets SET config_json = json_set(config_json, '$.convention', json('{"name":"Convention","date":"2026-11-16"}'), '$.statuses[#]', json('{"id":"declined","label":"Not recommended","applies_to":["proposal"],"decided":true}'))`,
+    )
+    .run();
+  await addProposal(t.db, { id: "5", number: 5, changes: { bylaws: "Forty days.\n" }, status: "declined", lock: "decided" });
+  await addStatusEvent(t.db, { proposal: "5", status: "declined", boundRev: 1, tally: { yes: 1, no: 4, abstain: 0 } });
+  await addProposal(t.db, { id: "6", number: 6, changes: { bylaws: "Fifty days.\n" }, status: "discussing" });
+  const held = await call(
+    "/api/proposal/6/hold-over",
+    { set: "birthday-party", to: "2026-11-17", note: "Out of time", date: "2026-11-15" },
+    chair,
+  );
+  expect(held.status).toBe(201);
+  const send = async (today?: unknown) => publish({ expectedRevision: await version(), ...(today !== undefined && { today }) });
+  for (const today of ["2026-11-15", "2026-11-19", "2026-02-30", 7]) expect(await json(await send(today))).toEqual({ error: "bad-date" });
+  // A US evening: the publisher's day is the day before the Worker's (NOW), and counts.
+  expect((await send("2026-11-16")).status).toBe(201);
+  const doc = (await read("draft-1")) as EditionDoc & EditionExtras;
+  expect(doc.declined).toEqual([expect.objectContaining({ id: "5", statusLabel: "Not recommended" })]);
+  expect(doc.held).toEqual([{ id: "6", title: expect.any(String), statusLabel: "Discussing", to: "2026-11-17" }]);
+  expect(doc.meeting).toEqual({ name: "Convention", date: "2026-11-16" });
+  // With no day sent, the Worker's own.
+  expect((await publish({ expectedRevision: await version(), slug: "draft-2" })).status).toBe(201);
+  const later = (await read("draft-2")) as EditionDoc & EditionExtras;
+  expect([later.held, later.meeting]).toEqual([undefined, undefined]);
+});
+
+it("drops a malformed closing list or meeting on read, and a backup holding one is refused", async () => {
+  await t.db.prepare("UPDATE members SET admin = 1").run();
+  expect((await publish()).status).toBe(201);
+  await storeClosing({});
+  const good = await exportArchive(chair);
+  await storeClosing({
+    declined: [{ id: "5", title: { text: "x" }, statusLabel: "No" }],
+    held: [{ ...closing.held[0], to: 7 }],
+    meeting: "soon",
+  });
+  for (const key of ["declined", "held", "meeting"]) expect(await read("draft-1")).not.toHaveProperty(key);
+  await storeClosing({
+    declined: [{ ...closing.declined[0], date: "yesterday" }],
+    held: [{ ...closing.held[0], to: "2026-02-30" }],
+    meeting: { name: "Convention", date: "Call 555-0100" },
+  });
+  const doc = await read("draft-1");
+  for (const key of ["declined", "held", "meeting"]) expect(doc).not.toHaveProperty(key);
+  expect((await restore(await exportArchive(chair), chair)).status).toBe(400);
+  expect((await restore(good, chair)).status).toBe(201);
+  expect(await read("draft-1")).toMatchObject(closing);
 });
