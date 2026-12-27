@@ -27,6 +27,7 @@ import {
   WriteUncertain,
   type Outcome,
 } from "./client";
+import { RECOMMEND_A_REPORT } from "./decision";
 
 const answer = (status: number, body: unknown, over: Partial<{ type: string }> = {}) =>
   (async () => {
@@ -369,6 +370,15 @@ describe("refusalText", () => {
     expect(refusalText({ status: 400, error: "bad-date" })).toMatch(/date.*clock/s);
     expect(refusalText({ status: 418, error: "<script>" })).toBe("The change was refused (418).");
   });
+});
+
+it("says why a minority report cannot be recommended, and keeps the other words for its other refusals", async () => {
+  const said = async (path: string) => {
+    const out = await send(path, {}, answer(409, { error: "minority-report" }), null);
+    return out.ok ? "" : refusalText(out.refusal);
+  };
+  expect(await said("/api/status")).toBe(RECOMMEND_A_REPORT);
+  expect(await said("/api/proposal/2/fold")).toBe("A minority report keeps the words its signers signed.");
 });
 
 describe("saveWrite", () => {

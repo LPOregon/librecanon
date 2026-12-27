@@ -21,7 +21,8 @@ const count = (hay: string, needle: string) =>
       ).length
     : 0;
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
-const nth = (n: number) => ORDINALS[n - 1] ?? `${n}${(n % 100) - (n % 10) === 10 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+export const nth = (n: number) =>
+  ORDINALS[n - 1] ?? `${n}${(n % 100) - (n % 10) === 10 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 // How often a run of whole sentences occurs among a section's sentences (one per line, SPEC §4).
 const repeats = (sentences: string[], run: string[]) => sentences.filter((_, i) => run.every((l, j) => sentences[i + j] === l)).length;
 

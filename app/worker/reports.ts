@@ -130,9 +130,9 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     if (proposal["parent_id"] !== null) return refuse(409, "bad-substitute");
     if (proposal["current_rev"] !== seen) return refuse(409, "stale-report");
     const target = forRows?.results[0];
-    // An open top-level proposal of the set, not this one, and not itself a minority report (two proposals never answer each other).
-    if (!target || target["id"] === proposalId || target["parent_id"] !== null || target["state"] !== "open" || target["declared"] === 1)
-      return refuse(409, "bad-target");
+    // An open top-level proposal of the set and not itself a minority report (two proposals never answer each other). It may be this one:
+    // a report on the committee's own decision asks that the proposal be adopted (SPEC §5).
+    if (!target || target["parent_id"] !== null || target["state"] !== "open" || target["declared"] === 1) return refuse(409, "bad-target");
     if (target["lock_state"] !== "decided") return refuse(409, "not-decided");
     if (!allowed) return refuse(409, "not-permitted");
     // A minority report is not the committee's report: a standing recommendation is, so it cannot be one. Reconsider it first.

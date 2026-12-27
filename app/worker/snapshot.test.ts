@@ -1,5 +1,6 @@
 // assembleSnapshot (SPEC §7): the Snapshot built from a real local D1.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { retypable } from "../core/edit/draft";
 import { editsOf } from "../core/merge/difflib";
 import { splitlines } from "../core/merge/merge";
 import type { D1 } from "./d1";
@@ -778,6 +779,53 @@ describe("a proposal that is behind", () => {
     });
   });
 
+  it("sends the wording of every document an amendment in conflict keeps, one its parent already holds included, so it can be updated", async () => {
+    await withSet();
+    const rules = "# Rules\n\nOne.\nTwo.\n";
+    await setDocument(t.db, "birthday-party", "rules", rules);
+    const uno = rules.replace("One.", "Uno.");
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: proposed, rules: uno } });
+    const child = proposed.replace("The seat is C.", "The seat is D.");
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: child, rules } });
+    // The parent's next revision changes the same sentence, and takes its change to the rules back.
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: proposed.replace("The seat is C.", "The seat is E.") } });
+    const c = (await snap()).sets[0]!.proposals.find((p) => p.id === "A.a1")!;
+    expect(c.behind).toMatchObject({ onto: "A", result: "conflict" });
+    expect(c.edits).toEqual({ bylaws: [], rules: [] });
+    expect(c.behind?.written).toEqual({
+      bylaws: { base: proposed, edits: editsOf(lines(proposed), lines(child)) },
+      rules: { base: uno, edits: editsOf(lines(uno), lines(rules)) },
+    });
+    expect(retypable(c)).toBe(true);
+  });
+
+  it("gives an amendment in conflict with its parent the parent text it was written on, and its own edits", async () => {
+    await written();
+    const child = proposed.replace("The seat is C.", "The seat is D.");
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: child } });
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: proposed.replace("The seat is C.", "The seat is E.") } });
+    const [, c] = (await snap()).sets[0]?.proposals ?? [];
+    expect(c?.edits).toEqual({ bylaws: [] });
+    expect(c?.behind).toEqual({
+      onto: "A",
+      result: "conflict",
+      written: { bylaws: { base: proposed, edits: editsOf(lines(proposed), lines(child)) } },
+    });
+  });
+
+  it("says what an amendment already in its parent addressed, so Edit can open on it", async () => {
+    await written();
+    const child = proposed.replace("The term is one year.", "The term is three years.");
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: child } });
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: child } });
+    const [, c] = (await snap()).sets[0]?.proposals ?? [];
+    expect(c?.behind).toEqual({
+      onto: "A",
+      result: "empty",
+      included: { bylaws: { base: proposed, edits: editsOf(lines(proposed), lines(child)) } },
+    });
+  });
+
   it("is, for an amendment, behind its parent's newer revision and rebased onto it", async () => {
     await written();
     const child = proposed.replace("The term is one year.", "The term is three years.");
@@ -840,7 +888,12 @@ describe("an amendment", () => {
     await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("The seat is B.", "The seat is E."));
     const [a, c] = (await snap()).sets[0]?.proposals ?? [];
     expect(a?.behind).toEqual({ onto: "adopted", result: "conflict" });
-    expect(c?.behind).toEqual({ onto: "A", result: "conflict" });
+    // The amendment's own change stays readable against the parent wording it was written on.
+    expect(c?.behind).toMatchObject({
+      onto: "A",
+      result: "conflict",
+      written: { bylaws: { edits: [[9, 10, ["The term is three years."]]] } },
+    });
     expect(c?.edits).toEqual({ bylaws: [] });
   });
 

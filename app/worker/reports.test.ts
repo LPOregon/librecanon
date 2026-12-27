@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../core/hash";
 import { fingerprint } from "../core/members";
+import { minorityView } from "../core/minority";
 import { addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, afterBatch, json, writeKit } from "./testkit";
@@ -32,6 +33,7 @@ statuses:
   - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
   - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal], decided: true, roles: [chair] }
 ${extra}`;
 const stored = async (id = "mini") =>
   JSON.parse(
@@ -458,8 +460,7 @@ describe("declaring and withdrawing a minority report", () => {
     expect(await version()).toBe(v);
   });
 
-  it("refuses itself, a proposal of another set, an amendment, and one the committee has not decided", async () => {
-    expect(await code(await declare(3, "D"))).toEqual([409, "bad-target"]);
+  it("refuses a proposal of another set, an amendment, and one the committee has not decided", async () => {
     expect(await code(await declare(3, "O"))).toEqual([409, "bad-target"]);
     expect(await code(await declare(3, "Z"))).toEqual([409, "bad-target"]);
     expect(await code(await declare(3, "P.a1"))).toEqual([409, "bad-target"]);
@@ -469,6 +470,64 @@ describe("declaring and withdrawing a minority report", () => {
     await decide("P", "considering");
     expect(await code(await declare())).toEqual([409, "not-decided"]);
     expect(await report()).toBeNull();
+  });
+
+  // SPEC §5: the signers ask the body to adopt what the committee decided against.
+  it("declares a proposal for its own decision (for_id = proposal_id), once", async () => {
+    await decide("D");
+    const v = await version();
+    expect((await declare(3, "D")).status).toBe(201);
+    expect(await report()).toMatchObject({ for_id: "D", declarer_name: "Pat Member" });
+    expect((await signers()).map((r) => r.name)).toEqual(["Pat Member"]);
+    expect(await version()).toBe(v + 1);
+    expect(await code(await declare(3, "D"))).toEqual([409, "already-declared"]); // a lost answer sent again
+    expect((await declare(3, "D", CHAIR)).status).toBe(409);
+    expect((await post(3, { action: "sign", for: "D", rev: 1 }, CHAIR)).status).toBe(201);
+    await addProposal(t.db, { set: "mini", id: "E", number: 5, changes: { bylaws: "# Bylaws\n\nFuenf.\n" } });
+    expect(await code(await declare(5, "D"))).toEqual([409, "bad-target"]); // a report is never answered
+  });
+
+  it("refuses its own decision when there is none (not-decided), it is in the package (in-package), or another answers it", async () => {
+    expect(await code(await declare(3, "D"))).toEqual([409, "not-decided"]);
+    await t.db.prepare("UPDATE proposals SET status_id = 'recommended', lock_state = 'decided' WHERE id = 'D'").run();
+    expect(await code(await declare(3, "D"))).toEqual([409, "in-package"]);
+    await t.db.prepare("UPDATE proposals SET status_id = 'discussing' WHERE id = 'D'").run();
+    await addProposal(t.db, { set: "mini", id: "E", number: 5, changes: { bylaws: "# Bylaws\n\nFuenf.\n" } });
+    await decide("E");
+    await decide("D", "draft");
+    expect((await declare(5, "P")).status).toBe(201);
+    await t.db.prepare("UPDATE minority_reports SET for_id = 'D' WHERE proposal_id = 'E'").run();
+    await decide("D");
+    expect(await code(await declare(3, "D"))).toEqual([409, "already-answered"]);
+    expect(await report()).toBeNull();
+  });
+
+  it("refuses its own decision reopened while the declaration was being written", async () => {
+    await decide("D");
+    const raced = afterBatch(t.db, 2, () => decide("D", "considering"));
+    expect((await declare(3, "D", PAT, deps({ db: raced }))).status).toBe(409);
+    expect(await report()).toBeNull();
+  });
+
+  it("lets the committee reopen a self-declared decision, which leaves the report reconsidered, and never recommend it", async () => {
+    const record = (body: Record<string, unknown>) => call("/api/status", { set: "mini", number: 3, expectedRev: 1, ...body }, CHAIR);
+    expect((await record({ event: "status", status: "not-recommended", consensus: true })).status).toBe(201);
+    expect((await declare(3, "D")).status).toBe(201);
+    const view = async () => {
+      const snap = await assembleSnapshot(t.db);
+      const set = snap.sets.find((x) => x.id === "mini")!;
+      return minorityView(
+        snap,
+        set,
+        set.proposals.find((x) => x.id === "D")!,
+      )!;
+    };
+    expect((await view()).reconsidered).toBe(false);
+    const standing = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE proposal_id = 'D'").first<{ id: number }>())!.id;
+    expect((await record({ event: "status", reconsidersEventId: standing, note: "Again", expectedRev: undefined })).status).toBe(201);
+    expect((await view()).reconsidered).toBe(true);
+    expect(await code(await record({ event: "status", status: "recommended", consensus: true }))).toEqual([409, "minority-report"]);
+    expect(await report()).toMatchObject({ for_id: "D" });
   });
 
   it("refuses a target that is itself a minority report, so two proposals cannot answer each other", async () => {

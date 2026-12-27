@@ -8,6 +8,7 @@ import { deriveState, type StatusConfig } from "../core/deriveState";
 import { cycleSlug } from "../core/admin";
 import { nextLetter } from "../core/ids";
 import { closeNote, closeRows, MAX_NOTE, originText, type CycleArchive } from "../core/newTerm";
+import { keepsOut } from "../core/decision";
 import { reportMarkdown } from "../core/interim";
 import { redactSnapshot } from "../core/redact";
 import { cycleProposals } from "../core/select";
@@ -218,7 +219,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     cutoff,
     included: included.map((p) => p.number),
     rows: closeRows(closing),
-    statuses: found.config.statuses.map(({ id, label }) => [id, label]),
+    statuses: found.config.statuses.map((s) => [s.id, s.label, keepsOut(s)]),
     report: reportMarkdown(snapshot, closing, new Date(now)),
   };
 

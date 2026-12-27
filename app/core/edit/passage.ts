@@ -5,6 +5,7 @@ import { cutText } from "../format";
 import { FILING_KEY } from "../ids";
 import { splitlines } from "../merge/merge";
 import type { DocDef, SetSnapshot } from "../snapshot";
+import { nth } from "../notice";
 import { projectNumbering, provisionAt } from "../structuralNumbering";
 import { placesOf, unitWords } from "./sections";
 import type { Seed } from "./selection";
@@ -46,6 +47,8 @@ export type SavedDraft = {
   motionTarget?: string;
   motionsInvalid?: true;
   filingKey?: string;
+  /** "Remove this change" was pressed on this passage of an edit: it is not opened again, and the proposal's change there stays out. */
+  removed?: true;
 };
 
 /** The draft stored under `key`, or null when there is none or it is not one. `lines` is the length of the text it was written on. */
@@ -78,6 +81,7 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
           : {}),
       ...(typeof title === "string" && { title }),
       ...(autoTitle === true && { autoTitle }),
+      ...((v as { removed?: unknown }).removed === true && { removed: true as const }),
       ...(typeof filingKey === "string" && FILING_KEY.test(filingKey) && { filingKey }),
       ...(Array.isArray(body) && {
         body: body.flatMap((b) =>
@@ -127,7 +131,7 @@ export const sectionWording = (p: Passage): string => {
   return h ? `${p.seed.section === "article" ? "##" : "###"} ${h}${t ? `\n\n${t}` : ""}` : "";
 };
 
-/** A new proposal's starting title, "Change to Art. V §2" ("Strike …", "Add a section near …"), from where its first passage sits in the adopted text. */
+/** A new proposal's starting title, "Change to Art. V §2" ("Strike …", "Add a new section near …"), from where its first passage sits in the adopted text. */
 export function defaultTitle(set: Pick<SetSnapshot, "documents" | "config">, seed: Seed | undefined): string {
   const doc = seed && set.documents.find((d) => d.id === seed.docId);
   if (!seed || !doc) return "";
@@ -139,8 +143,30 @@ export function defaultTitle(set: Pick<SetSnapshot, "documents" | "config">, see
   if (!first) return "";
   const structure = set.config.documents.find((c) => c.id === doc.id)?.structure;
   if (seed.strike) return `Strike ${shortCite(first)}`;
-  if (seed.section) return `Add a ${unitWords(structure)[seed.section === "article" ? "top" : "sub"]} near ${shortCite(first)}`;
+  if (seed.section) {
+    const word = unitWords(structure)[seed.section === "article" ? "top" : "sub"];
+    return `Add a new ${word} near ${shortCite(first)}`;
+  }
   return `Change to ${shortCite(first)}`;
+}
+
+/** "3.9 Libraries: second paragraph": the heading the adopted lines `[start, end)` sit under, and which of its paragraphs
+ *  where they touch just one and there is more than one to tell apart. Null before the first heading. */
+export function placeLabel(lines: readonly string[], [start, end]: readonly [number, number]): string | null {
+  // A range that opens on the blank line or the heading setting it off belongs to what follows.
+  while (start < end - 1 && (!lines[start]!.trim() || /^##/.test(lines[start]!))) start++;
+  const places = placesOf(lines);
+  // Wording only added at a section's end sits on the next heading's line, and belongs to the section before it.
+  const at = places.findLastIndex((p) => p.line < start || (p.line === start && end > start));
+  if (at < 0) return null;
+  const paragraphs: [number, number][] = [];
+  for (let i = places[at]!.line + 1; i < (places[at + 1]?.line ?? lines.length); i++) {
+    if (!lines[i]!.trim()) continue;
+    if (paragraphs.at(-1)?.[1] === i) paragraphs.at(-1)![1] = i + 1;
+    else paragraphs.push([i, i + 1]);
+  }
+  const touched = paragraphs.flatMap(([a, b], i) => (a < Math.max(end, start + 1) && b > start ? [i] : []));
+  return paragraphs.length > 1 && touched.length === 1 ? `${places[at]!.text}: ${nth(touched[0]! + 1)} paragraph` : places[at]!.text;
 }
 
 /** "Amendment to #id: <where>": the provision the passage starts in, the heading above it, or the document's title. */

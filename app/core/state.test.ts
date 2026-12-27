@@ -319,7 +319,7 @@ describe("route-owned, ruleset-scoped selection", () => {
     expect(remembered.get()).toEqual({ "birthday-party": sel("2"), "lp-national": sel("2", "4") });
   });
 
-  it("a glance at two proposals together (a Conflicts with link) is not remembered for the other tabs", async () => {
+  it("a glance at two proposals together is not remembered for the other tabs", async () => {
     stubWindow();
     const { navigate, remembered } = await import("./state");
     navigate({ kind: "set", set: "birthday-party", sel: sel("2") }, "replace");

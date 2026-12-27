@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "../merge/merge";
 import { paragraphAt } from "../outline";
 import type { SetSnapshot, Snapshot, SnapProposal, StateEvent } from "../snapshot";
+import type { TextDraft } from "../state";
+import { autoTitle } from "../autoTitle";
 import {
-  changeTitle,
   competing,
   drawnProposals,
+  filedOnSince,
   notedProposals,
   isOwn,
   missingReason,
@@ -14,6 +16,8 @@ import {
   reasonHeading,
   reasonInto,
   suggestTo,
+  titled,
+  typedTitle,
   typeOn,
   versionsText,
   type Standing,
@@ -79,45 +83,60 @@ describe("competing and versionsText", () => {
   });
   it("says which versions compete and which can pass beside them", () => {
     expect(versionsText(base, sides("4.2", "4.3", "4.4"))).toEqual([
-      "#4.2 and #4.3 compete: the committee can pass only one of them.",
+      "#4.2 and #4.3 compete: both change the same place in the text.",
       "#4.4 changes other words and can pass with either.",
     ]);
-    expect(versionsText(base, sides("5", "5-alt"))).toEqual(["#5 and #5-alt compete: the committee can pass only one of them."]);
+    expect(versionsText(base, sides("5", "5-alt"))).toEqual(["#5 and #5-alt compete: both change the same place in the text."]);
   });
-  it("says they cannot all pass when only some pairs collide", () => {
+  it("says they share words when only some pairs collide", () => {
     expect(
       versionsText(base, [
         ["a", rewrite(247, ["thirty", "forty"])],
         ["b", rewrite(247, ["thirty", "sixty"], ["mail", "email"])],
         ["c", rewrite(247, ["mail", "post"])],
       ]),
-    ).toEqual(["#a, #b and #c change some of the same words: they cannot all pass."]);
+    ).toEqual(["#a, #b and #c compete: they change some of the same words."]);
   });
 });
 
-describe("changeTitle", () => {
-  const title = (line: number, from: string, to: string) => changeTitle(fixture, DOC, line, base[line]!, base[line]!.replace(from, to));
-  it("cites the place and quotes the first change with the words after it", () => {
-    expect(title(165, "above one", "above two")).toBe("Article VIII, Sec. 2. Debt: “one thousand dollars” to “two thousand dollars”");
-    expect(title(246, "may", "shall")).toMatch(/^Article XI: “may attend and” to “shall attend and”/);
+describe("the automatic title of one changed line", () => {
+  const over = (line: number, from: string, to: string) => {
+    const of = (wording: string) => base.map((l, i) => (i === line ? wording : l)).join("\n");
+    return autoTitle(titled(fixture, DOC, of(from), of(to)));
+  };
+  const title = (line: number, from: string, to: string) => over(line, base[line]!, base[line]!.replace(from, to));
+  it("cites the place and quotes the changed words alone", () => {
+    expect(title(165, "above one", "above two")).toBe("Article VIII, Sec. 2. Debt: “one” to “two”");
+    expect(title(246, "may", "shall")).toBe("Article XI: “may” to “shall”");
+    expect(over(246, "is one-fourth of its members", "is one-half of its members")).toBe("Article XI: “one-fourth” to “one-half”");
   });
-  it("reads an addition and a removal, without borrowed words or end punctuation", () => {
+  it("reads an addition and a removal, without end punctuation", () => {
     expect(title(246, "may not vote", "may not ever vote")).toBe("Article XI: add “ever”");
     expect(title(246, " and observe", "")).toBe("Article XI: strike “and observe”");
     expect(title(246, "vote.", "speak.")).toBe("Article XI: “vote” to “speak”");
   });
   it("cuts a long side, counts further changes and stays within 120 characters", () => {
     expect(title(246, "may not vote", "are welcome to watch from the gallery")).toContain("“are welcome to watch from…”");
-    expect(changeTitle(fixture, DOC, 246, "a b c d e f g", "x b c d e f y")).toBe("Article XI: “a b c” to “x b c” and 1 more");
-    expect(changeTitle(fixture, DOC, 246, "is one-fourth of its members", "is one-half of its members")).toBe(
-      "Article XI: “one-fourth of its” to “one-half of its”",
-    );
-    expect(changeTitle(fixture, DOC, 246, "shall be a Vice-Chair of it", "shall be two Vice-Chairs of it")).toBe(
-      "Article XI: “a Vice-Chair of it” to “two Vice-Chairs of it”",
-    );
+    expect(over(246, "a b c d e f g", "x b c d e f y")).toBe("Article XI: “a” to “x” and 1 more change");
     expect(title(246, "may not vote", `${"x".repeat(200)}`)).toHaveLength(120);
     const emoji = [0, 1].map((n) => title(246, "may not vote", "x".repeat(n) + "\u{1F600}".repeat(100)));
     for (const cut of emoji) expect(cut).not.toMatch(/[\uD800-\uDFFF]/u);
+  });
+});
+
+describe("the title of an amendment typed on from Text", () => {
+  it("is built on the parent's wording, as the Worker builds it, so an automatic one follows the change", () => {
+    const at = (lines: string[], line: number, words: string) => lines.map((l, i) => (i === line ? words : l));
+    const parent = at(base, 246, "The parent's sentence.");
+    const own = at(parent, 246, "The amendment's sentence.");
+    const stored = autoTitle(titled(fixture, DOC, parent.join("\n"), own.join("\n")));
+    const set = patched("1", { parentId: "2", title: stored, edits: { [DOC]: [[246, 247, ["The amendment's sentence."]]] } });
+    get(set, "2").edits[DOC] = [[246, 247, ["The parent's sentence."]]];
+    const d = { doc: DOC, adopted: base.join("\n"), writtenOn: own.join("\n"), span: [246, 247] as [number, number] };
+    const typed = { ...d, text: "Another sentence.", title: "" } as unknown as TextDraft;
+    expect(typedTitle(set, typed, get(set, "1"))).toBe(
+      autoTitle(titled(fixture, DOC, parent.join("\n"), at(own, 246, "Another sentence.").join("\n"))),
+    );
   });
 });
 
@@ -178,6 +197,23 @@ describe("typeOn", () => {
     for (const who of [member, alternate, nonVoting]) expect(sends(who)).toBe("");
     expect(sends(chair)).toBe("agree");
     expect(sends(reader)).toBeNull();
+  });
+  it("offers no send Save would refuse on a proposal in conflict", () => {
+    const behind = { behind: { onto: "adopted", result: "conflict" } as const };
+    expect(sends(author, behind, mineToAnswer)).toBeNull();
+    expect(sends(both, behind, mineToAnswer)).toBeNull();
+    expect(sends(chair, behind, theirs)).toBe("suggest");
+    expect(sends(chair, { ...behind, ...locked }, theirs)).toBeNull();
+  });
+  it("offers no send Save would refuse on or under a proposal that is behind", () => {
+    const behind = { behind: { onto: "adopted", result: "rebased" } as const };
+    const set = patched("1", { parentId: "4.0", author: "Wren Ashby", behind: { onto: "4.0", result: "rebased" } });
+    Object.assign(get(set, "4.0"), behind);
+    expect(typeOn(set, get(set, "1"), DOC, range, author)).toBeNull();
+    expect(typeOn(set, get(set, "1"), DOC, range, chair, theirs)).toMatchObject({ agree: false, amend: false, suggest: true });
+    // Nor an amendment of one behind itself.
+    expect(sends(author, { ...behind, ...locked }, theirs)).toBeNull();
+    expect(sends(author, { ...behind, ...locked, parentId: "1" }, theirs)).toBeNull();
   });
   it("gives the chair who reviews it the amendment, never a suggestion", () => {
     expect(sends(chair, {}, mineToAnswer)).toBe("agree amend");
@@ -247,5 +283,24 @@ describe("suggestTo", () => {
   it("names nobody where names are hidden", () => {
     expect(suggestTo(p, other, true)).toBe("the author");
     expect(suggestTo(p, { ...other, proposer: null }, true)).toBe("the chair");
+  });
+});
+
+describe("filedOnSince", () => {
+  const mine: Edit[] = [[10, 11, ["Mine.\n"]]];
+  const filed = (lines: [number, number], over: Partial<SnapProposal> = {}) => {
+    const set = structuredClone(fixture);
+    set.proposals.push({ ...get(set, "1"), id: "Z", number: 99, edits: { [DOC]: [[...lines, ["Theirs.\n"]]] }, ...over });
+    return filedOnSince(set, DOC, mine, new Set(fixture.proposals.map((p) => p.id)));
+  };
+  it("names a proposal new since the form opened that changes my sentence, or adds beside it", () => {
+    expect(filed([10, 11])).toEqual(["Z"]);
+    expect(filed([11, 11])).toEqual(["Z"]);
+  });
+  it("leaves out another sentence, the withdrawn, an amendment and one the form opened with", () => {
+    expect(filed([11, 12])).toEqual([]);
+    expect(filed([10, 11], { state: "withdrawn" })).toEqual([]);
+    expect(filed([10, 11], { parentId: "1" })).toEqual([]);
+    expect(filedOnSince(fixture, DOC, get(fixture, "1").edits[DOC]!, new Set(fixture.proposals.map((p) => p.id)))).toEqual([]);
   });
 });

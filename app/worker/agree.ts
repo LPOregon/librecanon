@@ -4,6 +4,7 @@
 import { IDEA_ID } from "../core/passageIdeas";
 import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Bases, type Draft, wordingKey } from "./propose";
 import { refuse } from "./read";
+import { retitle } from "./rebase";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { badDate, decisionDate } from "./status";
 import { commitStored, wordingPatch } from "./stored";
@@ -122,6 +123,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     const bases = await chainBases(db, set, row.parent_id);
     const refusal = baseRefusal(draft.changes, bases);
     if (refusal) return refusal;
+    await retitle(db, set, draft, row, bases);
     if (wordingKey(draft.changes, draft.blanks) === wordingKey(JSON.parse(row.changes_json), JSON.parse(row.blanks_json)))
       return refuse(409, "text-unchanged");
     if (suggestionId !== undefined) {

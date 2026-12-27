@@ -1,11 +1,20 @@
 // Pure helpers for the Proposal page's decision stage (SPEC §5, §8 item 3). No Svelte, no app state.
 import { splitlines } from "./merge/merge";
-import type { Placement, PlacementEntry, Recorded, SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
+import type { Placement, PlacementEntry, Recorded, SetSnapshot, SnapProposal, StatusDef, StatusEntry, Wording } from "./snapshot";
 
 export type Stage = { kind: "draft" | "considering" | "decided" | "withdrawn" | "closed"; text: string; entry: StatusEntry | null };
 export type Guidance = { title: string; rule: { label: string; detail?: string; basis?: string } | null; isDefault?: true };
 
 const defOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
+/** A minority report on the committee's own decision (`for` is the proposal itself): its signers ask that it be adopted (SPEC §5). */
+export const asksAdoption = (p: { id: string; minorityReport?: { for: string } }): boolean => p.minorityReport?.for === p.id;
+export const ASKS_ADOPTION = "Minority report: the signers ask that this proposal be adopted.";
+/** Why the chair's outcomes hold no recommendation for a declared report, and what a refused one answers (SPEC §5). */
+export const RECOMMEND_A_REPORT =
+  "A minority report cannot be recommended. Its author can withdraw the report; so can the member who declared it, while no one else has signed. Or file the wording as a new proposal.";
+export const askedSentence = (id: string): string =>
+  `The undersigned, a minority of the committee, ask that #${id} be adopted, by leave of the convention.`;
+
 export const isDecided = (set: SetSnapshot, p: SnapProposal): boolean => p.locked && defOf(set, p.status)?.decided === true;
 
 /** The words for an undecided item whose vote is open, else null. */
@@ -26,15 +35,31 @@ export function countOf(e: Counted): { tally?: Recorded["tally"]; roll?: Recorde
   return { ...(tally && { tally }), ...(e.roll && { roll: e.roll }), corrected: false };
 }
 
+/** Whether yes leads in the typed count and not in the one that stands, or the reverse: the form asks again (SPEC §5). It reads no result. */
+export function otherSide(e: Counted, typed: { yes: number; no: number }): boolean {
+  const was = countOf(e).tally;
+  return !!was && was.yes > was.no !== typed.yes > typed.no;
+}
+
 /** A count in words, never a bare triple: nobody should have to remember which number is yes ("7 yes, 2 no, 0 abstain"). */
 export const tallyWords = (t: { yes: number; no: number; abstain: number }): string => `${t.yes} yes, ${t.no} no, ${t.abstain} abstain`;
 
-/** "7 yes, 2 no, 0 abstain", "without objection", "by consensus", or "", with " · corrected" after a corrected count and " · as amended" when recorded. */
-export function mannerText(e: Counted & Pick<Recorded, "consensus" | "withoutObjection" | "asAmended">): string {
+/** A decision that keeps a proposal out of the package says what became of its amendments: "Cut as amended" read as a kind of cut (SPEC §5). */
+export const keepsOut = (def: StatusDef | undefined): boolean => !!def?.decided && !def.in_package && def.applies_to.includes("proposal");
+const amendedMark = (keptOut: boolean) => (keptOut ? "with its amendments" : "as amended");
+/** What follows the status's name on a decision recorded as amended: "Keep as amended", "Cut, with its amendments". */
+export const amendedWords = (def: StatusDef | undefined): string => `${keepsOut(def) ? "," : ""} ${amendedMark(keepsOut(def))}`;
+
+/** "7 yes, 2 no, 0 abstain", "without objection", "by consensus", or "", with " · corrected" after a corrected count and, when recorded as amended, " · as amended" (or what `def` says instead). */
+export function mannerText(
+  e: Counted & Pick<Recorded, "consensus" | "withoutObjection" | "asAmended" | "keptOut">,
+  def?: StatusDef,
+): string {
   const { tally, corrected } = countOf(e);
   const count = tally ? `${tallyWords(tally)}${corrected ? " · corrected" : ""}` : "";
   const base = e.consensus ? "by consensus" : e.withoutObjection ? "without objection" : count;
-  return e.asAmended ? (base ? `${base} · as amended` : "as amended") : base;
+  const mark = e.asAmended ? amendedMark(e.keptOut === true || keepsOut(def)) : "";
+  return [base, mark].filter(Boolean).join(" · ");
 }
 
 /** The decision that still stands: the latest decided entry that no later entry reconsiders; null when the proposal is not decided. */
@@ -73,9 +98,12 @@ export function droppedByReopening(set: SetSnapshot, p: SnapProposal): string[] 
   if (vote) out.push(`its placement vote (${PLACEMENT_PHRASE[vote.placement]})`);
   const accepted = (p.rationales ?? []).filter((r) => r.decision === standing.id).length;
   if (accepted) out.push(accepted === 1 ? "an accepted report explanation" : `${accepted} accepted report explanations`);
-  const minority = set.proposals.filter((x) => x.minorityReport?.for === p.id && x.state === "open").map((x) => `#${x.id}`);
+  const minority = set.proposals
+    .filter((x) => x.minorityReport?.for === p.id && x.state === "open" && x.id !== p.id)
+    .map((x) => `#${x.id}`);
   if (minority.length)
     out.push(`the minority report${minority.length > 1 ? "s" : ""} ${minority.join(" and ")}, which will answer a reopened decision`);
+  if (asksAdoption(p) && p.state === "open") out.push("its minority report, which will answer a reopened decision");
   return out;
 }
 
@@ -104,7 +132,7 @@ export function stageOf(set: SetSnapshot, p: SnapProposal): Stage {
   // A declared minority report's wording is frozen (SPEC §5), so its author cannot revise it.
   if (!p.locked && p.minorityReport)
     return { kind: "draft", text: "Open: a minority report, its wording frozen and open to signatures", entry: null };
-  if (!p.locked) return { kind: "draft", text: "Open: the author may still revise", entry: null };
+  if (!p.locked) return { kind: "draft", text: "Open. Its author can still change it.", entry: null };
   if (!isDecided(set, p))
     return {
       kind: "considering",

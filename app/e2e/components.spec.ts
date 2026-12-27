@@ -29,12 +29,9 @@ test("a posted comment is read back from the Worker and shows in the discussion"
   const BODY = "The record shows me.";
   let loads = 0;
   // The first load boots the page; the one after the write is the Worker's answer, which now holds the comment.
-  await page.route("**/data/snapshot.json", async (route) => {
+  await patch(page, (json) => {
     loads += 1;
-    const res = await route.fetch();
-    const json = await res.json();
     if (loads > 1) proposal(json, "1").comments = [{ by: "Alex", createdAt: "2026-11-15T20:00:00Z", body: BODY }];
-    await route.fulfill({ response: res, json });
   });
   await signIn(page, { name: "Alex", roles: { "birthday-party": "alternate" } });
   const sent = await mockWrites(page);

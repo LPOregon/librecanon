@@ -26,6 +26,14 @@ ins::before {
   color: var(--ink-2);
 }
 
+/* A line of explanation: one look wherever it is (DESIGN.md, Explanatory text). */
+.help {
+  font-family: var(--sans);
+  font-size: var(--t-small);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
 .id {
   font: 600 var(--t-small) / 1.5 var(--sans);
   color: var(--ink);
@@ -446,13 +454,20 @@ label.chip:has(:checked) {
 .field textarea.is-rule {
   font: 400 var(--t-read) / 1.65 var(--serif);
 }
+/* A title box wraps a long title and grows with it; it holds no line breaks. */
+.field textarea.is-title {
+  field-sizing: content;
+  resize: none;
+}
+/* Without it the box keeps two rows: a longer title can be pulled open. */
+@supports not (field-sizing: content) {
+  .field textarea.is-title {
+    resize: vertical;
+  }
+}
 .field input::placeholder,
 .input::placeholder {
   color: var(--ink-3);
-}
-.field .help {
-  font-weight: 400;
-  color: var(--ink-2);
 }
 .field .error {
   font-weight: 400;
@@ -640,6 +655,10 @@ label.chip:has(:checked) {
     top: 0;
   }
 }
+/* What the keyboard or a jump brings into view lands below the section bar. */
+.group-head ~ .rows :is(li, a, input, button) {
+  scroll-margin-top: var(--s-7);
+}
 
 .rows {
   list-style: none;
@@ -731,6 +750,15 @@ label.chip:has(:checked) {
   grid-area: meta;
   margin-top: var(--s-1);
 }
+.row > .meta > .sel-conflict {
+  color: var(--danger);
+}
+.row > .meta > .sel-conflict.is-reserved {
+  visibility: hidden;
+}
+.row > .meta > .sel-conflict.is-reserved::after {
+  content: attr(data-words);
+}
 :is(.row.is-withdrawn > .title, .row.is-withdrawn .proposal-row-content > .title) {
   color: var(--ink-3);
   text-decoration: line-through;
@@ -784,8 +812,19 @@ label.chip:has(:checked) {
   .row > .marks {
     display: none; /* repeated as words in the meta line at this width */
   }
-  .row .chip > .vote {
-    display: none; /* DESIGN §3: the vote shows on list rows at >= 40rem of list width */
+  /* A narrow list keeps a decided item's count (the media query below shows it), on a second line of its chip. */
+  .row .chip:has(> .vote) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 1.375rem;
+    padding-block: var(--s-1);
+    line-height: 1.3;
+    white-space: normal;
+  }
+  /* A narrow list cut titles just where they differ: show the whole title. */
+  :is(.row > .title, .proposal-row-content > .title) {
+    display: block;
+    overflow-wrap: anywhere;
   }
   .row.is-child {
     padding-left: var(--s-5);
@@ -826,6 +865,15 @@ label.chip:has(:checked) {
     opacity var(--d-2) var(--ease),
     translate var(--d-2) var(--ease);
 }
+/* A jump or the keyboard lands its target above the tray, not under it. */
+html:has(.tray:not(.is-empty, .action-bar)) {
+  scroll-padding-bottom: calc(var(--nav-h, 0px) + var(--control-h) + var(--s-8));
+}
+.tray.is-empty {
+  visibility: hidden;
+  opacity: 0;
+  translate: 0 0.5rem;
+}
 .tray .summary {
   flex: 1;
   min-width: 0;
@@ -838,6 +886,18 @@ label.chip:has(:checked) {
   .chip > .vote {
     display: none;
   }
+  /* A decided item's count is why people open it: on its row and under its title it stays at every width, wrapping if it must. */
+  :is(.row, .head) .chip > .vote {
+    display: inline;
+  }
+  .head .chip:has(> .vote) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 1.375rem;
+    padding-block: var(--s-1);
+    line-height: 1.3;
+    white-space: normal;
+  }
   .tray {
     flex-wrap: wrap;
   }
@@ -846,6 +906,12 @@ label.chip:has(:checked) {
   }
   .tray .summary + .btn {
     margin-left: auto;
+  }
+  /* With large text the button's words are wider than the phone, and the empty bar still takes up its width. */
+  .tray .btn {
+    height: auto;
+    min-height: var(--control-h);
+    white-space: normal;
   }
 }
 @starting-style {
@@ -925,6 +991,10 @@ label.chip:has(:checked) {
 .rail .rail-list:has(+ .rail-foot) {
   min-height: 14rem;
 }
+/* Warnings are tall, and the list starts with Contents: it keeps room for the filter and the first proposals below that. */
+.rail .rail-list:has(+ .rail-foot .notice) {
+  min-height: 32rem;
+}
 .rail-body .label {
   display: flex;
   justify-content: space-between;
@@ -965,9 +1035,13 @@ label.chip:has(:checked) {
     top: 0;
   }
 }
-/* A jump from Contents lands its heading under the "Back to where you were" bar, not behind it. */
-.sticky-tools ~ .doc :is([id^="h-"], [data-unit], .change-card, .change-field) {
+/* A jump lands its target under the "Back to where you were" bar, not behind it. */
+.sticky-tools ~ .doc :is([id^="h-"], [data-unit], .margin-card, .change-card, .change-field) {
   scroll-margin-top: calc(var(--control-h) + 2 * var(--s-3));
+}
+/* A line has the line before it right above: it lands exactly on the bar's edge, or that line is cut in half under the bar. */
+.sticky-tools ~ .doc :is([data-para], .line) {
+  scroll-margin-top: calc(var(--control-h) + 2 * var(--s-3) + 1px - var(--s-4));
 }
 
 /* ---- Document and redline ---- */
@@ -1196,6 +1270,20 @@ ins::before {
   font: 500 var(--t-small) var(--sans);
   font-variant-numeric: tabular-nums;
 }
+/* No margin column (the document container is under 52rem): the pager stands upright in the gutter, off the text. */
+@media (48rem <= width < 80rem) {
+  .jumper {
+    right: var(--s-1);
+    flex-direction: column;
+    text-align: center;
+  }
+  .jumper > span {
+    width: var(--s-8);
+  }
+  main:has(> .jumper) .workspace .doc {
+    padding-right: var(--s-7);
+  }
+}
 
 /* ---- Overlays ---- */
 
@@ -1277,6 +1365,11 @@ html:has(dialog.sheet[open]) {
   /* Opened from the bar above the tabs: it stands on the bar, not over its buttons. */
   .tray > [popover].menu {
     bottom: calc(var(--nav-h, 0px) + var(--control-h) + var(--s-6) + var(--s-3));
+  }
+  /* "…" ends the bar: its menu opens above it, not in the middle of the screen. */
+  .action-bar > [popover].menu {
+    inset-inline: auto var(--s-5);
+    translate: none;
   }
   dialog.sheet,
   dialog.sheet.is-wide {
@@ -1368,9 +1461,11 @@ html:has(dialog.sheet[open]) {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-5));
+  /* In the top bar, which holds no text to read. */
+  inset-block: var(--s-2) auto;
   z-index: 40;
   translate: -50% 0;
+  pointer-events: none;
   /* Centred from the middle, it would otherwise shrink to half the window and wrap a short line four times on a phone. */
   width: max-content;
   max-width: calc(100vw - 2 * var(--s-4));
@@ -1384,28 +1479,38 @@ html:has(dialog.sheet[open]) {
     opacity var(--d-2) var(--ease),
     translate var(--d-2) var(--ease);
 }
-/* Inside a sheet or editor the bottom edge is the footer: the toast sits at the top, where the writer is looking. */
-.toast.is-top {
-  inset-block: var(--s-5) auto;
-}
 @starting-style {
   .toast {
     opacity: 0;
-    translate: -50% 0.5rem;
-  }
-  .toast.is-top {
     translate: -50% -0.5rem;
   }
 }
-/* On a phone or a short window the foot of the screen holds card buttons and pinned bars: every toast stands at the top. */
-@media (width < 48rem), (height <= 30rem) {
-  .toast {
-    inset-block: var(--s-5) auto;
+/* The tabs sit toward the bar's end and the text column starts further in than this: at the start it covers only the names of the
+   site and the set, and a line long enough to wrap under the bar still lies beside the text, not on it. */
+@media (width >= 64rem) {
+  .toast:not(.is-top) {
+    left: var(--s-4);
+    translate: none;
+    max-width: 20rem;
   }
   @starting-style {
-    .toast {
-      translate: -50% -0.5rem;
+    .toast:not(.is-top) {
+      translate: 0 -0.5rem;
     }
+  }
+}
+/* Raised inside a sheet or the editor, whose foot holds its buttons: at the top centre of that window. */
+.toast.is-top {
+  inset-block: var(--s-5) auto;
+}
+/* A phone's top bar scrolls away: the toast stands above the bottom navigation and the meeting bar. A page with an action bar or a
+   comment box keeps both at its foot, so there the toast is at the top. */
+@media (width < 48rem) {
+  .toast:not(.is-top) {
+    inset-block: auto calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-2));
+  }
+  html:has(.action-bar, #comment-field) .toast:not(.is-top) {
+    inset-block: var(--s-2) auto;
   }
 }
 
@@ -1739,7 +1844,6 @@ html:has(dialog.sheet[open]) {
 /* A field's help line under it is as wide as the field, not the page. */
 .proposal .field ~ .help {
   max-width: 60ch;
-  font-size: var(--t-small);
 }
 
 /* The proposer's argument is not rule text: sans, at a reading measure (DESIGN §8). */
@@ -1778,16 +1882,21 @@ html:has(dialog.sheet[open]) {
   .proposal:has(:is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus:not(#comment-field)) + .action-bar {
     display: none;
   }
+  /* While the comment box is on screen the bar stands at the foot of the page: pinned, it lies over "Post comment". */
+  .action-bar.typing,
+  .proposal:has(#comment-field:focus) + .action-bar {
+    position: static;
+  }
+  /* A jump or the keyboard lands its target above the pinned bar, not under it. */
+  html:has(.proposal + .action-bar) {
+    scroll-padding-bottom: calc(var(--nav-h, 0px) + var(--control-h) + 2 * var(--s-3) + var(--s-2));
+  }
 }
 
 @media (height <= 30rem) {
   /* Center the field with room below for its help, submit button and bottom navigation. */
   #comment-field {
     scroll-margin-bottom: 10rem;
-  }
-  .action-bar.typing,
-  .proposal:has(#comment-field:focus) + .action-bar {
-    position: static;
   }
 }
 
@@ -1828,21 +1937,6 @@ html:has(dialog.sheet[open]) {
   .doc .sec-head:has(> .is-icon) > h3 {
     padding-block: calc((var(--control-h) - 1lh) / 2);
     margin-block-end: var(--s-1);
-  }
-  /* Beside margin cards the head is a grid: the heading's top margin no longer collapses out of it. */
-  @container (width >= 52rem) {
-    .doc > .sec-head:has(> .cards) {
-      max-width: none;
-    }
-    .doc > .sec-head:has(> .cards):has(> h2) > .is-icon {
-      inset-block-start: var(--s-7);
-    }
-    .doc > .sec-head:has(> .cards):has(> h3) > .is-icon {
-      inset-block-start: var(--s-5);
-    }
-    .doc > .sec-head:first-child:has(> .cards):has(> h2) > .is-icon {
-      inset-block-start: 0;
-    }
   }
 }
 
@@ -1931,17 +2025,14 @@ html:has(dialog.sheet[open]) {
 
 /* A changed passage and the notes of its proposals: wide, two columns; narrow, the notes sit under the text. */
 @container (width >= 52rem) {
-  .doc .text-row,
-  .doc > .sec-head:has(> .cards) {
+  .doc .text-row {
     display: grid;
     grid-template-columns: minmax(0, var(--measure)) 15rem;
     column-gap: var(--s-6);
-    align-items: baseline;
-  }
-  .doc .text-row {
     align-items: start;
   }
-  .doc > .sec-head:not(:has(> .cards)) {
+  /* A heading's cards sit under it at every width: in the margin a tall one holds the heading apart from its text. */
+  .doc > .sec-head {
     max-width: var(--measure);
   }
 }
@@ -2062,6 +2153,7 @@ html:has(dialog.sheet[open]) {
 }
 /* Boxed and no taller than the line: bare, it read as words of the rule and pushed the lines apart. */
 .versions-menu > .btn {
+  white-space: normal;
   margin-inline: var(--s-1);
   padding-inline: var(--s-2);
   border-color: var(--line-strong);
@@ -2087,6 +2179,10 @@ html:has(dialog.sheet[open]) {
 .version {
   margin-bottom: var(--s-3);
 }
+/* The paragraphs of one version. */
+.version-text + .version-text {
+  margin-top: var(--s-2);
+}
 .version > button {
   display: inline-flex;
 }
@@ -2111,6 +2207,9 @@ html:has(dialog.sheet[open]) {
 }
 .change-card p {
   margin: 0;
+}
+.change-card > .toolbar {
+  margin-top: var(--s-2);
 }
 .change-preview {
   font: 400 var(--t-body) / 1.5 var(--serif);
@@ -2159,15 +2258,6 @@ textarea.is-long {
   }
 }
 @container (width >= 52rem) {
-  .doc > .sec-head > .cards {
-    grid-column: 2;
-    grid-row: 1 / span 9; /* as .hunk > .note: spans the heading rows so the card column does not stretch the heading row */
-    align-self: start;
-    margin: 0;
-  }
-  .doc > .sec-head > :not(.cards) {
-    grid-column: 1;
-  }
   /* In the margin a folded note is a plain label, as on Combined; open, it is a card. Its padding stays, so nothing moves. */
   .margin-card:has(> .note-head[aria-expanded="false"]) {
     border-color: transparent;
@@ -2424,6 +2514,9 @@ textarea.is-long {
   max-height: 45dvh;
   overflow: auto;
   overflow-anchor: none;
+  /* Says where the pane starts clipping, and lands the change clear of that edge. */
+  border-top: 1px solid var(--line);
+  scroll-padding-top: var(--s-2);
 }
 .editor-preview-notice {
   color: var(--ink-2);

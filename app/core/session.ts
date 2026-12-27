@@ -58,11 +58,12 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
   if (found && resumeRecordAccess()) void refreshSnapshot().catch(() => {});
 }
 
-/** True only when Access now names a different person than `who`: the cookie is shared, so another window can change it unseen. No answer is not one. */
-export async function isSomeoneElse(who: Session, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+/** Whom Access now names, beside `who`: the cookie is shared, so another window can change it unseen. "gone" is no session found, or no answer. */
+export async function standing(who: Session, fetchImpl: typeof fetch = fetch): Promise<"same" | "other" | "gone"> {
   const { found } = await lookUp(fetchImpl);
-  if (!found) return false;
-  return found.activityOwner && who.activityOwner ? found.activityOwner !== who.activityOwner : found.name !== who.name;
+  if (!found) return "gone";
+  const other = found.activityOwner && who.activityOwner ? found.activityOwner !== who.activityOwner : found.name !== who.name;
+  return other ? "other" : "same";
 }
 
 async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null; unlisted?: boolean }> {

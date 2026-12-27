@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Edit } from "../merge/merge";
 import type { SetSnapshot, SnapProposal, Snapshot } from "../snapshot";
-import { adoptedRange, lineageOf, mergeIdsFor, NO_SOURCES, offersFor, targetRange, touchesRange } from "./workbench";
+import { adoptedRange, lineageOf, mergeIdsFor, NO_SOURCES, offersFor, struckRange, targetRange, touchesRange } from "./workbench";
 import { combineSet, isSwappable, mergeDocument } from "../compute";
 import { splitlines, type MergeResult } from "../merge/merge";
 import { effectiveText } from "./draft";
@@ -56,6 +56,25 @@ describe("touchesRange", () => {
   it("a replacement touches only when the replaced lines overlap", () => {
     expect(touchesRange([5, 6, ["y"]], [3, 5])).toBe(false);
     expect(touchesRange([4, 6, ["y"]], [3, 5])).toBe(true);
+  });
+});
+
+describe("struckRange", () => {
+  const adopted = ["# T", "", "One.", "Two.", "", "Three.", "Four.", ""];
+  it("is the adopted lines a strike took where the passage stands, and null where nothing was struck", () => {
+    const whole: Edit[] = [[6, 8, []]];
+    expect(struckRange(whole, [6, 6], adopted)).toEqual([6, 8]);
+    expect(struckRange(whole, [2, 3], adopted)).toBeNull();
+    // A sentence struck at the end of its paragraph: the rest of the paragraph comes with it.
+    expect(struckRange([[5, 6, []]], [2, 5], adopted)).toEqual([2, 6]);
+    expect(struckRange([[5, 6, ["changed"]]], [2, 6], adopted)).toBeNull();
+  });
+  it("leaves out another paragraph struck beside the passage, with a blank line between", () => {
+    const paragraphs = ["One.", "", "Two.", "", "Three."];
+    // "Two." and the blank after it: at the top edge of "Three.".
+    expect(struckRange([[2, 4, []]], [2, 3], paragraphs)).toBeNull();
+    // The blank and "Two.": at the bottom edge of "One.".
+    expect(struckRange([[1, 3, []]], [0, 1], paragraphs)).toBeNull();
   });
 });
 

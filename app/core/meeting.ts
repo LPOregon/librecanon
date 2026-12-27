@@ -3,13 +3,14 @@ import { boundWording, isDecided, mannerText, placedInPackage, standingDecision,
 import { applyEdits, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
 import { plainLine } from "./outline";
+import { wentWith } from "./proposalActivity";
 import { heldOver, latestRecorded, standingState } from "./proposalView";
-import type { ConsiderationEntry, SetSnapshot, SnapProposal } from "./snapshot";
+import type { ConsiderationEntry, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
 
-/** `since`: the last event before it began; `last`: the decision Undo reaches; `until`: the last event when it ended. */
-export type Meeting = { since: number; items: string[]; cur: string | null; last?: number; until?: number };
+/** `since`: the last event before it began; `day`: the date it was started; `last`: the decision Undo reaches; `until`: the last event when it ended. */
+export type Meeting = { since: number; items: string[]; cur: string | null; day?: string; last?: number; until?: number };
 
-/** The note that marks a misclick: a decision reopened with it in the same meeting is left out of the minutes. */
+/** The note that marks a misclick: an item whose only change was a result recorded in this meeting and taken back with it has no line. */
 export const IN_ERROR = "Recorded in error";
 
 const find = (set: SetSnapshot, id: string) => set.proposals.find((p) => p.id === id);
@@ -150,9 +151,13 @@ function agreedText(set: SetSnapshot, p: SnapProposal, e: ConsiderationEntry): s
   return added.length ? `, adds ${quoted(added)}` : struck.length ? `, strikes ${quoted(struck)}` : "";
 }
 
-/** What the committee did between the meeting's first and last event, in the order it was recorded. */
+/** An event of the meeting: after it began, and no later than it ended. */
+const inMeeting = (m: Meeting, id: string | undefined): boolean =>
+  id !== undefined && Number(id) > m.since && Number(id) <= (m.until ?? Infinity);
+
+/** One line per item the meeting acted on: what stands, newest first, then what was undone or reopened on the way. In the order the results were recorded. */
 export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
-  const within = (id: string | undefined) => id !== undefined && Number(id) > m.since && Number(id) <= (m.until ?? Infinity);
+  const within = (id: string | undefined) => inMeeting(m, id);
   const why = (note: string | undefined) => (note ? ` (${note.trim().replace(/\.$/, "")})` : "");
   const out: Array<{ id: number; text: string }> = [];
   /** The withdrawal of the meeting that still stands on `p`. */
@@ -161,7 +166,7 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
     return last?.event === "withdraw" ? last : undefined;
   };
   // An amendment that went with its parent is counted on the parent's line, the nearest one that has a line of its own.
-  const withParent = (p: SnapProposal) => !!gone(p)?.note?.startsWith("Withdrawn with its parent, proposal ");
+  const withParent = (p: SnapProposal) => wentWith(gone(p)) !== undefined;
   const counted = new Map<string, number>();
   const along = new Set<string>();
   for (const p of set.proposals) {
@@ -173,23 +178,32 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
     counted.set(up.id, (counted.get(up.id) ?? 0) + 1);
   }
   for (const p of set.proposals) {
-    const add = (id: string, text: string) => out.push({ id: Number(id), text: `#${p.id} ${p.title}: ${text}` });
-    const slips = new Set(
-      p.statusHistory.flatMap((e) => (within(e.id) && within(e.reconsiders) && e.note === IN_ERROR ? [e.id, e.reconsiders!] : [])),
-    );
+    const stands: Array<{ id: number; text: string }> = [];
+    const past: Array<{ id: number; text: string }> = [];
+    const add = (id: string, text: string) => stands.push({ id: Number(id), text });
+    const result = (e: StatusEntry) => {
+      const manner = mannerText(e, defOf(set, e.status));
+      return `${defOf(set, e.status)?.label ?? e.status}${manner ? `, ${manner}` : ""}`;
+    };
+    const undone = new Set(p.statusHistory.flatMap((e) => (within(e.id) && e.reconsiders !== undefined ? [e.reconsiders] : [])));
     const fold = p.stateHistory.find((e) => e.event === "fold" && within(e.id));
     const decisions = p.statusHistory.filter(
-      (e) => within(e.id) && !slips.has(e.id) && e.reconsiders === undefined && defOf(set, e.status)?.decided === true,
+      (e) => within(e.id) && !undone.has(e.id) && e.reconsiders === undefined && defOf(set, e.status)?.decided === true,
     );
-    for (const e of decisions) {
-      const manner = mannerText(e);
-      const folded = fold && e === decisions.at(-1) ? `; folded into #${p.parentId}` : "";
-      add(e.id, `${defOf(set, e.status)?.label ?? e.status}${manner ? `, ${manner}` : ""}${folded}`);
-    }
+    for (const e of decisions) add(e.id, `${result(e)}${fold && e === decisions.at(-1) ? `; folded into #${p.parentId}` : ""}`);
     // Adopted before the meeting and folded in it.
     if (fold && !decisions.length) add(fold.id, `folded into #${p.parentId}`);
-    for (const e of p.statusHistory)
-      if (within(e.id) && e.reconsiders !== undefined && !slips.has(e.id)) add(e.id, `reopened${why(e.note)}`);
+    // A reopening of a result of this meeting says what that result was; a misclick put right is no more than that note.
+    let misclicksOnly = true;
+    for (const e of p.statusHistory) {
+      if (!within(e.id) || e.reconsiders === undefined) continue;
+      const was = p.statusHistory.find((x) => x.id === e.reconsiders);
+      const here = within(e.reconsiders);
+      if (!here || e.note !== IN_ERROR) misclicksOnly = false;
+      // One from an earlier meeting is named as that, so it does not read as coming after what stands.
+      const before = was ? `was ${result(was)}, ${here ? "" : "at an earlier meeting, "}` : "";
+      past.push({ id: Number(e.id), text: `${before}reopened${why(e.note)}` });
+    }
     // A result of the meeting shows its corrected count; one from before it is listed for the correction.
     for (const e of p.statusHistory) {
       const fixed = e.corrections?.filter((c) => within(String(c.id))).at(-1);
@@ -214,8 +228,18 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
       // The Worker's own note on an amendment whose parent has no line here says nothing a reader needs.
       add(withdrawn.id, `withdrawn${rest}${withParent(p) ? "" : why(withdrawn.note)}`);
     }
+    if (!stands.length && misclicksOnly) continue;
+    stands.sort((a, b) => b.id - a.id);
+    past.sort((a, b) => a.id - b.id);
+    const parts = [...stands, ...past].map((x) => x.text);
+    out.push({ id: (stands[0] ?? past.at(-1))!.id, text: `#${p.id} ${p.title}: ${parts.join("; ")}` });
   }
   return out.sort((a, b) => a.id - b.id).map((x) => x.text);
+}
+
+/** `minutesOf` as it is copied out, headed with the day the meeting was started: a result may be dated back, and a meeting may pass midnight. */
+export function minutesText(set: SetSnapshot, m: Meeting): string {
+  return [`For the minutes${m.day ? `, ${fmtDate(m.day)}` : ""}`, ...minutesOf(set, m)].join("\n");
 }
 
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -238,5 +262,13 @@ export function readMeeting(raw: string | null, set: SetSnapshot, role: string |
   if (!Array.isArray(m.items) || !m.items.every((id) => typeof id === "string")) return null;
   const items = [...new Set(m.items)].filter((id) => find(set, id));
   const cur = typeof m.cur === "string" && items.includes(m.cur) ? m.cur : null;
-  return { since: m.since, items, cur, ...(isId(m.last) && { last: m.last }), ...(isId(m.until) && { until: m.until }) };
+  const day = typeof m.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.day) ? m.day : undefined;
+  return {
+    since: m.since,
+    items,
+    cur,
+    ...(day && { day }),
+    ...(isId(m.last) && { last: m.last }),
+    ...(isId(m.until) && { until: m.until }),
+  };
 }

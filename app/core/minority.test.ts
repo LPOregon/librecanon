@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { declarable, minorityView, reportsAgainst, ruleFor } from "./minority";
+import { ANONYMOUS } from "./redact";
+import { declarable, declarablePick, minorityView, reportsAgainst, ruleFor, signerLine } from "./minority";
 import type { SetSnapshot, Snapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 const statuses = [
@@ -27,7 +28,17 @@ const set = (proposals: SnapProposal[], extra: Record<string, unknown> = {}): Se
 const snap = (rule: Snapshot["minorityReport"] = { allowed: true, minSigners: 1 }): Snapshot =>
   ({ minorityReport: rule }) as unknown as Snapshot;
 const prop = (id: string, number: number, over: Partial<SnapProposal> = {}): SnapProposal =>
-  ({ id, number, state: "open", status: "discussing", locked: false, depth: 0, statusHistory: [], ...over }) as unknown as SnapProposal;
+  ({
+    id,
+    number,
+    state: "open",
+    status: "discussing",
+    locked: false,
+    depth: 0,
+    statusHistory: [],
+    alternatives: [],
+    ...over,
+  }) as unknown as SnapProposal;
 const decided = (
   id: string,
   number: number,
@@ -99,6 +110,10 @@ describe("minorityView", () => {
     const again = decided("A", 1, [decide, reconsider, { id: "3", status: "recommended" }]);
     expect(minorityView(snap(), set([again, m]), m)!.reconsidered).toBe(false);
   });
+  it("on the item's own decision, flags a signer recorded other than yes: yes is the vote that asks for it", () => {
+    const own = { ...target, minorityReport: report(["Yes Voter", "No Voter"].map((name) => ({ name }))) };
+    expect(minorityView(snap(), set([own]), own)!.flags).toEqual([{ name: "No Voter", vote: "no" }]);
+  });
   it("flags a signer recorded yes, abstain or absent on the target's roll, never one recorded no (SPEC §5)", () => {
     const m = prop("M", 2, {
       minorityReport: report(["Yes Voter", "No Voter", "Absent One", "Abstainer", "Not On Roll"].map((name) => ({ name }))),
@@ -153,8 +168,42 @@ describe("reportsAgainst and declarable", () => {
     expect(reportsAgainst(all, a).map((p) => p.id)).toEqual(["M1", "M2"]);
     expect(reportsAgainst(all, undecided)).toEqual([]);
   });
-  it("offers only other open top-level proposals with a standing decision that are not themselves minority reports", () => {
+  it("offers open top-level proposals with a standing decision that are not themselves minority reports, its own included", () => {
     expect(declarable(all, undecided).map((p) => p.id)).toEqual(["A"]);
-    expect(declarable(all, a)).toEqual([]);
+    expect(declarable(all, a).map((p) => p.id)).toEqual(["A"]);
   });
+  it("offers a proposal its own decision only where that decision stands and did not recommend it", () => {
+    const own = decided("A", 1);
+    const packaged = [...statuses, { id: "packaged", label: "Packaged", applies_to: ["proposal"], decided: true, in_package: true }];
+    const inPackage = decided("B", 2, undefined, { status: "packaged" });
+    expect(declarable(set([inPackage], { statuses: packaged }), inPackage)).toEqual([]);
+    expect(declarable(set([own, undecided]), own).map((p) => p.id)).toEqual(["A"]);
+    expect(declarablePick(set([own]), own)).toBe("A");
+    const rival = decided("B", 8, undefined, { alternatives: ["A"] });
+    expect(declarablePick(set([own, rival]), own)).toBe("B");
+  });
+  it("never lists a proposal as a report against itself", () => {
+    const self = decided("S", 1, undefined, { minorityReport: report([], { for: "S" }) });
+    expect(reportsAgainst(set([self]), self)).toEqual([]);
+  });
+  it("picks a decision to start from only when one is the item's own rival, never an unrelated one", () => {
+    const rival = decided("B", 8);
+    const beside = prop("C", 9, { alternatives: ["B"] });
+    expect(declarablePick(set([a, rival, beside]), beside)).toBe("B");
+    expect(declarablePick(set([a, rival, undecided]), undecided)).toBe("");
+  });
+  it("counts an alternative declared on either side, and picks nothing between two rivals", () => {
+    const own = prop("C", 9);
+    const naming = decided("B", 8, undefined, { alternatives: ["C"] });
+    expect(declarablePick(set([a, naming, own]), own)).toBe("B");
+    const both = prop("C", 9, { alternatives: ["A"] });
+    expect(declarablePick(set([a, naming, both]), both)).toBe("");
+  });
+});
+
+it("prints a signer's note beside their name, and keeps the stand-in name on a redacted record", () => {
+  expect(signerLine({ name: "Ada", note: "the last clause only" })).toBe("Ada · Note: the last clause only");
+  expect(signerLine({ name: "Ada" })).toBe("Ada");
+  expect(signerLine({ name: ANONYMOUS, note: "the last clause only" })).toBe("Committee member · Note: the last clause only");
+  expect(signerLine({ name: ANONYMOUS })).toBe(ANONYMOUS);
 });

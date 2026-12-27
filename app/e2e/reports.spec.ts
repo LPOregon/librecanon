@@ -54,7 +54,7 @@ test("the interim report links to pending proposals and live prints keep the edi
   await expect(page.getByText(/^Interim report: .+ an index of the other proposals and amendments, without comments\./)).toBeVisible();
   await expect(page.getByText(/^Full record: the report with its comments\b/)).toBeVisible();
   await expect(
-    page.getByText("Proposals that are not recommended are left out of the Report, except for a closing list of those not recommended."),
+    page.getByText("Report: the recommended proposals in full. Those decided against or held over are listed at its end."),
   ).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeHidden();
@@ -69,7 +69,9 @@ test("the interim report links to pending proposals and live prints keep the edi
   await expect(page.getByRole("button", { name: /^Awaiting decision\b/ })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("the Report closes with the proposals the committee did not recommend, by number, title and result only", async ({ page }) => {
+test("the Report closes with the proposals the committee did not recommend, with result and date and never their wording", async ({
+  page,
+}) => {
   await patch(page, (json) => {
     pack(json);
     const p = proposal(json, "3");
@@ -82,7 +84,7 @@ test("the Report closes with the proposals the committee did not recommend, by n
   await page.goto("/#/birthday-party/reports");
   const closing = page.getByRole("region", { name: "Not recommended" });
   await expect(closing.getByRole("listitem")).toHaveCount(1);
-  await expect(closing).toContainText(/^Not recommended\s*#3 — .+ · 3 Mar 2026$/);
+  await expect(closing).toContainText(/^Not recommended\s*#3 — .+ · 3 Mar 2026 · 1 yes, 9 no, 0 abstain$/);
 });
 
 test("the closing Not recommended list shows even when nothing is in the package", async ({ page }) => {
@@ -239,8 +241,8 @@ test("a behind package member blocks both documents", async ({ page }) => {
   });
   await page.goto("/#/birthday-party/reports");
   // A member is not shown the chair's checklist, only why the Report waits and which proposals it waits for.
-  await expect(page.getByRole("region", { name: "Before you publish" })).toHaveCount(0);
   await expect(page.getByText("until the chair or an admin brings this proposal up to date")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Before you publish" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/birthday-party/p/2");
   await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Committee Report" })).toHaveCount(0);
@@ -498,6 +500,98 @@ test("a chair confirms publication once and reaches its permanent link", async (
   expect(writes.map((write) => write.path)).toEqual(["/api/editions"]);
 });
 
+// #3 cut, then declared a minority report on its own decision.
+const own = (json: any) => {
+  const p = proposal(json, "3");
+  Object.assign(p, {
+    status: "not-recommended",
+    locked: true,
+    statusHistory: [
+      {
+        id: "9",
+        status: "not-recommended",
+        date: "2026-03-03",
+        boundRev: p.revision,
+        wording: { boundRev: p.revision, baseShas: {}, blanks: p.blanks, edits: "current" },
+      },
+    ],
+    minorityReport: { for: "3", declaredAt: "2026-03-04T00:00:00Z", signers: [{ name: "Ada Signer" }] },
+  });
+};
+
+test("the publish dialog lists a minority report apart from the recommended proposals, and names one that holds it up", async ({
+  page,
+}) => {
+  let behind = false;
+  await signIn(page);
+  await patch(page, (json) => {
+    pack(json);
+    own(json);
+    birthdayParty(json).config.template = [];
+    if (behind) proposal(json, "3").behind = { onto: "adopted", result: "conflict" };
+  });
+  await page.goto("/#/birthday-party/reports");
+  await page.getByRole("button", { name: "Publish edition…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Publish edition" });
+  const lists = dialog.getByRole("list");
+  await expect(dialog.getByRole("heading", { name: "Minority reports" })).toBeVisible();
+  await expect(lists.first().getByRole("listitem")).toHaveText([/^#2 /]);
+  await expect(lists.nth(1).getByRole("listitem")).toHaveText([/^#3\s[\s\S]*\(minority report asking for adoption\)$/]);
+  behind = true;
+  await page.reload();
+  await page.getByRole("button", { name: "Publish edition…" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveText([
+    /^#3 Update it to the current text\. \(minority report\) Its wording is frozen while it is a minority report: withdraw the declaration first\.$/,
+  ]);
+});
+
+test("a supplement prints a minority report on its own decision as asking for adoption, and lists it as removed", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.route("**/api/editions/birthday-party/supplement-1", (route) =>
+    route.fulfill({
+      json: {
+        v: 2,
+        set: "birthday-party",
+        slug: "supplement-1",
+        name: "Supplement",
+        designation: "supplement",
+        date: "2026-11-24",
+        publishedAt: "2026-11-28",
+        publishedBy: "Chair",
+        package: [],
+        composite: { included: false, reason: "Separate consideration." },
+        organization: "Organization",
+        committee: "Committee",
+        cycle: "2027",
+        documents: [],
+        baseTexts: {},
+        supplement: { final: "final", previous: "final", changed: ["3"], removed: ["3"] },
+        proposals: [
+          {
+            id: "3",
+            title: "Kept by the few",
+            number: 3,
+            author: "A",
+            status: "not-recommended",
+            statusLabel: "Not recommended",
+            minorityReport: { for: "3", declaredAt: "2026-03-04T00:00:00Z", signers: [{ name: "Ada Signer" }] },
+            body: [],
+            edits: {},
+            blanks: {},
+            passages: [],
+            statusHistory: [],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/#/birthday-party/reports/supplement-1");
+  await expect(page.getByText("Removed from the recommended proposals: #3")).toBeVisible();
+  await page.getByText("Complete report", { exact: true }).click();
+  await expect(page.getByText("Minority report: the signers ask that this proposal be adopted.")).toBeVisible();
+  await expect(page.getByText("ask that #3 be adopted, by leave of the convention.")).toBeVisible();
+});
+
 test("a reader downloads a published edition as a Word document", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.route("**/api/editions/birthday-party/draft-1", (route) =>
@@ -538,6 +632,7 @@ test("a reader downloads a published edition as a Word document", async ({ page 
 test("an ordinary member can open an edition but cannot publish", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/reports");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish edition…" })).toHaveCount(0);
   await page.route("**/api/editions/birthday-party/missing", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
   await page.goto("/#/birthday-party/reports/missing");
@@ -907,4 +1002,70 @@ test("the Reports headings have room above them", async ({ page }) => {
   ).toBeGreaterThan(8);
   const tabs = page.getByRole("group", { name: "Document" });
   expect(await space(tabs, page.getByRole("heading", { name: "Committee Report" }))).toBeGreaterThan(8);
+});
+
+test("on paper the Report has no coloured chips or underlined links, and a minority report's headings are body size", async ({ page }) => {
+  await patch(page, (json) => {
+    pack(json);
+    const other = proposal(json, "1");
+    Object.assign(other, {
+      status: "not-recommended",
+      locked: true,
+      statusHistory: [{ id: "n", status: "not-recommended", date: "2026-03-03", by: "Chair", tally: { yes: 1, no: 9, abstain: 0 } }],
+      minorityReport: { for: "2", declaredBy: "Pat Member", signers: [{ name: "Pat Member" }] },
+    });
+  });
+  await page.goto("/#/birthday-party/reports");
+  await page.emulateMedia({ media: "print" });
+  const report = page.locator("#report");
+  await expect(report.locator(".chip").first()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(report.getByRole("link").first()).toHaveCSS("text-decoration-line", "none");
+  await expect(report.getByRole("heading", { name: "Minority reports" })).toBeVisible();
+  const size = async (heading: Locator) => parseFloat(await heading.evaluate((e) => getComputedStyle(e).fontSize));
+  const minority = report.getByRole("region", { name: "Minority report #1" });
+  expect(await size(minority.locator("h4").first())).toBeLessThan(await size(report.locator("article > h3").first()));
+});
+
+test("the printed reading packet leaves out what changed since this browser's last visit and keeps a sentence's paragraph", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("librecanon:activity:public:birthday-party:1", JSON.stringify({ visit: [0, "open", 0, 0] })),
+  );
+  await patch(page, (json) => {
+    const doc = json.sets.find((s: { id: string }) => s.id === "birthday-party").documents[0];
+    const end = doc.base.text.split("\n").indexOf("### Sec. 2. Registered Members") - 1;
+    proposal(json, "1").edits = { [doc.id]: [[end, end, ["Each class keeps its own roll."]]] };
+  });
+  await page.goto("/#/birthday-party/proposals");
+  const updated = page.getByText("1 updated since your last visit");
+  await expect(updated).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(updated).toBeHidden();
+  const item = page.locator("article").filter({ hasText: "Each class keeps its own roll." });
+  await expect(item).toContainText("Members of the Party are registered");
+  await expect(item.getByRole("heading", { name: "Sec. 1. Classes of Membership" })).toBeVisible();
+  await expect(item.getByRole("button", { name: /unchanged/ })).toHaveCount(0);
+});
+
+test("the Notice names a competing version that only the other proposal declared", async ({ page }) => {
+  await patch(page, (json) => {
+    const doc = birthdayParty(json).documents[0].id;
+    for (const [id, lines] of [
+      ["2", ["One wording."]],
+      ["3a", ["Another wording."]],
+    ] as const) {
+      pack(json, id);
+      proposal(json, id).edits = { [doc]: [[4, 5, lines]] };
+    }
+    proposal(json, "2").alternatives = [];
+    proposal(json, "3a").alternatives = ["2"];
+    proposal(json, "4.0").alternatives = ["2"];
+  });
+  await page.goto("/#/birthday-party/reports");
+  await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
+  const item = (id: string) => page.locator("#notice article", { has: page.getByRole("heading", { name: new RegExp(`^#${id} `) }) });
+  await expect(item("2")).toContainText(/Competing versions in this notice:\s*#3a/);
+  await expect(item("2")).toContainText(/Competing versions not in this notice:\s*#4\.0/);
+  await expect(item("3a")).toContainText(/Competing versions in this notice:\s*#2/);
 });

@@ -15,13 +15,10 @@ test("striking a whole section files with empty wording", async ({ page }) => {
   const chooser = await openChooser(page);
   await chooseSection(chooser, "Sec. 2. Debt");
   await chooser.getByRole("button", { name: "Strike this section" }).click();
-  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  const editor = page.getByRole("dialog", { name: "Strike Sec. 2. Debt" });
   await expect(editor.getByLabel("Your wording").first()).toHaveValue("");
   await editor.getByLabel("Title").fill("Strike the debt limit section");
-  await editor
-    .getByLabel(/Justification/)
-    .first()
-    .fill("Not needed.");
+  await editor.getByLabel(/Why\?/).first().fill("Not needed.");
   await editor.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.filter((s) => s.path === "/api/propose").length).toBe(1);
   const change = sent.find((s) => s.path === "/api/propose")!.body["changes"][0];
@@ -38,10 +35,7 @@ test("an unsent draft comes back with its Title and Justification after a reload
   let editor = page.getByRole("dialog", { name: "Propose a change" });
   await editor.getByLabel("Your wording").first().fill("Each year, an audit is held.");
   await editor.getByLabel("Title").fill("Longer notice for the audit");
-  await editor
-    .getByLabel(/Justification/)
-    .first()
-    .fill("Forty days is too short.");
+  await editor.getByLabel(/Why\?/).first().fill("Forty days is too short.");
   await page.reload();
   const again = await openChooser(page);
   await chooseSection(again, "Sec. 3. Audit");
@@ -49,7 +43,7 @@ test("an unsent draft comes back with its Title and Justification after a reload
   editor = page.getByRole("dialog", { name: "Propose a change" });
   await expect(editor.getByLabel("Your wording").first()).toHaveValue("Each year, an audit is held.");
   await expect(editor.getByLabel("Title")).toHaveValue("Longer notice for the audit");
-  await expect(editor.getByLabel(/Justification/).first()).toHaveValue("Forty days is too short.");
+  await expect(editor.getByLabel(/Why\?/).first()).toHaveValue("Forty days is too short.");
 });
 
 test("opening a set directly never shows the set chooser on the way", async ({ page }) => {

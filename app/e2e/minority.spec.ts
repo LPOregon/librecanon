@@ -41,11 +41,15 @@ test("a member declares a proposal the minority report for a decided one, with a
   const sheet = page.getByRole("dialog");
   // Anyone may declare anyone's proposal (SPEC §5), so the sheet says whose this is.
   await expect(sheet.getByText("Alex Writer wrote #2.")).toBeVisible();
-  await sheet.getByRole("button", { name: /^The committee's decision on #1 / }).click();
-  const picker = page.getByRole("dialog", { name: "The committee's decision on" });
+  await expect(sheet.getByText("The list holds decided proposals that are open and are not minority reports themselves.")).toBeVisible();
+  // #1 is not a rival of #2, so nothing is picked for the member.
+  await expect(sheet.getByRole("button", { name: /^Decision answered/ })).toHaveText(/Choose a decision/);
+  await expect(sheet.getByRole("button", { name: "Declare", exact: true })).toBeDisabled();
+  await sheet.getByRole("button", { name: /^Decision answered/ }).click();
+  const picker = page.getByRole("dialog", { name: "Decision answered" });
   await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#1 /]);
-  await page.keyboard.press("Escape");
-  await sheet.getByRole("textbox", { name: /What you do not agree with/ }).fill("Except the proviso");
+  await picker.getByRole("button", { name: /^#1 / }).click();
+  await sheet.getByRole("textbox", { name: /Any part of this report you do not agree with/ }).fill("Except the proviso");
   await sheet.getByRole("button", { name: "Declare" }).click();
   await expect
     .poll(() => sent.map((s) => [s.path, s.body]))
@@ -64,7 +68,7 @@ test("with names hidden the declare sheet does not say who wrote the proposal", 
   await page.goto("/#/birthday-party/p/2");
   await recordAction(page, "Declare as minority report");
   const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
-  await expect(sheet.getByRole("button", { name: /^The committee's decision on/ })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Decision answered/ })).toBeVisible();
   await expect(sheet.getByText(/wrote #2/)).toHaveCount(0);
 });
 
@@ -80,7 +84,7 @@ test("the decision picker starts on the proposal this one is an alternative to, 
   await page.goto("/#/birthday-party/p/2");
   await recordAction(page, "Declare as minority report");
   const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
-  await expect(sheet.getByRole("button", { name: /^The committee's decision on/ })).toContainText("#3");
+  await expect(sheet.getByRole("button", { name: /^Decision answered/ })).toContainText("#3");
 });
 
 test("find a minority report's decision by number or title among similar proposals", async ({ page }) => {
@@ -101,11 +105,11 @@ test("find a minority report's decision by number or title among similar proposa
   await page.goto("/#/birthday-party/p/2");
   await (await railAction(page, "Declare as minority report")).press("Enter");
   const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
-  const note = sheet.getByRole("textbox", { name: /What you do not agree with/ });
+  const note = sheet.getByRole("textbox", { name: /Any part of this report you do not agree with/ });
   await note.fill("Keep this draft note.");
-  const trigger = sheet.getByRole("button", { name: /^The committee's decision on/ });
+  const trigger = sheet.getByRole("button", { name: /^Decision answered/ });
   await trigger.press("Enter");
-  const picker = page.getByRole("dialog", { name: "The committee's decision on" });
+  const picker = page.getByRole("dialog", { name: "Decision answered" });
   const search = picker.getByRole("searchbox", { name: "Find a proposal" });
   await search.fill("review standing rules");
   await expect(picker.getByRole("button", { name: /^#\d+ Review the standing rules/ })).toHaveCount(45);
@@ -136,14 +140,14 @@ test("a declared report shows its signers with notes, how many more it needs, an
   await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head").getByText("Minority report on #1")).toBeVisible();
   await expect(signers(page)).toContainText("Dee Declarer");
-  await expect(signers(page)).toContainText("Does not agree with: Except section 2");
+  await expect(signers(page)).toContainText("Dee Declarer · Note: Except section 2");
   await expect(signers(page)).toContainText("Needs 2 more signers");
   const sign = aside(page).getByRole("button", { name: "Sign", exact: true });
   await expect(sign).toHaveClass(/is-primary/);
   await sign.click();
   await page
     .getByRole("dialog")
-    .getByRole("textbox", { name: /What you do not agree with/ })
+    .getByRole("textbox", { name: /Any part of this report you do not agree with/ })
     .fill("The date");
   await page.getByRole("dialog").getByRole("button", { name: "Sign" }).click();
   await expect
@@ -163,10 +167,11 @@ test("a signer sees Withdraw my signature and Change my note, not Sign, and can 
   const sent = await mockWrites(page);
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
+  await expect(signers(page)).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Sign", exact: true, includeHidden: true })).toHaveCount(0);
   await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0);
   await recordAction(page, "Change my note");
-  const note = page.getByRole("dialog").getByRole("textbox", { name: /What you do not agree with/ });
+  const note = page.getByRole("dialog").getByRole("textbox", { name: /Any part of this report you do not agree with/ });
   await expect(note).toHaveValue("Old");
   await note.fill("New");
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
@@ -192,6 +197,7 @@ test("the declarer withdraws the declaration while the only signer; the chair ha
   const sent = await mockWrites(page);
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/p/2");
+  await expect(signers(page)).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0);
   await expect(aside(page).getByRole("button", { name: /Remove/ })).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -254,7 +260,7 @@ test("a redacted instance shows Committee member signers, their notes, and no fl
   });
   await page.goto("/#/birthday-party/p/2");
   await expect(signers(page)).toContainText("Committee member");
-  await expect(signers(page)).toContainText("Does not agree with: Except 3");
+  await expect(signers(page)).toContainText("Committee member · Note: Except 3");
   await expect(signers(page)).not.toContainText("Recorded as");
 });
 
@@ -267,9 +273,9 @@ test("where minority reports are barred, the declarer can still take their name 
   const sent = await mockWrites(page);
   await signIn(page, { name: "Dee Declarer", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
+  await expect(await railAction(page, "Withdraw my signature")).toBeVisible();
   await expect(signers(page)).toHaveCount(0);
   await expect(aside(page).getByRole("button", { name: "Sign", exact: true, includeHidden: true })).toHaveCount(0);
-  await expect(await railAction(page, "Withdraw my signature")).toBeVisible();
   await recordAction(page, "Withdraw the declaration");
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "undeclare" });
 });
@@ -283,6 +289,7 @@ test("on a redacted instance, signing warns that it replaces any earlier note, a
   });
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
+  await expect(signers(page)).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0); // no declarer: an import
   await recordAction(page, "Sign");
   await expect(page.getByRole("dialog")).toContainText("signing again replaces your note");
@@ -297,4 +304,64 @@ test("a declared minority report offers no amendment", async ({ page }) => {
   await page.reload();
   await expect(page.getByText(/^Minority report on/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Amend", exact: true })).toHaveCount(0);
+});
+
+test("a proposal the committee cut can be declared a minority report on its own decision, and the page and Reports say so", async ({
+  page,
+}) => {
+  let declared = false;
+  await fixture(page, undefined, (json) => {
+    const cut = proposal(json, "2");
+    cut.locked = true;
+    cut.status = "not-recommended";
+    cut.statusHistory = [{ id: "2", status: "not-recommended" }];
+    if (declared) cut.minorityReport = { for: "2", declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: "Pat Member" }] };
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Declare as minority report");
+  const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
+  await expect(sheet.getByRole("button", { name: /^Decision answered/ })).toContainText("The committee's decision on this proposal");
+  await sheet.getByRole("button", { name: "Declare", exact: true }).click();
+  await expect
+    .poll(() => sent.map((s) => s.body))
+    .toContainEqual({ set: "birthday-party", action: "declare", for: "2", rev: expect.any(Number) });
+  declared = true;
+  await page.reload();
+  const says = "Minority report: the signers ask that this proposal be adopted.";
+  await expect(page.locator(".head").getByText(says)).toBeVisible();
+  await expect(page.getByText(/minority reports? (has|have) been filed/i)).toHaveCount(0);
+  await expect(page.getByText("The decision this minority report answers")).toHaveCount(0);
+  await page.goto("/#/birthday-party/reports");
+  const section = page.getByRole("region", { name: "Minority reports" });
+  await expect(section.getByRole("region", { name: "Minority report #2" })).toHaveCount(1);
+  await expect(section).toContainText(says);
+  await expect(section).toContainText("ask that #2 be adopted, by leave of the convention.");
+  await expect(page.getByRole("region", { name: "Not recommended" }).getByRole("link", { name: /^#2 — / })).toBeVisible();
+  await page.goto("/#/birthday-party");
+  await expect(page.getByText("Minority report asking for adoption")).toBeVisible();
+});
+
+test("the chair is told why a declared report is offered no recommendation, on reopening its decision and after", async ({ page }) => {
+  let reopened = false;
+  await fixture(page, undefined, (json) => {
+    const cut = proposal(json, "2");
+    const history = [{ id: "2", status: "not-recommended" }];
+    cut.locked = true; // decided, then reopened with the vote open again
+    cut.status = reopened ? "discussing" : "not-recommended";
+    cut.statusHistory = reopened ? [...history, { id: "3", status: "discussing", reconsiders: "2" }] : history;
+    cut.minorityReport = { for: "2", declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: "Pat Member" }] };
+  });
+  await signIn(page, { name: "Chair", roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/p/2");
+  const why =
+    "A minority report cannot be recommended. Its author can withdraw the report; so can the member who declared it, while no one else has signed. Or file the wording as a new proposal.";
+  const chair = aside(page).getByRole("region", { name: "Stage and decision" });
+  await chair.getByRole("button", { name: "Reopen", exact: true }).click();
+  await expect(chair.getByText(why)).toBeVisible();
+  reopened = true;
+  await page.reload();
+  await expect(chair.getByText(why)).toBeVisible();
+  await expect(chair.getByRole("button", { name: "Recommended", exact: true })).toHaveCount(0);
 });

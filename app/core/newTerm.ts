@@ -39,7 +39,7 @@ const statusOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) 
 function decisionText(set: SetSnapshot, p: SnapProposal): string {
   const label = statusOf(set, p.status)?.label ?? p.status;
   const d = standingDecision(set, p);
-  return d ? [label, mannerText(d), d.date].filter(Boolean).join(" · ") : `${label} (undecided)`;
+  return d ? [label, mannerText(d, statusOf(set, d.status)), d.date].filter(Boolean).join(" · ") : `${label} (undecided)`;
 }
 
 /**
@@ -143,7 +143,8 @@ export type CycleArchive = CycleClose & {
   cutoff: number;
   included: number[];
   rows: Row[];
-  statuses: Array<[string, string]>;
+  /** Each status's id, label and whether it keeps a proposal out of the package (`keepsOut`). */
+  statuses: Array<[string, string, boolean]>;
   report: string;
 };
 
@@ -177,7 +178,7 @@ export function cycleArchiveOf(value: unknown): CycleArchive | undefined {
     !Array.isArray(included) ||
     !included.every(count) ||
     !Array.isArray(statuses) ||
-    !statuses.every((s) => Array.isArray(s) && s.length === 2 && s.every(text)) ||
+    !statuses.every((s) => Array.isArray(s) && s.length === 3 && text(s[0]) && text(s[1]) && typeof s[2] === "boolean") ||
     !Array.isArray(rows) ||
     rows.length !== close.closed ||
     !rows.every(
@@ -199,14 +200,14 @@ const field = (row: BackupRow, key: string) => String(row[key] ?? "");
 const prose = (row: BackupRow, key: string) => inline(field(row, key));
 const sorted = (rows: BackupRow[], key: string) => rows.sort((a, b) => Number(a[key]) - Number(b[key]));
 
-function eventLine(event: BackupRow, labels: Map<string, string>): string {
+function eventLine(event: BackupRow, labels: Map<string, string>, keptOut: Set<string>): string {
   const status = field(event, "status_id");
   const kind = event["event_kind"] === "hold-undone" ? STATE_WORDS["hold-undone"] : prose(event, "event_kind");
   const parts = [`Event ${prose(event, "id")}: ${kind}`];
   if (status) parts.push(inline(labels.get(status) ?? status));
   if (event["without_objection"]) parts.push("without objection");
   if (event["consensus"]) parts.push("by consensus");
-  if (event["as_amended"]) parts.push("as amended");
+  if (event["as_amended"]) parts.push(mannerText({ asAmended: true, keptOut: keptOut.has(status) }));
   if (event["tally_json"]) {
     const { yes, no, abstain } = JSON.parse(field(event, "tally_json")) as { yes: number; no: number; abstain: number };
     parts.push(inline(`${yes} yes, ${no} no, ${abstain} abstain`));
@@ -250,7 +251,7 @@ function revisionMetadata(out: string[], row: BackupRow, previous?: BackupRow): 
   }
   if (!previous || row["alternatives_json"] !== previous["alternatives_json"]) {
     const alternatives = JSON.parse(field(row, "alternatives_json") || "[]") as string[];
-    if (alternatives.length || previous) out.push(`Alternatives: ${alternatives.map(inline).join(", ") || "(none)"}`);
+    if (alternatives.length || previous) out.push(`Competing versions: ${alternatives.map(inline).join(", ") || "(none)"}`);
   }
   if (!previous || row["blanks_json"] !== previous["blanks_json"]) {
     const blanks = Object.entries(JSON.parse(field(row, "blanks_json") || "{}") as SnapProposal["blanks"]);
@@ -427,7 +428,8 @@ export async function packageCycleArchive(
   }
 
   if (!archive || archive.id !== closeId || archive.cleared) throw new Error("The current cycle archive could not be verified.");
-  const labels = new Map(archive.statuses);
+  const labels = new Map(archive.statuses.map(([id, label]) => [id, label]));
+  const keptOut = new Set(archive.statuses.filter(([, , out]) => out).map(([id]) => id));
   const included = new Set(archive.included);
   const chunks: BlobPart[] = [];
   const append = (...lines: string[]) => {
@@ -460,7 +462,7 @@ export async function packageCycleArchive(
     const events = entries("statusEvents");
     if (!events.length) append("No recorded events.");
     for (const [index, event] of events.entries()) {
-      chunks.push(new Blob([(index ? "\n" : "\n\n") + eventLine(await load(event), labels)]));
+      chunks.push(new Blob([(index ? "\n" : "\n\n") + eventLine(await load(event), labels, keptOut)]));
     }
     append("### Comments");
     for (const entry of entries("comments")) append(...commentParts(await load(entry)));

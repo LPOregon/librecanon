@@ -45,5 +45,5 @@ export function keepMeeting(key: string, m: Meeting | null): void {
 
 export function newMeeting(set: SetSnapshot, today: string): Meeting {
   const items = agendaOf(set, today);
-  return { since: lastEvent(set), items, cur: items[0] ?? null };
+  return { since: lastEvent(set), items, cur: items[0] ?? null, day: today };
 }

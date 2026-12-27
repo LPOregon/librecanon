@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { fullEditor, patch, proposal, selectSentence, signIn } from "./helpers";
+import { fullEditor, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
 // Layout faults the simulated round of 2026-12-25 found: each is a measurement that failed before its fix.
 const AUTHOR = { name: "Wren Ashby", roles: { "birthday-party": "member" } };
@@ -30,18 +31,98 @@ test("a note's buttons start on one edge, and a long reason folds", async ({ pag
   expect(new Set(edges)).toEqual(new Set(["0px"]));
 });
 
-test("on a phone a toast sits at the top, clear of the buttons under the thumb", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-write"]);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await open(page, "/text");
+const copyLink = async (page: Page) => {
   await page
     .getByRole("button", { name: /^More about/ })
     .first()
     .click();
   await page.getByRole("button", { name: "Copy link", exact: true }).click();
-  const toast = page.getByRole("status").getByText("Link copied.");
-  await expect(toast).toBeVisible();
-  expect((await box(toast)).y).toBeLessThan(844 / 3);
+  await expect(page.getByRole("status").getByText("Link copied.")).toBeVisible();
+};
+/** The longest a toast ever shows (Bylaws.svelte), put into the one that is up. */
+const longest = async (page: Page) => {
+  const toast = page.locator(".toast");
+  await toast.evaluate(
+    (e) => (e.textContent = "This browser holds another change for this paragraph. Copy these words, then discard them to go on with it."),
+  );
+  return box(toast);
+};
+type Box = { y: number; height: number };
+const apart = (a: Box, b: Box) => a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+test("on a phone a toast lies above the bottom navigation and the meeting bar, its longest words too", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, { name: "Jeanne Sato", roles: { "birthday-party": "chair" } });
+  await open(page, "/text");
+  await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+  const meeting = page.getByRole("region", { name: "Meeting", exact: true });
+  await expect(meeting).toBeVisible();
+  await copyLink(page);
+  const at = await longest(page);
+  const [nav, bar] = [await box(page.locator(".nav")), await box(meeting)];
+  expect(apart(at, bar)).toBe(true);
+  expect(at.y + at.height).toBeLessThanOrEqual(nav.y);
+  expect(at.y).toBeGreaterThan(422);
+});
+
+test("on a phone the longest toast covers neither the action bar nor the comment box", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockWrites(page);
+  await signIn(page, AUTHOR);
+  await open(page, "/p/4.2");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Withdraw", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(page.locator(".toast")).toHaveText("Withdrawn.");
+  // At the head of the page the action bar is pinned over the navigation.
+  await page.evaluate(() => scrollTo(0, 0));
+  const bar = page.locator(".action-bar");
+  await expect(bar).toContainText("Read in context");
+  expect(apart(await longest(page), await box(bar))).toBe(true);
+  // And with the comment box standing on the navigation, where a lying toast would be.
+  const field = page.locator("#comment-field");
+  await field.evaluate((e) => scrollBy(0, e.getBoundingClientRect().bottom - (innerHeight - 58)));
+  expect((await box(field)).y).toBeGreaterThan(422);
+  expect(apart(await box(page.locator(".toast")), await box(field))).toBe(true);
+});
+
+for (const width of [1024, 1280, 1440]) {
+  test(`at ${width} a toast sits in the top bar, over no tab and no text`, async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-write"]);
+    await page.setViewportSize({ width, height: 800 });
+    // The long set name leaves the bar the least room.
+    await page.goto("/#/lp-national/text");
+    await page
+      .getByRole("button", { name: /^More about/ })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "Copy link", exact: true }).click();
+    await expect(page.getByRole("status").getByText("Link copied.")).toBeVisible();
+    await expect.poll(async () => (await box(page.locator(".toast"))).y).toBeLessThan(10);
+    const [at, bar] = [await box(page.locator(".toast")), await box(page.locator(".app-bar"))];
+    expect(at.y + at.height).toBeLessThanOrEqual(bar.y + bar.height);
+    const tabs = await page.locator(".nav a").all();
+    expect(tabs.length).toBeGreaterThan(2);
+    // A longer line wraps under the bar: it stays clear of the text column too, where "Back to where you were" also stands.
+    const widest = await page.locator(".toast").evaluate((e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).maxWidth));
+    for (const tab of tabs) expect(widest).toBeLessThanOrEqual((await box(tab)).x);
+    expect(widest).toBeLessThanOrEqual((await box(page.locator(".doc").first())).x);
+  });
+}
+
+test("on desktop a jump on a proposal page lands at the window's foot: the phone's action bar holds no room there", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await signIn(page, AUTHOR);
+  await open(page, "/p/7");
+  const field = page.locator("#comment-field");
+  await expect(field).toBeVisible();
+  const gap = await field.evaluate((e) => {
+    e.scrollIntoView({ block: "end" });
+    return innerHeight - e.getBoundingClientRect().bottom;
+  });
+  expect(Math.abs(gap)).toBeLessThan(2);
 });
 
 test("in landscape the action bar leaves Post comment free", async ({ page }) => {
@@ -210,4 +291,155 @@ test("a Contents entry has the same room above and below on one line or two", as
     .locator(".rail .toc button")
     .evaluateAll((all) => all.map((b) => `${getComputedStyle(b).paddingTop} ${getComputedStyle(b).paddingBottom}`));
   expect(new Set(paddings)).toEqual(new Set(["8px 8px"]));
+});
+
+test("no word of a contents entry is broken across lines, counts included", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const owner = createHash("sha256").update("e2e@example.org").digest("hex");
+  await page.addInitScript((owner) => {
+    // Every proposal was seen at revision 0, so each one now counts as updated.
+    for (let n = 1; n <= 20; n++)
+      localStorage.setItem(`librecanon:activity:${owner}:birthday-party:${n}`, JSON.stringify({ visit: [0, "open", 0, 0] }));
+  }, owner);
+  await patch(page, (json) => {
+    for (const doc of json.sets.find((s: { id: string }) => s.id === "birthday-party").documents) {
+      // Long enough one-word names that the counts cannot sit on the name's line.
+      doc.base.text = doc.base.text.replace(/^(## .*)$/gm, "$1 Responsibility");
+    }
+  });
+  await signIn(page, AUTHOR);
+  await open(page, "/text");
+  await expect(page.locator(".rail .toc > li > button", { hasText: "updated" }).first()).toBeVisible();
+  const broken = await page.locator(".rail .toc button").evaluateAll((buttons) =>
+    buttons.flatMap((button) => {
+      const out: string[] = [];
+      const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        // A no-break space joins two words into one chunk; a word itself must never be split.
+        for (const word of node.textContent!.matchAll(/[^\s\u00a0]+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) out.push(`${word[0]} in ${button.textContent}`);
+        }
+      }
+      return out;
+    }),
+  );
+  expect(broken).toEqual([]);
+});
+
+for (const [width, height] of [
+  [390, 844],
+  [768, 1024],
+] as const) {
+  test(`at ${width} by ${height} the action bar never lies over Post comment or the Wording heading brought into view`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await signIn(page, AUTHOR);
+    await open(page, "/p/1");
+    await page.getByLabel("Add a comment").fill("Thirty days is workable.");
+    for (const target of [
+      page.getByRole("button", { name: "Post comment" }),
+      page.getByRole("heading", { name: "Wording", exact: true }),
+    ]) {
+      // As a jump or the keyboard brings it: to the nearest edge, the bottom one.
+      await page.evaluate(() => scrollTo(0, 0));
+      await target.evaluate((e) => e.scrollIntoView({ block: "end" }));
+      await expect
+        .poll(() =>
+          target.evaluate((e) => {
+            const r = e.getBoundingClientRect();
+            return [r.top + 1, r.bottom - 1].every((y) => e.contains(document.elementFromPoint(r.left + 8, y)));
+          }),
+        )
+        .toBe(true);
+    }
+  });
+}
+
+test("on a phone the action bar's menu opens above its button", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, AUTHOR);
+  await open(page, "/p/1");
+  const more = page.locator(".action-bar").getByRole("button", { name: "More actions" });
+  await more.click();
+  const [button, menu] = [await box(more), await box(page.locator(".action-bar > [popover].menu"))];
+  expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThanOrEqual(24);
+  expect(menu.y + menu.height).toBeLessThanOrEqual(button.y);
+});
+
+/** The lines of text under `root` that a bar's lower edge (or a scrolling pane's top) cuts through. */
+const sliced = (root: Locator, edge: number) =>
+  root.evaluate((root, edge) => {
+    const out: string[] = [];
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      if (!node.textContent!.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      // 2px: a line box reaches a little past its letters.
+      if ([...range.getClientRects()].some((r) => r.top < edge - 2 && r.bottom > edge + 2)) out.push(node.textContent!.slice(0, 60));
+    }
+    return out;
+  }, edge);
+const lower = async (bar: Locator) => {
+  const b = await box(bar);
+  return b.y + b.height;
+};
+
+test("a jump on Text lands no line under the bar with the way back", async ({ page }) => {
+  await open(page, "/text");
+  const bar = page.locator(".sticky-tools");
+  await page.locator(".toc").getByRole("button", { name: "Article VII – Executive Committee" }).first().click();
+  await expect(bar).toBeVisible();
+  await expect.poll(async () => sliced(page.locator("article.doc"), await lower(bar))).toEqual([]);
+  // Any target in the text, not only a heading: a paragraph, as a search result or a note brings one.
+  const paras = page.locator("article.doc p[data-para]");
+  for (const i of [8, 15, 30]) {
+    await paras.nth(i).evaluate((e) => e.scrollIntoView({ block: "start", behavior: "instant" }));
+    await expect.poll(async () => sliced(page.locator("article.doc"), await lower(bar)), { message: `paragraph ${i}` }).toEqual([]);
+  }
+});
+
+test("a row brought into view on the list is not under the section bar", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await open(page, "/proposals");
+  const titles = page.locator(".rows a.title");
+  for (const i of [2, 3, 4]) {
+    await titles.nth(i).evaluate((e) => e.scrollIntoView({ block: "start", behavior: "instant" }));
+    await expect
+      .poll(() =>
+        titles.nth(i).evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          return [r.top + 2, r.bottom - 2].every((y) => e.contains(document.elementFromPoint(r.left + 2, y)));
+        }),
+      )
+      .toBe(true);
+  }
+});
+
+test("the editor's preview starts on a whole line", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await signIn(page, AUTHOR);
+  await open(page, "/text");
+  // A later sentence of a long paragraph: it starts in the middle of a line.
+  const sentence = await page
+    .locator("article.doc p[data-para]", { has: page.locator(".line:nth-of-type(4)") })
+    .first()
+    .locator(".line")
+    .nth(3)
+    .textContent();
+  await selectSentence(page, sentence!.trim());
+  await fullEditor(page);
+  const editor = page.getByRole("region", { name: "Propose a change" });
+  const pane = editor.getByRole("region", { name: "Preview of this motion" });
+  for (const name of ["Show full article", "Show full document", "Show affected section"]) {
+    await editor.getByRole("button", { name }).click();
+    await expect.poll(async () => sliced(pane, (await box(pane)).y), { message: name }).toEqual([]);
+    // The change stands a little clear of the buttons above the pane, not flush with the edge that clips.
+    const change = pane.locator("[data-editor-preview-focus]").first();
+    await expect.poll(async () => (await box(change)).y - (await box(pane)).y, { message: name }).toBeGreaterThanOrEqual(6);
+  }
 });

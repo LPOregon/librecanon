@@ -127,7 +127,7 @@
           }),
         (data) => {
           if (replying?.id === answering) replying = null;
-          if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"]);
+          if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"], answering);
           if (answered.length) markActivity(owner, setId, number, "mentions", answered);
           const form = getCommentForm(setId, number);
           if (form.body.trim() === posted) {
@@ -239,9 +239,5 @@
   }
   .comment-form > :global(*) {
     margin-block: 0;
-  }
-  .help {
-    font-size: var(--t-small);
-    color: var(--ink-2);
   }
 </style>

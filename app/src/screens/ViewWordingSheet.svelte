@@ -35,6 +35,7 @@
           <h3>{v.docs.length > 1 ? `Changes: ${docTitle(set, d.docId)}` : "Changes"}</h3>
           <Redline
             base={d.base}
+            structure={set.config.documents.find((c) => c.id === d.docId)?.structure}
             segments={result.segments}
             mode="changes-only"
             blanks={v.blanks}

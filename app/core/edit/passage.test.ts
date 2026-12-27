@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultTitle,
   amendmentTitle,
   blankNamesIn,
   checkBlank,
@@ -7,6 +8,7 @@ import {
   headingText,
   nextBlankName,
   openAdvice,
+  placeLabel,
   readDraft,
   sectionWording,
   touches,
@@ -86,6 +88,37 @@ describe("typedDirty and sectionWording", () => {
       "## Dues",
     );
     expect(sectionWording(passage({ kind: "section", text: "orphan" }))).toBe("");
+  });
+});
+
+describe("placeLabel", () => {
+  const lines = ["## Platform", "", "### 3.9 Libraries", "", "One.", "Two.", "", "Three.", "", "### 3.10 Parks", "", "Four."];
+  it("names the heading and the paragraph the lines sit in", () => {
+    expect(placeLabel(lines, [4, 5])).toBe("3.9 Libraries: first paragraph");
+    expect(placeLabel(lines, [6, 8])).toBe("3.9 Libraries: second paragraph");
+  });
+  it("names the heading alone over two paragraphs, or where there is only one", () => {
+    expect(placeLabel(lines, [4, 8])).toBe("3.9 Libraries");
+    expect(placeLabel(lines, [11, 12])).toBe("3.10 Parks");
+  });
+  it("names the section that wording added at its end goes into, not the next one", () => {
+    expect(placeLabel(lines, [9, 9])).toBe("3.9 Libraries");
+  });
+  it("is null before the first heading", () => {
+    expect(placeLabel(["Preamble."], [0, 1])).toBeNull();
+  });
+});
+
+describe("defaultTitle", () => {
+  it("needs no article chosen for the unit's name", () => {
+    const set = {
+      documents: [{ id: "d", base: { text: "## Article I\n\n### Section 1. Name\nThe name." } }],
+      config: { documents: [{ id: "d" }] },
+    };
+    const seed = { docId: "d", start: 3, end: 3, section: "article" };
+    expect(
+      defaultTitle(set as unknown as Parameters<typeof defaultTitle>[0], seed as unknown as Parameters<typeof defaultTitle>[1]),
+    ).toMatch(/^Add a new article near /);
   });
 });
 

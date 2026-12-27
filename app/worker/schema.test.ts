@@ -309,17 +309,16 @@ describe("schema.sql", () => {
         name,
         now,
       );
-    it("keeps one declaration per proposal, never for itself, for a proposal that exists, a declarer named or not", async () => {
+    it("keeps one declaration per proposal, for a proposal that exists (itself included), a declarer named or not", async () => {
       await proposal("A", 1);
       await proposal("B", 2);
       await rejects(declare("A", "Z")); // no such target
-      await rejects(declare("A", "A")); // not for itself
       await rejects(declare("A", "B", "d".repeat(64), null)); // a fingerprint with no name
       await rejects(declare("A", "B", null, "Dee")); // a name with no fingerprint
       await rejects(declare("A", "B", "dee@example.org", "Dee")); // an email cannot be stored there
       await declare("A", "B", null, null); // an import's declaration
       await rejects(declare("A", "B")); // one declaration per proposal
-      await declare("B", "A");
+      await declare("B", "B"); // on its own decision
     });
     it("keeps one minority-report signature per person on a declared report, under a hex fingerprint, with an optional note of one to 500 characters", async () => {
       const sign = (proposalId: string, print: string, note: string | null = null) =>

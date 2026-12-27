@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { capitalize } from "../core/edit/sections";
   import type { TocEntry } from "../core/outline";
 
   let {
     toc,
+    word,
     current = -1,
     go,
     counts,
     updated,
   }: {
     toc: TocEntry[];
+    /** The document's word for what sits under a top heading (`structure.level2`). */
+    word: string;
     current?: number;
     go: (line: number) => void;
     counts?: ReadonlyMap<number, number>;
@@ -22,8 +26,8 @@
     return new Map<number, boolean>();
   });
   const isOpen = (line: number) => toggled.get(line) ?? line === openArticle;
-  // No break inside or before it: a wrapped count took its dot to the start of the next line.
-  const count = (n: number, word: string) => `\u00a0·\u00a0${n}\u00a0${word}`;
+  // The dot stays with what is before it and the number with its word; a line breaks only after a dot, never inside a word.
+  const count = (n: number, word: string) => `\u00a0· ${n}\u00a0${word}`;
 </script>
 
 <ol class="toc">
@@ -44,7 +48,7 @@
             if (open !== isOpen(a.line)) toggled = new Map(toggled).set(a.line, open);
           }}
         >
-          <summary><span class="visually-hidden">Sections of {a.text}</span></summary>
+          <summary><span class="visually-hidden">{capitalize(word)}s of {a.text}</span></summary>
           <ol>
             {#each a.sections as s (s.line)}
               <li>

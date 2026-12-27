@@ -1,13 +1,14 @@
 <script lang="ts">
   // Suggested wording inside a proposal's note on the Text screen (SPEC §9): its reviewer answers, its suggester sees the answer.
   import { tick, untrack } from "svelte";
+  import { autoTitle } from "../core/autoTitle";
+  import { outdatedBy } from "../core/chairStep";
   import { loadCommittee, refusalText, saveWrite, type CommitteePerson } from "../core/client";
   import { isDecided } from "../core/decision";
   import { effectiveText, newChanges } from "../core/edit/draft";
-  import { changeTitle, suggestTo } from "../core/edit/inline";
+  import { suggestTo, titled } from "../core/edit/inline";
   import { linesOfWording } from "../core/edit/split";
-  import { applySuggestion, suggestionLines } from "../core/edit/suggestionTarget";
-  import { adoptedRange } from "../core/edit/workbench";
+  import { applySuggestion, suggestionLines, suggestionStands } from "../core/edit/suggestionTarget";
   import { loadPassages, type SuggestionActivity } from "../core/passageClient";
   import type { PassageRecord, WordingSuggestion } from "../core/passageIdeas";
   import { activityChanged, markActivity, markOwnActivity, readActivity } from "../core/proposalActivity";
@@ -46,6 +47,8 @@
   /** A write here has no answer: the check stands beside it. */
   let unsure = $state(false);
   let asking = $state<string | null>(null);
+  /** The suggestion whose Accept puts an amendment out of date, so it is confirmed first. */
+  let accepting = $state<string | null>(null);
 
   let live = true;
   let issued = 0;
@@ -127,7 +130,11 @@
   const full = $derived(hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "suggestions" }));
 
   const isOpen = (s: WordingSuggestion) => s.disposition === "open" && !s.offeredId;
-  const isDeclined = (s: WordingSuggestion) => s.disposition === "dismissed" && !s.offeredId;
+  // Declined, then typed into the text by hand, is taken after all and leaves the note like an accepted one.
+  const isDeclined = (s: WordingSuggestion) =>
+    s.disposition === "dismissed" &&
+    !s.offeredId &&
+    !suggestionStands(effectiveText(set, p, s.range.docId), s.range, s.excerpt, s.replacement);
   // Only related alternatives may have come since (SPEC §5).
   const onWording = (s: WordingSuggestion) => !!record && s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
   /** The words it was written on still stand where it was written. */
@@ -170,6 +177,7 @@
     error = null;
     unsure = false;
     asking = null;
+    accepting = null;
     let said = typeof done === "string" ? done : "";
     try {
       const out = await saveWrite(
@@ -227,19 +235,23 @@
   const withdraw = (s: WordingSuggestion) =>
     send(s, (post) => post(`/api/wording-suggestions/${s.suggestionId}/withdraw`, { set: set.id }), "Suggestion withdrawn.");
 
+  const outdates = (s: WordingSuggestion) => {
+    const next = applied(s);
+    return next ? outdatedBy(set, p, s.range.docId, next.nextText) : [];
+  };
+
   // Nothing is kept in the browser for this: sent again, the same offer by the same person answers with the amendment it made.
   function ask(s: WordingSuggestion) {
     const next = applied(s);
     if (!next) return;
-    const { docId, start, end } = s.range;
+    const { docId } = s.range;
     const source = effectiveText(set, p, docId);
     const expectedRev = record!.revision;
-    const [first] = adoptedRange(p.edits[docId] ?? [], [start, end]);
     const body = async () => ({
       set: set.id,
       parent: p.number,
       suggestionOffer: { suggestionId: s.suggestionId, expectedRev, range: s.range },
-      title: changeTitle(set, docId, first, s.excerpt, s.replacement),
+      title: autoTitle(titled(set, docId, source, next.nextText)),
       // The Worker credits the suggester in the amendment's origin, which a redacted instance drops.
       sections: [],
       changes: await newChanges(set, p, [{ doc: docId, text: next.nextText }], () => source),
@@ -313,11 +325,39 @@
               Cancel
             </button>
           </div>
+        {:else if accepting === s.suggestionId && record?.canEdit && !record.amendmentPending && fits(s) && outdates(s).length}
+          {#each outdates(s) as c (c.id)}<p class="notice" role="alert">
+              This puts amendment #{c.id} out of date. It will need to be updated.
+            </p>{/each}
+          <div class="toolbar">
+            <button type="button" class="btn" disabled={blocked} onclick={() => void review(s, "accept")}>Accept</button>
+            <button
+              type="button"
+              class="btn is-plain"
+              onclick={() => {
+                accepting = null;
+                keepFocus();
+              }}
+            >
+              Cancel
+            </button>
+          </div>
         {:else}
           <div class="toolbar">
             {#if isOpen(s) && record?.canDismiss}
               {#if record.canEdit && !record.amendmentPending && fits(s)}
-                <button type="button" class="btn" disabled={blocked} onclick={() => void review(s, "accept")}>Accept</button>
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={blocked}
+                  onclick={() => {
+                    if (!outdates(s).length) return void review(s, "accept");
+                    accepting = s.suggestionId;
+                    keepFocus();
+                  }}
+                >
+                  Accept
+                </button>
               {/if}
               <!-- One's own is withdrawn, not declined. -->
               {#if !s.mine}

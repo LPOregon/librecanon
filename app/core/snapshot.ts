@@ -97,6 +97,8 @@ export type Recorded = {
   /** Recorded as a reported consensus: no count, roll call or formal consent (SPEC §5). */
   consensus?: boolean;
   asAmended?: boolean;
+  /** Set only as an edition is frozen, which keeps no status definitions: the status keeps the proposal out of the package (see `keepsOut`). */
+  keptOut?: boolean;
   /** Stringified id of the reconsidered `status_events` row. */
   reconsiders?: string;
   boundRev?: number;
@@ -222,6 +224,8 @@ export type SnapComment = {
   withdrawnAt?: string;
 };
 
+type Read = { base: string; edits: Edit[] };
+
 export type SnapProposal = {
   id: string;
   title: string;
@@ -259,7 +263,16 @@ export type SnapProposal = {
   body: Array<{ heading: string; text: string }>;
   /** Document id → line edits against that document's adopted text, an amendment's ancestors' changes included (SPEC §6, §7): what Combine merges. Rebased edits when `behind`; empty for a conflict. */
   edits: Record<string, Edit[]>;
-  behind?: { onto: "adopted" | string; result: "rebased" | "conflict" | "empty" };
+  /**
+   * Amendments only, per document: the parent's text one was written on and its own edits against that. `written`: one in conflict, so it can
+   * still be read (every document it keeps, one its parent already holds included). `included`: one already in its parent, whose `edits` are the parent's, so Edit can open on what it addressed.
+   */
+  behind?: {
+    onto: "adopted" | string;
+    result: "rebased" | "conflict" | "empty";
+    written?: Record<string, Read>;
+    included?: Record<string, Read>;
+  };
   comments: SnapComment[];
   updatedAt: string;
 };
@@ -347,7 +360,7 @@ export type EditionDoc = EditionFields & {
    * recommendation it removed (without bound wording: a cut item is not noticed), that vote, and the in-package amendments that left with it.
    */
   cut?: CutItem[];
-  supplement?: { final: string; previous: string; changed: string[] };
+  supplement?: { final: string; previous: string; changed: string[]; removed: string[] };
 };
 
 export type SetSnapshot = {

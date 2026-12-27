@@ -13,6 +13,7 @@ const discussion = {
   canDismiss: false,
   canResolve: false,
   canSuggest: true,
+  proposer: "other",
   replies: [],
 };
 
@@ -53,7 +54,7 @@ test("the field opens with the second occurrence of a highlighted phrase selecte
     .toEqual({ index: 0, selection: phrase });
 });
 
-test("a phone can save a suggestion without scrolling and can Amend before or after saving", async ({ page }) => {
+test("a phone can save a suggestion without scrolling, and the Suggest window offers no Amend", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 560 });
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { ...discussion, suggestions: [] } }));
@@ -66,16 +67,14 @@ test("a phone can save a suggestion without scrolling and can Amend before or af
   const save = sheet.getByRole("button", { name: "Save suggested wording" });
   await expect(save).toBeInViewport({ ratio: 1 });
   await expect(sheet.getByText("Saving it does not change the proposal or file an amendment.")).toBeVisible();
-  await sheet.getByRole("button", { name: "Amend", exact: true }).click();
-  await page.getByRole("dialog", { name: "Amend #4.2" }).getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+  // Amend sits with the page's actions, not in this window (SPEC §9).
+  await expect(sheet.getByRole("button", { name: "Amend", exact: true })).toHaveCount(0);
   await field.fill("Send the notice electronically.");
   await expect(save).toBeInViewport({ ratio: 1 });
   await save.click();
   const suggestions = page.getByRole("region", { name: "Suggested wording (committee only)" });
   await expect(suggestions.getByRole("status")).toHaveText("Suggested wording saved. Only people on the committee can see it.");
-  await suggestions.getByRole("button", { name: "Amend", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
+  await expect(suggestions.getByRole("button", { name: "Amend", exact: true })).toHaveCount(0);
 });
 
 test("the suggestion preview follows each edit and the insertion stays highlighted on return", async ({ page }) => {
@@ -103,6 +102,7 @@ test("the suggestion preview follows each edit and the insertion stays highlight
   const saved = page.locator("article[id^='wording-']");
   await expect(saved.locator("ins").first()).toHaveText("ninety");
   await page.goto("/#/birthday-party");
+  await expect(page.getByRole("button", { name: /^All \d+$/ })).toBeVisible();
   await expect(saved).toHaveCount(0);
   await page.goto(proposalPath);
   await expect(saved.locator("ins").first()).toHaveText("ninety");

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { openAmendments, recordLines, reopenedWhy, stepOf } from "./chairStep";
+import { amendable, openAmendments, outdatedBy, recordLines, reopenedWhy, stepOf } from "./chairStep";
+import { effectiveText } from "./edit/draft";
+import { splitlines } from "./merge/merge";
 import type { SetSnapshot, Snapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 const base = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets.find(
@@ -249,4 +251,33 @@ test("a vote open since a Reopen offers that reason, and only until the vote is 
   expect(why({ statusHistory: [...history, entry("14", "recommended")] })).toBe("");
   expect(why({ statusHistory: [history[0]!, entry("12", "discussing", { reconsiders: "10", note: "Recorded in error" })] })).toBe("");
   expect(why({})).toBe("");
+});
+
+test("the pending amendments a new wording of their parent puts out of date", () => {
+  const doc = base.documents[0]!.id;
+  const lines = splitlines(base.documents[0]!.base.text);
+  // Two plain sentences far apart: the parent's and the amendments' own.
+  const [a, b] = lines.flatMap((l, i) => (l.endsWith(".") && !l.startsWith("#") ? [i] : [])).filter((_, k) => k % 8 === 0);
+  const edit = (i: number, to: string): [number, number, string[]] => [i, i + 1, [to]];
+  const own = (to: string, over: Partial<SnapProposal> = {}): Partial<SnapProposal> => ({
+    edits: { [doc]: [edit(a!, "Parent."), edit(b!, to)] },
+    ...over,
+  });
+  const set = patched({
+    "3": { edits: { [doc]: [edit(a!, "Parent.")] } },
+    "3a": own("Amendment."),
+    "1a": { ...own("Same as accepted."), parentId: "3" },
+    "1b": { ...own("Behind already.", { behind: { onto: "3", result: "rebased" } }), parentId: "3" },
+    "1c": { ...own("Rejected.", decided("rejected")), parentId: "3" },
+    // Accepted and waiting to be folded: folding brings it up to date, so nobody has to.
+    "2": { ...own("Accepted.", decided("adopted")), parentId: "3" },
+  });
+  const next = effectiveText(set, of(set, "1a"), doc);
+  expect(outdatedBy(set, of(set, "3"), doc, next).map((c) => c.id)).toEqual(["3a"]);
+  expect(outdatedBy(set, of(set, "3"), doc, effectiveText(set, of(set, "3"), doc))).toHaveLength(2);
+});
+
+test("a proposal that is behind takes no amendment, since Save refuses one", () => {
+  const behind = (result: "conflict" | "rebased") => of(patched({ "3": { behind: { onto: "adopted", result } } }), "3");
+  expect([amendable(of(patched(), "3")), amendable(behind("rebased")), amendable(behind("conflict"))]).toEqual([true, false, false]);
 });

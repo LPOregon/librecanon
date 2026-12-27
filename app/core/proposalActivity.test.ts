@@ -2,13 +2,17 @@ import { expect, test, vi } from "vitest";
 import {
   activityOwner,
   forgetPrivateActivity,
+  markActivity,
   markIdeaMention,
+  markOwnActivity,
   markVisit,
   readActivity,
   readIdeaMentions,
   unseenItems,
   updatedSince,
 } from "./proposalActivity";
+import { session } from "./session";
+import { snapshot } from "./state";
 
 test("Updated marks a proposal whose revision, status or comment count changed since this browser opened it, and opening clears it", () => {
   const store = new Map<string, string>();
@@ -39,6 +43,84 @@ test("Updated marks a proposal whose revision, status or comment count changed s
     markVisit(undefined, "set", p); // no account: nothing stored
     expect(store.size).toBe(1);
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("your own comment, withdrawal or new wording never marks Updated; someone else's change still does (B20)", async () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+  });
+  const before = session.get();
+  session.set({ name: "Reader", admin: false, roles: { set: "member" }, activityOwner: "me" });
+  try {
+    const p = { number: 7, revision: 1, status: "discussing", comments: [] as { id: number; withdrawnAt?: string }[] };
+    const updated = (now: typeof p) => updatedSince(readActivity("me", "set", 7), now as never);
+    markVisit("me", "set", p as never);
+    markActivity("me", "set", 7, "comments", [], true);
+    const mine = { ...p, comments: [{ id: 1 }] };
+    await markOwnActivity("set", 7, "comments", 1);
+    await markOwnActivity("set", 7, "comments", 1); // a second tab's resend is answered with the same id and writes nothing
+    expect(updated(mine)).toBe(false);
+    const revised = { ...mine, revision: 2 };
+    await markOwnActivity("set", 7, "wording", 2);
+    expect(updated(revised)).toBe(false);
+    const withdrawn = { ...revised, comments: [{ id: 1, withdrawnAt: "x" }] };
+    await markOwnActivity("set", 7, "withdrawn", 1);
+    expect(updated(withdrawn)).toBe(false);
+    // A reply reads the comment it answers, and no other; without a count of its own.
+    await markOwnActivity("set", 7, "comments", 9, 8);
+    expect(unseenItems([1, 8, 9, 10], readActivity("me", "set", 7).comments)).toEqual([10]);
+    expect(readActivity("me", "set", 7).visit?.[2]).toBe(2);
+    // The reader's own status record moves the status they had seen.
+    await markOwnActivity("set", 7, "status", "recommended", "discussing");
+    const replied = { ...withdrawn, comments: [...withdrawn.comments, { id: 9 }] };
+    const decided = { ...replied, status: "recommended" };
+    expect(updated(decided)).toBe(false);
+    // One recorded over a status the reader never saw is still news.
+    await markOwnActivity("set", 7, "status", "discussing", "rejected");
+    expect(updated({ ...decided, status: "discussing" })).toBe(true);
+    // Someone else's revision 3 under the reader's 4 is still news.
+    await markOwnActivity("set", 7, "wording", 4);
+    expect(updated({ ...replied, status: "recommended", revision: 4 })).toBe(true);
+  } finally {
+    session.set(before);
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a resend after a lost answer counts the reader's comment and withdrawal once", async () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
+  const before = session.get();
+  session.set({ name: "Reader", admin: false, roles: { set: "member" }, activityOwner: "me" });
+  try {
+    const p = { number: 7, revision: 1, status: "discussing", comments: [{ id: 1, withdrawnAt: "x" }] as object[] };
+    // The answer was lost, a later read brought the comment in, and the open page counted it before the person sent again.
+    snapshot.set({ sets: [{ id: "set", proposals: [p] }] } as never);
+    markVisit("me", "set", p as never);
+    await markOwnActivity("set", 7, "comments", 1);
+    await markOwnActivity("set", 7, "withdrawn", 1);
+    expect(updatedSince(readActivity("me", "set", 7), p as never)).toBe(false);
+    // Held by the read but not yet counted by a visit (sent again from Text): it still counts, once.
+    const more = { ...p, comments: [...p.comments, { id: 2 }] };
+    snapshot.set({ sets: [{ id: "set", proposals: [more] }] } as never);
+    await markOwnActivity("set", 7, "comments", 2);
+    expect(updatedSince(readActivity("me", "set", 7), more as never)).toBe(false);
+    // Another person's comment arrives after the reader's own was counted: sending again does not mark theirs seen.
+    const another = { ...p, comments: [...more.comments, { id: 3 }] };
+    snapshot.set({ sets: [{ id: "set", proposals: [another] }] } as never);
+    await markOwnActivity("set", 7, "comments", 2);
+    await markOwnActivity("set", 7, "withdrawn", 1);
+    expect(updatedSince(readActivity("me", "set", 7), another as never)).toBe(true);
+  } finally {
+    snapshot.set(null);
+    session.set(before);
     vi.unstubAllGlobals();
   }
 });
@@ -89,6 +171,30 @@ test("an idea mention is remembered at its newest, and forgotten with the privat
     expect(readIdeaMentions("me", "set")).toEqual({ b: "2026-12-03" });
     await forgetPrivateActivity(who, "set", () => true);
     expect(store.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a refused read drops the marks that say what this account wrote there", async () => {
+  const store = new Map<string, string>([
+    ["librecanon:activity:me:set:1", JSON.stringify({ suggestions: ["s"], left: ["s1"], mentions: [2] })],
+    ["librecanon:activity:me:set:2", JSON.stringify({ left: ["filed"] })],
+  ]);
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() {
+      return store.size;
+    },
+  });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {}, key: () => null, length: 0 });
+  try {
+    const who = { name: "Me", admin: false, roles: {}, activityOwner: "me" };
+    await forgetPrivateActivity(who, "set", () => true);
+    expect([...store.values()].map((v) => JSON.parse(v))).toEqual([{ mentions: [2] }, {}]);
   } finally {
     vi.unstubAllGlobals();
   }

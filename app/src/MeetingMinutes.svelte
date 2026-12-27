@@ -1,7 +1,13 @@
+<script module lang="ts">
+  // The list last copied: it outlives the screen, so reading the report and coming back does not ask again. A reload does.
+  let copied = "";
+  export const isCopied = (text: string) => text === copied;
+</script>
+
 <script lang="ts">
   // What the meeting recorded, for the minutes (SPEC §5): read from the record, and here until it is dismissed.
   import { onMount } from "svelte";
-  import { minutesOf, type Meeting } from "../core/meeting";
+  import { minutesOf, minutesText, type Meeting } from "../core/meeting";
   import { hashFor } from "../core/route";
   import type { SetSnapshot } from "../core/snapshot";
   import { copyLink } from "./copyLink";
@@ -11,6 +17,7 @@
     m,
     fresh,
     toast,
+    oncopied,
     onResume,
     onDismiss,
   }: {
@@ -19,6 +26,7 @@
     /** The meeting ended just now, so the keyboard comes here from the bar. */
     fresh: boolean;
     toast: (text: string) => void;
+    oncopied: () => void;
     onResume: () => void;
     onDismiss: () => void;
   } = $props();
@@ -30,8 +38,12 @@
     if (fresh) heading?.focus();
   });
   async function copy() {
-    failed = !(await copyLink(lines.join("\n")));
-    if (!failed) toast("Copied.");
+    const text = minutesText(set, m);
+    failed = !(await copyLink(text));
+    if (failed) return;
+    copied = text;
+    toast("Copied.");
+    oncopied();
   }
 </script>
 

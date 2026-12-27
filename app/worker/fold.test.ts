@@ -1,4 +1,5 @@
 // POST /api/proposal/<n>/fold (SPEC §5, Fold in): the chair folds an adopted amendment into its parent proposal as a new 'fold' revision, never into adopted text.
+import { autoTitle } from "../core/autoTitle";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import { sha256Hex as sha } from "../core/hash";
@@ -136,6 +137,20 @@ describe("POST /api/proposal/<n>/fold", () => {
       note: "Folded into A, revision 2",
     });
     expect(await one("SELECT sha FROM documents WHERE id = 'bylaws'")).toEqual(adoptedBefore);
+  });
+
+  const titleOf = (text: string) => autoTitle([{ structure: undefined, base: BASE, text }]);
+  it.each([
+    ["writes an automatic title again from the folded wording", titleOf(PARENT), titleOf(CHILD)],
+    ["leaves a typed title alone on a fold", "Move it", "Move it"],
+  ])("%s", async (_, filed, folded) => {
+    await seed();
+    expect((await propose([await change("bylaws", PARENT, BASE)], { title: filed })).status).toBe(201);
+    expect((await propose([await change("bylaws", CHILD, PARENT)], { parent: 1 }, LEE)).status).toBe(201);
+    expect((await record(2, { status: "adopted", expectedRev: 1 })).status).toBe(201);
+    expect((await fold(2)).status).toBe(201);
+    expect(titleOf(CHILD)).not.toBe(titleOf(PARENT));
+    expect((await rev("A", 2))["title"]).toBe(folded);
   });
 
   it("keeps the parent's pending wording and lock: the earlier bound revision stays, readable, and the parent stays under consideration", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLine, bodyRange, placesOf, setUnitWords, unitWords } from "./sections";
+import { afterLine, bodyRange, placesOf, setUnitWords, strikeRange, unitWords } from "./sections";
 
 const L = [
   "---",
@@ -69,5 +69,15 @@ describe("unitWords", () => {
   it("falls back to the generic words when a set's documents disagree", () => {
     expect(setUnitWords([{ structure: plank }, { structure: plank }])).toEqual({ top: "section", sub: "plank" });
     expect(setUnitWords([{ structure: plank }, {}])).toEqual({ top: "article", sub: "section" });
+  });
+});
+
+describe("strikeRange", () => {
+  const lines = ["## One", "", "### 1.1", "a", "", "### 1.2", "b", "", "## Two", "c"];
+  it("takes a heading with what is under it, up to the next of the same or a higher rank", () => {
+    expect(strikeRange(lines, 2)).toEqual([2, 5]);
+    expect(strikeRange(lines, 5)).toEqual([5, 8]);
+    expect(strikeRange(lines, 0)).toEqual([0, 8]);
+    expect(strikeRange(lines, 8)).toEqual([8, 10]);
   });
 });

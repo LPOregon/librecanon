@@ -76,3 +76,10 @@ it("cuts a heading line before its title, keeping marks and the automatic number
   expect(headingPrefix("### Sec. 2.", structure, "## Article I – Name\n### Sec. 1. Dues\n")).toBe("### Sec. 2. ");
   expect(headingPrefix("Not a heading", structure)).toBe("");
 });
+
+it("names a heading left under another one by the document's own words", () => {
+  const lines = ["## Section 1. A", "### Plank 1. a", "One.", "## Section 2. B", "### Plank 2. b", "Two."];
+  const structure = { level1: "Section", level2: "Plank", numbering: "arabic" } as DocDef["structure"];
+  const result = projectNumbering(lines, structure, mergeEdits(lines, [["A", [[3, 4, []]]]]));
+  expect(result.diagnostics.map((d) => d.message)).toContain("Review which section contains these planks.");
+});

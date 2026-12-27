@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  otherSide,
   boundWording,
   countOf,
   droppedByReopening,
   guidanceOf,
+  amendedWords,
   mannerText,
   placedInPackage,
   placementOf,
@@ -42,10 +44,10 @@ const prop = (over: Partial<SnapProposal> = {}): SnapProposal =>
 
 describe("stageOf", () => {
   it("says a draft may still be revised", () => {
-    expect(stageOf(set(), prop())).toMatchObject({ kind: "draft", text: "Open: the author may still revise", entry: null });
+    expect(stageOf(set(), prop())).toMatchObject({ kind: "draft", text: "Open. Its author can still change it.", entry: null });
     // peg.md #F: a declared minority report is frozen, so the stage does not invite the author to revise it.
     expect(stageOf(set(), prop({ minorityReport: { for: "A", declaredAt: "2026-11-01", signers: [] } })).text).not.toContain(
-      "may still revise",
+      "can still change",
     );
   });
   it("says a locked proposal cannot be edited by its author", () => {
@@ -67,13 +69,22 @@ describe("stageOf", () => {
 });
 
 describe("stageOf for a withdrawn or closed proposal", () => {
-  it("says withdrawn, not that the author may still revise", () => {
+  it("says withdrawn, not that its author can still change it", () => {
     expect(stageOf(set(), prop({ state: "withdrawn" })).text).toBe("Withdrawn");
   });
   it("says closed with the cycle", () => {
     expect(stageOf(set(), prop({ state: "closed" })).text).toBe("Closed with the cycle");
     expect(stageOf(set(), prop({ state: "closed", folded: true, parentId: "5" })).text).toBe("Folded into #5");
   });
+});
+
+it("a decision that keeps a proposal out of the package says what became of its amendments, whatever the status's id", () => {
+  const declined = { id: "declined", label: "Declined", applies_to: ["proposal" as const], decided: true };
+  expect(amendedWords(declined)).toBe(", with its amendments");
+  expect(mannerText(entry({ withoutObjection: true, asAmended: true }), declined)).toBe("without objection · with its amendments");
+  expect(amendedWords({ ...declined, in_package: true })).toBe(" as amended");
+  // An amendment's own "Adopted" is not a proposal left out of the report.
+  expect(amendedWords({ ...declined, applies_to: ["amendment"], enables_fold: true })).toBe(" as amended");
 });
 
 describe("mannerText", () => {
@@ -297,6 +308,12 @@ describe("droppedByReopening", () => {
     expect(droppedByReopening(set(), prop())).toEqual([]);
     expect(droppedByReopening(set(), decided())).toEqual([]);
   });
+  it("names a report on the item's own decision as its own, not by a number", () => {
+    const self = decided({ id: "A", state: "open", minorityReport: { for: "A", declaredAt: "", signers: [] } });
+    expect(droppedByReopening({ ...set(), proposals: [self] } as SetSnapshot, self)).toEqual([
+      "its minority report, which will answer a reopened decision",
+    ]);
+  });
   it("names a carried placement vote, accepted explanations and open minority reports on the standing decision", () => {
     const p = decided({ placementHistory: [vote("cut")], rationales: [rationale(), rationale()] });
     const s = {
@@ -321,4 +338,23 @@ describe("droppedByReopening", () => {
       ),
     ).toEqual([]);
   });
+});
+
+describe("otherSide: a corrected count on the other side of the one that stands", () => {
+  const t = (yes: number, no: number, abstain = 0) => ({ yes, no, abstain });
+  it("is true when yes leads in one count and not the other", () => {
+    expect(otherSide({ tally: t(2, 2, 1) }, t(3, 2, 1))).toBe(true);
+    expect(otherSide({ tally: t(5, 2) }, t(2, 5))).toBe(true);
+    expect(otherSide({ tally: t(3, 2) }, t(2, 2))).toBe(true); // a tie is not a lead
+    expect(otherSide({ tally: t(5, 2) }, t(6, 1))).toBe(false);
+    expect(otherSide({ tally: t(2, 5) }, t(2, 2))).toBe(false);
+  });
+  it("compares with the latest correction, and with a roll recorded without a tally", () => {
+    const corrections = [{ tally: t(2, 5) }] as Correction[];
+    expect(otherSide({ tally: t(5, 2), corrections }, t(6, 1))).toBe(true);
+    const roll = [{ vote: "yes" }, { vote: "no" }, { vote: "no" }] as NonNullable<StatusEntry["roll"]>;
+    expect(otherSide({ roll }, t(2, 1))).toBe(true);
+    expect(otherSide({ roll }, t(1, 2))).toBe(false);
+  });
+  it("is false with no count to compare", () => expect(otherSide({}, t(1, 0))).toBe(false));
 });

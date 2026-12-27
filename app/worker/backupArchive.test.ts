@@ -6,10 +6,13 @@ import {
   Archive,
   build,
   call,
+  CHAIR,
   count,
   dump,
   exported,
   find,
+  importSet,
+  MINI,
   listed,
   restore,
   ROOT,
@@ -148,6 +151,39 @@ describe("restore", { timeout: 60_000 }, () => {
         /minorityReports\[1\] is a standing recommendation, so it cannot be a minority report/,
       );
     });
+    it("takes a minority report on its own decision, reconsidered or not, and refuses one that was never decided or is recommended", async () => {
+      const own = (b: Archive) => tampered(b, (c) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "D"));
+      const cut = "  - { id: cut, label: Cut, applies_to: [proposal], decided: true, roles: [chair] }\n";
+      expect((await importSet(MINI.replace("statuses:\n", "statuses:\n" + cut), { "bylaws.md": TEXT })).status).toBe(201);
+      const record = (body: Record<string, unknown>) => call("/api/status", { set: "mini", number: 3, ...body }, CHAIR);
+      const reopen = async () => {
+        const last = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE proposal_id = 'D'").first<{ id: number }>())!.id;
+        expect((await record({ event: "status", reconsidersEventId: last, note: "Again" })).status).toBe(201);
+      };
+      expect((await record({ event: "status", status: "cut", consensus: true, expectedRev: 1 })).status).toBe(201);
+      expect((await restore(own(await exported()))).status).toBe(201);
+      await reopen();
+      const reopened = await exported();
+      expect((await restore(own(reopened))).status).toBe(201);
+      // The write path takes no declaration where only a recommendation was reopened.
+      await refused(
+        tampered(own(reopened), (c) => {
+          for (const event of rowsOf(c, "statusEvents")) if (event["status_id"] === "cut") event["status_id"] = "recommended";
+        }),
+        /minorityReports\[1\] answers no decided top-level proposal/,
+      );
+      // Recommended is a package status: it is the committee's own report.
+      await refused(
+        tampered(own(reopened), (c) => {
+          const config = JSON.parse(String(find(c, "sets", { id: "mini" })["config_json"])) as {
+            statuses: { id: string; in_package?: boolean }[];
+          };
+          config.statuses.find((x) => x.id === "discussing")!.in_package = true;
+          find(c, "sets", { id: "mini" })["config_json"] = JSON.stringify(config);
+        }),
+        /minorityReports\[1\] is a standing recommendation, so it cannot be a minority report/,
+      );
+    });
     it("must keep the lock a proposal's recorded events derive", async () => {
       await refused(
         tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "draft")),
@@ -281,9 +317,9 @@ describe("restore", { timeout: 60_000 }, () => {
         /minorityReports\[1\] does not answer another filed top-level proposal/,
       ],
       [
-        "a declaration for itself",
+        "a declaration for itself on a proposal never decided",
         (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "D"),
-        /minorityReports\[1\] does not answer another filed top-level proposal/,
+        /minorityReports\[1\] answers no decided top-level proposal/,
       ],
       [
         "a declarer that is not a fingerprint",

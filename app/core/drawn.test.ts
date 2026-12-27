@@ -122,3 +122,19 @@ describe("drawnBlocks on the birthday-party proposals", () => {
     expect(blanks).toEqual([{ blank: "X" }]);
   });
 });
+
+it("keeps a new section's Markdown bullets on lines of their own", () => {
+  const lines = ["## A", "Text."];
+  const segments = [
+    { kind: "base" as const, base: [0, 2] as [number, number] },
+    { kind: "edit" as const, base: [2, 2] as [number, number], lines: ["", "### B", "Lead:", "- one", "- two"], from: ["1"] },
+  ];
+  const blocks = drawnBlocks(lines, [0, 2], segments, new Map());
+  const read = blocks.map((b) =>
+    b.pieces
+      .flatMap((p) => (p.kind === "parts" ? p.parts : []))
+      .flatMap((p) => p.tokens.map((t) => ("text" in t ? t.text : "")))
+      .join(""),
+  );
+  expect(read).toEqual(["A", "Text.", "B", "Lead:", "- one", "- two"]);
+});

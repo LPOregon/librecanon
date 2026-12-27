@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { IdeaSummary } from "./passageIdeas";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
-import { updatedProposals, waitingFor } from "./waiting";
+import { goesWith, ownSuggestions, updatedProposals, waitingFor, withdrawalLine, withdrawnNews, withdrawWarning } from "./waiting";
 
 const make = (over: Partial<SnapProposal>) =>
   ({
@@ -141,6 +141,24 @@ test("an open suggestion on a proposal I review waits; mine waits only once decl
   expect(wait(["left", "no", "no-amendment"])).toHaveLength(2);
 });
 
+test("a declined suggestion typed in since waits for nothing", () => {
+  const set = {
+    ...setOf(make({ edits: { d: [[0, 1, ["Dues are 50 dollars."]]] } })),
+    documents: [{ id: "d", base: { sha: "s", text: "Dues are 40 dollars.\n" } }],
+    baseTexts: {},
+  } as unknown as SetSnapshot;
+  const row = (suggestionId: string, replacement: string) => ({
+    number: 1,
+    suggestionId,
+    open: false,
+    mine: true as const,
+    disposition: "dismissed" as const,
+    words: { range: { docId: "d", sha: "s", start: 0, end: 1 }, excerpt: "Dues are 40 dollars.", replacement },
+  });
+  const rows = [row("in", "Dues are 50 dollars."), row("not-in", "Dues are 60 dollars.")];
+  expect(waitingFor(set, nat, [], [], nothing, "2026-12-24", rows)).toEqual([{ kind: "declined", proposal: "1", suggestionId: "not-in" }]);
+});
+
 test("unfiled wording waits for the chair only", () => {
   const idea = (ideaId: string, over: Partial<IdeaSummary> = {}) =>
     ({ ideaId, title: "T", author: "Wren", resolvedAt: null, filed: null, changes: [{}], ...over }) as unknown as IdeaSummary;
@@ -167,4 +185,173 @@ test("a redacted record hides who answered, so only this browser's Done mark cle
   const set = setOf(make({ comments: [c(1, "@Nat see"), c(2, "Yes.")] }));
   expect(waitingFor(set, nat, [], [], nothing, "2026-12-24")).toHaveLength(1);
   expect(waitingFor(set, nat, [], [], { mentions: () => [1], ideas: {} }, "2026-12-24")).toEqual([]);
+});
+
+const gone = (id: string, by: string, over: Partial<SnapProposal> = {}) =>
+  make({ state: "withdrawn", stateHistory: [{ id, event: "withdraw", by, date: "2026-12-20" }], ...over });
+/** Taken by the withdrawal of a proposal above it (worker/lifecycle.ts writes the note). */
+const along = (id: string, by: string, over: Partial<SnapProposal>, root = "1") =>
+  gone(id, by, {
+    ...over,
+    stateHistory: [{ id, event: "withdraw", by, date: "2026-12-20", note: `Withdrawn with its parent, proposal ${root}` }],
+  });
+
+test("a withdrawal that took my amendment or suggestion with it waits until Done", () => {
+  const set = setOf(
+    gone("7", "Wren", { id: "1", number: 1, author: "Wren" }),
+    along("8", "Wren", { id: "1.a1", number: 2, parentId: "1", author: "Nat" }),
+    // Under a decided amendment, which stays: the line names the one that was withdrawn, not the parent.
+    along("12", "Wren", { id: "1.a4.a1", number: 7, parentId: "1.a4", author: "Nat" }),
+    along("9", "Nat", { id: "1.a2", number: 3, parentId: "1", author: "Nat" }),
+    gone("10", "Wren", { id: "2", number: 4, author: "Wren" }),
+    gone("11", "Nat", { id: "3", number: 5, author: "Nat" }),
+    // Withdrawn on its own, before its parent was: it did not go with it.
+    gone("6", "Chi", { id: "1.a3", number: 6, parentId: "1", author: "Nat" }),
+  );
+  const mine = { mine: true as const, open: true, disposition: "open" as const };
+  const rows = [
+    { number: 4, suggestionId: "a", ...mine },
+    { number: 4, suggestionId: "b", ...mine },
+    { number: 4, suggestionId: "c", ...mine, mine: undefined },
+    { number: 5, suggestionId: "own-withdrawal", ...mine },
+    { number: 1, suggestionId: "d", ...mine, open: false, disposition: "dismissed" as const },
+  ];
+  const waits = (left: (n: number) => string[] | undefined) => waitingFor(set, nat, [], [], nothing, "2026-12-26", rows, left);
+  expect(waits(() => undefined)).toEqual([
+    { kind: "amendment-gone", proposal: "1.a1", parent: "1", event: "8" },
+    { kind: "amendment-gone", proposal: "1.a4.a1", parent: "1", event: "12" },
+    { kind: "suggestion-gone", proposal: "2", event: "10" },
+  ]);
+  expect(waits((n) => (n === 2 ? ["8"] : n === 7 ? ["12"] : n === 4 ? ["10"] : undefined))).toEqual([]);
+});
+
+test("my idea filed by someone else waits until Done, and not once decided or withdrawn", () => {
+  const set = setOf(
+    make({ id: "1", number: 1 }),
+    make({ id: "2", number: 2, status: "kept", locked: true }),
+    make({ id: "3", number: 3, state: "withdrawn" }),
+    make({ id: "4", number: 4 }),
+  );
+  const idea = (number: number, filedForYou?: true) =>
+    ({
+      ideaId: `i${number}`,
+      title: "T",
+      author: "Nat",
+      resolvedAt: null,
+      filed: { id: String(number), number },
+      filedForYou,
+    }) as unknown as IdeaSummary;
+  const ideas = [idea(1, true), idea(2, true), idea(3, true), idea(4)];
+  expect(waitingFor(set, nat, [], ideas, nothing, "2026-12-26")).toEqual([{ kind: "filed", proposal: "1" }]);
+  expect(waitingFor(set, nat, [], ideas, nothing, "2026-12-26", [], () => ["filed"])).toEqual([]);
+});
+
+test("a withdrawn proposal I commented on, amended or suggested on is news once, and says by whom", () => {
+  const comment = (by: string) => ({ comments: [{ id: 1, by, createdAt: "x", body: "b" }] });
+  const edits = { edits: { d: [[0, 1, ["x"]]] } } as unknown as Partial<SnapProposal>;
+  const of = (number: number, by: string, over: Partial<SnapProposal> = {}) =>
+    gone(`e${number}`, by, { id: String(number), number, author: "Wren", ...edits, ...over });
+  const set = setOf(
+    of(1, "Wren", comment("Nat")),
+    of(2, "Chi"),
+    make({ id: "2.a1", number: 3, parentId: "2", author: "Nat" }),
+    of(4, "Wren"),
+    of(5, "Wren"),
+    of(6, "Nat", comment("Nat")),
+    of(7, "Wren", { ...comment("Nat"), edits: {} }),
+  );
+  const news = (seen: Record<number, { gone: string[] }> = {}, newest: number | undefined = 7) =>
+    withdrawnNews(set, "d", nat, (n) => seen[n] ?? {}, newest, new Set([4])).map((p) => p.number);
+  expect(news()).toEqual([1, 2, 4]);
+  // Its author is told when someone else withdraws it, and never when they did.
+  const mine = setOf(of(8, "Chi", { author: "Nat" }), of(9, "Nat", { author: "Nat" }));
+  expect(withdrawnNews(mine, "d", nat, () => ({}), 9, new Set()).map((p) => p.number)).toEqual([8]);
+  expect(news({ 1: { gone: ["e1"] }, 2: { gone: ["older"] } })).toEqual([2, 4]);
+  // A first visit has seen everything there is.
+  expect(withdrawnNews(set, "d", nat, () => ({}), undefined, new Set([4]))).toEqual([]);
+  const line = (p: Partial<SnapProposal>, by: string) => withdrawalLine(gone("1", by, { id: "9", number: 9, author: "Wren", ...p }));
+  expect(line({}, "Wren")).toBe("#9 was withdrawn by its author.");
+  // The chair says why on someone else's draft (worker/lifecycle.ts); without that a new name may be a renamed author.
+  const noted = gone("1", "Chi", { id: "9", number: 9, author: "Wren" });
+  noted.stateHistory[0]!.note = "Superseded.";
+  expect(withdrawalLine(noted)).toBe("#9 was withdrawn by the chair.");
+  expect(line({}, "Wren Q")).toBe("#9 was withdrawn.");
+  const under = along("1", "Chi", { id: "9", number: 9, author: "Wren", parentId: "8" }, "8");
+  expect(withdrawalLine(under)).toBe("#9 was withdrawn with #8.");
+  const below = along("1", "Chi", { id: "9", number: 9, author: "Wren", parentId: "8.a1" }, "8");
+  expect(withdrawalLine(below)).toBe("#9 was withdrawn with #8.");
+  // Alone, under a parent withdrawn later: the chair did it.
+  expect(line({ parentId: "8" }, "Chi")).toBe("#9 was withdrawn.");
+  expect(line({ author: "Committee member" }, "Committee member")).toBe("#9 was withdrawn.");
+});
+
+test("a withdrawal takes the open amendments below it, and the warning names only what there is", () => {
+  const child = (id: string, parentId: string, over: Partial<SnapProposal> = {}) => make({ id, number: id.length, parentId, ...over });
+  const top = make({});
+  const set = setOf(
+    top,
+    child("1.a1", "1"),
+    child("1.a2", "1", { state: "withdrawn" }),
+    child("1.a2.a1", "1.a2"),
+    child("1.a3", "1", { locked: true }),
+  );
+  expect(goesWith(set, top).map((p) => p.id)).toEqual(["1.a1", "1.a2.a1"]);
+  expect(withdrawWarning("1", ["1.a1"], 2)).toBe("Withdrawing #1 also withdraws amendment #1.a1 and closes 2 suggestions.");
+  expect(withdrawWarning("1", ["1.a1", "1.a2"], 0)).toBe("Withdrawing #1 also withdraws amendments #1.a1 and #1.a2.");
+  expect(withdrawWarning("1", [], 1)).toBe("Withdrawing #1 also closes 1 suggestion.");
+  expect(withdrawWarning("1", [], 0)).toBeNull();
+});
+
+test("Yours lists a non-voting member's own suggestions, each with what became of it", () => {
+  const set = setOf(
+    make({ title: "Dues" }),
+    make({ id: "2", number: 2, state: "withdrawn", title: "Quorum" }),
+    make({ id: "3", number: 3, locked: true, status: "kept", title: "Libraries" }),
+  );
+  const row = (suggestionId: string, over: object = {}) => ({
+    number: 1,
+    suggestionId,
+    open: true,
+    mine: true as const,
+    disposition: "open" as const,
+    ...over,
+  });
+  const rows = [
+    row("open"),
+    row("taken", { disposition: "accepted" }),
+    row("agreed", { disposition: "recorded" }),
+    row("no", { disposition: "dismissed" }),
+    row("asked", { disposition: "dismissed", offered: true }),
+    row("back", { disposition: "withdrawn" }),
+    row("gone", { number: 2 }),
+    row("late", { number: 3 }),
+    row("theirs", { mine: undefined, author: "Wren" }),
+  ];
+  const idea = (ideaId: string, over: object) =>
+    ({ ideaId, title: ideaId, author: "Nat", resolvedAt: null, filed: null, ...over }) as unknown as IdeaSummary;
+  const wording = { mine: true, changes: [{ docId: "d", baseSha: "s", text: "t" }] };
+  const ideas = [
+    idea("waits", wording),
+    idea("closed-unfiled", { mine: true, worded: true, resolvedAt: "x" }),
+    idea("filed", { filed: { id: "1", number: 1 }, filedForYou: true }),
+    idea("filed-then-gone", { filed: { id: "2", number: 2 }, filedForYou: true }),
+    // A question with no wording is not a suggestion, and another's idea is not mine.
+    idea("question", { mine: true }),
+    idea("another", { changes: wording.changes }),
+  ];
+  expect(ownSuggestions(set, rows, ideas).map((s) => [s.key, s.outcome])).toEqual([
+    ["open", "open"],
+    ["taken", "accepted into #1"],
+    ["agreed", "accepted into #1"],
+    ["no", "declined"],
+    ["asked", "put to the committee"],
+    ["back", "withdrawn"],
+    ["gone", "closed with #2"],
+    ["late", "closed with #3"],
+    ["waits", "open"],
+    ["closed-unfiled", "resolved"],
+    ["filed", "accepted into #1"],
+    ["filed-then-gone", "closed with #2"],
+  ]);
+  expect(ownSuggestions(set, [row("open")], [])[0]).toEqual({ key: "open", to: { proposal: "1" }, title: "#1 Dues", outcome: "open" });
 });

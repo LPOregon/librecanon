@@ -1,6 +1,8 @@
 <script lang="ts">
   import { editsOf } from "../../core/merge/difflib";
   import { splitlines } from "../../core/merge/merge";
+  import { reasonLabel } from "../../core/edit/inline";
+  import { noBreak, typedTitle } from "../titleBox";
   import { targetRange } from "../../core/edit/workbench";
   import type { Seed } from "../../core/edit/selection";
   import { loadPassages, savePassage } from "../../core/passageClient";
@@ -15,6 +17,7 @@
   import RecoveryBar from "../RecoveryBar.svelte";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
+  import Toast from "../Toast.svelte";
   import Chooser from "./Chooser.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import PassageSuggestions from "./PassageSuggestions.svelte";
@@ -24,6 +27,7 @@
   let loaded = $state(false);
   let readError = $state(false);
   let message = $state("");
+  let toaster: Toast | undefined = $state();
   let reply = $state("");
   let replyId = $state("");
   let fileOpen = $state(false);
@@ -203,7 +207,7 @@
         fileOpen = false;
       },
     );
-    if (!message && record?.idea?.filed) message = `Filed as #${record.idea.filed.id}. The committee can see it.`;
+    if (!message && record?.idea?.filed) toaster?.show(`Filed as #${record.idea.filed.id}. The committee can see it.`);
   }
 </script>
 
@@ -216,6 +220,7 @@
       {@const changes = editsOf(base, splitlines(change.text))}
       <Redline
         {base}
+        structure={set.config.documents.find((c) => c.id === change.docId)?.structure}
         segments={changes.map(([a, b, lines]) => ({ kind: "edit", base: [a, b], lines, from: [] }))}
         mode="changes-only"
         blanks={{}}
@@ -336,24 +341,35 @@
             : filing.visibility === "redacted"
               ? "Anyone can read the filed wording. The author’s name is hidden."
               : "Anyone can read the filed wording and its author."}
-          The title, explanation, alternatives, conditions and blank choices are filed with the wording. The passage comment, its replies and
-          other suggested wording stay within {set.config.name}.
+          The title, explanation, competing versions, conditions and blank choices are filed with the wording. The passage comment, its replies
+          and other suggested wording stay within {set.config.name}.
         </p>
         <p class="meta">Revision {filing.idea.revision}</p>
-        <label class="field">Title<input bind:value={fileTitle} maxlength={120} required /></label>
+        <label class="field">
+          Title<textarea
+            class="is-title"
+            rows="2"
+            maxlength={120}
+            required
+            value={fileTitle}
+            onkeydown={noBreak}
+            oninput={(e) => (fileTitle = typedTitle(e.currentTarget))}></textarea>
+        </label>
         {@render draftText(filing.idea.draft)}
         {#each fileSections as part, i (i)}
           <label class="field">
-            {part.heading}<textarea
+            {reasonLabel(set, part.heading)}<textarea
               rows="3"
               required={set.config.template.some((t) => t.required && t.heading === part.heading)}
               bind:value={fileSections[i]!.text}></textarea>
           </label>
         {/each}
-        {#if owed.length || !fileTitle.trim()}<p class="help">Add {[...(fileTitle.trim() ? [] : ["a title"]), ...owed].join(", ")}.</p>{/if}
+        {#if owed.length || !fileTitle.trim()}<p class="help">
+            Add {[...(fileTitle.trim() ? [] : ["a title"]), ...owed.map((h) => reasonLabel(set, h))].join(", ")}.
+          </p>{/if}
         {#if filing.idea.draft.condition}<p class="meta">Condition · {filing.idea.draft.condition}</p>{/if}
         {#if filing.idea.draft.alternatives.length}<p class="meta">
-            Alternatives · {filing.idea.draft.alternatives.map((id) => `#${id}`).join(", ")}
+            Competing versions · {filing.idea.draft.alternatives.map((id) => `#${id}`).join(", ")}
           </p>{/if}
         {#each Object.values(filing.idea.draft.blanks) as blank}
           <p class="label">{blank.label}</p>
@@ -395,4 +411,15 @@
     </div>
   {/if}
   {#if message && !fileOpen}<p role="status" class="notice">{message}</p>{/if}
+  <Toast bind:this={toaster} />
 </main>
+
+<style>
+  /* Buttons stand clear of the box above them and of the heading below. */
+  main > :global(section + section) {
+    margin-top: var(--s-7);
+  }
+  form > .btn {
+    margin-top: var(--s-2);
+  }
+</style>

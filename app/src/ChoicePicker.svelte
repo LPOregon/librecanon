@@ -40,13 +40,16 @@
   const activeGroup = $derived(groups.find((group) => group.options.some((choice) => choice.value === value)));
   const active = $derived((activeGroup?.options ?? options).find((choice) => choice.value === value));
   const context = (choice: Choice<T>, group?: string) => (group === choice.label ? undefined : group);
-  const current = $derived(active ? [active.label, context(active, activeGroup?.label)].filter(Boolean).join(" · ") : placeholder);
+  const named = (choice: Choice<T>, group?: string) => [choice.label, context(choice, group)].filter(Boolean).join(" · ");
+  const current = $derived(active ? named(active, activeGroup?.label) : placeholder);
 
   const isPinned = (choice: Choice<T>) => choice.pinned || choice.value === value;
   const matches = (choice: Choice<T>, group = "") => {
     const text = `${choice.label} ${group} ${choice.detail ?? ""}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   };
+  // A pinned choice stands outside its group: only the current one has a group's name to be found by.
+  const groupOf = (choice: Choice<T>) => (choice.value === value ? activeGroup?.label : undefined);
   const pinned = $derived([...options.filter(isPinned), ...(activeGroup && active ? [active] : [])]);
   const matchingOptions = $derived(options.filter((choice) => !isPinned(choice) && matches(choice)));
   const matchingGroups = $derived(
@@ -55,8 +58,26 @@
       .filter((group) => group.options.length > 0),
   );
 
+  // While a name is typed the first match is marked and Enter takes it: a plank before the two ends of the document.
+  const first = $derived(
+    terms.length
+      ? (matchingOptions[0] ?? matchingGroups[0]?.options[0] ?? pinned.find((choice) => matches(choice, groupOf(choice))))
+      : undefined,
+  );
+  // The mark is only seen: this says it, for a screen reader.
+  const firstName = $derived(first ? named(first, matchingGroups.find((g) => g.options.includes(first))?.label ?? groupOf(first)) : "");
+  // A long list keeps its height while it is typed in, so the centred window does not move. Pinned choices are not in the box.
+  const long = $derived(
+    [options, ...groups.map((group) => group.options)].flat().filter((choice) => !isPinned(choice)).length > SEARCHABLE_LIST_SIZE,
+  );
+
   function searchKey(event: KeyboardEvent) {
     if (event.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (first) choose(first);
+      return;
+    }
     // Some browsers clear a search field on Escape before the dialog sees it.
     if (event.key === "Escape") {
       event.preventDefault();
@@ -86,6 +107,7 @@
   <li>
     <button
       class="btn is-plain choice"
+      class:is-first={choice.value === first?.value}
       type="button"
       aria-current={choice.value === value || undefined}
       data-match={isPinned(choice) && matches(choice, group) ? "" : undefined}
@@ -138,14 +160,15 @@
     {#if pinned.length}
       <ul class="pinned" bind:this={pinnedList}>
         {#each pinned as choice (choice.value)}
-          {@render result(choice, choice.value === value ? activeGroup?.label : undefined)}
+          {@render result(choice, groupOf(choice))}
         {/each}
       </ul>
     {/if}
-    {#if !matchingOptions.length && !matchingGroups.length && !pinned.some( (choice) => matches(choice, choice.value === value ? activeGroup?.label : undefined) )}
-      <p role="status">No matches.</p>
-    {/if}
-    <div class="results" bind:this={results}>
+    <p class="visually-hidden" role="status">{firstName}</p>
+    <div class="results" class:is-long={long} bind:this={results}>
+      {#if !matchingOptions.length && !matchingGroups.length && !pinned.some((choice) => matches(choice, groupOf(choice)))}
+        <p role="status">No matches.</p>
+      {/if}
       {#if matchingOptions.length}
         <ul>
           {#each matchingOptions as choice (choice.value)}{@render result(choice)}{/each}
@@ -193,7 +216,10 @@
     overflow-y: auto;
     padding: var(--s-1);
   }
-  .results:empty {
+  .results.is-long {
+    height: 45dvh;
+  }
+  .results:empty:not(.is-long) {
     display: none;
   }
   .choice {
@@ -209,6 +235,10 @@
   }
   .choice[aria-current="true"] {
     background: var(--surface);
+  }
+  .choice.is-first {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
   .choice small {
     color: var(--ink-2);

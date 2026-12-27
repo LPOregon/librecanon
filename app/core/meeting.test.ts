@@ -11,10 +11,12 @@ import {
   lastEvent,
   leftToDecide,
   minutesOf,
+  minutesText,
   readMeeting,
   undoable,
   type Meeting,
 } from "./meeting";
+import { newMeeting } from "../src/meeting";
 import { standingState } from "./proposalView";
 import type { SetSnapshot, Snapshot, SnapProposal, StateEvent, StatusEntry } from "./snapshot";
 
@@ -180,18 +182,70 @@ test("the minutes list each decision with its manner, in the order recorded, and
   expect(JSON.stringify(minutesOf(set, at()))).not.toContain("Secretname");
 });
 
-test("a misclick is left out; a real reopening, and one of an earlier decision, is listed with its reason", () => {
+test("a misclick is a note on the item's line; a real reopening, and one of an earlier decision, is listed with its reason", () => {
   const back = (id: string, of: string, note: string) => entry(id, "discussing", { reconsiders: of, note });
   const slip = only({
     "2": {
       statusHistory: [entry("11", "recommended"), back("12", "11", IN_ERROR), entry("13", "not-recommended", { withoutObjection: true })],
     },
   });
-  expect(minutesOf(slip, at())).toEqual([`${title("2")}: Not recommended, without objection`]);
+  expect(minutesOf(slip, at())).toEqual([
+    `${title("2")}: Not recommended, without objection; was Recommended, reopened (Recorded in error)`,
+  ]);
   const earlier = only({ "2": { statusHistory: [entry("9", "recommended"), back("12", "9", IN_ERROR)] } });
-  expect(minutesOf(earlier, at())).toEqual([`${title("2")}: reopened (Recorded in error)`]);
+  expect(minutesOf(earlier, at())).toEqual([`${title("2")}: was Recommended, at an earlier meeting, reopened (Recorded in error)`]);
+  // Decided before the meeting, reopened and decided again: the earlier result does not read as coming after what stands.
+  const again = only({
+    "2": {
+      statusHistory: [
+        entry("9", "recommended", { withoutObjection: true }),
+        back("12", "9", "new facts"),
+        entry("13", "not-recommended", { withoutObjection: true }),
+      ],
+    },
+  });
+  expect(minutesOf(again, at())).toEqual([
+    `${title("2")}: Not recommended, without objection; was Recommended, without objection, at an earlier meeting, reopened (new facts)`,
+  ]);
   const real = only({ "2": { statusHistory: [entry("11", "recommended", { withoutObjection: true }), back("12", "11", "new facts")] } });
-  expect(minutesOf(real, at())).toEqual([`${title("2")}: Recommended, without objection`, `${title("2")}: reopened (new facts)`]);
+  expect(minutesOf(real, at())).toEqual([`${title("2")}: was Recommended, without objection, reopened (new facts)`]);
+});
+
+test("a misclick nothing came after lists nothing", () => {
+  const back = entry("12", "discussing", { reconsiders: "11", note: IN_ERROR });
+  expect(minutesOf(only({ "2": { statusHistory: [entry("11", "recommended"), back] } }), at())).toEqual([]);
+});
+
+test("an item has one line: its standing result, with what was undone or reopened as its note", () => {
+  const back = (id: string, of: string, note: string) => entry(id, "discussing", { reconsiders: of, note });
+  const set = only({
+    "2": {
+      statusHistory: [
+        entry("11", "recommended", { withoutObjection: true }),
+        back("12", "11", IN_ERROR),
+        entry("13", "recommended", { consensus: true }),
+        back("14", "13", "Miscounted."),
+        entry("15", "not-recommended", { withoutObjection: true }),
+      ],
+    },
+  });
+  expect(minutesOf(set, at())).toEqual([
+    `${title("2")}: Not recommended, without objection; was Recommended, without objection, reopened (Recorded in error); was Recommended, by consensus, reopened (Miscounted)`,
+  ]);
+});
+
+test("the copy for the minutes is headed with the day the meeting was started", () => {
+  const set = only({ "2": decided("12", "recommended", { withoutObjection: true }) });
+  expect(minutesText(set, at({ day: "2026-12-20" }))).toBe(`For the minutes, 20 Dec 2026\n${title("2")}: Recommended, without objection`);
+});
+
+test("a result dated before the meeting, even by one day, does not date its minutes, and midnight does not move them", () => {
+  const dated = (id: string, date: string) => entry(id, "recommended", { date });
+  const head = (history: ReturnType<typeof dated>[]) =>
+    minutesText(only({ "2": { statusHistory: history } }), at({ day: "2026-12-20" })).split("\n")[0];
+  expect(head([dated("11", "2026-12-19"), dated("13", "2026-12-20")])).toBe("For the minutes, 20 Dec 2026");
+  expect(head([dated("11", "2026-12-20"), dated("13", "2026-12-21")])).toBe("For the minutes, 20 Dec 2026");
+  expect(newMeeting(only({}), "2026-12-20").day).toBe("2026-12-20");
 });
 
 test("undoing an amendment lists the earlier decision it reopened above, whatever the reason says", () => {
@@ -202,7 +256,7 @@ test("undoing an amendment lists the earlier decision it reopened above, whateve
       statusHistory: [entry("11", "adopted"), entry("12", "pending", { reconsiders: "11", note: IN_ERROR })],
     },
   });
-  expect(minutesOf(set, at())).toEqual([`${title("2")}: reopened (Recorded in error)`]);
+  expect(minutesOf(set, at())).toEqual([`${title("2")}: was Recommended, at an earlier meeting, reopened (Recorded in error)`]);
 });
 
 test("a count corrected on an earlier decision and a vote closed without a result are listed with their reasons", () => {

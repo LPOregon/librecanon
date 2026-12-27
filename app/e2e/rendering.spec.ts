@@ -67,12 +67,9 @@ for (const view of ["Redline", "Changes only"]) {
 // A proposal body carrying raw HTML and a dangerous-scheme link must render as
 // inert text: no elements, no href, nothing executed (§10, §20).
 test("untrusted markup renders as text", async ({ page }) => {
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
+  await patch(page, (json) => {
     const p = json.sets[0].proposals.find((x: { id: string }) => x.id === "4.2");
     p.body[0].text += '\n\n<img src="x" onerror="window.__pwned=1">\n\n[evil](javascript:window.__pwned=1)';
-    await route.fulfill({ response: res, json });
   });
   await page.goto("/#/birthday-party/p/4.2");
   await expect(page.getByRole("heading", { level: 1, name: "Waiting period for voting members" })).toBeVisible();

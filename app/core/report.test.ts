@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { freezeEdition, type PublishEditionInput } from "./edition";
-import { editionOutput } from "./editionOutput";
+import { editionDecisionLines, editionOutput } from "./editionOutput";
 import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 import { splitlines } from "./merge/merge";
 import {
@@ -530,6 +530,55 @@ describe("published packets", () => {
     };
   };
 
+  it("prints a minority report on the item's own decision, which the package leaves out", () => {
+    const base = recommended("A", 1, "Kept.\n");
+    const own = recommend(mk(s, "B", 2, "Cut.\n"), "not-recommended");
+    own.minorityReport = { for: "B", declaredAt: "2026-11-20", signers: [{ name: "Ada" }] };
+    const doc = published({ ...s, proposals: [base, own] });
+    expect(doc.package).toEqual(["A"]);
+    expect(doc.proposals.map((p) => p.id)).toContain("B");
+  });
+  const onOwnDecision = (extra: Partial<SnapProposal> = {}) => ({
+    ...recommend(mk(s, "B", 2, "Cut.\n", { considerationHistory: [], behind: undefined } as Partial<SnapProposal>), "not-recommended"),
+    minorityReport: { for: "B", declaredAt: "2026-11-20", signers: [{ name: "Ada" }] },
+    ...extra,
+  });
+
+  it("leaves out a minority report on its own decision once that is reopened, or while it is short of signers", () => {
+    const own = onOwnDecision();
+    const reopened = {
+      ...own,
+      status: "discussing",
+      statusHistory: [
+        ...own.statusHistory,
+        { ...own.statusHistory.at(-1)!, id: "again", status: "discussing", reconsiders: own.statusHistory.at(-1)!.id },
+      ],
+    };
+    const short = { ...s, config: { ...s.config, minority_report: { min_signers: 2 } } };
+    for (const set of [
+      { ...s, proposals: [recommended("A", 1, "Kept.\n"), reopened] },
+      { ...short, proposals: [recommended("A", 1, "Kept.\n"), own] },
+    ])
+      expect(published(set).proposals.map((p) => p.id)).toEqual(["A"]);
+  });
+
+  it("refuses the edition for a minority report on its own decision that is behind or lacks a required heading, as for any other", () => {
+    const base = recommended("A", 1, "Kept.\n");
+    const problems = (own: SnapProposal, template = s.config.template) => {
+      const set = { ...s, proposals: [base, own] };
+      const frozen = freezeEdition({ ...snap(set), sets: [{ ...set, config: { ...set.config, template } }] }, request);
+      return frozen.ok ? [] : frozen.problems;
+    };
+    expect(problems(onOwnDecision({ behind: { onto: "adopted", result: "conflict" } as SnapProposal["behind"] }))).toEqual([
+      { code: "behind", id: "B" },
+    ]);
+    expect(problems(onOwnDecision(), [{ heading: "Why", required: true }] as SetSnapshot["config"]["template"])).toContainEqual({
+      code: "missing-fields",
+      id: "B",
+      headings: ["Why"],
+    });
+  });
+
   it("renders adopted context for separate insertions from a frozen edition", () => {
     const base = "# Rules\n\nFirst paragraph.\n\nSecond paragraph.\n";
     const documents = s.documents.map((d, i) => (i ? d : { ...d, base: { ...d.base, text: base } }));
@@ -568,6 +617,18 @@ describe("published packets", () => {
     expect(composite).toContain("Illustrated selection: #2");
     expect(composite).toContain("The limit is 30 days.");
     expect(composite).not.toContain("The limit is [[DAYS]] days.");
+  });
+
+  it("names a competing version on both items when only one declared it, never a minority report", () => {
+    const a = recommended("2", 2, "First wording.");
+    const b = recommended("4", 4, "Second wording.", { alternatives: ["2"] });
+    const e = published(withProposals(s, [a, b]));
+    expect(Object.fromEntries(e.proposals.map((p) => [p.id, p.alternatives]))).toEqual({ "2": ["4"], "4": ["2"] });
+    const report = recommended("4", 4, "Second wording.", {
+      alternatives: ["2"],
+      minorityReport: { for: "2", declaredAt: "", signers: [] },
+    });
+    expect(published(withProposals(s, [a, report])).proposals.find((p) => p.id === "2")?.alternatives).toEqual([]);
   });
 
   it("freezes the selected insertion order and keys each Composite change to its proposal", () => {
@@ -762,4 +823,27 @@ describe("publishChecklist", () => {
     expect(sorted(list.overlaps)).toEqual([["a", "b", "c"]]);
     expect(list.alternatives).toEqual([]);
   });
+});
+
+it("keeps in a frozen edition that an earlier decision said what became of its amendments", () => {
+  const s = birthdayParty();
+  s.config.statuses.push({ id: "declined", label: "Declined", applies_to: ["proposal"], decided: true });
+  const status = s.config.statuses.find((x) => x.in_package)!.id;
+  const p = recommend(mk(s, "A", 1, "Wording.", { considerationHistory: [], behind: undefined }), status);
+  const earlier = { id: "0", status: "declined", withoutObjection: true, asAmended: true, ...binding(p.revision, p.blanks) };
+  const reopening = { id: "2", status: "declined", reconsiders: "0" };
+  const set = withProposals(s, [{ ...p, statusHistory: [earlier, reopening, ...p.statusHistory] }]);
+  const data = { ...(JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot), sets: [set] };
+  const frozen = freezeEdition(data, {
+    set: s.id,
+    expectedRevision: 1,
+    slug: "draft-1",
+    title: "Packet",
+    date: "2026-11-19",
+    designation: "draft",
+    composite: { included: true },
+  });
+  if (!frozen.ok) throw new Error(JSON.stringify(frozen.problems));
+  const item = frozen.payload.proposals[0]!;
+  expect(editionDecisionLines(item, item.statusHistory[0]!)[0]).toContain("without objection · with its amendments");
 });

@@ -267,7 +267,7 @@ function alternativeWarnings(set: SetSnapshot, ids: readonly string[]): string[]
       const key = [id, alt].sort().join("|");
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push(`Declared alternatives selected together: #${id} / #${alt}`);
+      out.push(`Competing versions selected together: #${id} / #${alt}`);
     }
   }
   return out;

@@ -1,10 +1,12 @@
 // What a selection or a proposal's change means as source-line ranges (SPEC §9 Highlight to edit). Pure; no Svelte, no DOM.
 import { wordingOf } from "./split";
 import { HEADING, paragraphAt } from "../outline";
-import type { Edit } from "../merge/difflib";
-import { splitlines } from "../merge/merge";
+import { editsOf, type Edit } from "../merge/difflib";
+import { rebase, splitlines } from "../merge/merge";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { effectiveText } from "./draft";
+import { applyEdits, baseTextFor, effectiveText, newBaseText, ownParent } from "./draft";
+import { autoTitle } from "../autoTitle";
+import { touches } from "./passage";
 
 type Highlight = { text: string; block?: { text: string; start: number } };
 
@@ -93,7 +95,7 @@ export function mergeRanges(ranges: ReadonlyArray<readonly [number, number]>): A
 
 /**
  * Where a proposal's edits sit in its own text of the document: each kept edit's lines after the earlier edits moved things. A pure
- * deletion has no lines left, so it opens on the paragraph around the cut; an edit that keeps no paragraph stays an insertion point.
+ * deletion has no lines left, so it opens on the rest of the paragraph it cut into; whole paragraphs struck stay an insertion point.
  */
 export function changedSeeds(
   set: SetSnapshot,
@@ -101,9 +103,19 @@ export function changedSeeds(
   docId: string,
   keep: (e: Edit) => boolean = () => true,
   edits: readonly Edit[] = p.edits[docId] ?? [],
+  /** Set when `edits` are against this parent's text, not the adopted one. */
+  parent?: SnapProposal,
 ): Seed[] {
   const lines = splitlines(effectiveText(set, p, docId));
-  const sha = set.documents.find((d) => d.id === docId)?.base.sha;
+  const doc = set.documents.find((d) => d.id === docId);
+  const sha = doc?.base.sha;
+  const base = splitlines(parent ? effectiveText(set, parent, docId) : (doc?.base.text ?? ""));
+  // A cut inside a paragraph opens the rest of it; whole blocks struck leave the place they were, not a neighbour.
+  const partial = ([s, t]: Edit): boolean =>
+    [s, t - 1].some((i) => {
+      const para = paragraphAt(base, i);
+      return para !== null && (para[0] < s || para[1] > t);
+    });
   let shift = 0;
   const ranges: Array<[number, number]> = [];
   for (const e of [...edits].sort((x, y) => x[0] - y[0])) {
@@ -111,7 +123,7 @@ export function changedSeeds(
     const end = start + e[2].length;
     shift += e[2].length - (e[1] - e[0]);
     if (!keep(e)) continue;
-    const around = end > start ? null : (paragraphAt(lines, start) ?? (start > 0 ? paragraphAt(lines, start - 1) : null));
+    const around = end > start || !partial(e) ? null : (paragraphAt(lines, start) ?? (start > 0 ? paragraphAt(lines, start - 1) : null));
     ranges.push(around ?? [start, end]);
   }
   return mergeInParagraphs(lines, ranges).map(([start, end]) => ({ docId, start, end, ...(sha && { baseSha: sha }) }));
@@ -134,10 +146,16 @@ function mergeInParagraphs(lines: string[], ranges: Array<[number, number]>): Ar
  */
 export function refiledSeeds(set: SetSnapshot, p: SnapProposal, docId: string): Seed[] {
   const doc = set.documents.find((d) => d.id === docId);
-  const edits = p.edits[docId] ?? [];
+  let edits = p.edits[docId] ?? [];
   if (!doc || edits.length === 0) return [];
-  const parents = new Set((set.proposals.find((q) => q.id === p.parentId)?.edits[docId] ?? []).map((e) => JSON.stringify(e)));
+  const parent = set.proposals.find((q) => q.id === p.parentId);
+  const parents = new Set((parent?.edits[docId] ?? []).map((e) => JSON.stringify(e)));
   const lines = splitlines(doc.base.text);
+  // The parent's change is taken back out where the amendment's own stands apart from it; a change built on the parent's words keeps them.
+  if (parent) {
+    const own = rebase(splitlines(effectiveText(set, parent, docId)), lines, splitlines(effectiveText(set, p, docId)));
+    if (own.result !== "conflict") edits = own.edits;
+  }
   const prose = (line: string | undefined): boolean => line !== undefined && line.trim() !== "" && !HEADING.test(line);
   const ranges = edits
     .filter((e) => !parents.has(JSON.stringify(e)))
@@ -151,10 +169,109 @@ export function refiledSeeds(set: SetSnapshot, p: SnapProposal, docId: string): 
       return [paragraphAt(lines, s)?.[0] ?? s, paragraphAt(lines, t - 1)?.[1] ?? t];
     });
   return mergeInParagraphs(lines, ranges).map(([start, end]) => {
-    // Applied here, not by `wordingOver`, which leaves out what goes in at the very start of a range.
-    const out = lines.slice(start, end);
-    for (const [s, t, added] of edits.filter(([s, t]) => s >= start && t <= end).sort((x, y) => y[0] - x[0] || y[1] - x[1]))
-      out.splice(s - start, t - s, ...added);
+    const out = applied(lines, edits, start, end);
     return { docId, start, end, baseSha: doc.base.sha, text: wordingOf(out, 0, out.length) };
   });
+}
+
+/** The title a withdrawn amendment takes with it when filed again: the author's own. "" for one the app made, so the new one is named for its own wording. */
+export function refiledTitle(set: SetSnapshot, p: SnapProposal): string {
+  // shortcut: an amendment rebased over a parent that moved has no record of the text its title was built on, so that title is carried
+  // over as if typed; keep the old base in the snapshot if that comes up.
+  const own = set.documents.map(({ id }) => {
+    const read = p.behind?.written?.[id] ?? p.behind?.included?.[id];
+    const base = read?.base ?? baseTextFor(set, p, id);
+    const structure = set.config.documents?.find((c) => c.id === id)?.structure;
+    return { structure, base, text: read ? applyEdits(base, read.edits) : effectiveText(set, p, id) };
+  });
+  const app = `Amendment to #${p.parentId}`;
+  return p.title === autoTitle(own) || p.title === app || p.title.startsWith(`${app}: `) ? "" : p.title;
+}
+
+/** `lines[start, end)` with the edits inside it made. Applied here, not by `wordingOver`, which leaves out what goes in at the very start. */
+function applied(lines: string[], edits: readonly Edit[], start: number, end: number): string[] {
+  const out = lines.slice(start, end);
+  for (const [s, t, added] of edits.filter(([s, t]) => s >= start && t <= end).sort((x, y) => y[0] - x[0] || y[1] - x[1]))
+    out.splice(s - start, t - s, ...added);
+  return out;
+}
+
+/**
+ * The passages an edit of `p` opens on. For an amendment in conflict: the paragraphs it changed, as its parent words them now, with its
+ * own words already typed, for its author to bring up to date (SPEC §5).
+ */
+export function editSeeds(set: SetSnapshot, p: SnapProposal, docId: string): Seed[] {
+  const included = p.behind?.included?.[docId];
+  const written = included ?? p.behind?.written?.[docId];
+  if (!written) return changedSeeds(set, p, docId);
+  const doc = set.documents.find((d) => d.id === docId);
+  const old = splitlines(written.base);
+  const now = splitlines(newBaseText(set, ownParent(set, p), docId));
+  const drift = editsOf(old, now);
+  // A document of an amendment in conflict that its parent already holds is read the same way: typed in again, it would go in twice.
+  const inParent = !!included || rebase(old, now, applied(old, written.edits, 0, old.length)).result === "empty";
+  const own = written.edits.map(([s, t]): [number, number] =>
+    s === t ? [s, t] : [paragraphAt(old, s)?.[0] ?? s, paragraphAt(old, t - 1)?.[1] ?? t],
+  );
+  // Already in the parent, its change is one of these, so one that only touches it counts.
+  const touches = (a: number, b: number, s: number, t: number) => (inParent ? a <= t && b >= s : a < t && b > s);
+  const hit = drift.filter(([a, b]) => own.some(([s, t]) => touches(a, b, s, t))).map(([a, b]): [number, number] => [a, b]);
+  const shift = (before: (a: number, b: number) => boolean): number =>
+    drift.reduce((n, [a, b, added]) => (before(a, b) ? n + added.length - (b - a) : n), 0);
+  return mergeRanges([...own, ...hit]).map(([s, t]) => {
+    // Lines the parent put in at either edge of an included change are that change.
+    const start = s + shift((a, b) => b <= s && !(inParent && a === s));
+    if (inParent) return { docId, start, end: t + shift((a) => a <= t), ...(doc && { baseSha: doc.base.sha }) };
+    // What the parent put in right after the range stays outside it.
+    const end = s === t ? start : t + shift((a) => a < t);
+    const mine = applied(old, written.edits, s, t);
+    const merged = rebase(old.slice(s, t), now.slice(start, end), mine);
+    const out = merged.result === "conflict" ? mine : merged.text;
+    return { docId, start, end, ...(doc && { baseSha: doc.base.sha }), text: wordingOf(out, 0, out.length) };
+  });
+}
+
+/**
+ * The passages Edit opens on, over the documents the page shows changed. An amendment already in its parent differs from it in none,
+ * and the changes its page shows are the parent's: it opens on the one `behind.included` says it addressed.
+ */
+export const openingSeeds = (set: SetSnapshot, p: SnapProposal, shown: readonly string[]): Seed[] => {
+  const all = set.documents.map((d) => d.id);
+  const mine = p.behind?.included;
+  const ids = mine ? all.filter((id) => id in mine) : shown.length || p.behind?.result !== "empty" ? shown : all;
+  return ids.flatMap((id) => editSeeds(set, p, id));
+};
+
+/**
+ * The lines `[a, b)` of a proposal's own text as they stood before its changes there (on the adopted text, or its parent's), for
+ * "Remove this change". Null when it changes nothing in them.
+ */
+export function withoutChanges(before: readonly string[], text: readonly string[], [a, b]: readonly [number, number]): string[] | null {
+  const out: string[] = [];
+  let shift = 0;
+  let at = a;
+  let found = false;
+  for (const [s, t, added] of editsOf([...before], [...text])) {
+    const start = s + shift;
+    const end = start + added.length;
+    shift += added.length - (t - s);
+    if (start < a || end > b) continue;
+    out.push(...text.slice(at, start), ...before.slice(s, t));
+    at = end;
+    found = true;
+  }
+  return found ? [...out, ...text.slice(at, b)] : null;
+}
+
+/**
+ * "Remove this change" on an edit: the lines of the proposal's own text to put back for the passage `gone`, `opened` being what the
+ * editor opened on. Only an opened passage takes the proposal's change with it; dropping one added there drops what was typed.
+ */
+export function removalsOf(before: readonly string[], text: readonly string[], opened: readonly Seed[], gone: Seed) {
+  return opened
+    .filter((seed) => touches(seed, gone))
+    .flatMap((seed) => {
+      const lines = withoutChanges(before, text, [seed.start, seed.end]);
+      return lines ? [{ seed, lines }] : [];
+    });
 }

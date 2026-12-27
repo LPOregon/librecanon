@@ -89,6 +89,12 @@ export function linesOfWording(wording: string): string[] {
   );
 }
 
+/** Wording as a reader gets it, typed or stored: one line a paragraph, so a preview and the saved lines break in the same places. */
+export function flowed(wording: string): string {
+  const lines = linesOfWording(wording);
+  return wordingOf(lines, 0, lines.length);
+}
+
 /**
  * Replace source lines `[start, end)` with `wording`, rebuilt to one sentence per line. `start === end` inserts, set off from its
  * neighbours by a blank line so a new section never runs into the paragraph or heading around it.

@@ -20,6 +20,7 @@
   import { refreshSnapshot, snapshot } from "../../core/state";
   import { type EditionDoc, type SetSnapshot } from "../../core/snapshot";
   import { guidanceOf } from "../../core/decision";
+  import { unitWords } from "../../core/edit/sections";
   import { ruleFor } from "../../core/minority";
   import { sha256Hex } from "../../core/hash";
   import { editsOf } from "../../core/merge/difflib";
@@ -629,7 +630,9 @@
         {#each set.config.documents as doc (doc.id)}
           <dt>{doc.title}: votes needed to adopt (change by importing config.yml alone)</dt>
           {#each doc.amendment_rules ?? [] as rule}
-            <dd>{rule.articles?.join(", ") || "All articles"}: {rule.label} · Basis: {rule.detail || "Unspecified"}</dd>
+            <dd>
+              {rule.articles?.join(", ") || `All ${unitWords(doc.structure).top}s`}: {rule.label} · Basis: {rule.detail || "Unspecified"}
+            </dd>
           {/each}
           <dd>Default: {doc.default_rule?.label ?? "Unspecified"} · Basis: {doc.default_rule?.detail || "Unspecified"}</dd>
         {/each}

@@ -5,6 +5,7 @@
     activityLabel,
     activityOwner,
     markActivity,
+    markOwnActivity,
     markVisit,
     readActivity,
     unseenItems,
@@ -35,24 +36,27 @@
   import { refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../../core/state";
   import { numberedSegments, projectNumbering } from "../../core/structuralNumbering";
   import { articlesTouched, procedureFor, statusChipOf, subUnitOf } from "../../core/compute";
-  import { conflictMap, decidedAgainst } from "../../core/report";
+  import { conflictMap } from "../../core/report";
   import {
     guidanceOf,
     isDecided,
     mannerText,
+    keepsOut,
     PLACEMENT_PHRASE,
     placementOf,
     stageOf,
     standingDecision,
     tallyWords,
+    asksAdoption,
+    ASKS_ADOPTION,
   } from "../../core/decision";
-  import { declarable, minorityView, reportsAgainst, ruleFor } from "../../core/minority";
+  import { declarable, minorityView, reportsAgainst, ruleFor, signerLine } from "../../core/minority";
   import Seg from "../Seg.svelte";
   import { amendable } from "../../core/chairStep";
-  import { effectiveText, newBaseText, ownParent } from "../../core/edit/draft";
-  import { changedSeeds, refiledSeeds } from "../../core/edit/selection";
+  import { effectiveText, newBaseText, ownParent, retypable, waitsFor, workingText } from "../../core/edit/draft";
+  import { changedSeeds, openingSeeds, refiledSeeds, refiledTitle } from "../../core/edit/selection";
   import { changedPhrase, suggestionSpan, suggestionText } from "../../core/edit/proposalSuggestion";
-  import { selectionActions } from "../popoverActions";
+  import { AMEND_HINT, SUGGEST_HINT, selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
   import { ensureWorkerSession, mayComment, mayPropose, session } from "../../core/session";
@@ -60,9 +64,11 @@
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
   import Redline from "../Redline.svelte";
-  import { isWithdrawn } from "../../core/select";
+  import { competingIds, decidedAgainst, isWithdrawn, selectableIds } from "../../core/select";
   import { hashFor } from "../../core/route";
   import {
+    clashWords,
+    competingChoices,
     againstParent as againstParentOf,
     ballotLabel,
     decidedTitle,
@@ -70,7 +76,7 @@
     eligibleStatuses,
     heldOver as heldOverOf,
     histMeta,
-    STATE_WORDS,
+    stateWords,
     withdrawAsk,
   } from "../../core/proposalView";
   import type { Correction, Placement, SetSnapshot, StatusEntry } from "../../core/snapshot";
@@ -99,14 +105,20 @@
   // A new proposal started from wording selected here, on text this proposal does not change.
   let fresh = $state<EditOpen | null>(null);
   const startEdit = (mode: "amend" | "edit" | "agree") => {
-    const passages = p ? docs.flatMap((d) => changedSeeds(set, p, d.def.id)) : [];
+    const passages = p
+      ? openingSeeds(
+          set,
+          p,
+          docs.map((d) => d.def.id),
+        )
+      : [];
     if (passages.length > 0) edit = { mode, passages, ...(mode === "agree" && { agree: {} }) };
     else choosing = mode;
   };
   // Back to the list keeps the ruleset's remembered selection (SPEC §8).
   const backHref = $derived(hashFor({ kind: "set", set: set.id, sel: $remembered[set.id] }));
   let commentForm = $state<CommentForm>();
-  // In a short window the sticky action bar would lie over "Post comment": it lets go while the comment box is on screen.
+  // The sticky action bar would lie over "Post comment": it lets go while the comment box is on screen.
   let commentArea = $state<HTMLElement>();
   let commentSeen = $state(false);
   $effect(() => {
@@ -159,27 +171,28 @@
     return (sid: string) => m.get(sid) ?? sid;
   });
   const titleOf = (docId: string): string => docTitle(set, docId);
-  const docs = $derived.by(() => {
-    if (!p) return [];
-    return set.documents
-      .filter((d) => (p.edits[d.id] ?? []).length > 0)
+  const docsOf = (q: SnapProposal) =>
+    set.documents
       .map((d) => {
-        const base = splitlines(d.base.text);
-        return {
-          def: d,
-          base,
-          result: mergeEdits(base, [[p.id, [...(p.edits[d.id] ?? [])]]]),
-          touched: articlesTouched(base, [...(p.edits[d.id] ?? [])], subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure)),
-        };
-      });
-  });
+        // An amendment in conflict is drawn against the parent wording it was written on (SPEC §5).
+        const written = q.behind?.written?.[d.id];
+        return { def: d, base: splitlines(written?.base ?? d.base.text), edits: written?.edits ?? q.edits[d.id] ?? [] };
+      })
+      .filter((d) => d.edits.length > 0)
+      .map(({ def, base, edits }) => ({
+        def,
+        base,
+        result: mergeEdits(base, [[q.id, [...edits]]]),
+        touched: articlesTouched(base, [...edits], subUnitOf(set.config.documents.find((c) => c.id === def.id)?.structure)),
+      }));
+  const docs = $derived(p ? docsOf(p) : []);
   // A new section shows the number it will take, as in Combined and Reports. Only the display is numbered: the line indices
   // that a selection maps back to (suggestFromRange) are those of the raw merge.
   const numbered = (d: (typeof docs)[number]) =>
     numberedSegments(d.result.segments, projectNumbering(d.base, set.config.documents.find((c) => c.id === d.def.id)?.structure, d.result));
   const displayDocs = $derived.by(() => {
     const parent = p && ownParent(set, p);
-    return !p || !parent || comparison === "current" ? docs : againstParentOf(set, p, parent);
+    return !p || !parent || comparison === "current" || p.behind?.written ? docs : againstParentOf(set, p, parent);
   });
   const children = $derived(p ? set.proposals.filter((q) => q.parentId === p.id) : []);
   const unpicked = $derived(
@@ -257,6 +270,8 @@
   const redacted = $derived($snapshot?.visibility === "redacted");
   const isAuthor = $derived(!!p && proposing && (redacted || $session?.name === p.author));
   const parentBehind = $derived(p ? ownParent(set, p)?.behind !== undefined : false);
+  // What Edit and Amend wait for, in the words Save refuses them with (SPEC §5). A conflict is said by the badge: no update to wait for.
+  const waits = $derived(p ? waitsFor(set, p, { name: $session?.name, mayPropose: proposing, redacted }) : "");
   const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
   /** Location line: same expressions as the Proposals row, for this one proposal. */
   const touchedText = $derived(docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; "));
@@ -269,19 +284,11 @@
   const minority = $derived(rule?.allowed ? record : null);
   const answeredBy = $derived(p && rule?.allowed ? reportsAgainst(set, p) : []);
   const forChoices = $derived(p ? declarable(set, p) : []);
-  // Declared on either side (SPEC §5), plus a minority report answering this one and the decision a minority report answers.
-  const alternativeIds = $derived(
-    p
-      ? [
-          ...new Set([
-            ...p.alternatives,
-            ...set.proposals.filter((x) => x.alternatives.includes(p.id)).map((x) => x.id),
-            ...answeredBy.map((x) => x.id),
-            ...(minority?.for ? [minority.for.id] : []),
-          ]),
-        ]
-      : [],
-  );
+  // A minority report and the decision it answers are listed apart from competing versions: the committee does not choose between them.
+  const reportIds = $derived([
+    ...new Set([...answeredBy.map((x) => x.id), ...(p && minority?.for && minority.for.id !== p.id ? [minority.for.id] : [])]),
+  ]);
+  const competing = $derived(p ? competingIds(set.proposals, p).filter((x) => !reportIds.includes(x)) : []);
   // shortcut: matches the signed-in name, so a namesake sees the wrong button (the Worker still acts on the real caller); upgrade by serving the caller's own signatures from /api/session.
   const mySignature = $derived(redacted ? undefined : record?.signers.find((s) => s.name === $session?.name));
   const mayUnsign = $derived(!!record && (redacted || mySignature !== undefined));
@@ -298,12 +305,16 @@
     run: (event: Event & { currentTarget: HTMLElement }) => void;
     primary?: boolean;
     danger?: boolean;
+    title?: string;
   };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const decidedLock = $derived(p !== undefined && p.locked && decided);
   const canAmend = $derived(!!p && inCommittee && proposing && amendable(p));
   // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item that is not a minority report, can record it.
   const records = $derived(isChair && !decidedLock && record === null);
+  let privateDiscussion = $state.raw<PassageRecord | null>(null);
+  // "The author decides" is not said to the author, nor where the chair answers for one who has left.
+  const suggestHint = $derived(privateDiscussion?.proposer === "other" ? SUGGEST_HINT : undefined);
   const actions = $derived.by((): Action[] => {
     if (!p) return [];
     const proposal = p;
@@ -334,7 +345,7 @@
     const list: Action[] = [{ label: "Comment", primary: !signFirst, run: () => commentForm?.reveal() }];
     // SPEC §8: someone who cannot propose has it among the actions; the panel that holds it sits down the page.
     if (!proposing && privateDiscussion?.canSuggest)
-      list.push({ label: "Suggest wording", run: (event) => suggestionPanel?.suggest(event.currentTarget) });
+      list.push({ label: "Suggest wording", title: suggestHint, run: (event) => suggestionPanel?.suggest(event.currentTarget) });
     if (proposing && open && minority !== null && maySign)
       list.push({ label: "Sign", primary: signFirst, run: () => minoritySheets?.openSign() });
     if (proposing && open && minority !== null && !redacted && mySignature !== undefined)
@@ -368,7 +379,7 @@
       forChoices.length > 0
     )
       list.push({ label: "Declare as minority report", run: () => minoritySheets?.openDeclare() });
-    if (canAmend) list.push({ label: "Amend", run: () => startEdit("amend") });
+    if (canAmend) list.push({ label: "Amend", title: AMEND_HINT, run: () => startEdit("amend") });
     if (proposing && open && passedFirst)
       list.push({
         label: "Re-file as a new first-passage proposal",
@@ -381,7 +392,8 @@
         },
       });
     // The chair's button is named for what it does.
-    if (proposing && open && !passedFirst)
+    // Recording saves, which a conflict or a behind parent refuses; a preview saves nothing.
+    if (proposing && open && !passedFirst && !(records && (proposal.behind?.result === "conflict" || parentBehind)))
       list.push({ label: records ? "Record as agreed wording" : "Preview wording", run: () => startEdit("agree") });
     // An amendment withdrawn with its parent can go on by itself while the parent stays out (SPEC §5).
     const parent = ownParent(set, proposal);
@@ -394,16 +406,20 @@
           run: () => {
             const kept = passages.map((s) => s.text).join("\n");
             const blanks = Object.entries({ ...parent.blanks, ...proposal.blanks }).filter(([name]) => kept.includes(`[[${name}]]`));
-            fresh = { passages, prefill: { title: proposal.title, body: proposal.body, blanks: Object.fromEntries(blanks) } };
+            fresh = { passages, prefill: { title: refiledTitle(set, proposal), body: proposal.body, blanks: Object.fromEntries(blanks) } };
           },
         });
     }
-    if (isAuthor && open && !proposal.locked && !passedFirst && !frozen) list.push({ label: "Edit", run: () => startEdit("edit") });
+    // A proposal in conflict that cannot be typed over its parent (an amendment only) has nothing Save would accept, so neither is offered.
+    const updatable = retypable(proposal);
+    const stuck = proposal.behind?.result === "conflict" && !updatable;
+    if (isAuthor && open && !proposal.locked && !passedFirst && !frozen && !stuck && !parentBehind)
+      list.push({ label: updatable ? "Update" : "Edit", run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligible.some((s) => s.id !== p?.status))
       list.push({ id: "status", label: "Set status", run: () => decisionSheets?.openStatus() });
     if (isChair && open && placementOf(set, proposal) !== null)
       list.push({ label: "Record a placement vote", run: () => decisionSheets?.openPlacement() });
-    if (isChair && open && !decidedLock && !proposal.minorityReport)
+    if (isChair && open && !decidedLock && !proposal.minorityReport && competingChoices(set, proposal, proposal.alternatives).length > 0)
       list.push({ label: "Competing versions", run: () => decisionSheets?.openAlternatives() });
     if (update) list.push(update);
     if ((isAuthor || isChair) && open && !proposal.locked)
@@ -430,9 +446,12 @@
   const pagePrimary = $derived(!dialogOpen && !typing);
   const stage = $derived(p ? stageOf(set, p) : null);
   // Read in context: this proposal alone, or added to the selection the reader already holds (SPEC §8 item 3).
-  const held = $derived($remembered[set.id]?.ids ?? []);
+  const held = $derived(selectableIds(set, $remembered[set.id]?.ids ?? []));
   const readIn = $derived.by(() => {
     if (!p) return { label: "Read in context", href: "" };
+    // One that cannot be selected is only looked at: the held selection stays as it is.
+    if (!selectableIds(set, [p.id]).length)
+      return { label: "Read in context", href: hashFor({ kind: "combine", set: set.id, sel: { ids: [p.id], blanks: {} }, glance: true }) };
     const adding = held.length > 0 && !held.includes(p.id);
     const sel = { ...($remembered[set.id] ?? { blanks: {} }), ids: adding ? [...held, p.id] : held.includes(p.id) ? held : [p.id] };
     return { label: adding ? "Add to combination" : "Read in context", href: hashFor({ kind: "combine", set: set.id, sel }) };
@@ -441,7 +460,7 @@
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
   // The rail keeps taking part in view; the chair's other actions and the rarer ones wait under More. A lone one is shown as itself.
   const rail = $derived.by(() => {
-    const keep = actions.filter((a) => a.primary || ["Comment", "Amend", "Suggest wording"].includes(a.label));
+    const keep = actions.filter((a) => a.primary || ["Comment", "Amend", "Suggest wording", "Competing versions"].includes(a.label));
     const more = actions.filter((a) => !keep.includes(a));
     return more.length > 1 ? { keep, more } : { keep: actions, more: [] };
   });
@@ -457,12 +476,12 @@
    * says why; a result that cannot be known is never repeated for them. True when the Worker accepted it.
    */
   let lastRefusal: string | null = null; // the code of the last refused write, for an action that answers one refusal itself
-  const act = async (label: string, request: WriteRequest): Promise<boolean> => {
+  const act = async (label: string, request: WriteRequest, confirmed?: () => void): Promise<boolean> => {
     error = null;
     lastRefusal = null;
     busy = true;
     try {
-      const out = await saveWrite(request);
+      const out = await saveWrite(request, confirmed);
       switch (out.kind) {
         case "preflight-failed":
           error = out.message;
@@ -536,7 +555,6 @@
 
   let discussionError = $state(false);
   let discussionLoading = $state(false);
-  let privateDiscussion = $state.raw<PassageRecord | null>(null);
   let readDiscussion = $state<() => Promise<unknown>>(async () => {});
   $effect(() => {
     const who = $session,
@@ -588,9 +606,18 @@
       stop();
     };
   });
+  // A save, restore or withdrawal made from this page moves the snapshot: read the private record then, not at the next poll, or
+  // "Suggest wording" stays as it was before.
+  $effect(() => {
+    void [p?.revision, p?.state, p?.locked, p?.status, p?.passedFirst, !!p?.minorityReport];
+    untrack(() => {
+      if (privateDiscussion && privateDiscussion.dataVersion < (snapshot.get()?.revision ?? 0)) void readDiscussion().catch(() => {});
+    });
+  });
 
   function suggestFromRange(proposal: SnapProposal, docId: string, selection: Range) {
     if (!privateDiscussion?.canSuggest || privateDiscussion.currentRevision !== proposal.revision || !suggestionPanel?.ready()) return;
+    if (proposal.behind?.written) return; // the lines on screen are the old parent's, not the ones a suggestion would name
     const revision = privateDiscussion.revision;
     const source = suggestionText(set, proposal, docId, privateDiscussion?.pendingDraft);
     const lines = splitlines(source);
@@ -646,6 +673,7 @@
           : undefined;
     return {
       label: "Suggest wording",
+      hint: suggestHint,
       run: () => {
         origin.tabIndex = -1;
         suggestionPanel?.openHighlight({ docId, revision, source, origin, bounds, query });
@@ -716,7 +744,7 @@
   const wordingRev = $derived(p?.wordingRevision ?? p?.revision ?? 0);
   /** Only wording still waiting, as the list counts it: one already answered is not news. */
   const suggestionIds = $derived(privateDiscussion?.suggestions.filter((s) => s.disposition === "open").map((s) => s.suggestionId));
-  const amendmentIds = $derived(children.map((child) => child.number));
+  const amendmentIds = $derived(children.filter((child) => !isWithdrawn(child)).map((child) => child.number));
   /** The comments that count: a withdrawn one stays in the record and out of the number. */
   const liveComments = $derived(p?.comments.filter((c) => !c.withdrawnAt) ?? []);
   const commentIds = $derived(liveComments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id])));
@@ -869,7 +897,7 @@
       {#if role === "nonvoting" || role === "alternate"}<p class="meta no-print">
           You can comment, but your role does not include voting.
         </p>{/if}
-      {#if minority}<p class="label">
+      {#if minority && asksAdoption(proposal)}<p class="label">{ASKS_ADOPTION}</p>{:else if minority}<p class="label">
           Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>
             #{proposal.minorityReport!.for}
           </a>
@@ -899,13 +927,13 @@
         {#if proposal.parentId}
           <span>amends <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.parentId })}>#{proposal.parentId}</a></span>
         {/if}
-        {#if proposal.alternatives.length > 0}
+        {#if competing.length > 0}
           <span>
-            alternative:{#each proposal.alternatives as a, i (a)}{#if i > 0},{/if}
+            Competing versions:{#each competing as a, i (a)}{#if i > 0},{/if}
               <a href={hashFor({ kind: "proposal", set: set.id, id: a })}>#{a}</a>{/each}
           </span>
         {/if}
-        {#if proposal.behind && (proposal.state !== "closed" || proposal.folded)}
+        {#if proposal.behind && !withdrawn && (proposal.state !== "closed" || proposal.folded)}
           <span><BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
         {/if}
       </p>
@@ -919,16 +947,14 @@
             </a>, the proposal it was carried forward as (no. {closedWith.carried.number}).{/if}
         </p>
       {/if}
-      {#if conflicts.length > 0}
+      {#each conflicts as other (other)}
+        {@const does = clashWords(set, proposal.id, other)}
         <p class="meta">
-          {#each conflicts as other, i (other)}
-            {#if i > 0}{" · "}{/if}
-            <a href={hashFor({ kind: "combine", set: set.id, sel: { ids: [proposal.id, other], blanks: {} }, glance: true })}>
-              {settled ? "Would have conflicted with" : "Conflicts with"} #{other}
-            </a>
-          {/each}
+          <a href={hashFor({ kind: "proposal", set: set.id, id: other })}>
+            {settled ? "Would have conflicted with" : "Conflicts with"} #{other}
+          </a>{does ? `, which ${does}` : ""}.
         </p>
-      {/if}
+      {/each}
       {#if heldOver}
         <p class="meta">
           {heldOver.past ? "Was held" : "Held"} over to {fmtDate(heldOver.to)}{heldOver.note ? `: ${heldOver.note}` : ""}
@@ -939,12 +965,13 @@
         <summary class="only-narrow">About this proposal</summary>
         <!-- The tag above names the procedure; this line says what it requires. -->
         {#if proc.label && proc.detail}<p class="meta">{proc.detail}</p>{/if}
-        {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
+        {#if proposal.origin}<p class="meta">Origin: {proposal.origin}</p>{/if}
         {#if proposal.passedFirst}<p class="meta">
             Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
           </p>{/if}
         {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
         {#if nextStep}<p class="meta">{nextStep}</p>{/if}
+        {#if waits}<p class="meta">{waits}</p>{/if}
       </details>
       {#if answeredBy.length > 0}
         <p class="meta">
@@ -962,7 +989,7 @@
       wording={wordingNew ? wordingRev : undefined}
       comments={activityLabel("comment", liveComments.length, newComments.length)}
       suggestions={suggestionIds && activityLabel("suggested wording", suggestionIds.length, newSuggestions.length)}
-      amendments={activityLabel("amendment", children.length, newAmendments.length)}
+      amendments={activityLabel("amendment", amendmentIds.length, newAmendments.length)}
       onOpen={(section) => void openActivity(section)}
     />
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
@@ -986,7 +1013,7 @@
           ]}
           bind:value={wordingView}
         />
-        {#if proposal.parentId}
+        {#if proposal.parentId && !proposal.behind?.written}
           <Seg
             label="Compare against"
             name="comparison"
@@ -1005,6 +1032,7 @@
             <h2>{displayDocs.length > 1 ? titleOf(d.def.id) : "Wording"}</h2>
             <Redline
               base={d.base}
+              structure={set.config.documents.find((c) => c.id === d.def.id)?.structure}
               segments={numbered(d)}
               mode="changes-only"
               blanks={proposal.blanks}
@@ -1019,6 +1047,37 @@
             />
           </section>
         {/each}
+        {#if competing.length > 0}
+          <section>
+            <h2>Competing versions</h2>
+            {#each competing as a (a)}
+              {@const ap = set.proposals.find((q) => q.id === a)}
+              <ul class="rows">
+                {@render related(a, ap)}
+              </ul>
+              {#if ap && !isWithdrawn(ap)}
+                {#each docsOf(ap) as d (d.def.id)}
+                  {#if docsOf(ap).length > 1}<h3>{titleOf(d.def.id)}</h3>{/if}
+                  <!-- Names the document a selection is in, apart from this proposal's own (`data-doc-id`). -->
+                  <div data-other-doc={d.def.id}>
+                    <Redline
+                      base={d.base}
+                      structure={set.config.documents.find((c) => c.id === d.def.id)?.structure}
+                      segments={numbered(d)}
+                      mode="changes-only"
+                      blanks={ap.blanks}
+                      titles={{ [a]: ap.title }}
+                      linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
+                      proposalView={true}
+                      proposed={wordingView === "proposed"}
+                      omitId={a}
+                    />
+                  </div>
+                {/each}
+              {/if}
+            {/each}
+          </section>
+        {/if}
         {#each proposal.body as s}
           <section class="argument">
             <h2>{s.heading}</h2>
@@ -1039,7 +1098,7 @@
         {#if children.length > 0}
           <section>
             <h2 id="proposal-amendments" tabindex="-1">
-              Amendments ({children.length}){newAmendments.length ? ` · ${newAmendments.length} new` : ""}
+              Amendments ({amendmentIds.length}){newAmendments.length ? ` · ${newAmendments.length} new` : ""}
             </h2>
             {#if newAmendments.length}<button type="button" class="btn is-plain" onclick={() => markSection("amendments")}>
                 Mark amendments read
@@ -1058,32 +1117,15 @@
             </ul>
           </section>
         {/if}
-        {#if alternativeIds.length > 0}
+        {#if reportIds.length > 0}
           <section>
-            <h2>Alternatives</h2>
+            <h2>Minority report</h2>
             <ul class="rows">
-              {#each alternativeIds as a (a)}
-                {@const ap = set.proposals.find((q) => q.id === a)}
-                {@const ac = ap ? statusChipOf(set, ap) : null}
-                <li class="row no-check">
-                  <span class="id">#{a}</span>
-                  {#if ap}
-                    <a class="title" href={hashFor({ kind: "proposal", set: set.id, id: a })}>{ap.title}</a>
-                    {#if answeredBy.includes(ap)}<span class="meta">Minority report</span>
-                    {:else if minority?.for?.id === a}<span class="meta">The decision this minority report answers</span>{/if}
-                    <span class="status">
-                      <StatusChip
-                        def={ac?.def ?? null}
-                        id={ap.status}
-                        entry={ac?.entry}
-                        withdrawn={isWithdrawn(ap)}
-                        placement={ac?.placement}
-                      />
-                    </span>
-                  {:else}
-                    <span class="title">#{a}</span>
-                  {/if}
-                </li>
+              {#each reportIds as a (a)}
+                {@render related(
+                  a,
+                  set.proposals.find((q) => q.id === a),
+                )}
               {/each}
             </ul>
           </section>
@@ -1118,6 +1160,7 @@
             {set}
             target={{ number: proposal.number }}
             record={privateDiscussion}
+            withdrawn={proposal.state === "withdrawn"}
             proposalLabel={`#${proposal.id} · ${proposal.title}`}
             defaultSpan={privateDiscussion.canSuggest ? suggestionSpan(set, proposal, privateDiscussion.pendingDraft) : undefined}
             read={async () => {
@@ -1136,7 +1179,6 @@
             }}
             updating={privateDiscussion.currentRevision !== proposal.revision}
             textOf={(docId) => suggestionText(set, proposal, docId, privateDiscussion?.pendingDraft)}
-            onAmend={canAmend ? () => startEdit("amend") : undefined}
             onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined}
             onPreview={isChair && proposal.state === "open" && !decided && privateDiscussion.revision === proposal.revision
               ? previewSuggestion
@@ -1195,26 +1237,32 @@
                       {/if}
                     </div>
                     {#if confirmWithdraw === id}
-                      <p role="alert" class="no-print">
-                        {withdrawAsk($snapshot?.visibility)}
-                        <button
-                          type="button"
-                          class="btn"
-                          disabled={busy || blocked}
-                          onclick={() => {
-                            confirmWithdraw = null;
-                            void act("Comment withdrawn.", (post) => post("/api/comment/withdraw", { set: set.id, id })).then((ok) => {
-                              // Names are not unique and redacted ones are all alike: the Worker's not-found means it is someone else's comment.
-                              if (!ok && lastRefusal === "not-found")
-                                error =
-                                  "Only the person who wrote a comment can withdraw it, and this one is not yours (or it was already withdrawn).";
-                            });
-                          }}
-                        >
-                          Withdraw comment
-                        </button>
-                        <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
-                      </p>
+                      <div role="alert" class="no-print">
+                        <p>{withdrawAsk($snapshot?.visibility)}</p>
+                        <div class="toolbar">
+                          <button
+                            type="button"
+                            class="btn"
+                            disabled={busy || blocked}
+                            onclick={() => {
+                              confirmWithdraw = null;
+                              void act(
+                                "Comment withdrawn.",
+                                (post) => post("/api/comment/withdraw", { set: set.id, id }),
+                                () => void markOwnActivity(set.id, proposal.number, "withdrawn", id!),
+                              ).then((ok) => {
+                                // Names are not unique and redacted ones are all alike: the Worker's not-found means it is someone else's comment.
+                                if (!ok && lastRefusal === "not-found")
+                                  error =
+                                    "Only the person who wrote a comment can withdraw it, and this one is not yours (or it was already withdrawn).";
+                              });
+                            }}
+                          >
+                            Withdraw comment
+                          </button>
+                          <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
+                        </div>
+                      </div>
                     {/if}
                   {/if}
                 {/if}
@@ -1296,6 +1344,7 @@
                   class:is-primary={a.primary && pagePrimary}
                   class:is-danger={a.danger}
                   disabled={busy || blocked}
+                  title={a.title}
                   onclick={a.run}
                 >
                   {a.label}
@@ -1322,8 +1371,7 @@
               {#each minority.signers as s, i (i)}
                 {@const flag = minority.flags.find((f) => f.name === s.name)}
                 <li>
-                  {s.name}{#if flag}<span class="meta">{" · "}Recorded as {flag.vote} on #{minority.for?.id}</span>{/if}
-                  {#if s.note}<br /><span class="meta">Does not agree with: {s.note}</span>{/if}
+                  {signerLine(s)}{#if flag}<span class="meta">{" · "}Recorded as {flag.vote} on #{minority.for?.id}</span>{/if}
                 </li>
               {/each}
             </ul>
@@ -1344,8 +1392,12 @@
                       decisionDate(s.reconsiders)!,
                     )}{/if}{/if}{#if takenBack.has(s.id)}{" · reopened later"}{/if}{#if s.tally}{" · "}{tallyWords(
                     s.tally,
-                  )}{#if s.corrections?.length}{" · count corrected below"}{/if}{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br
-                />
+                  )}{#if s.corrections?.length}{" · count corrected below"}{/if}{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · "}{mannerText(
+                    {
+                      asAmended: true,
+                      keptOut: s.keptOut ?? keepsOut(set.config.statuses.find((d) => d.id === s.status)),
+                    },
+                  )}{/if}<br />
                 {#if meta.length > 0}<span class="meta">{meta.join(" · ")}</span>{/if}
                 {#if s.note}<br /><span class="meta">{s.note}</span>{/if}
                 {#if s.roll}
@@ -1491,7 +1543,7 @@
           <ol class="timeline">
             {#each proposal.stateHistory as e, i (i)}
               <li>
-                <strong>{STATE_WORDS[e.event]}{e.to ? ` to ${fmtDate(e.to)}` : ""}</strong><br />
+                <strong>{stateWords(proposal, e.event)}{e.to ? ` to ${fmtDate(e.to)}` : ""}</strong><br />
                 <span class="meta">{e.by} · {fmtDate(e.date)}</span>
                 {#if e.note}<br /><span class="meta">{e.note}</span>{/if}
               </li>
@@ -1536,6 +1588,22 @@
         <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
       {/if}
     </div>
+    {#snippet related(a: string, ap: SnapProposal | undefined)}
+      {@const ac = ap ? statusChipOf(set, ap) : null}
+      <li class="row no-check">
+        <span class="id">#{a}</span>
+        {#if ap}
+          <a class="title" href={hashFor({ kind: "proposal", set: set.id, id: a })}>{ap.title}</a>
+          {#if answeredBy.includes(ap)}<span class="meta">Minority report</span>
+          {:else if minority?.for?.id === a}<span class="meta">The decision this minority report answers</span>{/if}
+          <span class="status">
+            <StatusChip def={ac?.def ?? null} id={ap.status} entry={ac?.entry} withdrawn={isWithdrawn(ap)} placement={ac?.placement} />
+          </span>
+        {:else}
+          <span class="title">#{a}</span>
+        {/if}
+      </li>
+    {/snippet}
     {#snippet menuItem(menu: string, a: Action)}
       <button
         type="button"
@@ -1544,6 +1612,7 @@
         popovertarget={menu}
         popovertargetaction="hide"
         disabled={busy || blocked}
+        title={a.title}
         onclick={a.run}
       >
         {a.label}
@@ -1596,7 +1665,7 @@
             ? `${records ? "Record agreed wording" : "Preview wording"} · #${proposal.id}`
             : `Amend #${proposal.id}`}
         {set}
-        textOf={(d) => effectiveText(set, proposal, d)}
+        textOf={(d) => workingText(set, undefined, proposal, d)}
         onChoose={(seed) => {
           edit = { mode: choosing!, passages: [seed], ...(choosing === "agree" && { agree: {} }) };
           choosing = null;

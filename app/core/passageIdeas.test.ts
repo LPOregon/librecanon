@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { quoteWithin, threadQuote } from "./passageIdeas";
+import { describe, expect, it } from "vitest";
+import { quoteWithin, threadQuote, savedAsSent } from "./passageIdeas";
 
 it("quotes the words selected, else the passage's first line cut at a word near 200 characters", () => {
   expect(threadQuote({ quote: "30 days before", excerpt: "A long paragraph." })).toBe("30 days before");
@@ -18,4 +18,20 @@ it("finds a selection in its Markdown passage whatever the spacing, emphasis or 
   expect(quoteWithin("30 days  before the annual meeting", passage)).toBe(true);
   expect(quoteWithin("60 days", passage)).toBe(false);
   expect(quoteWithin("  ", passage)).toBe(false);
+});
+
+describe("savedAsSent", () => {
+  const draft = (title: string, text: string) => ({ title, sections: [], changes: [{ docId: "d", baseSha: "s", text }] });
+  const sent = JSON.stringify(draft("Sec. 1: “a” to “b”", "b"));
+
+  it("knows a save whose untouched title the Worker remade from the new wording", () => {
+    expect(savedAsSent(draft("Sec. 1: “a” to “b”", "b"), sent, "Sec. 1: “a” to “b”")).toBe(true);
+    expect(savedAsSent(draft("Sec. 1: “a” to “c”", "b"), sent, "Sec. 1: “a” to “b”")).toBe(true);
+  });
+
+  it("does not take another session's save for this one", () => {
+    expect(savedAsSent(draft("Sec. 1: “a” to “b”", "c"), sent, "Sec. 1: “a” to “b”")).toBe(false);
+    // A title typed here is never remade, so another title is another save.
+    expect(savedAsSent(draft("Old", "b"), sent, "Old")).toBe(false);
+  });
 });

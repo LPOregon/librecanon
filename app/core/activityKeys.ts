@@ -1,12 +1,13 @@
 // The browser's activity entries (SPEC §20): their key prefix, and what sign-out leaves of one. Apart from proposalActivity, which reads the session.
 export const ACTIVITY_PREFIX = "librecanon:activity:";
 
-/** What sign-out leaves of one activity entry: the mentions someone pressed Done on, which would otherwise wait again at the next sign-in. Ids (and, for adopted text, the time of the mention), under the hashed owner. */
+/** What sign-out leaves of one activity entry, or a line already answered comes back at the next sign-in: what was pressed Done or left, the withdrawals already told, what each proposal looked like at the last look, and the highest proposal number at the first visit (without those two the updated list is wrong afterwards). No names or wording, under the hashed owner. */
 export function keptAtSignOut(key: string, value: string | null): string | null {
-  if (key.endsWith(":ideas")) return value;
+  if (key.endsWith(":ideas") || key.endsWith(":newest")) return value;
   try {
-    const { mentions } = JSON.parse(value ?? "{}") as { mentions?: unknown[] };
-    return mentions?.length ? JSON.stringify({ mentions }) : null;
+    const { mentions, left, gone, visit } = JSON.parse(value ?? "{}") as Record<string, unknown[] | undefined>;
+    const kept = Object.fromEntries(Object.entries({ mentions, left, gone, visit }).filter(([, ids]) => ids?.length));
+    return Object.keys(kept).length ? JSON.stringify(kept) : null;
   } catch {
     return null;
   }

@@ -172,7 +172,13 @@ const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefi
 };
 
 /** What a proposal reads once its ancestors and it apply: each document's text, the documents in conflict, and what each rebase found. */
-export type Effective = { texts: Map<string, string>; conflicted: Set<string>; results: Array<"rebased" | "conflict" | "empty"> };
+export type Effective = {
+  texts: Map<string, string>;
+  conflicted: Set<string>;
+  results: Array<"rebased" | "conflict" | "empty">;
+  /** This amendment's own text of each document in conflict, with the text it was written on. */
+  written: Map<string, { base: string; text: string }>;
+};
 type Based = { docId: string; baseSha: string };
 type Rebasing<C extends Based> = {
   /** The change's own text; `base` is the text it was written on. */
@@ -201,8 +207,16 @@ export async function layered<C extends Based>(
   // its own, and a parent whose changes are all in the adopted text leaves the amendment rebased, not empty.
   const conflicted = new Set(above?.conflicted);
   const results: Effective["results"] = (above?.results ?? []).map((r) => (r === "empty" ? "rebased" : r));
+  const written: Effective["written"] = new Map();
+  // An amendment in conflict, or already in its parent, is read against what it was written on (SPEC §5); a top-level proposal has no parent wording to name.
+  const keep = async (c: C, old: string | undefined): Promise<void> => {
+    if (above && old !== undefined) written.set(c.docId, { base: old, text: await how.own(c, old) });
+  };
   for (const c of changes) {
-    if (conflicted.has(c.docId)) continue;
+    if (conflicted.has(c.docId)) {
+      await keep(c, await how.old(c));
+      continue;
+    }
     const inherited = above?.texts.get(c.docId);
     const base = inherited ?? adopted.get(c.docId)?.text ?? "";
     if ((inherited !== undefined ? await sha256Hex(inherited) : adopted.get(c.docId)?.sha) === c.baseSha) {
@@ -213,9 +227,10 @@ export async function layered<C extends Based>(
     const rebased = old === undefined ? undefined : await how.rebase(c, old, base);
     results.push(rebased?.result ?? "conflict");
     if (!rebased || rebased.result === "conflict") conflicted.add(c.docId);
+    if (!rebased || rebased.result !== "rebased") await keep(c, old);
     texts.set(c.docId, rebased?.text ?? base);
   }
-  return { texts, conflicted, results };
+  return { texts, conflicted, results, written };
 }
 
 export const diffTexts = (base: string, text: string): Edit[] => editsOf(splitlines(base), splitlines(text));
@@ -227,9 +242,15 @@ export const editsAgainst = (eff: Effective, adopted: Adopted, diff = diffTexts)
     [...eff.texts].map(([docId, text]) => [docId, eff.conflicted.has(docId) ? [] : diff(adopted.get(docId)?.text ?? "", text)]),
   );
 
-export const behindOf = (parentId: unknown, results: Effective["results"]): SnapProposal["behind"] => {
+// shortcut: each such amendment repeats the parent's old text whole; hash it into `baseTexts` when the body nears D1's 2 MB row.
+export const behindOf = (parentId: unknown, { results, written }: Effective): SnapProposal["behind"] => {
   const result = results.includes("conflict") ? "conflict" : results.includes("rebased") ? "rebased" : results[0];
-  return result && { onto: parentId == null ? "adopted" : s(parentId), result };
+  // Every kept document, one the parent already holds included: an update is refused unless each it shows no edits for is here.
+  const read = result === "rebased" ? [] : [...written].map(([docId, w]) => [docId, { base: w.base, edits: diffTexts(w.base, w.text) }]);
+  const key = result === "empty" ? "included" : "written";
+  return (
+    result && { onto: parentId == null ? "adopted" : s(parentId), result, ...(read.length > 0 && { [key]: Object.fromEntries(read) }) }
+  );
 };
 
 /**
@@ -454,7 +475,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         (proposalsBySet.get(setId) ?? []).map(async (p): Promise<SnapProposal> => {
           const key = `${setId}/${s(p["id"])}`;
           const eff = await effective(p);
-          const behind = behindOf(p["parent_id"], eff.results);
+          const behind = behindOf(p["parent_id"], eff);
           const events = eventsBy.get(key) ?? [];
           const wordings = new Map<Row, Wording | undefined>();
           const fromWordings = new Map<Row, Wording | undefined>();

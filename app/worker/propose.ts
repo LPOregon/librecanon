@@ -10,6 +10,7 @@ import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../core/hash";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
+import { retitle } from "./rebase";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
 import { commitStored, filingPatch, wordingPatch } from "./stored";
@@ -472,6 +473,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     lock_state: string;
     current_rev: number;
     passed_first: string | null;
+    title: string;
     origin_text: string | null;
     report_number: string | null;
     changes_json: string;
@@ -480,7 +482,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const check = async (): Promise<Response | { row: Row; bases: Bases; rewords: boolean }> => {
     const row = await db
       .prepare(
-        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.origin_text, r.report_number, r.changes_json, r.blanks_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
+        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.origin_text, r.report_number, r.changes_json, r.blanks_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
       )
       .bind(set, Number(numberText))
       .first<Row>();
@@ -503,6 +505,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const first = await check();
   if (first instanceof Response) return first;
   const { row, bases, rewords } = first;
+  await retitle(db, set, draft, row, bases);
   const rev = row.current_rev + 1;
   const roles = MAY.propose;
   const done = await commitStored(

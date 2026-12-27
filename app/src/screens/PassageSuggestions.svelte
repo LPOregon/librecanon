@@ -1,15 +1,17 @@
 <script lang="ts">
+  import { outdatedBy } from "../../core/chairStep";
   import { sha256Hex } from "../../core/hash";
   import { splitlines } from "../../core/merge/merge";
+  import { flowed } from "../../core/edit/split";
   import { tick } from "svelte";
   import { wordDiff } from "../../core/wordDiff";
-  import { applySuggestion, MAX_SUGGESTION_CHARS } from "../../core/edit/suggestionTarget";
+  import { applySuggestion, inContext, MAX_SUGGESTION_CHARS, suggestionStands } from "../../core/edit/suggestionTarget";
   import { readSuggestionDrafts, storeSuggestionDraft } from "../../core/edit/suggestionDraft";
-  import { placesOf } from "../../core/edit/sections";
+  import { placesOf, unitWords } from "../../core/edit/sections";
   import { refusalText, saveWrite } from "../../core/client";
   import type { IdeaSelector, PassageRecord, SuggestionRange, WordingSuggestion } from "../../core/passageIdeas";
   import { activityChanged, activityOwner, markActivity, markOwnActivity, readActivity } from "../../core/proposalActivity";
-  import { mayPropose, session } from "../../core/session";
+  import { session } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
   import { checkWriteRecord, writeRecovery } from "../../core/state";
   import Redline from "../Redline.svelte";
@@ -30,8 +32,8 @@
     proposalLabel,
     unseen = 0,
     updating = false,
+    withdrawn = false,
     returnToRange,
-    onAmend,
     onOffer,
     onPreview,
   }: {
@@ -43,9 +45,10 @@
     defaultSpan?: { docId: string; start: number; end: number };
     proposalLabel?: string;
     updating?: boolean;
+    /** The proposal these words were left on has been withdrawn: nothing is left to take them up. */
+    withdrawn?: boolean;
     returnToRange?: (range: SuggestionRange) => boolean;
     unseen?: number;
-    onAmend?: () => void;
     onOffer?: (suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) => boolean;
     onPreview?: (suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) => boolean;
   } = $props();
@@ -91,7 +94,7 @@
   let savedId = $state("");
   let focusedSavedId = "";
   let passageOpen = $state(false);
-  let shownPassage = $state<{ heading: string; before: string; selection: string; replacement: string; after: string; revision: number }>();
+  let shownPassage = $state<{ heading: string; old: string; new: string; phrase: boolean; revision: number }>();
   const excerpt = $derived(selected ? (applySuggestion(source, selected, "")?.excerpt ?? "") : "");
   const location = $derived(
     selected
@@ -102,7 +105,13 @@
   );
   // Written on the wording that stands: only related alternatives (`relate` revisions) may have come since (SPEC §5).
   const onWording = (s: WordingSuggestion) => s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
-  const isDeclined = (s: WordingSuggestion) => s.disposition === "dismissed" && !s.offeredId;
+  // One condition shows the confirmation and puts the other answers away: a reread that ends it gives them back.
+  const confirming = (s: WordingSuggestion) =>
+    confirmAccept === s.suggestionId && !!record.canEdit && !record.amendmentPending && onWording(s);
+  /** Declined, then typed into the text by hand: taken after all (SPEC §9, Answering a suggestion). */
+  const stands = (s: WordingSuggestion) =>
+    s.disposition === "dismissed" && !s.offeredId && suggestionStands(textOf(s.range.docId), s.range, s.excerpt, s.replacement);
+  const isDeclined = (s: WordingSuggestion) => s.disposition === "dismissed" && !s.offeredId && !stands(s);
   let owner = $state<string>();
   /** The reader's declined suggestions they chose to leave: a mark in this browser only, as in the proposal's note. */
   const left = $derived.by(() => {
@@ -111,7 +120,6 @@
   });
   const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
   const showSubmit = $derived(!!selected && !choosing && !updating && !stale);
-  const showAmend = $derived(!!form && !form.suggestion && !!onAmend);
   /** Accepting waits while an amendment is under consideration; offering, previewing and declining do not. */
   const held = $derived(!!record.amendmentPending && !!form?.suggestion && !form.offer && !form.preview);
   const canSave = $derived(
@@ -231,13 +239,6 @@
     });
   }
 
-  async function amend() {
-    persist();
-    opened = false;
-    await tick();
-    onAmend?.();
-  }
-
   function confirmed(id: string) {
     if (form?.id !== id) return;
     savedId = id;
@@ -253,7 +254,7 @@
   async function viewInPassage(suggestion: WordingSuggestion) {
     const wording = textOf(suggestion.range.docId);
     const lines = splitlines(wording);
-    const { start, end, startColumn, endColumn } = suggestion.range;
+    const { start, startColumn } = suggestion.range;
     const heading = placesOf(lines)
       .filter((place) => place.line <= start)
       .at(-1)?.text;
@@ -261,17 +262,8 @@
     const current = onWording(suggestion) && (await sha256Hex(wording)) === suggestion.range.sha;
     shownPassage = {
       heading: [doc?.title, current ? heading : undefined].filter(Boolean).join(" · "),
-      before: current
-        ? [...lines.slice(Math.max(0, start - 1), start), lines[start]?.slice(0, startColumn ?? 0)].join(" ").trimStart()
-        : "",
-      selection: suggestion.excerpt,
-      replacement: suggestion.replacement,
-      after: current
-        ? [lines[end - 1]?.slice(endColumn ?? lines[end - 1]?.length ?? 0), lines[end]]
-            .filter((line) => line !== undefined)
-            .join(" ")
-            .trimEnd()
-        : "",
+      ...inContext(wording, suggestion.range, suggestion.excerpt, suggestion.replacement, current),
+      phrase: startColumn !== undefined,
       revision: suggestion.sourceRev,
     };
     passageOpen = true;
@@ -286,7 +278,7 @@
     replacement = "";
   }
 
-  async function choose(bounds: Bounds, keep = retargeting) {
+  async function choose(bounds: Bounds & { wording?: string }, keep = retargeting) {
     const current = form;
     const wording = source;
     if (!current) return;
@@ -304,7 +296,7 @@
     }
     selected = range;
     restoredStale = false;
-    if (!keep && !current.suggestion) replacement = edit.excerpt;
+    if (!keep && !current.suggestion) replacement = bounds.wording ?? edit.excerpt;
     removal = keep && removal;
     choosing = false;
     needsReview = keep;
@@ -448,6 +440,12 @@
               : "Suggested wording withdrawn.";
   }
 
+  const outdates = (range: SuggestionRange, replacement: string) => {
+    const p = "number" in target ? set.proposals.find((q) => q.number === target.number) : undefined;
+    const next = p && applySuggestion(textOf(range.docId), range, replacement);
+    return p && next ? outdatedBy(set, p, range.docId, next.nextText) : [];
+  };
+
   async function review(suggestion: WordingSuggestion, action: "accept" | "dismiss", revision: number, range?: SuggestionRange) {
     const result = await saveWrite(
       (post) =>
@@ -525,10 +523,11 @@
 </script>
 
 {#snippet difference(before: string, after: string)}
-  {@const base = splitlines(before)}
+  {@const base = splitlines(flowed(before))}
+  <!-- Flowed on both sides: the words as typed and as stored (a sentence a line) break into the same paragraphs. -->
   <Redline
     {base}
-    segments={[{ kind: "edit", base: [0, base.length], lines: splitlines(after), from: [] }]}
+    segments={[{ kind: "edit", base: [0, base.length], lines: splitlines(flowed(after)), from: [] }]}
     mode="redline"
     blanks={{}}
     picks={{}}
@@ -545,18 +544,11 @@
   <!-- Decided, with nothing suggested and nothing to press: the heading alone says so. -->
   {#if !record.canSuggest && record.suggestions.length === 0}<p class="meta">None.</p>{/if}
   <div class="toolbar head-actions">
-    {#if savedId && onAmend}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={onAmend}>Amend</button>{/if}
     {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
       <button type="button" class="btn is-plain" onclick={showSaved}> View saved wording </button>
     {/if}
     {#if record.canSuggest}
-      <button
-        type="button"
-        class="btn"
-        title={`Suggest wording offers text for the author or chair to use.${mayPropose($session, set.id) ? " Amend files a separate proposal for the committee to decide." : ""}`}
-        disabled={!ready()}
-        onclick={(event) => suggest(event.currentTarget)}
-      >
+      <button type="button" class="btn" disabled={!ready()} onclick={(event) => suggest(event.currentTarget)}>
         {draft ? "Resume your draft" : "Suggest wording"}
       </button>
     {/if}
@@ -573,10 +565,14 @@
           · Used in the wording {suggestion.reviewedBy} recorded as revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "accepted"}
           · Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}
+        {:else if stands(suggestion)}
+          · Accepted
         {:else if suggestion.disposition === "dismissed"}
           · Declined by {suggestion.reviewedBy}
         {:else if suggestion.disposition === "withdrawn"}
           · Withdrawn by author
+        {:else if withdrawn}
+          · Proposal withdrawn
         {:else}
           · Not yet taken up by a member or the chair
         {/if}
@@ -586,21 +582,23 @@
       <button type="button" class="btn is-plain" onclick={() => void viewInPassage(suggestion)}>View in passage</button>
       {#if suggestion.mine && suggestion.disposition === "open" && !suggestion.offeredId}
         {#if confirmWithdraw === suggestion.suggestionId}
-          <p role="alert">
-            Withdraw this suggested wording? It stays in the record, marked withdrawn by author, and can no longer be accepted.
-            <button
-              type="button"
-              class="btn"
-              disabled={!!$writeRecovery}
-              onclick={() => {
-                confirmWithdraw = null;
-                void withdraw(suggestion);
-              }}
-            >
-              Withdraw
-            </button>
-            <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
-          </p>
+          <div role="alert">
+            <p>Withdraw this suggested wording? It stays in the record, marked withdrawn by author, and can no longer be accepted.</p>
+            <div class="toolbar">
+              <button
+                type="button"
+                class="btn"
+                disabled={!!$writeRecovery}
+                onclick={() => {
+                  confirmWithdraw = null;
+                  void withdraw(suggestion);
+                }}
+              >
+                Withdraw
+              </button>
+              <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
+            </div>
+          </div>
         {:else}
           <button
             type="button"
@@ -617,66 +615,75 @@
           {@render heldReason()}
         {:else if record.canEdit}
           {#if onWording(suggestion)}
-            {#if confirmAccept === suggestion.suggestionId}
+            {#if confirming(suggestion)}
               <!-- There is no undo: a later revision is the way back, so the change is confirmed first. -->
-              <p role="alert">
-                Change the proposal's wording to this suggested wording now? It cannot be undone; a new revision can restore the earlier
-                wording.
-                <button
-                  type="button"
-                  class="btn"
-                  disabled={!!$writeRecovery}
-                  onclick={() => {
-                    confirmAccept = null;
-                    void review(suggestion, "accept", record.revision);
-                  }}
-                >
-                  Accept and change the wording
-                </button>
-                <button type="button" class="btn is-plain" onclick={() => (confirmAccept = null)}>Cancel</button>
-              </p>
+              <div role="alert">
+                <p>
+                  Change the proposal's wording to this suggested wording now? It cannot be undone; a new revision can restore the earlier
+                  wording.
+                </p>
+                {@render outdated(suggestion.range, suggestion.replacement)}
+                <div class="toolbar">
+                  <button
+                    type="button"
+                    class="btn"
+                    disabled={!!$writeRecovery}
+                    onclick={() => {
+                      confirmAccept = null;
+                      void review(suggestion, "accept", record.revision);
+                    }}
+                  >
+                    Accept and change the wording
+                  </button>
+                  <button type="button" class="btn is-plain" onclick={() => (confirmAccept = null)}>Cancel</button>
+                </div>
+              </div>
             {:else}
               <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => (confirmAccept = suggestion.suggestionId)}>
                 Accept this wording
               </button>
             {/if}
           {/if}
-          <button
-            type="button"
-            class="btn is-plain"
-            disabled={!ready()}
-            onclick={(event) => {
-              origin = event.currentTarget;
-              void open(suggestion);
-            }}
-          >
-            {onWording(suggestion) ? "Review" : "Review against current wording"}
-          </button>
+          {#if !confirming(suggestion)}
+            <button
+              type="button"
+              class="btn is-plain"
+              disabled={!ready()}
+              onclick={(event) => {
+                origin = event.currentTarget;
+                void open(suggestion);
+              }}
+            >
+              {onWording(suggestion) ? "Review" : "Review against current wording"}
+            </button>
+          {/if}
         {:else if onOffer && record.canSuggest && record.lock === "considering"}
           {@render offerButton(suggestion)}
         {/if}
-        {#if record.canDismiss && !suggestion.mine}
-          <button
-            type="button"
-            class="btn is-plain"
-            disabled={!!$writeRecovery}
-            onclick={() => void review(suggestion, "dismiss", record.revision)}
-          >
-            Decline
-          </button>
-        {/if}
-        {#if onPreview}
-          <button
-            type="button"
-            class="btn is-plain"
-            disabled={!ready()}
-            onclick={(event) => {
-              origin = event.currentTarget;
-              void open(suggestion, false, true);
-            }}
-          >
-            Open in preview
-          </button>
+        {#if !confirming(suggestion)}
+          {#if record.canDismiss && !suggestion.mine}
+            <button
+              type="button"
+              class="btn is-plain"
+              disabled={!!$writeRecovery}
+              onclick={() => void review(suggestion, "dismiss", record.revision)}
+            >
+              Decline
+            </button>
+          {/if}
+          {#if onPreview}
+            <button
+              type="button"
+              class="btn is-plain"
+              disabled={!ready()}
+              onclick={(event) => {
+                origin = event.currentTarget;
+                void open(suggestion, false, true);
+              }}
+            >
+              Open in preview
+            </button>
+          {/if}
         {/if}
       {:else if isDeclined(suggestion)}
         <!-- The suggester's own to put to the committee (SPEC §9, Answering a suggestion). -->
@@ -717,6 +724,12 @@
   </button>
 {/snippet}
 
+{#snippet outdated(range: SuggestionRange, replacement: string)}
+  {#each outdates(range, replacement) as c (c.id)}<p class="notice">
+      This puts amendment #{c.id} out of date. It will need to be updated.
+    </p>{/each}
+{/snippet}
+
 {#snippet phraseDifference(before: string, after: string)}
   {@const parts = wordDiff(before, after)}
   <div class="doc">
@@ -731,9 +744,6 @@
 {/snippet}
 
 {#snippet footer()}
-  {#if showAmend}
-    <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => void amend()}>Amend</button>
-  {/if}
   {#if form && showSubmit}
     <button type="submit" form={formId} class="btn is-primary" disabled={!canSave}>
       {form.preview
@@ -757,7 +767,7 @@
         ? "Review against current wording"
         : "Suggest wording"}
   wide
-  footer={showAmend || showSubmit ? footer : undefined}
+  footer={showSubmit ? footer : undefined}
   beforeClose={() => {
     if ($writeRecovery !== "pending") close();
     return false;
@@ -799,13 +809,21 @@
           onChoose={find}
         />
       {/if}
-      <PassageFinder {source} bind:query onChoose={(bounds) => void choose(bounds)} onBack={previousTarget ? returnToTarget : undefined} />
+      <PassageFinder
+        {source}
+        top={unitWords(set.config.documents.find((doc) => doc.id === form?.docId)?.structure).top}
+        adopted={set.documents.find((doc) => doc.id === form?.docId)?.base.text}
+        bind:query
+        onChoose={(bounds) => void choose(bounds)}
+        onBack={previousTarget ? returnToTarget : undefined}
+      />
     {:else if selected}
       <p class="meta">
         {set.config.documents.find((doc) => doc.id === selected?.docId)?.title}{location ? ` · ${location}` : ""} · Revision {form.revision}
       </p>
       <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
       {#if held}{@render heldReason()}{/if}
+      {#if form.suggestion && !form.offer && !form.preview}{@render outdated(selected, form.suggestion.replacement)}{/if}
       <form
         id={formId}
         onsubmit={(event) => {
@@ -907,14 +925,9 @@
 <Sheet bind:open={passageOpen} title="Suggested wording in passage" wide>
   {#if shownPassage}
     <p class="meta">{shownPassage.heading} · Revision {shownPassage.revision}</p>
-    <!-- The words it would replace, struck, then the suggested ones: the sheet shows the suggestion where it would sit. -->
-    <div class="doc">
-      <p>
-        {shownPassage.before}{#if shownPassage.selection}<del>{shownPassage.selection}</del>{/if}{#if shownPassage.replacement}<ins>
-            {shownPassage.replacement}
-          </ins>{/if}{shownPassage.after}
-      </p>
-    </div>
+    <!-- Marked where the words differ, among their neighbouring lines: the sheet shows the suggestion where it would sit. -->
+    {#if shownPassage.phrase}{@render phraseDifference(shownPassage.old, shownPassage.new)}
+    {:else}{@render difference(shownPassage.old, shownPassage.new)}{/if}
     <button
       type="button"
       class="btn"

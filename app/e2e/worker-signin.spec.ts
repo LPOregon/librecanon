@@ -31,8 +31,8 @@ test("worker Sign in stays on the route and shows the name", async ({ page }) =>
 
 test("an old join link is just the set: there is no Join screen", async ({ page }) => {
   await page.goto("/#/birthday-party/join");
-  await expect(page.getByLabel("Personal access token", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "The Birthday Party", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Personal access token", { exact: true })).toHaveCount(0);
 });
 
 test("Sign in for someone Access has not signed in goes to /api/login, keeping the route to come back to", async ({ page }) => {
@@ -158,6 +158,7 @@ for (const outcome of ["comment", "changed source", "lost access"] as const) {
     await expect(page).toHaveURL(/#\/birthday-party\/p\/4\.2$/);
     const menu = page.getByRole("group", { name: "Selected passage actions" });
     if (outcome === "comment") {
+      await expect(menu.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
       await expect(menu.getByRole("button", { name: /Amend/ })).toHaveCount(0);
       await menu.getByRole("button", { name: "Comment", exact: true }).click();
       const field = page.getByLabel("Add a comment");

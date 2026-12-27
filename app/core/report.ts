@@ -1,12 +1,12 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5; §6; §8; §18). No Svelte, no app state.
 import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank, subUnitOf } from "./compute";
-import { boundWording, isDecided, placedInPackage, placementOf, standingDecision } from "./decision";
+import { boundWording, isDecided, mannerText, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
 import { toDecide } from "./meeting";
 import { formalStatement, renumberingStatement } from "./notice";
 import { heldNow } from "./proposalView";
-import { isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
+import { decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
 import { headingContext, insertionParagraph } from "./redline";
@@ -44,12 +44,6 @@ export function moveTo(order: string[], id: string, to: number): string[] {
   out.splice(to, 0, id);
   return out;
 }
-
-/** An item the committee decided against: a proposal decided and not in the package, or an amendment decided and not adopted. */
-export const decidedAgainst = (set: SetSnapshot, p: SnapProposal): boolean => {
-  const def = set.config.statuses.find((x) => x.id === p.status);
-  return isDecided(set, p) && (p.parentId === undefined ? def?.in_package !== true : def?.enables_fold !== true);
-};
 
 /** Hard conflicts between open proposals, optionally limited to pairs involving one proposal. */
 export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, string[]> {
@@ -96,13 +90,27 @@ export function packageList(set: SetSnapshot): SnapProposal[] {
   return [...tops.flatMap((t) => [t, ...under(t)]), ...kids.filter((k) => !placed.has(k.id))];
 }
 
-/** Open top-level proposals the committee decided and left out of the package (not recommended), in report order: the Report closes with them, title and result only. */
-export function notRecommended(set: SetSnapshot): Array<{ p: SnapProposal; label: string; date?: string }> {
+/** Open top-level proposals the committee decided and left out of the package (not recommended), in report order: the Report closes with them, title, result, count and reason. */
+export function notRecommended(
+  set: SetSnapshot,
+): Array<{ p: SnapProposal; label: string; date?: string; manner?: string; reason?: string }> {
   return reportList(set)
     .filter((p) => isDecided(set, p) && set.config.statuses.find((x) => x.id === p.status)?.in_package !== true)
     .map((p) => {
-      const date = standingDecision(set, p)?.date;
-      return { p, label: set.config.statuses.find((x) => x.id === p.status)?.label ?? p.status, ...(date && { date }) };
+      const e = standingDecision(set, p);
+      const manner = e
+        ? mannerText(
+            e,
+            set.config.statuses.find((x) => x.id === e.status),
+          )
+        : "";
+      return {
+        p,
+        label: set.config.statuses.find((x) => x.id === p.status)?.label ?? p.status,
+        ...(e?.date && { date: e.date }),
+        ...(manner && { manner }),
+        ...(e?.note && { reason: e.note }),
+      };
     });
 }
 
@@ -340,8 +348,8 @@ export function illustratedReport(set: SetSnapshot, selection: Selection) {
       ? "Resolve the overlapping proposals before printing a composite."
       : documents.some((d) => d.diagnostics.length)
         ? "Review structural numbering before printing a composite."
-        : merged.warnings.some((w) => w.startsWith("Declared alternatives"))
-          ? "Choose among the selected alternatives before printing a composite."
+        : merged.warnings.some((w) => w.startsWith("Competing versions selected"))
+          ? "Choose among the selected competing versions before printing a composite."
           : !ids.length
             ? "Choose proposals to illustrate in the composite."
             : "";
@@ -387,8 +395,8 @@ export function standingOf(set: SetSnapshot) {
     amendments: undecided.filter((p) => p.parentId),
     voting: undecided.filter((p) => p.locked),
     held: open.flatMap((p) => {
-      const to = heldNow(set, p)?.to;
-      return to ? [{ p, to }] : [];
+      const held = heldNow(set, p);
+      return held ? [{ p, ...held }] : [];
     }),
   };
 }

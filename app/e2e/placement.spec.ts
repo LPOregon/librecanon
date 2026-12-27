@@ -1,6 +1,6 @@
 // Report placement and corrected counts (SPEC §5): what a reader sees once the committee moves a recommendation within the report.
-import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, patch, proposal, recordAction, signIn } from "./helpers";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { mockRoster, mockWrites, patch, proposal, recordAction, signIn } from "./helpers";
 
 type Vote = { placement: "primary" | "reserve" | "cut"; carried: boolean } & Record<string, unknown>;
 /** #2 and #3 recommended 9 yes, 2 no, 1 abstain (trap 6a: the fixture has none); #2 also carries the given placement votes and corrections. */
@@ -197,6 +197,98 @@ test("Correct the count starts from the count as recorded", async ({ page }) => 
   await expect(sheet.getByLabel(/^Yes\b/)).toHaveValue("7");
   await expect(sheet.getByLabel(/^No\b/)).toHaveValue("2");
   await expect(sheet.getByRole("button", { name: "Correct the count" })).toBeDisabled(); // reason and source are required
+});
+
+const CROSSED =
+  "This count gives the opposite result to the one recorded. Correcting the count leaves the placement as it is. If the placement is wrong, record a new placement vote.";
+const openCorrect = async (page: Page) => {
+  await page.getByRole("button", { name: /^Correct the count: / }).click();
+  return page.getByRole("dialog", { name: "Correct the count" });
+};
+const explain = async (sheet: Locator) => {
+  await sheet.getByLabel("Reason").fill("Miscopied.");
+  await sheet.getByLabel("Source").fill("The minutes.");
+};
+
+test("a placement count corrected onto the other side is sent only by its second button", async ({ page }) => {
+  await signIn(page);
+  await recommend(page, [{ placement: "reserve", carried: true }]);
+  const sent = await mockWrites(page);
+  await page.goto("/#/birthday-party/p/2");
+  await page.getByRole("button", { name: /^Correct the count: / }).click();
+  const sheet = page.getByRole("dialog", { name: "Correct the count" });
+  await sheet.getByLabel(/^Yes\b/).fill("2");
+  await sheet.getByLabel(/^No\b/).fill("7");
+  await sheet.getByLabel("Reason").fill("Miscopied.");
+  await sheet.getByLabel("Source").fill("The minutes.");
+  await sheet.getByRole("button", { name: "Correct the count", exact: true }).click();
+  const warning = sheet.getByRole("alert");
+  await expect(warning).toHaveText(CROSSED);
+  await expect(warning).toBeFocused();
+  expect(sent).toEqual([]);
+  // Another count asks afresh.
+  await sheet.getByLabel(/^Yes\b/).fill("3");
+  await expect(warning).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Correct the count", exact: true }).click();
+  const anyway = sheet.getByRole("button", { name: "Correct the count anyway" });
+  // The second click of a double-click lands on the button that was not there for the first.
+  await anyway.dispatchEvent("click", { detail: 2 });
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+  await anyway.click();
+  await expect(page.getByText("Count on #2 corrected. The placement is unchanged.")).toBeVisible();
+  expect(sent.map((s) => s.path)).toEqual(["/api/proposal/5/correction"]); // #2's own number
+});
+
+test("a roll call corrected onto the other side warns as a count does", async ({ page }) => {
+  await signIn(page);
+  const roll = [
+    { member: "Ann", vote: "yes" },
+    { member: "Bo", vote: "yes" },
+    { member: "Cy", vote: "no" },
+  ];
+  await recommend(page, [{ placement: "reserve", carried: true, tally: undefined, roll }]);
+  await mockRoster(
+    page,
+    roll.map((r, i) => ({ id: i + 1, name: r.member, role: "member" })),
+  );
+  const sent = await mockWrites(page);
+  await page.goto("/#/birthday-party/p/2");
+  const sheet = await openCorrect(page);
+  await sheet.getByLabel("Ann").selectOption("no");
+  await explain(sheet);
+  await sheet.getByRole("button", { name: "Correct the count", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toHaveText(CROSSED);
+  expect(sent).toEqual([]);
+  await sheet.getByRole("button", { name: "Correct the count anyway" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+});
+
+test("after another correction came first, the next try is measured from the count that now stands", async ({ page }) => {
+  await signIn(page);
+  const vote: Vote = { placement: "reserve", carried: true };
+  await recommend(page, [vote]);
+  const sent: unknown[] = [];
+  await page.route("**/api/proposal/5/correction", (route) => {
+    sent.push(route.request().postDataJSON());
+    // Someone else's correction, onto the other side, is on the record by the time this one is refused.
+    vote["corrections"] = [
+      { id: "77", tally: { yes: 2, no: 7, abstain: 0 }, reason: "Recount.", source: "Ballots.", by: "Chair", date: "2026-03-05" },
+    ];
+    return route.fulfill({ status: 409, json: { error: "stale-correction" } });
+  });
+  await page.goto("/#/birthday-party/p/2");
+  const sheet = await openCorrect(page);
+  await sheet.getByLabel(/^Yes\b/).fill("8");
+  await explain(sheet);
+  await sheet.getByRole("button", { name: "Correct the count", exact: true }).click();
+  await expect(page.getByText("Someone recorded a change first.")).toBeVisible();
+  // The page has read the other correction.
+  await expect(page.getByText("corrected", { exact: false }).first()).toBeVisible();
+  await openCorrect(page);
+  await sheet.getByRole("button", { name: "Correct the count", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toHaveText(CROSSED);
+  expect(sent).toHaveLength(1);
 });
 
 test("a decision's count is corrected in the step, not from the history", async ({ page }) => {

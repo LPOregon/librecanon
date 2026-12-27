@@ -69,6 +69,27 @@ function mapRange(edits: readonly Edit[], range: readonly [number, number], from
   return [start, end];
 }
 
+/** The adopted lines that pure deletions took from a passage of the edited text, with the passage's own; null when nothing was struck there. */
+export function struckRange(
+  edits: readonly Edit[],
+  [start, end]: readonly [number, number],
+  adopted: readonly string[],
+): [number, number] | null {
+  const hit = extents(edits)
+    .filter(
+      ({ a, t }) =>
+        t[0] === t[1] &&
+        start <= t[0] &&
+        t[0] <= end &&
+        // At the edge of a passage only its own paragraph's lines count: a blank line between means another paragraph went.
+        (start === end || ((t[0] !== end || !!adopted[a[0]]?.trim()) && (t[0] !== start || !!adopted[a[1] - 1]?.trim()))),
+    )
+    .flatMap(({ a }) => a);
+  if (hit.length === 0) return null;
+  if (end > start) hit.push(...adoptedRange(edits, [start, end]));
+  return [Math.min(...hit), Math.max(...hit)];
+}
+
 /** A range of the edited text as a range of the adopted text; an edit it touches is taken whole. */
 export const adoptedRange = (edits: readonly Edit[], range: readonly [number, number]): [number, number] =>
   mapRange(edits, range, "target");

@@ -120,7 +120,7 @@ describe("combine computation", () => {
     expect(hard.status).toBe("conflict");
     const alts = combineSet(set, ["4.0", "4.1"]);
     expect(alts.status).toBe("clean");
-    expect(alts.warnings.join("\n")).toMatch(/4\.0.*4\.1|alternatives/i);
+    expect(alts.warnings.join("\n")).toMatch(/4\.0.*4\.1|competing versions/i);
   });
 
   it("warns when only one of two selected proposals lists the other as an alternative", () => {
@@ -131,10 +131,10 @@ describe("combine computation", () => {
     a.alternatives = ["4.1"];
     b.alternatives = [];
     const got = combineSet(set, ["4.0", "4.1"]);
-    expect(got.warnings.filter((w) => /alternatives/i.test(w))).toHaveLength(1);
+    expect(got.warnings.filter((w) => /competing versions/i.test(w))).toHaveLength(1);
     a.alternatives = [];
     b.alternatives = ["4.0"];
-    expect(combineSet(set, ["4.0", "4.1"]).warnings.filter((w) => /alternatives/i.test(w))).toHaveLength(1);
+    expect(combineSet(set, ["4.0", "4.1"]).warnings.filter((w) => /competing versions/i.test(w))).toHaveLength(1);
   });
 
   it("order swap path reorders the tie-break and orderSwaps mirrors soft", () => {

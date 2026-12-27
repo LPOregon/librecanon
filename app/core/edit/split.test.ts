@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { splitlines } from "../merge/merge";
-import { hitContext, isShortItem, linesOfWording, normalizeBody, spliceRange, splitSentences, wordingOf } from "./split";
+import { paragraphsOf, sentenceDiff } from "../redline";
+import { flowed, hitContext, isShortItem, linesOfWording, normalizeBody, spliceRange, splitSentences, wordingOf } from "./split";
 describe("splitSentences", () => {
   it("keeps an initial lowercase list marker with its sentence", () => {
     expect(splitSentences("a. Each delegate votes. The chair counts.")).toEqual(["a. Each delegate votes.", "The chair counts."]);
@@ -145,5 +146,21 @@ describe("hitContext", () => {
   });
   it("keeps the whole text when it is shorter than the context", () => {
     expect(hitContext("A short one.", 2, 5)).toEqual({ lead: 0, tail: 12 });
+  });
+});
+
+describe("flowed", () => {
+  const excerpt = "Money appears from nowhere.";
+  const typed = `${excerpt} Nobody can picture life without it.`;
+  const stored = linesOfWording(typed).join("\n");
+  const blocks = (after: string) => paragraphsOf(sentenceDiff(splitlines(flowed(excerpt)), splitlines(flowed(after)))).length;
+
+  it("draws what was typed and what was stored (a sentence a line) as the same one paragraph", () => {
+    expect(flowed(stored)).toBe(flowed(typed));
+    expect(blocks(stored)).toBe(1);
+    expect(blocks(typed)).toBe(1);
+  });
+  it("keeps the author's blank line and heading", () => {
+    expect(flowed("### Museums\n\nOne. Two.\nThree.\n\nFour.")).toBe("### Museums\n\nOne. Two. Three.\n\nFour.");
   });
 });

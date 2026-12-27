@@ -56,6 +56,10 @@ export type IdeaSummary = {
   /** Replies by people with a role, from the list read only (absent when none). */
   replyCount?: number;
   filed: { id: string; number: number } | null;
+  /** The reader wrote it and someone else filed it (list read only): by fingerprint, so it holds where names are hidden or changed. */
+  filedForYou?: true;
+  /** The reader wrote it and it is unfiled (list read only): by fingerprint. */
+  mine?: true;
   /** The unfiled wording for this document, from the list read only; a resolved idea has `worded` instead. */
   changes?: { docId: string; baseSha: string; text: string }[];
   /** A resolved idea that holds wording, which only its full record carries. */
@@ -73,6 +77,8 @@ export type IdeaDetail = IdeaSummary & {
   revisions: IdeaRevision[];
 };
 export type IdeaReply = { replyId: string; author: string; body: string; at: string };
+/** What a suggestion put where: enough to tell whether it stands there now (`suggestionStands`). */
+export type SuggestionWords = Pick<WordingSuggestion, "range" | "excerpt" | "replacement">;
 export type WordingSuggestion = {
   suggestionId: string;
   sourceRev: number;
@@ -117,3 +123,10 @@ export type PassageRecord = {
   suggestions: WordingSuggestion[];
 };
 export type PassageList = { dataVersion: number; ideas: IdeaSummary[] };
+
+/** Whether an idea's stored draft is the one sent as `sent` (its JSON), for a save whose answer was lost. */
+export const savedAsSent = (saved: object, sent: string, openedTitle: string): boolean => {
+  // A title sent as it was opened is one the Worker may have remade from the new wording (SPEC §9).
+  const { title } = JSON.parse(sent) as { title: string };
+  return JSON.stringify(title === openedTitle ? { ...saved, title } : saved) === sent;
+};

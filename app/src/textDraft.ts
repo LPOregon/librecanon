@@ -1,6 +1,7 @@
 // The change typed on the Text screen: its copy in this browser, and the write that files it (SPEC §9, §20).
 import { draftKey, editChanges, newChanges } from "../core/edit/draft";
-import { changeTitle, reasonHeading, reasonInto, typedText, typedTitle } from "../core/edit/inline";
+import { autoTitle } from "../core/autoTitle";
+import { reasonHeading, reasonInto, titled, typedText, typedTitle } from "../core/edit/inline";
 import { readDraft } from "../core/edit/passage";
 import { sha256Hex } from "../core/hash";
 import { splitlines } from "../core/merge/merge";
@@ -34,7 +35,7 @@ const revised = (d: TextDraft, p?: SnapProposal) => (d.mode === "edit" || d.mode
 
 /** The title a draft is filed under. An amendment changes its parent's wording, so its title says what it changes there. */
 export const draftTitle = (set: SetSnapshot, d: TextDraft, p?: SnapProposal): string =>
-  d.mode === "amend" ? d.title?.trim() || changeTitle(set, d.doc, d.start, d.initial, d.text) : typedTitle(set, d, revised(d, p));
+  d.mode === "amend" ? d.title?.trim() || autoTitle(titled(set, d.doc, d.writtenOn, typedText(d))) : typedTitle(set, d, revised(d, p));
 
 /** Holds something of the person's that closing the field or clicking away would lose. */
 export const isDirty = (d: TextDraft): boolean =>

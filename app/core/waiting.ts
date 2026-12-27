@@ -1,10 +1,13 @@
 // The lines above the text: what someone else put to this person, and what changed since their last visit (SPEC §9, §10). Pure.
 import { isDecided } from "./decision";
-import { drawnProposals } from "./edit/inline";
+import { effectiveText } from "./edit/draft";
+import { drawnProposals, listed } from "./edit/inline";
+import { suggestionStands } from "./edit/suggestionTarget";
 import { namesReader } from "./mentions";
-import type { IdeaSummary, WordingSuggestion } from "./passageIdeas";
-import { updatedSince, type Seen } from "./proposalActivity";
+import type { IdeaSummary, SuggestionWords, WordingSuggestion } from "./passageIdeas";
+import { lastWithdrawal, updatedSince, wentWith, type Seen } from "./proposalActivity";
 import { foldState, heldOver } from "./proposalView";
+import { ANONYMOUS } from "./redact";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Waiting =
@@ -13,7 +16,10 @@ export type Waiting =
   | { kind: "vote-open" | "held-over-due" | "not-folded"; proposal: string }
   | { kind: "suggestion"; proposal: string; suggestionId: string; by: string }
   | { kind: "declined"; proposal: string; suggestionId: string }
-  | { kind: "unfiled"; ideaId: string; title: string; by: string };
+  | { kind: "unfiled"; ideaId: string; title: string; by: string }
+  | { kind: "filed"; proposal: string }
+  | { kind: "amendment-gone"; proposal: string; parent: string; event: string }
+  | { kind: "suggestion-gone"; proposal: string; event: string };
 
 /** The fields read from a suggestion activity row (`loadSuggestionActivity`). */
 type SuggestionRow = {
@@ -23,6 +29,8 @@ type SuggestionRow = {
   mine?: true;
   disposition: WordingSuggestion["disposition"];
   offered?: true;
+  /** The reader's own, declined: what was suggested, to tell whether it has been typed in since. */
+  words?: SuggestionWords;
   /** Present on proposals the reader reviews. */
   author?: string;
 };
@@ -58,15 +66,32 @@ export function waitingFor(
   for (const i of ideas)
     if (i.mentionedAt && !i.resolvedAt && !i.filed && i.mentionedAt > (seen.ideas[i.ideaId] ?? ""))
       out.push({ kind: "idea-mention", ideaId: i.ideaId, title: i.title, by: i.mentionedBy ?? i.author, at: i.mentionedAt });
+  for (const i of ideas) {
+    const p = i.filedForYou && set.proposals.find((x) => x.number === i.filed?.number);
+    if (p && p.state === "open" && !isDecided(set, p) && !left(p.number)?.includes("filed")) out.push({ kind: "filed", proposal: p.id });
+  }
   for (const s of suggestions) {
     const p = set.proposals.find((x) => x.number === s.number);
     if (!p || p.state !== "open" || isDecided(set, p)) continue;
     const at = { proposal: p.id, suggestionId: s.suggestionId };
     if (s.mine && s.disposition !== "open") {
-      if (s.disposition === "dismissed" && !s.offered && !left(p.number)?.includes(s.suggestionId)) out.push({ kind: "declined", ...at });
+      // Typed into the place it was suggested for, it reads "Accepted" on the proposal (SPEC §9) and waits for nothing.
+      const stands =
+        s.words && suggestionStands(effectiveText(set, p, s.words.range.docId), s.words.range, s.words.excerpt, s.words.replacement);
+      if (s.disposition === "dismissed" && !s.offered && !stands && !left(p.number)?.includes(s.suggestionId))
+        out.push({ kind: "declined", ...at });
     } else if (s.open && s.disposition === "open" && s.author !== undefined && !p.locked)
       // Not while a vote is open: nobody can accept or decline it then. One's own is here when its reader is also the one who answers.
       out.push({ kind: "suggestion", ...at, by: s.author });
+  }
+  for (const p of set.proposals) {
+    const done = left(p.number);
+    const event = lastWithdrawal(p);
+    if (!event || event.by === who.name || done?.includes(event.id)) continue;
+    const root = wentWith(event);
+    if (p.parentId && p.author === who.name && root) out.push({ kind: "amendment-gone", proposal: p.id, parent: root, event: event.id });
+    if (suggestions.some((s) => s.number === p.number && s.mine && s.open && s.disposition === "open"))
+      out.push({ kind: "suggestion-gone", proposal: p.id, event: event.id });
   }
   if (who.role !== "chair") return out;
   // A member's own unfiled wording is theirs to file.
@@ -96,4 +121,93 @@ export function updatedProposals(
     const seen = seenOf(p.number);
     return seen.visit ? updatedSince(seen, p) : newest !== undefined && p.number > newest;
   });
+}
+
+/** Withdrawn proposals this person wrote (the chair withdrew it), commented on, amended or suggested on, not yet seen here (SPEC §10).
+ * A first visit has seen them. */
+export function withdrawnNews(
+  set: SetSnapshot,
+  docId: string,
+  who: { name: string },
+  seenOf: (number: number) => Seen,
+  newest: number | undefined,
+  suggestedOn: ReadonlySet<number>,
+): SnapProposal[] {
+  if (newest === undefined) return [];
+  return set.proposals.filter((p) => {
+    const event = lastWithdrawal(p);
+    if (!event || !p.edits[docId]?.length || event.by === who.name || seenOf(p.number).gone?.includes(event.id)) return false;
+    return (
+      p.author === who.name ||
+      p.comments.some((c) => c.by === who.name) ||
+      set.proposals.some((c) => c.parentId === p.id && c.author === who.name) ||
+      suggestedOn.has(p.number)
+    );
+  });
+}
+
+export function withdrawalLine(p: SnapProposal): string {
+  const gone = `#${p.id} was withdrawn`;
+  // Where names are hidden, author and actor read alike whoever acted.
+  const event = lastWithdrawal(p);
+  if (p.author !== ANONYMOUS && event?.by === p.author) return `${gone} by its author.`;
+  const root = wentWith(event);
+  if (p.parentId && root) return `${gone} with #${root}.`;
+  // The chair's note is required on another's draft; without one, a different name may be the author renamed since.
+  return p.author !== ANONYMOUS && event?.note ? `${gone} by the chair.` : `${gone}.`;
+}
+
+/** What withdrawing this proposal takes with it (worker/lifecycle.ts): every open amendment below it that is not before a vote or decided. */
+export const goesWith = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
+  set.proposals.filter((c) => c.parentId === p.id).flatMap((c) => [...(c.state === "open" && !c.locked ? [c] : []), ...goesWith(set, c)]);
+
+/** The withdraw sheet's line naming that; null when nothing goes with it. */
+export function withdrawWarning(id: string, amendments: readonly string[], suggestions: number): string | null {
+  const parts: string[] = [];
+  if (amendments.length) parts.push(`withdraws ${amendments.length === 1 ? "amendment" : "amendments"} ${listed([...amendments])}`);
+  if (suggestions) parts.push(`closes ${suggestions} ${suggestions === 1 ? "suggestion" : "suggestions"}`);
+  return parts.length ? `Withdrawing #${id} also ${parts.join(" and ")}.` : null;
+}
+
+/** A row of "Yours" for someone who cannot propose: a suggestion they made and what became of it (SPEC §9). */
+export type OwnSuggestion = { key: string; to: { proposal: string } | { ideaId: string }; title: string; outcome: string };
+
+export function ownSuggestions(set: SetSnapshot, suggestions: readonly SuggestionRow[], ideas: readonly IdeaSummary[]): OwnSuggestion[] {
+  const out: OwnSuggestion[] = [];
+  const byNumber = new Map(set.proposals.map((p) => [p.number, p]));
+  for (const s of suggestions) {
+    const p = s.mine && byNumber.get(s.number);
+    if (!p) continue;
+    const taken =
+      s.disposition === "accepted" ||
+      s.disposition === "recorded" ||
+      (s.words && suggestionStands(effectiveText(set, p, s.words.range.docId), s.words.range, s.words.excerpt, s.words.replacement));
+    const outcome = taken
+      ? `accepted into #${p.id}`
+      : s.disposition === "withdrawn"
+        ? "withdrawn"
+        : s.offered
+          ? "put to the committee"
+          : s.disposition === "dismissed"
+            ? "declined"
+            : p.state !== "open" || isDecided(set, p)
+              ? `closed with #${p.id}`
+              : "open";
+    out.push({ key: s.suggestionId, to: { proposal: p.id }, title: `#${p.id} ${p.title}`, outcome });
+  }
+  // Wording sent from the adopted text is an idea until someone files it: filed, it is a proposal.
+  for (const i of ideas) {
+    if (i.filed) {
+      const p = i.filedForYou && byNumber.get(i.filed.number);
+      if (p)
+        out.push({
+          key: i.ideaId,
+          to: { proposal: p.id },
+          title: `#${p.id} ${p.title}`,
+          outcome: p.state === "open" ? `accepted into #${p.id}` : `closed with #${p.id}`,
+        });
+    } else if (i.mine && (i.changes?.length || i.worded))
+      out.push({ key: i.ideaId, to: { ideaId: i.ideaId }, title: i.title, outcome: i.resolvedAt ? "resolved" : "open" });
+  }
+  return out;
 }

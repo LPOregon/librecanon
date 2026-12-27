@@ -199,7 +199,7 @@ test("a member's amendment is allocated an id by the Worker, and the page goes t
   const dialog = page.getByRole("dialog", { name: /^Amend #1/ });
   await dialog.getByLabel("Your wording").fill("Reworded by the backend test.");
   await dialog.getByLabel("Title").fill("A backend amendment");
-  await dialog.getByLabel("Justification").fill("Proves the whole path.");
+  await dialog.getByLabel("Why?").fill("Proves the whole path.");
   await dialog.getByRole("button", { name: /^Amend #1/ }).click();
   await expect(page).toHaveURL(/#\/birthday-party\/p\/1\.a1$/);
   await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
@@ -212,7 +212,7 @@ test("a member edits their own amendment, which has no blanks, and the Worker ac
   await (await railAction(page, "Edit")).click();
   const dialog = page.getByRole("dialog", { name: "Edit #1.a1" });
   await dialog.getByLabel("Your wording").fill("Edited through the real Worker.");
-  await dialog.getByLabel("Justification").fill("Proves edit end to end.");
+  await dialog.getByLabel("Why?").fill("Proves edit end to end.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -271,14 +271,14 @@ test("reopening puts the vote back, not a draft; closing the vote frees the word
   await step.getByRole("button", { name: "Close the vote", exact: true }).click();
   await step.getByLabel("Why close the vote without a result?").fill("Agreed at the meeting to reword it");
   await step.getByRole("button", { name: "Close the vote", exact: true }).click();
-  await expect(stage).toContainText("Open: the author may still revise");
+  await expect(stage).toContainText("Open. Its author can still change it.");
   // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
   await as(page, MEMBER_EMAIL);
   await page.reload();
   await (await railAction(page, "Edit")).click();
   const editor = page.getByRole("dialog", { name: "Edit #1.a1" });
   await editor.getByLabel("Your wording").fill("Edited after the decision.");
-  await editor.getByLabel("Justification").fill("Reworded after it was reopened.");
+  await editor.getByLabel("Why?").fill("Reworded after it was reopened.");
   await editor.getByRole("button", { name: "Save edit" }).click();
   await expect(editor).toBeHidden();
   await as(page, ADMIN_EMAIL);
@@ -333,13 +333,13 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await page.goto("/#/birthday-party/p/3");
   await (await railAction(page, "Declare as minority report")).click();
   const declare = page.getByRole("dialog", { name: "Declare #3 a minority report" });
-  await declare.getByRole("button", { name: /^The committee's decision on #2 / }).click();
-  const picker = page.getByRole("dialog", { name: "The committee's decision on" });
+  await declare.getByRole("button", { name: /^Decision answered/ }).click();
+  const picker = page.getByRole("dialog", { name: "Decision answered" });
   await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#2 /]);
-  await page.keyboard.press("Escape");
+  await picker.getByRole("button", { name: /^#2 / }).click();
   await declare.getByRole("button", { name: "Declare", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Declared the minority report for #2." })).toContainText(
-    "Declared the minority report for #2.",
+  await expect(page.getByRole("status").filter({ hasText: "Minority report for #2 declared." })).toContainText(
+    "Minority report for #2 declared.",
   );
   await expect(page.locator(".head")).toContainText("Minority report on #2");
   await expect(page.getByRole("region", { name: "Signers" })).toContainText("E2E Member");
@@ -348,12 +348,13 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await page.reload();
   await page.getByRole("button", { name: "Sign", exact: true }).click();
   const sign = page.getByRole("dialog", { name: "Sign the minority report on #2" });
-  await sign.getByLabel(/What you do not agree with/).fill("Except the effective date");
+  await sign.getByLabel(/Any part of this report you do not agree with/).fill("Except the effective date");
   await sign.getByRole("button", { name: "Sign", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Signers" })).toContainText("Does not agree with: Except the effective date");
+  await expect(page.getByRole("region", { name: "Signers" })).toContainText("Note: Except the effective date");
   await expect(page.getByRole("button", { name: "Withdraw the declaration", includeHidden: true })).toHaveCount(0); // the chair has no say over it
   await as(page, MEMBER_EMAIL);
   await page.reload();
+  await expect(page.getByRole("region", { name: "Signers" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Withdraw the declaration", includeHidden: true })).toHaveCount(0); // someone else has signed
   await as(page, ADMIN_EMAIL);
   await page.reload();
@@ -668,7 +669,7 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   // B shares a change to the nominations sentence.
   await fieldOf(b.page).fill((await fieldOf(b.page).inputValue()).replace(" from the floor.", " from the floor or by petition."));
   await dialogOf(b.page).getByLabel("Title").fill("Petition nominations");
-  await dialogOf(b.page).getByLabel("Problem").fill("Nominations should be possible by petition.");
+  await dialogOf(b.page).getByLabel("Why?").fill("Nominations should be possible by petition.");
   await dialogOf(b.page).getByRole("button", { name: "Propose", exact: true }).click();
   await b.page.waitForURL(/#\/lp-national\/p\//);
   const id = new URL(b.page.url()).hash.split("/").at(-1)!;
@@ -804,6 +805,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await author.getByRole("button", { name: "Mark resolved" }).click();
     await expect(author.getByText(/Resolved by Idea Author/)).toBeVisible();
     await author.goto("/#/lp-national/text/bylaws");
+    await expect(author.getByRole("button", { name: "Show resolved" })).toBeVisible();
     await expect(card).toHaveCount(0);
     await author.getByRole("button", { name: "Show resolved" }).click();
     await card.locator(".note-head").click();
@@ -863,7 +865,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
       await route.abort();
     });
     await expect(filing.getByRole("button", { name: "File proposal" })).toBeDisabled();
-    await filing.getByLabel("Problem").fill("Clarifies the wording.");
+    await filing.getByLabel("Why?").fill("Clarifies the wording.");
     await expect(filing.getByRole("button", { name: "File proposal" })).toBeDisabled();
     await filing.getByLabel("Title").fill("Notice timing");
     await filing.getByRole("button", { name: "File proposal" }).click();
@@ -1422,7 +1424,7 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   await step.getByLabel("Why?").fill("Miscopied from the minutes");
   await step.getByLabel("Where the right count is recorded").fill("Minutes p. 2");
   await step.getByRole("button", { name: "Save the correction" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Count corrected. The decision on #6 stands." })).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: "Count on #6 corrected. The decision is unchanged." })).toHaveCount(1);
 
   await as(page, MEMBER_EMAIL);
   await page.reload();
@@ -1686,8 +1688,8 @@ statuses:
   await place.getByRole("button", { name: "Record placement vote" }).click();
   await expect(page.getByRole("alert")).toContainText("The committee's decision changed since you started this.");
   await page.reload();
-  await expect(page.getByRole("list", { name: "Placement" })).toHaveCount(0);
   await expect(page.locator(".head .chip", { hasText: "Recommended" })).not.toContainText("removed from report");
+  await expect(page.getByRole("list", { name: "Placement" })).toHaveCount(0);
 
   // The step said which decision opening this vote reopens; that decision was replaced before the click.
   await page.goto(`/#/${set}/p/${amendment}`);
@@ -1955,6 +1957,7 @@ template:
 `;
   await as(page, FOUNDER);
   await page.goto("/#/admin");
+  await expect(page.getByRole("button", { name: "Check and import" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
   await page.locator('input[type="file"][multiple]').setInputFiles([
     { name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from(config) },
@@ -2052,19 +2055,19 @@ for (const winner of ["Timing", "Delivery"] as const) {
     await open();
     const editor = page.getByRole("region", { name: "Propose a change" });
     await editor.getByLabel("Title").fill("Filed from the text");
-    await editor.getByRole("textbox", { name: "Justification" }).fill("Fixes a typo.");
+    await editor.getByRole("textbox", { name: "Why?" }).fill("Fixes a typo.");
     await editor
       .getByRole("textbox", { name: /^Your wording/ })
       .first()
       .fill(working);
     await editor.getByRole("checkbox", { name: /mail.*email/ }).uncheck();
     await editor.getByLabel("Title").fill("Timing");
-    await editor.getByLabel("Justification").fill("Review time.");
+    await editor.getByLabel("Why?").fill("Review time.");
     await editor.getByRole("button", { name: "Prepare separate motions" }).click();
     const first = editor.getByRole("group", { name: "Motion 1", exact: true });
     const second = editor.getByRole("group", { name: "Motion 2", exact: true });
     await second.getByLabel("Title").fill("Delivery");
-    await second.getByLabel("Justification").fill("Reliable delivery.");
+    await second.getByLabel("Why?").fill("Reliable delivery.");
 
     if (winner === "Timing") {
       await page.route(
@@ -2086,7 +2089,7 @@ for (const winner of ["Timing", "Delivery"] as const) {
       await editor.getByRole("button", { name: "Check the record" }).click();
       await expect(first.getByRole("link", { name: "Go to #A" })).toBeVisible();
       expect((await readSet()).proposals).toHaveLength(1);
-      await expect(second.getByLabel("Justification")).toHaveValue("Reliable delivery.");
+      await expect(second.getByLabel("Why?")).toHaveValue("Reliable delivery.");
       await editor.getByRole("button", { name: "File remaining" }).click();
     }
     await expect(first.getByRole("link", { name: "Go to #A" })).toBeVisible();
@@ -2429,7 +2432,7 @@ test("a non-voting member's wording for the adopted text goes to the chair, who 
   await chair.getByRole("button", { name: "File proposal", exact: true }).click();
   const filing = chair.getByRole("dialog", { name: "File proposal" });
   await filing.getByLabel("Title").fill("Meet by video");
-  await filing.getByLabel("Justification").fill("Telephone is not used.");
+  await filing.getByLabel("Why?").fill("Telephone is not used.");
   await filing.getByRole("button", { name: "File proposal" }).click();
   await expect(chair.getByRole("link", { name: /Open proposal/ })).toBeVisible();
   await chair.getByRole("link", { name: /Open proposal/ }).click();
@@ -2524,11 +2527,13 @@ statuses:
   await press("End meeting");
   const list = page.getByRole("region", { name: /^For the minutes/ }).getByRole("listitem");
   await expect(list).toHaveText([
-    `#${amendment.id} Thirty instead: Adopted, without objection; folded into #${main.id}`,
+    // The undone result stays as a note on the line that stands (SPEC §5, For the minutes).
+    `#${amendment.id} Thirty instead: Adopted, without objection; folded into #${main.id}; was Rejected, by consensus, reopened (Recorded in error)`,
     `#${main.id} Extend the deadline: Recommended, without objection · as amended`,
-    `#${speech.id} Shorter speeches: wording agreed, now “A speech may last four minutes.”; was “A speech may last three minutes.”`,
-    new RegExp(`^#${speech.id} Shorter speeches: Not recommended, .*2.*5.*1`),
+    new RegExp(
+      `^#${speech.id} Shorter speeches: Not recommended, .*2.*5.*1.*; wording agreed, now “A speech may last four minutes\\.”; was “A speech may last three minutes\\.”$`,
+    ),
   ]);
   await page.reload();
-  await expect(list).toHaveCount(4);
+  await expect(list).toHaveCount(3);
 });

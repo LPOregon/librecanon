@@ -1,8 +1,8 @@
 import { refusalText, saveWrite } from "./client";
 import { noteVersion } from "./passageUpdates";
 import { forgetPrivateActivity } from "./proposalActivity";
-import type { IdeaSelector, PassageList, PassageRecord, WordingSuggestion } from "./passageIdeas";
-import { isSomeoneElse, loadSession, mayComment, session, settleSession } from "./session";
+import type { IdeaSelector, PassageList, PassageRecord, SuggestionWords, WordingSuggestion } from "./passageIdeas";
+import { standing, loadSession, mayComment, session, settleSession } from "./session";
 
 type Selector = IdeaSelector | { docId: string };
 export async function loadPassages(set: string, selector: { docId: string }, current: () => boolean): Promise<PassageList | null>;
@@ -25,12 +25,13 @@ export async function loadPassages(set: string, selector: Selector, current: () 
   if (!readCurrent()) return null;
   if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
     // Someone else's refusal forgets nothing: bring the tab up to date instead.
-    if (await isSomeoneElse(who)) {
+    const now = await standing(who);
+    if (now === "other") {
       void loadSession();
       return null;
     }
     if (!readCurrent()) return null;
-    void forgetPrivateActivity(who, set, readCurrent);
+    void forgetPrivateActivity(who, set, readCurrent, undefined, response.status === 403 || now === "same");
     return null;
   }
   if (response.status === 404) {
@@ -85,7 +86,12 @@ export async function savePassage(
   }
 }
 
-export class SuggestionActivityDenied extends Error {}
+export class SuggestionActivityDenied extends Error {
+  /** A real refusal (403, or a session found and still refused), not a sign-in that has only run out. */
+  constructor(public refused = false) {
+    super();
+  }
+}
 
 /** `author` only where the reader reviews the proposal. */
 export type SuggestionActivity = {
@@ -95,6 +101,8 @@ export type SuggestionActivity = {
   disposition: WordingSuggestion["disposition"];
   /** Put to the committee as an amendment, declined first or not. */
   offered?: true;
+  /** One's own, declined. */
+  words?: SuggestionWords;
   author?: string;
 };
 type ActivityRow = Omit<SuggestionActivity, "id"> & { number: number; suggestionId: string };
@@ -109,7 +117,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
       fetch(`/api/passage-ideas/activity?${params}`, { cache: "no-store", redirect: "manual", signal })
         .then(async (response) => {
           if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403)
-            throw new SuggestionActivityDenied();
+            throw new SuggestionActivityDenied(response.status === 403);
           if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
             throw new Error("Couldn’t read suggested wording activity.");
           return { items: (await response.json()) as ActivityRow[] };
@@ -131,9 +139,13 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
     // The caller forgets private activity on a refusal: only for the person who is still signed in.
     await settleSession();
     if (session.get() !== who) return undefined;
-    if (error instanceof SuggestionActivityDenied && (await isSomeoneElse(who!))) {
-      void loadSession();
-      return undefined;
+    if (error instanceof SuggestionActivityDenied) {
+      const now = await standing(who!);
+      if (now === "other") {
+        void loadSession();
+        return undefined;
+      }
+      error.refused ||= now === "same";
     }
     throw error;
   }

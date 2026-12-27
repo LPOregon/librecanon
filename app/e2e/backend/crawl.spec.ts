@@ -80,15 +80,18 @@ type Seen = {
   chip: string;
   headMeta: string;
   wordingHeadings: string[];
+  itemHeadings: string[];
 };
 type DialogSeen = { role: Role; screen: string; title: string; body: string; hasField: boolean; blocks: string[] };
 type FilterSeen = { role: Role; filter: string; header: string; rows: number; recommended: number; conflicted: number };
+type StatusDef = { id: string; decided?: boolean; in_package?: boolean; enables_fold?: boolean };
 type Proposal = {
   id: string;
   status: string;
   state: string;
   locked: boolean;
   minorityReport?: { for: string };
+  parentId?: string;
   statusHistory: { id: string; note?: string; reconsiders?: string }[];
 };
 
@@ -115,8 +118,10 @@ const capture = (page: Page, role: Role, screen: string): Promise<Seen> =>
           })),
         })),
         chip: chipEl?.textContent?.trim() ?? "",
-        headMeta: main.querySelector(".head p.meta")?.textContent ?? "",
+        // The facts line under the title; its dots are CSS, so the items are joined here.
+        headMeta: [...main.querySelectorAll(".head p.meta.facts > span")].map((s) => s.textContent!.trim()).join(" · "),
         wordingHeadings: [...main.querySelectorAll("section[data-doc-id] .context-head")].map((h) => h.textContent!.trim()),
+        itemHeadings: [...main.querySelectorAll("h3")].map((h) => h.textContent!.replace(/\s+/g, " ").trim()),
       };
     },
     [role, screen] as const,
@@ -124,7 +129,7 @@ const capture = (page: Page, role: Role, screen: string): Promise<Seen> =>
 
 const snapshot = async (request: APIRequestContext) =>
   (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ROLES.chair) } })).json())
-    .sets[0] as { proposals: Proposal[]; config: { statuses: { id: string; decided?: boolean }[] } };
+    .sets[0] as { proposals: Proposal[]; config: { statuses: StatusDef[] } };
 
 async function closeDialogs(page: Page) {
   for (let i = 0; i < 4 && (await page.locator("dialog[open]").count()); i++) {
@@ -253,18 +258,37 @@ let proposals: Proposal[] = [];
 let voting = new Set<string>();
 let ids: string[] = [];
 
-const SELECTIONS = [["C"], ["C", "B"], ["C", "B", "D"], ["1", "5", "B", "G"], ["4.2", "4.3"], ["5", "5-alt"]];
+const SELECTIONS = [["C"], ["C", "B"], ["C", "B", "D"], ["1", "5", "B", "G"], ["4.2", "4.3"], ["5", "5-alt"], ["1", "1c", "2", "5"]];
 
-/** Open Combined for a selection and wait until the screen counts exactly that many selected. */
+let statuses: StatusDef[] = [];
+
+/**
+ * Whether a proposal may still count in a selection (SPEC §11): neither it nor anything it amends is withdrawn or decided against, and it is not
+ * closed. Written from the record, not from the app's own select.ts, so the two can disagree.
+ */
+function selectable(id: string): boolean {
+  const p = proposals.find((x) => x.id === id)!;
+  if (p.state === "closed") return false;
+  for (let at: Proposal | undefined = p; at; at = proposals.find((x) => x.id === at!.parentId)) {
+    const def = statuses.find((d) => d.id === at!.status);
+    if (at.state === "withdrawn" || (def?.decided && !(at.parentId ? def.enables_fold : def.in_package))) return false;
+  }
+  return true;
+}
+
+/** Open Combined for a selection and wait until the screen counts exactly those of it that may still count. */
 async function combined(page: Page, sel: string[]) {
   await go(page, `${SET}/combine?sel=${sel.join(",")}`);
-  await expect.poll(async () => (await page.locator("main").innerText()).match(/(?<!NOT )SELECTED\s+(\d+)/i)?.[1]).toBe(String(sel.length));
+  await expect
+    .poll(async () => (await page.locator("main").innerText()).match(/(?<!NOT )SELECTED\s+(\d+)/i)?.[1] ?? "0")
+    .toBe(String(sel.filter(selectable).length));
 }
 
 test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(900_000);
   const set = await snapshot(request);
   proposals = set.proposals;
+  statuses = set.config.statuses;
   const decided = new Set(set.config.statuses.filter((d) => d.decided).map((d) => d.id));
   voting = new Set(proposals.filter((p) => p.state === "open" && p.locked && !decided.has(p.status)).map((p) => p.id));
   ids = proposals.map((p) => p.id);
@@ -527,19 +551,33 @@ rule("7b · a reconsider row is not labelled as a decision", undefined, () => {
   none(bad);
 });
 
-rule("8a · Notice names as Alternatives only proposals still eligible", undefined, () => {
+rule("8a · Notice says truly which competing versions it carries", undefined, () => {
   const notices = seen.filter((s) => s.screen.startsWith("Reports · Notice"));
   expect(notices.length).toBe(6);
+  const listed = { in: 0, "not in": 0 };
   const bad = notices.flatMap((s) => {
     const scopeBlock = s.blocks.find((b) => /^This notice covers/.test(b));
     expect(scopeBlock, `${where(s)} has a "This notice covers" line`).toBeTruthy();
     const scope = idsIn(scopeBlock!);
-    return s.blocks
-      .filter((b) => /^Alternatives:/.test(b))
-      .flatMap((b) => idsIn(b))
-      .filter((id) => !scope.includes(id) || proposals.find((p) => p.id === id)?.status === "not-recommended")
-      .map((id) => `${where(s)}: Alternatives lists #${id} (${proposals.find((p) => p.id === id)?.status}), scope is ${scope.join(" ")}`);
+    // Declared competing versions are named whether or not the Notice carries them: each must stand under the line that is true of it.
+    return s.blocks.flatMap((b) => {
+      const lead = b.match(/^Competing versions (in|not in) this notice:/)?.[1] as keyof typeof listed | undefined;
+      if (!lead) return [];
+      const ids = idsIn(b);
+      listed[lead] += ids.length;
+      return ids
+        .filter((id) => {
+          const p = proposals.find((p) => p.id === id);
+          return lead === "in"
+            ? !scope.includes(id) || p?.status === "not-recommended"
+            : // Only a version the committee has yet to decide: not decided either way, withdrawn or closed.
+              scope.includes(id) || p?.state !== "open" || (p.locked && statuses.find((d) => d.id === p.status)?.decided === true);
+        })
+        .map((id) => `${where(s)}: "${b}" lists #${id} (${proposals.find((p) => p.id === id)?.status}), scope is ${scope.join(" ")}`);
+    });
   });
+  expect(listed.in, "competing versions listed as in a Notice").toBeGreaterThan(0);
+  expect(listed["not in"], "competing versions listed as not in a Notice").toBeGreaterThan(0);
   none(bad);
 });
 
@@ -556,7 +594,9 @@ rule("8b · Notice carries a minority report the Report carries, and the Report 
         t.split("\n").some((l) => /minority report/i.test(l) && (mentions(l, p.id) || mentions(l, p.minorityReport!.for)));
       judged++;
       if (!carries(report!)) bad.push(`${role}: the Report covers #${p.minorityReport!.for} but never shows its minority report #${p.id}`);
-      else if (!carries(notice!)) bad.push(`${role}: the Report carries minority report #${p.id}, the Notice does not`);
+      // A minority report on its own decision answers no item of the package, and the Notice prints the package only (SPEC §18).
+      else if (p.minorityReport!.for !== p.id && !carries(notice!))
+        bad.push(`${role}: the Report carries minority report #${p.id}, the Notice does not`);
     }
   }
   expect(judged, "minority reports whose proposal the Report covers").toBeGreaterThan(0);
@@ -566,27 +606,106 @@ rule("8b · Notice carries a minority report the Report carries, and the Report 
 rule("10 · the plain Proposed wording view names every section it strikes", undefined, () => {
   const struck = plainWording().filter((s) => s.text.includes("Passage removed"));
   expect(struck.length, "pages that strike a passage").toBeGreaterThan(0);
+  const named = struck.flatMap((s) =>
+    s.headMeta
+      .split(/[·;]/)
+      .map(
+        (part) =>
+          part
+            .replace(/\u00a0/g, " ")
+            .trim()
+            .match(/^[IVXLC]+ (Sec\. .+)$/)?.[1],
+      )
+      .filter((section): section is string => !!section)
+      .map((section) => ({ s, section })),
+  );
+  expect(named.length, "struck pages whose facts line names a section").toBeGreaterThan(0);
   none(
-    struck.flatMap((s) =>
-      s.headMeta
-        .split(/[·;]/)
-        .map(
-          (part) =>
-            part
-              .replace(/ /g, " ")
-              .trim()
-              .match(/^[IVXLC]+ (Sec\. .+)$/)?.[1],
-        )
-        .filter(
-          (section): section is string =>
-            !!section && !s.wordingHeadings.includes(section) && !s.text.includes(`Passage removed: ${section}`),
-        )
-        .map((section) => `${where(s)}: struck "${section}" is not named in the wording (${s.wordingHeadings.join(" / ")})`),
-    ),
+    named
+      .filter(({ s, section }) => !s.wordingHeadings.includes(section) && !s.text.includes(`Passage removed: ${section}`))
+      .map(({ s, section }) => `${where(s)}: struck "${section}" is not named in the wording (${s.wordingHeadings.join(" / ")})`),
   );
 });
 
-// The three that need a page of their own: 9 leaves a screen and comes back, 11 opens the new-proposal dialog, 2b writes.
+// The fixture's #2 is its own minority report: decided against, and asking for adoption.
+rule("12 · no proposal page, Report or Notice lists a minority report under itself", undefined, () => {
+  expect(
+    proposals.some((p) => p.minorityReport?.for === p.id),
+    "the fixture has a minority report on its own decision",
+  ).toBe(true);
+  const bad: string[] = [];
+  for (const s of seen) {
+    const page = s.screen.match(/^Proposal #(\S+) ·/)?.[1];
+    if (!page && !/^Reports · (Report|Notice)/.test(s.screen)) continue;
+    let item = page;
+    for (const line of s.text.split("\n")) {
+      if (!page) item = line.match(/^(?:Minority report )?#(\S+) —/i)?.[1] ?? item;
+      if (
+        item &&
+        /^(Minority reports?( on|:) #|A minority report, #|A minority report has|Minority reports have)/i.test(line) &&
+        mentions(line, item)
+      )
+        bad.push(`${where(s)}: #${item} is pointed at itself: "${line}"`);
+    }
+  }
+  none(bad);
+});
+
+rule("13 · the Report and the Notice list each minority report once", undefined, () => {
+  const minority = proposals.filter((p) => p.minorityReport);
+  const inPackage = (id: string) =>
+    proposals.some((p) => p.id === id && p.state === "open" && !p.parentId && statuses.find((d) => d.id === p.status)?.in_package);
+  // From the record: the Report prints a section for each report that asks adoption or answers an item of the package; the Notice only
+  // names, under its item, one that answers it.
+  const printed = minority.filter((p) => p.minorityReport!.for === p.id || inPackage(p.minorityReport!.for)).map((p) => p.id);
+  const named = minority.filter((p) => p.minorityReport!.for !== p.id && inPackage(p.minorityReport!.for)).map((p) => p.id);
+  expect(printed.length, "minority reports a Report prints").toBeGreaterThan(0);
+  expect(named.length, "minority reports a Notice names").toBeGreaterThan(0);
+  const bad: string[] = [];
+  let judged = 0;
+  for (const s of seen) {
+    const view = s.screen.match(/^Reports · (Report|Notice)/)?.[1];
+    if (!view) continue;
+    judged++;
+    // A Notice expects no minority heading at all: without this, headings read from nowhere would pass it.
+    expect(s.itemHeadings.length, `${where(s)}: item headings`).toBeGreaterThan(0);
+    const lines = s.text.split("\n");
+    for (const p of minority) {
+      const headings = s.itemHeadings.filter((h) => new RegExp(`^(Minority report )?#${p.id.replace(/\./g, "\\.")} —`).test(h)).length;
+      const answers = lines.filter((l) => /^A minority report, #/.test(l) && mentions(l, p.id)).length;
+      const due = view === "Report" ? [printed.includes(p.id) ? 1 : 0, 0] : [0, named.includes(p.id) ? 1 : 0];
+      if (headings !== due[0] || answers !== due[1])
+        bad.push(`${where(s)}: minority report #${p.id} is listed ${headings} times and named ${answers} times, not ${due.join(" and ")}`);
+    }
+  }
+  expect(judged, "Reports and Notices crawled").toBe(12);
+  none(bad);
+});
+
+// The Proposals screen drops an unselectable id from its URL before the badge is read here; the badge's own filter is held by src/App.test.ts.
+rule("14 · Combined counts no withdrawn, closed or decided-against proposal", undefined, async ({ browser, request }) => {
+  for (const state of ["withdrawn", "closed"])
+    expect(
+      proposals.some((p) => p.state === state),
+      `the fixture has a ${state} proposal`,
+    ).toBe(true);
+  const eligible = ids.filter(selectable).length;
+  const bad = await as(browser, request, "chair", async (page) => {
+    await go(page, `${SET}?sel=${ids.join(",")}`);
+    const link = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
+    const badge = (await link.locator(".count").innerText()).trim();
+    await link.click();
+    await settle(page);
+    const counted = (await page.locator("main").innerText()).match(/(?<!NOT )SELECTED\s+(\d+)/i)?.[1];
+    return [
+      ...(badge === String(eligible) ? [] : [`the badge counts ${badge}, ${eligible} can be selected`]),
+      ...(counted === String(eligible) ? [] : [`Combined counts ${counted}, ${eligible} can be selected`]),
+    ];
+  });
+  none(bad);
+});
+
+// The ones that need a page of their own: 9 leaves a screen and comes back, 11 opens the new-proposal dialog, 2b writes.
 rule("9 · a filter or search that survives leaving the screen is shown and clearable", undefined, async ({ browser, request }) => {
   const silent = await as(browser, request, "chair", async (page) => {
     const total = await page.locator(".rows > li").count();

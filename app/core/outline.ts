@@ -1,6 +1,6 @@
 // The Text screen's reading of a document: the blocks it draws, its table of contents, and
 // which proposals touch which heading. Pure; no Svelte.
-import { ITEM } from "./edit/split";
+import { ITEM, MD_BLOCK } from "./edit/split";
 import type { Edit } from "./merge/merge";
 import { bodyStart } from "./redline";
 
@@ -14,10 +14,14 @@ export const HEADING = /^(#{2,3}) (.*)$/;
 /** A source line as a reader sees it: a heading without its `##`/`###` markers. */
 export const plainLine = (l: string): string => l.replace(HEADING, "$2");
 
+/** Whether line `l`, below `before`, starts a paragraph: a list item, bullet, quote or table row does, and nothing joins one of the last three. */
+export const startsBlock = (l: string, before = ""): boolean => ITEM.test(l) || MD_BLOCK.test(l) || MD_BLOCK.test(before);
+
 /**
  * The blocks of `lines[from, to)`: `## `/`### ` lines become headings; each run of other non-blank lines is one flowing paragraph that
  * keeps its source lines (one sentence per line). A list item starts a paragraph of its own, and the sentences the importer split
- * off a long item follow it in that paragraph (the importer always blank-separates blocks). The `# ` title is skipped.
+ * off a long item follow it in that paragraph (the importer always blank-separates blocks). A bullet, quote or table row stands alone.
+ * The `# ` title is skipped.
  */
 export function blocksOf(lines: string[], from: number, to: number): TextBlock[] {
   const out: TextBlock[] = [];
@@ -31,7 +35,7 @@ export function blocksOf(lines: string[], from: number, to: number): TextBlock[]
     } else if (l.trim() === "" || l.startsWith("# ")) {
       para = null;
     } else {
-      if (!para || ITEM.test(l)) {
+      if (!para || startsBlock(l, lines[i - 1])) {
         para = { kind: "para", start: i, lines: [] };
         out.push(para);
       }
@@ -95,7 +99,10 @@ export function touchedHeadings(lines: string[], edits: Array<[id: string, edits
 export type ShownUnit = { first: number; last: number; lo: number; hi: number; hunks: number[] };
 
 /** Blocks a set of shown changes covers: the blocks a change overlaps, merged where changes share one. `hunks` index into the caller's list. */
-export function shownUnits(blocks: TextBlock[], hunks: { baseStart: number; baseEnd: number }[]): ShownUnit[] {
+export function shownUnits(
+  blocks: TextBlock[],
+  hunks: { baseStart: number; baseEnd: number; segments?: readonly { base: readonly [number, number] }[] }[],
+): ShownUnit[] {
   const span = (b: TextBlock): [number, number] => (b.kind === "heading" ? [b.line, b.line + 1] : [b.start, b.start + b.lines.length]);
   const units: ShownUnit[] = [];
   if (blocks.length === 0) return units;
@@ -106,10 +113,11 @@ export function shownUnits(blocks: TextBlock[], hunks: { baseStart: number; base
     // not drawn on the next article's heading.
     const back = h.baseStart === h.baseEnd && first > 0 && blocks[first]!.kind === "heading" && span(blocks[first]!)[0] > h.baseStart;
     if (back) first--;
+    // The range of lines takes in the line words were added at, or they would belong to no unit: also where they are added right after
+    // the last line the change strikes or rewrites (a later change starts after that, or renumbers that very line, and then the two units are merged).
+    const end = back ? h.baseStart + 1 : h.segments?.some((s) => s.base[0] === h.baseEnd) ? h.baseEnd + 1 : h.baseEnd;
     let last = first;
-    while (last + 1 < blocks.length && span(blocks[last + 1]!)[0] < h.baseEnd) last++;
-    // The range of lines takes in the blank line the words were added at, or they would belong to no unit.
-    const end = back ? h.baseStart + 1 : h.baseEnd;
+    while (last + 1 < blocks.length && span(blocks[last + 1]!)[0] < end) last++;
     const prev = units.at(-1);
     // A changed heading and a change in the paragraph right under it are one place: beside one another they showed one proposal's
     // note twice.

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { patch, proposal } from "./helpers";
+import { mockWrites, patch, proposal, signIn } from "./helpers";
 
 // Slice 1 of two-verbs, reading: every open proposal drawn where it sits, one note each, signed out.
 const note = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
@@ -20,11 +20,13 @@ test("Article XI counts its open proposals in Contents and shows their notes wit
 test("3 proposed versions lists each with its redline and says which compete", async ({ page }) => {
   await toText(page);
   const stack = page.getByRole("button", { name: "3 proposed versions" });
+  // The cards beside it can be more than the versions (an addition after the sentence), so it names which are.
+  await expect(stack).toHaveText("3 proposed versions · #4.2 #4.3 #4.4");
   await expect(stack).toHaveAttribute("aria-expanded", "false");
   await stack.click();
   const versions = page.locator(".versions .version");
   await expect(versions.locator(".id")).toHaveText(["#4.2", "#4.3", "#4.4"]);
-  await expect(page.getByText("#4.2 and #4.3 compete: the committee can pass only one of them.")).toBeVisible();
+  await expect(page.getByText("#4.2 and #4.3 compete: both change the same place in the text.")).toBeVisible();
   await expect(page.getByText("#4.4 changes other words and can pass with either.")).toBeVisible();
   await versions.first().getByRole("button", { name: "Show only this" }).click();
   await expect(marks(page, "4.2").first()).toBeVisible();
@@ -92,4 +94,21 @@ test.describe("360 px", () => {
     await page.getByRole("button", { name: "3 proposed versions" }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   });
+});
+
+test("on a phone Show all takes a line of its own, so the sentence around it stays evenly spaced", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockWrites(page);
+  await signIn(page, { name: "Jeanne Sato", roles: { "birthday-party": "chair" } });
+  await toText(page, "?note=7");
+  await note(page, "7").getByRole("button", { name: "Hide" }).click();
+  const showAll = page.getByRole("button", { name: "1 hidden. Show all" });
+  const gap = await showAll.evaluate((button) => {
+    const after = document.createRange();
+    after.selectNodeContents(button.parentElement!);
+    after.setStartAfter(button);
+    const text = [...after.getClientRects()].find((r) => r.width > 8)!;
+    return text.top - button.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(0);
 });

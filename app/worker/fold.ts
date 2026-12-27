@@ -6,7 +6,7 @@
 // takes a reconsideration first). An amendment with an amendment of its own still to decide or to fold is refused: folded, it would
 // strand it. One decided against does not block and stays as recorded. One transaction, as for every write.
 import type { StatusConfig } from "../core/deriveState";
-import { restage } from "./rebase";
+import { restage, retitle } from "./rebase";
 import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
 import { refuse } from "./read";
 import { badDate, decisionDate } from "./status";
@@ -52,7 +52,17 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   if (date === undefined) return badDate();
 
   const check = async (): Promise<
-    Response | { row: Amendment; parent: Parent; bases: Bases; own: Change[]; merged: Change[]; configJson: string; adopting: string[] }
+    | Response
+    | {
+        row: Amendment;
+        parent: Parent;
+        bases: Bases;
+        parentBases: Bases;
+        own: Change[];
+        merged: Change[];
+        configJson: string;
+        adopting: string[];
+      }
   > => {
     const row = await db
       .prepare(
@@ -108,13 +118,13 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     for (const [docId, text] of folded)
       if (!had.some((c) => c.docId === docId) && text !== bases.text.get(docId))
         merged.push({ docId, baseSha: parentBases.expected.get(docId)!, text });
-    return { row, parent, bases, own, merged, configJson: cfg!.config_json, adopting };
+    return { row, parent, bases, parentBases, own, merged, configJson: cfg!.config_json, adopting };
   };
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const checked = await check();
     if (checked instanceof Response) return checked;
-    const { row, parent, bases, own, merged, configJson, adopting } = checked;
+    const { row, parent, bases, parentBases, own, merged, configJson, adopting } = checked;
     const next = parent.current_rev + 1;
     const draft: Draft = {
       title: parent.title,
@@ -124,6 +134,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
       ...(parent.condition_text !== null && { condition: parent.condition_text }),
       changes: merged,
     };
+    await retitle(db, set, draft, parent, parentBases);
     const done = await commit(db, [
       roleGuard(db, member.fingerprint, set, ["chair"]),
       guard(

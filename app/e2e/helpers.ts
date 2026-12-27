@@ -35,6 +35,12 @@ export async function signIn(page: Page, who: Who = {}) {
   await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
   // The Text reads which proposals have suggested wording: none unless a spec serves some.
   await page.route("**/api/passage-ideas/activity?*", (route) => route.fulfill({ json: [] }));
+  // Adopted-text comments: none unless a spec serves some (a page route wins over this context one, whichever came first).
+  // A spec may pass the context itself, for two tabs.
+  await ("context" in page ? page.context() : (page as Page)).route(
+    (url) => url.pathname === "/api/passage-ideas" && url.searchParams.has("doc"),
+    (route) => route.fulfill({ json: { dataVersion: 0, ideas: [] } }),
+  );
   // Admin reads the machine-review settings: none unless a spec serves them (the static preview has no Worker).
   await page.route("**/api/admin/review", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
 }
@@ -109,14 +115,17 @@ export async function failSnapshot(page: Page, times = 1) {
 
 /** Select one rendered sentence (a `.line` span) as a reader would, and let the selection menu see it. Sentences flow inside a paragraph, so a click position is not stable. */
 export async function selectSentence(page: Page, text: string) {
-  await page.waitForFunction((t) => [...document.querySelectorAll(".doc .line")].some((l) => l.textContent!.trim() === t), text);
-  await page.evaluate((t) => {
-    const el = [...document.querySelectorAll(".doc .line")].find((l) => l.textContent!.trim() === t)!;
+  // Found and selected in one step, on screen only: Proposals holds a print-only copy of the document, and Back swaps screens a frame
+  // after the URL.
+  await page.waitForFunction((t) => {
+    const el = [...document.querySelectorAll(".doc .line")].find((l) => l.textContent!.trim() === t && l.checkVisibility());
+    if (!el) return false;
     const r = document.createRange();
     r.selectNodeContents(el);
     getSelection()!.removeAllRanges();
     getSelection()!.addRange(r);
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+    return true;
   }, text);
 }
 
@@ -197,7 +206,7 @@ export async function fullEditor(page: Page) {
   await openFullEditor(page);
   const editor = page.getByRole("region", { name: "Propose a change" });
   await editor.getByLabel("Title").fill("Filed from the text");
-  const reason = editor.getByRole("textbox", { name: "Justification" });
+  const reason = editor.getByRole("textbox", { name: "Why?" });
   if (await reason.count()) await reason.fill("Fixes a typo.");
   await editor
     .getByLabel(/^Your wording/)
@@ -215,9 +224,13 @@ export const voteOpenOn = (json: any, id: string, parentId: string) =>
     considerationHistory: [{ id: "1", action: "begin", boundRev: 1, by: "Chris Chair", date: "2026-12-20" }],
   });
 
-/** Checked, with nothing to show: the group is there and hidden. */
+/** Checked, with nothing to show: the group says so. */
 export async function nothingWaiting(page: Page) {
-  const group = page.getByRole("group", { name: "Waiting for you", includeHidden: true });
-  await expect(group).toHaveCount(1);
-  await expect(group).toBeHidden();
+  await expect(page.getByRole("group", { name: "Waiting for you" })).toContainText("Nothing is waiting for you.");
+}
+
+/** Enter with the caret inside the text, where a line break would show. */
+export async function pressEnterMid(box: Locator) {
+  await box.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange(4, 4)); // inside a word: beside a space, a break would vanish into it
+  await box.press("Enter");
 }

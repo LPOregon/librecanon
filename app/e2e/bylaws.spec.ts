@@ -221,6 +221,7 @@ test("document switch: a select for five documents", async ({ page }) => {
     }
   });
   await page.goto("/#/lp-national/text");
+  await expect(page.getByRole("combobox", { name: "Document" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
   await page.getByRole("combobox", { name: "Document" }).selectOption("extra-b");
   await expect(page).toHaveURL(/#\/lp-national\/text\/extra-b$/);
@@ -259,6 +260,7 @@ test("document switch and new proposal chooser can find the last of 20 documents
 
 test("contents: choosing an article lands its heading under the bar and marks it", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
+  await expect(toc(page).getByRole("button", { name: named("Article VII – Executive Committee") })).toBeVisible();
   await expect(toc(page).getByRole("button", { name: named("Sec\\. 5\\. Meetings") })).toBeHidden();
   const entry = toc(page).getByRole("button", { name: named("Article VII – Executive Committee") });
   await entry.click();
@@ -360,6 +362,7 @@ test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test("contents is a sheet opened from a button", async ({ page }) => {
     await page.goto("/#/birthday-party/text");
+    await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeVisible();
     await expect(toc(page)).toBeHidden();
     await page.getByRole("button", { name: "Contents", exact: true }).click();
     const dlg = page.getByRole("dialog", { name: "Contents" });

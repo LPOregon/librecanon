@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseSection, mockWrites, selectSentence, signIn, openMore, fullEditor, recordAction } from "./helpers";
+import { chooseSection, mockWrites, patch, selectSentence, signIn, openMore, fullEditor, recordAction } from "./helpers";
 
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
@@ -231,6 +231,64 @@ test("Edit opens on the exact changed passage", async ({ page }) => {
   );
 });
 
+test("a draft of two passages does not say which sentence was filed on meanwhile", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, { name: "Member", roles: { "lp-national": "member" } });
+  let words = "";
+  let filed = false;
+  await patch(page, (json) => {
+    if (!filed) return;
+    json.revision += 1;
+    const set = json.sets.find((s: { id: string }) => s.id === "lp-national");
+    const lines: string[] = set.documents[0].base.text.split("\n");
+    const at = lines.findIndex((l) => l.length > 40 && words.includes(l));
+    const like = set.proposals.find((p: { state: string }) => p.state === "open") ?? {
+      state: "open",
+      author: "Rowan Tull",
+      sections: [],
+      blanks: [],
+      comments: [],
+      amendments: [],
+      revision: 1,
+      depth: 0,
+      locked: false,
+      status: "discussing",
+    };
+    set.proposals.push({
+      ...like,
+      id: "Z",
+      number: 99,
+      parentId: undefined,
+      edits: { [set.documents[0].id]: [[at, at + 1, ["Replaced.\n"]]] },
+    });
+  });
+  await page.goto("/#/lp-national");
+  await page.getByRole("button", { name: "New proposal" }).click();
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  await chooser.getByLabel("Document", { exact: true }).selectOption({ index: 0 });
+  await chooseSection(chooser, "Section 1");
+  await chooser.getByRole("button", { name: "Change this section" }).click();
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  await expect(editor).toBeVisible();
+  const first = editor.getByLabel("Your wording").first();
+  words = await first.inputValue();
+  await first.fill(words.replace(/\.\s*$/, " and more."));
+  await editor.getByRole("button", { name: "Add another change" }).click();
+  const add = editor.getByRole("group", { name: "Add another change" });
+  await add.getByLabel("Document", { exact: true }).selectOption({ index: 1 });
+  await chooseSection(add, "Rule 8 – Election of Officers and National Committee");
+  await add.getByRole("button", { name: "Add a new section after it" }).click();
+  await editor.getByLabel("Section heading").fill("Section 9");
+  await editor.getByLabel("Section wording").fill("A brand new rule.");
+  await editor.getByLabel("Why?").fill("Both documents move together.");
+  filed = true;
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(
+    editor.getByRole("alert").filter({ hasText: "#Z was filed on wording you are changing while you were typing." }),
+  ).toBeVisible();
+  expect(sent).toHaveLength(0);
+});
+
 test("New proposal: choose a document and section, add a second document's section, one proposal sends both", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: "Member", roles: { "lp-national": "member" } });
@@ -251,7 +309,7 @@ test("New proposal: choose a document and section, add a second document's secti
   await add.getByRole("button", { name: "Add a new section after it" }).click();
   await editor.getByLabel("Section heading").fill("Section 9");
   await editor.getByLabel("Section wording").fill("A brand new rule.");
-  await editor.getByLabel("Problem").fill("Both documents move together.");
+  await editor.getByLabel("Why?").fill("Both documents move together.");
   await editor.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   const changes = sent[0]!.body["changes"];

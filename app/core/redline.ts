@@ -4,8 +4,10 @@ import { wordDiff } from "./wordDiff";
 import type { Selection } from "./select";
 import { editsOf } from "./merge/difflib";
 import { BLANK_SRC, type Edit, type Segment } from "./merge/merge";
-import { ITEM } from "./edit/split";
-import { blocksOf, paragraphAt } from "./outline";
+import { MD_BLOCK } from "./edit/split";
+import { blocksOf, paragraphAt, startsBlock } from "./outline";
+import { unitWords } from "./edit/sections";
+import type { DocDef } from "./snapshot";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
 
@@ -111,13 +113,18 @@ export const bodyStart = (lines: string[]): number => {
   return end < 0 ? 0 : end + 1;
 };
 
-/** Group runs of consecutive changed (edit/conflict) segments into hunks. */
+/** Heading lines rewritten line for line: what renumbering adds. */
+const rewritesHeadings = (s: Changed): boolean =>
+  s.kind === "edit" && s.base[1] > s.base[0] && s.lines.length === s.base[1] - s.base[0] && s.lines.every((l) => HEADING_LINE.test(l));
+
+/** Group runs of consecutive changed (edit/conflict) segments into hunks. A heading rewrite never shares one with another change:
+ *  joined to the strike before it, the next section's new heading read as the struck one's. */
 export function groupHunks(segments: Segment[]): Hunk[] {
   const hunks: Hunk[] = [];
   for (const s of segments) {
     if (s.kind === "base") continue;
     const last = hunks[hunks.length - 1];
-    if (last && s.base[0] <= last.baseEnd) {
+    if (last && s.base[0] <= last.baseEnd && rewritesHeadings(s) === rewritesHeadings(last.segments[0]!)) {
       last.segments.push(s);
       last.baseEnd = Math.max(last.baseEnd, s.base[1]);
     } else {
@@ -135,6 +142,8 @@ export function contentStart(base: string[], h: Hunk): number {
 }
 
 const HEADING_LINE = /^#{2,3} /;
+
+const hasWords = (lines: string[]): boolean => lines.some((l) => l.trim() !== "");
 
 /** The first heading a change removes (marker stripped), to name a removed passage by. */
 export const removedHeadingOf = (base: string[], h: Hunk): string | undefined =>
@@ -228,7 +237,8 @@ export function cleanPieces(base: string[], segments: Segment[]): CleanPiece[] {
       }
       if (by.size) spans.push({ a, b, by });
     }
-    for (const { at, s } of cuts) if (!attached.has(s)) spans.push({ a: at, b: at, by: new Set([s]) });
+    // An added blank line that split no paragraph shows nothing; only words taken out leave a mark of their own.
+    for (const { at, s } of cuts) if (!attached.has(s) && hasWords(base.slice(...s.base))) spans.push({ a: at, b: at, by: new Set([s]) });
     spans.sort((x, y) => x.a - y.a || x.b - y.b);
     // One edit's paragraphs stay together (a paragraph split by an inserted blank line, or several inserted ones).
     const joined: typeof spans = [];
@@ -280,11 +290,177 @@ export function cleanPieces(base: string[], segments: Segment[]): CleanPiece[] {
   return out;
 }
 
+/** The whole sections in the unchanged run [start, end), in the document's words; whole articles where there is none. */
+export function unchangedLabel(base: string[], start: number, end: number, structure?: DocDef["structure"]): string {
+  const { top, sub } = unitWords(structure);
+  // A section runs to the next heading of either level, an article to the next article.
+  for (const [word, mark, bound] of [
+    [sub, "### ", HEADING_LINE],
+    [top, "## ", /^## /],
+  ] as const) {
+    const marks = base.flatMap((l, i) => (bound.test(l) ? [i] : []));
+    // The blank lines after a section's last one are not part of it: the run may stop before them.
+    const endOf = (k: number) => {
+      let at = marks[k + 1] ?? base.length;
+      while (!base[at - 1]!.trim()) at--;
+      return at;
+    };
+    const n = marks.filter((at, k) => base[at]!.startsWith(mark) && at >= start && endOf(k) <= end).length;
+    if (n) return `${n} unchanged ${word}${n === 1 ? "" : "s"}`;
+  }
+  return "unchanged text";
+}
+
+/** The first line a change adds where it takes no words out, if that line is a heading: the change brings a section of its own. */
+export function ownHeading(base: string[], h: Hunk): string | undefined {
+  if (hasWords(base.slice(h.baseStart, h.baseEnd))) return undefined;
+  const first = h.segments.flatMap((s) => (s.kind === "edit" ? s.lines : [])).find((l) => l.trim() !== "");
+  return first !== undefined && HEADING_LINE.test(first) ? first : undefined;
+}
+
+/** A change that moves no words and no paragraph break: a blank line beside one already there. */
+function drawsNothing(base: string[], h: Hunk): boolean {
+  const old = base.slice(h.baseStart, h.baseEnd);
+  if (!h.segments.every((s) => s.kind === "edit")) return false;
+  const added = h.segments.flatMap((s) => s.lines);
+  if (hasWords(old) || hasWords(added)) return false;
+  const around = (lines: string[]) =>
+    [base[h.baseStart - 1] ?? "", ...lines, base[h.baseEnd] ?? ""]
+      .map((l) => (l.trim() ? l : ""))
+      .filter((l, i, all) => l !== "" || all[i - 1] !== "")
+      .join("\n");
+  return around(old) === around(added);
+}
+
+/** A line that can share a paragraph with the one beside it. */
+const isSentence = (l: string | undefined): boolean => !!l?.trim() && !HEADING_LINE.test(l);
+
+/** The adopted paragraph a change adds a sentence to: stored with no blank line between, it is drawn inside that paragraph. */
+function addsTo(base: string[], s: Segment): [number, number] | null {
+  if (s.kind !== "edit" || s.lines.length <= s.base[1] - s.base[0]) return null;
+  const [start, end] = s.base;
+  const first = s.lines[0]!;
+  if (start < end) {
+    const para = paragraphAt(base, start);
+    return para && end <= para[1] && isSentence(first) ? para : null;
+  }
+  const last = s.lines.at(-1)!;
+  if (isSentence(first) && !startsBlock(first, base[start - 1])) {
+    const before = paragraphAt(base, start - 1);
+    if (before) return before;
+  }
+  return isSentence(last) && isSentence(base[start]) && !startsBlock(base[start]!, last) ? paragraphAt(base, start) : null;
+}
+
+/** Whether a change lies inside a paragraph: at either edge, an insertion does only by adding to it. */
+function within(base: string[], s: Segment, [from, to]: [number, number]): boolean {
+  const [start, end] = s.base;
+  if (start < from || end > to) return false;
+  return start < end || (start > from && start < to) || addsTo(base, s)?.[0] === from;
+}
+
+/** The paragraph a change is drawn whole inside, with every other change to it; null where the change adds no sentence to one. */
+export function continuedParagraph(base: string[], segments: Segment[], h: Hunk): [number, number] | null {
+  const para = h.segments.map((s) => addsTo(base, s)).find((p) => p !== null);
+  if (!para || !h.segments.every((s) => s.kind === "edit" && within(base, s, para))) return null;
+  const [from, to] = para;
+  const elsewhere = segments.some((s) => s.kind !== "base" && !h.segments.includes(s) && s.base[0] < to && s.base[1] > from);
+  return elsewhere ? null : para;
+}
+
+/** `groupHunks`, with the changes to one paragraph that gains a sentence gathered into one, and changes that show nothing left out. */
+export function joinedHunks(base: string[], segments: Segment[]): Hunk[] {
+  const hunks = groupHunks(segments).filter((h) => !drawsNothing(base, h));
+  const gained = hunks.flatMap((h) => h.segments.flatMap((s) => (s.kind === "edit" ? [addsTo(base, s)] : [])));
+  for (const para of gained) {
+    if (!para) continue;
+    const [from, to] = para;
+    const inside = (h: Hunk) => h.segments.every((s) => s.kind === "edit" && within(base, s, para));
+    const touching = hunks.filter((h) => inside(h) || h.segments.some((s) => s.base[0] < to && s.base[1] > from));
+    if (touching.length > 1 && touching.every(inside))
+      hunks.splice(hunks.indexOf(touching[0]!), touching.length, {
+        segments: touching.flatMap((h) => h.segments),
+        baseStart: touching[0]!.baseStart,
+        baseEnd: touching.at(-1)!.baseEnd,
+      });
+  }
+  return hunks;
+}
+
+export type RunChunk =
+  | { kind: "adopted"; line: number }
+  | { kind: "added"; segment: Applied; index: number; text: string }
+  | { kind: "diff"; segment: Applied; parts: DiffPart[] };
+export type RunBlock = { level: 0 | 2 | 3; chunks: RunChunk[] };
+
+/** The adopted paragraph `[from, to)` and what `edits` do to it, broken where the stored lines would be. */
+export function continuedBlocks(base: string[], [from, to]: [number, number], edits: Applied[]): RunBlock[] {
+  const out: RunBlock[] = [];
+  let open = false; // whether the next line may run on in the last block
+  const push = (chunk: RunChunk, line: string, level: RunBlock["level"] = 0) => {
+    if (open && !level && !startsBlock(line)) out.at(-1)!.chunks.push(chunk);
+    else out.push({ level, chunks: [chunk] });
+    open = !level && !MD_BLOCK.test(line);
+  };
+  let at = from;
+  const adopt = (end: number) => {
+    for (; at < end; at++) push({ kind: "adopted", line: at }, base[at]!);
+  };
+  for (const segment of edits) {
+    const [start, end] = segment.base;
+    adopt(start);
+    at = end;
+    if (start === end) {
+      segment.lines.forEach((line, index) => {
+        if (!line.trim()) open = false;
+        else push({ kind: "added", segment, index, text: line.replace(HEADING, "") }, line, levelOf(line));
+      });
+      continue;
+    }
+    const first = segment.lines[0];
+    const last = segment.lines.at(-1);
+    if (first !== undefined && !first.trim()) open = false;
+    editBlocks(base.slice(start, end), segment, true)
+      .flatMap((b) => (b.level ? [b] : paragraphsOf(b.parts)))
+      .forEach((b, k) => {
+        if (k) open = false;
+        push({ kind: "diff", segment, parts: b.parts }, k ? "" : (first ?? ""), b.level);
+      });
+    if (last !== undefined && (!last.trim() || MD_BLOCK.test(last))) open = false;
+  }
+  adopt(to);
+  return out;
+}
+
+/** The article and section headings above a change that starts partway into them, numbered as earlier changes leave them. */
+export function hunkContext(base: string[], segments: Segment[], h: Hunk): string[] {
+  // A heading that only renumbers is identified by "Renumbered (was …)" beneath it, not by the article and section it already belongs to.
+  if (renumberedFrom(base, h).length) return [];
+  const start = contentStart(base, h);
+  // Words added with a heading of their own do not stand under the section (or article) before them.
+  const added = ownHeading(base, h);
+  if (added?.startsWith("## ")) return [];
+  return proposedHeadingContext(base, segments, start).filter(
+    (line) =>
+      !(added?.startsWith("### ") && line.startsWith("### ")) &&
+      (h.baseStart === h.baseEnd || (!base[start]?.startsWith("## ") && !(base[start]?.startsWith("### ") && line.startsWith("### ")))),
+  );
+}
+
+/** A change as the proposed wording prints it: the lines it leaves, and whether words were removed leaving none. */
+export function proposedWording(base: string[], h: Hunk, proposalView: boolean): { insertion: boolean; lines: string[]; removed: boolean } {
+  const added = h.segments.flatMap((s) => (s.kind === "edit" ? s.lines : []));
+  // An added blank line is not an insertion but a paragraph break: the paragraph is drawn whole, as the two it becomes.
+  const insertion = proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit") && hasWords(added);
+  const lines = insertion ? added : proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments);
+  return { insertion, lines, removed: !hasWords(lines) && h.segments.some((s) => hasWords(base.slice(...s.base))) };
+}
+
 export function proposedHunks(base: string[], segments: Segment[]): Hunk[] {
   const result: Hunk[] = [];
-  for (const hunk of groupHunks(segments)) {
+  for (const hunk of joinedHunks(base, segments)) {
     const previous = result.at(-1);
-    const paragraph = paragraphAt(base, hunk.baseStart);
+    const paragraph = paragraphAt(base, hunk.baseStart) ?? continuedParagraph(base, segments, hunk);
     if (
       previous &&
       paragraph &&
@@ -418,6 +594,11 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
   // ends in a terminator and unchanged text then starts with a space.
   const stops = (side: Atom | undefined) => !side || ("text" in side.token && /[.?!]["”’)]*$/.test(side.token.text));
   const lastOf = (change: "del" | "ins") => group.findLast((a) => a.change === change);
+  // A paragraph break added inside an old sentence does not end it: drawn whole, the old one is struck before both new paragraphs.
+  const splits = (a: Atom) => {
+    const old = a.change === "ins" && "text" in a.token && /\n\s*\n\s*$/.test(a.token.text) && group.findLast((g) => g.change !== "ins");
+    return !!old && "text" in old.token && !/(?:[.?!]["”’)]*\s*|\n)$/.test(old.token.text);
+  };
   for (const a of atoms) {
     if (
       a.change === "same" &&
@@ -429,7 +610,7 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
     )
       flush();
     group.push(a);
-    if (a.ends) flush();
+    if (a.ends && !splits(a)) flush();
   }
   flush();
   return out;
@@ -501,7 +682,8 @@ export function struckSentences(base: string[], segments: Segment[]): string[] {
   });
 }
 
-export type PassageBlock = { level: 0 | 2 | 3; parts: DiffPart[] };
+/** `line` is the first old line the block draws, undefined where all of it is added. */
+export type PassageBlock = { level: 0 | 2 | 3; parts: DiffPart[]; line?: number };
 
 const HEADING = /^(#{2,3}) /;
 const levelOf = (line: string): 0 | 2 | 3 => {
@@ -510,43 +692,113 @@ const levelOf = (line: string): 0 | 2 | 3 => {
 };
 
 /**
- * A changed passage that has a `## ` or `### ` line on either side, as one block per non-blank line with the
- * marker removed (the level is kept for the caller to draw a heading). Equal line counts are diffed line against
- * line (level from the new line); otherwise the old lines come first, struck, then the new lines, added.
- * Null when the passage has no such line: the caller draws one paragraph from `diffWithBlanks`.
+ * Which new line each old one became, in order, as [old, new] indexes; a line only one side has stands alone. Where a run of changed
+ * lines keeps its count they pair in turn; where it does not, the lines sharing most words pair (never a heading with a sentence).
  */
-export function passageBlocks(oldLines: string[], newLines: string[]): PassageBlock[] | null {
-  const o = oldLines.filter((l) => l.trim() !== "");
-  const n = newLines.filter((l) => l.trim() !== "");
-  if (![...o, ...n].some((l) => levelOf(l) > 0)) return null;
-  const strip = (l: string) => l.replace(HEADING, "");
-  if (o.length === n.length) {
-    return n.map((l, i) => ({ level: levelOf(l), parts: sentenceDiff([strip(o[i]!)], [strip(l)]) }));
+function alignedLines(o: string[], n: string[]): Array<[number | undefined, number | undefined]> {
+  const out: Array<[number | undefined, number | undefined]> = [];
+  let i = 0;
+  let j = 0;
+  const kept = (end: number) => {
+    while (i < end) out.push([i++, j++]);
+  };
+  for (const [i1, i2, rep] of editsOf(o, n)) {
+    kept(i1);
+    const [r, c] = [i2 - i1, rep.length];
+    if (r === c) kept(i2);
+    else {
+      const [a, b] = [o.slice(i1, i2).map(words), rep.map(words)];
+      const score = (x: number, y: number): number => {
+        const shared = [...a[x]!].filter((w) => b[y]!.has(w)).length;
+        return !levelOf(o[i1 + x]!) === !levelOf(rep[y]!) && shared * 2 > Math.min(a[x]!.size, b[y]!.size) ? shared : 0;
+      };
+      const best = Array.from({ length: r + 1 }, () => new Array<number>(c + 1).fill(0));
+      for (let x = r - 1; x >= 0; x--)
+        for (let y = c - 1; y >= 0; y--)
+          best[x]![y] = Math.max(best[x + 1]![y]!, best[x]![y + 1]!, score(x, y) && score(x, y) + best[x + 1]![y + 1]!);
+      const [from, at] = [i, j];
+      for (let x = 0, y = 0; x < r || y < c;) {
+        if (x < r && y < c && score(x, y) && best[x]![y] === score(x, y) + best[x + 1]![y + 1]!) out.push([from + x++, at + y++]);
+        else if (x < r && (y === c || best[x]![y] === best[x + 1]![y])) out.push([from + x++, undefined]);
+        else out.push([undefined, at + y++]);
+      }
+      [i, j] = [i2, at + c];
+    }
   }
-  const whole = (l: string, change: "del" | "ins"): PassageBlock => ({
-    level: levelOf(l),
-    parts: [{ change, tokens: lineParts(strip(l)) }],
-  });
-  return [...o.map((l) => whole(l, "del")), ...n.map((l) => whole(l, "ins"))];
+  kept(o.length);
+  while (j < n.length) out.push([undefined, j++]);
+  return out;
 }
 
-/** One redline cut where the text has a blank line or starts a list item, so the items do not run together. */
+/**
+ * A changed passage that has a `## ` or `### ` line on either side, as one block per paragraph (with `joined`) or per non-blank line,
+ * the heading marker removed (the level is kept for the caller to draw a heading). Lines are matched first (`alignedLines`): a line
+ * left as it was is drawn once, a changed one as a word diff (level from the new line), an added or struck one where it falls.
+ * Null when the passage has no such line: the caller draws one paragraph from `diffWithBlanks`.
+ */
+export function passageBlocks(oldLines: string[], newLines: string[], joined = true): PassageBlock[] | null {
+  // Each line with words, and whether it runs on the line before: no blank line, heading or list marker between them.
+  const filled = (lines: string[]) =>
+    lines.flatMap((l, i) => {
+      const before = lines[i - 1]?.trim() ? lines[i - 1]! : null;
+      const runs = joined && before !== null && !levelOf(before) && !levelOf(l) && !startsBlock(l, before);
+      return l.trim() ? [{ i, l, runs }] : [];
+    });
+  const before = filled(oldLines);
+  const after = filled(newLines);
+  const o = before.map((x) => x.l);
+  const n = after.map((x) => x.l);
+  if (![...o, ...n].some((l) => levelOf(l) > 0)) return null;
+  const strip = (l: string) => l.replace(HEADING, "");
+  const out: PassageBlock[] = [];
+  // Each side's latest line in the last block: a line runs on only there.
+  let lastOld: number | undefined;
+  let lastNew: number | undefined;
+  for (const [a, b] of alignedLines(o, n)) {
+    const parts: DiffPart[] =
+      a === undefined
+        ? [{ change: "ins", tokens: lineParts(strip(n[b!]!)) }]
+        : b === undefined
+          ? [{ change: "del", tokens: lineParts(strip(o[a]!)) }]
+          : sentenceDiff([strip(o[a]!)], [strip(n[b]!)]);
+    const last = out.at(-1);
+    const runs = b === undefined ? before[a!]!.runs && lastOld === a! - 1 : after[b]!.runs && lastNew === b - 1;
+    if (runs && last && !last.level) last.parts.push({ change: "same", tokens: [{ text: " " }] }, ...parts);
+    else {
+      out.push({ level: levelOf(b === undefined ? o[a!]! : n[b]!), parts });
+      lastOld = lastNew = undefined;
+    }
+    if (a !== undefined) out.at(-1)!.line ??= before[(lastOld = a)]!.i;
+    if (b !== undefined) lastNew = b;
+  }
+  return out;
+}
+
+/** One redline cut where the text has a blank line or starts a list item, bullet, quote or table row, so those do not run together. */
 export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
   const out: PassageBlock[] = [{ level: 0, parts: [] }];
   let newline = false;
   let blank = false;
+  // Whether each side's own last piece ended its line: the other side's words may stand between a line and the blank one after it.
+  let oldEnded = false;
+  let newEnded = false;
+  let alone = false; // the line being read is one nothing joins
   for (const { change, tokens } of parts)
     for (const token of tokens)
       for (const piece of "text" in token ? (token.text.match(/[^\n]*\n|[^\n]+/g) ?? []) : [null]) {
         const block = out[out.length - 1]!;
-        if (piece === "\n") blank = true;
+        // A newline on its own is a blank line only after that side's last one: a diff may cut a line's own newline off its words.
+        if (piece === "\n") blank ||= (change !== "ins" && oldEnded) || (change !== "del" && newEnded);
         else if (
           block.parts.some((p) => p.tokens.some((t) => !("text" in t) || t.text.trim() !== "")) &&
-          (blank || (newline && piece !== null && ITEM.test(piece)))
+          (blank || (newline && piece !== null && (alone || startsBlock(piece))))
         )
           out.push({ level: 0, parts: [] });
+        if (piece !== "\n" && (newline || !block.parts.length)) alone = !!piece && MD_BLOCK.test(piece);
         if (piece !== "\n") blank = false;
         newline = !!piece?.endsWith("\n");
+        if (change !== "ins") oldEnded = newline;
+        if (change !== "del") newEnded = newline;
         const into = out[out.length - 1]!.parts;
         const last = into[into.length - 1];
         const t = piece === null ? token : { text: piece };
@@ -557,8 +809,8 @@ export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
 }
 
 /** Keep marker ownership on the new text of a redline, even when one name occurs multiple times. */
-export function editBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>): PassageBlock[] {
-  const blocks = passageBlocks(old, edit.lines) ?? [{ level: 0, parts: sentenceDiff(old, edit.lines) }];
+export function editBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>, joined = false): PassageBlock[] {
+  const blocks = passageBlocks(old, edit.lines, joined) ?? [{ level: 0, parts: sentenceDiff(old, edit.lines) }];
   if (!edit.blankOwners) return blocks;
   const owners = edit.blankOwners.flat();
   let occurrence = 0;

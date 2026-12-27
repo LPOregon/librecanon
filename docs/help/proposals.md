@@ -31,15 +31,15 @@ Your role is shown in the account menu at the top right.
 
 - **Status:** a label for where a proposal stands, such as Recommended or Not recommended. A row shows none while the proposal is still where every new one starts. *Open* on a proposal's page means its author can still change it, except its wording while the vote on an amendment to it is open; *Vote open* means its wording is frozen until the committee decides or the chair closes the vote, and a change goes in as an amendment or as wording the committee agreed. A declared minority report is frozen too. See *The path of a proposal* on a proposal's help page.
 - **#5, #A, #4.1:** the proposal's id. A letter such as #A is a working id: a name to use while the committee works, not a section or report number.
-- **amends #N** and **alternative to #N:** see *Changing a proposal, and commenting on it* on a proposal's help page.
+- **amends #N** and **competing version of #N:** see *Changing a proposal, and commenting on it* on a proposal's help page.
 - **A procedure label**, such as *Exceptional procedure*: marks a proposal that changes an article the bylaws protect with a stricter vote or a delayed start. Its page says the vote needed and where the bylaws say so.
 
 ## Finding what concerns you
 
 The chips above the list narrow it, and each shows only while it has something in it.
-**Awaiting decision** lists the open proposals the committee has not decided.
+**Awaiting decision** lists what the committee still has to decide. It leaves out anything held over to a later date and any amendment under something already settled.
 **Not yet taken up** lists the proposals still being drafted that have suggested wording waiting to be accepted or filed.
-**Mine** lists the proposals you filed and the amendments to them, leaving out any that were withdrawn.
+**Mine** lists the proposals and amendments you filed, leaving out any that were withdrawn.
 **Next call** lists what the committee has before it: proposals with the vote open and those held over to a date, a date that has passed included.
 **Decided** lists what the committee has decided in the current cycle, each proposal and amendment under the date of its own decision, newest first.
 **Updated** lists the proposals that changed since you last opened them in this browser; opening one takes it off this list.

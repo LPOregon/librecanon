@@ -22,6 +22,7 @@ import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
 import { wordingPatch } from "./stored";
+import { retitle } from "./rebase";
 import {
   HIDDEN,
   LINE_BREAKS,
@@ -284,6 +285,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   const long = lengthRefusal(draft.changes, bases);
   if (long) return long;
   if (draft.changes.length === 0 && (target.number !== null || target.question === "")) return refuse(409, "needs-wording");
+  await retitle(db, set, draft, target, bases);
   const revision = expectedRev + 1;
   const saved = await finishWrite(
     ctx,

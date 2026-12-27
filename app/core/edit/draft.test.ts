@@ -5,6 +5,7 @@ import {
   applyEdits,
   baseTextFor,
   blockingParent,
+  waitsFor,
   buildFileText,
   editChanges,
   effectiveText,
@@ -13,6 +14,7 @@ import {
   thirdDegreeWarning,
   draftKey,
   ownedDraftPrefix,
+  retypable,
   signoutClears,
   staleDrafts,
   unsentDraftAt,
@@ -157,6 +159,20 @@ describe("an amendment's edit", () => {
   });
 });
 
+describe("retypable", () => {
+  const read = { base: BYLAWS, edits: [] };
+  const conflicted = (written: Record<string, typeof read> | undefined) =>
+    ({
+      ...prop("A.a1", { bylaws: [], rules: [] }, "A"),
+      behind: { onto: "A", result: "conflict", ...(written && { written }) },
+    }) as SnapProposal;
+  it("only where every document in conflict can still be read, so an update drops none", () => {
+    expect(retypable(conflicted({ bylaws: read, rules: read }))).toBe(true);
+    expect(retypable(conflicted({ bylaws: read }))).toBe(false);
+    expect(retypable(conflicted(undefined))).toBe(false);
+  });
+});
+
 describe("a parent that is behind", () => {
   const behind = { ...prop("A", {}), behind: { onto: "adopted", result: "rebased" } } as unknown as SnapProposal;
   const child = prop("A.a1", {}, "A");
@@ -166,6 +182,22 @@ describe("a parent that is behind", () => {
     expect(blockingParent(undefined)).toBeUndefined();
     expect(ownParent(set([behind, child]), child)).toBe(behind);
     expect(ownParent(set([behind]), behind)).toBeUndefined();
+  });
+  it("says why nothing is offered, naming the one to update and what to do then", () => {
+    const who = { name: "Ida", mayPropose: true, redacted: false };
+    const why = (then: string) =>
+      `#A is behind the current text. Its author, the chair or an admin must update it before it can be ${then}.`;
+    const open = { ...behind, state: "open" } as SnapProposal;
+    const mine = { ...child, state: "open", author: "Ida" } as SnapProposal;
+    expect(waitsFor(set([open, mine]), open, who)).toBe(why("amended"));
+    expect(waitsFor(set([open, mine]), mine, who)).toBe(why("edited"));
+    expect(waitsFor(set([open, mine]), mine, { ...who, name: "Kit" })).toBe(why("amended"));
+    expect(waitsFor(set([open]), open, { ...who, mayPropose: false })).toBe("");
+    // A second-level amendment takes no amendment, so none is promised.
+    const deep = { ...open, depth: 2 } as SnapProposal;
+    expect(waitsFor(set([deep]), deep, who)).toBe("");
+    const conflicted = { ...open, behind: { onto: "adopted", result: "conflict" } } as unknown as SnapProposal;
+    expect(waitsFor(set([conflicted]), conflicted, who)).toBe("");
   });
 });
 
@@ -241,12 +273,17 @@ describe("unsentDraftAt", () => {
   const key = (target: string, span: string) => `librecanon/draft/${me}/birthday-party/bylaws/${target}/new/${span}/abc`;
   const on = set([prop("7", { bylaws: [[0, 1, ["a", "b"]]] })]);
   it("names the adopted line a draft was typed on, a proposal's lines mapped back", () => {
-    expect(unsentDraftAt(on, [key("adopted", "4-5")], me)).toEqual({ doc: "bylaws", line: 4 });
-    expect(unsentDraftAt(on, [key("7-r1", "4-5")], me)).toEqual({ doc: "bylaws", line: 3 });
+    expect(unsentDraftAt(on, [key("adopted", "4-5")], me)).toEqual({ doc: "bylaws", line: 4, start: 4, end: 5 });
+    expect(unsentDraftAt(on, [key("7-r1", "4-5")], me)).toEqual({ doc: "bylaws", line: 3, start: 3, end: 4, target: "7" });
     expect(unsentDraftAt(on, [key("9-r1", "4-5")], me)).toBeNull();
     expect(unsentDraftAt(on, [key("adopted", "4-5")], undefined)).toBeNull();
     // By line, not by the key's text: "100-101" sorts before "20-21".
-    expect(unsentDraftAt(on, [key("adopted", "100-101"), key("adopted", "20-21")], me)).toEqual({ doc: "bylaws", line: 20 });
+    expect(unsentDraftAt(on, [key("adopted", "100-101"), key("adopted", "20-21")], me)).toEqual({
+      doc: "bylaws",
+      line: 20,
+      start: 20,
+      end: 21,
+    });
   });
 });
 

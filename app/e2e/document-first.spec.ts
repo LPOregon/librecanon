@@ -33,15 +33,12 @@ for (const [who, hint] of [
 test("a signed-out visitor sees no selection hint", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await expect(page.getByText("Adopted text", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Select text to/)).toHaveCount(0);
+  await expect(page.getByText(/select text to comment/i)).toHaveCount(0);
 });
 
 test("with one set, #/ at any time lands on its text and Back does not bounce off it", async ({ page }) => {
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
+  await patch(page, (json) => {
     json.sets = json.sets.filter((s: { id: string }) => s.id === "birthday-party");
-    await route.fulfill({ response: res, json });
   });
   await page.goto("/#/birthday-party/p/1");
   await page
@@ -56,12 +53,13 @@ test("with one set, #/ at any time lands on its text and Back does not bounce of
 test("with one set, #/ asked for before the record has loaded does not trap Back either", async ({ page }) => {
   let release = () => {};
   const loaded = new Promise<void>((done) => (release = done));
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
+  await patch(page, (json) => {
     json.sets = json.sets.filter((s: { id: string }) => s.id === "birthday-party");
+  });
+  // Registered last, so it runs first: the read is held here, then falls back to the patch.
+  await page.route("**/data/snapshot.json", async (route) => {
     await loaded;
-    await route.fulfill({ response: res, json });
+    await route.fallback();
   });
   await page.goto("/#/birthday-party/p/1");
   await page
@@ -111,7 +109,7 @@ test("a selection inside a change offers Comment and no Amend", async ({ page })
 test("notes on proposals for the same words name each other, and Show only this leaves one in the text", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await openNote(page, "5-alt");
-  await expect(card(page, "5-alt")).toContainText("Competes with #5.");
+  await expect(card(page, "5-alt")).toContainText("Competes with #5: both change the same place in the text.");
   await expect(page.locator('.doc [data-owners~="5"]').first()).toBeVisible();
   await card(page, "5-alt").getByRole("button", { name: "Show only this" }).click();
   await expect(page.locator('.doc [data-owners~="5"]')).toHaveCount(0);
@@ -195,7 +193,25 @@ test("a saved idea shows as an Idea card with its redline, and no trace in Combi
   await expect(idea.locator("ins")).toHaveText("one-third");
   await expect(idea).not.toContainText("11111111");
   await page.goto("/#/birthday-party/combine");
+  await expect(page.getByRole("heading", { name: "Combined text" })).toBeVisible();
   await expect(page.getByText("one-third")).toHaveCount(0);
+});
+
+test("a tall card under a heading leaves no blank space between the heading and its text", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await mockIdea(page);
+  await page.goto("/#/birthday-party/text");
+  const card = page.locator(".margin-card", { hasText: "Quorum idea" });
+  await expect(card).toBeVisible();
+  const head = page.locator(".sec-head", { has: card });
+  const title = (await head.locator("h2, h3").first().boundingBox())!;
+  const box = (await card.boundingBox())!;
+  const next = (await head.locator("+ *").boundingBox())!;
+  // In the text column, straight under the heading, with the text straight under it.
+  expect(box.x).toBeLessThanOrEqual(title.x + 1);
+  expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+  expect(next.y - (box.y + box.height)).toBeLessThanOrEqual(32);
 });
 
 test("a comment on a section that already has a card is written above it, not under it", async ({ page }) => {
@@ -247,9 +263,22 @@ test("a filed idea is a link, not an Idea card, and its redline is gone", async 
   await expect(page.getByRole("link", { name: "Quorum idea" })).toBeVisible();
 });
 
+test("a filed idea whose proposal has its note right there is not linked a second time", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  const idea = await mockIdea(page);
+  const doc = (await (await page.request.get("/data/snapshot.json")).json()).sets[0].documents[0];
+  const at = (doc.base.text as string).split("\n").findIndex((l) => l.startsWith("Executive Committee members must be"));
+  const filed = { ...idea, changes: undefined, anchor: { ...idea.anchor, start: at, end: at + 1 }, filed: { id: "1", number: 1 } };
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { dataVersion: 1, ideas: [filed] } }));
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator('.margin-card[data-proposal-id="1"]')).toBeVisible();
+  await expect(page.getByRole("link", { name: "Quorum idea" })).toHaveCount(0);
+});
+
 test("a signed-out reader sees no Idea card", async ({ page }) => {
   await mockIdea(page);
   await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".doc .line").first()).toBeVisible();
   await expect(page.locator(".margin-card", { hasText: "Quorum idea" })).toHaveCount(0);
 });
 
@@ -299,4 +328,70 @@ test("a changed heading keeps its … on the heading's line", async ({ page }) =
   const dots = (await head.locator(":scope > .is-icon").boundingBox())!;
   expect(Math.abs(dots.y - heading.y)).toBeLessThan(1);
   expect(dots.y + dots.height).toBeLessThan(heading.y + heading.height + 1);
+});
+
+test("words added at the end of a struck passage stay on the text with proposed changes", async ({ page }) => {
+  // #2 adds its sentence after line 155, the end of Sec. 5; #6 is made to strike that last line.
+  await patch(page, (json) => {
+    proposal(json, "6").edits = { bylaws: [[155, 156, []]] };
+  });
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".doc del", { hasText: "A quorum of the Executive Committee" })).toBeVisible();
+  await expect(page.locator(".doc ins", { hasText: "The Secretary shall send draft minutes" })).toBeVisible();
+});
+
+test("competing versions of several paragraphs are listed paragraph by paragraph", async ({ page }) => {
+  const adopted = "A member may resign at any time by written notice to the Secretary.";
+  await patch(page, (json) => {
+    const at: number = json.sets
+      .find((s: any) => s.id === "birthday-party")
+      .documents[0].base.text.split("\n")
+      .indexOf(adopted);
+    proposal(json, "4.0").edits = { bylaws: [[at, at + 1, ["Alpha one.", "", "Alpha two."]]] };
+    proposal(json, "4.1").edits = { bylaws: [[at, at + 1, ["Beta one.", "", "Beta two."]]] };
+  });
+  await page.goto("/#/birthday-party/text");
+  const contested = page.locator(".doc p", { hasText: adopted });
+  await contested.getByRole("button", { name: "2 proposed versions" }).click();
+  // Each version is a redline against the adopted words, one block for each of its paragraphs.
+  for (const [n, name] of ["Alpha", "Beta"].entries()) {
+    const version = contested.locator(".version").nth(n);
+    await expect(version.locator(".version-text")).toHaveCount(2);
+    await expect(version.locator(".version-text ins")).toHaveText([`${name} one.`, `${name} two.`]);
+  }
+});
+
+test("a version that only adds a sentence to a contested section is that one insertion", async ({ page }) => {
+  const adopted = "A member may resign at any time by written notice to the Secretary.";
+  await patch(page, (json) => {
+    const lines: string[] = json.sets.find((s: any) => s.id === "birthday-party").documents[0].base.text.split("\n");
+    const at = lines.indexOf(adopted);
+    // #4.0 strikes the section, heading and all, so #4.1's version is drawn with the heading too.
+    proposal(json, "4.0").edits = { bylaws: [[at - 2, at + 2, []]] };
+    proposal(json, "4.1").edits = { bylaws: [[at, at + 1, [adopted, "Alpha added."]]] };
+  });
+  await page.goto("/#/birthday-party/text");
+  await page.getByRole("button", { name: "2 proposed versions · #4.0 #4.1" }).click();
+  const version = page.locator('.doc .version[data-owners="4.1"]');
+  await expect(version.locator("del")).toHaveCount(0);
+  await expect(version.locator("ins")).toHaveText(["Alpha added."]);
+  await expect(version.locator("strong")).toHaveText(["Sec. 6. Resignation from Membership"]);
+  await expect(version.locator(".version-text")).toHaveCount(2);
+});
+
+test("a Section/Plank document names its headings by those words in the heading menu and the contents", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await patch(page, (json) => {
+    const doc = json.sets.find((s: any) => s.id === "birthday-party").config.documents[0];
+    doc.structure = { ...doc.structure, level1: "Section", level2: "Plank" };
+  });
+  await page.goto("/#/birthday-party/text");
+  await page.getByRole("button", { name: "More about Article I – Name" }).click();
+  await expect(page.locator(":popover-open").getByRole("button", { name: "Comment on this section" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "More about Sec. 6. Resignation from Membership" }).click();
+  await expect(page.locator(":popover-open").getByRole("button", { name: "Comment on this plank" })).toBeVisible();
+  await expect(page.locator(".toc summary", { hasText: "Planks of Article" }).first()).toBeAttached();
+  await expect(page.locator(".toc summary", { hasText: "Sections of" })).toHaveCount(0);
 });

@@ -233,6 +233,34 @@ describe("redactSnapshot", () => {
     });
   });
 
+  it("keeps the wording an amendment in conflict is read by, and nothing else of its `behind`", () => {
+    const s = snapshot();
+    const extra = { by: "S-author", fingerprint: "S-fingerprint" };
+    s.sets[0]!.proposals[0]!.behind = {
+      onto: "P",
+      result: "conflict",
+      written: { bylaws: { base: "# T\n\nParent wording (prose stays).\n", edits: [[2, 3, ["Own wording (prose stays)."]]], ...extra } },
+      ...extra,
+    };
+    const [p] = redactSnapshot(s).sets[0]!.proposals;
+    expect(p?.behind).toEqual({
+      onto: "P",
+      result: "conflict",
+      written: { bylaws: { base: "# T\n\nParent wording (prose stays).\n", edits: [[2, 3, ["Own wording (prose stays)."]]] } },
+    });
+    expect(JSON.stringify(p)).not.toContain("S-");
+  });
+
+  it("keeps the wording an amendment already in its parent addressed, and nothing else of its `behind`", () => {
+    const s = snapshot();
+    const extra = { by: "S-author", fingerprint: "S-fingerprint" };
+    const read = { base: "# T\n\nParent wording (prose stays).\n", edits: [[2, 3, ["Own wording (prose stays)."]]] as never };
+    s.sets[0]!.proposals[0]!.behind = { onto: "P", result: "empty", included: { bylaws: { ...read, ...extra } }, ...extra };
+    const [p] = redactSnapshot(s).sets[0]!.proposals;
+    expect(p?.behind).toEqual({ onto: "P", result: "empty", included: { bylaws: read } });
+    expect(JSON.stringify(p)).not.toContain("S-");
+  });
+
   it("drops an origin that credits a suggester by name, written before the instance was redacted, and keeps any other", () => {
     const withOrigin = (origin: string) => {
       const s = snapshot();

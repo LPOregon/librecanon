@@ -70,3 +70,10 @@ export function setUnitWords(docs: readonly Pick<DocDef, "structure">[]): { top:
 }
 
 export const capitalize = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
+
+/** A heading and everything under it: up to the next heading of the same or a higher rank, so its own subheadings go with it. */
+export function strikeRange(lines: readonly string[], line: number): [number, number] {
+  const rank = /^#+/.exec(lines[line] ?? "")?.[0]?.length ?? 6;
+  const next = lines.findIndex((l, i) => i > line && (/^(#{1,6})\s/.exec(l)?.[1]?.length ?? 7) <= rank);
+  return [line, next === -1 ? lines.length : next];
+}

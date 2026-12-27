@@ -1,9 +1,10 @@
 <script lang="ts">
   // Draws `drawnBlocks` (core/drawn): adopted text with every proposed change in place, one paragraph per block.
   import type { Snippet } from "svelte";
-  import type { DrawnBlock, DrawnPiece, OwnedPart } from "../core/drawn";
+  import { versionBlocks, withItem, type DrawnBlock, type DrawnPiece, type OwnedPart } from "../core/drawn";
   import { versionsText } from "../core/edit/inline";
   import type { Edit } from "../core/merge/merge";
+  import { plainLine } from "../core/outline";
   import { lineParts, peeled, separated, sentenceDiff, type BlankPart } from "../core/redline";
 
   let {
@@ -47,6 +48,7 @@
   const here = (id: string, [lo, hi]: [number, number]): Edit[] =>
     (edits.get(id) ?? []).filter((e) => (e[0] === e[1] ? e[0] >= lo && e[0] <= hi : e[0] < hi && e[1] > lo)) as Edit[];
   const gapBefore = (parts: OwnedPart[], i: number) => parts[i]!.change === "ins" && parts[i - 1]?.change === "del";
+  const drawn = $derived(withItem(blocks, base, current));
 </script>
 
 {#snippet words(tokens: BlankPart[])}{#each tokens as t, i (i)}{#if "blank" in t}<span class="blank is-empty">
@@ -61,6 +63,20 @@
         part.tokens,
       )}{/if}{/each}{/snippet}
 
+{#snippet marked(parts: OwnedPart[])}
+  {#each parts as part, k (k)}{@const [lead, run, tail] = peeled(
+      parts,
+      k,
+    )}{#if gapBefore(parts, k)}{" "}{/if}{#if part.change === "del"}{lead}<del
+        class:is-space={part.tokens.every((t) => !("blank" in t) && t.text.trim() === "")}
+        data-owners={part.owners.join(" ")}
+      >
+        {@render words(run)}
+      </del>{tail}{:else if part.change === "ins"}{lead}<ins data-owners={part.owners.join(" ")}>
+        {@render words(run)}
+      </ins>{tail}{:else}{@render words(part.tokens)}{/if}{/each}
+{/snippet}
+
 {#snippet pieces(b: DrawnBlock, key: number)}
   <!-- No stray whitespace between these: the paragraph's textContent is what a selection quotes and counts occurrences in. -->
   {#each b.pieces as piece, i (i)}{@const ids = owners(piece)}{#if i > 0}{" "}{/if}<span
@@ -71,37 +87,41 @@
       data-base-end={ids.length && !idPrefix ? piece.base[1] : undefined}
     >
       {#if piece.kind === "parts"}
-        {#each piece.parts as part, k (k)}{@const [lead, run, tail] = peeled(
-            piece.parts,
-            k,
-          )}{#if gapBefore(piece.parts, k)}{" "}{/if}{#if part.change === "del"}{lead}<del
-              class:is-space={part.tokens.every((t) => !("blank" in t) && t.text.trim() === "")}
-              data-owners={part.owners.join(" ")}
-            >
-              {@render words(run)}
-            </del>{tail}{:else if part.change === "ins"}{lead}<ins data-owners={part.owners.join(" ")}>
-              {@render words(run)}
-            </ins>{tail}{:else}{@render words(part.tokens)}{/if}{/each}
+        {@render marked(piece.parts)}
       {:else}
         {@const stack = `${key}:${i}`}
-        {@const now = piece.sides.find((s) => s.id === current)}
-        <span class="contested" data-owners={now?.id ?? ids.join(" ")}>
-          {#if now}{@render version(piece, now)}{:else}{@render words(lineParts(base.slice(...piece.base).join(" ")))}{/if}
-        </span>
-        <span class="versions-menu no-print">
-          <button type="button" class="btn is-plain" aria-expanded={openStacks.has(stack)} onclick={() => toggle(stack)}>
-            {piece.sides.length} proposed versions
-          </button>
-        </span>
+        {@const now = piece.of ? undefined : piece.sides.find((s) => s.id === current)}
+        <span class="contested" data-owners={now?.id ?? (piece.shows ? current : ids.join(" "))}>
+          {#if piece.shows}{@render marked(piece.shows)}{:else if now}{@render version(piece, now)}{:else}{@render words(
+              lineParts(
+                base
+                  .slice(...piece.base)
+                  .map(plainLine)
+                  .join(" "),
+              ),
+            )}{/if}
+        </span>{#if !piece.quiet}{" "}<span class="versions-menu no-print">
+            <button type="button" class="btn is-plain" aria-expanded={openStacks.has(stack)} onclick={() => toggle(stack)}>
+              {piece.sides.length} proposed versions · {piece.sides.map((s) => `#${s.id}`).join(" ")}
+            </button>
+          </span>{/if}
       {/if}
     </span>{#if piece.kind === "versions" && openStacks.has(`${key}:${i}`)}
       <span class="versions no-print">
         {#each piece.sides as side (side.id)}
           <span class="version" data-owners={side.id}>
             <span class="meta">{authorOf(side.id)} · <span class="id">#{side.id}</span></span>
-            <span class="version-text">
-              {@render version(piece, side)}
-            </span>
+            {#if piece.of}
+              {#each versionBlocks(base, piece.of, side) as v, j (j)}
+                <span class="version-text">
+                  {#if v.level}<strong>{@render marked(v.parts)}</strong>{:else}{@render marked(v.parts)}{/if}
+                </span>
+              {/each}
+            {:else}
+              <span class="version-text">
+                {@render version(piece, side)}
+              </span>
+            {/if}
             {#if onShowOnly}
               <button
                 type="button"
@@ -113,13 +133,13 @@
             {/if}
           </span>
         {/each}
-        {#each versionsText( base, piece.sides.map((s) => [s.id, here(s.id, piece.base)]) ) as sentence (sentence)}
+        {#each versionsText( base, piece.sides.map((s) => [s.id, here(s.id, piece.of ?? piece.base)]) ) as sentence (sentence)}
           <span class="meta" data-owners={piece.sides.map((s) => s.id).join(" ")}>{sentence}</span>
         {/each}
       </span>{/if}{/each}
 {/snippet}
 
-{#each blocks as b, n (n)}
+{#each drawn as b, n (n)}
   {#if b.level === 0}
     <p data-para={paraOf(b)}>{@render pieces(b, n)}</p>
     {#if b.line !== null}{@render after?.(b.line)}{/if}

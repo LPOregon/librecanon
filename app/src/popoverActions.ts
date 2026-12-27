@@ -11,6 +11,7 @@ import {
 } from "../core/edit/selection";
 import { mayComment, mayPropose, type PassageResume, type Session } from "../core/session";
 import type { SetSnapshot, SnapProposal } from "../core/snapshot";
+import { amendable } from "../core/chairStep";
 import { effectiveText, ownParent } from "../core/edit/draft";
 import { splitlines } from "../core/merge/merge";
 import { editsOf } from "../core/merge/difflib";
@@ -42,8 +43,9 @@ export function passageSource(set: SetSnapshot, pick: PassageResume["pick"], sou
   return JSON.stringify([doc.base.sha, sources]);
 }
 
-/** A passed-first proposal is ratified as it stands and a declared minority report keeps its signers' words, so neither is amended (SPEC §5). */
-const amendable = (p: SnapProposal): boolean => p.state === "open" && p.passedFirst === undefined && !p.minorityReport;
+// The line under Suggest wording and Amend in the sentence menu, and their tooltips in a proposal's actions (SPEC §9).
+export const SUGGEST_HINT = "Offer the author different wording. The author decides whether to use it.";
+export const AMEND_HINT = "File your own change to this proposal. The committee decides, not the author.";
 
 export function selectionActions(o: {
   set: SetSnapshot;
@@ -100,10 +102,17 @@ export function selectionActions(o: {
           relative && parent
             ? editsOf(splitlines(effectiveText(set, parent, doc)), splitlines(effectiveText(set, p, doc)))
             : (p.edits[doc] ?? []);
-        const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)), edits);
+        const seeds = changedSeeds(
+          set,
+          p,
+          doc,
+          (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)),
+          edits,
+          relative ? parent : undefined,
+        );
         out.push({
           label: `Amend #${p.id}`,
-          hint: "Change this proposal with your own wording.",
+          hint: AMEND_HINT,
           run: () => amend(p, (seeds.length > 0 ? seeds : changedSeeds(set, p, doc)).map(withHighlight)),
           more: true,
         });
@@ -125,7 +134,7 @@ export function selectionActions(o: {
     if (amendable(parent) && o.amend && mayPropose(who, set.id))
       out.push({
         label: `Amend #${parent.id}`,
-        hint: "Change this proposal with your own wording.",
+        hint: AMEND_HINT,
         run: () => o.amend!(parent, [seed]),
         more: true,
       });

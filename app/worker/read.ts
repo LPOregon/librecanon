@@ -341,6 +341,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
       "withoutObjection",
       "consensus",
       "asAmended",
+      "keptOut",
       "reconsiders",
       "boundRev",
       "wording",
@@ -510,7 +511,8 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     (!isObj(supplement) ||
       typeof supplement["final"] !== "string" ||
       typeof supplement["previous"] !== "string" ||
-      !strings(supplement["changed"]))
+      !strings(supplement["changed"]) ||
+      !strings(supplement["removed"]))
   )
     throw new Error("edition supplement unreadable");
   return {
@@ -539,6 +541,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
         final: supplement["final"] as string,
         previous: supplement["previous"] as string,
         changed: supplement["changed"] as string[],
+        removed: supplement["removed"] as string[],
       },
     }),
   };

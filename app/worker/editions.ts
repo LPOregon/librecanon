@@ -127,6 +127,8 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
     payload.supplement = {
       final: final.slug,
       previous: previous.slug,
+      // A dropped recommendation may still be printed, as a minority report on its own decision.
+      removed: older.package.filter((id) => !payload.package.includes(id)),
       changed: payload.proposals
         .filter((p) => changed.has(p.id))
         .map((p) => p.id)

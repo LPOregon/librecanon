@@ -5,10 +5,13 @@
   // busy, error and recovery handling stay in one place.
   import { tick, untrack } from "svelte";
   import { loadRoster, refusalText, type Person, type WriteRequest } from "../../core/client";
-  import { countOf, rollTally, standingDecision, tallyWords } from "../../core/decision";
+  import { countOf, otherSide, rollTally, standingDecision, tallyWords } from "../../core/decision";
+  import { loadSuggestionActivity } from "../../core/passageClient";
+  import { markOwnActivity } from "../../core/proposalActivity";
+  import { goesWith, withdrawWarning } from "../../core/waiting";
   import { session } from "../../core/session";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
-  import { eligibleStatuses } from "../../core/proposalView";
+  import { competingChoices, eligibleStatuses } from "../../core/proposalView";
   import { countOk as countOkOf, countReason, noVotes as noVotesOf, voteCount as voteCountOf, dateProblem } from "../../core/voteForm";
   import type { Correction, Placement, SetSnapshot, SnapProposal, StatusEntry } from "../../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
@@ -30,7 +33,7 @@
     proposal: SnapProposal;
     isChair: boolean;
     isAuthor: boolean;
-    act: (label: string, request: WriteRequest) => Promise<boolean>;
+    act: (label: string, request: WriteRequest, confirmed?: () => void) => Promise<boolean>;
     /** The code of the last write the Worker refused, for the sheets that answer one refusal themselves. */
     lastRefusal: () => string | null;
     busy: boolean;
@@ -70,7 +73,7 @@
   // What the placement sheet was opened on: the vote applies to that decision, wording and placement history, or is refused (SPEC §5).
   let placeTarget = { decision: 0, revision: 0, expected: 0 };
   let correctOpen = $state(false);
-  let correcting = $state<{ id: string; label: string; expected: number } | null>(null);
+  let correcting = $state<{ id: string; label: string; expected: number; was: Parameters<typeof otherSide>[0] } | null>(null);
   let corrReason = $state("");
   let corrSource = $state("");
   // A refusal keeps the sheet's draft for the next open of the same sheet (and, for a correction, the same record).
@@ -131,6 +134,14 @@
   );
   const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
   const noVotes = $derived(noVotesOf(manner, counts, rollNow));
+  // The typed count turns the result round from the one recorded: the warning is up, and the next press sends it (SPEC §5).
+  let crossing = $state(false);
+  let crossingNote = $state<HTMLElement>();
+  const typedCount = $derived(JSON.stringify(voteCountOf(manner, counts, rollNow)));
+  $effect(() => {
+    void [typedCount, correcting];
+    untrack(() => (crossing = false));
+  });
   const decisionOk = $derived(manner !== "" && (manner !== "tally" || countOk) && !noVotes);
   const openVote = (kind: string, start: typeof manner): boolean => {
     const kept = keptVote === kind;
@@ -176,7 +187,7 @@
         if (rollPeople.length > 0) rollVotes = Object.fromEntries(rollPeople.map((x) => [x.id, rollSeed.get(x.name) ?? "absent"]));
       }
     }
-    correcting = { id: e.id, label, expected: Number(e.corrections?.at(-1)?.id ?? 0) };
+    correcting = { id: e.id, label, expected: Number(e.corrections?.at(-1)?.id ?? 0), was: e };
     correctOpen = true;
   };
   export const openAlternatives = () => {
@@ -193,6 +204,25 @@
   let withdrawOpen = $state(false);
   let wdAction = $state<"withdraw" | "restore">("withdraw");
   let wdNote = $state(""); // why someone other than the author acts on their draft
+  const wdTakes = $derived(withdrawOpen && wdAction === "withdraw" ? goesWith(set, proposal) : []);
+  /** Open suggestions that go too; undefined while they are being read, null when they could not be. */
+  let wdSuggestions = $state<number | null | undefined>();
+  async function countSuggestions() {
+    const [setId, number] = [set.id, proposal.number];
+    wdSuggestions = undefined;
+    let count: number | null = null;
+    try {
+      const rows = await loadSuggestionActivity(
+        setId,
+        [number, ...goesWith(set, proposal).map((c) => c.number)],
+        AbortSignal.timeout(15000),
+      );
+      if (rows) count = [...rows.values()].flat().filter((s) => s.open).length;
+    } catch {
+      /* Said on the sheet. */
+    }
+    if (proposal.number === number) wdSuggestions = count;
+  }
   /**
    * The opener was disabled while the write ran, so the dialog's own focus return found nothing: look it up fresh (the list re-rendered).
    * An unknown outcome leaves focus to the recovery notice; with no enabled opener it goes to the "More actions" button, then the page.
@@ -210,25 +240,29 @@
       document.querySelector<HTMLElement>("main")
     )?.focus();
   };
-  const submitStatus = (proposal: { number: number; revision: number }) => {
+  const submitStatus = (proposal: { number: number; revision: number; status: string }) => {
     const status = statusId;
+    const was = proposal.status;
     if (!status) return;
     statusOpen = false;
     const tally =
       stYes.trim() !== "" || stNo.trim() !== "" || stAbs.trim() !== ""
         ? { yes: Number(stYes) || 0, no: Number(stNo) || 0, abstain: Number(stAbs) || 0 }
         : undefined;
-    void act("Status recorded.", (post) =>
-      post("/api/status", {
-        set: set.id,
-        number: proposal.number,
-        event: "status",
-        status,
-        date: stDate.trim() || today(), // never left to the Worker's UTC day: that reads as tomorrow in the evening
-        ...(stNote.trim() && { note: stNote.trim() }),
-        ...(stBallot.trim() && { ballot: stBallot.trim() }),
-        ...(tally && { tally }),
-      }),
+    void act(
+      "Status recorded.",
+      (post) =>
+        post("/api/status", {
+          set: set.id,
+          number: proposal.number,
+          event: "status",
+          status,
+          date: stDate.trim() || today(), // never left to the Worker's UTC day: that reads as tomorrow in the evening
+          ...(stNote.trim() && { note: stNote.trim() }),
+          ...(stBallot.trim() && { ballot: stBallot.trim() }),
+          ...(tally && { tally }),
+        }),
+      () => void markOwnActivity(set.id, proposal.number, "status", status, was),
     ).then((saved) => refocus(saved));
   };
 
@@ -257,10 +291,16 @@
       if (["stale-decision", "stale-placement", "not-decided", "not-in-package"].includes(lastRefusal() ?? "")) await reread();
     });
   };
-  const submitCorrection = (proposal: { number: number }) => {
+  const submitCorrection = (proposal: SnapProposal) => {
     const target = correcting!;
+    const count = voteCount();
+    if (!crossing && otherSide(target.was, "roll" in count ? rollTally(count.roll!) : count.tally!)) {
+      crossing = true;
+      void tick().then(() => crossingNote?.focus());
+      return;
+    }
     correctOpen = false;
-    void act("Count corrected.", (post) =>
+    void act(`Count on #${proposal.id} corrected. The placement is unchanged.`, (post) =>
       post(`/api/proposal/${proposal.number}/correction`, {
         set: set.id,
         corrects: Number(target.id),
@@ -268,10 +308,12 @@
         reason: corrReason.trim(),
         source: corrSource.trim(),
         date: stDate.trim() || today(), // never left to the Worker's UTC day: that reads as tomorrow in the evening
-        ...voteCount(),
+        ...count,
       }),
-    ).then((saved) => {
+    ).then(async (saved) => {
       keptVote = saved ? null : `correction ${target.id}`;
+      // Someone else's correction came first: read it, so the next open compares with the count that stands.
+      if (["stale-correction", "count-unchanged"].includes(lastRefusal() ?? "")) await reread();
     });
   };
 
@@ -293,6 +335,7 @@
     wdAction = action;
     wdNote = "";
     withdrawOpen = true;
+    if (action === "withdraw") void countSuggestions();
   };
 </script>
 
@@ -550,6 +593,10 @@
         oninput={(e) => (stDate = e.currentTarget.value)}
       />{#if dateInvalid}<span class="error" id="corr-date-error" aria-hidden="true">Date of the correction {dateError}.</span>{/if}
     </label>
+    {#if crossing}<p class="notice" role="alert" tabindex="-1" bind:this={crossingNote}>
+        This count gives the opposite result to the one recorded. Correcting the count leaves the placement as it is. If the placement is
+        wrong, record a new placement vote.
+      </p>{/if}
   </div>
 </Sheet>
 {#snippet correctFooter()}
@@ -564,15 +611,22 @@
       !corrSource.trim() ||
       (manner !== "tally" && manner !== "roll") ||
       !decisionOk}
-    onclick={() => submitCorrection(proposal)}
+    onclick={(e) => e.detail < 2 && submitCorrection(proposal)}
   >
-    Correct the count
+    {crossing ? "Correct the count anyway" : "Correct the count"}
   </button>
 {/snippet}
 <Sheet bind:open={withdrawOpen} title="{wdAction === 'restore' ? 'Restore' : 'Withdraw'} #{proposal.id}?" footer={withdrawFooter}>
-  {#if wdAction === "withdraw"}<p>
-      It stays in the record, marked withdrawn, and its amendments go with it. You can restore it later in this cycle.
-    </p>
+  {#if wdAction === "withdraw"}
+    {@const warning = withdrawWarning(
+      proposal.id,
+      wdTakes.map((c) => c.id),
+      wdSuggestions ?? 0,
+    )}
+    <p>It stays in the record, marked withdrawn. You can restore it later in this cycle.</p>
+    {#if warning}<p class="notice">{warning}</p>{/if}
+    {#if wdSuggestions === undefined}<p class="meta">Checking for suggested wording…</p>{/if}
+    {#if wdSuggestions === null}<p class="meta">Couldn’t check for suggested wording.</p>{/if}
   {:else}<p>It returns to the list with the status and wording it had when it was withdrawn. Its history shows both steps.</p>{/if}
   {#if !isAuthor}
     <p class="help">Say why you are acting on someone else's draft.</p>
@@ -588,7 +642,7 @@
   <button
     type="button"
     class={wdAction === "restore" ? "btn is-primary" : "btn is-danger"}
-    disabled={busy || blocked || (!isAuthor && !wdNote.trim())}
+    disabled={busy || blocked || (!isAuthor && !wdNote.trim()) || (wdAction === "withdraw" && wdSuggestions === undefined)}
     onclick={() => {
       withdrawOpen = false;
       void act(wdAction === "restore" ? "Restored." : "Withdrawn.", (post) =>
@@ -611,11 +665,8 @@
   </button>
 {/snippet}
 <Sheet bind:open={altOpen} title="Competing versions of #{proposal.id}" footer={altFooter}>
-  <p>
-    A competing version is a separate proposal the committee chooses between, one or the other. Amending changes a proposal's wording
-    instead.
-  </p>
-  {#each set.proposals.filter((x) => x.id !== proposal.id && !x.parentId && (x.state === "open" || altPicked.includes(x.id))) as x (x.id)}
+  <p class="help">Each of these is a separate proposal for the same place in the text. To change a proposal's wording, amend it.</p>
+  {#each competingChoices(set, proposal, [...proposal.alternatives, ...altPicked]) as x (x.id)}
     <label class="tick-row">
       <input
         class="check"

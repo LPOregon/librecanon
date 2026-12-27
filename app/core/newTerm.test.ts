@@ -228,9 +228,22 @@ it("makes the cycle's cut and withdrawn proposals readable with all wording, eve
   expect(out).toContain("    Newest.");
   expect(out).toContain("    New rationale");
   expect(out).toContain("Adoption condition: After \\#2");
-  expect(out).toContain("Alternatives: C");
+  expect(out).toContain("Competing versions: C");
   expect(out).toContain("Blank n: Days · Options: 10");
   expect(out.indexOf("#### Revision 1")).toBeLessThan(out.indexOf("#### Revision 2"));
+});
+
+it("writes an amended decision's event as its status's configuration words it", async () => {
+  const event = backup.statusEvents[0]! as Record<string, unknown>;
+  event["as_amended"] = 1;
+  try {
+    const cut: CycleArchive = { ...receipt, included: [1], statuses: [["keep", "Declined", true]] };
+    expect((await packaged(cut)).entries["proposals.md"]).toContain("Declined · with its amendments");
+    const kept: CycleArchive = { ...receipt, included: [1], statuses: [["keep", "Keep", false]] };
+    expect((await packaged(kept)).entries["proposals.md"]).toContain("Keep · as amended");
+  } finally {
+    delete event["as_amended"];
+  }
 });
 
 it("packages the backup and readable records with the rendered edition views", async () => {

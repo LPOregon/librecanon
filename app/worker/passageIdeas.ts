@@ -18,6 +18,7 @@ import {
 import type { D1, D1Statement } from "./d1";
 import { alternativesRefusal, baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Draft } from "./propose";
 import { privately, refuse, type ReadDeps } from "./read";
+import { retitle } from "./rebase";
 import { scheduleAutoReview } from "./review";
 import { commitStored, filingPatch, revisionOnly, type Patch } from "./stored";
 import {
@@ -170,6 +171,8 @@ type SummaryRow = Pick<
   earlier_text?: string | null;
   changes_json?: string | null;
   worded?: number;
+  filed_for_you?: number;
+  mine?: number;
   reply_count?: number;
   suggestion_json?: string | null;
 };
@@ -238,6 +241,8 @@ function summary(row: SummaryRow): IdeaSummary {
     resolvedAt: row.resolved_at,
     ...(row.quote !== null && { quote: row.quote }),
     filed: row.number === null ? null : { id: row.id, number: row.number },
+    ...(row.filed_for_you === 1 && { filedForYou: true as const }),
+    ...(row.mine === 1 && { mine: true as const }),
     ...(row.reply_count && { replyCount: row.reply_count }),
     ...(earlierExcerpt && { earlierExcerpt }),
     ...(wording.length && { changes: wording }),
@@ -310,7 +315,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         signed,
         db
           .prepare(
-            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.quote, i.resolved_at, b.text AS earlier_text, CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN r.changes_json END AS changes_json, p.number IS NULL AND i.resolved_at IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(r.changes_json) e WHERE json_extract(e.value, '$.docId') = i.doc_id) AS worded, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
+            `SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.quote, i.resolved_at, b.text AS earlier_text, CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN r.changes_json END AS changes_json, p.number IS NULL AND i.resolved_at IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(r.changes_json) e WHERE json_extract(e.value, '$.docId') = i.doc_id) AS worded, EXISTS (SELECT 1 FROM proposal_revisions a JOIN proposal_revisions z ON z.set_id = a.set_id AND z.proposal_id = a.proposal_id AND z.rev = p.filed_rev WHERE a.set_id = p.set_id AND a.proposal_id = p.id AND a.rev = 1 AND a.editor_fingerprint = ?1 AND z.editor_fingerprint <> ?1) AS filed_for_you, (p.number IS NULL AND p.proposer_fingerprint = ?1) AS mine, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
             CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN (SELECT json_object('doc_id', s.doc_id, 'source_sha', s.source_sha, 'start_line', s.start_line, 'end_line', s.end_line, 'start_column', s.start_column, 'end_column', s.end_column, 'replacement', s.replacement)
               FROM passage_suggestions s WHERE s.set_id = p.set_id AND s.proposal_id = p.id AND s.doc_id = i.doc_id AND s.source_rev <= p.current_rev
               AND NOT EXISTS (SELECT 1 FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev > s.source_rev AND w.rev <= p.current_rev AND w.reason <> 'relate')
@@ -622,6 +627,7 @@ export async function editIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
   const draft = { ...sent, changes: changed(sent.changes, bases) };
   // An idea holds a question or wording: one with neither says nothing, and a backup holding it would not restore.
   if (draft.changes.length === 0 && row.question === "") return refuse(409, "needs-wording");
+  await retitle(db, set, draft, row, bases);
   const revision = row.rev + 1;
   return finishWrite(
     ctx,
@@ -826,7 +832,7 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
       db.prepare("SELECT role FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2").bind(fingerprint, set),
       db
         .prepare(
-          `SELECT p.number, p.proposer_fingerprint, ${PROPOSER_VOTES} AS proposer_votes, s.suggestion_id, s.author_name, (s.author_fingerprint = ?1) AS mine, s.reviewed_at, s.applied_rev, s.offered_id, s.withdrawn, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = s.set_id AND r.proposal_id = s.proposal_id AND r.rev = s.applied_rev) AS applied_reason FROM passage_suggestions s
+          `SELECT p.number, p.proposer_fingerprint, ${PROPOSER_VOTES} AS proposer_votes, s.suggestion_id, s.author_name, (s.author_fingerprint = ?1) AS mine, s.doc_id, s.source_sha, s.start_line, s.end_line, s.start_column, s.end_column, s.excerpt, s.replacement, s.reviewed_at, s.applied_rev, s.offered_id, s.withdrawn, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = s.set_id AND r.proposal_id = s.proposal_id AND r.rev = s.applied_rev) AS applied_reason FROM passage_suggestions s
         JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id
         WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`,
         )
@@ -836,7 +842,8 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
     if (!role) return refuse(403, "forbidden");
     type Activity = Parameters<typeof dispositionOf>[0] &
       Proposer &
-      Pick<SuggestionRow, "suggestion_id" | "author_name" | "offered_id" | "mine">;
+      Pick<SuggestionRow, "suggestion_id" | "author_name" | "offered_id" | "mine" | "excerpt" | "replacement"> &
+      Parameters<typeof suggestionRangeOf>[0];
     const mayReview = role === "member" || role === "chair";
     return json(
       ((activity?.results ?? []) as unknown as Activity[]).map((row) => ({
@@ -847,6 +854,12 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
         ...(row.mine === 1 && { mine: true }),
         disposition: dispositionOf(row),
         ...(row.offered_id !== null && { offered: true }),
+        // One's own words, to oneself only (SPEC §20).
+        ...(row.mine === 1 &&
+          row.offered_id === null &&
+          dispositionOf(row) === "dismissed" && {
+            words: { range: suggestionRangeOf(row), excerpt: row.excerpt, replacement: row.replacement },
+          }),
         ...(mayReview && reviewsSuggestions(row, fingerprint, role) && { author: row.author_name }),
       })),
     );

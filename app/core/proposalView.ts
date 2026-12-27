@@ -3,9 +3,12 @@
 import { droppedByReopening, isDecided, standingDecision } from "./decision";
 import { effectiveText, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
-import { articlesTouched, subUnitOf } from "./compute";
-import { editsOf } from "./merge/difflib";
+import { articlesTouched, mergeDocument, subUnitOf } from "./compute";
+import { unitWords } from "./edit/sections";
+import { touchesHunk } from "./edit/selection";
+import { editsOf, type Edit } from "./merge/difflib";
 import { mergeEdits, splitlines } from "./merge/merge";
+import { conflictMap } from "./report";
 import {
   recorders,
   type SetSnapshot,
@@ -52,12 +55,6 @@ export function onForNextCall(set: SetSnapshot, p: SnapProposal): boolean {
   return false;
 }
 
-/** Filed under `name`, or an amendment (at any depth) to a proposal that was. Names are what the snapshot shows, so a redacted instance matches nothing. */
-export function isMine(set: SetSnapshot, p: SnapProposal, name: string | undefined): boolean {
-  for (let q: SnapProposal | undefined = p; q && name !== undefined; q = ownParent(set, q)) if (q.author === name) return true;
-  return false;
-}
-
 /** Decisions above this amendment that reconsidering it reopens too, nearest first (SPEC §5). */
 export function reopensAbove(set: SetSnapshot, p: SnapProposal | undefined): Array<{ id: string; decision: number }> {
   const out: Array<{ id: string; decision: number }> = [];
@@ -99,14 +96,16 @@ export const histMeta = (s: StatusEntry): string[] => {
   return out;
 };
 
-export const STATE_WORDS: Record<StateEvent["event"], string> = {
+export const STATE_WORDS: Record<Exclude<StateEvent["event"], "fold">, string> = {
   withdraw: "Withdrawn",
   restore: "Restored",
-  fold: "Folded into its parent",
   "cycle-closed": "Closed with the cycle",
   "held-over": "Held over",
   "hold-undone": "Hold-over taken back",
 };
+
+export const stateWords = (p: SnapProposal, event: StateEvent["event"]): string =>
+  event === "fold" ? `Folded into #${p.parentId}` : STATE_WORDS[event];
 
 /** `p.stateHistory` without any hold-over that was taken back, or the taking back: what stands. */
 export function standingState(p: SnapProposal): StateEvent[] {
@@ -127,7 +126,7 @@ export function latestRecorded(
     for (const e of p.statusHistory) add(e, set.config.statuses.find((s) => s.id === e.status)?.label ?? e.status);
     for (const e of p.considerationHistory)
       add(e, { begin: "Vote opened", release: "Vote closed without a result", agree: "Wording agreed" }[e.action]);
-    for (const e of p.stateHistory) add(e, STATE_WORDS[e.event]);
+    for (const e of p.stateHistory) add(e, stateWords(p, e.event));
     for (const e of p.placementHistory ?? []) add(e, "Placement vote");
     for (const e of [...p.statusHistory, ...(p.placementHistory ?? [])]) for (const c of e.corrections ?? []) add(c, "Count corrected");
   }
@@ -173,3 +172,83 @@ export const withdrawLine = (visibility: Visibility | undefined): string =>
   visibility === "private"
     ? "You can withdraw it, but it stays readable."
     : "You can withdraw it, which hides its words while anyone can read this site.";
+
+const isHeading = (line: string): boolean => /^#{2,3} /.test(line);
+
+/** What `edits` do to the place they change, as the end of "Conflicts with #x, which …" (SPEC §5). */
+function doing(base: string[], edits: Edit[], words: ReturnType<typeof unitWords>): string {
+  const filled = (i: number) => !!base[i]?.trim();
+  const body = (i: number) => filled(i) && !isHeading(base[i]!);
+  if (edits.every(([from, to]) => from === to)) {
+    const [at, , added] = edits[0]!;
+    let before = at - 1;
+    while (before >= 0 && !filled(before)) before--;
+    if (before >= 0 && isHeading(base[before]!)) return "adds after this heading";
+    // Between two lines of one paragraph the addition changes that paragraph; it does not follow it.
+    if (body(at - 1) && body(at) && !isHeading(added[0] ?? "")) return "rewrites this paragraph";
+    return "adds after this paragraph";
+  }
+  const gone = new Set<number>();
+  for (const [from, to] of edits) for (let i = from; i < to; i++) if (filled(i)) gone.add(i);
+  // Each paragraph a changed line belongs to, by its first line.
+  const paragraphs = new Set<number>();
+  for (const i of gone) {
+    if (!body(i)) continue;
+    let first = i;
+    while (body(first - 1)) first--;
+    paragraphs.add(first);
+  }
+  const these = paragraphs.size > 1 ? "these paragraphs" : paragraphs.size ? "this paragraph" : "this heading";
+  if (!edits.every(([, , added]) => added.every((line) => !line.trim()))) return `rewrites ${these}`;
+  // A struck heading takes its unit's name only when nothing under it is left.
+  for (const i of [...gone].sort((a, b) => a - b)) {
+    const level = /^(#{2,3}) /.exec(base[i]!)?.[1]!.length;
+    if (!level) continue;
+    let end = i + 1;
+    while (end < base.length && !(isHeading(base[end]!) && base[end]!.indexOf(" ") <= level)) end++;
+    if (base.slice(i, end).every((line, n) => !line.trim() || gone.has(i + n)))
+      return `strikes this ${level === 2 ? words.top : words.sub}`;
+  }
+  for (const first of paragraphs) for (let i = first; body(i); i++) if (!gone.has(i)) return `rewrites ${these}`;
+  return paragraphs.size ? `strikes ${these}` : "rewrites this heading";
+}
+
+/** What `other` does where it cannot pass with `id`, in every document and place they collide. */
+export function clashWords(set: SetSnapshot, id: string, other: string): string {
+  const theirs = set.proposals.find((q) => q.id === other);
+  const said = set.documents.flatMap((d) => {
+    const base = splitlines(d.base.text);
+    const words = unitWords(set.config.documents.find((c) => c.id === d.id)?.structure);
+    return mergeDocument(set, d.id, [id, other]).segments.flatMap((s) => {
+      if (s.kind !== "conflict") return [];
+      const [start, end] = s.base;
+      const here = ((theirs?.edits[d.id] ?? []) as unknown as Edit[]).filter((e) => touchesHunk(e, { start, end }));
+      return here.length ? [doing(base, here, words)] : [];
+    });
+  });
+  return [...new Set(said)].join(" and ");
+}
+
+/** Where a proposal changes the text: each heading unit it touches, and each point it adds at (two new units there have no heading in common). */
+function placesOf(set: SetSnapshot, p: SnapProposal): string[] {
+  return set.documents.flatMap((d) => {
+    const written = p.behind?.written?.[d.id];
+    const edits = (written?.edits ?? p.edits[d.id] ?? []) as unknown as Edit[];
+    return [
+      ...articlesTouched(splitlines(written?.base ?? d.base.text), edits).map((t) => `${d.id}|${t.article}|${t.section}`),
+      ...edits.filter(([from, to]) => from === to).map(([from]) => `${d.id}|+${from}`),
+    ];
+  });
+}
+
+/** What the chair may tick as competing with `p` (SPEC §5): open proposals that change the same place, and whatever is already ticked. */
+export function competingChoices(set: SetSnapshot, p: SnapProposal, ticked: readonly string[]): SnapProposal[] {
+  const mine = new Set(placesOf(set, p));
+  const clashing = new Set(conflictMap(set, p.id).get(p.id));
+  return set.proposals.filter(
+    (x) =>
+      x.id !== p.id &&
+      !x.parentId &&
+      (ticked.includes(x.id) || (x.state === "open" && (clashing.has(x.id) || placesOf(set, x).some((place) => mine.has(place))))),
+  );
+}

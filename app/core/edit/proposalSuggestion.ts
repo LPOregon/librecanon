@@ -4,6 +4,8 @@ import { textBlocks } from "../outline";
 import type { PassageRecord } from "../passageIdeas";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { effectiveText, newBaseText, ownParent } from "./draft";
+import { wordingOf } from "./split";
+import { targetRange } from "./workbench";
 import type { Seed } from "./selection";
 import { MAX_SUGGESTION_CHARS } from "./suggestionTarget";
 
@@ -60,4 +62,32 @@ export function changedPhrase(base: string, lines: string[], phrase: string) {
     }
   }
   return hits.length === 1 ? hits[0] : undefined;
+}
+
+/**
+ * The passages of the adopted text that `wording` takes words from, each with the lines of `wording` standing there now. A suggestion
+ * replaces lines, so a passage struck whole borrows the block before it (after it, at the top).
+ */
+export function struckPassages(adopted: string, wording: string): Array<{ start: number; end: number; text: string }> {
+  const base = splitlines(adopted);
+  const lines = splitlines(wording);
+  const edits = editsOf(base, lines);
+  const blocks = textBlocks(base).map((b): [number, number] =>
+    b.kind === "para" ? [b.start, b.start + b.lines.length] : [b.line, b.line + 1],
+  );
+  const out = new Map<string, { start: number; end: number; text: string }>();
+  for (const [s, t] of edits) {
+    let first = blocks.findIndex(([, to]) => to > s);
+    let last = blocks.findLastIndex(([from]) => from < t);
+    if (s === t || first < 0 || last < first) continue;
+    const now = () => targetRange(edits, [blocks[first]![0], blocks[last]![1]]);
+    let [start, end] = now();
+    while (!lines.slice(start, end).join("").trim() && (first > 0 || last < blocks.length - 1)) {
+      if (first > 0) first--;
+      else last++;
+      [start, end] = now();
+    }
+    out.set(`${start}:${end}`, { start, end, text: wordingOf(base, blocks[first]![0], blocks[last]![1]) });
+  }
+  return [...out.values()];
 }

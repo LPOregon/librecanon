@@ -1,7 +1,8 @@
-import { countOf, tallyWords, mannerText, PLACEMENT_PHRASE } from "./decision";
+import { askedSentence, asksAdoption, ASKS_ADOPTION, countOf, tallyWords, mannerText, PLACEMENT_PHRASE } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { subUnitOf } from "./compute";
+import { signerLine } from "./minority";
 import { formalStatement } from "./notice";
 import { packageParts, type ReportPassage } from "./report";
 import { fmtLocalDate } from "./format";
@@ -9,6 +10,10 @@ import { markdownToDocx } from "./docx";
 import { withoutRawHtml } from "./markdown";
 import { insertionParagraph } from "./redline";
 import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal } from "./snapshot";
+
+/** The line under an item that points to its minority reports: "Minority report: #3", "Minority reports: #3, #4". */
+export const minorityPointer = (ids: readonly string[]): string =>
+  `Minority report${ids.length > 1 ? "s" : ""}: ${ids.map((id) => `#${id}`).join(", ")}`;
 
 /** Who accepted a report explanation after the vote, and when (SPEC §5): printed under the heading it fills. */
 const rationaleNote = (r: AcceptedRationale): string =>
@@ -123,7 +128,8 @@ function voteLines(e: Status | PlacementVote, head: (manner: string) => string):
     now = countOf(e); // first: the record without its corrections
   const count = `${tallyWords(now.tally!)} · corrected${first && !same(first, now.tally!) ? `, first recorded ${tallyWords(first)}` : ""}`;
   const lines = [
-    head("asAmended" in e && e.asAmended ? `${count} · as amended` : count),
+    // The count that stands, then the as-amended mark, worded by the same formatter as a record without corrections.
+    head("asAmended" in e && e.asAmended ? `${count} · ${mannerText({ asAmended: true, keptOut: e.keptOut })}` : count),
     ...(now.roll && e.roll && rollText(now.roll) === rollText(e.roll)
       ? [`Roll call as first recorded and as corrected: ${rollText(e.roll)}`]
       : [
@@ -262,7 +268,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
   lines.push(
     heading(view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report", 2),
   );
-  if (view === "notice") lines.push("This notice covers: the committee’s proposed amendments and alternatives listed below.");
+  if (view === "notice") lines.push("This notice covers: the committee’s proposed amendments and competing versions listed below.");
   else lines.push("Each proposal is shown against the current text at publication.");
   lines.push("Deletions precede insertions in each redline.");
   if (view === "supplement" && browserUrl) {
@@ -293,13 +299,15 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     if (p.locations?.length) lines.push(p.locations.join(" · "));
     if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));
     if (p.condition) lines.push(`Condition: ${p.condition}`);
-    if (p.alternatives?.length) lines.push(`Alternatives: ${p.alternatives.map((id) => "#" + id).join(", ")}`);
-    const answers = minority.filter((report) => report.minorityReport?.for === p.id);
-    if (view !== "notice" && answers.length) lines.push(`Minority report: ${answers.map((report) => "#" + report.id).join(", ")}`);
+    if (p.alternatives?.length) lines.push(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`);
+    const answers = minority.filter((report) => report.minorityReport?.for === p.id && report.id !== p.id);
+    if (view !== "notice" && answers.length) lines.push(minorityPointer(answers.map((report) => report.id)));
     if (p.minorityReport)
       lines.push(
-        `The undersigned, a minority of the committee, present their views on #${p.minorityReport.for} by leave of the convention.`,
-        p.minorityReport.signers.map((s) => (s.note ? `${s.name} · ${s.note}` : s.name)).join(", "),
+        ...(asksAdoption(p)
+          ? [ASKS_ADOPTION, askedSentence(p.id)]
+          : [`The undersigned, a minority of the committee, present their views on #${p.minorityReport.for} by leave of the convention.`]),
+        ...p.minorityReport.signers.map(signerLine),
       );
     if (view !== "notice") {
       for (const part of p.body) {
@@ -334,7 +342,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
   }
   if (view === "supplement") {
     const explained = editionCutIds(e);
-    const removed = e.supplement?.changed.filter((id) => !e.proposals.some((p) => p.id === id) && !explained.has(id)) ?? [];
+    const removed = e.supplement?.removed.filter((id) => !explained.has(id)) ?? [];
     if (removed.length) lines.push(`Removed from the recommended proposals: ${removed.map((id) => "#" + id).join(", ")}`);
   }
   if (view !== "notice" && e.interactions?.length) lines.push(heading("Interactions", 2), ...e.interactions);
@@ -356,7 +364,10 @@ export function editionDocx(e: EditionDoc, view: EditionView, browserUrl?: strin
     .split("\n\n")
     .map((chunk) => {
       const [label, ...rest] = chunk.split("\n");
-      return rest.length && label!.endsWith(":") ? [label, ...rest.map((line) => "    " + line)].join("\n\n") : chunk;
+      // A heading line of the rule text reads as its words on paper, not as Markdown marks.
+      return rest.length && label!.endsWith(":")
+        ? [label, ...rest.map((line) => "    " + line.replace(/^([−+] )?#{1,6} /, "$1"))].join("\n\n")
+        : chunk;
     })
     .join("\n\n");
   return markdownToDocx(markdown, {

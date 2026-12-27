@@ -1,15 +1,17 @@
 import { expect, test } from "vitest";
 import {
+  clashWords,
+  competingChoices,
   decidedTitle,
   eligibleStatuses,
   heldOver,
   histMeta,
-  isMine,
   latestRecorded,
   onForNextCall,
   readersLine,
   withdrawLine,
   withdrawAsk,
+  stateWords,
 } from "./proposalView";
 import type { SnapProposal } from "./snapshot";
 import type { SetSnapshot, StatusEntry } from "./snapshot";
@@ -44,7 +46,7 @@ test("a history line lists who, when and which ballot, skipping what is missing"
   expect(histMeta(entry({ by: "Pat", ballot: "Email ballot 3" }))).toEqual(["Pat", "Email ballot 3"]);
 });
 
-test("the list's views: mine takes my proposals and amendments to them; next call takes what is under consideration or held over", () => {
+test("the list's views: next call takes what is under consideration or held over", () => {
   const set = {
     config: { statuses: [{ id: "open" }, { id: "kept", decided: true }] },
     proposals: [] as SnapProposal[],
@@ -63,7 +65,7 @@ test("the list's views: mine takes my proposals and amendments to them; next cal
     return p;
   };
   const mine = make({});
-  const amendment = make({ id: "1a", author: "Bo", parentId: "1" });
+  make({ id: "1a", author: "Bo", parentId: "1" });
   const held = make({
     id: "2",
     author: "Bo",
@@ -77,9 +79,6 @@ test("the list's views: mine takes my proposals and amendments to them; next cal
     stateHistory: [...held.stateHistory, { id: "1", event: "restore", by: "C", date: "2026-12-02" }],
   });
 
-  const deeper = make({ id: "1a1", author: "Cy", parentId: "1a" });
-  expect([mine, amendment, deeper, held].map((p) => isMine(set, p, "Ann"))).toEqual([true, true, true, false]);
-  expect(isMine(set, mine, undefined)).toBe(false);
   expect(onForNextCall(set, make({ id: "2a", parentId: "2" }))).toBe(true);
   expect(heldOver(set, held)).toEqual({ to: "2027-01-14", note: "numbers" });
   expect([decided, restored].map((p) => heldOver(set, p))).toEqual([null, null]);
@@ -114,4 +113,61 @@ test("latest recorded is the highest event id of any kind, whatever dates were g
     statusHistory: [entry({ id: "20", corrections: [{ id: "22", date: "2026-12-21" }] as unknown as StatusEntry["corrections"] })],
   });
   expect(label(held, fixed)).toEqual(["5", "Count corrected", "2026-12-21"]);
+});
+
+// "Books are free." and "Loans last a week." are one paragraph under the Libraries plank.
+const PLANKS = "## Rules\n### Libraries\nBooks are free.\nLoans last a week.\n\n### Parks\nParks open at dawn.\n";
+const planks = (proposals: Array<[id: string, edits: unknown[], more?: object]>) =>
+  ({
+    documents: [{ id: "b", base: { text: PLANKS } }],
+    config: { statuses: [], documents: [{ id: "b", structure: { level1: "Article", level2: "Plank" } }] },
+    proposals: proposals.map(([id, edits, more]) => ({
+      id,
+      edits: { b: edits },
+      alternatives: [],
+      state: "open",
+      statusHistory: [],
+      ...more,
+    })),
+  }) as unknown as SetSnapshot;
+
+test("a conflict says what the other proposal does at this place, in the document's own heading words", () => {
+  const says = (mine: unknown[], theirs: unknown[]) => {
+    const set = planks([
+      ["1", mine],
+      ["2", theirs],
+    ]);
+    return clashWords(set, "1", "2");
+  };
+  const mine = [[2, 3, ["Books are cheap."]]];
+  expect(says(mine, [[2, 4, []]])).toBe("strikes this paragraph");
+  expect(says(mine, [[2, 3, ["Books cost a penny."]]])).toBe("rewrites this paragraph");
+  // One sentence of the paragraph goes; the paragraph does not.
+  expect(says(mine, [[2, 3, []]])).toBe("rewrites this paragraph");
+  expect(says(mine, [[1, 5, []]])).toBe("strikes this plank");
+  expect(says([[1, 5, []]], [[4, 4, ["Fines are waived."]]])).toBe("adds after this paragraph");
+  expect(says([[2, 4, ["Books are cheap."]]], [[3, 3, ["Fines are waived."]]])).toBe("rewrites this paragraph");
+});
+
+test("competing versions are chosen from proposals that change the same place, and those already ticked", () => {
+  const set = planks([
+    ["1", [[2, 3, ["Books are cheap."]]]],
+    ["same-plank", [[3, 4, ["Loans last a month."]]]],
+    ["other-plank", [[6, 7, ["Parks open at noon."]]]],
+    ["ticked", [[6, 7, ["Parks open at night."]]]],
+    ["amendment", [[2, 3, ["Books are dear."]]], { parentId: "same-plank" }],
+    ["closed", [[2, 3, ["Books are gone."]]], { state: "closed" }],
+  ]);
+  expect(competingChoices(set, set.proposals[0]!, ["ticked"]).map((x) => x.id)).toEqual(["same-plank", "ticked"]);
+  // Two new planks at the same point compete for that place, whatever each calls itself.
+  const added = planks([
+    ["1", [[7, 7, ["### Trees", "Plant them."]]]],
+    ["2", [[7, 7, ["### Rivers", "Clean them."]]]],
+  ]);
+  expect(competingChoices(added, added.proposals[0]!, []).map((x) => x.id)).toEqual(["2"]);
+});
+
+test("a fold names the proposal it folded into", () => {
+  expect(stateWords({ parentId: "4.0" } as SnapProposal, "fold")).toBe("Folded into #4.0");
+  expect(stateWords({} as SnapProposal, "withdraw")).toBe("Withdrawn");
 });

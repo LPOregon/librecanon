@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { countOf, tallyWords } from "../core/decision";
+  import { amendedWords, countOf, tallyWords } from "../core/decision";
   import type { Placement, StatusDef, StatusEntry } from "../core/snapshot";
 
   let {
@@ -27,15 +27,15 @@
   const manner = $derived(
     withdrawn || !entry ? "" : entry.consensus ? " · by consensus" : entry.withoutObjection ? " · without objection" : "",
   );
-  const amended = $derived(!withdrawn && entry?.asAmended ? " as amended" : "");
+  const amended = $derived(!withdrawn && entry?.asAmended ? amendedWords(def ?? undefined) : "");
   // The placement is words, so colour is never the only signal of where the item sits.
   const placed = $derived(
     withdrawn ? "" : placement === "reserve" ? " · if time permits" : placement === "cut" ? " · removed from report" : "",
   );
-  const title = $derived(`${label}${vote ? ` ${vote}` : ""}${manner}${amended}${placed}`);
+  const title = $derived(`${label}${amended}${vote ? ` ${vote}` : ""}${manner}${placed}`);
 </script>
 
 <span class={cls} {title}>
-  {label}{#if vote}
-    <span class="vote">{vote}</span>{/if}{manner}{amended}{placed}
+  {label}{amended}{#if vote}
+    <span class="vote">{vote}</span>{/if}{manner}{placed}
 </span>

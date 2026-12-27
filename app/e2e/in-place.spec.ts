@@ -123,6 +123,35 @@ test("refresh mid-typing keeps the field", async ({ page }) => {
   await expect(field(page)).toBeFocused();
 });
 
+test("the unsent-draft line opens the draft it names, and is not shown behind it (B19)", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  const line = page.getByRole("link", { name: "1 unsent draft" });
+  await field(page).fill("Typed and left for later.");
+  await expect(line).toHaveCount(0);
+  await page.reload();
+  await expect(line).toBeVisible();
+  await expect(region(page)).toHaveCount(0);
+  await line.click();
+  // A draft the box on the text can hold comes back there, not in the full editor.
+  const box = page.getByRole("textbox", { name: "Wording of this paragraph" });
+  await expect(box).toHaveValue("Typed and left for later.");
+  await expect(box).toBeFocused();
+  await expect(box).toBeInViewport();
+  await expect(line).toHaveCount(0);
+});
+
+test("opening the unsent-draft link in another tab opens no box in this one", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Typed and left for later.");
+  await page.reload();
+  const line = page.getByRole("link", { name: "1 unsent draft" });
+  await line.click({ modifiers: ["ControlOrMeta"] });
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("textbox", { name: "Wording of this paragraph" })).toHaveCount(0);
+});
+
 test("a link out asks before dropping typed wording", async ({ page }) => {
   await signIn(page, MEMBER);
   await openOnQuorum(page);
@@ -144,8 +173,12 @@ test("Back can reopen the wording draft after a direct route change", async ({ p
   await openOnQuorum(page);
   await field(page).fill("Kept as the draft.");
   await page.goto("/#/birthday-party/proposals");
+  await expect(page.getByRole("button", { name: /^All \d+$/ })).toBeVisible();
   await expect(region(page)).toHaveCount(0);
   await page.goBack();
+  // "Waiting for you" arrives above the text after the screen does and pushes it down. Selected before then, the menu would close at
+  // the scroll event Back still owes (the text moved under it), so select once it stands.
+  await expect(page.locator(".above").getByRole("group", { name: "Waiting for you" })).toBeVisible();
   await selectSentence(page, QUORUM);
   await fullEditor(page);
   await expect(field(page)).toHaveValue("Kept as the draft.");
@@ -180,6 +213,9 @@ for (const [label, state] of [
       await openMore(page);
       await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toBeVisible({ timeout: 1000 });
     }).toPass();
+    await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toHaveAccessibleDescription(
+      "File your own change to this proposal. The committee decides, not the author.",
+    );
     await expect(menu(page).getByRole("button", { name: "Change this" })).toHaveCount(0);
     await menu(page).getByRole("button", { name: "Amend #4.2" }).click();
     await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
@@ -384,14 +420,14 @@ test("Back keeps metadata and Forward still works", async ({ page }) => {
   const url = page.url();
   await field(page).fill("Typed wording.");
   await region(page).getByLabel("Title").fill("My title");
-  await region(page).getByLabel("Justification").fill("My reason");
+  await region(page).getByLabel("Why?").fill("My reason");
   await page.goBack();
   const keep = region(page).getByRole("button", { name: "Keep editing" });
   await expect(keep).toBeFocused();
   await expect(page).toHaveURL(url);
   await keep.click();
   await expect(region(page).getByLabel("Title")).toHaveValue("My title");
-  await expect(region(page).getByLabel("Justification")).toHaveValue("My reason");
+  await expect(region(page).getByLabel("Why?")).toHaveValue("My reason");
   await expect(field(page)).toHaveValue("Typed wording.");
   await page.goBack();
   await expect(keep).toBeFocused();
@@ -403,7 +439,7 @@ test("Back keeps metadata and Forward still works", async ({ page }) => {
   await expect(page).toHaveURL(url);
 });
 
-for (const label of ["Title", "Justification"]) {
+for (const label of ["Title", "Why?"]) {
   test(`metadata alone guards Back and Forward for ${label}`, async ({ page }) => {
     await signIn(page, MEMBER);
     await page.goto("/#/birthday-party");
@@ -429,3 +465,81 @@ for (const label of ["Title", "Justification"]) {
     }
   });
 }
+
+test("the full editor's Propose says first that someone filed on this sentence meanwhile", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const sent = await mockWrites(page);
+  let filed = false;
+  await patch(page, (json) => {
+    if (!filed) return;
+    json.revision += 1;
+    const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
+    const at = set.documents[0].base.text.split("\n").indexOf(QUORUM);
+    set.proposals.push({
+      ...proposal(json, "1"),
+      id: "Z",
+      number: 99,
+      edits: { bylaws: [[at, at + 1, ["A quorum is a majority.\n"]]] },
+    });
+  });
+  await openOnQuorum(page);
+  await field(page).fill((await field(page).inputValue()).replace("one-fourth", "one-half"));
+  filed = true;
+  await region(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(region(page).getByRole("alert").filter({ hasText: "#Z was filed on this sentence" })).toBeVisible();
+  await expect(region(page).getByRole("link", { name: "Read #Z" })).toHaveAttribute("href", "#/birthday-party/p/Z");
+  expect(sent).toHaveLength(0);
+  await region(page).getByRole("button", { name: "Propose anyway" }).click();
+  await expect.poll(() => sent.map((s) => s.path)).toEqual(["/api/propose"]);
+});
+
+test("Propose held because the text changed meanwhile says so beside the button", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const sent = await mockWrites(page);
+  let changed = false;
+  await patch(page, (json) => {
+    if (!changed) return;
+    json.revision += 1;
+    const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
+    set.documents[0].base.text = set.documents[0].base.text.replace(QUORUM, "A quorum is a majority.");
+    set.documents[0].base.sha = "moved";
+  });
+  await openOnQuorum(page);
+  await field(page).fill((await field(page).inputValue()).replace("one-fourth", "one-half"));
+  changed = true;
+  await region(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The text changed after you selected this passage." })).toBeInViewport();
+  expect(sent).toHaveLength(0);
+});
+
+test("reading what was filed meanwhile asks nothing and keeps the typed wording", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const sent = await mockWrites(page);
+  let filed = false;
+  await patch(page, (json) => {
+    if (!filed) return;
+    json.revision += 1;
+    const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
+    const at = set.documents[0].base.text.split("\n").indexOf(QUORUM);
+    set.proposals.push({
+      ...proposal(json, "1"),
+      id: "Z",
+      number: 99,
+      edits: { bylaws: [[at, at + 1, ["A quorum is a majority.\n"]]] },
+    });
+  });
+  await openOnQuorum(page);
+  await field(page).fill((await field(page).inputValue()).replace("one-fourth", "one-half"));
+  filed = true;
+  await region(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(region(page).getByRole("alert").filter({ hasText: "#Z was filed on this sentence" })).toBeVisible();
+  await expect(region(page).getByRole("link", { name: "Read #Z" })).toHaveAttribute("href", "#/birthday-party/p/Z");
+  await region(page).getByRole("link", { name: "Read #Z" }).click();
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/Z$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/birthday-party\/text/);
+  // The draft is stored: the link to it still opens the typed words in their paragraph.
+  await page.reload();
+  await page.getByRole("link", { name: "1 unsent draft" }).click();
+  await expect(page.getByRole("textbox", { name: "Wording of this paragraph" })).toHaveValue(/one-half/);
+});

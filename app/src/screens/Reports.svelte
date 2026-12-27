@@ -13,7 +13,7 @@
   import { hashFor } from "../../core/route";
   import { mayComment, session } from "../../core/session";
   import Markdown from "../Markdown.svelte";
-  import { rationaleFor } from "../../core/editionOutput";
+  import { minorityPointer, rationaleFor } from "../../core/editionOutput";
   import {
     appliedRationales,
     behindInPackage,
@@ -21,6 +21,7 @@
     docTitle as docTitleOf,
     notRecommended,
     packageEntries,
+    proposalEntry,
     packageList,
     packageParts,
     publicationFieldProblems,
@@ -32,12 +33,15 @@
   import type { SetSnapshot, SnapProposal, Snapshot } from "../../core/snapshot";
   import { splitlines } from "../../core/merge/merge";
   import { numberedSegments } from "../../core/structuralNumbering";
-  import type { Selection } from "../../core/select";
+  import { competingIds, undecidedIds, type Selection } from "../../core/select";
   import CitationWarnings from "./CitationWarnings.svelte";
   import ProcBadge from "../ProcBadge.svelte";
   import Redline from "../Redline.svelte";
   import Seg from "../Seg.svelte";
   import StatusChip from "../StatusChip.svelte";
+  import { signerLine } from "../../core/minority";
+  import { askedSentence, asksAdoption, ASKS_ADOPTION } from "../../core/decision";
+  import { BEHIND } from "../../core/interim";
 
   let {
     set,
@@ -173,25 +177,86 @@
 
 {#snippet reasons(p: SnapProposal)}
   {@const accepted = appliedRationales(set, p)}
-  {@const answers = publishableMinority(snapshot, set, new Set([p.id]))}
+  {@const answers = publishableMinority(snapshot, set, new Set([p.id])).filter((q) => q.id !== p.id && q.minorityReport?.for === p.id)}
   {#each p.body as part}
     {@const note = rationaleFor(accepted, part.heading)}
     <h4>{part.heading}</h4>
     <Markdown text={part.text} />
     {#if note}<p class="meta">{note}</p>{/if}
   {/each}
-  {#each answers as q (q.id)}
-    <section aria-label={`Minority report #${q.id}`}>
-      <h4>Minority report #{q.id} — {q.title}</h4>
-      <p>
-        The undersigned, a minority of the committee, present their views on #{p.id} by leave of the convention.
-        {q.minorityReport?.signers.map((x) => (x.note ? `${x.name} · ${x.note}` : x.name)).join(", ")}
-      </p>
-      {#each q.body as part}
-        <h5>{part.heading}</h5>
-        <Markdown text={part.text} />
+  {#if answers.length}<p>{minorityPointer(answers.map((q) => q.id))}</p>{/if}
+{/snippet}
+
+<!-- The signers' own views, after the package and apart from the committee's report (SPEC §18). -->
+{#snippet minorityReports()}
+  {@const answers = publishableMinority(snapshot, set, new Set(entries.map(({ p }) => p.id)))}
+  {#if answers.length}
+    <section aria-labelledby="minority-reports">
+      <h2 id="minority-reports">Minority reports</h2>
+      {#each answers as q (q.id)}
+        {@const own = proposalEntry(set, q)}
+        <section aria-label={`Minority report #${q.id}`}>
+          <h3>Minority report #{q.id} — {q.title}</h3>
+          <p>
+            {#if asksAdoption(q)}
+              {ASKS_ADOPTION}
+              {askedSentence(q.id)}
+            {:else}
+              The undersigned, a minority of the committee, present their views on #{q.minorityReport?.for} by leave of the convention.
+            {/if}
+          </p>
+          <ul>
+            {#each q.minorityReport?.signers ?? [] as x, i (i)}<li>{signerLine(x)}</li>{/each}
+          </ul>
+          {#if q.behind}<p class="meta">Behind the current text: {BEHIND[q.behind.result]}.</p>{/if}
+          {#each own.numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
+          <CitationWarnings {set} warnings={own.citations ?? []} />
+          {#if own.decision}
+            <p>
+              <StatusChip
+                def={statusChipOf(set, q).def}
+                id={q.status}
+                entry={own.decision}
+              />{#if own.decision.date}{` · ${reportDate(own.decision.date)}`}{/if}
+            </p>
+          {/if}
+          {@render changes(q, own.passages)}
+          {#each q.body as part}
+            <h4>{part.heading}</h4>
+            <Markdown text={part.text} />
+          {/each}
+        </section>
       {/each}
     </section>
+  {/if}
+{/snippet}
+
+<!-- A change prints as a redline; a proposal whose text no longer merges keeps its two passages. -->
+{#snippet changes(p: SnapProposal, passages: ReportPassage[])}
+  {@const single = p.behind ? undefined : combineSet(set, [p.id])}
+  {#each docsOf(passages) as docId (docId)}
+    {@const doc = set.documents.find((d) => d.id === docId)}
+    {@const r = single?.perDoc[docId]}
+    {@const own = passages.filter((x) => x.doc === docId)}
+    <div>
+      <h4>{docTitle(docId)}</h4>
+      {#if r && doc && single}
+        <Redline
+          base={splitlines(doc.base.text)}
+          structure={set.config.documents.find((c) => c.id === docId)?.structure}
+          segments={numberedSegments(r.segments, single.numbering[docId]!)}
+          mode="changes-only"
+          proposalView={true}
+          omitId={p.id}
+          literalBlanks={true}
+          {titles}
+          linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
+        />
+      {:else}
+        {#each own as x, i (i)}{@render wording(x)}{/each}
+      {/if}
+      {#each own.filter((x) => x.consequential) as x, i (i)}<p>{x.consequential}</p>{/each}
+    </div>
   {/each}
 {/snippet}
 
@@ -200,10 +265,24 @@
     <section aria-labelledby="not-recommended">
       <h2 id="not-recommended">Not recommended</h2>
       <ul>
-        {#each declined as { p, label, date } (p.id)}<li>
+        {#each declined as { p, label, date, manner, reason } (p.id)}
+          {@const facts = [label !== "Not recommended" && label, date && reportDate(date), manner, reason && `Reason: ${reason}`]}
+          <li>
             <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
-            {#if label !== "Not recommended" || date}
-              · {[label !== "Not recommended" && label, date && reportDate(date)].filter(Boolean).join(" · ")}{/if}
+            {#if facts.some(Boolean)}
+              · {facts.filter(Boolean).join(" · ")}{/if}
+          </li>{/each}
+      </ul>
+    </section>
+  {/if}
+  {#if standing.held.length > 0}
+    <section aria-labelledby="held-over">
+      <h2 id="held-over">Held over</h2>
+      <ul>
+        {#each standing.held as { p, to, note } (p.id)}
+          <li>
+            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
+            · until {reportDate(to)}{note ? ` · Reason: ${note}` : ""}
           </li>{/each}
       </ul>
     </section>
@@ -370,8 +449,8 @@
             </section>
           {/if}
           {#if todo.alternatives.length}
-            <section aria-label="Alternatives selected together">
-              <h4>Alternatives selected together</h4>
+            <section aria-label="Competing versions selected together">
+              <h4>Competing versions selected together</h4>
               <p>The Report and Notice keep both. The full text needs <a href={combineHref}>an illustration chosen in Combined</a>.</p>
               <ul>
                 {#each todo.alternatives as group, i (i)}<li>{@render ids(group)}</li>{/each}
@@ -491,14 +570,17 @@
     </p>
     <p class="meta no-print">Full record: the report with its comments, everything you can read as data, and a list of the files.</p>
     {#if view === "report" && (entries.length || declined.length)}<p class="meta no-print">
-        Proposals that are not recommended are left out of the Report, except for a closing list of those not recommended.
+        Report: the recommended proposals in full. Those decided against or held over are listed at its end.
       </p>{/if}
     {#if downloadError}
       <p class="notice no-print" role="alert">Couldn’t prepare the interim record. Try downloading it again.</p>
     {/if}
 
     {#if entries.length === 0 && !illustration}
-      {#if view === "report"}{@render closingList()}{/if}
+      {#if view === "report"}
+        {@render minorityReports()}
+        {@render closingList()}
+      {/if}
     {:else}
       {#if behind.length === 0}
         <div class="toolbar no-print views">
@@ -545,7 +627,7 @@
           {#if illustrated.problem}
             <p class="notice" role="status">{illustrated.problem}</p>
             {#each withheld.overlaps as group, i (i)}<p>{@render ids(group)} change the same words.</p>{/each}
-            {#each withheld.alternatives as group, i (i)}<p>{@render ids(group)} are declared alternatives.</p>{/each}
+            {#each withheld.alternatives as group, i (i)}<p>{@render ids(group)} are competing versions.</p>{/each}
             {#if withheld.overlaps.length || withheld.alternatives.length}
               <p>
                 Choose an illustration in <a href={combineHref}>Combined</a>, or publish without the full text as amended: the Report and
@@ -607,16 +689,11 @@
                   {editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: reportDate(placement.vote.date) }) })}
                 </p>{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
-              {#each passages as x, i (i)}
-                <div>
-                  <h4>{docTitle(x.doc)}</h4>
-                  {@render wording(x)}
-                  {#if x.consequential}<p>{x.consequential}</p>{/if}
-                </div>
-              {/each}
+              {@render changes(p, passages)}
               {@render reasons(p)}
             </article>
           {/each}
+          {@render minorityReports()}
           {@render closingList()}
         </section>
       {:else}
@@ -625,13 +702,14 @@
           {#if noticedIds.length}
             <p>
               This notice covers: {noticedIds.join(", ")}. An amendment offered on the floor to a noticed bylaw amendment cannot go beyond
-              what this notice covers, so any range or alternative the committee wants available on the floor must appear here.
+              what this notice covers, so any range or competing version the committee wants available on the floor must appear here.
             </p>
           {:else}
             <p>No recommended proposal has verified wording for notice.</p>
           {/if}
           {#each entries as { p, placement, procedure, wordingProblem, passages, numberingProblems, citations }, position (p.id)}
             {#if parts.has(position)}<h2>{parts.get(position)}</h2>{/if}
+            {@const competing = competingIds(set.proposals, p)}
             {@const single = wordingProblem ? undefined : combineSet(set, [p.id])}
             <article>
               <h3>#{p.id} — {p.title}</h3>
@@ -648,10 +726,10 @@
                 </div>
               {/each}
               {#if procedure}<ProcBadge label={procedure.label} detail={procedure.detail} />{/if}
-              {#each publishableMinority(snapshot, set, new Set([p.id])) as q (q.id)}
+              {#each publishableMinority(snapshot, set, new Set( [p.id] )).filter((q) => q.minorityReport?.for === p.id && q.id !== p.id) as q (q.id)}
                 <p class="meta">A minority report, #{q.id}, answers this item. It is printed in the Report, not in this Notice.</p>
               {/each}
-              {#each [{ lead: "Alternatives in this notice:", ids: p.alternatives.filter( (a) => noticed.has(a) ) }, { lead: "Declared alternatives not in this notice:", ids: p.alternatives.filter((a) => !noticed.has(a)) }] as group (group.lead)}
+              {#each [{ lead: "Competing versions in this notice:", ids: competing.filter( (a) => noticed.has(a) ) }, { lead: "Competing versions not in this notice:", ids: undecidedIds( set, competing.filter((a) => !noticed.has(a)) ) }] as group (group.lead)}
                 {#if group.ids.length > 0}
                   <p>
                     {group.lead}
@@ -669,6 +747,7 @@
                   <h4>{docTitle(docId)}</h4>
                   <Redline
                     base={splitlines(doc.base.text)}
+                    structure={set.config.documents.find((c) => c.id === docId)?.structure}
                     segments={numberedSegments(r.segments, single.numbering[docId]!)}
                     mode="changes-only"
                     literalBlanks={true}
@@ -704,6 +783,20 @@
   .insertion-context {
     color: var(--ink-2);
   }
+  /* A part's heading ("Problem") and a document's context headings sit under the item's h3, so they are never larger than it. */
+  #report h4,
+  #report :global(.doc :is(h2, h3)) {
+    font-size: var(--t-body);
+  }
+  #report :global(.context-head) {
+    margin: var(--s-3) 0 var(--s-2);
+    padding: 0;
+    border: 0;
+  }
+  /* The count is part of the report: a phone, or a narrow sheet, keeps it. */
+  #report :global(.chip > .vote) {
+    display: inline;
+  }
   /* Headings carry no margin of their own (tokens.css). */
   .todo {
     margin-top: var(--s-6);
@@ -726,8 +819,20 @@
       page: composite;
     }
     /* A count of unchanged sections opens nothing on paper, and the last one can take a page to itself. */
-    #notice :global(.gap) {
+    #notice :global(.gap),
+    #report :global(.gap) {
       display: none;
+    }
+    /* On paper a result is words, not a coloured block, and nothing is a link. */
+    main :global(.chip) {
+      background: none;
+      border: 0;
+      padding: 0;
+      color: inherit;
+    }
+    main :global(a) {
+      color: inherit;
+      text-decoration: none;
     }
     /* The document's name stays with its first change. */
     #notice h4 {

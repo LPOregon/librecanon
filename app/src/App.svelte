@@ -12,7 +12,7 @@
   import { ACTIVITY_PREFIX } from "../core/activityKeys";
   import { activityChanged } from "../core/proposalActivity";
   import { hashFor, landsItself, parseHash } from "../core/route";
-  import { isWithdrawn } from "../core/select";
+  import { selectableIds } from "../core/select";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "../core/theme";
   import { checkVersion, loadVersion, type SetSnapshot } from "../core/snapshot";
   import { SnapshotRefused } from "../core/snapshotRefused";
@@ -95,10 +95,9 @@
   });
   const returnSet = $derived(snap?.sets.length === 1 ? snap.sets[0] : snap?.sets.find((s) => s.id === lastSetId));
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
-  // The badge counts what Combined would open: a remembered id that is no longer an open proposal (a closed term's, a withdrawn one) is not counted.
-  const selCount = $derived(
-    selForNav.ids.filter((id) => set?.proposals.some((p) => p.id === id && p.state === "open" && !isWithdrawn(p))).length,
-  );
+  // The badge counts what Combined would open: a remembered id that can no longer be selected (decided against, withdrawn, folded or
+  // closed with its term) is not counted.
+  const selCount = $derived(set ? selectableIds(set, selForNav.ids).filter((id) => set.proposals.some((p) => p.id === id)).length : 0);
   // Document-kind label for the Text tab (SPEC §8, DESIGN §6).
   const textLabel = $derived((set?.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
   // After in-app navigation, keyboard and screen-reader users land on the new screen's heading.
@@ -488,7 +487,7 @@
         {#await import("./screens/Combine.svelte")}
           {@render loading()}
         {:then { default: Combine }}
-          <Combine {set} sel={r.sel} passage={r.passage} />
+          <Combine {set} sel={r.sel} passage={r.passage} glance={r.glance} />
         {:catch}
           {@render screenFailed()}
         {/await}

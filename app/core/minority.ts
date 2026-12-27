@@ -1,5 +1,6 @@
 // Pure helpers for minority reports on the Proposal page (SPEC §5; RONR 51:64-71). No Svelte, no app state.
-import { standingDecision, countOf } from "./decision";
+import { standingDecision, countOf, asksAdoption } from "./decision";
+import { conflictMap } from "./report";
 import type { SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 
 export type Rule = { allowed: boolean; minSigners: number; basis: string };
@@ -30,6 +31,8 @@ export function minorityView(snap: Snapshot, set: SetSnapshot, p: SnapProposal):
   const standing = target ? standingDecision(set, target) : null;
   const decision = standing ?? [...(target?.statusHistory ?? [])].reverse().find((e) => e.roll !== undefined);
   const votes = new Map(((decision ? countOf(decision).roll : undefined) ?? []).map((r) => [r.member, r.vote])); // a corrected roll, when there is one
+  // The vote that concurs with the report: against the proposal it answers, or for its own where it asks adoption.
+  const concurs = asksAdoption(p) ? "yes" : "no";
   return {
     for: target,
     signers: m.signers,
@@ -39,7 +42,7 @@ export function minorityView(snap: Snapshot, set: SetSnapshot, p: SnapProposal):
     reconsidered: !!target && standing === null && target.statusHistory.some((e) => e.reconsiders !== undefined),
     flags: m.signers.flatMap((s) => {
       const vote = votes.get(s.name);
-      return vote !== undefined && vote !== "no" ? [{ name: s.name, vote }] : [];
+      return vote !== undefined && vote !== concurs ? [{ name: s.name, vote }] : [];
     }),
   };
 }
@@ -48,17 +51,32 @@ const byNumber = (a: SnapProposal, b: SnapProposal) => a.number - b.number;
 
 /** The minority reports that answer `p`. */
 export const reportsAgainst = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
-  set.proposals.filter((x) => x.minorityReport?.for === p.id).sort(byNumber);
+  set.proposals.filter((x) => x.minorityReport?.for === p.id && x.id !== p.id).sort(byNumber);
 
-/** What `p` may be declared the minority report for: other open top-level proposals with a standing decision, not themselves minority reports (as the Worker checks). */
+/**
+ * What `p` may be declared the minority report for: open top-level proposals with a standing decision, not themselves minority reports
+ * (as the Worker checks). `p` itself is one where its own decision did not recommend it: the signers then ask that it be adopted.
+ */
 export const declarable = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
   set.proposals
     .filter(
       (x) =>
-        x.id !== p.id &&
+        (x.id !== p.id || set.config.statuses.find((s) => s.id === x.status)?.in_package !== true) &&
         x.state === "open" &&
         x.parentId === undefined &&
         x.minorityReport === undefined &&
         standingDecision(set, x) !== null,
     )
     .sort(byNumber);
+
+/** The choice the declare sheet starts on: the one decision this proposal clashes with or sits beside, none when there are two or none. */
+export function declarablePick(set: SetSnapshot, p: SnapProposal): string {
+  const clashes = [...(conflictMap(set, p.id).get(p.id) ?? [])];
+  const rivals = declarable(set, p).filter((c) => clashes.includes(c.id) || p.alternatives.includes(c.id) || c.alternatives.includes(p.id));
+  if (rivals.length) return rivals.length === 1 ? rivals[0]!.id : "";
+  return declarable(set, p).some((c) => c.id === p.id) ? p.id : "";
+}
+
+/** A signer as every surface prints them; on a redacted record the name is already the stand-in (core/redact.ts). */
+export const signerLine = ({ name, note }: { name: string; note?: string }): string =>
+  [name, note && `Note: ${note}`].filter(Boolean).join(" · ");

@@ -348,3 +348,187 @@ test("on a narrow phone a Done sits beside its line, clear of the floating Conte
   expect(done.x).toBeGreaterThan(contents.x + contents.width);
   expect(done.y).toBeLessThan(link.y + link.height);
 });
+
+const mineOn = (page: Page, number: number) =>
+  page.route("**/api/passage-ideas/activity?*", (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).searchParams.get("numbers")!.split(",").includes(String(number))
+        ? [{ number, suggestionId: "s1", open: true, mine: true, disposition: "open" }]
+        : [],
+    }),
+  );
+
+test("a filed idea and a withdrawal that took my suggestion are listed until Done, and the withdrawal is news", async ({ page }) => {
+  let later = false;
+  await patch(page, (json) => {
+    if (!later) return;
+    Object.assign(proposal(json, "8"), {
+      state: "withdrawn",
+      stateHistory: [{ id: "90", event: "withdraw", by: proposal(json, "8").author, date: "2026-12-20" }],
+    });
+  });
+  await signIn(page, MEMBER);
+  await mineOn(page, 16);
+  await mockRoster(page, PEOPLE);
+  const idea = {
+    ideaId: "82468298-f890-4fd7-9b51-52c97dab8abc",
+    title: "Notice",
+    author: "Jon Bell",
+    anchor: { docId: "bylaws", sha: "0".repeat(64), start: 3, end: 4 },
+    resolvedAt: null,
+    filed: { id: "7", number: 15 },
+    filedForYou: true,
+  };
+  await page.route(
+    (url) => url.pathname === "/api/passage-ideas" && url.searchParams.has("doc"),
+    (route) => route.fulfill({ json: { dataVersion: 0, ideas: later ? [idea] : [] } }),
+  );
+  await toText(page);
+  await nothingWaiting(page);
+  later = true;
+  await page.reload();
+  await expect(waiting(page).getByRole("link")).toHaveText(["Your idea was filed as #7", "#8 was withdrawn with your suggestion on it"]);
+  // Said once: the line above covers the news of it, and Done there settles both.
+  await expect(since(page)).toHaveCount(0);
+  await waiting(page).getByRole("button", { name: "Done: Your idea was filed as #7" }).click();
+  await waiting(page).getByRole("button", { name: "Done: #8 was withdrawn with your suggestion on it" }).click();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await page.reload();
+  await nothingWaiting(page);
+  await expect(since(page)).toHaveCount(0);
+});
+
+test("the withdraw warning names the amendment and the suggestions that go with it", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1 });
+  });
+  await signIn(page, { name: "Wren Ashby" });
+  await mineOn(page, 1);
+  await mockRoster(page, PEOPLE);
+  await page.goto("/#/birthday-party/p/1");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Withdraw", exact: true }).filter({ visible: true }).click();
+  await expect(page.getByRole("dialog", { name: "Withdraw #1?" })).toContainText(
+    "Withdrawing #1 also withdraws amendment #1a and closes 1 suggestion.",
+  );
+});
+
+test("a note's Withdraw goes by way of the proposal page while a suggestion on it is open", async ({ page }) => {
+  await signIn(page, { name: "Wren Ashby" });
+  await mineOn(page, 15);
+  await toText(page);
+  const note = page.locator('.margin-card[data-proposal-id="7"]').first();
+  await note.locator(".note-head").click();
+  await expect(note.getByRole("link", { name: "Open proposal to withdraw" })).toBeVisible();
+  await expect(note.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+});
+
+test("the withdraw sheet holds Withdraw until the suggestions on it are counted", async ({ page }) => {
+  await signIn(page, { name: "Wren Ashby" });
+  let answer = () => {};
+  const gate = new Promise<void>((done) => (answer = done));
+  await page.route("**/api/passage-ideas/activity?*", async (route) => {
+    await gate;
+    await route.fulfill({ json: [] });
+  });
+  await mockRoster(page, PEOPLE);
+  await page.goto("/#/birthday-party/p/1");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Withdraw", exact: true }).filter({ visible: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Withdraw #1?" });
+  await expect(sheet.getByText("Checking for suggested wording…")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Withdraw #1", exact: true })).toBeDisabled();
+  answer();
+  await expect(sheet.getByRole("button", { name: "Withdraw #1", exact: true })).toBeEnabled();
+  await expect(sheet.getByText("Checking for suggested wording…")).toHaveCount(0);
+});
+
+for (const [state, reply] of [
+  ["unanswered", undefined],
+  ["failed", 500],
+] as const)
+  test(`a note's Withdraw goes by way of the proposal page while the suggestion read is ${state}`, async ({ page }) => {
+    await signIn(page, { name: "Wren Ashby" });
+    await page.route("**/api/passage-ideas/activity?*", (route) => (reply ? route.fulfill({ status: reply }) : undefined));
+    await toText(page);
+    const note = page.locator('.margin-card[data-proposal-id="7"]').first();
+    await note.locator(".note-head").click();
+    await expect(note.getByRole("link", { name: "Open proposal to withdraw" })).toBeVisible();
+    await expect(note.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+  });
+
+test("a note's Withdraw goes by way of the proposal page while an amendment under a decided one is open", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1"), { parentId: "7", depth: 1, state: "closed" });
+    Object.assign(proposal(json, "1a"), { parentId: "1", depth: 2 });
+  });
+  await signIn(page, { name: "Wren Ashby" });
+  await toText(page);
+  const note = page.locator('.margin-card[data-proposal-id="7"]').first();
+  await note.locator(".note-head").click();
+  await expect(note.getByRole("link", { name: "Open proposal to withdraw" })).toBeVisible();
+  await expect(note.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+});
+
+test("a first visit does not call an old withdrawal news", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "8"), {
+      state: "withdrawn",
+      comments: [said(80, "Jon Bell", "Mine.")],
+      stateHistory: [{ id: "90", event: "withdraw", by: proposal(json, "8").author, date: "2026-12-20" }],
+    });
+  });
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await nothingWaiting(page);
+  await page.reload();
+  await nothingWaiting(page);
+  await expect(since(page)).toHaveCount(0);
+});
+
+test("a non-voting member's own suggestions are listed under Yours, each with its outcome", async ({ page }) => {
+  await signIn(page, { name: "Nat Alternate", roles: { "birthday-party": "nonvoting" } });
+  await page.route("**/api/passage-ideas/activity?*", (route) =>
+    route.fulfill({
+      json: [
+        { number: 15, suggestionId: "s1", open: false, mine: true, disposition: "accepted" },
+        { number: 16, suggestionId: "s2", open: false, mine: true, disposition: "dismissed" },
+        { number: 16, suggestionId: "s3", open: true, disposition: "open" },
+      ],
+    }),
+  );
+  const idea = {
+    ideaId: "82468298-f890-4fd7-9b51-52c97dab8abc",
+    title: "Say who calls it",
+    author: "Nat Alternate",
+    anchor: { docId: "bylaws", sha: "0".repeat(64), start: 3, end: 4 },
+    resolvedAt: null,
+    filed: null,
+    mine: true,
+    worded: true,
+  };
+  await page.route(
+    (url) => url.pathname === "/api/passage-ideas" && url.searchParams.has("doc"),
+    (route) => route.fulfill({ json: { dataVersion: 1, ideas: [idea] } }),
+  );
+  await toText(page);
+  const rows = page.getByRole("group", { name: "Yours" }).getByRole("listitem");
+  // The suggestion on #8 that is someone else's is not listed.
+  await expect(rows).toHaveText([/^\s*#7 .*· accepted into #7\s*$/, /^\s*#8 .*· declined\s*$/, /^\s*Say who calls it\s*· open\s*$/]);
+});
+
+test("in a set of two documents the empty line speaks only for the document on screen", async ({ page }) => {
+  await signIn(page, { roles: { "lp-national": "member" } });
+  await page.goto("/#/lp-national/text");
+  await expect(waiting(page)).toContainText("Nothing is waiting for you in this document.");
+});
+
+test("a failed read of the unfiled wording is said, never that nothing is waiting", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await page.route(/\/api\/passage-ideas\?/, (route) => route.fulfill({ status: 500, json: {} }));
+  await toText(page);
+  await expect(waiting(page)).toContainText("Couldn’t check for suggested wording. Reload to try again.");
+  await expect(waiting(page)).not.toContainText("Nothing is waiting for you");
+});

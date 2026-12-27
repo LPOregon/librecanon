@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asksAdoption } from "../../core/decision";
   import { editionIllustrationText } from "../../core/editionOutput";
   import Sheet from "../Sheet.svelte";
   import { refusalText, saveWrite } from "../../core/client";
@@ -135,18 +136,29 @@
       {:else if includeComposite}
         <p>{preview.payload.composite.reason} Publication will include Report and Notice.</p>
       {/if}
+      {@const recommended = preview.payload.package}
+      {@const reports = preview.payload.proposals.filter((p) => !recommended.includes(p.id))}
       <h3>Recommended proposals in report order</h3>
       <p class="meta">The proposals the committee put in the Report and Notice.</p>
       <ol>
-        {#each preview.payload.proposals as p (p.id)}<li>
-            #{p.id}
-            {p.title}{#if p.minorityReport}
-              <span class="meta">(minority report on #{p.minorityReport.for}, printed with it)</span>{/if}
-          </li>{/each}
+        {#each preview.payload.proposals.filter((p) => recommended.includes(p.id)) as p (p.id)}<li>#{p.id} {p.title}</li>{/each}
       </ol>
+      {#if reports.length}
+        <h3>Minority reports</h3>
+        <ul>
+          {#each reports as p (p.id)}<li>
+              #{p.id}
+              {p.title}
+              <span class="meta">
+                {asksAdoption(p) ? "(minority report asking for adoption)" : `(minority report on #${p.minorityReport?.for})`}
+              </span>
+            </li>{/each}
+        </ul>
+      {/if}
     {:else if preview}
       <ul>
         {#each preview.problems as problem}
+          {@const minority = set.proposals.find((p) => p.id === problem.id)?.minorityReport}
           <li>
             {#if problem.id}<a href={hashFor({ kind: "proposal", set: set.id, id: problem.id })}>#{problem.id}</a>{/if}
             {#if problem.code === "missing-fields"}
@@ -159,6 +171,10 @@
               No proposal is recommended yet.
             {:else}
               Review the choices for the full text as amended.{/if}
+            {#if minority}<span class="meta">(minority report)</span>{/if}
+            {#if minority && (problem.code === "missing-fields" || problem.code === "behind")}
+              Its wording is frozen while it is a minority report: withdraw the declaration first.
+            {/if}
           </li>
         {/each}
       </ul>

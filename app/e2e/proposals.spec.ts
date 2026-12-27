@@ -1,14 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, signIn } from "./helpers";
+import { birthdayParty, mockWrites, patch, signIn } from "./helpers";
 
 /** Rewrite the birthday-party set of the snapshot before the app reads it. */
-async function patchBirthdayParty(page: Page, patch: (set: { proposals: Record<string, any>[] }) => void) {
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
-    patch(json.sets.find((s: { id: string }) => s.id === "birthday-party"));
-    await route.fulfill({ response: res, json });
-  });
+async function patchBirthdayParty(page: Page, change: (set: { proposals: Record<string, any>[] }) => void) {
+  await patch(page, (json) => change(birthdayParty(json)));
 }
 // Found by its own checkbox, not by a link: another row can link to this id (alternatives, amends).
 const rowOf = (page: Page, id: string) =>
@@ -28,14 +23,11 @@ test("filter and select", async ({ page }) => {
 
 // A proposal that is behind its base must say so in the list: a conflict is not "no changes" (SPEC.md §5, §8).
 test("list rows show behind results and never call a conflict 'no changes'", async ({ page }) => {
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
+  await patch(page, (json) => {
     const byId = (id: string) => json.sets[0].proposals.find((x: { id: string }) => x.id === id);
     Object.assign(byId("4.2"), { edits: {}, behind: { onto: "adopted", result: "conflict" } });
     Object.assign(byId("6"), { edits: {}, behind: { onto: "adopted", result: "empty" } });
     Object.assign(byId("7"), { behind: { onto: "adopted", result: "rebased" } });
-    await route.fulfill({ response: res, json });
   });
   await page.goto("/#/birthday-party");
   const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/birthday-party/p/${id}"]`) }).first();
@@ -148,8 +140,8 @@ test("withdrawn rows are listed only under Withdrawn and cannot be selected", as
     );
   });
   await page.goto("/#/birthday-party");
-  await expect(page.locator('a.title[href="#/birthday-party/p/9"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "All 17", exact: true })).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/9"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
   await expect(page.locator('a.title[href="#/birthday-party/p/9"]')).toBeVisible();
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
@@ -291,6 +283,7 @@ test("the reader's views: Mine, Next call, Decided by date and Updated, each a c
   await page.goto("/#/birthday-party");
   const chip = (name: string) => page.getByRole("button", { name, exact: true });
   const heads = page.locator("h2.group-head");
+  await expect(chip("Mine 4")).toBeVisible();
   await expect(chip("Updated 0")).toHaveCount(0);
 
   // Mine: what Imogen filed (1b, 4.4, 6, 3a) and nothing else.
@@ -357,6 +350,7 @@ test("the nav's Combined count leaves out a remembered id that is no longer an o
 test("tray: appears on selection, syncs the URL, survives reload, clears", async ({ page }) => {
   await page.goto("/#/birthday-party");
   const tray = page.getByRole("region", { name: "Selection" });
+  await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeVisible();
   await expect(tray).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Select #4.2" }).check();
   await expect(tray).toContainText("1 selected");
@@ -410,7 +404,7 @@ test("row meta: location, proposer, relations, exceptional procedure only", asyn
   await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toHaveCount(1);
   await expect(rowOf(page, "1c").locator(".chip.is-warn", { hasText: "Delayed effect" })).toHaveCount(1);
   await expect(rowOf(page, "4.0")).not.toContainText("procedure"); // ordinary is not drawn
-  await expect(rowOf(page, "4.0")).toContainText("alternative to #4.1");
+  await expect(rowOf(page, "4.0")).toContainText("competing version of #4.1");
   await expect(rowOf(page, "4.0").getByRole("link", { name: "#4.1" })).toHaveAttribute("href", "#/birthday-party/p/4.1");
   await expect(rowOf(page, "7")).toContainText(/Art\. VII §5(?!\.| Meetings)/);
 });
@@ -725,9 +719,7 @@ test("an admin can update a behind proposal hidden by the list filter", async ({
 
 // After a new term (SPEC §11): the list shows the current cycle; an earlier one is chosen to read its closed proposals.
 test("the cycle picker shows the current cycle and, when chosen, an earlier one's closed proposals", async ({ page }) => {
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
+  await patch(page, (json) => {
     const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
     set.config.cycle = "2029";
     for (const p of set.proposals)
@@ -741,7 +733,6 @@ test("the cycle picker shows the current cycle and, when chosen, an earlier one'
       stateHistory: [],
       origin: "Carried forward from #1 (1), 2027",
     });
-    await route.fulfill({ response: res, json });
   });
   await page.goto("/#/birthday-party");
   const cycle = page.getByLabel("Cycle", { exact: true });
@@ -805,7 +796,83 @@ test("a row shows a status chip only once something has happened to the proposal
 test("a role that may only suggest is led from the list to the text (W3)", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "alternate" } });
   await page.goto("/#/birthday-party");
+  await expect(page.getByRole("link", { name: "Suggest a change" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New proposal" })).toHaveCount(0);
   await page.getByRole("link", { name: "Suggest a change" }).click();
   await expect(page.getByText("Click or tap a paragraph to suggest a change, or select text to comment.")).toBeVisible();
+});
+
+for (const [width, height] of [
+  [1280, 800],
+  [768, 1024],
+  [390, 844],
+] as const) {
+  test(`at ${width}px ticking a box moves nothing, and the bar lands below the last row`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await conflictingTwoThree(page);
+    await page.goto("/#/birthday-party");
+    await expect(rowOf(page, "3")).toContainText("conflict");
+    const places = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".toolbar > *, ul.rows > li")]
+          .map((e) => e.getBoundingClientRect())
+          .filter((r) => r.width > 0 && r.height > 0)
+          .map((r) => Math.round(r.top + scrollY)),
+      );
+    const before = await places();
+    const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.getByRole("checkbox", { name: "Select #2", exact: true }).check();
+    await expect(rowOf(page, "3")).toContainText("conflicts with your selection");
+    expect(await places()).toEqual(before);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(tall);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const bar = await page.getByRole("region", { name: "Selection" }).boundingBox();
+    const last = await page.locator("ul.rows > li").last().boundingBox();
+    expect(bar!.y).toBeGreaterThanOrEqual(last!.y + last!.height);
+  });
+}
+
+const LONG =
+  "A much longer title that runs on well past two lines of a phone screen, so that the difference between two near-identical proposals is at the very end of it: here";
+
+test("on a phone a long title shows whole on the list, not cut at two lines", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await patchBirthdayParty(page, (set) => {
+    set.proposals.find((p) => p.id === "2")!.title = LONG;
+  });
+  await page.goto("/#/birthday-party");
+  const title = page.getByRole("link", { name: LONG });
+  await expect(title).toBeVisible();
+  expect(await title.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test("on a phone a decided item's count, corrected too, shows on its list row and under its title", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await patchBirthdayParty(page, (set) => {
+    Object.assign(
+      set.proposals.find((p) => p.id === "2")!,
+      {
+        status: "recommended",
+        locked: true,
+        statusHistory: [
+          {
+            id: "902",
+            status: "recommended",
+            date: "2026-03-03",
+            by: "Chair",
+            tally: { yes: 7, no: 2, abstain: 0 },
+            corrections: [{ id: "903", date: "2026-03-04", by: "Chair", tally: { yes: 6, no: 3, abstain: 0 }, note: "Miscopied" }],
+          },
+        ],
+      },
+    );
+  });
+  await page.goto("/#/birthday-party");
+  const count = "6 yes, 3 no, 0 abstain · corrected";
+  await expect(page.locator(".row .chip > .vote")).toHaveText(count);
+  await expect(page.locator(".row .chip > .vote")).toBeVisible();
+  await page.goto("/#/birthday-party/p/2");
+  await expect(page.locator(".head .chip > .vote")).toHaveText(count);
+  await expect(page.locator(".head .chip > .vote")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import { sha256Hex as sha } from "../core/hash";
+import { autoTitle } from "../core/autoTitle";
 import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
@@ -78,6 +79,38 @@ const behindProposal = async () => {
   return setDocument(t.db, "birthday-party", "bylaws", BASE.replace("Three.", "Drei."));
 };
 const NEW_BASE = BASE.replace("Three.", "Drei.");
+
+describe("an automatic title", () => {
+  const titleOf = (text: string) => autoTitle([{ structure: undefined, base: BASE, text }]);
+  const BOTH = UNO.replace("Three.", "Drei.");
+  const title = async (r: number) => (await rev("A", r))["title"];
+
+  it("is written again by the author's edit, and by Update when part of the change is already adopted", async () => {
+    await seed();
+    await propose([await change("bylaws", UNO, BASE)], { title: titleOf(UNO) });
+    const res = await call("/api/proposal/1/edit", {
+      set: "birthday-party",
+      expectedRev: 1,
+      title: titleOf(UNO),
+      sections: [],
+      changes: [await change("bylaws", BOTH, BASE)],
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await title(2)).toBe(titleOf(BOTH));
+    await setDocument(t.db, "birthday-party", "bylaws", NEW_BASE);
+    expect((await rebase(1, { expectedRev: 2 })).status).toBe(201);
+    const updated = autoTitle([{ structure: undefined, base: NEW_BASE, text: BOTH }]);
+    expect(updated).not.toBe(titleOf(BOTH));
+    expect(await title(3)).toBe(updated);
+  });
+
+  it("is left alone once a person has typed one", async () => {
+    await seed();
+    await propose([await change("bylaws", UNO, BASE)]);
+    expect((await edit(1, [await change("bylaws", BOTH, BASE)])).status).toBe(201);
+    expect(await title(2)).toBe("Move it");
+  });
+});
 
 describe("POST /api/proposal/<n>/rebase", () => {
   it("appends a rebase revision written on the current adopted text, keeping the author's change and the earlier revision", async () => {

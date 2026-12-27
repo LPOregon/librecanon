@@ -1,4 +1,4 @@
-import { placedInPackage } from "./decision";
+import { isDecided, placedInPackage } from "./decision";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Selection = { ids: string[]; order?: [string, string]; blanks: Record<string, Record<string, string>>; present?: boolean };
@@ -42,23 +42,57 @@ export function visibleProposals(proposals: SnapProposal[], filter: string): Sna
   return proposals.filter((p) => p.status === filter && !isWithdrawn(p));
 }
 
+function inLineage(byId: Map<string, SnapProposal>, id: string, test: (p: SnapProposal) => boolean): boolean {
+  const seen = new Set<string>();
+  let cur: string | undefined = id;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const proposal = byId.get(cur);
+    if (proposal && test(proposal)) return true;
+    cur = proposal?.parentId;
+  }
+  return false;
+}
+
 /** Reject selections whose lineage includes a withdrawn proposal. */
 export function dropWithdrawn(byId: Map<string, SnapProposal>, ids: string[]): { ids: string[]; dropped: string[] } {
-  const eligible = (id: string) => {
-    const seen = new Set<string>();
-    let cur: string | undefined = id;
-    while (cur && !seen.has(cur)) {
-      seen.add(cur);
-      const proposal = byId.get(cur);
-      if (proposal && isWithdrawn(proposal)) return false;
-      cur = proposal?.parentId;
-    }
-    return true;
-  };
   const kept: string[] = [];
   const dropped: string[] = [];
-  for (const id of ids) (eligible(id) ? kept : dropped).push(id);
+  for (const id of ids) (inLineage(byId, id, isWithdrawn) ? dropped : kept).push(id);
   return { ids: kept, dropped };
+}
+
+/** An item the committee decided against: a proposal decided and not in the package, or an amendment decided and not adopted. */
+export const decidedAgainst = (set: SetSnapshot, p: SnapProposal): boolean => {
+  const def = set.config.statuses.find((x) => x.id === p.status);
+  return isDecided(set, p) && (p.parentId === undefined ? def?.in_package !== true : def?.enables_fold !== true);
+};
+
+/**
+ * The ids that can be selected (SPEC §8): not withdrawn or decided against anywhere up the lineage, and not itself closed (folded into its
+ * parent, or closed with its cycle). An id the loaded snapshot does not hold yet is kept.
+ */
+export function selectableIds(set: SetSnapshot, ids: string[]): string[] {
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  return dropWithdrawn(byId, ids).ids.filter(
+    (id) => byId.get(id)?.state !== "closed" && !inLineage(byId, id, (p) => decidedAgainst(set, p)),
+  );
+}
+
+/** The competing versions still before the committee: selectable, and with no decision standing (SPEC §10, Notice). */
+export function undecidedIds(set: SetSnapshot, ids: string[]): string[] {
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  return selectableIds(set, ids).filter((id) => {
+    const p = byId.get(id);
+    return p !== undefined && !isDecided(set, p);
+  });
+}
+
+/** What `p` competes with, declared on either side (SPEC §5). A minority report and the decision it answers are not a choice. */
+export function competingIds(proposals: SnapProposal[], p: SnapProposal): string[] {
+  const byId = new Map(proposals.map((x) => [x.id, x]));
+  const declared = [...p.alternatives, ...proposals.filter((x) => x.alternatives.includes(p.id)).map((x) => x.id)];
+  return [...new Set(declared)].filter((id) => byId.get(id)?.minorityReport?.for !== p.id && p.minorityReport?.for !== id);
 }
 
 export function isAncestor(byId: Map<string, SnapProposal>, id: string, other: string): boolean {

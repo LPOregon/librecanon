@@ -1,3 +1,4 @@
+import { autoTitle } from "../core/autoTitle";
 import { reviewsSuggestions } from "./passageIdeas";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../core/hash";
@@ -366,6 +367,21 @@ it("is not accepted while an amendment to the proposal is under consideration, a
   const refused = await accept();
   expect([refused.status, await json(refused)]).toEqual([409, { error: "amendment-pending" }]);
   expect(await t.db.prepare("SELECT current_rev FROM proposals WHERE number = 1").first()).toEqual({ current_rev: 1 });
+});
+
+it("writes an automatic title again when an accepted suggestion changes the wording", async () => {
+  const titleOf = (text: string) => autoTitle([{ structure: undefined, base: BASE, text }]);
+  const changes = [{ doc: "bylaws", baseSha: base, text: PROPOSED }];
+  const filed = await call("/api/propose", { set: SET, title: titleOf(PROPOSED), sections: [], changes }, pat);
+  expect(filed.status, await filed.clone().text()).toBe(201);
+  const id = "00000000-0000-4000-8000-000000000009";
+  const body = { set: SET, target: { number: 2 }, suggestionId: id, sourceRev: 1, range, replacement: "Allow 50 days." };
+  expect((await call("/api/wording-suggestions", body, lee)).status).toBe(201);
+  const res = await call(`/api/wording-suggestions/${id}/review`, { set: SET, action: "accept", expectedRev: 1 }, pat);
+  expect(res.status, await res.clone().text()).toBe(201);
+  const held = await t.db.prepare("SELECT title FROM proposal_revisions WHERE proposal_id = 'B' AND rev = 2").first();
+  expect(held?.["title"]).toBe(titleOf(PROPOSED.replace("45 days.", "50 days.")));
+  expect(held?.["title"]).not.toBe(titleOf(PROPOSED));
 });
 
 describe("the line limit", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
-import { closeSelection, cycleProposals, cyclesOf, packageIds, selectionForMerge } from "./select";
+import { closeSelection, cycleProposals, cyclesOf, packageIds, selectableIds, selectionForMerge, undecidedIds } from "./select";
 import { hashFor, parseHash } from "./route";
 const p = (id: string, parentId?: string) => ({ id, parentId }) as SnapProposal;
 describe("closeSelection", () => {
@@ -94,4 +94,58 @@ describe("cycles", () => {
     } as unknown as SetSnapshot;
     expect(cyclesOf(set)).toEqual(["2031", "2029", "2025", "2027"]);
   });
+});
+
+it("does not select a proposal the committee decided against, one withdrawn, or one folded or closed (B14)", () => {
+  const statuses = [
+    { id: "open", label: "Discussing", applies_to: ["proposal", "amendment"] },
+    { id: "keep", label: "Keep", applies_to: ["proposal"], decided: true, in_package: true },
+    { id: "cut", label: "Cut", applies_to: ["proposal"], decided: true },
+    { id: "adopted", label: "Adopted", applies_to: ["amendment"], decided: true, enables_fold: true },
+  ];
+  const row = (id: string, status: string, extra: Partial<SnapProposal> = {}) =>
+    ({ id, status, state: "open", locked: status !== "open", ...extra }) as SnapProposal;
+  const set = {
+    config: { statuses },
+    proposals: [
+      row("A", "open"),
+      row("B", "keep"),
+      row("C", "cut"),
+      row("C.a1", "open", { parentId: "C" }),
+      row("B.a1", "open", { parentId: "B", state: "withdrawn" }),
+      row("B.a2", "adopted", { parentId: "B" }),
+      row("B.a3", "adopted", { parentId: "B", state: "closed", folded: true } as Partial<SnapProposal>),
+      // Reopened: the status is still "cut" but nothing stands.
+      row("D", "cut", { locked: false }),
+    ],
+  } as unknown as SetSnapshot;
+  expect(selectableIds(set, ["A", "B", "C", "C.a1", "B.a1", "B.a2", "B.a3", "D", "not-loaded-yet"])).toEqual([
+    "A",
+    "B",
+    "B.a2",
+    "D",
+    "not-loaded-yet",
+  ]);
+});
+
+it("the Notice names as not in it only the competing versions still to be decided", () => {
+  const statuses = [
+    { id: "carried", label: "Carried", decided: true, in_package: true },
+    { id: "lost", label: "Lost", decided: true },
+    { id: "talking", label: "Talking" },
+  ];
+  const item = (id: string, over: Partial<SnapProposal> = {}) =>
+    ({ id, state: "open", status: "talking", locked: false, ...over }) as SnapProposal;
+  const set = {
+    config: { statuses },
+    proposals: [
+      item("open"),
+      item("voting", { locked: true }),
+      item("cut", { status: "lost", locked: true }),
+      item("carried", { status: "carried", locked: true }),
+      item("withdrawn", { state: "withdrawn" }),
+      item("folded", { state: "closed", folded: true }),
+    ],
+  } as unknown as SetSnapshot;
+  expect(undecidedIds(set, ["open", "voting", "cut", "carried", "withdrawn", "folded"])).toEqual(["open", "voting"]);
 });

@@ -14,6 +14,9 @@ import {
   takeReturn,
   whoami,
 } from "./session";
+import type { Seen } from "./proposalActivity";
+import type { SetSnapshot } from "./snapshot";
+import { updatedProposals } from "./waiting";
 import { COMMENT_DRAFTS, getCommentForm, writeRecovery } from "./state";
 
 afterEach(() => {
@@ -411,10 +414,11 @@ it("signOut keeps another person's drafts and drops its own, including from befo
   expect(went).toEqual(["/cdn-cgi/access/logout"]);
 });
 
-it("signOut keeps only which mentions were marked Done, of what this browser had seen", () => {
+it("signOut keeps only what was marked Done or already said, of what this browser had seen", () => {
   const local = keyed([
     ["librecanon:activity:me:set:7", JSON.stringify({ wording: 3, comments: [1, 2], suggestions: ["s"], mentions: [2] })],
     ["librecanon:activity:me:set:8", JSON.stringify({ wording: 1, visit: [1, "open", 0, 0] })],
+    ["librecanon:activity:me:set:6", JSON.stringify({ visit: [1, "open", 0, 0], left: ["e1", "filed"], gone: ["e2"] })],
     ["librecanon:activity:me:set:ideas", JSON.stringify({ i: "2026-12-01" })],
     ["librecanon:activity:me:set:newest", "9"],
     ["librecanon:activity:public:set:7", JSON.stringify({ wording: 3 })],
@@ -422,9 +426,25 @@ it("signOut keeps only which mentions were marked Done, of what this browser had
   signOut(local.store, keyed([]).store, () => {});
   expect(Object.fromEntries(local.data)).toEqual({
     "librecanon:activity:me:set:7": JSON.stringify({ mentions: [2] }),
+    "librecanon:activity:me:set:8": JSON.stringify({ visit: [1, "open", 0, 0] }),
+    "librecanon:activity:me:set:6": JSON.stringify({ left: ["e1", "filed"], gone: ["e2"], visit: [1, "open", 0, 0] }),
+    "librecanon:activity:me:set:newest": "9",
     "librecanon:activity:me:set:ideas": JSON.stringify({ i: "2026-12-01" }),
     "librecanon:activity:public:set:7": JSON.stringify({ wording: 3 }),
   });
+});
+
+it("after signing out and back in, the updated list still names what changed since the last look", () => {
+  const local = keyed([
+    ["librecanon:activity:me:set:1", JSON.stringify({ visit: [1, "open", 0, 0], comments: [5] })],
+    ["librecanon:activity:me:set:newest", "1"],
+  ]);
+  signOut(local.store, keyed([]).store, () => {});
+  const proposal = { id: "1", number: 1, revision: 2, status: "open", state: "open", comments: [], edits: { d: [[0, 1, ["x"]]] } };
+  const set = { config: { statuses: [] }, proposals: [proposal] } as unknown as SetSnapshot;
+  const seen = (n: number) => JSON.parse(local.data.get(`librecanon:activity:me:set:${n}`) ?? "{}") as Seen;
+  const newest = Number(local.data.get("librecanon:activity:me:set:newest"));
+  expect(updatedProposals(set, "d", seen, newest).map((p) => p.id)).toEqual(["1"]);
 });
 
 it("a Done mark that cannot be written back does not stop the rest from being cleared", () => {

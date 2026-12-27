@@ -2,6 +2,8 @@
 // proposal as a new revision (reason 'rebase') on the base as it is now. An amendment is updated only once its parent is
 // current, and is then written on the parent's current text. Like every write it is one transaction whose guards re-assert what
 // the check relied on; a write that lost a race looks again and rebases onto what is there now, or is refused with its reason.
+import { retitled, type Titled } from "../core/autoTitle";
+import type { SetConfig } from "../core/snapshot";
 import { rebaseProposal } from "../core/compute";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../core/hash";
@@ -171,6 +173,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
       ...(row.condition_text !== null && { condition: row.condition_text }),
       changes,
     };
+    await retitle(db, set, draft, row, bases);
     const packageCheck = scope === "package" ? inPackage(row.id) : null;
     const done = await commit(db, [
       guard(db, permission, ...params),
@@ -201,4 +204,35 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
     });
   }
   return refuse(409, "conflict");
+}
+
+/**
+ * The one place a stored automatic title is written again (SPEC §9): every write that moves a proposal's wording passes its draft here.
+ * `held` is the revision the write replaces; a title the sender or a person changed is left alone.
+ */
+export async function retitle(
+  db: D1,
+  set: string,
+  draft: Draft,
+  held: { title: string; changes_json: string },
+  bases: { chain: ReadonlyArray<{ id: string }> },
+): Promise<void> {
+  const before = JSON.parse(held.changes_json) as Change[];
+  if (draft.title !== held.title || JSON.stringify(before) === JSON.stringify(draft.changes)) return;
+  const row = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
+  const { documents = [] } = JSON.parse(row!.config_json) as Partial<SetConfig>;
+  // Documents in the set's own order, which is the order the screens name them in.
+  const at = (docId: string): number => documents.findIndex((d) => d.id === docId);
+  const read = async (changes: Change[]): Promise<Titled[] | undefined> => {
+    const out: Titled[] = [];
+    for (const change of [...changes].sort((a, b) => at(a.docId) - at(b.docId))) {
+      const base = await textAt(db, set, change.docId, change.baseSha, bases);
+      if (base === undefined) return undefined;
+      out.push({ structure: documents[at(change.docId)]?.structure, base, text: change.text });
+    }
+    return out;
+  };
+  const was = await read(before);
+  const now = was && (await read(draft.changes));
+  if (was && now) draft.title = retitled(held.title, was, now);
 }

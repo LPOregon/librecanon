@@ -6,17 +6,23 @@
     mapEditBlanks,
     bodyStart,
     groupHunks,
+    joinedHunks,
+    continuedBlocks,
+    type RunChunk,
     insertionContext,
+    ownHeading,
     mergedBlankValue,
     lineParts,
     peeled,
     cleanPieces,
+    continuedParagraph,
     passageBlocks,
-    proposedPassage,
     proposedHunks,
-    proposedHeadingContext,
     separated,
     contentStart,
+    hunkContext,
+    proposedWording,
+    unchangedLabel,
     removedHeadingOf,
     renamedOnly,
     renumberedFrom,
@@ -32,6 +38,7 @@
   import { placedInsertion } from "../core/edit/workbench";
   import { tokens, type Segment } from "../core/merge/merge";
   import { blocksOf, paragraphAt, textBlocks, type TextBlock } from "../core/outline";
+  import type { DocDef } from "../core/snapshot";
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
@@ -39,6 +46,7 @@
     base,
     segments,
     mode,
+    structure = undefined,
     blanks = {},
     picks = {},
     onPick = undefined,
@@ -67,6 +75,8 @@
     base: string[];
     segments: Segment[];
     mode: RedlineMode;
+    /** The document's, for its own words in the gap labels. */
+    structure?: DocDef["structure"];
     blanks?: Record<string, BlankDef>;
     picks?: Record<string, string>;
     onPick?: (name: string, candidate: string) => void;
@@ -101,12 +111,6 @@
   /** Expanded gaps (changes-only), keyed by the gap's first base line: reassigned, never mutated in place. */
   let expanded = $state<Set<number>>(new Set());
 
-  /** `## ` / `### ` base lines render as headings, marker stripped. */
-  const headingOf = (l: string): { level: 2 | 3; text: string } | null => {
-    const m = /^(#{2,3}) (.*)$/.exec(l);
-    return m ? { level: m[1]!.length === 2 ? 2 : 3, text: m[2]! } : null;
-  };
-
   const namesIn = (lines: string[]): string[] => lines.flatMap((l) => lineParts(l).flatMap((p) => ("blank" in p ? [p.blank] : [])));
 
   /** Base lines to print start here: none of the front matter, and `blocksOf` drops the `# ` title (the screen prints it itself). */
@@ -122,21 +126,21 @@
     ),
   );
 
-  const gapLabel = (start: number, end: number): string => {
-    const n = base.slice(start, end).filter((l) => headingOf(l)).length;
-    return n === 0 ? "unchanged text" : `${n} unchanged section${n === 1 ? "" : "s"}`;
-  };
-
   type Piece = { kind: "base"; start: number; end: number } | { kind: "hunk"; hunk: Hunk; index: number };
 
-  /** Changed runs (via tested `groupHunks`) with the base runs between them. */
   /** Each change drawn to the change drawn before it. */
   const hunkAbove = $derived.by(() => {
     const shown = pieces.flatMap((x) => (x.kind === "hunk" ? [x.hunk] : []));
     return new Map(shown.map((h, k) => [h, shown[k - 1]] as const));
   });
+  /** Editing in place keeps each change apart: the editor's slot sits between the adopted paragraphs. */
+  const inPlace = $derived(!!(editor || coverage));
+  /** The paragraph a change is drawn inside. Proposed wording needs it only for an insertion: any other change it prints whole, saying what it strikes. */
+  const joinedTo = (h: Hunk): [number, number] | null =>
+    inPlace || (proposed && h.baseStart < h.baseEnd) ? null : continuedParagraph(base, segments, h);
+  /** Changed runs (via tested `joinedHunks`) with the base runs between them. */
   const pieces = $derived.by(() => {
-    const hunks = proposed ? proposedHunks(base, segments) : groupHunks(segments);
+    const hunks = proposed ? proposedHunks(base, segments) : inPlace ? groupHunks(segments) : joinedHunks(base, segments);
     const out: Piece[] = [];
     let pos = 0;
     hunks.forEach((hunk, index) => {
@@ -145,21 +149,34 @@
       pos = hunk.baseEnd;
     });
     if (pos < base.length) out.push({ kind: "base", start: pos, end: base.length });
-    if (!visibleRanges) return out;
-    return out.flatMap((piece): Piece[] => {
-      if (piece.kind === "hunk")
-        return visibleRanges!.some(([a, b]) =>
-          piece.hunk.baseStart === piece.hunk.baseEnd
-            ? a <= piece.hunk.baseStart && piece.hunk.baseStart <= b
-            : a < piece.hunk.baseEnd && b > piece.hunk.baseStart,
-        )
-          ? [piece]
-          : [];
-      return visibleRanges!.flatMap(([a, b]) => {
-        const start = Math.max(a, piece.start),
-          end = Math.min(b, piece.end);
-        return start < end ? [{ kind: "base" as const, start, end }] : [];
-      });
+    const shown = !visibleRanges
+      ? out
+      : out.flatMap((piece): Piece[] => {
+          if (piece.kind === "hunk")
+            return visibleRanges!.some(([a, b]) =>
+              piece.hunk.baseStart === piece.hunk.baseEnd
+                ? a <= piece.hunk.baseStart && piece.hunk.baseStart <= b
+                : a < piece.hunk.baseEnd && b > piece.hunk.baseStart,
+            )
+              ? [piece]
+              : [];
+          return visibleRanges!.flatMap(([a, b]) => {
+            const start = Math.max(a, piece.start),
+              end = Math.min(b, piece.end);
+            return start < end ? [{ kind: "base" as const, start, end }] : [];
+          });
+        });
+    // A paragraph drawn inside a change is not drawn a second time beside it.
+    const inside = shown.flatMap((p) => (p.kind === "hunk" ? [joinedTo(p.hunk)].filter((para) => para !== null) : []));
+    return shown.flatMap((piece): Piece[] => {
+      if (piece.kind === "hunk") return [piece];
+      let { start, end } = piece;
+      for (const [from, to] of inside) {
+        if (from >= end || to <= start) continue;
+        if (start < from) end = from;
+        else start = to;
+      }
+      return start < end ? [{ kind: "base", start, end }] : [];
     });
   });
 
@@ -169,6 +186,14 @@
     if (p?.kind !== "base" || proposed) return false;
     if ((i === 0 || i === pieces.length - 1) && (proposalView || visibleRanges)) return false;
     return base.slice(Math.max(p.start, body), p.end).some((l) => l.trim() !== "" && !l.startsWith("# "));
+  };
+
+  /** The next change may start on the blank line above its heading: the section before it is still whole. */
+  const gapLabel = (i: number): string => {
+    const gap = pieces[i] as Extract<Piece, { kind: "base" }>;
+    const next = pieces[i + 1];
+    const end = next?.kind === "hunk" && next.hunk.baseStart === gap.end ? contentStart(base, next.hunk) : gap.end;
+    return unchangedLabel(base, Math.max(gap.start, body), end, structure);
   };
 
   const gapOpen = (start: number, end: number): boolean =>
@@ -196,16 +221,7 @@
     !!coverage &&
     (start === end ? !!insertion && placedInsertion(base, start, insertion, coverage) !== null : start < coverage[1] && end > coverage[0]);
 
-  /** The article and section headings above a change that starts partway into them, numbered as earlier changes leave them. */
-  const contextOf = (h: Hunk): string[] => {
-    // A heading that only renumbers is identified by "Renumbered (was …)" beneath it, not by the article and section it already belongs to.
-    if (renumberedFrom(base, h).length) return [];
-    const start = contentStart(base, h);
-    return proposedHeadingContext(base, segments, start).filter(
-      (line) =>
-        h.baseStart === h.baseEnd || (!base[start]?.startsWith("## ") && !(base[start]?.startsWith("### ") && line.startsWith("### "))),
-    );
-  };
+  const contextOf = (h: Hunk): string[] => hunkContext(base, segments, h);
 
   /** Changes only prints them once: not again for the next change under the same ones, nor under an expanded gap that has just shown them. */
   const needsHeadings = (i: number): boolean => {
@@ -393,7 +409,7 @@
 {/snippet}
 
 {#snippet editPara(s: Extract<Changed, { kind: "edit" }>)}
-  {#each editBlocks(base.slice(...s.base), s).flatMap((b) => (b.level ? [b] : paragraphsOf(b.parts))) as b, i (i)}
+  {#each editBlocks(base.slice(...s.base), s, true).flatMap((b) => (b.level ? [b] : paragraphsOf(b.parts))) as b, i (i)}
     {#if b.level === 2}<h2>{@render diffParts(b.parts, s.from)}</h2>
     {:else if b.level === 3}<h3>{@render diffParts(b.parts, s.from)}</h3>
     {:else}<p>{@render diffParts(b.parts, s.from)}</p>{/if}
@@ -448,9 +464,59 @@
   </div>
 {/snippet}
 
+<!-- The adopted paragraph and what changes that add to it do, broken where the stored lines would be. -->
+{#snippet continued(h: Hunk, para: [number, number])}
+  <!-- Where an added line sits in the proposed wording, which "Suggest wording" counts in. -->
+  {@const wordingLine = (s: Changed, index: number) =>
+    segments
+      .slice(0, segments.indexOf(s))
+      .reduce((n, x) => (x.kind === "edit" ? n + x.lines.length - (x.base[1] - x.base[0]) : n), s.base[0] + index)}
+  {#each continuedBlocks( base, para, h.segments.filter((s) => s.kind === "edit") ) as b, i (i)}
+    {#if b.level}
+      {@const head = b.chunks[0]!}
+      <svelte:element
+        this={b.level === 2 ? "h2" : "h3"}
+        data-suggestion-line={proposed && head.kind === "added" ? wordingLine(head.segment, head.index) : undefined}
+        data-line-prefix={b.level + 1}
+      >
+        {@render chunk(head)}
+      </svelte:element>
+    {:else}
+      <p data-para={!proposalView && b.chunks.some((c) => c.kind !== "added") ? `${para[0]}-${para[1]}` : undefined}>
+        {#each b.chunks as c, k (k)}
+          <!-- data-kept: adopted words redrawn inside a change; a selection of them alone is a selection of adopted text (EditPopover). -->
+          {#if k > 0}{" "}{/if}{#if c.kind === "added"}<span
+              class="line"
+              data-suggestion-line={proposed ? wordingLine(c.segment, c.index) : undefined}
+            >
+              {@render chunk(c)}
+            </span>{:else if c.kind === "adopted"}<span
+              class={["line", proposalView && "insertion-context"]}
+              data-line={c.line}
+              data-kept={proposalView ? undefined : ""}
+            >
+              {@render chunk(c)}
+            </span>{:else}{@render chunk(c)}{/if}
+        {/each}
+      </p>
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet chunk(c: RunChunk)}
+  {#if c.kind === "adopted"}{@render marks(lineParts(base[c.line]!))}
+  {:else if c.kind === "diff"}{@render diffParts(c.parts, c.segment.from)}
+  {:else if proposed}{@render marks(lineParts(c.text, c.segment.blankOwners?.[c.index]), c.segment.from)}
+  {:else}<ins>{@render marks(lineParts(c.text, c.segment.blankOwners?.[c.index]), c.segment.from)}</ins>{/if}
+{/snippet}
+
 {#snippet hunkBlock(h: Hunk, index: number, headed = proposalView)}
-  {@const insertion = proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit")}
-  {@const near = insertion ? insertionContext(base, h.baseStart) : null}
+  {@const joined = joinedTo(h)}
+  {@const wording = proposed && h.segments.every((s) => s.kind === "edit") ? proposedWording(base, h, proposalView) : null}
+  {@const insertion = wording ? wording.insertion : proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit")}
+  <!-- A new section needs no paragraph of the one before it: stripped of its heading, that read as the article's own words. -->
+  <!-- In proposed wording nothing is marked, so the old paragraph above a new section would read as part of what is proposed. -->
+  {@const near = insertion && !joined && !(proposed && ownHeading(base, h)) ? insertionContext(base, h.baseStart) : null}
   <!-- A paragraph that another change rewrites is shown there, not a second time here in its old words. -->
   {@const context =
     near && !segments.some((s) => s.kind !== "base" && s.base[0] < s.base[1] && s.base[0] < near[1] && s.base[1] > near[0]) ? near : null}
@@ -491,9 +557,10 @@
     {#if context && context[0] < h.baseStart}<p class="insertion-context">
         {base.slice(context[0], Math.min(context[1], h.baseStart)).join(" ")}
       </p>{/if}
-    {#if proposed && h.segments.every((s) => s.kind === "edit")}
+    {#if joined}
+      {@render continued(h, joined)}
+    {:else if wording}
       {@const removedHeading = removedHeadingOf(base, h)}
-      {@const passage = insertion ? h.segments.flatMap((s) => s.lines) : proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments)}
       {@const paragraphStart = insertion ? h.baseStart : (paragraphAt(base, h.baseStart)?.[0] ?? h.baseStart)}
       {@const preceding = segments.slice(0, segments.indexOf(h.segments[0]!))}
       {@const safeOffset = preceding.every((segment) => segment.kind !== "edit" || segment.base[1] <= paragraphStart)}
@@ -501,10 +568,10 @@
         (delta, segment) => (segment.kind === "edit" ? delta + segment.lines.length - (segment.base[1] - segment.base[0]) : delta),
         0,
       )}
-      {#if passage.some((line) => line.trim())}{@render flow(
-          passage,
+      {#if !wording.removed}{@render flow(
+          wording.lines,
           0,
-          passage.length,
+          wording.lines.length,
           hunkIds(h),
           false,
           undefined,
@@ -569,7 +636,7 @@
                 expanded = next;
               }}
             >
-              · Hide {gapLabel(Math.max(piece.start, body), piece.end)} ·
+              · Hide {gapLabel(i)} ·
             </button>
           {/if}
         {:else}
@@ -579,7 +646,7 @@
             disabled={!!editor}
             onclick={() => (expanded = new Set(expanded).add(piece.start))}
           >
-            · {gapLabel(Math.max(piece.start, body), piece.end)} ·
+            · {gapLabel(i)} ·
           </button>
         {/if}
       {/if}

@@ -1,15 +1,24 @@
 // A merge result as the Text screen draws it: headings and paragraphs, every changed word credited to its proposals.
-import { ITEM } from "./edit/split";
 import { editsOf } from "./merge/difflib";
 import { tokens, type Edit, type Segment } from "./merge/merge";
-import { HEADING, plainLine } from "./outline";
+import { blocksOf, HEADING, plainLine, startsBlock } from "./outline";
 import { editBlocks, gathered, lineParts, type BlankPart } from "./redline";
 
 export type OwnedPart = { change: "same" | "del" | "ins"; tokens: BlankPart[]; owners: string[] };
 
 export type DrawnPiece =
   | { kind: "parts"; base: [number, number]; parts: OwnedPart[] }
-  | { kind: "versions"; base: [number, number]; sides: Array<{ id: string; lines: string[] }> };
+  | {
+      kind: "versions";
+      base: [number, number];
+      sides: Array<{ id: string; lines: string[] }>;
+      /** The whole conflict, where it rewrites headings or paragraphs and this piece is one adopted line of it. */
+      of?: [number, number];
+      /** A later piece of the same conflict carries the control. */
+      quiet?: boolean;
+      /** Drawn in place of the adopted words: the meeting's version. */
+      shows?: OwnedPart[];
+    };
 
 /**
  * `line` is the block's first adopted source line, null for a block the adopted text does not have.
@@ -83,8 +92,8 @@ function paragraphsOf(parts: OwnedPart[]): Array<{ offset: number | null; parts:
 /** An edit that adds, removes or rewrites headings or paragraph breaks, as blocks of its own. */
 function structuralBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>): DrawnBlock[] {
   const [start] = edit.base;
-  const blocks = editBlocks(old, edit).map((b) => ({
-    level: b.level,
+  const blocks = editBlocks(old, edit, true).map((b) => ({
+    ...b,
     parts: b.parts.map((p): OwnedPart => ({ ...p, owners: p.change === "same" ? [] : edit.from })),
   }));
   const piece = (parts: OwnedPart[]): DrawnPiece => ({ kind: "parts", base: edit.base, parts });
@@ -97,25 +106,45 @@ function structuralBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }
       pieces: [piece(p.parts)],
     }));
 
-  // With one, it gives a block per non-blank line (both sides' lines when their counts differ), so sentences are rejoined here.
-  const filled = (lines: string[]) =>
-    lines.flatMap((l, i) => (l.trim() ? [{ i, opens: i === 0 || !lines[i - 1]!.trim() || ITEM.test(l) }] : []));
-  const before = filled(old);
-  const after = filled(edit.lines);
-  const lines = before.length === after.length ? after : [...before, ...after];
-  const out: DrawnBlock[] = [];
-  blocks.forEach((b, k) => {
-    const last = out.at(-1);
-    if (last && !b.level && !last.level && !lines[k]!.opens) {
-      const parts = (last.pieces[0] as Extract<DrawnPiece, { kind: "parts" }>).parts;
-      parts.push({ change: "same", tokens: [{ text: " " }], owners: [] }, ...b.parts);
-    } else out.push({ level: b.level, line: k < before.length ? start + before[k]!.i : null, pieces: [piece(b.parts)] });
-  });
-  return out;
+  return blocks.map((b) => ({ level: b.level, line: b.line === undefined ? null : start + b.line, pieces: [piece(b.parts)] }));
 }
 
-/** Whether drawing these lines starts another block: a heading, a paragraph break or a list item. */
-const apart = (lines: string[]): boolean => structural(lines) || lines.some((l) => ITEM.test(l));
+/** One competing version of the adopted lines `of`, as headings and paragraphs. */
+export function versionBlocks(base: string[], of: [number, number], side: { id: string; lines: string[] }) {
+  const edit = { kind: "edit" as const, base: of, lines: side.lines, from: [side.id] };
+  return structuralBlocks(base.slice(...of), edit).map(({ level, line, pieces }) => ({
+    level,
+    line,
+    parts: (pieces[0] as Extract<DrawnPiece, { kind: "parts" }>).parts,
+  }));
+}
+
+/** Where the meeting's item is a version that rewrites headings or paragraphs, its blocks stand where the adopted ones were. */
+export function withItem(blocks: DrawnBlock[], base: string[], current: string | undefined): DrawnBlock[] {
+  let done: [number, number] | undefined;
+  return blocks.flatMap((b) => {
+    const piece = b.pieces[0]!;
+    if (piece.kind !== "versions" || !piece.of) return [b];
+    const { of, sides } = piece;
+    const side = sides.find((s) => s.id === current);
+    if (!side) return [b];
+    if (of === done) return [];
+    done = of;
+    const versions = versionBlocks(base, of, side);
+    let at = of[0];
+    return versions.map(({ level, line, parts }, k): DrawnBlock => {
+      // Its adopted line up to the next block's, so no two anchor in the same place; an added block has none.
+      let end = line === null ? at : (versions.slice(k + 1).find((v) => v.line !== null)?.line ?? of[1]);
+      while (line !== null && end > line + 1 && !base[end - 1]!.trim()) end--;
+      const lines: [number, number] = [line ?? at, end];
+      at = end;
+      return { level, line, pieces: [{ kind: "versions", base: lines, of, sides, quiet: k < versions.length - 1, shows: parts }] };
+    });
+  });
+}
+
+/** Whether drawing these lines starts another block: a heading, a paragraph break, a list item, a bullet, a quote or a table row. */
+const apart = (lines: string[]): boolean => structural(lines) || lines.some((l) => startsBlock(l));
 
 /**
  * A competing version's added sentences belong to its version: drawn on their own they read as passing whichever version does. Each
@@ -133,7 +162,8 @@ function withAdditions(base: string[], segments: Segment[]): Segment[] {
     const adds = (x: Segment) => x.kind === "edit" && x.base[0] === x.base[1] && x.from.every((id) => sides.has(id)) && !apart(x.lines);
     const joins = (x: Segment) => adds(x) || (x.kind === "base" && !apart(base.slice(...x.base)));
     let from = out.length;
-    if (!ITEM.test(base[s.base[0]] ?? "")) for (let k = out.length - 1; k >= 0 && joins(out[k]!); k--) if (adds(out[k]!)) from = k;
+    if (!startsBlock(base[s.base[0]] ?? "", base[s.base[0] - 1]))
+      for (let k = out.length - 1; k >= 0 && joins(out[k]!); k--) if (adds(out[k]!)) from = k;
     let to = i;
     for (let k = i + 1; k < segments.length && joins(segments[k]!); k++) if (adds(segments[k]!)) to = k;
     const run = [...out.splice(from), s, ...segments.slice(i + 1, to + 1)];
@@ -177,7 +207,7 @@ export function drawnBlocks(
     const text = lines.find((l) => l.trim());
     if (!text || base[n]!.startsWith("# ")) para = null;
     else if (levelOf(text)) alone({ level: levelOf(text), line: n, pieces: [{ kind: "parts", base: [n, n + 1], parts }] });
-    else inPara(n, ITEM.test(text), { kind: "parts", base: [n, n + 1], parts });
+    else inPara(n, startsBlock(text, base[n - 1]), { kind: "parts", base: [n, n + 1], parts });
   };
 
   // An insertion belongs to the range it opens; one at the very end of the text to the last range.
@@ -189,10 +219,24 @@ export function drawnBlocks(
       for (let n = Math.max(start, from); n < Math.min(end, to); n++)
         sentence(n, [base[n]!], [{ change: "same", tokens: lineParts(plainLine(base[n]!)), owners: [] }]);
     } else if (s.kind === "conflict") {
-      const piece: DrawnPiece = { kind: "versions", base: s.base, sides: s.sides };
-      if (structural([...base.slice(start, end), ...s.sides.flatMap((side) => side.lines)]))
-        alone({ level: levelOf(base[start] ?? ""), line: start < end ? start : null, pieces: [piece] });
-      else inPara(start < end ? start : null, ITEM.test(base[start] ?? ""), piece);
+      if (!structural([...base.slice(start, end), ...s.sides.flatMap((side) => side.lines)])) {
+        inPara(start < end ? start : null, startsBlock(base[start] ?? "", base[start - 1]), {
+          kind: "versions",
+          base: s.base,
+          sides: s.sides,
+        });
+        continue;
+      }
+      // The adopted text keeps its own headings and paragraphs, all of it contested.
+      const piece = (at: [number, number]) => ({ kind: "versions" as const, base: at, of: s.base, sides: s.sides, quiet: true });
+      const adopted = blocksOf(base, start, end).map((b): DrawnBlock => {
+        if (b.kind === "heading") return { level: b.level, line: b.line, pieces: [piece([b.line, b.line + 1])] };
+        return { level: 0, line: b.start, pieces: b.lines.map((_, k) => piece([b.start + k, b.start + k + 1])) };
+      });
+      // Versions that add at one place have no adopted line to show.
+      if (!adopted.length) adopted.push({ level: 0, line: null, pieces: [piece(s.base)] });
+      (adopted.at(-1)!.pieces.at(-1) as ReturnType<typeof piece>).quiet = false;
+      alone(...adopted);
     } else if (s.composed) {
       for (let n = start; n < end; n++) {
         const sides = s.from.map((id) => {
@@ -216,7 +260,12 @@ export function drawnBlocks(
       if (structural([...old, ...s.lines])) alone(...structuralBlocks(old, s));
       else {
         const parts = editBlocks(old, s)[0]!.parts.map((p): OwnedPart => ({ ...p, owners: p.change === "same" ? [] : s.from }));
-        if (parts.length) inPara(old.length ? start : null, ITEM.test(old[0] ?? s.lines[0] ?? ""), { kind: "parts", base: s.base, parts });
+        if (parts.length)
+          inPara(old.length ? start : null, startsBlock(old[0] ?? s.lines[0] ?? "", base[start - 1]), {
+            kind: "parts",
+            base: s.base,
+            parts,
+          });
       }
     }
   }

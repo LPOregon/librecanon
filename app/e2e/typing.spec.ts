@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { applyEdits } from "../core/edit/draft";
-import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn, voteOpenOn } from "./helpers";
+import { birthdayParty, mockWrites, patch, pressEnterMid, proposal, selectSentence, signIn, voteOpenOn } from "./helpers";
 
 // Slice 1 of two-verbs, writing (SPEC §9): a sentence is changed by typing on it.
 const DEBT = "No one may commit the Party to a debt above one thousand dollars that the budget does not provide for.";
@@ -23,6 +23,23 @@ const changeOwn = async (page: Page, id: string) => {
   await note(page, id).getByRole("button", { name: "Change the wording" }).click();
 };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
+/** Someone else files #Z on the debt sentence once `file()` is called; every read after that has it. */
+const filedMeanwhile = async (page: Page) => {
+  let on = false;
+  await patch(page, (json) => {
+    if (!on) return;
+    json.revision += 1;
+    const set = birthdayParty(json);
+    const at = set.documents[0].base.text.split("\n").indexOf(DEBT);
+    set.proposals.push({
+      ...proposal(json, "1"),
+      id: "Z",
+      number: 99,
+      edits: { bylaws: [[at, at + 1, ["No one may commit the Party to any debt.\n"]]] },
+    });
+  });
+  return () => (on = true);
+};
 /** How many lines of the sent text differ from proposal `id`'s own wording. */
 const linesChanged = (id: string, body: Record<string, unknown>) => {
   const before = applyEdits(birthdayParty(snap).documents[0].base.text, proposal(snap, id).edits.bylaws).split("\n");
@@ -345,11 +362,11 @@ test("an amendment to a proposal that is behind waits for its update", async ({ 
     proposal(json, "7").behind = { onto: "adopted", result: "rebased" };
   });
   await toText(page);
-  await changeOwn(page, "7");
-  await field(page).press("End");
-  await field(page).pressSequentially(" Always.");
-  await expect(card(page).getByText("#7 is behind: it is updated on its page first")).toBeVisible();
-  await expect(card(page).getByRole("button", { name: "Propose as an amendment" })).toBeDisabled();
+  await note(page, "7").locator(".note-head").click();
+  await expect(
+    note(page, "7").getByText("#7 is behind the current text. Its author, the chair or an admin must update it before it can be amended."),
+  ).toBeVisible();
+  await expect(note(page, "7").getByRole("button", { name: "Change the wording" })).toHaveCount(0);
 });
 
 test("a chair records another author's wording as agreed", async ({ page }) => {
@@ -637,7 +654,7 @@ test("the sentence saying versions compete starts no field", async ({ page }) =>
     .click();
   await page
     .locator(".doc .versions")
-    .getByText(/compete|cannot all pass/)
+    .getByText(/ compete: /)
     .first()
     .click();
   await expect(field(page)).toHaveCount(0);
@@ -671,7 +688,7 @@ for (const landed of [false, true]) {
     await card(page).getByRole("button", { name: "Open in the full editor" }).click();
     const editor = page.getByRole("region", { name: "Propose a change" });
     const propose = editor.getByRole("button", { name: "Propose", exact: true });
-    await editor.getByLabel("Justification").fill("Costs have risen.");
+    await editor.getByLabel("Why?").fill("Costs have risen.");
     await propose.click();
     await page.getByRole("button", { name: "Check the record" }).first().click();
     await propose.click();
@@ -707,7 +724,7 @@ test("words another tab has sent are named before the full editor sends them aga
   await card(b).getByRole("button", { name: "Propose" }).click();
   await expect(b.getByText("Proposed as #A.")).toBeVisible();
   const editor = a.getByRole("region", { name: "Propose a change" });
-  await editor.getByLabel("Justification").fill("Costs have risen.");
+  await editor.getByLabel("Why?").fill("Costs have risen.");
   await editor.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(editor.getByText("Your earlier try reached the record as #4.5.")).toBeVisible();
   expect(sent).toHaveLength(1);
@@ -744,11 +761,11 @@ test("nothing can be typed in the full editor while the words are on their way",
   await retype(page, "one thousand", "two thousand");
   await card(page).getByRole("button", { name: "Open in the full editor" }).click();
   const editor = page.getByRole("region", { name: "Propose a change" });
-  await editor.getByLabel("Justification").fill("Costs have risen.");
+  await editor.getByLabel("Why?").fill("Costs have risen.");
   await editor.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(editor.getByRole("textbox", { name: /^Your wording/ })).not.toBeEditable();
   await expect(editor.getByLabel("Title")).not.toBeEditable();
-  await expect(editor.getByLabel("Justification")).not.toBeEditable();
+  await expect(editor.getByLabel("Why?")).not.toBeEditable();
   land();
   await expect(editor).toHaveCount(0);
 });
@@ -768,7 +785,7 @@ test("a change of account while a send is on its way keeps the sender's filing k
   await retype(page, "one thousand", "two thousand");
   await card(page).getByRole("button", { name: "Open in the full editor" }).click();
   const editor = page.getByRole("region", { name: "Propose a change" });
-  await editor.getByLabel("Justification").fill("Costs have risen.");
+  await editor.getByLabel("Why?").fill("Costs have risen.");
   await editor.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   await signIn(page, { name: "Rhys Vale", email: "other@example.org", roles: MEMBER.roles });
@@ -844,6 +861,9 @@ test("a long title says how much of the limit it has used", async ({ page }) => 
   await retype(page, "one thousand", "two thousand");
   await card(page).getByRole("button", { name: "Change", exact: true }).click();
   const title = card(page).getByRole("textbox", { name: "Title" });
+  await title.fill("A larger quorum");
+  await pressEnterMid(title);
+  await expect(title).toHaveValue("A larger quorum");
   await title.fill("x".repeat(99));
   await expect(card(page).getByText("of 120 characters")).toHaveCount(0);
   await title.fill("x".repeat(112));
@@ -871,5 +891,43 @@ test("an open change is brought into view when another is refused, and the unsen
   await page.reload();
   await expect(page.locator(".doc .line").first()).toBeVisible();
   await page.getByRole("link", { name: "1 unsent draft" }).click();
-  await expect(paragraph(page, DEBT)).toBeInViewport();
+  // The link opens the draft it names, so the box stands where the paragraph was.
+  await expect(field(page)).toHaveValue(/two thousand/);
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toBeInViewport();
+});
+
+test("reading what was filed meanwhile keeps what was typed in the card", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await mockWrites(page);
+  const file = await filedMeanwhile(page);
+  await toText(page);
+  await paragraph(page, DEBT).click();
+  await retype(page, "one thousand", "two thousand");
+  file();
+  await card(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await card(page).getByRole("link", { name: "Read #Z" }).click();
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/Z$/);
+  await page.goBack();
+  await expect(field(page)).toHaveValue(/two thousand/);
+});
+
+test("Propose says first that someone filed on this sentence meanwhile, and Propose anyway sends once", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const sent = await mockWrites(page);
+  const file = await filedMeanwhile(page);
+  await toText(page);
+  await paragraph(page, DEBT).click();
+  await retype(page, "one thousand", "two thousand");
+  file();
+  await card(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(card(page).getByRole("alert")).toContainText("#Z was filed on this sentence while you were typing.");
+  await expect(card(page).getByRole("link", { name: "Read #Z" })).toHaveAttribute("href", "#/birthday-party/p/Z");
+  // Pressed again, it says so again and still sends nothing.
+  await card(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(card(page).getByRole("alert")).toContainText("#Z was filed");
+  expect(sent).toHaveLength(0);
+  await card(page).getByRole("button", { name: "Propose anyway" }).click();
+  await expect(page.getByText("Proposed as #A.")).toBeVisible();
+  expect(sent.map((s) => s.path)).toEqual(["/api/propose"]);
 });

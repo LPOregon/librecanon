@@ -181,3 +181,78 @@ it("a refusal with no session check running asks who is here, and leaves the pre
     expect(session.get()?.name).toBe("Other");
   }
 });
+
+const redirected = () =>
+  Object.defineProperties(new Response(), { type: { value: "opaqueredirect" }, status: { value: 0 }, ok: { value: false } });
+const me = { name: "Member", admin: false, roles: { "birthday-party": "member" }, activityOwner: "a".repeat(64) };
+const mark = (number: number) => `librecanon:activity:${me.activityOwner}:birthday-party:${number}`;
+
+/** One account with a mark of each kind on two proposals; returns the store. */
+async function marked() {
+  const marks = JSON.stringify({ suggestions: ["s"], left: ["s1"] });
+  const store = new Map([
+    [mark(1), marks],
+    [mark(2), marks],
+  ]);
+  vi.stubGlobal("localStorage", {
+    getItem: (name: string) => store.get(name) ?? null,
+    setItem: (name: string, value: string) => store.set(name, value),
+    removeItem: (name: string) => store.delete(name),
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() {
+      return store.size;
+    },
+  });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {}, key: () => null, length: 0 });
+  await loadSession(async () => Response.json(me));
+  return () => [mark(1), mark(2)].map((key) => JSON.parse(store.get(key)!) as unknown);
+}
+const answer = (read: () => Response, whoami: () => Response) =>
+  vi.stubGlobal("fetch", async (url: string) => (url === "/api/session" ? whoami() : read()));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const signedOut = () => new Response(null, { status: 401 });
+
+it.each([
+  ["a redirected read and lookup", redirected, redirected],
+  ["a 401", signedOut, signedOut],
+])("keeps what this account pressed Done or Leave it on when its sign-in has only run out: %s", async (_, read, whoami) => {
+  const marks = await marked();
+  answer(read, whoami);
+  expect(await loadPassages("birthday-party", { number: 1 }, () => true)).toBeNull();
+  await settle();
+  expect(marks()).toEqual([{ left: ["s1"] }, { left: ["s1"] }]);
+});
+
+it.each([
+  ["a 403", () => new Response(null, { status: 403 })],
+  ["a redirect with the session still found", redirected],
+])("drops the Done and Leave it marks with the rest on a real refusal: %s", async (_, read) => {
+  const marks = await marked();
+  answer(read, () => Response.json(me));
+  expect(await loadPassages("birthday-party", { number: 1 }, () => true)).toBeNull();
+  await settle();
+  expect(marks()).toEqual([{}, {}]);
+});
+
+it("drops every mark of the one proposal whose thread is gone, and no other’s", async () => {
+  const marks = await marked();
+  answer(
+    () => new Response(null, { status: 404 }),
+    () => Response.json(me),
+  );
+  expect(await loadPassages("birthday-party", { number: 1 }, () => true)).toBeNull();
+  await settle();
+  expect(marks()).toEqual([{}, { suggestions: ["s"], left: ["s1"] }]);
+});
+
+it.each([
+  ["an expired sign-in", redirected, redirected, false],
+  ["a 403", () => new Response(null, { status: 403 }), () => Response.json(me), true],
+  ["a redirect with the session still found", redirected, () => Response.json(me), true],
+])("says whether the suggestion read was really refused: %s", async (_, read, whoami, refused) => {
+  await loadSession(async () => Response.json(me));
+  answer(read, whoami);
+  const failure = await loadSuggestionActivity("birthday-party", [1], new AbortController().signal).catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(SuggestionActivityDenied);
+  expect((failure as SuggestionActivityDenied).refused).toBe(refused);
+});

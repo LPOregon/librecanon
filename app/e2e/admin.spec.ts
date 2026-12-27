@@ -63,9 +63,9 @@ test("Admin shows validation beside the configuration and accepts versioned conf
     snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.v = 1;
   });
   await page.goto("/#/birthday-party/admin");
+  await expect(page.getByText("Note: No committee quorum rule is set")).toBeVisible();
   await expect(page.getByText("Warning: config.yml has a setting this version does not recognize: v", { exact: true })).toHaveCount(0);
   // The fixture sets neither committee rule: valid, but said.
-  await expect(page.getByText("Note: No committee quorum rule is set")).toBeVisible();
   await expect(page.getByText("Warning: No committee recommendation rule is set")).toBeVisible();
   await expect(page.getByText("No configuration problems found.")).toHaveCount(0);
 });
@@ -92,6 +92,7 @@ test("the configuration check passes once both committee rules are set", async (
 
 test("nobody signed in sees only the sign-in prompt and the configuration check", async ({ page }) => {
   await page.goto("/#/birthday-party/admin");
+  await expect(page.getByRole("heading", { name: "Configuration check" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "People" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Backup" })).toHaveCount(0);
@@ -827,6 +828,7 @@ test("people who cannot sign in are marked in the roster, and the repair is Add 
     { path: "/api/members", json: { ok: true, unmatched: [{ id: 7, name: "Bea Member" }], dataVersion: null } },
   ]);
   await page.goto("/#/birthday-party/admin");
+  await expect(page.getByRole("table")).toContainText("Bea Member");
   await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
   await expect(page.getByRole("status")).toContainText("1 person cannot sign in");
@@ -1357,6 +1359,7 @@ test.describe("New term", () => {
     const sent = await mockWrites(page, answers);
     await mockExport(page);
     await page.goto("/#/birthday-party/admin");
+    await expect(page.getByRole("button", { name: "Download a backup" })).toBeVisible();
     await expect(page.getByLabel(`Published text, ${DOC}`)).toHaveCount(0);
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download a backup" }).click();
@@ -1512,6 +1515,21 @@ test.describe("New term", () => {
     await expect(scope.getByRole("button", { name: "Download a backup", exact: true })).toHaveCount(0);
   });
 
+  test("the rules to re-confirm name the document's own headings", async ({ page }) => {
+    await setUp(page);
+    await patch(page, (snap) => {
+      const config = birthdayParty(snap).config;
+      config.cycle = "2029";
+      Object.assign(config.documents[0].structure ?? (config.documents[0].structure = {}), { level1: "Section", level2: "Plank" });
+      config.documents[0].amendment_rules = [{ label: "Exceptional procedure" }];
+    });
+    await page.route("**/api/members?set=birthday-party", (route) =>
+      route.fulfill({ json: { newTerm: { ...RECEIPT, cleared: true }, people: [{ id: 9, name: "Ada Admin", role: null, admin: true }] } }),
+    );
+    await page.reload();
+    await expect(newTerm(page).getByText("All sections: Exceptional procedure")).toBeVisible();
+  });
+
   test("downloads both archives, clears roles and opens the rules and chair handover", async ({ page }) => {
     const receipt = { ...RECEIPT, closed: 0, carried: [] };
     let rolled = false;
@@ -1589,6 +1607,7 @@ test.describe("New term", () => {
     await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle", exact: true }).click();
     await expect(page.getByRole("button", { name: "Check the record" })).toBeVisible();
     await page.reload();
+    await expect(scope.getByRole("button", { name: "Download cycle archive" })).toBeVisible();
     await expect(scope.getByRole("button", { name: "Clear this committee's roles…" })).toHaveCount(0);
     const archive = page.waitForEvent("download");
     await scope.getByRole("button", { name: "Download cycle archive" }).click();

@@ -27,12 +27,12 @@
   import DrawnText from "../DrawnText.svelte";
   import ProposalNote from "../ProposalNote.svelte";
   import MeetingBar from "../MeetingBar.svelte";
-  import MeetingMinutes from "../MeetingMinutes.svelte";
+  import MeetingMinutes, { isCopied } from "../MeetingMinutes.svelte";
   import { followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting } from "../meeting";
-  import { isAhead, leftToDecide, readMeeting, type Meeting } from "../../core/meeting";
+  import { isAhead, leftToDecide, minutesOf, minutesText, readMeeting, type Meeting } from "../../core/meeting";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
-  import { effectiveText, staleDrafts, unsentDraftAt, unsentDrafts } from "../../core/edit/draft";
+  import { effectiveText, staleDrafts, unsentDraftAt, unsentDrafts, waitsFor } from "../../core/edit/draft";
   import { readDraft } from "../../core/edit/passage";
   import { selectionActions } from "../popoverActions";
   import { changedSeeds, highlightIn, touchesHunk, type Seed } from "../../core/edit/selection";
@@ -66,8 +66,18 @@
   import { commentOn } from "../commentOn";
   import { markAt, paint, rangeOf, type Mark } from "../commentMarks";
   import { forgetComment, openComment, restoreComment } from "../textComment";
-  import { activityChanged, activityOwner, forgetPrivateActivity, markNewest, readActivity, readNewest } from "../../core/proposalActivity";
-  import { updatedProposals } from "../../core/waiting";
+  import {
+    activityChanged,
+    activityOwner,
+    forgetPrivateActivity,
+    lastWithdrawal,
+    markActivity,
+    markNewest,
+    readActivity,
+    readNewest,
+  } from "../../core/proposalActivity";
+  import { goesWith, ownSuggestions, updatedProposals, withdrawnNews } from "../../core/waiting";
+  import { afterLine, strikeRange, unitWords } from "../../core/edit/sections";
   import { change, forget, isDirty, keyOf, restore, type How } from "../textDraft";
   import Porcupine from "../Porcupine.svelte";
   import Icon from "../Icon.svelte";
@@ -478,8 +488,12 @@
   const role = $derived($session?.roles[set.id]);
   // A first visit has seen everything there is; from then on a higher number is new.
   $effect(() => {
-    if (role && seenBy && readNewest(seenBy, set.id) === undefined)
-      markNewest(seenBy, set.id, Math.max(0, ...set.proposals.map((p) => p.number)));
+    if (!role || !seenBy || readNewest(seenBy, set.id) !== undefined) return;
+    for (const p of set.proposals) {
+      const gone = lastWithdrawal(p);
+      if (gone) markActivity(seenBy, set.id, p.number, "gone", [gone.id]);
+    }
+    markNewest(seenBy, set.id, Math.max(0, ...set.proposals.map((p) => p.number)));
   });
   const updated = $derived.by(() => {
     void $activityChanged;
@@ -487,6 +501,14 @@
     const seen = (number: number) => readActivity(seenBy, set.id, number);
     // One's own new proposal is not news.
     return updatedProposals(set, cur.id, seen, readNewest(seenBy, set.id)).filter((p) => seen(p.number).visit || !isOwn(p, typist));
+  });
+  /** Withdrawn proposals the reader had a part in: news under "Since your last visit" only, never a note or a count. */
+  const withdrawn = $derived.by(() => {
+    void $activityChanged;
+    if (!role || !seenBy || !$session) return [];
+    const seen = (number: number) => readActivity(seenBy, set.id, number);
+    const mine = new Set([...(suggested ?? [])].filter(([, list]) => list.some((s) => s.mine)).map(([number]) => number));
+    return withdrawnNews(set, cur.id, $session, seen, readNewest(seenBy, set.id), mine);
   });
   /** Opens a proposal's note (at an amendment's row in it), or a comment's card, when it is on this page. */
   const reach = (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }): boolean => {
@@ -592,6 +614,12 @@
   let caretStart = $state<[number, number]>([0, 0]);
   /** The proposal the full editor is open on; its passage is in that proposal's lines, so the Text is not cut around it. */
   let editProposal = $state<SnapProposal | undefined>();
+  /** Opens a new proposal's editor on `seed`, from a heading's menu. */
+  function openSeed(seed: Seed) {
+    coverage = null;
+    editProposal = undefined;
+    edit = { passages: [seed] };
+  }
   /** Start typing on the paragraph at adopted lines [start, end): on the adopted wording, or on `target`'s. */
   function openDraft(start: number, end: number, target?: SnapProposal, at?: number | Seed["highlight"]) {
     const owner = $session?.activityOwner;
@@ -764,10 +792,11 @@
   $effect(() => {
     if ($writeRecovery === null && untrack(() => problem?.unsettled)) problem = null;
   });
+  // The note withdraws by itself only once it is known that nothing goes with the proposal; otherwise its page names what does.
+  const withdrawsOnPage = (p: SnapProposal) =>
+    goesWith(set, p).length > 0 || unchecked || !suggested || suggested.get(p.number)?.some((s) => s.open) === true;
   async function setWithdrawn(p: SnapProposal, action: "withdraw" | "restore") {
-    // Amendments waiting on it are decided on its own page, where they are listed.
-    if (action === "withdraw" && set.proposals.some((c) => c.parentId === p.id && c.state === "open"))
-      return navigate({ kind: "proposal", set: set.id, id: p.id });
+    if (action === "withdraw" && withdrawsOnPage(p)) return navigate({ kind: "proposal", set: set.id, id: p.id });
     problem = null;
     const out = await saveWrite((post) =>
       post(`/api/proposal/${p.number}/withdraw`, {
@@ -880,18 +909,22 @@
   };
   const resume = (m: Meeting) => {
     if (unsaved()) return;
+    askStart = null;
     const { until: _, ...rest } = m;
     keep({ ...rest, cur: leftToDecide(set, m, new Date().toLocaleDateString("en-CA"))[0] ?? null });
     void toBar();
   };
   let startButton = $state<HTMLButtonElement>();
   let moreSummary = $state<HTMLElement>();
-  const dismiss = async () => {
-    keep(null);
+  const focusStart = async () => {
     await tick();
     // Under "More" where the column is narrow, so the menu's own summary takes focus there.
     if (startButton?.offsetParent) startButton.focus();
     else moreSummary?.focus();
+  };
+  const dismiss = async () => {
+    keep(null);
+    await focusStart();
   };
   const toBar = async () => {
     await tick();
@@ -917,8 +950,16 @@
     finishFirst();
     return true;
   };
+  /** The ended meeting whose uncopied list a start is asking about. */
+  let askStart = $state<string | null>(null);
+  let askNote = $state<HTMLElement>();
+  const keepList = () => {
+    askStart = null;
+    void focusStart();
+  };
   let starting = false;
-  async function startMeeting() {
+  /** `cleared`: the ended meeting whose uncopied list the person said may go. */
+  async function startMeeting(cleared: string | null = null) {
     if (starting || unsaved()) return;
     // Another tab may have begun one after this page was read.
     starting = true;
@@ -926,7 +967,15 @@
     await tick();
     starting = false;
     if (meetKey === null || unsaved()) return;
-    if (!kept) {
+    // A finished meeting's list is still up: the new one takes its place, as Dismiss would.
+    if (!meeting) {
+      if (kept && cleared !== ends(kept) && minutesOf(set, kept).length && !isCopied(minutesText(set, kept))) {
+        askStart = ends(kept);
+        await tick();
+        askNote?.focus();
+        return;
+      }
+      askStart = null;
       textDraft.set(null);
       unhide([...storedHidden()]);
       keep(newMeeting(set, new Date().toLocaleDateString("en-CA")));
@@ -991,6 +1040,9 @@
   }
 
   let listOf = "";
+  let ideasRead = $state(false);
+  /** The last read of them failed: an empty "Waiting for you" must not say nothing is waiting. */
+  let ideasFailed = $state(false);
 
   $effect(() => {
     const who = $session;
@@ -999,7 +1051,11 @@
     void refetch;
     // Kept while the same list is read again, so open cards do not blink.
     const list = `${setId}:${docId}:${who?.activityOwner ?? ""}`;
-    if (list !== listOf) ideas = [];
+    if (list !== listOf) {
+      ideas = [];
+      ideasRead = false;
+      ideasFailed = false;
+    }
     listOf = list;
     if (!mayComment(who, setId)) return;
     let mounted = true;
@@ -1008,15 +1064,21 @@
     const read = async (alive = () => mounted) => {
       const request = ++issued;
       const current = () => mounted && alive() && request === issued && session.get() === who;
-      const fresh = await loadPassages(setId, { docId }, current);
+      const fresh = await loadPassages(setId, { docId }, current).catch((error: unknown) => {
+        if (current()) ideasFailed = true;
+        throw error;
+      });
       if (!current()) return;
+      ideasFailed = false;
       if (!fresh) {
         ideas = [];
+        ideasRead = false;
         return;
       }
       if (fresh.dataVersion < version) return;
       version = fresh.dataVersion;
       ideas = fresh.ideas;
+      ideasRead = true;
     };
     void read().catch(() => {});
     const stop = watchPassage(read);
@@ -1029,13 +1091,26 @@
   // Suggested wording on every open proposal of the set: "Waiting for you" is not only about the document on screen.
   let suggestions = $state.raw<{ who: typeof $session; setId: string; byNumber: Map<number, SuggestionActivity[]> }>();
   let unchecked = $state(false);
+  // Withdrawn ones too: a suggestion that went with its proposal is still the writer's to be told about.
+  // Closed ones only for someone whose "Yours" lists their suggestions.
   const openNumbers = $derived(
     set.proposals
-      .filter((p) => p.state === "open")
+      .filter((p) => p.state !== "closed" || !typist.mayPropose)
       .map((p) => p.number)
       .join(","),
   );
   const suggested = $derived(suggestions?.who === $session && suggestions?.setId === set.id ? suggestions.byNumber : undefined);
+  // Who cannot propose has no proposals of their own: "Yours" lists their suggestions. shortcut: adopted-text wording of the open document
+  // only, as that read is; read every document's when a set has more than a couple.
+  const mySuggestions = $derived(
+    typist.mayPropose
+      ? []
+      : ownSuggestions(
+          set,
+          [...(suggested ?? [])].flatMap(([number, list]) => list.map(({ id, ...s }) => ({ number, suggestionId: id, ...s }))),
+          ideas,
+        ),
+  );
   $effect(() => {
     const who = $session;
     const setId = set.id;
@@ -1056,7 +1131,7 @@
       } catch (error) {
         if (!current()) return;
         const denied = error instanceof SuggestionActivityDenied;
-        if (who && denied) void forgetPrivateActivity(who, setId, current);
+        if (who && denied) void forgetPrivateActivity(who, setId, current, undefined, error.refused);
         if (denied) suggestions = undefined;
         unchecked = !denied;
       }
@@ -1220,7 +1295,7 @@
           .filter((w) => w?.trim())
           .join("\n\n");
         // Nothing but a strike has no words of its own, and is still unsent: it is listed so it can be discarded.
-        return [{ ...s, words: words || "(You had struck this paragraph out.)" }];
+        return [{ ...s, words: words || (saved.removed ? "(You had removed this change.)" : "(You had struck this paragraph out.)") }];
       });
   });
   const dropDraft = (key: string) => {
@@ -1234,7 +1309,12 @@
     return Object.keys(localStorage).filter((k) => !gone.has(k));
   });
   const unsent = $derived(unsentDrafts(unsentKeys, $session?.activityOwner, set.id));
-  const unsentAt = $derived(unsentDraftAt(set, unsentKeys, $session?.activityOwner));
+  // The line leaves out the draft whose box is open: it is in front of the reader.
+  const unsentClosed = $derived(typing ? unsentKeys.filter((k) => k !== keyOf(typing)) : unsentKeys);
+  const unsentNote = $derived(unsentDrafts(unsentClosed, $session?.activityOwner, set.id));
+  const unsentAt = $derived(unsentDraftAt(set, unsentClosed, $session?.activityOwner));
+  // The draft the line's link asked for, opened once its document is the one shown.
+  let reopening = $state<ReturnType<typeof unsentDraftAt>>(null);
   // Where the page was before a Contents jump, so one button can return there (the address bar holds no scroll position).
   let cameFrom = $state<number | null>(null);
   // A meeting that starts or ends moves the reader by itself: the way back from before it means nothing.
@@ -1309,6 +1389,20 @@
     };
   });
 
+  // After the line effect above, so the box takes the focus from the paragraph it opens on.
+  $effect(() => {
+    const r = reopening;
+    if (!r || cur.id !== r.doc) return;
+    untrack(() => {
+      reopening = null;
+      openDraft(
+        r.start,
+        r.end,
+        set.proposals.find((p) => p.id === r.target),
+      );
+    });
+  });
+
   $effect(() => {
     const line = current;
     if (line < 0) return;
@@ -1340,7 +1434,14 @@
       {#if toc.length === 0}
         <p class="meta">This document has no headings.</p>
       {:else}
-        <Contents {toc} {current} {go} counts={openCounts(set, cur.id)} updated={articleCounts(set, cur.id, updated)} />
+        <Contents
+          {toc}
+          {current}
+          {go}
+          word={unitWords(set.config.documents.find((d) => d.id === cur.id)?.structure).sub}
+          counts={openCounts(set, cur.id)}
+          updated={articleCounts(set, cur.id, updated)}
+        />
       {/if}
     </div>
   </div>
@@ -1368,6 +1469,8 @@
 {#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
   {@const menu = `heading-menu-${b.line}`}
   {@const comment = () => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}
+  {@const words = unitWords(set.config.documents.find((d) => d.id === cur.id)?.structure)}
+  {@const word = b.level === 3 ? words.sub : words.top}
   <!-- One "…" menu at every width: a pair of buttons under every heading buries the text (DESIGN §8). -->
   <button
     type="button"
@@ -1381,21 +1484,30 @@
   <Popover id={menu}>
     <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => void copySectionLink(b.line)}>Copy link</button>
     {#if mayComment($session, set.id)}
-      <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={comment}>Comment on this section</button>
+      <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={comment}>Comment on this {word}</button>
     {/if}
     {#if mayPropose($session, set.id) && currentSha}
       <button
         type="button"
         popovertarget={menu}
         popovertargetaction="hide"
-        onclick={() => {
-          coverage = null;
-          editProposal = undefined;
-          edit = { passages: [{ docId: cur.id, start: b.line, end: b.line + 1, baseSha: currentSha, rename: true }] };
-        }}
+        onclick={() => openSeed({ docId: cur.id, start: b.line, end: b.line + 1, baseSha: currentSha, rename: true })}
       >
         Rename this heading
       </button>
+      <!-- A `###` heading is the document's smaller unit (structure.level2): a whole one is added or struck from here. -->
+      {#if b.level === 3}
+        {@const after = () => {
+          const at = afterLine(base, { line: b.line, level: 3, text: b.text });
+          openSeed({ docId: cur.id, start: at, end: at, baseSha: currentSha, section: true });
+        }}
+        {@const strike = () => {
+          const [start, end] = strikeRange(base, b.line);
+          openSeed({ docId: cur.id, start, end, baseSha: currentSha, strike: true });
+        }}
+        <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={after}>Add another {word} after this</button>
+        <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={strike}>Strike this {word}</button>
+      {/if}
     {/if}
   </Popover>
   {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
@@ -1413,6 +1525,11 @@
     {@const on = set.proposals.filter((p) => offered!.ids.includes(p.id))}
     <div class="toolbar no-print" role="group" aria-label="This sentence is already changed">
       <p class="meta">{listed(on.map((p) => p.id))} already {on.length === 1 ? "changes" : "change"} this sentence.</p>
+      <!-- Where a behind proposal offers no amendment, say what has to be updated first. -->
+      {#each new Set(on
+          .filter((p) => !typeOn(set, p, cur.id, span, typist)?.save)
+          .map((p) => waitsFor(set, p, typist))
+          .filter(Boolean)) as why (why)}<p class="meta">{why}</p>{/each}
       {#each on.filter((p) => typeOn(set, p, cur.id, span, typist)) as p (p.id)}
         <button type="button" class="btn" onclick={() => changeWording(p, ...span)}>
           {typist.redacted || typeOn(set, p, cur.id, span, typist)?.save
@@ -1505,8 +1622,7 @@
   </IdeaCard>
 {/snippet}
 
-<!-- What is said about the lines [start, end): the comment being written, then the comments there, then a heading's `sketches`. One `.cards`
-  for all of it: on a wide screen every `.cards` of a heading takes the same grid cell, so a second one would cover the first. -->
+<!-- What is said about the lines [start, end): the comment being written, then the comments there, then a heading's `sketches`, in one `.cards`. -->
 {#snippet thread(start: number, end: number, sketches: IdeaSummary[] = [])}
   {@const here = atPassage(start, end)}
   {@const said = [...here.filter((i) => !i.filed), ...sketches]}
@@ -1517,7 +1633,16 @@
       {#each said as idea (idea.ideaId)}{@render card(idea)}{/each}
     </div>
   {/if}
-  {@render ideaLinks(here.filter((i) => i.filed))}
+  <!-- A filed one whose proposal has its note right here would be the same title twice. -->
+  {@const noted = new Set(
+    showChanges
+      ? units
+          .filter((u) => u.lo <= start && start < u.hi)
+          .flatMap(notesOf)
+          .map((p) => p.id)
+      : [],
+  )}
+  {@render ideaLinks(here.filter((i) => i.filed && !noted.has(i.filed.id)))}
 {/snippet}
 
 {#snippet headingExtras(at: number)}
@@ -1639,7 +1764,7 @@
               />
             {/if}
             <a class="btn is-plain report-inline" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
-            {#if meetKey !== null && !kept}
+            {#if meetKey !== null && !meeting}
               <button
                 type="button"
                 class="btn start-meeting"
@@ -1653,7 +1778,7 @@
             <details class="more no-print" bind:open={moreOpen}>
               <summary class="btn is-plain" bind:this={moreSummary}>More</summary>
               <div class="menu">
-                {#if meetKey !== null && !kept}
+                {#if meetKey !== null && !meeting}
                   <button
                     type="button"
                     class="btn is-plain meeting-more"
@@ -1678,11 +1803,21 @@
             </details>
           </div>
           {#if kept && !meeting}
+            {#if askStart === ends(kept)}
+              <p role="alert" class="toolbar no-print" tabindex="-1" bind:this={askNote}>
+                The list for the minutes has not been copied. Starting a meeting clears it.
+                <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => void startMeeting(askStart)}>
+                  Start the meeting
+                </button>
+                <button type="button" class="btn is-plain" onclick={keepList}>Go back</button>
+              </p>
+            {/if}
             <MeetingMinutes
               {set}
               m={kept}
               fresh={endedHere === ends(kept)}
               toast={(text) => toaster?.show(text)}
+              oncopied={() => (askStart = null)}
               onResume={() => resume(kept)}
               onDismiss={() => void dismiss()}
             />
@@ -1694,7 +1829,7 @@
             {#if showChanges}
               {count} proposed {count === 1 ? "change is" : "changes are"} shown in the text.
               {#if hiddenIds.size}
-                <button type="button" class="btn is-plain" onclick={showAll}>{hiddenIds.size} hidden. Show all</button>
+                <button type="button" class="btn is-plain show-all" onclick={showAll}>{hiddenIds.size} hidden. Show all</button>
               {/if}
             {/if}
             {#if !edit && mayComment($session, set.id)}
@@ -1703,8 +1838,18 @@
           </p>
         {/if}
         {#if !edit && role && $session}
-          <AboveText {set} who={{ name: $session.name, role }} {ideas} suggestions={suggested} {unchecked} owner={seenBy} {updated} {reach}>
-            {#if yours.length}
+          <AboveText
+            {set}
+            who={{ name: $session.name, role }}
+            {ideas}
+            suggestions={suggested}
+            unchecked={unchecked || ideasFailed}
+            owner={seenBy}
+            {ideasRead}
+            updated={[...updated, ...withdrawn]}
+            {reach}
+          >
+            {#if yours.length || mySuggestions.length}
               <div role="group" aria-label="Yours">
                 <span class="meta">Yours</span>
                 <ul class="above-rows">
@@ -1731,6 +1876,22 @@
                       {/if}
                     </li>
                   {/each}
+                  {#each mySuggestions as s (s.key)}
+                    <li class="waiting-line">
+                      <span>
+                        <a
+                          href={hashFor(
+                            "ideaId" in s.to
+                              ? { kind: "idea", set: set.id, ideaId: s.to.ideaId }
+                              : { kind: "proposal", set: set.id, id: s.to.proposal, activity: "suggestions" },
+                          )}
+                        >
+                          {s.title}
+                        </a>
+                        <span class="meta">· {s.outcome}</span>
+                      </span>
+                    </li>
+                  {/each}
                 </ul>
               </div>
             {/if}
@@ -1750,10 +1911,18 @@
             </div>
           </div>
         {/each}
-        {#if unsent > 0 && !edit}{@const count = unsent === 1 ? "1 unsent draft" : `${unsent} unsent drafts`}
+        {#if unsentNote > 0 && !edit}{@const count = unsentNote === 1 ? "1 unsent draft" : `${unsentNote} unsent drafts`}
           <p class="meta no-print">
-            You have {#if unsentAt}<a href={hashFor({ kind: "text", set: set.id, ...unsentAt })}>{count}</a>{:else}{count}{/if} of wording in
-            this browser. Open the same paragraph again, on the adopted wording or the same proposal, to carry on.
+            You have {#if unsentAt}<a
+                href={hashFor({ kind: "text", set: set.id, doc: unsentAt.doc, line: unsentAt.line })}
+                onclick={(e) => {
+                  // Opened in another tab or window, this page does not move, so it opens nothing.
+                  if (!(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) reopening = unsentAt;
+                }}
+              >
+                {count}
+              </a>{:else}{count}{/if} of wording in this browser. Open the same paragraph again, on the adopted wording or the same proposal,
+            to carry on.
           </p>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
           <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>
@@ -1822,7 +1991,9 @@
                       busy={!!$writeRecovery}
                       problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
                       own={isOwn(p, typist)}
+                      waits={(q) => waitsFor(set, q, typist)}
                       onWithdraw={isOwn(p, typist) && p.state === "open" && !p.locked ? () => void setWithdrawn(p, "withdraw") : undefined}
+                      byPage={withdrawsOnPage(p)}
                       onChange={!offIds.has(p.id) && typeOn(set, p, cur.id, wordingRange(p, u), typist)
                         ? () => void changeWording(p, ...wordingRange(p, u))
                         : undefined}
@@ -1871,6 +2042,12 @@
 </main>
 
 <style>
+  /* On a phone the button's own height would space its sentence unevenly: it takes a line of its own. */
+  @media (width < 48rem) {
+    .show-all {
+      display: flex;
+    }
+  }
   .doc-switch {
     margin-bottom: var(--s-5);
   }

@@ -147,7 +147,7 @@
       return dismiss();
     const range = selection.getRangeAt(0);
     // Strictly inside: a triple-click ends at the very start of the next block, which must not count as selecting it.
-    const covers = (el: Element) => {
+    const covers = (el: Node) => {
       const whole = document.createRange();
       whole.selectNodeContents(el);
       return range.compareBoundaryPoints(Range.START_TO_END, whole) > 0 && range.compareBoundaryPoints(Range.END_TO_START, whole) < 0;
@@ -167,7 +167,18 @@
       const [a, b] = el.dataset["para"]!.split("-").map(Number);
       return [a!, b!];
     });
-    const hunks = hits("[data-owners][data-base-start]").map((el) => ({
+    // Adopted sentences redrawn in a paragraph that changes elsewhere are still adopted text: they alone are not the change.
+    const keptOnly = (el: Element) => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const covered: Element[] = [];
+      while (walk.nextNode()) {
+        const node = walk.currentNode as Text;
+        if (node.data.trim() && covers(node) && !node.parentElement!.closest(chrome)) covered.push(node.parentElement!);
+      }
+      return covered.length > 0 && covered.every((e) => e.closest("[data-kept]"));
+    };
+    const changed = hits("[data-owners][data-base-start]").filter((el) => !keptOnly(el));
+    const hunks = changed.map((el) => ({
       start: Number(el.dataset["baseStart"]),
       end: Number(el.dataset["baseEnd"]),
       owners: el.dataset["owners"]!.split(" ").filter(Boolean),
@@ -181,8 +192,10 @@
       frag.querySelectorAll("p, h2, h3").forEach((el) => el.append("\n\n"));
       text = (frag.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
     }
-    const docId = doc.closest<HTMLElement>("[data-doc-id]")?.dataset["docId"];
-    const action = docId && suggest?.(docId, range.cloneRange());
+    const marked = doc.closest<HTMLElement>("[data-doc-id], [data-other-doc]")?.dataset;
+    const docId = marked?.["docId"] ?? marked?.["otherDoc"];
+    // Another proposal's wording is not this one's to suggest on.
+    const action = marked?.["docId"] && suggest?.(marked["docId"], range.cloneRange());
     // Where the paragraph is drawn with proposed changes it no longer reads as the source does, so the sentence is the context.
     const para = start?.closest("p, h2, h3");
     const block = (para?.querySelector("ins, del, .versions-menu") && start?.closest(".line")) || para;

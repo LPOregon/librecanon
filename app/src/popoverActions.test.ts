@@ -28,12 +28,14 @@ describe("selection menu order", () => {
   });
   it("puts Comment on #x under More, never among the lead actions", () => {
     const actions = selectionActions({ ...base, who: member, pick: { ...pick, paras: [[0, 400]] } });
-    for (const a of actions.filter((x) => x.label.startsWith("Comment on #"))) expect("more" in a).toBe(true);
+    const onOthers = actions.filter((x) => x.label.startsWith("Comment on #"));
+    expect(onOthers).not.toHaveLength(0);
+    for (const a of onOthers) expect("more" in a).toBe(true);
   });
   it("offers a signed-out reader Change this and Comment on Text, each signing in first", () => {
     expect(selectionActions({ ...base, who: null }).map((a) => a.label)).toEqual(["Change this", "Comment"]);
   });
-  it("offers no Amend on a declared minority report", () => {
+  it("offers no Amend where Save would refuse it: a declared minority report, or a proposal that is behind", () => {
     const owner = set.proposals.find((p) => p.state === "open" && Object.keys(p.edits).length > 0 && !p.minorityReport)!;
     const doc = Object.keys(owner.edits)[0]!;
     const labels = (p: typeof owner) =>
@@ -49,6 +51,26 @@ describe("selection menu order", () => {
     expect(labels({ ...owner, minorityReport: { for: "1", declaredAt: "n", signers: [] } } as typeof owner)).not.toContain(
       `Amend #${owner.id}`,
     );
+    // Nor where depth forbids an amendment of it.
+    expect(labels({ ...owner, depth: 2 } as typeof owner)).not.toContain(`Amend #${owner.id}`);
+    for (const result of ["conflict", "rebased"])
+      expect(labels({ ...owner, behind: { onto: "adopted", result } } as typeof owner)).not.toContain(`Amend #${owner.id}`);
+  });
+  it("says what Amend does and puts no line under Comment (W9)", () => {
+    const owner = set.proposals.find((p) => p.state === "open" && Object.keys(p.edits).length > 0 && !p.minorityReport)!;
+    const actions = selectionActions({
+      ...base,
+      docId: Object.keys(owner.edits)[0]!,
+      who: member,
+      amend: noop,
+      pick: { ...pick, hunks: [{ start: 0, end: 1, owners: [owner.id], parentRelative: false }] },
+    });
+    const hint = (label: string) => {
+      const a = actions.find((x) => x.label === label)!;
+      return "hint" in a ? a.hint : undefined;
+    };
+    expect(hint(`Amend #${owner.id}`)).toBe("File your own change to this proposal. The committee decides, not the author.");
+    expect(hint("Comment")).toBeUndefined();
   });
   // Changed words are still changed by typing, on the adopted paragraph they are drawn in (review finding, slice 1).
   it("offers Change this on a changed sentence on Text, and only there", () => {

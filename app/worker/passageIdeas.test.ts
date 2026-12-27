@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { autoTitle } from "../core/autoTitle";
 import { sha256Hex as setSha } from "../core/hash";
 import { buildInterimRecord } from "../core/interim";
 import type { Snapshot } from "../core/snapshot";
@@ -128,6 +129,20 @@ const restores = async () => {
   const restored = await restore(await exportArchive(pat));
   expect(restored.status, await restored.clone().text()).toBe(201);
 };
+
+it.each([
+  ["writes an automatic title again when the wording is edited", true],
+  ["leaves a typed title alone when the wording is edited", false],
+])("%s", async (_, automatic) => {
+  const titleOf = (text: string) => autoTitle([{ structure: undefined, base: BASE, text }]);
+  const next = with45().replace("45", "50");
+  const title = automatic ? titleOf(with45()) : "Timing";
+  expect((await capture({ question: undefined, title, draft: worded(with45()) })).status).toBe(201);
+  const res = await call(`${route}/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, ...draft(next), title });
+  expect(res.status, await res.clone().text()).toBe(201);
+  expect(titleOf(next)).not.toBe(titleOf(with45()));
+  expect(await detail()).toMatchObject({ idea: { title: automatic ? titleOf(next) : "Timing" } });
+});
 
 it("refuses an edit that would leave an idea with neither question nor wording", async () => {
   expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
@@ -813,6 +828,20 @@ it("gives suggestion activity markers only to a current role in the set", async 
     .bind(FIRST)
     .run();
   expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ ...row, open: false, disposition: "dismissed" }]);
+  // The suggester's own declined one also says what it suggested, so their page can tell it has been typed in since.
+  expect(await json(await activity("set=birthday-party&numbers=1", lee))).toEqual([
+    {
+      ...row,
+      open: false,
+      disposition: "dismissed",
+      mine: true,
+      words: { range, excerpt: "Allow 45 days.", replacement: "Allow 50 days." },
+    },
+  ]);
+  // The chair, who reviews it here, is told who and none of the words.
+  expect(await json(await activity("set=birthday-party&numbers=1", chairAddr))).toEqual([
+    { ...row, open: false, disposition: "dismissed", author: "Lee Peer" },
+  ]);
   // Declined, then put to the committee: the decline stays and `offered` says it is taken up.
   await t.db.prepare("UPDATE passage_suggestions SET offered_id = 'A' WHERE suggestion_id = ?").bind(FIRST).run();
   expect(await json(await activity("set=birthday-party&numbers=1", lee))).toEqual([
@@ -1344,4 +1373,42 @@ it("reads the set's roster, so a nested name marks only the longer one, and says
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
   expect((await reply(REPLY, "@Ann too", alex, "2030-01-01T00:00:00.000Z")).status).toBe(201);
   expect(await listedIdea("ann@example.org")).toMatchObject({ mentionedAt: "2030-01-01T00:00:00.000Z", mentionedBy: "Alex Alternate" });
+});
+
+it("says on the list, to the writer only, that someone else filed their idea, whether or not they vote", async () => {
+  for (const [who, ideaId] of [
+    [lee, FIRST],
+    [nina, SECOND],
+    [pat, IDEA],
+  ] as const) {
+    const body = { set: "birthday-party", ideaId, anchor: anchor(), title: "Timing", draft: worded(with45()) };
+    expect((await call(route, body, who)).status).toBe(201);
+  }
+  const forYou = async (as: string) =>
+    ((await json(await get("doc=bylaws", as))).ideas as { ideaId: string; filedForYou?: true }[])
+      .filter((i) => i.filedForYou)
+      .map((i) => i.ideaId)
+      .sort();
+  expect(await forYou(lee)).toEqual([]);
+  await t.db
+    .prepare("UPDATE member_roles SET role = 'chair' WHERE set_id = 'birthday-party' AND fingerprint = ?")
+    .bind(await fingerprint(pat, KEY))
+    .run();
+  for (const ideaId of [FIRST, SECOND, IDEA])
+    expect(
+      (await call(`${route}/${ideaId}/file`, { set: "birthday-party", expectedRev: 1, expectedVisibility: "private" }, pat)).status,
+    ).toBe(201);
+  // Pat filed all three: their own is no news, and nobody else's flag shows.
+  expect(await forYou(lee)).toEqual([FIRST]);
+  expect(await forYou(nina)).toEqual([SECOND]);
+  expect(await forYou(pat)).toEqual([]);
+});
+
+it("marks an unfiled idea on the list as the reader's own, to its writer only", async () => {
+  const body = { set: "birthday-party", ideaId: FIRST, anchor: anchor(), title: "Timing", draft: worded(with45()) };
+  expect((await call(route, body, lee)).status).toBe(201);
+  const mine = async (as: string) =>
+    ((await json(await get("doc=bylaws", as))).ideas as { ideaId: string; mine?: true }[]).filter((i) => i.mine).map((i) => i.ideaId);
+  expect(await mine(lee)).toEqual([FIRST]);
+  expect(await mine(pat)).toEqual([]);
 });

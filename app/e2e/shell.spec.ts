@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signIn, signInUnlisted } from "./helpers";
+import { patch, signIn, signInUnlisted } from "./helpers";
 
 test("shell has skip link, wordmark and nav with current page marked", async ({ page }) => {
   await page.goto("/#/birthday-party");
@@ -48,9 +48,9 @@ test("on the set picker an unlisted visitor has the banner's Sign out and no Sig
 test("on the set picker a signed-in person has no Sign in, and the Theme menu holds their name and Sign out", async ({ page }) => {
   await signIn(page, { name: "Pat Picker", admin: true });
   await page.goto("/#/");
-  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Theme" }).click();
   await expect(page.locator("#theme-menu")).toContainText("Pat Picker · Admin");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await expect(page.locator("#theme-menu").getByRole("button", { name: "Sign out" })).toBeVisible();
 });
 
@@ -69,11 +69,8 @@ test("unknown route shows the Nolan Chart", async ({ page }) => {
 });
 
 test("unknown route is plain with easter eggs off", async ({ page }) => {
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
+  await patch(page, (json) => {
     json.easterEggs = false;
-    await route.fulfill({ response: res, json });
   });
   await page.goto("/#/nope");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();

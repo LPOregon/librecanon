@@ -270,7 +270,7 @@ test("a second Comment does not take the place of words already typed; the secti
   await mockIdeas(page, "Jon Bell");
   await toText(page);
   await page.getByRole("button", { name: "More about Article I – Name" }).press("Enter");
-  await page.locator(":popover-open").getByRole("button", { name: "Comment on this section" }).press("Enter");
+  await page.locator(":popover-open").getByRole("button", { name: "Comment on this article" }).press("Enter");
   await expect(words(page)).toBeFocused();
   await page.keyboard.type("On the name.");
   await selectSentence(page, QUORUM);

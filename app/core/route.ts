@@ -10,7 +10,7 @@ export type PassageAnchor = { doc: string; line: number };
 export type Route =
   | { kind: "picker" }
   | { kind: "set"; set: string; sel?: Selection; filter?: "pending" }
-  /** `glance`: a selection that lives in this URL only (a "Conflicts with #x" link), so it is not remembered for the other tabs. */
+  /** `glance`: a selection that lives in this URL only (a proposal page's "Read in context" link), so it is not remembered for the other tabs. */
   | { kind: "combine"; set: string; sel: Selection; passage?: PassageAnchor; glance?: true }
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }

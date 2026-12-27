@@ -4,11 +4,12 @@
   import { tick, untrack } from "svelte";
   import { amendable, recordLines, reopenedWhy, stepOf } from "../core/chairStep";
   import { refusalText, saveWrite, type WriteRequest } from "../core/client";
-  import { mannerText, standingDecision } from "../core/decision";
+  import { mannerText, otherSide, RECOMMEND_A_REPORT, standingDecision } from "../core/decision";
   import { ownParent } from "../core/edit/draft";
   import { listed } from "../core/edit/inline";
   import { fmtDate } from "../core/format";
   import { IN_ERROR } from "../core/meeting";
+  import { deriveState } from "../core/deriveState";
   import { dropsOf, heldOver, reopensAbove } from "../core/proposalView";
   import { markOwnActivity } from "../core/proposalActivity";
   import { conflictMap, packageList } from "../core/report";
@@ -91,6 +92,18 @@
   let tried = $state(false);
   let count = $state({ yes: "", no: "", abs: "" });
   let countTouched = $state(false);
+  /** The crossing-count warning is up: only the button it names sends the correction. */
+  let confirming = $state(false);
+  // A count changed after the warning, or a record that moved, asks again.
+  $effect(() => {
+    void [count.yes, count.no, count.abs, stands];
+    untrack(() => {
+      // The warning and its button go; focus on either must not fall to the page with them.
+      const held = confirming && !!document.activeElement?.closest("[data-crosses], [data-anyway]");
+      confirming = false;
+      if (held) void show(".trio input").then(() => keepFocus());
+    });
+  });
   const dateError = $derived(outcome ? dateProblem(date, today()) : null);
   const STALE_RESULT = "Its wording changed since this page was read. Read it again, then record the result.";
   const REOPEN_AGAIN = "What this reopens has changed. Read it again, then reopen.";
@@ -174,7 +187,12 @@
    * One write: `said` is the toast (null when the caller says it), `words` replace the usual words for the refusals this step explains itself.
    * Answers with what became of it: the outcome's kind, or the refusal's code.
    */
-  async function send(request: WriteRequest, said: string | null, words: Record<string, string> = {}): Promise<string> {
+  async function send(
+    request: WriteRequest,
+    said: string | null,
+    words: Record<string, string> = {},
+    reopened: string[] = [],
+  ): Promise<string> {
     if (meeting?.blocked()) return "blocked";
     const pressed = document.activeElement;
     let problem: string | null = null;
@@ -183,8 +201,21 @@
     meeting?.sending(true);
     error = null;
     unsure = false;
+    // The statuses the reader had seen: their own record of a new one is not news to them.
+    const seen = [p.number, ...reopened.map((id) => set.proposals.find((x) => x.id === id)?.number)].flatMap(
+      (number) => set.proposals.find((x) => x.number === number) ?? [],
+    );
     try {
-      const out = await saveWrite(request);
+      // Marked as soon as it is confirmed, before the record is read again and a page compares the two.
+      const out = await saveWrite(request, (data) => {
+        if (typeof data["status"] !== "string") return;
+        for (const q of seen) {
+          // One this write reopened goes back to the default status (SPEC §5).
+          const now =
+            q.number === p.number ? data["status"] : deriveState([], set.config.statuses, q.parentId ? "amendment" : "proposal").status;
+          void markOwnActivity(set.id, q.number, "status", now, q.status);
+        }
+      });
       if (out.kind === "saved" || out.kind === "saved-refresh-failed") {
         form = null;
         // A fold rewrites the parent: its new wording is this person's own act, not news to them.
@@ -246,6 +277,7 @@
         "parent-decided": REOPENS_CHANGED,
         "reopen-changed": REOPENS_CHANGED,
       },
+      reopens.map((r) => r.id),
     );
   };
 
@@ -262,6 +294,7 @@
     const last = which === "result" && !meeting && lastSitting.get()?.set === set.id ? lastSitting.get() : null;
     date = last?.date ?? today();
     until = source = reason = "";
+    confirming = false;
     ballot = last?.ballot ?? "";
     why = which === "close" ? reopenedWhy(p) : "";
     seed = { ballot, why };
@@ -346,7 +379,7 @@
   };
 
   /** Hold over, close the vote, reopen or correct: each says why, and is refused on the field while something is missing. */
-  const submit = () => {
+  const submit = (anyway = false) => {
     if (off || form === null || form === "result") return;
     tried = true;
     countTouched = form === "correct";
@@ -375,24 +408,32 @@
     const { standing } = step;
     if (form === "reopen") {
       if (moved(REOPEN_AGAIN)) return;
-      const reopens = reopensAbove(set, p).map((r) => r.decision);
+      const above = reopensAbove(set, p);
+      const reopens = above.map((r) => r.decision);
       const body = { ...at, number: p.number, event: "status", reconsidersEventId: Number(standing.id), note, reopens };
       return void send(
         (post) => post("/api/status", body),
         `#${p.id} reopened. Its vote is open again, and the earlier decision stays in its history.`,
         { "reopen-changed": REOPEN_AGAIN },
+        above.map((r) => r.id),
       );
     }
     if (moved(refusalText({ status: 409, error: "stale-correction" }))) return;
+    const fixed = voteCount("tally", count, []);
+    if (otherSide(standing, fixed.tally!) && !anyway) {
+      confirming = true;
+      return void show("[data-crosses]");
+    }
     const body = {
       ...at,
       corrects: Number(standing.id),
       expected: Number(standing.corrections?.at(-1)?.id ?? 0),
       reason: note,
       source: source.trim(),
-      ...voteCount("tally", count, []),
+      ...fixed,
     };
-    void send((post) => post(`/api/proposal/${p.number}/correction`, body), `Count corrected. The decision on #${p.id} stands.`);
+    const said = `Count on #${p.id} corrected. The decision is unchanged.`;
+    void send((post) => post(`/api/proposal/${p.number}/correction`, body), said);
   };
   /** Takes back the decision or hold-over (`hold`, its event id) just recorded: it stays in the history. A decision that would reopen others is shown first. */
   export const undo = (hold?: string) => {
@@ -426,15 +467,21 @@
 
 {#snippet reopensLine(reopens: Array<{ id: string }>, own: string[] = [])}
   {#if reopens.length}
-    <p class="meta" role="note">
+    <p class="meta">
       Taking this up reopens {listed(reopens.map((r) => r.id))}, which {reopens.length === 1 ? "is" : "are"} decided.
     </p>
   {/if}
   {#each dropsOf(set, [...own, ...reopens.map((r) => r.id)]) as d (d.id)}
-    <p class="meta" role="note">
+    <p class="meta">
       Reopening #{d.id} drops {d.drops.join(", ")}. Record what still applies again after the new decision.
     </p>
   {/each}
+  {#if own.includes(p.id)}{@render noRecommendation()}{/if}
+{/snippet}
+
+<!-- A declared report is offered no recommendation, so say why where the chair looks for it (SPEC §5). -->
+{#snippet noRecommendation()}
+  {#if p.minorityReport}<p class="meta">{RECOMMEND_A_REPORT}</p>{/if}
 {/snippet}
 
 {#snippet trio()}
@@ -515,19 +562,45 @@
         </span>
       </label>
     {/if}
+    {#if which === "correct" && confirming}
+      <p class="notice" role="alert" tabindex="-1" data-crosses>
+        This count gives the opposite result to the one recorded. Correcting the count leaves the decision as it is. If the decision is
+        wrong, reopen it.
+      </p>
+    {/if}
     <div class="toolbar">
-      <button type="submit" class="btn" disabled={off}>{verb}</button>
+      {#if which === "correct" && confirming}
+        <!-- Not a submit button, so Enter in a field cannot send it; a double click's second press has not read the warning. -->
+        <button type="button" class="btn" data-anyway disabled={off} onclick={(e) => e.detail < 2 && submit(true)}>
+          Correct the count anyway
+        </button>
+      {:else}
+        <button type="submit" class="btn" disabled={off}>{verb}</button>
+      {/if}
       <button type="button" class="btn is-plain" disabled={busy} onclick={back}>Back</button>
+      {#if which === "correct" && confirming}{@render opens("reopen", "Reopen", why)}{/if}
     </div>
   </form>
 {/snippet}
 
 {#snippet rivalLine(r: { id: string; label: string })}
-  <p class="meta" role="note">Competes with #{r.id} ({r.label}): only one of them can pass.</p>
+  <p class="meta">Competes with #{r.id} ({r.label}): both change the same place in the text.</p>
 {/snippet}
 
-{#snippet opens(which: "hold" | "close" | "reopen" | "correct", label: string)}
-  <button type="button" class="btn is-plain" data-opens={which} disabled={off} onclick={() => start(which)}>{label}</button>
+{#snippet opens(which: "hold" | "close" | "reopen" | "correct", label: string, carried = "")}
+  <button
+    type="button"
+    class="btn is-plain"
+    data-opens={which}
+    disabled={off}
+    onclick={() => {
+      const text = carried; // read before start() empties the field it reads from
+      start(which);
+      if (text) why = text;
+    }}
+  >
+    {label}
+  </button>
 {/snippet}
 
 {#if step.kind !== "none"}
@@ -633,6 +706,7 @@
         </div>
       {:else}
         {@render reopensLine(step.reopens)}
+        {@render noRecommendation()}
         {#if step.outcomes.length}
           <div class="toolbar">
             {#each step.outcomes as s (s.id)}
@@ -653,13 +727,15 @@
       {/if}
     {:else}
       <div class="toolbar">
-        {#if step.fold}
-          <button type="button" class="btn" disabled={off} onclick={() => void foldIn(`#${p.id} folded into #${p.parentId}.`)}>
-            Fold in
-          </button>
-        {/if}
-        {@render opens("reopen", "Reopen")}
         {#if step.count}{@render opens("correct", "Correct the record")}{/if}
+        <span class="far">
+          {#if step.fold}
+            <button type="button" class="btn" disabled={off} onclick={() => void foldIn(`#${p.id} folded into #${p.parentId}.`)}>
+              Fold in
+            </button>
+          {/if}
+          {@render opens("reopen", "Reopen")}
+        </span>
       </div>
       {#if step.count && !meeting}
         <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
@@ -713,6 +789,12 @@
     .is-bar form > :global(:is(.toolbar, p.meta)) {
       padding-top: calc(1.4em + var(--s-1));
     }
+  }
+  /* Fold in and Reopen stand together at the far end, also when they wrap: never under a pointer that was on "Open the vote" when the result arrived. */
+  .far {
+    display: flex;
+    gap: var(--s-2) var(--s-3);
+    margin-inline-start: auto;
   }
   /* The grid's gap spaces the lines; on the full record a paragraph would add its own margin. */
   .step p {

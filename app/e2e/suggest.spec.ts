@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { effectiveText } from "../core/edit/draft";
 import { linesOfWording } from "../core/edit/split";
-import { birthdayParty, mockRoster, mockWrites, nothingWaiting, patch, proposal, signIn } from "./helpers";
+import { birthdayParty, mockRoster, mockWrites, nothingWaiting, patch, pressEnterMid, proposal, recordAction, signIn } from "./helpers";
 
 // Slice 2 of two-verbs, suggesting (SPEC §9): typing on someone else's proposal suggests a change to its author.
 const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
@@ -348,6 +348,66 @@ test("the author accepts a suggestion in the note, and it stops waiting", async 
   await expect(part(page)).toContainText("This wording was suggested by Nat Alternate.");
   await nothingWaiting(page);
   expect(reviewed).toEqual([{ set: "birthday-party", expectedRev: 1, action: "accept" }]);
+});
+
+test("an open Accept step closes when the words the suggestion was written on move under it", async ({ page }) => {
+  let moved = false;
+  await patch(page, (json) => {
+    proposal(json, "8").parentId = "7";
+    if (moved) proposal(json, "7").edits.bylaws.unshift([153, 154, ["The Chair may call a special meeting."]]);
+  });
+  const { add } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect(part(page).getByRole("button", { name: "Cancel" })).toBeVisible();
+  // Any answered write rereads the page's data: a comment here stands for it.
+  moved = true;
+  await note(page).getByRole("button", { name: "Comment on #7" }).click();
+  await page.getByLabel("Add a comment").fill("Noted.");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(part(page).getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  await expect(part(page).getByRole("button", { name: "Accept" })).toHaveCount(0);
+  await expect(part(page).getByRole("button", { name: "Decline" })).toBeVisible();
+});
+
+test("accepting a suggestion that puts a pending amendment out of date says so first", async ({ page }) => {
+  // The fixture has no amendments: #8 stands in for one of #7's.
+  await patch(page, (json) => {
+    proposal(json, "8").parentId = "7";
+  });
+  const { add, reviewed } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect(part(page).getByRole("alert")).toHaveText("This puts amendment #8 out of date. It will need to be updated.");
+  expect(reviewed).toHaveLength(0);
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByText("#7 now has Nat Alternate’s wording.")).toBeVisible();
+});
+
+test("the warning step closes when no amendment is put out of date any longer", async ({ page }) => {
+  let gone = false;
+  await patch(page, (json) => {
+    if (!gone) proposal(json, "8").parentId = "7";
+  });
+  const { add, reviewed } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await toText(page);
+  await openNote(page);
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect(part(page).getByRole("alert")).toContainText("out of date");
+  // Any answered write rereads the page's data: a comment here stands for it.
+  gone = true;
+  await note(page).getByRole("button", { name: "Comment on #7" }).click();
+  await page.getByLabel("Add a comment").fill("Noted.");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(part(page).getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  await expect(part(page).getByRole("button", { name: "Decline" })).toBeVisible();
+  await part(page).getByRole("button", { name: "Accept" }).click();
+  await expect.poll(() => reviewed.length).toBe(1);
 });
 
 test("an answer given in another tab shows how it stands", async ({ page }) => {
@@ -823,6 +883,119 @@ test("the proposal's page offers a declined suggestion to the committee, or leav
   await nothingWaiting(page);
 });
 
+test("a declined suggestion its author typed in later reads as taken, and is no longer offered", async ({ page }) => {
+  const { add } = await start(page, MEMBER);
+  // The text says the suggested words now: they were written on an earlier wording.
+  add({ suggestionId: "s1", ...written, excerpt: "The Chair may call a special meeting.", replacement: written.excerpt }, MEMBER.name, {
+    disposition: "dismissed",
+    reviewedBy: "Wren Ashby",
+  });
+  await page.goto("/#/birthday-party/p/7");
+  const row = page.locator("#wording-s1");
+  await expect(row).toContainText("· Accepted");
+  await expect(row).not.toContainText("Declined");
+  await expect(row.getByRole("button", { name: "Offer as amendment" })).toHaveCount(0);
+});
+
+test("View in passage marks only the words a suggestion changes, not its whole lines", async ({ page }) => {
+  const { add } = await start(page, MEMBER);
+  const json = await page.request.get("/data/snapshot.json").then((r) => r.json());
+  const text = effectiveText(birthdayParty(json), proposal(json, "7"), "bylaws");
+  const range = { ...written.range, sha: createHash("sha256").update(text).digest("hex") };
+  add({ suggestionId: "s1", ...written, range, replacement: written.excerpt.replace("special", "extra") }, MEMBER.name);
+  await page.goto("/#/birthday-party/p/7");
+  await page.locator("#wording-s1").getByRole("button", { name: "View in passage" }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggested wording in passage" });
+  await expect(sheet.locator("del")).toHaveText(/^\s*special\s*$/);
+  await expect(sheet.locator("ins")).toHaveText(/^\s*extra\s*$/);
+});
+
+test("wording left on a proposal since withdrawn says so, and a restore offers wording again at once", async ({ page }) => {
+  const { add } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "The Chair may call a special meeting." }, MEMBER.name);
+  let restored = false;
+  const at = () => (restored ? 1001 : 1000);
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "7"), restored ? { state: "open" } : { state: "withdrawn", withdrawnAt: "2026-12-02T12:00:00Z" });
+    json.revision = at();
+  });
+  await page.route("**/api/passage-ideas?*", async (route) => {
+    if (new URL(route.request().url()).searchParams.has("doc")) return route.fallback();
+    const json = {
+      dataVersion: at(),
+      idea: null,
+      revision: 1,
+      wordingFrom: 1,
+      currentRevision: 1,
+      lock: "draft",
+      proposer: "self",
+      canEdit: restored,
+      canDismiss: restored,
+      canFile: false,
+      canResolve: false,
+      canSuggest: restored,
+      replies: [],
+      suggestions: [
+        {
+          suggestionId: "s1",
+          ...written,
+          replacement: "The Chair may call a special meeting.",
+          author: MEMBER.name,
+          at: "2026-12-01T12:00:00Z",
+          disposition: "open",
+          reviewedBy: null,
+          reviewedAt: null,
+          appliedRev: null,
+          offeredId: null,
+        },
+      ],
+    };
+    return route.fulfill({ json });
+  });
+  await page.route("**/api/proposal/*/withdraw", (route) => {
+    restored = true;
+    return route.fallback();
+  });
+  await page.goto("/#/birthday-party/p/7");
+  await expect(page.locator("#wording-s1")).toContainText("· Proposal withdrawn");
+  await expect(page.getByRole("button", { name: "Suggest wording", exact: true })).toHaveCount(0);
+  const restore = page.getByRole("button", { name: "Restore", exact: true });
+  if (!(await restore.first().isVisible())) await page.getByRole("button", { name: "More actions" }).first().click();
+  await restore.first().click();
+  await page.getByRole("dialog", { name: "Restore #7?" }).getByRole("button", { name: "Restore #7" }).click();
+  // Well inside the ten seconds of the private record's own poll.
+  await expect(page.getByRole("button", { name: "Suggest wording", exact: true }).first()).toBeVisible({ timeout: 5000 });
+});
+
+test("after Save edit on the proposal's page, Suggest wording is live again at once", async ({ page }) => {
+  await start(page, AUTHOR);
+  let saved = false;
+  const rev = () => (saved ? 2 : 1);
+  await patch(page, (json) => {
+    proposal(json, "7").revision = rev();
+    json.revision = 1000 + rev();
+  });
+  await page.route("**/api/passage-ideas?*", async (route) => {
+    if (new URL(route.request().url()).searchParams.has("doc")) return route.fallback();
+    const json = { dataVersion: 1000 + rev(), idea: null, revision: rev(), wordingFrom: rev(), currentRevision: rev(), lock: "draft" };
+    return route.fulfill({
+      json: { ...json, proposer: "self", canEdit: true, canDismiss: true, canSuggest: true, replies: [], suggestions: [] },
+    });
+  });
+  await page.route("**/api/proposal/*/edit", (route) => {
+    saved = true;
+    return route.fallback();
+  });
+  await page.goto("/#/birthday-party/p/7");
+  await recordAction(page, "Edit");
+  const editor = page.getByRole("dialog", { name: "Edit #7" });
+  await editor.getByLabel("Your wording").first().fill("The Chair may call a special meeting.");
+  await editor.getByRole("button", { name: "Save edit" }).click();
+  await expect(editor).toBeHidden();
+  // Well inside the ten seconds of the private record's own poll.
+  await expect(page.getByRole("button", { name: "Suggest wording", exact: true }).first()).toBeEnabled({ timeout: 5000 });
+});
+
 test("an amendment offered from the proposal's page in drafting is filed", async ({ page }) => {
   const { add, posts } = await start(page, MEMBER);
   // The sheet keeps the passage only where the text is the one it was written on.
@@ -1027,4 +1200,135 @@ test("a reader who cannot propose finds Suggest wording among a proposal's actio
   await expect(page.getByRole("dialog", { name: "Suggest wording" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(action).toBeFocused();
+});
+
+test("searching for words a proposal strikes finds them, and starts the suggestion from the adopted words", async ({ page }) => {
+  // A whole struck section, heading and all.
+  await patch(page, (json) => {
+    const lines: string[] = birthdayParty(json).documents[0].base.text.split("\n");
+    const from = lines.indexOf("### Sec. 6. Resignation from Membership");
+    const to = lines.indexOf("### Sec. 7. Termination of Membership");
+    proposal(json, "4.2").edits = { bylaws: [[from, to, []]] };
+  });
+  await signIn(page, MEMBER);
+  await page.route("**/api/passage-ideas?*", (route) =>
+    route.fulfill({
+      json: {
+        dataVersion: 1,
+        idea: null,
+        revision: 1,
+        wordingFrom: 1,
+        currentRevision: 1,
+        lock: "draft",
+        canEdit: false,
+        canDismiss: false,
+        canResolve: false,
+        canSuggest: true,
+        replies: [],
+        suggestions: [],
+      },
+    }),
+  );
+  await page.goto("/#/birthday-party/p/4.2");
+  await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+  // A pure strike leaves no changed wording to open on, so the finder is what shows.
+  await sheet.getByRole("searchbox", { name: "Find a passage" }).fill("resign at any time");
+  // Listed under the section before it, so it names its own heading, without the Markdown marker.
+  const hit = sheet.locator("li button", { has: page.locator("del") });
+  await expect(hit).toContainText("Sec. 6. Resignation from Membership");
+  await expect(hit).not.toContainText("###");
+  await hit.click();
+  await expect(sheet.getByLabel("Replacement wording")).toHaveValue(/### Sec\. 6\. Resignation from Membership[\s\S]*resign at any time/);
+});
+
+test("filing a suggested wording from its page says so in a toast, not in a banner of its own", async ({ page }) => {
+  await start(page, CHAIR);
+  const { add, ideas } = await ideasOf(page, CHAIR.name);
+  const { sha, text }: { sha: string; text: string } = await page.request
+    .get("/data/snapshot.json")
+    .then((r) => r.json())
+    .then((json) => json.sets.find((s: any) => s.id === "birthday-party").documents.find((d: any) => d.id === "bylaws").base);
+  const at = text.split("\n").findIndex((l: string) => l.startsWith("A quorum of the Executive Committee"));
+  add(
+    {
+      ideaId: "11111111-1111-4111-8111-111111111111",
+      title: "A larger quorum",
+      anchor: { docId: "bylaws", sha, start: at, end: at + 1 },
+      draft: {
+        changes: [{ doc: "bylaws", baseSha: sha, text: text.replace("is one-fourth of its members", "is one-third of its members") }],
+        sections: [{ heading: "Reason", text: "More than a quarter should have to show up." }],
+      },
+    },
+    NAT.name,
+  );
+  // The page reads the whole idea; the shared mock answers with less of it.
+  await page.route("**/api/passage-ideas?*", (route) => {
+    const { changes, sections, ...idea } = ideas[0] as any;
+    const draft = { changes, sections, title: "", alternatives: [], blanks: {} };
+    const read = { ...idea, draft, excerpt: "A quorum of the Executive Committee" };
+    return route.fulfill({ json: { dataVersion: 1, idea: read, replies: [], suggestions: [], canFile: true, canResolve: true } });
+  });
+  await page.route("**/api/passage-ideas/*/file", (route) => {
+    Object.assign(ideas[0], { filed: { id: "A", number: 99 } });
+    return route.fulfill({ status: 201, json: { ok: true } });
+  });
+  await page.goto("/#/birthday-party/idea/11111111-1111-4111-8111-111111111111");
+  // Buttons stand clear of the box above them and the heading below.
+  await clear(page.locator("form textarea"), page.getByRole("button", { name: "Post reply" }));
+  await clear(page.getByRole("button", { name: "Post reply" }), page.getByRole("heading", { name: "Wording to file as a proposal" }));
+  await page.getByRole("button", { name: "File proposal" }).click();
+  const sheet = page.getByRole("dialog", { name: "File proposal" });
+  await sheet.getByLabel("Title").fill("A larger quorum");
+  await pressEnterMid(sheet.getByLabel("Title"));
+  await expect(sheet.getByLabel("Title")).toHaveValue("A larger quorum");
+  await sheet.getByRole("textbox", { name: "Why?" }).fill("Too few show up.");
+  await sheet.getByRole("button", { name: "File proposal" }).click();
+  await expect(page.locator(".toast")).toHaveText("Filed as #A. The committee can see it.");
+  await expect(page.locator("main .notice", { hasText: "Filed as" })).toHaveCount(0);
+});
+
+/** `under` starts at least a small space below where `over` ends. */
+const clear = async (over: Locator, under: Locator) => {
+  const [a, b] = [(await over.boundingBox())!, (await under.boundingBox())!];
+  expect(b.y - (a.y + a.height)).toBeGreaterThanOrEqual(8);
+};
+
+test("Suggest stands clear of the Why? box", async ({ page }) => {
+  await start(page, NAT);
+  await ideasOf(page, NAT.name);
+  await typeOnPlain(page);
+  await retype(page, "one-fourth", "one-third");
+  await clear(card(page).getByRole("textbox", { name: /^Why\?/ }), card(page).getByRole("button", { name: "Suggest", exact: true }));
+});
+
+test("a confirmation asks in its own sentence, with its buttons under it and the other answers put away", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [{ id: 901, by: AUTHOR.name, createdAt: "2026-12-02T00:00:00Z", body: "Mine." }];
+  });
+  const { add } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await page.goto("/#/birthday-party/p/7");
+  const row = page.locator("#wording-s1");
+  await row.getByRole("button", { name: "Accept this wording" }).click();
+  await clear(row.getByText("Change the proposal's wording"), row.getByRole("button", { name: "Accept and change the wording" }));
+  await expect(row.getByRole("button", { name: /^(Review|Decline|Open in preview)/ })).toHaveCount(0);
+  await row.getByRole("button", { name: "Cancel" }).click();
+  const comment = page.locator("article").filter({ hasText: "Mine." });
+  await comment.getByRole("button", { name: "Withdraw", exact: true }).click();
+  await clear(comment.getByText("Withdraw this comment?"), comment.getByRole("button", { name: "Withdraw comment" }));
+});
+
+test("a confirmation the wording has moved past gives the row's other answers back", async ({ page }) => {
+  const { add, state } = await start(page, AUTHOR);
+  add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
+  await page.goto("/#/birthday-party/p/7");
+  const row = page.locator("#wording-s1");
+  await row.getByRole("button", { name: "Accept this wording" }).click();
+  await expect(row.getByRole("button", { name: "Accept and change the wording" })).toBeVisible();
+  state.rev = 2; // amended elsewhere: the suggestion no longer stands on the current wording
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(row.getByRole("button", { name: "Accept and change the wording" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Review against current wording" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Decline" })).toBeVisible();
 });

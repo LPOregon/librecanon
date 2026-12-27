@@ -16,8 +16,11 @@ export type Seen = {
   suggestions?: Item[];
   amendments?: Item[];
   /** Comment ids naming the reader that they pressed Done on, in "Waiting for you". */ mentions?: Item[];
-  /** Declined suggestions their suggester chose to leave. */ left?: Item[];
+  /** Declined suggestions their suggester chose to leave; other "Waiting for you" lines pressed Done. */ left?: Item[];
+  /** Withdrawal events read, by id, so "Since your last visit" says each once. */ gone?: Item[];
   visit?: Visit;
+  /** The comment ids, and the withdrawn ones, that `visit` counts. */
+  counted?: [number[], number[]];
 };
 
 const owners = new WeakMap<Session, Promise<string | undefined>>();
@@ -54,7 +57,7 @@ export function readActivity(owner: string | undefined, set: string, number: num
 
 const newestKey = (owner: string, set: string) => `${ACTIVITY_PREFIX}${owner}:${set}:newest`;
 
-/** The highest proposal number this browser has been shown in the set: a later one is new. Undefined on a first visit. */
+/** The highest proposal number there was at this browser's first visit to the set, never moved after: a later one is new. Undefined before that visit. */
 export function readNewest(owner: string | undefined, set: string): number | undefined {
   try {
     const stored = Number.parseInt((owner && localStorage.getItem(newestKey(owner, set))) || "", 10);
@@ -107,7 +110,7 @@ export function markActivity(
   owner: string | undefined,
   set: string,
   number: number,
-  section: ActivitySection | "mentions" | "left",
+  section: ActivitySection | "mentions" | "left" | "gone",
   value: number | Item[],
   baseline = false,
 ) {
@@ -140,25 +143,74 @@ export function updatedSince(seen: Seen, p: Pick<SnapProposal, "revision" | "sta
   return seen.visit !== undefined && JSON.stringify(seen.visit) !== JSON.stringify(visitOf(p));
 }
 
+/** The event that withdrew a proposal still withdrawn. */
+export const lastWithdrawal = (p: Partial<Pick<SnapProposal, "state" | "stateHistory">>) =>
+  p.state === "withdrawn" ? p.stateHistory?.findLast((e) => e.event === "withdraw") : undefined;
+
+/** The proposal whose withdrawal took this one with it, from the cascade's note (worker/lifecycle.ts): not always its parent. */
+export const wentWith = (e: { note?: string } | undefined): string | undefined =>
+  // A chair's own note that starts with these words reads as the cascade's; accepted.
+  /^Withdrawn with its parent, proposal (.+)$/.exec(e?.note ?? "")?.[1];
+
 /** Opening a proposal clears its "Updated" mark: remember what it was as seen. */
-export function markVisit(owner: string | undefined, set: string, p: Pick<SnapProposal, "number" | "revision" | "status" | "comments">) {
+export function markVisit(
+  owner: string | undefined,
+  set: string,
+  p: Pick<SnapProposal, "number" | "revision" | "status" | "comments"> & Partial<Pick<SnapProposal, "state" | "stateHistory">>,
+) {
   if (!owner) return;
+  const gone = lastWithdrawal(p);
+  if (gone) markActivity(owner, set, p.number, "gone", [gone.id]);
   const seen = readActivity(owner, set, p.number);
   if (seen.visit && !updatedSince(seen, p)) return;
+  const counted: Seen["counted"] = [
+    p.comments.flatMap((c) => c.id ?? []),
+    p.comments.flatMap((c) => (c.withdrawnAt === undefined ? [] : (c.id ?? []))),
+  ];
   try {
-    localStorage.setItem(key(owner, set, p.number), JSON.stringify({ ...seen, visit: visitOf(p) }));
+    localStorage.setItem(key(owner, set, p.number), JSON.stringify({ ...seen, visit: visitOf(p), counted }));
     activityChanged.set(activityChanged.get() + 1);
   } catch {
     /* The mark is a convenience; storage may be disabled. */
   }
 }
 
-export async function markOwnActivity(set: string, number: number, section: ActivitySection, id: Item) {
+/** The reader's own write: read, and the last visit moves by that change only, so it is never "Updated" and anyone else's change still is. */
+export async function markOwnActivity(
+  set: string,
+  number: number,
+  section: ActivitySection | "withdrawn" | "status",
+  id: Item,
+  answered?: Item,
+) {
   const who = session.get();
   if (!who) return;
   const owner = await activityOwner(who);
-  if (session.get() === who && readActivity(owner, set, number)[section] !== undefined)
-    markActivity(owner, set, number, section, section === "wording" ? Number(id) : [id]);
+  if (!owner || session.get() !== who) return;
+  const seen = readActivity(owner, set, number);
+  if (section !== "withdrawn" && section !== "status" && seen[section] !== undefined)
+    markActivity(owner, set, number, section, section === "wording" ? Number(id) : answered === undefined ? [id] : [id, answered]);
+  if (!seen.visit) return;
+  // A resend after a lost answer: a count cannot say whose comment it is missing, so the ids it counts do.
+  const at = section === "comments" ? 0 : section === "withdrawn" ? 1 : undefined;
+  const counted: Seen["counted"] = seen.counted ?? [[], []];
+  if (at !== undefined) {
+    if (counted[at].includes(Number(id))) return;
+    counted[at].push(Number(id));
+  }
+  const visit: Visit = [...seen.visit];
+  if (section === "comments") visit[2] += 1;
+  else if (section === "withdrawn") visit[3] += 1;
+  else if (section === "wording" && visit[0] === Number(id) - 1) visit[0] = Number(id);
+  // For a status, `id` is the one now recorded and `answered` the one it replaced.
+  else if (section === "status" && visit[1] === answered) visit[1] = String(id);
+  else return;
+  try {
+    localStorage.setItem(key(owner, set, number), JSON.stringify({ ...readActivity(owner, set, number), visit, counted }));
+    activityChanged.set(activityChanged.get() + 1);
+  } catch {
+    /* The mark is a convenience; storage may be disabled. */
+  }
 }
 
 export function activityLabel(noun: string, total: number, unseen: number): string {
@@ -166,7 +218,7 @@ export function activityLabel(noun: string, total: number, unseen: number): stri
   return count ? `${count} ${unseen ? "new " : ""}${noun}${count === 1 ? "" : "s"}` : "";
 }
 
-export async function forgetPrivateActivity(who: Session, set: string, current: () => boolean, target?: string | number) {
+export async function forgetPrivateActivity(who: Session, set: string, current: () => boolean, target?: string | number, refused = true) {
   const owner = await activityOwner(who);
   if (!owner || !current()) return;
   if (target === undefined) clearSuggestionDrafts(owner, set);
@@ -190,8 +242,9 @@ export async function forgetPrivateActivity(who: Session, set: string, current: 
       const key = localStorage.key(i);
       if (!key?.startsWith(scope) || (target !== undefined && key !== scope + target)) continue;
       const seen = readActivity(owner, set, Number(key.slice(scope.length)));
-      if (seen.suggestions === undefined) continue;
+      if (seen.suggestions === undefined && (!refused || seen.left === undefined)) continue;
       delete seen.suggestions;
+      if (refused) delete seen.left; // an expired sign-in is not a refusal: Done and Leave it stay
       localStorage.setItem(key, JSON.stringify(seen));
     }
     activityChanged.set(activityChanged.get() + 1);

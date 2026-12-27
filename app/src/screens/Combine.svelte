@@ -22,14 +22,16 @@
   import { splitlines, type Edit } from "../../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { withoutRawHtml } from "../../core/markdown";
-  import { bodyStart, fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../../core/redline";
+  import { bodyStart, fillMergedBlanks, headingContext, joinedHunks, type RedlineMode } from "../../core/redline";
   import {
     closeSelection,
+    cycleProposals,
     dropWithdrawn,
     isWithdrawn,
     NO_PACKAGE,
     packageIds,
     restrictTo,
+    selectableIds,
     selectedDescendant,
     selectionForMerge,
     type Selection,
@@ -40,6 +42,7 @@
   import { navigate, snapshot } from "../../core/state";
   import { hashFor, type PassageAnchor } from "../../core/route";
   import { listed } from "../../core/edit/inline";
+  import { setUnitWords, unitWords } from "../../core/edit/sections";
   import { unchangedSourceRange, type SelectionHit } from "../../core/edit/selection";
   import type { SnapProposal, SetSnapshot } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
@@ -65,7 +68,12 @@
 
   const illustrationNotice =
     "Selections and blank choices are an unofficial what-if illustration. They do not record committee decisions or alter adopted text. A clean combination is not a procedural ruling.";
-  let { set, sel, passage }: { set: SetSnapshot; sel: Selection; passage?: PassageAnchor | undefined } = $props();
+  let {
+    set,
+    sel,
+    passage,
+    glance,
+  }: { set: SetSnapshot; sel: Selection; passage?: PassageAnchor | undefined; glance?: boolean | undefined } = $props();
   // The accepted Combined route owns the selection (SPEC §8); every change goes through navigate().
   const cur = $derived(sel);
   // Decided once, by how the page opened (SPEC §8): one proposal is read in context, several are compared passage by passage.
@@ -94,17 +102,17 @@
     if (!inlineSeed) navigate({ kind: "combine", set: set.id, sel: next }, "replace");
   };
 
-  // Withdrawn proposals cannot be selected (SPEC.md §5): a shared link naming one drops it, cleans the URL
-  // in place and keeps a "#x was withdrawn" notice until the reader moves to any other selection.
+  // Withdrawn, decided-against and closed proposals cannot be selected (SPEC §5, §8): a link naming one drops it and cleans the URL in
+  // place; a withdrawn one also keeps a "#x was withdrawn" notice until the reader moves to any other selection.
   let cleanedTo = "";
   $effect(() => {
     if (inlineSeed) return;
-    const { ids: kept, dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
-    if (dropped.length > 0) {
-      withdrawnNote = withdrawnNoteFor(dropped);
-      const cleaned = restrictTo(sel, kept);
+    const { dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
+    if (picked.length < sel.ids.length) {
+      if (dropped.length > 0) withdrawnNote = withdrawnNoteFor(dropped);
+      const cleaned = restrictTo(sel, picked);
       cleanedTo = JSON.stringify(cleaned);
-      navigate({ kind: "combine", set: set.id, sel: cleaned, ...(passage && { passage }) }, "replace");
+      navigate({ kind: "combine", set: set.id, sel: cleaned, ...(passage && { passage }), ...(glance && { glance }) }, "replace");
     } else if (JSON.stringify(sel) !== cleanedTo) {
       withdrawnNote = [];
     }
@@ -114,17 +122,25 @@
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusLabel = $derived(new Map(set.config.statuses.map((s) => [s.id, s.label])));
 
-  // Display includes eligible ancestors; only explicit candidates merge.
-  const effIds = $derived(closeSelection(byId, cur.ids));
-  // Conflict-behind proposals are excluded from Combine (SPEC.md §5); their stored edits are empty.
-  const mergeCandidates = $derived(selectionForMerge(byId, cur.ids));
+  // A glance is a link's own comparison, not the reader's selection: it draws what cannot be selected (a cut proposal, B15), under its status.
+  const picked = $derived(glance ? dropWithdrawn(byId, cur.ids).ids : selectableIds(set, cur.ids));
+  const unselectable = $derived(byId.get(picked.find((id) => !selectableIds(set, [id]).length) ?? ""));
+  // Conflict-behind proposals are excluded from Combine (SPEC.md §5); their stored edits are empty. What they amend still combines.
+  const mergeCandidates = $derived(selectionForMerge(byId, picked));
   const conflictedIds = $derived(mergeCandidates.filter((id) => behindOf(byId.get(id))?.result === "conflict"));
-  const mergeIds = $derived(mergeCandidates.filter((id) => behindOf(byId.get(id))?.result !== "conflict"));
+  const mergeIds = $derived(
+    selectionForMerge(
+      byId,
+      picked.filter((id) => !conflictedIds.includes(id)),
+    ),
+  );
+  // Display includes eligible ancestors; only explicit candidates merge.
+  const effIds = $derived(closeSelection(byId, picked));
 
   const displaySelection = $derived(
-    effIds
+    closeSelection(byId, mergeIds)
       .map((id) => {
-        const descendant = cur.ids.includes(id) ? undefined : selectedDescendant(byId, mergeCandidates, id);
+        const descendant = picked.includes(id) ? undefined : selectedDescendant(byId, mergeIds, id);
         return descendant ? `#${id} (included via #${descendant})` : `#${id}`;
       })
       .join(", "),
@@ -132,15 +148,14 @@
   const combined = $derived(combineSet(set, mergeIds, cur.order));
   /** Section numbers cannot be projected through an unresolved conflict, so citations are not checked then: say so rather than show no warnings. */
   const citationsPaused = $derived(Object.values(combined.numbering).some((n) => n.cleanLines === null));
-  const altWarnings = $derived(combined.warnings.filter((w) => w.startsWith("Declared alternatives")));
+  const altWarnings = $derived(combined.warnings.filter((w) => w.startsWith("Competing versions selected")));
 
   const blanks = $derived(Object.fromEntries(mergeIds.map((id) => [id, byId.get(id)?.blanks ?? {}])));
   const pick = (owner: string, name: string, candidate: string) => {
     write({ ...cur, blanks: { ...cur.blanks, [owner]: { ...cur.blanks[owner], [name]: candidate } } });
   };
   const toggle = (id: string) => {
-    const target = byId.get(id);
-    if (target && dropWithdrawn(byId, [id]).dropped.length) return;
+    if (!cur.ids.includes(id) && !selectableIds(set, [id]).length) return;
     const next = cur.ids.includes(id) ? cur.ids.filter((x) => x !== id) : [...cur.ids, id];
     const ordered = set.proposals.map((p) => p.id).filter((pid) => next.includes(pid));
     write({ ...cur, ids: ordered });
@@ -152,12 +167,12 @@
     await tick();
     root?.querySelector<HTMLInputElement>(`input[data-id="${CSS.escape(id)}"]`)?.focus();
   };
-  /** Every row in "Not selected" now showing (the filter applies); withdrawn ones stay out, as a single tick would refuse them. */
+  /** Every row in "Not selected" now showing (the filter applies); those a single tick would refuse stay out. */
   const selectShown = () => {
-    const ids = dropWithdrawn(
-      byId,
+    const ids = selectableIds(
+      set,
       otherRows.map((p) => p.id),
-    ).ids;
+    );
     write({ ...cur, ids: set.proposals.map((p) => p.id).filter((id) => cur.ids.includes(id) || ids.includes(id)) });
   };
   const drop = (ids: string[]) => write({ ...cur, ids: cur.ids.filter((x) => !ids.includes(x)) });
@@ -165,12 +180,14 @@
   // Rail: the explicit selection first, then the rest (filtered). The filter shows above 12 proposals.
   const showFilter = $derived(set.proposals.length > 12);
   const needle = $derived(railQuery.trim().replace(/^#/, "").toLowerCase());
-  const selectedRows = $derived(set.proposals.filter((p) => cur.ids.includes(p.id)));
+  const selectedRows = $derived(set.proposals.filter((p) => picked.includes(p.id)));
+  // This cycle's rows, withdrawn ones shown disabled; the count leaves those out, so it never passes the list's "All".
   const otherRows = $derived(
-    set.proposals.filter(
-      (p) => !cur.ids.includes(p.id) && (needle === "" || p.id.toLowerCase().includes(needle) || p.title.toLowerCase().includes(needle)),
+    cycleProposals(set, set.config.cycle).filter(
+      (p) => !picked.includes(p.id) && (needle === "" || p.id.toLowerCase().includes(needle) || p.title.toLowerCase().includes(needle)),
     ),
   );
+  const otherCount = $derived(otherRows.filter((p) => !dropWithdrawn(byId, [p.id]).dropped.length).length);
 
   // Per-doc derived data.
   const docs = $derived(
@@ -233,19 +250,20 @@
   // Summary line.
   const nConflicts = $derived(docs.reduce((n, d) => n + d.result.segments.filter((s) => s.kind === "conflict").length, 0));
   const stateText = $derived(
-    mergeIds.length === 0
-      ? "Nothing combined"
-      : combined.status === "clean-ordered"
-        ? "Combined in automatic order"
-        : altWarnings.length
-          ? "Combined"
-          : "Combined cleanly",
+    unselectable
+      ? (statusLabel.get(unselectable.status) ?? unselectable.status)
+      : mergeIds.length === 0
+        ? "Nothing combined"
+        : combined.status === "clean-ordered"
+          ? "Combined in automatic order"
+          : altWarnings.length
+            ? "Combined"
+            : "Combined cleanly",
   );
   const recommendedIds = $derived(packageIds(set));
   /** Selected ids outside the package, said only when others are in it (SPEC §8). "Recommended" is a proposal's word: of the amendments
    *  outside it only a rejected one is named, under its own status label; a pending or agreed one is what Combined is for. */
   const outsidePackage = $derived.by(() => {
-    const picked = dropWithdrawn(byId, cur.ids).ids;
     const outside = picked.some((id) => recommendedIds.includes(id)) ? picked.filter((id) => !recommendedIds.includes(id)) : [];
     const proposals: string[] = [];
     const rejected = new Map<string, string[]>();
@@ -282,7 +300,7 @@
   const hunkIds = $derived.by(() => {
     const out: string[] = [];
     for (const d of docs) {
-      const hunks = groupHunks(d.segments);
+      const hunks = joinedHunks(d.base, d.segments);
       hunks.forEach((_, i) => out.push(`hunk-${d.def.id}-${i}`));
       if (hunks.length === 0) out.push(`doc-${d.def.id}`);
     }
@@ -588,7 +606,8 @@
 
 {#snippet railRow(p: SnapProposal)}
   {@const w = dropWithdrawn(byId, [p.id]).dropped.length > 0}
-  {@const b = behindOf(p)}
+  {@const off = !selectableIds(set, [p.id]).length}
+  {@const b = isWithdrawn(p) ? undefined : behindOf(p)}
   {@const rowStatus = isWithdrawn(p) ? "Withdrawn" : w ? "Withdrawn ancestor" : (statusLabel.get(p.status) ?? p.status)}
   <li class="row is-compact" class:is-withdrawn={w}>
     <label class="check-cell">
@@ -596,8 +615,8 @@
         class="check"
         type="checkbox"
         data-id={p.id}
-        checked={cur.ids.includes(p.id)}
-        disabled={w}
+        checked={picked.includes(p.id)}
+        disabled={off && !picked.includes(p.id)}
         onchange={(e) => toggleKeep(e.currentTarget, p.id)}
       />
       <span class="visually-hidden">Select #{p.id}</span>
@@ -644,7 +663,8 @@
     </p>{/if}
   {#if citationsPaused}
     <p class="notice">
-      Citations to sections that renumber are not checked while a document's numbering is unresolved (a conflict, or a heading to review).
+      Citations to {setUnitWords(set.config.documents).sub}s that renumber are not checked while a document's numbering is unresolved (a
+      conflict, or a heading to review).
     </p>
   {/if}
 {/snippet}
@@ -667,7 +687,12 @@
             {#if d.toc.length === 0}
               <p class="meta">No headings.</p>
             {:else}
-              <Contents toc={d.toc} current={tocAt?.doc === d.def.id ? tocAt.line : -1} go={(line) => goTo(d.def.id, line)} />
+              <Contents
+                toc={d.toc}
+                word={unitWords(set.config.documents.find((c) => c.id === d.def.id)?.structure).sub}
+                current={tocAt?.doc === d.def.id ? tocAt.line : -1}
+                go={(line) => goTo(d.def.id, line)}
+              />
             {/if}
           {/each}
         </details>
@@ -684,8 +709,8 @@
           {#each selectedRows as p (p.id)}{@render railRow(p)}{/each}
         </ul>
       {/if}
-      <div class="label"><span>Not selected</span><span>{otherRows.length}</span></div>
-      {#if otherRows.length > 0}<div class="actions">
+      <div class="label"><span>Not selected</span><span>{otherCount}</span></div>
+      {#if otherRows.some((p) => selectableIds(set, [p.id]).length > 0)}<div class="actions">
           <button type="button" class="btn is-plain" onclick={selectShown}>{needle === "" ? "Select all" : "Select all shown"}</button>
         </div>{/if}
       <ul class="rows">
@@ -704,7 +729,7 @@
             <p><ProcBadge label={rule.primary} warn={!!worst.exceptional} /></p>
           {/if}
         {/if}
-        {#if effIds.length > 0}<p class="meta">Combining: {displaySelection}</p>{/if}
+        {#if displaySelection}<p class="meta">Combining: {displaySelection}</p>{/if}
         {@render warnings()}
       </div>
     {/if}
@@ -793,11 +818,12 @@
           </p>
         {/each}
       {/if}
-      {#if present && groupHunks(d.segments).length === 0}
+      {#if present && joinedHunks(d.base, d.segments).length === 0}
         <p>(no changes)</p>
       {:else}
         <Redline
           base={d.base}
+          structure={set.config.documents.find((c) => c.id === d.def.id)?.structure}
           segments={d.segments}
           mode={view?.mode ?? redlineMode}
           scopedBlanks={blanks}

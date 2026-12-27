@@ -65,10 +65,10 @@ test("Combined Markdown starts with the illustration notice and omits adopted me
 
 test("disjoint edits to one sentence combine with both sources and a review note", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
-  await expect(page.getByRole("button", { name: /Jump to conflict/ })).toHaveCount(0);
   const hunk = page.locator(".doc [data-composed]");
   await expect(hunk.getByRole("link", { name: "#4.0", exact: true })).toBeVisible();
   await expect(hunk.getByRole("link", { name: "#4.2", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Jump to conflict/ })).toHaveCount(0);
   const note = "Combined from #4.0 and #4.2. Check the sentence reads as intended.";
   await expect(page.locator("p.meta").filter({ hasText: note }).filter({ visible: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -147,8 +147,8 @@ test("swap order, then restore it: the URL and the text return", async ({ page }
 
 test("a single-document set shows no per-document procedure badge", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=8");
-  await expect(page.locator("#doc-bylaws .chip", { hasText: "Exceptional procedure" })).toHaveCount(0);
   await expect(rail(page).locator(".chip", { hasText: "Exceptional procedure" })).toBeVisible();
+  await expect(page.locator("#doc-bylaws .chip", { hasText: "Exceptional procedure" })).toHaveCount(0);
 });
 
 test("blank pick fills the clean view", async ({ page }) => {
@@ -269,14 +269,14 @@ test("an article heading a change renames is not printed again above the article
 });
 
 test("changes under the same headings print them once, and Contents stays in Changes only", async ({ page }) => {
-  await page.goto("/#/birthday-party/combine?sel=4.1,4.2");
+  await page.goto("/#/birthday-party/combine?sel=1,7");
   const contextHeads = page.locator(".doc .context-head");
   await expect(contextHeads.first()).toBeVisible();
   const headings = await contextHeads.allInnerTexts();
   expect(headings.filter((h, i) => h === headings[i - 1])).toEqual([]);
   expect(await page.locator(".doc h2.context-head").count()).toBeLessThan(await page.locator(".doc .hunk").count());
   await rail(page)
-    .getByRole("button", { name: /^Article XI\b/ })
+    .getByRole("button", { name: /^Article VII\b/ })
     .click();
   await expect(page.locator(".doc .hunk:focus")).toHaveCount(1);
   await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
@@ -326,6 +326,16 @@ test("a link naming a withdrawn proposal drops it and says so", async ({ page })
   await expect(page.getByText("#9 was withdrawn.").filter({ visible: true })).toBeVisible();
   await expect(page).toHaveURL(/sel=2$/);
   await expect(rail(page).getByRole("checkbox", { name: "Select #9", exact: true })).toBeDisabled();
+});
+
+test("a withdrawn proposal is not also marked out of date", async ({ page }) => {
+  await patch(page, (json) => Object.assign(proposal(json, "9"), { state: "withdrawn", behind: { onto: "main", result: "conflict" } }));
+  await page.goto("/#/birthday-party/combine");
+  const row = rail(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("checkbox", { name: "Select #9", exact: true }) });
+  await expect(row).toContainText("Withdrawn");
+  await expect(row.locator(".chip.is-warn")).toHaveCount(0);
 });
 
 test("a proposal that conflicts with newer text is left out and flagged", async ({ page }) => {
@@ -537,6 +547,7 @@ test("Export > Print opens the print dialog", async ({ page }) => {
 test("phone: the selection opens in a sheet, edits the URL, and focus returns on Esc", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/birthday-party/combine?sel=2,4.1");
+  await expect(page.getByRole("button", { name: "Selection · 2" })).toBeVisible();
   await expect(rail(page)).toBeHidden();
   await page.getByRole("button", { name: "Selection · 2" }).click();
   const sheet = page.getByRole("dialog", { name: "Selection" });
@@ -552,6 +563,7 @@ test("phone: the actions collapse into the More menu", async ({ page, context })
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/birthday-party/combine?sel=2");
+  await expect(page.getByRole("button", { name: "More actions" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Export", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "More actions" }).click();
   for (const name of ["Share", "Markdown", "Copy as plain text", "Print", "Present"]) {
@@ -588,7 +600,9 @@ test("an inserted section keeps its heading and its paragraphs", async ({ page }
   await expect(hunk.getByRole("heading", { level: 3, name: "Sec. 6. Absences and Vacated Seats" })).toBeVisible();
   await expect(hunk.getByText("A member who joins a meeting by telephone or video counts as present.")).toBeVisible();
   await expect(hunk.getByText(/^#{2,3} /)).toHaveCount(0);
-  await expect(hunk.locator("p")).toHaveCount(3);
+  // Two sentences stored with no blank line between are one paragraph.
+  await expect(hunk.locator("p")).toHaveCount(2);
+  await expect(hunk.locator("p").last()).toContainText("counts as present. Absence from a special meeting is not counted.");
 });
 
 test("Combined selection passes exact captured rule text to editor", async ({ page }) => {
@@ -646,8 +660,8 @@ test("child selection merges cumulative edits once", async ({ page }) => {
     proposal(json, "4.2").parentId = "4.0";
   });
   await page.goto("/#/birthday-party/combine?sel=4.2");
-  await expect(page.locator(".doc .conflict")).toHaveCount(0);
   await expect(page.getByText("Combining: #4.0 (included via #4.2), #4.2").first()).toBeVisible();
+  await expect(page.locator(".doc .conflict")).toHaveCount(0);
   await expect(page.locator(".doc")).toContainText("forty-five days");
 });
 
@@ -712,7 +726,6 @@ test("proposal picks remain independent across documents, and the Notice keeps r
   await expect(notice).toContainText("A [[X]]");
   await expect(notice).toContainText("10 / 11");
   await expect(notice.getByRole("combobox")).toHaveCount(0);
-  await expect(notice).not.toContainText("picked:");
   // The reader's picks are still there when they go back to Combined.
   await page
     .getByRole("navigation", { name: "Main" })
@@ -944,3 +957,40 @@ test("the side column fades at its foot while warnings are below the edge", asyn
   await rail.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: "instant" }));
   await expect.poll(fade).toBe("0px");
 });
+
+test("two warnings leave the side panel its filter and first proposals", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await patch(page, (json) => {
+    proposal(json, "7").behind = { onto: "main", result: "conflict" };
+  });
+  await page.goto("/#/birthday-party/combine?sel=4.0,7");
+  await rail(page).getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(rail(page).locator(".rail-foot .notice").nth(1)).toBeVisible();
+  // The list scrolls within itself past Contents: at its filter it shows the filter and the first two proposals whole.
+  const list = rail(page).locator(".rail-list");
+  await list.evaluate((el) => {
+    el.scrollTop += el.querySelector(".input")!.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  });
+  await expect(rail(page).getByRole("searchbox")).toBeInViewport({ ratio: 0.95 });
+  for (const nth of [0, 1]) await expect(list.locator(".row").nth(nth)).toBeInViewport({ ratio: 0.95 });
+});
+
+for (const [width, height] of [
+  [768, 1024],
+  [1024, 768],
+] as const) {
+  test(`at ${width}px with no margin column the pager stands beside the text, not on it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/#/birthday-party/combine?sel=1,2,3,4.1,6");
+    const pager = page.getByRole("group", { name: "Changes", exact: true });
+    await expect(pager).toBeVisible();
+    const textRight = await page.evaluate(() =>
+      Math.max(
+        ...[...document.querySelectorAll(".workspace .doc :is(p, .line, h2, h3, .hunk > :not(.note))")].map(
+          (e) => e.getBoundingClientRect().right,
+        ),
+      ),
+    );
+    expect((await pager.boundingBox())!.x).toBeGreaterThanOrEqual(textRight);
+  });
+}

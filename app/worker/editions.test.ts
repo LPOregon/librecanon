@@ -135,7 +135,7 @@ it("reads, supplements and exports a published edition with passed-first wording
   const next = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/supplement-1`), deps()))!;
   expect.soft(await json(next)).toMatchObject({
     proposals: [{ id: "2", passedFirst: "2026" }],
-    supplement: { final: "final", previous: "final", changed: [] },
+    supplement: { final: "final", previous: "final", changed: [], removed: [] },
   });
   const archive = (await exportArchive(chair)) as { editions: { slug: string; snapshot_json: string }[] };
   expect(archive.editions.map(({ slug, snapshot_json }) => ({ slug, proposals: JSON.parse(snapshot_json).proposals }))).toMatchObject([
@@ -350,6 +350,31 @@ it("tracks changes relative to the preceding supplement independently of packet 
     const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/${slug}`), deps()))!;
     expect(await json(res)).toMatchObject({ supplement: { final: "final", previous, changed } });
   }
+});
+
+it("a supplement lists a recommendation now printed as a minority report as removed, and no newly declared report", async () => {
+  const wording = { bylaws: "Forty days.\n" };
+  await addProposal(t.db, { id: "3", number: 3, changes: wording, status: "recommended", lock: "decided" });
+  await addStatusEvent(t.db, { proposal: "3", status: "recommended", boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } });
+  expect((await publish({ designation: "final", slug: "final", composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  // #2 is no longer recommended and is now a report on its own decision; #4 was never recommended and is declared the same way.
+  for (const [id, number, rev] of [
+    ["2", 2, 2],
+    ["4", 4, 1],
+  ] as const)
+    await addProposal(t.db, {
+      id,
+      number,
+      rev,
+      changes: wording,
+      status: "discussing",
+      minorityReport: { for: id, signers: [{ name: "Ada" }] },
+    });
+  const next = await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" });
+  expect(next.status, await next.clone().text()).toBe(201);
+  const doc = await read("supplement-1");
+  expect(doc.proposals.map((p) => p.id)).toEqual(["3", "2", "4"]);
+  expect(editionOutput(doc, "supplement", true)).toContain("Removed from the recommended proposals: #2\n");
 });
 
 it("re-evaluates visibility even when a public response is cached for this slug", async () => {

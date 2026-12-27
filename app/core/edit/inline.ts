@@ -1,18 +1,17 @@
 // The Text screen's rules for changing a sentence in place: what is drawn and counted, what competes, the title a typed
 // change gets, the one-line reason, and who may type on whose wording. Pure; no Svelte.
 import { votedBelow } from "../chairStep";
-import { articlesTouched, citeParts } from "../compute";
+import { retitled, autoTitle, type Titled } from "../autoTitle";
 import { isDecided, placedInPackage } from "../decision";
-import { cutText } from "../format";
 import { mergeEdits, splitlines, type Edit } from "../merge/merge";
 import { HEADING, textBlocks, tocOf, touchedHeadings } from "../outline";
 import { heldNow } from "../proposalView";
 import type { PassageRecord } from "../passageIdeas";
 import type { TextDraft } from "../state";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { wordChanges } from "./changes";
-import { spliceRange, wordingOf } from "./split";
-import { buildFileText, effectiveText } from "./draft";
+import { touchesHunk } from "./selection";
+import { spliceRange } from "./split";
+import { baseTextFor, buildFileText, effectiveText, ownParent, retypable } from "./draft";
 import { targetRange } from "./workbench";
 
 export type Typist = { name?: string; mayPropose: boolean; mayComment: boolean; chair: boolean; redacted: boolean };
@@ -64,6 +63,13 @@ export function competing(base: string[], mine: Edit[], others: ReadonlyArray<[i
   return others.filter((other) => collide(base, ["", mine], other)).map(([id]) => id);
 }
 
+/** Proposals drawn now, not on the record `known` was read from, that change or add beside a sentence `mine` changes (SPEC §9). */
+export function filedOnSince(set: SetSnapshot, docId: string, mine: Edit[], known: ReadonlySet<string>): string[] {
+  return drawnProposals(set, docId)
+    .filter((p) => !known.has(p.id) && p.edits[docId]!.some((f) => mine.some((e) => touchesHunk(f, { start: e[0], end: e[1] }))))
+    .map((p) => p.id);
+}
+
 export const listed = (ids: string[]): string => {
   const labels = ids.map((id) => `#${id}`);
   return labels.length < 2 ? labels.join("") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
@@ -78,8 +84,8 @@ export function versionsText(base: string[], sides: ReadonlyArray<[id: string, e
   const everyPair = hits.every((n) => n === 0 || n === clashing.length - 1);
   const out = [
     everyPair
-      ? `${listed(clashing)} compete: the committee can pass only one of them.`
-      : `${listed(clashing)} change some of the same words: they cannot all pass.`,
+      ? `${listed(clashing)} compete: ${clashing.length === 2 ? "both" : "they"} change the same place in the text.`
+      : `${listed(clashing)} compete: they change some of the same words.`,
   ];
   if (rest.length)
     out.push(
@@ -88,41 +94,13 @@ export function versionsText(base: string[], sides: ReadonlyArray<[id: string, e
   return out;
 }
 
-const wordsOf = (text: string): string[] => text.split(/\s+/).filter(Boolean);
-/** A tail word that was written against the change, with no space: punctuation, "'s". */
-const GLUED = /^([.,;:!?)\]”]|['’]s\b)/;
-
-/** One side of a title: at most five words, without end punctuation. */
-const quoted = (text: string): string => {
-  const words = wordsOf(text);
-  const cut = words.slice(0, 5).join(" ");
-  return `“${cut.replace(/[.,;:!?]+$/, "") || cut}${words.length > 5 ? "…" : ""}”`;
-};
-
-/** `start` is the base line the changed paragraph starts on; `before` and `after` are its wording as the field holds it. */
-export function changeTitle(set: SetSnapshot, docId: string, start: number, before: string, after: string): string {
-  const touched = articlesTouched(baseLines(set, docId), [[start, start + 1, []]])[0]!;
-  const place = [citeParts(touched).art, touched.section].filter(Boolean).join(", ");
-  const changes = wordChanges(before, after).filter((c) => c.before.trim() !== c.after.trim());
-  const first = changes[0];
-  if (!first) return place;
-  const [was, now] = [first.before.trim(), first.after.trim()];
-  // A short replacement borrows the words that follow, so "one" reads as "one thousand dollars".
-  const padded = (side: string) =>
-    wordsOf(side).length < 3
-      ? wordsOf(first.tail)
-          .slice(0, 2)
-          .reduce((s, w) => `${s}${GLUED.test(w) ? "" : " "}${w}`, side)
-      : side;
-  const what = !was ? `add ${quoted(now)}` : !now ? `strike ${quoted(was)}` : `${quoted(padded(was))} to ${quoted(padded(now))}`;
-  const title = `${place ? `${place}: ` : ""}${what}${changes.length > 1 ? ` and ${changes.length - 1} more` : ""}`;
-  return title.length > 120 ? `${cutText(title, 119)}…` : title;
-}
-
 /** The body section the one-line reason goes under: the first required one, else the first. */
 export function reasonHeading(set: SetSnapshot): string | null {
   return (set.config.template.find((t) => t.required) ?? set.config.template[0])?.heading ?? null;
 }
+
+/** What a form calls a template field: the reason is asked as "Why?"; reports and exports keep the heading. */
+export const reasonLabel = (set: SetSnapshot, heading: string): string => (heading === reasonHeading(set) ? "Why?" : heading);
 
 /** `body` with the reason filed under `reasonHeading`, unless something is already written there. */
 export function reasonInto(set: SetSnapshot, body: SnapProposal["body"], reason: string): SnapProposal["body"] {
@@ -158,14 +136,10 @@ export function typeOn(
   const own = isOwn(p, who) || (who.mayPropose && standing?.proposer === "self");
   const voting = p.locked || decided;
   const waits = !!votedBelow(set, p); // an amendment under a vote is written on this wording
-  const save = own && !p.locked && !waits;
-  const agree = who.chair && !decided && !waits;
-  const amend = who.mayPropose && !save && (own || voting || !!standing?.reviews);
-  const others = !own && !voting && who.mayComment;
-  const suggest = others && !!standing?.canSuggest && !standing.reviews;
-  if (!save && !agree && !amend && !suggest && !(others && !standing)) return null;
+  // Save refuses a proposal in conflict, but for its own Update (SPEC §5).
+  const conflict = p.behind?.result === "conflict";
   const inPlace = () => {
-    if (p.parentId !== undefined || Object.keys(p.blanks).length || p.behind?.result === "conflict") return false;
+    if (p.parentId !== undefined || Object.keys(p.blanks).length || conflict) return false;
     const [s, e] = targetRange(p.edits[docId] ?? [], range);
     return (
       s < e &&
@@ -174,6 +148,14 @@ export function typeOn(
         .some((l) => HEADING.test(l))
     );
   };
+  // Under a parent that is behind Save refuses every send, and on a proposal behind itself an amendment.
+  const stuck = !!ownParent(set, p)?.behind;
+  const save = own && !p.locked && !waits && !stuck && (!conflict || retypable(p));
+  const agree = who.chair && !decided && !waits && !stuck && !conflict;
+  const amend = who.mayPropose && !save && !p.behind && (own || voting || !!standing?.reviews);
+  const others = !own && !voting && who.mayComment;
+  const suggest = others && !!standing?.canSuggest && !standing.reviews;
+  if (!save && !agree && !amend && !suggest && !(others && !standing)) return null;
   return { save, agree, suggest, amend, reopens: amend && decided, inPlace: inPlace() };
 }
 
@@ -187,10 +169,19 @@ export function suggestTo(p: SnapProposal, standing: Standing, redacted: boolean
 export const typedText = (d: TextDraft): string =>
   buildFileText(d.writtenOn, spliceRange(splitlines(d.writtenOn), d.span[0], d.span[1], d.text));
 
-/** The title sent: the typed one; else the proposal's own unless it was written from the old wording; else one from the change. */
+/** `base` as the text a change is written on, and `text` as it makes it, for `autoTitle`. */
+export const titled = (set: SetSnapshot, docId: string, base: string, text: string): Titled[] => [
+  { structure: set.config.documents.find((d) => d.id === docId)?.structure, base, text },
+];
+
+/** The title sent: the typed one; else, for a proposal, its own unless that was automatic; else one from the change. */
 export function typedTitle(set: SetSnapshot, d: TextDraft, p?: SnapProposal): string {
   if (d.title?.trim()) return d.title.trim();
-  const before = wordingOf(splitlines(d.adopted), d.start, d.end);
-  const auto = (after: string) => changeTitle(set, d.doc, d.start, before, after);
-  return !p || p.title === auto(d.initial) ? auto(d.text) : p.title;
+  // An amendment's title says what it changes in its parent's wording, not in the adopted text.
+  const base = p?.parentId === undefined ? d.adopted : baseTextFor(set, p, d.doc);
+  const of = (text: string) => titled(set, d.doc, base, text);
+  return p ? retitled(p.title, of(d.writtenOn), of(typedText(d))) : autoTitle(of(typedText(d)));
 }
+
+/** What a wrapping title box holds: a pasted line break becomes a space, or nothing where it ends the text. */
+export const oneLine = (text: string) => text.replace(/\s*[\r\n]\s*$/, "").replace(/\s*[\r\n]+\s*/g, " ");

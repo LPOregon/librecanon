@@ -1,8 +1,9 @@
 // What the chair's step offers on a proposal, and what its note says to everyone (SPEC §5). Pure.
 import { countOf, isDecided, mannerText, standingDecision, tallyWords, voteOpen } from "./decision";
-import { ownParent, thirdDegreeWarning } from "./edit/draft";
+import { effectiveText, ownParent, thirdDegreeWarning } from "./edit/draft";
 import { fmtDate } from "./format";
 import { IN_ERROR } from "./meeting";
+import { rebase, splitlines } from "./merge/merge";
 import { eligibleStatuses, foldState, heldNow, reopensAbove, standingState } from "./proposalView";
 import type { SetSnapshot, SnapProposal, StatusDef, StatusEntry } from "./snapshot";
 
@@ -19,6 +20,18 @@ export const openAmendments = (set: SetSnapshot, p: SnapProposal): SnapProposal[
     .filter((c) => c.parentId === p.id && c.state === "open")
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
+/**
+ * The pending amendments that `next` as `p`'s wording of `docId` puts out of date (SPEC §5): not one already behind or decided (folding
+ * brings an accepted one up to date), nor one whose whole change the new wording takes in.
+ */
+export const outdatedBy = (set: SetSnapshot, p: SnapProposal, docId: string, next: string): SnapProposal[] => {
+  const { undecided } = foldState(set, openAmendments(set, p));
+  const before = splitlines(effectiveText(set, p, docId));
+  return undecided.filter(
+    (c) => !c.behind && rebase(before, splitlines(next), splitlines(effectiveText(set, c, docId))).result !== "empty",
+  );
+};
+
 /** Why `p`'s vote is open again, for closing it straight after a Reopen: "" once it was closed or recorded since, or after an Undo. */
 export const reopenedWhy = (p: SnapProposal): string => {
   const last = p.statusHistory.at(-1);
@@ -27,9 +40,10 @@ export const reopenedWhy = (p: SnapProposal): string => {
   return p.considerationHistory.some((e) => e.action !== "agree" && Number(e.id) > Number(last.id)) ? "" : (last.note ?? "");
 };
 
-/** Whether a further amendment may be filed under `p` (SPEC §5); who may file one is the caller's to check. */
+/** Whether a further amendment may be filed under `p` (SPEC §5); who may file one is the caller's to check.
+ *  None under a proposal that is behind: Save would refuse it until the proposal is updated. */
 export const amendable = (p: SnapProposal): boolean =>
-  p.state === "open" && p.passedFirst === undefined && !p.minorityReport && !thirdDegreeWarning(p.depth);
+  p.state === "open" && p.passedFirst === undefined && !p.minorityReport && !p.behind && !thirdDegreeWarning(p.depth);
 
 /** Whether everything `p` amends is still open; under a folded, withdrawn or closed one its record stays as it is (SPEC §5). */
 const openAbove = (set: SetSnapshot, p: SnapProposal): boolean => {
@@ -98,7 +112,12 @@ export const recordLines = (
   }
   if (decided) {
     const standing = standingDecision(set, p);
-    const manner = standing ? mannerText(standing) : "";
+    const manner = standing
+      ? mannerText(
+          standing,
+          set.config.statuses.find((s) => s.id === standing.status),
+        )
+      : "";
     const ballot = standing?.ballot ? `, ${standing.ballot}` : "";
     const when = standing?.date ? ` Decided ${fmtDate(standing.date)}${ballot}.` : "";
     lines.push(`${label(p.status)}${manner ? `, ${manner}` : ""}.${when}`);
@@ -113,7 +132,10 @@ export const recordLines = (
   for (const again of reopening) {
     const e = p.statusHistory.find((x) => x.id === again.reconsiders);
     if (!e) continue;
-    const manner = mannerText(e);
+    const manner = mannerText(
+      e,
+      set.config.statuses.find((s) => s.id === e.status),
+    );
     const text = `${label(e.status)}${manner ? `, ${manner}` : ""}, ${fmtDate(e.date ?? "")}. Reopened ${fmtDate(again.date ?? "")}${tail(again.note)}`;
     past.push({ date: e.date ?? "", order: Number(e.id), text });
   }

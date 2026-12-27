@@ -609,18 +609,30 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
           bad(where + " source excerpt does not match the archived text");
       }
     } else if (name === "minorityReports") {
-      const [owner, target, declared, config] = await related([
+      const [owner, target, declared, history, config] = await related([
         proposalStmt,
         select("proposals", "set_id = ? AND id = ?", [set, row.for_id]),
         select(name, "set_id = ? AND proposal_id = ?", [set, row.for_id], "1"),
+        select(
+          "statusEvents",
+          "set_id = ? AND proposal_id = ?",
+          [set, proposalId],
+          "json_group_array(json_array(id, status_id, reconsiders_event_id)) AS events",
+        ),
         configStmt,
       ]);
       // A minority report is not the committee's report, so it never holds a recommendation (SPEC §5).
       if (owner && statusesOf(config).find((s) => s.id === owner.status_id)?.["in_package"] === true)
         bad(where + " is a standing recommendation, so it cannot be a minority report");
       if (owner?.number == null || owner.parent_id !== null) bad(where + " belongs to no filed top-level proposal");
-      if (row.for_id === proposalId || target?.number == null || target.parent_id !== null || declared)
-        bad(where + " does not answer another filed top-level proposal");
+      // It may answer the decision on itself (SPEC §5): one that stands, or one against it since reconsidered. That row is then its own declared one.
+      const self = row.for_id === proposalId;
+      const events = JSON.parse(str(history!, "events")) as [number, string, number | null][];
+      const reopenedAgainst = events.some(
+        ([id, status]) => events.some((e) => e[2] === id) && statusesOf(config).find((s) => s.id === status)?.["in_package"] !== true,
+      );
+      if (target?.number == null || target.parent_id !== null || (self ? target.lock_state !== "decided" && !reopenedAgainst : declared))
+        bad(where + (self ? " answers no decided top-level proposal" : " does not answer another filed top-level proposal"));
       if (row.declarer_fingerprint === null) {
         if (row.declarer_name !== null) bad(where + " has a declarer name without a fingerprint");
       } else {

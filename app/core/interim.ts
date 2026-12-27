@@ -1,9 +1,29 @@
-import { countOf, mannerText, PLACEMENT_PHRASE, placementOf, standingDecision, tallyWords } from "./decision";
+import {
+  amendedWords,
+  asksAdoption,
+  ASKS_ADOPTION,
+  countOf,
+  mannerText,
+  PLACEMENT_PHRASE,
+  placementOf,
+  standingDecision,
+  tallyWords,
+} from "./decision";
 import { markdownToDocx } from "./docx";
+import { publishableMinority } from "./edition";
 import { sha256Hex } from "./hash";
-import { reportsAgainst } from "./minority";
-import { appliedRationales, docTitle, notRecommended, packageEntries, packageParts, proposalEntry, type PackageEntry } from "./report";
-import { rationaleFor } from "./editionOutput";
+import { signerLine } from "./minority";
+import {
+  appliedRationales,
+  docTitle,
+  notRecommended,
+  packageEntries,
+  packageParts,
+  proposalEntry,
+  standingOf,
+  type PackageEntry,
+} from "./report";
+import { minorityPointer, rationaleFor } from "./editionOutput";
 import { fmtLocalDate, recordHeader } from "./format";
 import { cycleProposals, isWithdrawn } from "./select";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
@@ -46,9 +66,12 @@ export function passageText(lines: string[], empty: string): string {
   return block(lines.join("\n"));
 }
 
-const BEHIND = {
+/** A heading line of the rule text reads as its words in the Report, not as Markdown marks. */
+const asWords = (lines: string[]) => lines.map((line) => line.replace(/^#{1,6} /, ""));
+
+export const BEHIND = {
   rebased: "shown as if updated to the current text",
-  conflict: "conflicts with the current text, so the wording it would change cannot be shown",
+  conflict: "conflicts with the current text",
   empty: "already fully in the current text",
 } as const;
 
@@ -79,7 +102,9 @@ function proposalDetails(
   if (decision) {
     const counted = countOf(decision); // the latest correction's count, when there is one; a roll's own count without a tally
     const { tally } = counted;
-    lines.push(`Decision: ${status(set, decision.status)}${decision.asAmended ? " as amended" : ""}`);
+    lines.push(
+      `Decision: ${status(set, decision.status)}${decision.asAmended ? amendedWords(set.config.statuses.find((s) => s.id === decision.status)) : ""}`,
+    );
     if (decision.withoutObjection) lines.push("Vote: without objection");
     if (decision.consensus) lines.push("Manner: by consensus");
     if (tally) lines.push(`Tally: ${tallyWords(tally)}`);
@@ -109,7 +134,7 @@ function proposalDetails(
     );
     if (agreed.authorization) lines.push("Note on agreed wording:\n\n" + block(agreed.authorization));
   }
-  if (p.behind) lines.push(`Behind the current text: ${BEHIND[p.behind.result]}.`);
+  if (p.behind && !isWithdrawn(p)) lines.push(`Behind the current text: ${BEHIND[p.behind.result]}.`);
   for (const message of numberingProblems ?? []) lines.push(`Numbering review required. ${inline(message)}`);
   for (const citation of citations ?? [])
     lines.push(
@@ -119,10 +144,10 @@ function proposalDetails(
     lines.push(`${heading} ${inline(docTitle(set, passage.doc))}`, inline(passage.statement));
     lines.push(
       passage.insertionContext
-        ? "Unchanged context:\n\n" + block(passage.insertionContext.join("\n"))
-        : "Current text:\n\n" + passageText(passage.current, "(insertion point)"),
+        ? "Unchanged context:\n\n" + passageText(asWords(passage.insertionContext), "")
+        : "Current text:\n\n" + passageText(asWords(passage.current), "(insertion point)"),
     );
-    lines.push("Proposed text:\n\n" + passageText(passage.proposed, "(deletion)"));
+    lines.push("Proposed text:\n\n" + passageText(asWords(passage.proposed), "(deletion)"));
   }
   if (wordingProblem) lines.push(wordingProblem);
   else if (!passages.length && p.behind?.result !== "conflict") lines.push("No change against the current text.");
@@ -144,10 +169,9 @@ function proposalDetails(
   }
   if (p.minorityReport) {
     const { for: target, declaredBy, declaredAt, signers } = p.minorityReport;
-    lines.push(`Minority report on #${inline(target)}.`);
+    lines.push(asksAdoption(p) ? ASKS_ADOPTION : `Minority report on #${inline(target)}.`);
     lines.push(`Declared ${dateText(declaredAt)}${declaredBy ? ` by ${inline(declaredBy)}` : ""}.`);
-    lines.push(signers.length ? "Signers:\n\n" + signers.map((s) => `- ${inline(s.name)}`).join("\n") : "No signers recorded.");
-    for (const s of signers) if (s.note) lines.push(`Note from ${inline(s.name)}:\n\n${block(s.note)}`);
+    lines.push(signers.length ? "Signers:\n\n" + signers.map((s) => `- ${inline(signerLine(s))}`).join("\n") : "No signers recorded.");
   }
   return lines;
 }
@@ -162,7 +186,7 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
   ];
   if (snapshot.visibility === "redacted")
     report.push("This record hides the names in name fields and roll calls. Names typed into free text are not hidden.");
-  const behind = set.proposals.filter((p) => p.behind !== undefined);
+  const behind = set.proposals.filter((p) => p.behind !== undefined && !isWithdrawn(p));
   report.push(
     "## Behind the current text",
     behind.length ? behind.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n") : "No proposals are behind.",
@@ -170,6 +194,8 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
 
   const entries = packageEntries(set);
   const included = new Set(entries.map(({ p }) => p.id));
+  // What Reports and the editions print: a reopened, under-signed or barred report is left out.
+  const published = publishableMinority(snapshot, set, included);
   report.push("## Recommended proposals", "Each change is shown against the current text on its own.");
   if (!entries.length) report.push("No proposals are recommended.");
   const parts = packageParts(
@@ -180,15 +206,20 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
     const part = parts.get(i);
     if (part) report.push(`## ${part}`);
     report.push(`### ${proposalTitle(entry.p)}`, ...proposalDetails(set, entry, "####", comments));
-    for (const minority of reportsAgainst(set, entry.p)) {
-      if (included.has(minority.id)) report.push(`Minority report: ${proposalTitle(minority)} (among the recommended proposals).`);
-      else
-        report.push(
-          `#### Minority report: ${proposalTitle(minority)}`,
-          ...proposalDetails(set, proposalEntry(set, minority), "#####", comments),
-        );
-    }
+    const answers = published.filter((m) => m.minorityReport!.for === entry.p.id && m.id !== entry.p.id);
+    if (answers.length) report.push(minorityPointer(answers.map((m) => inline(m.id))));
   }
+  // One recorded as recommended is already printed above.
+  const minority = published.filter((m) => !included.has(m.id));
+  if (minority.length) report.push("## Minority reports");
+  for (const m of minority)
+    report.push(`### Minority report: ${proposalTitle(m)}`, ...proposalDetails(set, proposalEntry(set, m), "####", comments));
+  const { held } = standingOf(set);
+  if (held.length)
+    report.push(
+      "## Held over",
+      held.map(({ p, to, note }) => `- ${proposalTitle(p)} — until ${dateText(to)}${note ? `. Reason: ${inline(note)}` : ""}`).join("\n"),
+    );
   // This cycle's other proposals: earlier cycles' closed ones are in their own archives (SPEC §11).
   const current = new Set(cycleProposals(set, set.config.cycle).map((p) => p.id));
   const others = set.proposals.filter((p) => !included.has(p.id) && current.has(p.id)).sort((a, b) => a.number - b.number);
@@ -201,7 +232,12 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
             const namedParent = /^amendment to #([\w-]+)/i.exec(p.title)?.[1];
             const parent = p.parentId && p.parentId !== namedParent ? ` (amendment to #${inline(p.parentId)})` : "";
             const decision = turnedDown.has(p.id) ? standingDecision(set, p) : null;
-            const manner = decision ? mannerText(decision) : "";
+            const manner = decision
+              ? mannerText(
+                  decision,
+                  set.config.statuses.find((s) => s.id === decision.status),
+                )
+              : "";
             const result = manner ? `, ${manner}` : "";
             const reason = decision?.note ? `. Reason: ${inline(decision.note)}` : "";
             return `- ${proposalTitle(p)}${parent} — ${proposalStatus(set, p)}${result}${reason}`;

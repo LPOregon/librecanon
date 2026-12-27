@@ -3,7 +3,7 @@
   // a new section after it (SPEC §9 Start a proposal). Used on its own in a sheet and, inline, by the Editor's "Add another change".
   import { untrack } from "svelte";
   import { splitlines } from "../../core/merge/merge";
-  import { afterLine, articleGroupsOf, bodyRange, capitalize, placesOf, unitWords } from "../../core/edit/sections";
+  import { afterLine, articleGroupsOf, bodyRange, capitalize, placesOf, strikeRange, unitWords } from "../../core/edit/sections";
   import type { Seed } from "../../core/edit/selection";
   import type { SetSnapshot } from "../../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
@@ -67,10 +67,8 @@
   };
   const strike = () => {
     if (!chosen || chosen.level === 2) return;
-    // The range runs to the next heading of the same or a higher rank, so a section's own subheadings go with it.
-    const rank = /^#+/.exec(lines[chosen.line] ?? "")?.[0]?.length ?? 6;
-    const next = lines.findIndex((l, i) => i > chosen.line && (/^(#{1,6})\s/.exec(l)?.[1]?.length ?? 7) <= rank);
-    onChoose({ docId: doc, start: chosen.line, end: next === -1 ? lines.length : next, strike: true, ...(sha && { baseSha: sha }) });
+    const [start, end] = strikeRange(lines, chosen.line);
+    onChoose({ docId: doc, start, end, strike: true, ...(sha && { baseSha: sha }) });
   };
   const rename = () => {
     if (chosen) onChoose({ docId: doc, start: chosen.line, end: chosen.line + 1, rename: true, ...(sha && { baseSha: sha }) });

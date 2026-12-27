@@ -101,9 +101,70 @@ it("records the package in report order, rebases, proceedings, and every remaini
     "Lee Public also raised this concern.",
   ])
     expect(report).toContain(text);
+  // The minority report has its own section after the package; the item it answers only points to it.
+  expect(report).toMatch(
+    /### #1 [^\n]*First by number[\s\S]*\nMinority report: #3\n\n## Minority reports\n\n### Minority report: #3 [\s\S]*Signers:\n\n- Signer Hidden · Note: Lee Public also raised this concern\.\n[\s\S]*## Other proposals and amendments/,
+  );
   const other = report.split("## Other proposals and amendments\n")[1]!;
   expect(other).toMatch(/#3 .*Draft/i);
   expect(other).toMatch(/#3\.a1 .*Draft/i);
+});
+
+it("prints a minority report on the item's own decision once, in the minority section, and keeps it among the rest", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const own = set.proposals.find((p) => p.id === "3")!;
+  Object.assign(own, {
+    status: "not-recommended",
+    locked: true,
+    statusHistory: [{ id: "9", status: "not-recommended", date: "2026-11-20", note: "Too broad.", boundRev: own.revision }],
+    minorityReport: { ...own.minorityReport!, for: "3" },
+  });
+  const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
+  const label = "Minority report: the signers ask that this proposal be adopted.";
+  const [before, rest] = report.split("\n## Minority reports\n");
+  const [section, other] = rest!.split("\n## Other proposals and amendments\n");
+  expect(section).toMatch(/### Minority report: #3 /);
+  expect(section!.split(label)).toHaveLength(2);
+  expect(before).not.toContain(label);
+  expect(report).not.toContain("Minority report: #3\n");
+  expect(report).not.toContain("Minority report on #3");
+  expect(other).toMatch(/#3 [^\n]*Not recommended/);
+});
+
+it.each([
+  ["its decision was reopened", { reopened: true }],
+  ["it is short of signers", { rule: { min_signers: 5 } }],
+  ["the set bars minority reports", { rule: { allowed: false } }],
+])("prints no minority report, and no pointer to one, when %s", async (_why, how: { reopened?: boolean; rule?: object }) => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const own = set.proposals.find((p) => p.id === "3")!;
+  const history = [{ id: "9", status: "not-recommended", date: "2026-11-20", boundRev: own.revision }];
+  Object.assign(own, {
+    status: how.reopened ? "discussing" : "not-recommended",
+    statusHistory: how.reopened ? [...history, { id: "10", status: "discussing", date: "2026-11-21", reconsiders: "9" }] : history,
+    minorityReport: { ...own.minorityReport!, for: "3" },
+  });
+  // One answering a recommended item too: short or barred, it is pointed to nowhere and printed nowhere.
+  if (how.rule) set.proposals.push({ ...own, id: "4", number: 4, minorityReport: { ...own.minorityReport!, for: "1" } });
+  if (how.rule) set.config["minority_report"] = how.rule;
+  const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
+  expect(report).not.toContain("## Minority reports");
+  expect(report).not.toContain("Minority report: #");
+});
+
+it("says nothing of a withdrawn proposal being behind, and nothing of a conflict's wording", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  Object.assign(
+    set.proposals.find((p) => p.id === "1")!,
+    { state: "withdrawn" },
+  );
+  const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
+  const behind = report.split("## Behind the current text")[1]!.split("\n## ")[0]!;
+  expect(behind).not.toMatch(/#1\b[^\n]*shown as if updated/);
+  expect(behind).toMatch(/#2[^\n]*conflicts with the current text$/m);
 });
 
 it("lists an automatically titled amendment without repeating its parent", async () => {
@@ -399,4 +460,54 @@ it("puts items to ratify in their own part before the new ones (SPEC §5, R12)",
   expect(report).toMatch(
     /## Recommended proposals\n[\s\S]*## Vote \\\[A\\\]\n\n### #1 [\s\S]*Passed first: 2025; up for ratification as it stands[\s\S]*## New proposals\n\n### #2 /,
   );
+});
+
+it("lists held-over items with their date and reason", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const held = set.proposals.find((p) => p.id === "3.a1")!;
+  Object.assign(held, {
+    status: "discussing",
+    parentId: undefined,
+    stateHistory: [{ id: "h", event: "held-over", by: "Chair", date: "2026-11-20", to: "2999-01-14", note: "Being redrafted." }],
+  });
+  const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
+  expect(report).toMatch(/## Held over\n\n- #3\.a1 — .+ — until 2999-01-14\. Reason: Being redrafted\./);
+});
+
+it("writes a heading inside a passage as plain words in the Word report", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const first = set.proposals.find((p) => p.id === "1")!;
+  const wording = first.statusHistory[0]!.wording!;
+  const edits: [number, number, string[]][] = [[0, 1, ["### 2.14 Workplace Safety"]]];
+  first.edits = { [set.documents[0]!.id]: edits };
+  wording.edits = { [set.documents[0]!.id]: { baseSha: set.documents[0]!.base.sha, edits } };
+  const doc = extract(buildInterimReport(snapshot, "birthday-party", generatedAt))["word/document.xml"]!;
+  expect(doc).toContain("2.14 Workplace Safety");
+  expect(doc).not.toContain("### 2.14");
+});
+
+it("keeps a number sign that opens a reason, which is not a heading of the rule text", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.proposals.find((p) => p.id === "1")!.statusHistory[0]!.note = "# 1 priority: cost";
+  const doc = extract(buildInterimReport(snapshot, "birthday-party", generatedAt))["word/document.xml"]!;
+  expect(doc).toContain("# 1 priority: cost");
+});
+
+it("says what became of the amendments of a proposal turned down, under a status of any id", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.config.statuses.push({ id: "declined", label: "Declined", applies_to: ["proposal"], decided: true });
+  Object.assign(
+    set.proposals.find((p) => p.id === "2")!,
+    {
+      status: "declined",
+      locked: true,
+      statusHistory: [{ id: "9", status: "declined", date: "2026-11-20", withoutObjection: true, asAmended: true }],
+    },
+  );
+  const files = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt));
+  expect(files["report.md"]).toContain("— Declined, without objection · with its amendments");
 });

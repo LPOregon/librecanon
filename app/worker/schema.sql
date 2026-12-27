@@ -313,7 +313,6 @@ CREATE TABLE minority_reports (
   PRIMARY KEY (set_id, proposal_id),
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
   FOREIGN KEY (set_id, for_id) REFERENCES proposals (set_id, id),
-  CHECK (for_id <> proposal_id),
   CHECK ((declarer_fingerprint IS NULL) = (declarer_name IS NULL))
 ) STRICT;
 

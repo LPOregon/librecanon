@@ -2,10 +2,9 @@
   // Minority reports (SPEC §5; RONR 51:64-71): declare this proposal for a decided one, or sign it with an optional note of what you do
   // not agree with. The screen opens a sheet by name and reads `isOpen()` for its one-gold-button rule (DESIGN §3).
   import type { WriteRequest } from "../../core/client";
-  import { standingDecision } from "../../core/decision";
+  import { asksAdoption, standingDecision } from "../../core/decision";
   import { fmtDate } from "../../core/format";
-  import { declarable } from "../../core/minority";
-  import { conflictMap } from "../../core/report";
+  import { declarable, declarablePick } from "../../core/minority";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Sheet from "../Sheet.svelte";
@@ -48,7 +47,7 @@
       const date = standingDecision(set, choice)?.date;
       return {
         value: choice.id,
-        label: `#${choice.id} ${choice.title}`,
+        label: choice.id === proposal.id ? "The committee's decision on this proposal" : `#${choice.id} ${choice.title}`,
         detail: [statusDef(choice.status)?.label, date && fmtDate(date), choice.author].filter(Boolean).join(" · "),
       };
     }),
@@ -63,9 +62,7 @@
 
   export const openDeclare = () => {
     mrSeen = proposal;
-    // The decision this answers is usually the one it clashes with or sits beside, not the lowest-numbered.
-    const beside = new Set([...(conflictMap(set, proposal.id).get(proposal.id) ?? []), ...(proposal.alternatives ?? [])]);
-    mrFor = (forChoices.find((c) => beside.has(c.id)) ?? forChoices[0])?.id ?? "";
+    mrFor = declarablePick(set, proposal);
     mrNote = "";
     declareOpen = true;
   };
@@ -82,7 +79,8 @@
     if (mrChanged || !seen || !target) return;
     const note = mrNote.trim();
     declareOpen = signOpen = false;
-    void act(action === "declare" ? `Declared the minority report for #${target}.` : "Signed.", (post) =>
+    const declared = target === seen.id ? "Minority report declared." : `Minority report for #${target} declared.`;
+    void act(action === "declare" ? declared : "Signed.", (post) =>
       post(`/api/proposal/${seen.number}/minority-report`, {
         set: set.id,
         action,
@@ -100,15 +98,15 @@
   {#if mrChanged}<p class="notice" role="status">The wording changed. Close this form and read the proposal again.</p>{/if}
   {#if !redacted && proposal.author}<p>{proposal.author} wrote #{proposal.id}.</p>{/if}
   <p>
-    A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on another
+    A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on a
     proposal. The proposal's text is the dissent statement. You sign first and others may add their names. You can withdraw your declaration
     only while no one else's signature is on it. If someone else wrote this proposal, they can withdraw the declaration and remove all
     signatures.
   </p>
-  <p class="help">The list holds the decided proposals, by number, that are open and are not minority reports themselves.</p>
+  <p class="help">The list holds decided proposals that are open and are not minority reports themselves.</p>
   <div class="fields">
     <ChoicePicker
-      label="The committee's decision on"
+      label="Decision answered"
       searchLabel="Find a proposal"
       value={mrFor}
       options={decisionChoices}
@@ -116,7 +114,7 @@
       onChoose={(id) => (mrFor = id)}
     />
     <label class="field">
-      What you do not agree with in this report (optional) <input
+      Any part of this report you do not agree with (optional) <input
         class="input"
         maxlength="500"
         value={mrNote}
@@ -143,7 +141,11 @@
 {/snippet}
 <Sheet
   bind:open={signOpen}
-  title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${mrSeen?.minorityReport?.for ?? ""}`}
+  title={mySignature !== undefined
+    ? "Change my note"
+    : mrSeen && asksAdoption(mrSeen)
+      ? "Sign the minority report"
+      : `Sign the minority report on #${mrSeen?.minorityReport?.for ?? ""}`}
   footer={signFooter}
 >
   {#if mrChanged}<p class="notice" role="status">The report changed. Close this form and read it again.</p>{/if}
@@ -153,7 +155,7 @@
       with what you write below, or removes it if you leave this empty.
     </p>{/if}
   <label class="field">
-    What you do not agree with (optional) <input
+    Any part of this report you do not agree with (optional) <input
       class="input"
       maxlength="500"
       value={mrNote}

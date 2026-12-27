@@ -31,7 +31,7 @@ export type Rows = Row[];
 export type Archive = Record<string, unknown>;
 export const rowsOf = (a: Archive, k: string) => a[k] as Rows;
 
-const MINI = `v: 2
+export const MINI = `v: 2
 id: mini
 name: Mini Committee
 short: MC

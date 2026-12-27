@@ -1,3 +1,4 @@
+import { RECOMMEND_A_REPORT } from "./decision";
 import { cycleCloseOf, type CycleClose } from "./newTerm";
 // The browser's one way to write to the Worker (SPEC.md §7, §10): `POST /api/*` with a JSON body, same origin, the Access session
 // as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
@@ -109,12 +110,15 @@ export async function send(
   }
   if (!isObj(data)) throw new WriteUncertain();
   if (response.ok) return { ok: true, status: response.status, data };
+  let error = typeof data["error"] === "string" ? data["error"] : "refused";
+  // The status route refuses a declared report one thing only, a recommendation, so it says that (SPEC §5).
+  if (path === "/api/status" && error === "minority-report") error = "minority-report-recommend";
   const problems = Array.isArray(data["problems"]) ? data["problems"].filter((p): p is string => typeof p === "string") : undefined;
   return {
     ok: false,
     refusal: {
       status: response.status,
-      error: typeof data["error"] === "string" ? data["error"] : "refused",
+      error,
       ...(problems && { problems }),
     },
   };
@@ -397,6 +401,7 @@ const WORDS: Record<string, string> = {
   "stale-voted-revision": "The wording voted on has changed since this was written. Review it against the decision that stands now.",
   "not-rationale": "That heading is not one the report template designates for the explanation.",
   "minority-report": "A minority report keeps the words its signers signed.",
+  "minority-report-recommend": RECOMMEND_A_REPORT,
   "not-in-package":
     "Only a recommendation in the report can be placed. To change whether the committee recommends it, reopen its decision.",
   "nothing-to-correct": "That record has no count to correct.",
@@ -432,7 +437,7 @@ const WORDS: Record<string, string> = {
   "not-empty": "This set already has proposals, so only an admin can change it from here.",
   "has-people": "Someone still holds a role in this set. Remove its people first.",
   "not-found": "That could not be found. It may have been removed.",
-  "unknown-alternative": "One of the alternatives named is not in this document set.",
+  "unknown-alternative": "One of the competing versions named is not in this document set.",
   "too-large": "That is too large to save.",
   "too-many-lines": "This wording has too many lines to save: the limit is twice the adopted document's lines plus 200.",
   "too-many-ideas":

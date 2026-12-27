@@ -184,4 +184,15 @@ describe("shownUnits", () => {
     // Right against the heading there is no line of its own to take: it stays with the heading.
     expect(shownUnits(two, [{ baseStart: 11, baseEnd: 11 }])[0]).toMatchObject({ first: 4 });
   });
+  it("words added where a strike ends are in its unit, with a block that starts there", () => {
+    const hunk = (baseEnd: number) =>
+      ({ baseStart: 3, baseEnd, segments: [{ base: [3, baseEnd] }, { base: [baseEnd, baseEnd] }] }) as const;
+    expect(shownUnits(blocks, [hunk(5)])).toEqual([{ first: 1, last: 1, lo: 3, hi: 6, hunks: [0] }]);
+    expect(shownUnits(blocks, [hunk(8)])).toEqual([{ first: 1, last: 3, lo: 3, hi: 9, hunks: [0] }]);
+  });
+});
+
+it("starts a block at each Markdown bullet, quote and table row", () => {
+  const lines = ["The Party may:", "- run candidates", "* draft law", "> quoted", "| a | b |"];
+  expect(textBlocks(lines).map((b) => b.kind === "para" && b.lines)).toEqual(lines.map((l) => [l]));
 });

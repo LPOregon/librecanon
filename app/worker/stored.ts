@@ -438,7 +438,7 @@ export const filingPatch =
         origin_text: f.origin,
         updated_at: now,
       },
-      { depth: chain.length, edits: editsAgainst(eff, adopted), behind: behindOf(f.parent, eff.results) },
+      { depth: chain.length, edits: editsAgainst(eff, adopted), behind: behindOf(f.parent, eff) },
     );
     const lists: D1Statement[] = [];
     if (f.parent !== null) {
@@ -598,7 +598,7 @@ async function descend(
     chains.set(d.id, [d.id, ...chain]);
     if (parents.has(d.id)) await find.hold(...written.values());
     out.set(`${d.path}.edits`, editsAgainst(eff, adopted, edited));
-    out.set(`${d.path}.behind`, behindOf(d.parent, eff.results));
+    out.set(`${d.path}.behind`, behindOf(d.parent, eff));
   }
   return lists;
 }
@@ -663,7 +663,7 @@ export const wordingPatch =
     ];
     if (moved) {
       own.set(`${path}.edits`, editsAgainst(eff, adopted));
-      own.set(`${path}.behind`, behindOf(parent, eff.results));
+      own.set(`${path}.behind`, behindOf(parent, eff));
       out.push(...(await descend(db, set, id, eff, chain, descendants(down), adopted, find, own)));
       if (parent !== null) {
         for (const c of draft.changes) {

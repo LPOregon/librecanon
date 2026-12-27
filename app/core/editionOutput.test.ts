@@ -240,3 +240,71 @@ describe("an edition's Word download", () => {
     expect(xml).not.toContain("<b>");
   });
 });
+
+it("prints each signer of a minority report on a line of their own", () => {
+  const item = (id: string, extra: Partial<FrozenProposal>) =>
+    ({
+      id,
+      number: Number(id),
+      title: `Item ${id}`,
+      depth: 0,
+      status: "recommended",
+      statusLabel: "Recommended",
+      statusHistory: [],
+      body: [],
+      edits: {},
+      passages: [],
+      ...extra,
+    }) as unknown as FrozenProposal;
+  const report = item("2", {
+    minorityReport: { for: "1", declaredAt: "", signers: [{ name: "Ada", note: "the last clause only" }, { name: "Bea" }] },
+  } as Partial<FrozenProposal>);
+  const edition = {
+    ...{
+      slug: "report",
+      designation: "draft",
+      label: "Report",
+      publishedAt: "2026-03-05",
+      documents: [],
+      cuts: [],
+      package: ["1"],
+      reportOrder: [],
+    },
+    proposals: [item("1", {}), report],
+  } as unknown as EditionDoc;
+  const out = editionOutput(edition, "report", true);
+  expect(out).toContain("\nAda · Note: the last clause only\n");
+  expect(out).toContain("\nBea\n");
+});
+
+it("prints a minority report on its own decision as asking for adoption, and no pointer to itself", () => {
+  const own = {
+    id: "2",
+    number: 2,
+    title: "Item 2",
+    depth: 0,
+    status: "cut",
+    statusLabel: "Cut",
+    statusHistory: [],
+    body: [],
+    edits: {},
+    passages: [],
+    minorityReport: { for: "2", declaredAt: "", signers: [{ name: "Ada" }] },
+  };
+  const edition = {
+    slug: "report",
+    designation: "draft",
+    label: "Report",
+    publishedAt: "2026-03-05",
+    documents: [],
+    cuts: [],
+    package: [],
+    reportOrder: [],
+    proposals: [own],
+  } as unknown as EditionDoc;
+  const out = editionOutput(edition, "report", true);
+  expect(out.split("\nMinority report: the signers ask that this proposal be adopted.\n")).toHaveLength(2);
+  expect(out).toContain("\nThe undersigned, a minority of the committee, ask that #2 be adopted, by leave of the convention.\n\nAda\n");
+  expect(out).not.toContain("present their views");
+  expect(out).not.toContain("Minority report: #2");
+});

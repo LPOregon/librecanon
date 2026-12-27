@@ -64,7 +64,7 @@ test("a conflict stays highlighted, reads as the current wording and blocks Save
   await expect(dialog.locator(".editor-selected").getByText(/change the same words$/)).toBeVisible();
   await expect(dialog.getByText("1 conflict to reconcile")).toBeVisible();
   await expect(field(dialog)).toHaveValue(has(L247));
-  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByLabel("Why?").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   const link = dialog
     .getByText("Before saving:")
@@ -91,7 +91,7 @@ test("rewording the conflicting sentence reconciles it", async ({ page }) => {
   await field(dialog).fill(before.replace(L247, "Reworded sentence."));
   await expect(dialog.locator(".conflict .heading", { hasText: "Reconciled in your wording" })).toBeVisible();
   await expect(dialog.getByText("All conflicts reconciled.")).toBeVisible();
-  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByLabel("Why?").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["changes"][0].text).toContain("Reworded sentence.");
@@ -260,7 +260,7 @@ async function prepareMotions(page: Page, keyboard = false) {
   for (const id of ["10", "11", "12"]) await tick(editor, id).check();
   await field(editor).fill((await field(editor).inputValue()).replace(NOTICE("30", "mail"), NOTICE("50", "email")));
   await editor.getByLabel("Title").fill("Timing");
-  await editor.getByLabel("Justification").fill("Timing reason.");
+  await editor.getByLabel("Why?").fill("Timing reason.");
   const delivery = review(editor).getByRole("checkbox", { name: /mail.*email/ });
   const prepare = editor.getByRole("button", { name: "Prepare separate motions" });
   if (keyboard) {
@@ -275,6 +275,17 @@ async function prepareMotions(page: Page, keyboard = false) {
   }
   return editor;
 }
+
+test("the tick boxes are labelled with the place they change, and say what unticking does", async ({ page }) => {
+  await noticeSet(page);
+  await signIn(page, CHAIR);
+  const editor = await openPropose(page, NOTICE("30", "mail"));
+  for (const id of ["10", "11", "12"]) await tick(editor, id).check();
+  await field(editor).fill((await field(editor).inputValue()).replace(NOTICE("30", "mail"), NOTICE("50", "email")));
+  await expect(review(editor).getByText("Untick a change to leave it out of this proposal.")).toBeVisible();
+  await expect(review(editor).getByRole("list", { name: "Sec. 5. Meetings" })).toBeVisible();
+  await expect(review(editor).getByText("Sec. 5. Meetings", { exact: true })).toBeVisible();
+});
 
 test("separate motions review survives reload and removal", async ({ page }) => {
   const sent = await mockWrites(page);
@@ -292,7 +303,7 @@ test("separate motions review survives reload and removal", async ({ page }) => 
   await page.reload();
   await selectSentence(page, NOTICE("30", "mail"));
   await openFullEditor(page);
-  await expect(timing.getByLabel("Justification")).toHaveValue("Timing reason.");
+  await expect(timing.getByLabel("Why?")).toHaveValue("Timing reason.");
   await expect(delivery.getByLabel("Title")).toHaveValue("Delivery");
   await expect(delivery.getByLabel("Resulting wording")).toContainText(NOTICE("30", "courier"));
   page.once("dialog", (dialog) => dialog.accept());
@@ -318,11 +329,11 @@ test("separate motions file in one action and retain an individually refused dra
   await expect(delivery.getByRole("alert")).toContainText("Enter a title");
   expect(sent).toHaveLength(0);
   await delivery.getByLabel("Title").fill("Delivery");
-  await delivery.getByLabel("Justification").fill("x".repeat(10_001));
+  await delivery.getByLabel("Why?").fill("x".repeat(10_001));
   await file.click();
   await expect(delivery.getByRole("alert")).toContainText("10,000 characters each");
   expect(sent).toHaveLength(0);
-  await delivery.getByLabel("Justification").fill("Delivery reason.");
+  await delivery.getByLabel("Why?").fill("Delivery reason.");
   await file.click();
   await expect(timing.getByRole("link", { name: "Go to #A" })).toBeVisible();
   await expect(delivery.getByRole("alert")).toBeVisible();
@@ -330,7 +341,7 @@ test("separate motions file in one action and retain an individually refused dra
   expect(sent[0]!.body.changes[0].text).toContain(NOTICE("50", "mail"));
   expect(sent[1]!.body.changes[0].text).toContain(NOTICE("30", "email"));
   expect(sent[0]!.body.filingKey).not.toBe(sent[1]!.body.filingKey);
-  await expect(delivery.getByLabel("Justification")).toHaveValue("Delivery reason.");
+  await expect(delivery.getByLabel("Why?")).toHaveValue("Delivery reason.");
   await editor.getByRole("button", { name: "File remaining" }).click();
   await expect(delivery.getByRole("link", { name: "Go to #C" })).toBeVisible();
   expect(sent).toHaveLength(3);
@@ -352,7 +363,7 @@ test("separate motions can be reviewed, filed and retried by keyboard at 360px",
   await expect(editor.getByRole("heading", { name: "Review separate motions" })).toBeFocused();
   await tabTo(delivery.getByLabel("Title"));
   await page.keyboard.insertText("Delivery");
-  await tabTo(delivery.getByLabel("Justification"));
+  await tabTo(delivery.getByLabel("Why?"));
   await page.keyboard.insertText("Delivery reason.");
   expect((await timing.boundingBox())!.y).toBeLessThan((await delivery.boundingBox())!.y);
   const file = editor.getByRole("button", { name: "File 2 motions" });
@@ -398,7 +409,7 @@ test("separate motions are still available when an adopted-text revision changes
   const editor = await prepareMotions(page);
   const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
   await delivery.getByLabel("Title").fill("Delivery by email");
-  await delivery.getByLabel("Justification").fill("Delivery reason.");
+  await delivery.getByLabel("Why?").fill("Delivery reason.");
   await noticeSet(page, (json) => {
     birthdayParty(json).documents[0].base.sha = createHash("sha256").update("new base").digest("hex");
   });
@@ -491,7 +502,7 @@ test("50 days’ notice: reword the conflict, file timing alone, then email alon
   await expect(compared.locator("ins", { hasText: "50" })).toBeVisible();
   await expect(compared).not.toContainText("email");
   await expect(compared).not.toContainText("Still in conflict here");
-  await dialog.getByLabel("Justification").fill("Timing.");
+  await dialog.getByLabel("Why?").fill("Timing.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body).not.toHaveProperty("parent");
@@ -502,10 +513,10 @@ test("50 days’ notice: reword the conflict, file timing alone, then email alon
   await expect(review(dialog).getByRole("checkbox", { name: /30.*50/ })).toBeDisabled();
   await expect(review(dialog).getByText("Filed as #A", { exact: true })).toBeVisible();
   await expect(field(dialog)).toHaveValue(has(NOTICE("50", "email")));
-  await expect(dialog.getByLabel("Justification")).toHaveValue("");
+  await expect(dialog.getByLabel("Why?")).toHaveValue("");
   // Email alone, against the adopted text: "30 days" stays.
   await dialog.getByLabel("Title").fill("Delivery by email");
-  await dialog.getByLabel("Justification").fill("Delivery.");
+  await dialog.getByLabel("Why?").fill("Delivery.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]!.body["changes"][0].text).toContain(NOTICE("30", "email"));
@@ -519,7 +530,7 @@ test("a refused save keeps the working passage", async ({ page }) => {
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, NOTICE("30", "mail"));
   await tick(dialog, "12").check();
-  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByLabel("Why?").fill("Because.");
   const value = await field(dialog).inputValue();
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(dialog.getByRole("alert").filter({ hasText: "text this was written on has changed" })).toBeVisible();
@@ -553,7 +564,7 @@ test("borrow from two primary amendments and amend their proposal", async ({ pag
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   for (const id of ["A1", "A2", "A1.1"]) await tick(dialog, id).check();
   await expect(dialog.getByText(/two levels of amendment/)).toHaveCount(0);
-  await dialog.getByLabel("Justification").fill("Both.");
+  await dialog.getByLabel("Why?").fill("Both.");
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["parent"]).toBe(proposal(snap, "4.2").number);
@@ -625,7 +636,7 @@ test("an unpicked borrowed blank blocks Save", async ({ page }) => {
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
   const dialog = page.getByRole("region", { name: "Propose a change" });
-  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByLabel("Why?").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(
     dialog.getByText("Before saving:").getByRole("link", {
@@ -674,7 +685,7 @@ test("a new section filed in a staying save is not filed again", async ({ page }
   await review(dialog)
     .getByRole("checkbox", { name: /mail.*email/ })
     .uncheck();
-  await dialog.getByLabel("Justification").fill("One.");
+  await dialog.getByLabel("Why?").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["changes"][0].text).toContain("A whole new rule.");
@@ -692,7 +703,7 @@ test("in Edit the left-out wording is never silently dropped: no per-change choi
   await field(dialog).fill((await field(dialog).inputValue()).replace("30 days’ notice by email", "50 days’ notice by mail"));
   await expect(review(dialog)).toBeVisible();
   await expect(review(dialog).getByRole("checkbox")).toHaveCount(0);
-  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByLabel("Why?").fill("Because.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["changes"][0].text).toContain("50 days’ notice by mail");
@@ -757,7 +768,7 @@ test("after a staying save the member's own motion is not offered as a source", 
   await review(dialog)
     .getByRole("checkbox", { name: /mail.*email/ })
     .uncheck();
-  await dialog.getByLabel("Justification").fill("One.");
+  await dialog.getByLabel("Why?").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   await expect(tick(dialog, "A")).toHaveCount(0);
@@ -772,7 +783,7 @@ test("a reload does not offer a filed change for filing again", async ({ page })
   await review(dialog)
     .getByRole("checkbox", { name: /mail.*email/ })
     .uncheck();
-  await dialog.getByLabel("Justification").fill("One.");
+  await dialog.getByLabel("Why?").fill("One.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(dialog.getByRole("status").filter({ hasText: "Filed as #A." })).toBeVisible();
   await page.reload();
@@ -846,7 +857,7 @@ test("declared alternatives warn once in the passage editor", async ({ page }) =
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, L245);
   const group = dialog.getByRole("group", { name: "Proposed changes to this passage" });
-  const warning = group.getByText("Declared alternatives selected together: #4.0 / #4.1");
+  const warning = group.getByText("Competing versions selected together: #4.0 / #4.1");
   await expect(warning).toHaveCount(0);
   await tick(group, "4.0").check();
   await tick(group, "4.1").check();
@@ -870,10 +881,8 @@ async function sharedRecord(page: Page) {
     withdrawn: false,
     refuse: false,
   };
-  await page.route("**/data/snapshot.json", async (route) => {
-    if (live.refuse) return route.fulfill({ status: 403, json: { error: "forbidden" } });
-    const res = await route.fetch();
-    const json = await res.json();
+  // Through `patch`, which drops a read still in flight when the test ends.
+  await patch(page, (json) => {
     json.revision += live.bump;
     const p6 = proposal(json, "6");
     p6.revision = live.revision;
@@ -892,8 +901,11 @@ async function sharedRecord(page: Page) {
         title: "Observers",
         edits: { bylaws: [[246, 247, ["Observers may attend."]]] },
       });
-    await route.fulfill({ response: res, json });
   });
+  // The later route answers first: a refused read never reaches the patch.
+  await page.route("**/data/snapshot.json", (route) =>
+    live.refuse ? route.fulfill({ status: 403, json: { error: "forbidden" } }) : route.fallback(),
+  );
   return live;
 }
 const caret = (dialog: ReturnType<Page["getByRole"]>) =>
@@ -989,7 +1001,7 @@ for (const choice of ["keep", "accept"] as const) {
     await meeting.uncheck();
     await expect(changes.and(page.locator(":checked"))).toHaveCount(1);
     await expect(meeting).not.toBeChecked();
-    await dialog.getByLabel("Justification").fill("Restored.");
+    await dialog.getByLabel("Why?").fill("Restored.");
     await dialog.getByRole("button", { name: "Propose", exact: true }).click();
     await expect.poll(() => sent.length).toBe(1);
     const body = sent[0]!.body;
@@ -1261,7 +1273,7 @@ test("conforming citation wording is filed only on explicit submission", async (
   await tick(dialog, "H").check();
   await expect(field(dialog)).toHaveValue(corrected);
   expect(sent).toHaveLength(0);
-  await dialog.getByLabel("Justification").fill("Conform the citation to the projected dues section.");
+  await dialog.getByLabel("Why?").fill("Conform the citation to the projected dues section.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["changes"][0]).toMatchObject({ doc: "rules", text: expect.stringContaining(corrected) });
@@ -1370,7 +1382,7 @@ const keyedChanges = async (page: Page) => {
   for (const id of ["10", "11", "12"]) await tick(editor, id).check();
   await field(editor).fill((await field(editor).inputValue()).replace(NOTICE("30", "mail"), NOTICE("50", "email")));
   await editor.getByLabel("Title").fill("Timing");
-  await editor.getByLabel("Justification").fill("Timing reason.");
+  await editor.getByLabel("Why?").fill("Timing reason.");
   await review(editor)
     .getByRole("checkbox", { name: /mail.*email/ })
     .uncheck();

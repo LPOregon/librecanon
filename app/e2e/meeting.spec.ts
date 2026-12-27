@@ -25,13 +25,14 @@ async function record(page: Page, ids: string[], setup: (json: any) => void = ()
   let gate: Promise<void> | null = null;
   const by = CHAIR.name;
   const number = (json: any, n: number) => birthdayParty(json).proposals.find((p: any) => p.number === n);
-  await patch(page, (json) => {
+  const apply = (json: any) => {
     const set = birthdayParty(json);
     set.proposals = set.proposals.filter((p: any) => ids.includes(p.id));
     for (const p of set.proposals) if (/^\d+[a-z]$/.test(p.id)) Object.assign(p, { parentId: p.id.slice(0, -1), depth: 1 });
     setup(json);
-    for (const apply of later) apply(json);
-  });
+    for (const change of later) change(json);
+  };
+  await patch(page, apply);
   const effect = (path: string, b: Record<string, any>): ((json: any) => void) => {
     const id = String(next++);
     const n = Number(/proposal\/(\d+)\//.exec(path)?.[1] ?? b["number"]);
@@ -61,6 +62,11 @@ async function record(page: Page, ids: string[], setup: (json: any) => void = ()
           date: "2026-12-25",
         });
         Object.assign(p, { edits, revision: p.revision + 1 });
+      };
+    if (path.endsWith("/correction"))
+      return (json) => {
+        const e = number(json, n).statusHistory.find((x: any) => x.id === String(b["corrects"]));
+        (e.corrections ??= []).push({ id, tally: b["tally"], reason: b["reason"], source: b["source"], by, date: b["date"] });
       };
     if (b["event"] === "consider")
       return (json) => {
@@ -114,7 +120,14 @@ async function record(page: Page, ids: string[], setup: (json: any) => void = ()
     sent,
     paths: () => sent.map((s) => s.path.replace("/api/", "")),
     /** What someone else does meanwhile: seen at the next read. */
-    also: (apply: (json: any) => void) => later.push(apply),
+    also: (change: (json: any) => void) => later.push(change),
+    /** The page follows this record by itself, as it does the Worker's: it never polls a static fixture. */
+    live: () =>
+      page.route("**/api/snapshot", async (route) => {
+        const json = await (await page.request.get("/data/snapshot.json")).json();
+        apply(json);
+        await route.fulfill({ json });
+      }),
     refuse: (r: Refusal) => refusals.push(r),
     /** Holds every answer until the returned function is called. */
     slow: () => {
@@ -229,10 +242,11 @@ for (const [name, viewport] of [
     const lines = await minutes(page).getByRole("listitem").allTextContents();
     expect(lines.map((l) => l.replace(/^(#\S+) .*?: (?=Adopted|Recommended|Not rec|wording|held)/, "$1 "))).toEqual([
       "#1a Adopted, without objection; folded into #1",
-      "#1 wording agreed, adds “Settled in the room.”",
-      expect.stringMatching(/^#1 Recommended, .*7.*2.*0/),
-      "#2 wording agreed, adds “Agreed at the table.”",
-      "#2 Recommended, by consensus",
+      // One line for each item: what stands, newest first, then what was taken back.
+      expect.stringMatching(
+        /^#1 Recommended, .*7.*2.*0.*; wording agreed, adds “Settled in the room\.”; was Not recommended, .*, reopened \(Recorded in error\)$/,
+      ),
+      "#2 Recommended, by consensus; wording agreed, adds “Agreed at the table.”",
       "#3 held over until 14 Jan 2099 (Waiting for the treasurer)",
       "#5 Not recommended, by consensus",
     ]);
@@ -242,8 +256,8 @@ for (const [name, viewport] of [
     expect(world.sent.filter((s) => s.path.endsWith("/agree")).map((s) => s.body["date"])).toEqual([day, day]);
 
     await page.reload();
-    await expect(minutes(page).getByRole("listitem")).toHaveCount(7);
-    await expect(page.getByRole("button", { name: "Start meeting" })).toHaveCount(0);
+    await expect(minutes(page).getByRole("listitem")).toHaveCount(5);
+    await expect(page.getByRole("button", { name: "Start meeting" })).toBeVisible();
     await minutes(page).getByRole("button", { name: "Dismiss" }).click();
     await expect(minutes(page)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Start meeting" })).toBeVisible();
@@ -646,7 +660,7 @@ test("a competing recommendation is named before anything is chosen", async ({ p
   await record(page, ["5", "5-alt"], (json) => adoptedAgainst(json, "5-alt", "recommended"));
   await start(page);
   await expect(what(page)).toContainText("#5");
-  await expect(bar(page)).toContainText("Competes with #5-alt (Recommended): only one of them can pass.");
+  await expect(bar(page)).toContainText("Competes with #5-alt (Recommended): both change the same place in the text.");
 });
 
 test("the current item's own words are drawn where it competes with others", async ({ page }) => {
@@ -701,7 +715,8 @@ test("the list is copied, and says so when it cannot be", async ({ page }) => {
   await minutes(page).getByRole("button", { name: "Copy for the minutes" }).click();
   await expect(page.locator(".toast")).toContainText("Copied.");
   const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
-  expect(copied).toEqual([(await minutes(page).getByRole("listitem").allTextContents()).join("\n")]);
+  expect(copied[0]).toMatch(/^For the minutes, \d{1,2} \w{3,4} \d{4}\n/);
+  expect(copied[0]!.split("\n").slice(1)).toEqual(await minutes(page).getByRole("listitem").allTextContents());
   await page.evaluate(() => ((window as unknown as { refuse: boolean }).refuse = true));
   await minutes(page).getByRole("button", { name: "Copy for the minutes" }).click();
   await expect(minutes(page).getByRole("alert")).toHaveText("Could not copy. Select the list and copy it.");
@@ -921,3 +936,228 @@ test("a proposal page says a meeting is on and leads back to the bar", async ({ 
   await back.click();
   await expect(what(page)).toContainText("#1");
 });
+
+/** Two meetings in a row: the first ends with one result on its list for the minutes. */
+const endedWithAResult = async (page: Page) => {
+  await record(page, ["1", "2"]);
+  await start(page);
+  await decide(page, "Recommended");
+  await press(page, "End meeting");
+  await expect(minutes(page)).toContainText("1 recorded");
+};
+
+test("starting a meeting over a list for the minutes that was not copied asks first", async ({ page }) => {
+  await endedWithAResult(page);
+  const startButton = page.getByRole("button", { name: "Start meeting", exact: true });
+  const ask = page.getByRole("alert").filter({ hasText: "The list for the minutes has not been copied. Starting a meeting clears it." });
+  await startButton.click();
+  await expect(ask).toBeFocused();
+  await expect(bar(page)).toHaveCount(0);
+  await ask.getByRole("button", { name: "Go back" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(minutes(page)).toContainText("1 recorded");
+  await expect(startButton).toBeFocused();
+  await startButton.click();
+  await ask.getByRole("button", { name: "Start the meeting" }).click();
+  await expect(bar(page)).toBeVisible();
+  await expect(minutes(page)).toHaveCount(0);
+});
+
+test("a copied list for the minutes gives way to the next meeting without a question", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await endedWithAResult(page);
+  await minutes(page).getByRole("button", { name: "Copy for the minutes" }).click();
+  await expect(page.locator(".toast")).toContainText("Copied.");
+  await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+  await expect(bar(page)).toBeVisible();
+  await expect(minutes(page)).toHaveCount(0);
+});
+
+/** The list copied, then the report read from it and left again: the question is not asked of a list already copied. */
+test("a list copied before the report was read starts the next meeting without a question", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await endedWithAResult(page);
+  await minutes(page).getByRole("button", { name: "Copy for the minutes" }).click();
+  await expect(page.locator(".toast")).toContainText("Copied.");
+  await minutes(page).getByRole("link", { name: "Open the report" }).click();
+  await expect(minutes(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(minutes(page)).toContainText("1 recorded");
+  await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+  await expect(bar(page)).toBeVisible();
+});
+
+test("the question about an uncopied list goes when the list is copied, and when the meeting is resumed", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await endedWithAResult(page);
+  const startButton = page.getByRole("button", { name: "Start meeting", exact: true });
+  const ask = page.getByRole("alert").filter({ hasText: "The list for the minutes has not been copied." });
+  await startButton.click();
+  await expect(ask).toBeVisible();
+  await minutes(page).getByRole("button", { name: "Resume meeting" }).click();
+  await press(page, "End meeting");
+  await expect(minutes(page)).toContainText("1 recorded");
+  await expect(ask).toHaveCount(0);
+  await startButton.click();
+  await expect(ask).toBeVisible();
+  await minutes(page).getByRole("button", { name: "Copy for the minutes" }).click();
+  await expect(ask).toHaveCount(0);
+});
+
+const CROSSED =
+  "This count gives the opposite result to the one recorded. Correcting the count leaves the decision as it is. If the decision is wrong, reopen it.";
+
+/** The chair's correction form on #1, a decision recorded as `tally`, filled with another count. */
+async function correcting(page: Page, tally: { yes: number; no: number; abstain: number }, yes: string, no: string) {
+  const world = await record(page, ["1"], (json) => {
+    adoptedAgainst(json, "1", "not-recommended");
+    Object.assign(proposal(json, "1").statusHistory[0], { consensus: undefined, tally });
+  });
+  await world.live();
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/1");
+  const step = page.locator('.zone [data-step="1"]');
+  await step.getByRole("button", { name: "Correct the record", exact: true }).click();
+  await step.getByLabel(/^Yes\b/).fill(yes);
+  await step.getByLabel(/^No\b/).fill(no);
+  await step.getByLabel("Why?").fill("Miscopied.");
+  await step.getByLabel("Where the right count is recorded").fill("The minutes.");
+  return { world, step };
+}
+
+test("a corrected count onto the other side is sent only by its own button", async ({ page }) => {
+  const { world, step } = await correcting(page, { yes: 2, no: 2, abstain: 1 }, "3", "2");
+  const source = step.getByLabel("Where the right count is recorded");
+  const warning = step.getByRole("alert");
+  // Enter twice in a field: the first shows the warning and takes the keyboard off the field, so the second sends nothing.
+  await source.press("Enter");
+  await expect(warning).toHaveText(CROSSED);
+  await expect(warning).toBeFocused();
+  await page.keyboard.press("Enter");
+  await source.press("Enter");
+  const reopen = step.getByRole("button", { name: "Reopen", exact: true });
+  await expect(reopen).toBeVisible();
+  // Reopen is after Back, not where Back would be expected.
+  const back = (await step.getByRole("button", { name: "Back", exact: true }).boundingBox())!;
+  const there = (await reopen.boundingBox())!;
+  // Later in reading order: a row below, or further along the same row.
+  expect(there.y >= back.y + back.height || (there.y === back.y && there.x >= back.x + back.width)).toBe(true);
+  // The second click of a double-click lands on the button that was not there for the first.
+  await step.getByRole("button", { name: "Correct the count anyway" }).dispatchEvent("click", { detail: 2 });
+  // Nothing to wait for when nothing is sent: give a late send its time.
+  await page.waitForTimeout(500);
+  expect(world.sent).toEqual([]);
+  // Another count asks afresh.
+  await step.getByLabel(/^Yes\b/).fill("4");
+  await expect(warning).toHaveCount(0);
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await expect(warning).toBeFocused();
+  await page.waitForTimeout(500);
+  expect(world.sent).toEqual([]);
+  await step.getByRole("button", { name: "Correct the count anyway" }).click();
+  await expect.poll(() => world.paths()).toEqual(["proposal/1/correction"]);
+  await expect(page.getByText("Count on #1 corrected. The decision is unchanged.")).toBeVisible();
+  // A correction of the correction is measured from what stands now.
+  await step.getByRole("button", { name: "Correct the record", exact: true }).click();
+  await step.getByLabel(/^Yes\b/).fill("1");
+  await step.getByLabel("Why?").fill("Miscopied again.");
+  await step.getByLabel("Where the right count is recorded").fill("The minutes.");
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await expect(warning).toHaveText(CROSSED);
+  expect(world.sent).toHaveLength(1);
+});
+
+test("a corrected count on the same side is sent at once", async ({ page }) => {
+  const { world, step } = await correcting(page, { yes: 5, no: 2, abstain: 0 }, "6", "1");
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await expect.poll(() => world.paths()).toEqual(["proposal/1/correction"]);
+  await expect(page.getByText("Count on #1 corrected. The decision is unchanged.")).toBeVisible();
+});
+
+test("Reopen from the warning carries the reason over", async ({ page }) => {
+  const { step } = await correcting(page, { yes: 2, no: 2, abstain: 1 }, "3", "2");
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await step.getByRole("button", { name: "Reopen", exact: true }).click();
+  await expect(step.getByLabel("Why reopen it?")).toHaveValue("Miscopied.");
+});
+
+/** A correction someone else records, onto `yes` to `no`. */
+const theirs = (json: any, yes: number, no: number) => {
+  json.revision += 1; // a background read takes only a newer revision
+  (proposal(json, "1").statusHistory[0].corrections ??= []).push({
+    id: "900",
+    tally: { yes, no, abstain: 0 },
+    reason: "Recount.",
+    source: "Ballots.",
+    by: "Chair",
+    date: "2026-12-26",
+  });
+};
+
+test("a record that moves under the warning takes it down and leaves the keyboard in the form", async ({ page }) => {
+  const { world, step } = await correcting(page, { yes: 2, no: 2, abstain: 1 }, "3", "2");
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await expect(step.getByRole("alert")).toBeFocused();
+  world.also((json) => theirs(json, 4, 1));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(step.getByRole("alert").filter({ hasText: CROSSED })).toHaveCount(0);
+  await expect(step.getByLabel(/^Yes\b/)).toBeFocused();
+});
+
+test("a correction refused because another came first is measured again from the count that now stands", async ({ page }) => {
+  const { world, step } = await correcting(page, { yes: 2, no: 2, abstain: 1 }, "3", "2");
+  world.refuse({ path: /correction$/, error: "stale-correction" });
+  const answer = world.slow();
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await step.getByRole("button", { name: "Correct the count anyway" }).click();
+  await expect.poll(() => world.sent.length).toBe(1);
+  // Theirs lands while this one is on its way, onto the side this one was typed for.
+  world.also((json) => theirs(json, 4, 1));
+  answer();
+  await expect(page.getByText("Someone recorded a change first.")).toBeVisible();
+  await expect(step.getByRole("button", { name: "Correct the count anyway" })).toHaveCount(0);
+  await step.getByRole("button", { name: "Save the correction" }).click();
+  await expect.poll(() => world.sent.length).toBe(2);
+  expect(world.sent[1]!.body["expected"]).toBe(900);
+});
+
+for (const [name, refusal, says] of [
+  ["with no answer", { error: "lost", lost: true }, (page: Page) => page.getByRole("button", { name: "Check the record" })],
+] as const)
+  test(`a correction onto the other side ${name} is not sent again by itself`, async ({ page }) => {
+    const { world, step } = await correcting(page, { yes: 2, no: 2, abstain: 1 }, "3", "2");
+    world.refuse({ path: /correction$/, ...refusal });
+    await step.getByRole("button", { name: "Save the correction" }).click();
+    await step.getByRole("button", { name: "Correct the count anyway" }).click();
+    await expect(says(page)).toBeVisible();
+    await expect(page.getByText("Count on #1 corrected.")).toHaveCount(0);
+    expect(world.sent).toHaveLength(1);
+  });
+
+for (const [name, viewport] of [
+  ["desktop", { width: 1360, height: 900 }],
+  ["phone", { width: 360, height: 740 }],
+] as const)
+  test(`Fold in and Reopen are not where Open the vote was when a result arrives (${name})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const world = await record(page, ["1", "1a"]);
+    await world.live();
+    await signIn(page, CHAIR);
+    await page.goto("/#/birthday-party/p/1a");
+    const step = page.locator('.zone [data-step="1a"]');
+    const was = (await step.getByRole("button", { name: "Open the vote", exact: true }).boundingBox())!;
+    // The result arrives under the chair's pointer, with no reload.
+    world.also((json) => {
+      json.revision += 1; // a background read takes only a newer revision
+      adoptedAgainst(json, "1a", "adopted");
+      Object.assign(proposal(json, "1a").statusHistory[0], { consensus: undefined, tally: { yes: 5, no: 2, abstain: 0 } });
+    });
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(step.getByRole("button", { name: "Correct the record", exact: true })).toBeVisible();
+    const [fold, reopen] = await Promise.all(
+      ["Fold in", "Reopen"].map(async (written) => (await step.getByRole("button", { name: written, exact: true }).boundingBox())!),
+    );
+    // Both clear of the place pressed, and still side by side.
+    for (const now of [fold!, reopen!]) expect(now.x).toBeGreaterThanOrEqual(was.x + was.width);
+    expect(reopen!.y).toBe(fold!.y);
+  });

@@ -10,6 +10,7 @@
   let {
     rows,
     current,
+    fieldName,
     target,
     setId,
     disabled,
@@ -19,6 +20,7 @@
   }: {
     rows: Motion[];
     current: string;
+    fieldName: (heading: string) => string;
     target: string;
     setId: string;
     disabled: boolean;
@@ -120,7 +122,7 @@
       <section class="result" aria-label="Resulting wording"><p>{wording || "Passage removed."}</p></section>
       {#each row.sections as section, j (j)}
         <label class="field">
-          {section.heading}
+          {fieldName(section.heading)}
           <textarea
             value={section.text}
             rows="2"

@@ -100,6 +100,7 @@ const status = (e: StatusEntry): StatusEntry => ({
   ...(e.withoutObjection !== undefined && { withoutObjection: e.withoutObjection }),
   ...(e.consensus !== undefined && { consensus: e.consensus }),
   ...(e.asAmended !== undefined && { asAmended: e.asAmended }),
+  ...(e.keptOut !== undefined && { keptOut: e.keptOut }),
   ...(e.reconsiders !== undefined && { reconsiders: e.reconsiders }),
   ...(e.boundRev !== undefined && { boundRev: e.boundRev }),
   ...(e.wording !== undefined && { wording: wording(e.wording) }),
@@ -159,6 +160,18 @@ const edits = (e: SnapProposal["edits"]): SnapProposal["edits"] =>
     Object.entries(e).map(([doc, list]) => [doc, list.map(([i1, i2, rep]): [number, number, string[]] => [i1, i2, [...rep]])]),
   );
 
+// `written` and `included` are wording, nothing private: an amendment's own lines, which `/api/proposal-wording` serves this reader anyway,
+// and the parent's wording or an earlier adopted text they were written on.
+const read = (w: NonNullable<NonNullable<SnapProposal["behind"]>["written"]>) =>
+  Object.fromEntries(Object.entries(w).map(([doc, v]) => [doc, { base: v.base, edits: edits({ [doc]: v.edits })[doc]! }]));
+
+const behind = (b: NonNullable<SnapProposal["behind"]>): NonNullable<SnapProposal["behind"]> => ({
+  onto: b.onto,
+  result: b.result,
+  ...(b.written && { written: read(b.written) }),
+  ...(b.included && { included: read(b.included) }),
+});
+
 function proposal(p: SnapProposal): SnapProposal {
   return {
     id: p.id,
@@ -189,7 +202,7 @@ function proposal(p: SnapProposal): SnapProposal {
     blanks: blanks(p.blanks),
     body: body(p.body),
     edits: edits(p.edits),
-    ...(p.behind !== undefined && { behind: { onto: p.behind.onto, result: p.behind.result } }),
+    ...(p.behind !== undefined && { behind: behind(p.behind) }),
     comments: p.comments.map(comment),
     updatedAt: p.updatedAt,
   };
@@ -349,7 +362,12 @@ export function redactEdition(e: EditionDoc): EditionDoc {
       })),
     }),
     ...(e.supplement !== undefined && {
-      supplement: { final: e.supplement.final, previous: e.supplement.previous, changed: [...e.supplement.changed] },
+      supplement: {
+        final: e.supplement.final,
+        previous: e.supplement.previous,
+        changed: [...e.supplement.changed],
+        removed: [...e.supplement.removed],
+      },
     }),
   };
 }

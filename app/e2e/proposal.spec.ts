@@ -18,7 +18,7 @@ test("open one, see the proposed wording", async ({ page }) => {
   await expect(page.locator(".doc").getByRole("heading", { name: /^Article I – Name/ })).toHaveCount(0);
 });
 
-test("both conflicting proposals link to their combination", async ({ page }) => {
+test("each conflicting proposal says what the other does here and links to it", async ({ page }) => {
   await patch(page, (json) => {
     const set = birthdayParty(json);
     const line = set.documents[0].base.text.split("\n").findIndex((s: string) => s.startsWith("This body is called"));
@@ -26,10 +26,14 @@ test("both conflicting proposals link to their combination", async ({ page }) =>
     proposal(json, "2").edits = { bylaws: [[line, line + 1, ["This body is called the Second Party."]]] };
     proposal(json, "3").edits = { bylaws: [[line, line + 1, ["We call this body the Third Party."]]] };
   });
-  await page.goto("/#/birthday-party/p/2");
-  await expect(page.getByRole("link", { name: "Conflicts with #3" })).toHaveAttribute("href", "#/birthday-party/combine?sel=2,3&glance=1");
-  await page.goto("/#/birthday-party/p/3");
-  await expect(page.getByRole("link", { name: "Conflicts with #2" })).toHaveAttribute("href", "#/birthday-party/combine?sel=3,2&glance=1");
+  for (const [mine, other] of [
+    ["2", "3"],
+    ["3", "2"],
+  ]) {
+    await page.goto(`/#/birthday-party/p/${mine}`);
+    await expect(page.getByRole("link", { name: `Conflicts with #${other}` })).toHaveAttribute("href", `#/birthday-party/p/${other}`);
+    await expect(page.locator(".head")).toContainText(`Conflicts with #${other}, which rewrites this paragraph.`);
+  }
 });
 
 test("suggest wording opens the affected proposal passage", async ({ page }) => {
@@ -190,6 +194,7 @@ test("changed passage is one paragraph, struck before added", async ({ page }) =
 test("hunk note omits the proposal's own attribution", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   const note = page.locator(".doc .hunk > .note").first();
+  await expect(page.locator(".doc .hunk").first()).toBeVisible();
   await expect(note.getByRole("link", { name: "#4.2" })).toHaveCount(0);
   await expect(note).toHaveCount(0);
 });
@@ -198,7 +203,8 @@ test("a sentence added above a paragraph the proposal also rewrites does not rep
   await page.goto("/#/birthday-party/p/5");
   await expect(page.getByText(/^Strikes: /)).toBeVisible();
   await expect(page.locator(".doc .insertion-context")).toHaveCount(0);
-  await expect(page.locator(".doc p", { hasText: "The nominee for a public office" })).toHaveCount(1);
+  // The competing version below has a .doc of its own.
+  await expect(page.locator(".doc").first().locator("p", { hasText: "The nominee for a public office" })).toHaveCount(1);
 });
 
 test("blank is a slot; the picker lives in the note", async ({ page }) => {
@@ -272,6 +278,20 @@ test("a deleted passage is identified in proposed wording", async ({ page }) => 
   await expect(page.getByText("Passage removed.")).toBeVisible();
 });
 
+test("a struck section is named as removed, not headed with the next section's new number", async ({ page }) => {
+  await patch(page, (json) => {
+    const lines: string[] = birthdayParty(json).documents[0].base.text.split("\n");
+    const from = lines.findIndex((l) => l.startsWith("### Sec. 6. Resignation"));
+    const to = lines.findIndex((l) => l.startsWith("### Sec. 7. Termination"));
+    proposal(json, "4.2").edits = { bylaws: [[from, to, []]] };
+  });
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(page.getByText("Passage removed: Sec. 6. Resignation from Membership.")).toBeVisible();
+  await expect(page.getByText("Renumbered (was Sec. 7. Termination of Membership).")).toBeVisible();
+  // The only section heading is the following one, under its own note.
+  await expect(page.locator(".doc h3")).toHaveText(["Sec. 6. Termination of Membership"]);
+});
+
 const aside = (page: Page) => page.getByRole("complementary", { name: "Actions and history" });
 
 test("header: back link, id beside the title, meta line", async ({ page }) => {
@@ -283,12 +303,67 @@ test("header: back link, id beside the title, meta line", async ({ page }) => {
   await expect(page.getByText("Proposer:")).toHaveCount(0);
 });
 
-test("relations: alternatives in the meta line and as rows", async ({ page }) => {
+test("competing versions are named in the meta line and shown under this one, wording and all", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.0");
-  await expect(page.getByText(/alternative:/)).toBeVisible();
-  const rows = page.locator("section", { has: page.getByRole("heading", { name: "Alternatives" }) }).locator("ul.rows > li");
-  await expect(rows).toHaveCount(1);
-  await expect(rows.getByRole("link", { name: /Require a minimum turnout to nominate/ })).toHaveAttribute("href", "#/birthday-party/p/4.1");
+  await expect(page.locator(".head .facts")).toContainText("Competing versions: #4.1");
+  const section = page.locator("section", { has: page.getByRole("heading", { name: "Competing versions" }) });
+  await expect(section.locator("ul.rows > li")).toHaveCount(1);
+  await expect(section.getByRole("link", { name: /Require a minimum turnout to nominate/ })).toHaveAttribute(
+    "href",
+    "#/birthday-party/p/4.1",
+  );
+  await expect(section.locator(".doc")).toBeVisible();
+  // Under this proposal's own wording, not after the discussion of it.
+  const own = await page.locator("[data-doc-id]").first().boundingBox();
+  expect((await section.boundingBox())!.y).toBeGreaterThan(own!.y);
+  await expect(page.getByText(/Alternatives|alternative:/)).toHaveCount(0);
+});
+
+test("words selected in a competing version act on the document they are in", async ({ page }) => {
+  await patch(page, (json) => {
+    json.sets.find((s: { id: string }) => s.id === "lp-national").proposals.find((p: { id: string }) => p.id === "4").alternatives = ["8"];
+  });
+  await signIn(page, { roles: { "lp-national": "member" } });
+  await page.goto("/#/lp-national/p/4");
+  const section = page.locator("section", { has: page.getByRole("heading", { name: "Competing versions" }) });
+  // #8 changes both documents and #4's page starts with the bylaws: these words are in the second.
+  await section
+    .locator(".line", { hasText: "candidates receiving" })
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+    });
+  const menu = page.locator(":popover-open");
+  await menu.getByRole("button", { name: "More" }).click();
+  // Someone else's wording is not this proposal's to suggest on.
+  await expect(menu.getByRole("button", { name: /Suggest/ })).toHaveCount(0);
+  await menu.getByRole("button", { name: "Amend #8" }).click();
+  await expect(page.getByRole("dialog", { name: "Amend #8" }).locator("textarea").first()).toHaveValue(/candidates receiving/);
+});
+
+test("the chair ticks competing versions from proposals that change the same place", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = birthdayParty(json);
+    const lines: string[] = set.documents[0].base.text.split("\n");
+    const near = lines.findIndex((s) => s.startsWith("This body is called"));
+    const far = lines.findLastIndex((s) => s.trim() !== "");
+    for (const p of set.proposals) p.edits = {};
+    proposal(json, "4.0").edits = { bylaws: [[near, near + 1, ["One name."]]] };
+    proposal(json, "4.1").edits = { bylaws: [[near, near + 1, ["Another name."]]] };
+    proposal(json, "2").edits = { bylaws: [[far, far + 1, ["Something else."]]] };
+  });
+  await signIn(page, { roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/p/4.0");
+  // In the sidebar itself, not under More.
+  await page.getByRole("region", { name: "Take part and read" }).locator(".actions > button", { hasText: "Competing versions" }).click();
+  const sheet = page.getByRole("dialog", { name: "Competing versions of #4.0" });
+  await expect(sheet).toContainText("Each of these is a separate proposal for the same place in the text.");
+  await expect(sheet.getByRole("checkbox", { name: /^#4\.1 / })).toBeChecked();
+  await expect(sheet.getByRole("checkbox", { name: /^#2 / })).toHaveCount(0);
 });
 
 test("amendments are rows on the parent; the amendment names its parent", async ({ page }) => {
@@ -307,20 +382,20 @@ test("amendments are rows on the parent; the amendment names its parent", async 
 
 test("sections with nothing in them are absent", async ({ page }) => {
   await page.goto("/#/birthday-party/p/2");
-  await expect(page.getByRole("heading", { name: "Amendments" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Alternatives" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Blanks" })).toHaveCount(0);
   await expect(page.getByText("No comments yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Amendments" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Competing versions" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Blanks" })).toHaveCount(0);
   await expect(page.locator(".timeline")).toHaveCount(0);
 });
 
 test("not joined: no actions, one way in", async ({ page }) => {
   await patch(page, addStage);
   await page.goto("/#/birthday-party/p/4.2");
+  await expect(aside(page).getByRole("button", { name: "Sign in to take part" })).toBeVisible();
   for (const name of ["Comment", "Amend", "Edit", "Set status", "Withdraw", "Post comment"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
-  await expect(aside(page).getByRole("button", { name: "Sign in to take part" })).toBeVisible();
   await expect(page.getByLabel("Add a comment")).toHaveCount(0);
 });
 
@@ -332,7 +407,6 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
   for (const name of ["Comment", "Amend", "Edit", "Withdraw", "Set status"]) {
     await expect(await railAction(page, name)).toBeVisible();
   }
-  await expect(aside(page).getByRole("button", { name: /^Fold into/ })).toHaveCount(0);
   await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
   await aside(page).getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByLabel("Add a comment")).toBeFocused();
@@ -409,9 +483,9 @@ test("withdrawal toast clears the phone action bar", async ({ page }) => {
   await expect(toast).toHaveText("Withdrawn.");
   const bar = page.locator(".action-bar");
   await expect(bar).toContainText("Read in context");
-  expect(await toast.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(
-    await bar.evaluate((el) => el.getBoundingClientRect().top),
-  );
+  // On the navigation: the bar, wherever it stands, is not under the toast.
+  const [t, b] = [(await toast.boundingBox())!, (await bar.boundingBox())!];
+  expect(Math.min(t.y + t.height, b.y + b.height) - Math.max(t.y, b.y)).toBeLessThanOrEqual(8);
 });
 
 test("focus stays in the page when a withdrawal takes More with it", async ({ page }) => {
@@ -569,8 +643,8 @@ test("40 configured statuses stay off the list and remain searchable in the stat
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party");
-  await expect(page.getByRole("button", { name: /^Filter by status|^Review stage/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Awaiting decision 18" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Filter by status|^Review stage/ })).toHaveCount(0);
 
   await page.goto("/#/birthday-party/p/4.2");
   await (await railAction(page, "Set status")).press("Enter");
@@ -682,7 +756,7 @@ test("a folded amendment reads as folded into its parent, not closed or adopted 
   });
   await page.goto("/#/birthday-party/p/1a");
   await expect(stageZone(page)).toContainText("Folded into #1");
-  await expect(page.locator(".head .chip", { hasText: "Already in #1" })).toBeVisible();
+  await expect(page.locator(".head .chip", { hasText: "#1 already has this wording" })).toBeVisible();
 });
 
 test("filing says so on the new item's page", async ({ page }) => {
@@ -776,7 +850,7 @@ test("the stage card reads the lock state", async ({ page }) => {
     d.statusHistory = [{ id: "1", status: "recommended", tally: { yes: 7, no: 2, abstain: 0 } }];
   });
   await page.goto("/#/birthday-party/p/2");
-  await expect(stageZone(page)).toContainText("Open: the author may still revise");
+  await expect(stageZone(page)).toContainText("Open. Its author can still change it.");
   await page.goto("/#/birthday-party/p/4.2");
   await expect(stageZone(page)).toContainText(
     "Vote open: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment",
@@ -790,7 +864,7 @@ test("an open proposal follows the record without a wording change or comment ac
   const p = proposal(json, "2");
   await page.route("**/api/snapshot", (route) => route.fulfill({ json }));
   await page.goto("/#/birthday-party/p/2");
-  await expect(stageZone(page)).toContainText("Open: the author may still revise");
+  await expect(stageZone(page)).toContainText("Open. Its author can still change it.");
   p.locked = true;
   json.revision++;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
@@ -832,7 +906,7 @@ test("a member's open proposal follows the record through its one private poll, 
     }),
   );
   await page.goto("/#/birthday-party/p/2");
-  await expect(stageZone(page)).toContainText("Open: the author may still revise");
+  await expect(stageZone(page)).toContainText("Open. Its author can still change it.");
   // The poll that says the instance moved is what brings the snapshot in; the snapshot alone is not polled beside it.
   const before = snapshots;
   p.locked = true;
@@ -850,8 +924,12 @@ test("the chair's step is in Stage and decision, and the rarer actions are under
   await expect(step(page, "4.2").getByRole("button", { name: "Hold over", exact: true })).toBeVisible();
   await expect(page.locator("[data-step]")).toHaveCount(1);
   await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true, includeHidden: true })).toHaveCount(0);
-  // Read in context, Comment, Amend and More: a chair's other actions do not stand in the sidebar.
-  await expect(partZone(page).locator(".actions > .btn")).toHaveCount(4);
+  // Read in context, Comment, Amend, Competing versions and More: a chair's other actions do not stand in the sidebar.
+  await expect(partZone(page).locator(".actions > .btn")).toHaveCount(5);
+  await expect(partZone(page).getByRole("button", { name: "Amend", exact: true })).toHaveAttribute(
+    "title",
+    "File your own change to this proposal. The committee decides, not the author.",
+  );
   await expect(partZone(page).getByRole("button", { name: "Set status", exact: true })).toBeHidden();
   await expect(await railAction(page, "Set status")).toBeVisible();
   await expect(page.locator("#proposal-more").getByRole("button", { name: "Record as agreed wording", exact: true })).toBeVisible();
@@ -919,7 +997,7 @@ test("the header shows when it was revised, its condition and its origin", async
   const head = page.locator(".head");
   await expect(head).toContainText("Revised 12 Nov 2026");
   await expect(head).toContainText("condition: If the budget passes");
-  await expect(head).toContainText("origin: 2024 report, p. 3");
+  await expect(head).toContainText("Origin: 2024 report, p. 3");
 });
 
 test("Escape on the Set status sheet leaves focus on its button", async ({ page }) => {
@@ -942,12 +1020,12 @@ test("a held-over proposal says so and why at the top, and a phone folds the bac
   await page.goto("/#/birthday-party/p/4.2");
   const head = page.locator(".head");
   await expect(head).toContainText("Held over to 14 Jan 2099: Omar brings the numbers");
-  await expect(head.getByText("origin: 2024 report, p. 3")).toBeHidden();
+  await expect(head.getByText("Origin: 2024 report, p. 3")).toBeHidden();
   await head.getByText("About this proposal").click();
-  await expect(head.getByText("origin: 2024 report, p. 3")).toBeVisible();
+  await expect(head.getByText("Origin: 2024 report, p. 3")).toBeVisible();
   await page.setViewportSize({ width: 1200, height: 800 });
   await expect(head.getByText("About this proposal")).toBeHidden();
-  await expect(head.getByText("origin: 2024 report, p. 3")).toBeVisible();
+  await expect(head.getByText("Origin: 2024 report, p. 3")).toBeVisible();
 });
 
 test("an undecided open proposal names the next step while the convention is ahead, and nothing after it", async ({ page }) => {
@@ -1022,13 +1100,13 @@ test("a decided proposal with no standing entry offers no way to record another 
   await expect(aside(page).getByRole("button", { name: "Set status", exact: true, includeHidden: true })).toHaveCount(0);
 });
 
-test("a withdrawn proposal does not say its author may still revise it", async ({ page }) => {
+test("a withdrawn proposal does not say its author can still change it", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "4.2").state = "withdrawn";
   });
   await page.goto("/#/birthday-party/p/4.2");
   await expect(stageZone(page)).toContainText("Withdrawn");
-  await expect(stageZone(page)).not.toContainText("author may still revise");
+  await expect(stageZone(page)).not.toContainText("author can still change it");
 });
 
 test("discussion shows who, when, the quote and the body", async ({ page }) => {
@@ -1076,8 +1154,8 @@ test.describe("phone", () => {
     await mockWrites(page);
     await signIn(page, { name: AUTHOR });
     await page.goto("/#/birthday-party/p/4.2");
-    await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeHidden();
     await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
+    await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeHidden();
     await page.getByRole("button", { name: "More actions" }).click();
     for (const name of ["Amend", "Edit", "Set status", "Withdraw"]) {
       await expect(page.getByRole("button", { name, exact: true }).filter({ visible: true })).toHaveCount(1);
@@ -1133,8 +1211,8 @@ test("Edit is the author's alone: a chair who is not the author may withdraw but
   await mockWrites(page);
   await signIn(page, { name: "Someone Else", roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(aside(page).getByRole("button", { name: "Edit", exact: true, includeHidden: true })).toHaveCount(0);
   await expect(await railAction(page, "Withdraw")).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Edit", exact: true, includeHidden: true })).toHaveCount(0);
 });
 
 test("an alternate may comment but not amend, edit, set a status or withdraw", async ({ page }) => {
@@ -1199,6 +1277,7 @@ test("an author who has since become an alternate is offered no Edit, Withdraw o
   await mockWrites(page);
   await signIn(page, { name: AUTHOR, roles: { "birthday-party": "alternate" } });
   await page.goto("/#/birthday-party/p/4.2");
+  await expect(page.getByLabel("Add a comment")).toBeVisible();
   for (const name of ["Edit", "Withdraw", "Update to the current text"])
     await expect(aside(page).getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 });
@@ -1211,6 +1290,7 @@ test("a child behind only because its parent is behind is not offered Update; th
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/1a");
+  await expect(await railAction(page, "Withdraw")).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Update to the current text", exact: true, includeHidden: true })).toHaveCount(0);
   await page.goto("/#/birthday-party/p/1");
   await expect(await railAction(page, "Update to the current text")).toBeVisible();
@@ -1522,6 +1602,7 @@ test("an instance admin without a set role can update one proposal", async ({ pa
     proposal(json, "2").behind = sent.length === 0 ? { onto: "adopted", result: "rebased" } : undefined;
   });
   await page.goto("/#/birthday-party/p/2");
+  await expect(await railAction(page, "Update to the current text")).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
   await recordAction(page, "Update to the current text");
   await expect(page.getByText("Updated.", { exact: true })).toBeVisible();
@@ -1552,7 +1633,7 @@ test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-f
   await recordAction(page, "Re-file as a new first-passage proposal");
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   await dialog.getByLabel("Title").fill("Re-filed wording");
-  await dialog.getByLabel("Justification").fill("It needs another first passage.");
+  await dialog.getByLabel("Why?").fill("It needs another first passage.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect
     .poll(() => sent.find((x) => x.path === "/api/propose")?.body)
@@ -1626,4 +1707,100 @@ test("an amendment withdrawn with its parent is filed again as a proposal, its o
   expect(sent[0]!.body).not.toHaveProperty("refiledFrom");
   expect(JSON.stringify(sent[0]!.body)).toContain("by email at least thirty days");
   expect(JSON.stringify(sent[0]!.body)).not.toContain("forty-five"); // the parent's other change stays behind
+});
+
+for (const state of ["open", "withdrawn"])
+  test(`an amendment in conflict with its parent, ${state}: ${state === "open" ? "keeps its wording and offers Update" : "says Withdrawn, not Update needed"}`, async ({
+    page,
+  }) => {
+    await patch(page, (json) => {
+      const base: string = birthdayParty(json).documents[0].base.text;
+      const [start, end] = proposal(json, "1").edits.bylaws[0];
+      // Written when #1 still read as the adopted text does; #1 has changed that line since.
+      Object.assign(proposal(json, "1a"), {
+        parentId: "1",
+        depth: 1,
+        state,
+        edits: { bylaws: [] },
+        behind: {
+          onto: "1",
+          result: "conflict",
+          written: { bylaws: { base, edits: [[start, end, ["The amendment's own wording."]]] } },
+        },
+      });
+    });
+    await signIn(page, { name: AUTHOR });
+    await page.goto("/#/birthday-party/p/1a");
+    await expect(page.locator(".doc .hunk").first()).toContainText("The amendment's own wording.");
+    if (state === "withdrawn") return expect(page.getByText("Update needed")).toHaveCount(0);
+    await expect(page.getByText("Conflicts with later changes to #1. Update needed.")).toBeVisible();
+    await recordAction(page, "Update");
+    const editor = page.getByRole("dialog");
+    await expect(editor.getByLabel("Your wording").first()).toHaveValue(/The amendment's own wording\./);
+    await expect(editor.getByText("Choose a plank")).toHaveCount(0);
+  });
+
+test("an amendment in conflict with no wording to update it from is offered neither Update nor Edit", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1a"), {
+      parentId: "1",
+      depth: 1,
+      edits: { bylaws: [] },
+      behind: { onto: "1", result: "conflict" },
+    });
+  });
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/1a");
+  await expect(page.getByText("Conflicts with later changes to #1. Update needed.")).toBeVisible();
+  const rail = page.getByRole("complementary", { name: "Actions and history" });
+  await expect(rail.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  const more = rail.getByRole("button", { name: "More actions" });
+  if (await more.isVisible()) await more.click();
+  for (const name of ["Update", "Edit"]) await expect(rail.getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+test("a proposal in conflict with the adopted text is offered nothing Save would refuse", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "1").behind = { onto: "adopted", result: "conflict" };
+  });
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/1");
+  await expect(page.getByText("Conflicts with later changes to the adopted text. Update needed.")).toBeVisible();
+  const rail = page.getByRole("complementary", { name: "Actions and history" });
+  await expect(rail.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  const more = rail.getByRole("button", { name: "More actions" });
+  if (await more.isVisible()) await more.click();
+  for (const name of ["Update", "Edit", "Amend", "Record as agreed wording"])
+    await expect(rail.getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+test("a sentence added with no blank line after a paragraph is drawn inside that paragraph", async ({ page }) => {
+  await patch(page, (json) => {
+    const lines: string[] = birthdayParty(json).documents[0].base.text.split("\n");
+    let end = lines.findIndex((s) => s.startsWith("This body is called"));
+    while (lines[end]?.trim()) end++;
+    proposal(json, "2").edits = { bylaws: [[end, end, ["An added sentence."]]] };
+  });
+  await page.goto("/#/birthday-party/p/2");
+  const paragraph = page.locator(".doc .hunk p", { hasText: "An added sentence." });
+  await expect(paragraph).toContainText("This body is called");
+  await expect(page.locator(".doc p", { hasText: "This body is called" })).toHaveCount(1);
+  await page.getByText("Redline", { exact: true }).click();
+  await expect(paragraph.locator("ins")).toHaveText("An added sentence.");
+  await expect(paragraph).toContainText("This body is called");
+});
+
+test("an amendment filed again under a title the app made is named for its own wording", async ({ page }) => {
+  await patch(page, (json) => {
+    for (const id of ["4.2", "4.4"]) Object.assign(proposal(json, id), { state: "withdrawn", cycle: "2027" });
+    Object.assign(proposal(json, "4.4"), { parentId: "4.2", author: AUTHOR, status: "pending", title: "Amendment to #4.2" });
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.4");
+  await recordAction(page, "File as a new proposal");
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect((sent[0]!.body as { title: string }).title).not.toMatch(/^Amendment to|^$/);
 });

@@ -7,6 +7,8 @@
   import { editionHistory } from "../../core/edition";
   import { plainLine } from "../../core/outline";
   import { fmtLocalDate } from "../../core/format";
+  import { signerLine } from "../../core/minority";
+  import { askedSentence, asksAdoption, ASKS_ADOPTION } from "../../core/decision";
   import {
     rationaleFor,
     editionBlankCandidates,
@@ -30,6 +32,7 @@
     editionPassages,
     editionWarning,
     type EditionView,
+    minorityPointer,
   } from "../../core/editionOutput";
   import { diffEditions, type ReportPassage } from "../../core/report";
   import { hashFor } from "../../core/route";
@@ -229,7 +232,7 @@
 {/snippet}
 
 {#snippet proposal(doc: EditionDoc, p: FrozenProposal, notice: boolean)}
-  {@const answers = doc.proposals.filter((report) => report.minorityReport?.for === p.id)}
+  {@const answers = doc.proposals.filter((report) => report.minorityReport?.for === p.id && report.id !== p.id)}
   <article>
     <h3>#{p.id} — {p.title}{p.reportNumber ? ` (Report ${p.reportNumber})` : ""}</h3>
     {#if editionPlacementLabel(p)}<p class="meta">{editionPlacementLabel(p)}</p>{/if}
@@ -237,13 +240,20 @@
     {#if p.locations?.length}<p class="meta">{p.locations.join(" · ")}</p>{/if}
     {#if p.procedure}<p>{[p.procedure.label, p.procedure.detail].filter(Boolean).join(" · ")}</p>{/if}
     {#if p.condition}<p>Condition: {p.condition}</p>{/if}
-    {#if p.alternatives?.length}<p>Alternatives: {p.alternatives.map((id) => "#" + id).join(", ")}</p>{/if}
+    {#if p.alternatives?.length}<p>Competing versions: {p.alternatives.map((id) => "#" + id).join(", ")}</p>{/if}
     {#if p.minorityReport}
-      <p>The undersigned, a minority of the committee, present their views on #{p.minorityReport.for} by leave of the convention.</p>
-      <p>{p.minorityReport.signers.map((s) => (s.note ? `${s.name} · ${s.note}` : s.name)).join(", ")}</p>
+      {#if asksAdoption(p)}
+        <p>{ASKS_ADOPTION}</p>
+        <p>{askedSentence(p.id)}</p>
+      {:else}
+        <p>The undersigned, a minority of the committee, present their views on #{p.minorityReport.for} by leave of the convention.</p>
+      {/if}
+      <ul>
+        {#each p.minorityReport.signers as s, i (i)}<li>{signerLine(s)}</li>{/each}
+      </ul>
     {/if}
     {#if !notice}
-      {#if answers.length}<p>Minority report: {answers.map((report) => "#" + report.id).join(", ")}</p>{/if}
+      {#if answers.length}<p>{minorityPointer(answers.map((report) => report.id))}</p>{/if}
       {#each p.body as part}
         {@const note = rationaleFor(p.rationales, part.heading)}
         <h4>{part.heading}</h4>
@@ -417,7 +427,7 @@
       {/each}
     {:else}
       <h2>{view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report"}</h2>
-      {#if view === "notice"}<p>This notice covers: the committee’s proposed amendments and alternatives listed below.</p>
+      {#if view === "notice"}<p>This notice covers: the committee’s proposed amendments and competing versions listed below.</p>
       {:else}<p>Each proposal is shown against the current text at publication.</p>{/if}
       <p>Strikethrough marks deletions. Underlining marks insertions.</p>
       {#each items.filter((p) => !p.minorityReport) as p (p.id)}{@render proposal(current, p, view === "notice")}{/each}
@@ -428,7 +438,7 @@
           {#each items.filter((p) => p.minorityReport) as p (p.id)}{@render proposal(current, p, false)}{/each}
         {/if}
         {#if view === "supplement" && supplement}
-          {@const removed = supplement.changed.filter((id) => !current?.proposals.some((p) => p.id === id) && !explained.has(id))}
+          {@const removed = supplement.removed.filter((id) => !explained.has(id))}
           {#if removed.length}<p>Removed from the recommended proposals: {removed.map((id) => "#" + id).join(", ")}</p>{/if}
           {#if !supplement.changed.length}<p>No recommendations changed since the preceding edition.</p>{/if}
         {/if}

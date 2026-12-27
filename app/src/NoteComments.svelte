@@ -3,7 +3,7 @@
   import { withdrawAsk } from "../core/proposalView";
   import { refusalText, saveWrite } from "../core/client";
   import { fmtDateTime, fmtRelative } from "../core/format";
-  import { markActivity, markVisit } from "../core/proposalActivity";
+  import { markActivity, markOwnActivity, markVisit } from "../core/proposalActivity";
   import { mayComment, session } from "../core/session";
   import type { SnapProposal } from "../core/snapshot";
   import { snapshot, writeRecovery } from "../core/state";
@@ -54,7 +54,10 @@
     error = null;
     unsure = false;
     try {
-      const out = await saveWrite((post) => post("/api/comment/withdraw", { set: setId, id }));
+      const out = await saveWrite(
+        (post) => post("/api/comment/withdraw", { set: setId, id }),
+        () => void markOwnActivity(setId, p.number, "withdrawn", id),
+      );
       if (out.kind === "saved") toast("Comment withdrawn.");
       else if (out.kind === "preflight-failed") error = out.message;
       else if (out.kind === "refused") {
@@ -113,7 +116,7 @@
     <CommentForm {setId} proposal={p} {redacted} dialogOpen={quiet} blocked={$writeRecovery !== null} bind:busy bind:error {toast} />
   {:else}
     <div class="toolbar">
-      <button type="button" class="btn is-plain" aria-label={`Comment on #${p.id}`} onclick={onWrite}>Comment</button>
+      <button type="button" class="btn is-plain" aria-label={`Comment on #${p.id}`} onclick={onWrite}> Comment </button>
     </div>
   {/if}
 {/if}

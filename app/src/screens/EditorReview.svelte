@@ -36,8 +36,10 @@
 <div class="editor-review" role="group" aria-label="In this motion">
   <p>{target}</p>
   {#if choice || showChanges}
+    {#if choice}<p class="help">Untick a change to leave it out of this proposal.</p>{/if}
     {#each passages as p (p.key)}
       {#if p.changes.length > 0}
+        {#if choice}<p class="label">{p.label}</p>{/if}
         <ul class="editor-changes" aria-label={p.label}>
           {#each p.changes as c (c.key)}
             <li>

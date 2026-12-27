@@ -44,9 +44,20 @@ export function baseTextFor(set: SetSnapshot, p: SnapProposal, doc: string): str
 export const newBaseText = (set: SetSnapshot, parent: SnapProposal | undefined, doc: string): string =>
   parent ? effectiveText(set, parent, doc) : (adoptedOf(set, doc)?.text ?? "");
 
+/** Whose edits an edit of `p` is typed over: its own, or, for an amendment in conflict (which has none to show), its parent's. */
+export const editedOn = (set: SetSnapshot, p: SnapProposal, doc: string): SnapProposal =>
+  p.behind?.written?.[doc] ? (ownParent(set, p) ?? p) : p;
+
+/**
+ * Whether an edit can bring `p`, in conflict, up to date: every document it has no wording to show for (`edits` empty) must still be read by
+ * `written`, or the save would leave that one out.
+ */
+export const retypable = (p: SnapProposal): boolean =>
+  !!p.behind?.written && Object.entries(p.edits).every(([doc, edits]) => edits.length > 0 || !!p.behind!.written![doc]);
+
 /** The text the editor works on: the edited proposal's own text, else the amended proposal's, else the adopted text. */
 export const workingText = (set: SetSnapshot, parent: SnapProposal | undefined, proposal: SnapProposal | undefined, doc: string): string =>
-  proposal ? effectiveText(set, proposal, doc) : newBaseText(set, parent, doc);
+  proposal ? effectiveText(set, editedOn(set, proposal, doc), doc) : newBaseText(set, parent, doc);
 
 /**
  * The `changes` of an edit: every document the proposal itself changes, each with the hash of the text it was written on. `edited`
@@ -103,6 +114,21 @@ export function blockingParent(under: SnapProposal | undefined): SnapProposal | 
 export const ownParent = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined =>
   p.parentId === undefined ? undefined : set.proposals.find((q) => q.id === p.parentId);
 
+/**
+ * Why `p` offers no Edit or Amend, in the proposal page's words, or "" (SPEC §5). A conflict is said by its badge: no update to wait for.
+ * `who.redacted` shows no names, so anyone who may propose reads as the author; the Worker checks by fingerprint.
+ */
+export function waitsFor(set: SetSnapshot, p: SnapProposal, who: { name?: string; mayPropose: boolean; redacted: boolean }): string {
+  if (p.state !== "open" || !who.mayPropose || p.minorityReport || p.passedFirst !== undefined) return "";
+  const parent = ownParent(set, p);
+  const under = blockingParent(parent) ?? blockingParent(p);
+  if (under?.behind?.result !== "rebased") return "";
+  const edits = !!parent?.behind && (who.redacted || who.name === p.author);
+  // Where depth forbids an amendment there is none to wait for.
+  if (!edits && thirdDegreeWarning(p.depth)) return "";
+  return `#${under.id} is behind the current text. Its author, the chair or an admin must update it before it can be ${edits ? "edited" : "amended"}.`;
+}
+
 /** Every unsent-wording key starts here; sign-out clears them by this prefix (SPEC §20). */
 const DRAFT_PREFIX = "librecanon/draft/";
 /** Where one passage's unsent wording is kept: per signed-in person (`owner`: the next sign-in on this browser never restores it), set, document, thing edited, mode, line range and the text it was written on (SPEC §20). */
@@ -138,17 +164,22 @@ export function unsentDrafts(keys: Iterable<string>, owner: string | undefined, 
   return seen.size;
 }
 
-/** Where the first of the person's unsent drafts was typed, in adopted lines; null when none is on a passage of the set. */
-export function unsentDraftAt(set: SetSnapshot, keys: string[], owner: string | undefined): { doc: string; line: number } | null {
+/** Where the first of the person's unsent drafts was typed, in adopted lines (and the proposal it was typed on); null when none is on a passage of the set. */
+export function unsentDraftAt(
+  set: SetSnapshot,
+  keys: string[],
+  owner: string | undefined,
+): { doc: string; line: number; start: number; end: number; target?: string } | null {
   const mine = owner ? `${ownedDraftPrefix(owner)}${set.id}/` : "";
-  const found: Array<{ doc: string; line: number }> = [];
+  const found: NonNullable<ReturnType<typeof unsentDraftAt>>[] = [];
   for (const key of mine ? keys.filter((k) => k.startsWith(mine)) : []) {
     const [doc, target, , span] = key.slice(mine.length).split("/") as [string, string, string, string];
     const [start, end] = span.split("-").map(Number) as [number, number];
     // A draft on a proposal is keyed by that proposal's lines.
     const on = set.proposals.find((p) => p.id === target.replace(/-r\d+$/, ""));
     if (target !== "adopted" && !on) continue;
-    found.push({ doc, line: on ? adoptedRange(on.edits[doc] ?? [], [start, end])[0] : start });
+    const [from, to] = on ? adoptedRange(on.edits[doc] ?? [], [start, end]) : [start, end];
+    found.push({ doc, line: from, start: from, end: to, ...(on && { target: on.id }) });
   }
   const order = (doc: string) => set.documents.findIndex((d) => d.id === doc);
   return found.sort((a, b) => order(a.doc) - order(b.doc) || a.line - b.line)[0] ?? null;

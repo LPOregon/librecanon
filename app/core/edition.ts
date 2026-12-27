@@ -2,7 +2,7 @@ import { articlesTouched, combineSet, orderIds, shortCite, subUnitOf } from "./c
 import { minorityView, ruleFor } from "./minority";
 import { splitlines } from "./merge/merge";
 import { fillMergedBlanks } from "./redline";
-import { placementOf, standingDecision } from "./decision";
+import { asksAdoption, keepsOut, placementOf, standingDecision } from "./decision";
 import {
   appliedRationales,
   conflictMap,
@@ -13,7 +13,7 @@ import {
   proposalEntry,
   publicationFieldProblems,
 } from "./report";
-import { isWithdrawn, selectionForMerge } from "./select";
+import { competingIds, isWithdrawn, selectionForMerge } from "./select";
 import { numberedSegments } from "./structuralNumbering";
 import type { CutItem, EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
@@ -80,7 +80,7 @@ export function publishableMinority(snapshot: Snapshot, set: SetSnapshot, answer
   if (!ruleFor(snapshot, set).allowed) return [];
   return set.proposals
     .filter((p) => {
-      if (p.state !== "open" || !p.minorityReport || !answered.has(p.minorityReport.for)) return false;
+      if (p.state !== "open" || !p.minorityReport || !(asksAdoption(p) || answered.has(p.minorityReport.for))) return false;
       const report = minorityView(snapshot, set, p);
       return report && !report.needs && !report.reconsidered;
     })
@@ -174,7 +174,10 @@ export function freezeEdition(
       author,
       cycle,
       status,
-      statusHistory,
+      // A frozen edition keeps no status definitions, so a decision that reads "with its amendments" is marked here.
+      statusHistory: statusHistory.map((s) =>
+        s.asAmended && keepsOut(set.config.statuses.find((d) => d.id === s.status)) ? { ...s, keptOut: true } : s,
+      ),
       considerationHistory,
       revision,
       blanks,
@@ -185,7 +188,7 @@ export function freezeEdition(
       ...(passedFirst !== undefined && { passedFirst }),
       ...(rule.allowed && minorityReport !== undefined && { minorityReport }),
       ...(condition !== undefined && { condition }),
-      alternatives: p.alternatives.filter((a) => idSet.has(a)),
+      alternatives: competingIds(set.proposals, p).filter((a) => idSet.has(a)),
       statusLabel: set.config.statuses.find((s) => s.id === status)?.label ?? status,
       ...(decision && { decisionId: decision.id }),
       ...(procedure && { procedure }),
@@ -246,8 +249,8 @@ export function freezeEdition(
       ? "There are no recommendations to illustrate."
       : merged.status === "conflict"
         ? "These recommendations propose incompatible changes to the same passage."
-        : merged.warnings.some((w) => w.startsWith("Declared alternatives"))
-          ? "Illustrative choices among the alternatives were not resolved."
+        : merged.warnings.some((w) => w.startsWith("Competing versions selected"))
+          ? "Illustrative choices among the competing versions were not resolved."
           : Object.values(merged.numbering).some((d) => d.diagnostics.length)
             ? "Structural numbering requires review."
             : undefined;
@@ -295,7 +298,7 @@ export function freezeEdition(
       );
       const shared = (locations.get(p.id) ?? []).filter((location) => locations.get(other.id)?.includes(location));
       const kinds = [
-        alternative && "alternatives",
+        alternative && "competing versions",
         conflict && "incompatible changes",
         identical && "identical edits",
         shared.length > 0 && `shared provisions (${shared.join(", ")})`,

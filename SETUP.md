@@ -66,7 +66,8 @@ For an OpenAI-compatible reviewer, in the dashboard (Workers & Pages › `librec
 
 ## After the command: in the app
 
-Everything else is in Admin:
+Everything else is in Admin.
+Help (the ? on any screen) has a First steps page.
 
 1. Import the bylaws document(s) and the set configuration (`config.yml`): **Import a set** offers a starter file to fill in, and Help's Admin page explains each setting under “Importing a set”. On the Workers Free plan, keep each document to about 600 lines (one sentence per line) and split a longer rulebook into several documents.
 2. Set the cycle and convention date, and the minority-report minimum (the page shows where your bylaws mention it; confirm the number).

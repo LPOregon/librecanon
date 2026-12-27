@@ -132,6 +132,59 @@ test("a second tab's Open the vote is refused, reads the record again and shows 
   await expect(step(page, "1").getByRole("alert")).toHaveCount(0);
 });
 
+test("the chair's own recorded result does not mark the proposal Updated for that chair", async ({ page }) => {
+  let done = false;
+  // #2 is the control: someone else's change to it is marked, which also says the marks have been read.
+  await patch(page, (json) => (done ? (decided(json, "1", "recommended"), (proposal(json, "2").revision = 9)) : voteOpen(json, "1")));
+  // The answer is held back until the note is shut: an open note reads the proposal, and so marks it seen, by itself.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/status", async (route) => {
+    await held;
+    done = true;
+    // The Worker answers with the status now recorded.
+    await route.fulfill({ json: { ok: true, status: "recommended", dataVersion: 2 } });
+  });
+  await signIn(page, CHAIR);
+  // Opened once, so this browser holds what was last seen.
+  for (const id of ["2", "1"]) {
+    await page.goto(`/#/birthday-party/p/${id}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  }
+  await toText(page);
+  await note(page, "1").locator(".note-head").click();
+  await button(page, "1", "Recommended").click();
+  await button(page, "1", "By consensus").click();
+  await note(page, "1").locator(".note-head").click();
+  await expect(button(page, "1", "By consensus")).toBeHidden();
+  answer();
+  await expect(page.getByText("#1 recorded as Recommended, by consensus.")).toBeVisible();
+  await page.goto("/#/birthday-party");
+  await expect(page.getByRole("button", { name: /^Updated \d/ })).toHaveText("Updated 1");
+});
+
+test("the nav's Combined count drops a selected proposal the moment it is decided against", async ({ page }) => {
+  let done = false;
+  await patch(page, (json) => (done ? decided(json, "1", "not-recommended") : voteOpen(json, "1")));
+  await page.route("**/api/status", async (route) => {
+    done = true;
+    await route.fulfill({ json: { ok: true, status: "not-recommended", dataVersion: 2 } });
+  });
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("checkbox", { name: "Select #1", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Select #4.2" }).check();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const combined = nav.getByRole("link", { name: /^Combined/ });
+  await expect(combined).toHaveText(/Combined\s*2\s*$/);
+  // To the text within the app: a reload would forget the selection.
+  await nav.getByRole("link", { name: "Bylaws" }).click();
+  await note(page, "1").locator(".note-head").click();
+  await button(page, "1", "Not recommended").click();
+  await button(page, "1", "By consensus").click();
+  await expect(combined).toHaveText(/Combined\s*1\s*$/);
+});
+
 test("a result on wording that moved is refused, and the form keeps what was typed and binds the new revision", async ({ page }) => {
   let rev = 1;
   await patch(page, (json) => Object.assign(voteOpen(json, "1"), { revision: rev }));
@@ -377,7 +430,7 @@ test("recommending a proposal that competes with a recommended one says so", asy
   });
   await openNote(page, "5");
   await button(page, "5", "Recommended").click();
-  await expect(step(page, "5")).toContainText("Competes with #5-alt (Recommended): only one of them can pass.");
+  await expect(step(page, "5")).toContainText("Competes with #5-alt (Recommended): both change the same place in the text.");
   await button(page, "5", "Back").click();
   await button(page, "5", "Not recommended").click();
   await expect(step(page, "5")).not.toContainText("Competes with");
@@ -664,7 +717,7 @@ test("the chair corrects a miscopied count, and the decision stands", async ({ p
   await expect(field(page, "1", "Where the right count is recorded")).toHaveAccessibleDescription("Such as the minutes or a ballot sheet.");
   corrected = true;
   await button(page, "1", "Save the correction").click();
-  await expect(page.getByText("Count corrected. The decision on #1 stands.")).toBeVisible();
+  await expect(page.getByText("Count on #1 corrected. The decision is unchanged.")).toBeVisible();
   await expect(button(page, "1", "Correct the record")).toBeVisible(); // the form closed
   await expect(note(page, "1")).toContainText("Recommended, 6 yes, 3 no, 0 abstain · corrected. Decided 20 Dec 2026, Ballot 12.");
   await expect(note(page, "1")).toContainText(
@@ -719,7 +772,7 @@ test("a correction starts from the count that stands, a roll's or a corrected on
   await expect(note(page, "1")).toContainText("Recommended, 5 yes, 4 no, 0 abstain");
   await expect(field(page, "1", "Yes")).toHaveValue("8");
   await button(page, "1", "Save the correction").click();
-  await expect(page.getByText("Count corrected. The decision on #1 stands.")).toBeVisible();
+  await expect(page.getByText("Count on #1 corrected. The decision is unchanged.")).toBeVisible();
   expect(sent.map((x) => x.body["expected"])).toEqual([12, 14]);
 });
 

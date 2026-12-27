@@ -1336,7 +1336,6 @@
   }
   .roster .help {
     display: block;
-    color: var(--ink-2);
   }
   .roster .chip {
     margin-left: var(--s-3);

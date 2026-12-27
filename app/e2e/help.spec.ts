@@ -35,6 +35,29 @@ for (const [path, heading, publishing] of [
   });
 }
 
+test("First steps is a page of its own in any Help sheet, and closing starts over at the screen's page", async ({ page }) => {
+  await page.goto("/#/birthday-party/reports");
+  const button = page.getByRole("banner").getByRole("button", { name: "Help", exact: true });
+  await button.click();
+  const help = page.getByRole("dialog", { name: "Help", exact: true });
+  const own = help.getByRole("heading", { name: "Reports", exact: true, level: 3 });
+  const member = help.getByRole("heading", { name: "If you are new to the committee's site" });
+  await expect(own).toBeVisible();
+  await expect(member).toHaveCount(0);
+  await help.getByRole("button", { name: "First steps" }).click();
+  await expect(member).toBeVisible();
+  await expect(help.getByRole("heading", { name: "If you run the site (chair or admin)" })).toBeVisible();
+  await expect(own).toHaveCount(0);
+  await help.getByRole("button", { name: "Back to this screen’s help" }).click();
+  await expect(own).toBeVisible();
+  await help.getByRole("button", { name: "First steps" }).click();
+  await help.getByRole("button", { name: "Close" }).click();
+  await expect(help).toBeHidden();
+  await button.click();
+  await expect(own).toBeVisible();
+  await expect(member).toHaveCount(0);
+});
+
 test("the editor has its own Help, in place and in the sheet, and closing Help leaves the editor open", async ({ page }) => {
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");

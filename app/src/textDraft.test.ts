@@ -10,7 +10,7 @@ const KEY = "0b0f6f3e-7c1d-4a55-9d2e-3f1c2b4a5d6e";
 const set = {
   id: "s",
   documents: [{ id: "d", base: { sha: "adopted-sha", text: ADOPTED }, structure: { level1: "article", level2: "section" } }],
-  config: { template: [{ heading: "Why", required: true }] },
+  config: { template: [{ heading: "Why", required: true }], documents: [{ id: "d" }] },
   proposals: [],
 } as unknown as SetSnapshot;
 const parent = {

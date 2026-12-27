@@ -1,8 +1,9 @@
 <script lang="ts">
   // The card under the paragraph being typed on (SPEC §9): what will change, what it competes with, and the only buttons that send it.
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { readFiling, refusalText, saveWrite } from "../core/client";
-  import { competing, drawnProposals, listed, reasonHeading, typedText } from "../core/edit/inline";
+  import { competing, drawnProposals, filedOnSince, listed, reasonHeading, typedText } from "../core/edit/inline";
+  import { noBreak, typedTitle } from "./titleBox";
   import { touchesHunk } from "../core/edit/selection";
   import { linesOfWording, wordingOf } from "../core/edit/split";
   import { inputProblems } from "../core/merge/blank-lines";
@@ -15,7 +16,7 @@
   import { readersLine, withdrawLine } from "../core/proposalView";
   import { ensureWorkerSession, session, sessionEpoch } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
-  import { refreshSnapshot, snapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
+  import { readPassively, refreshSnapshot, snapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
   import { draftTitle, filing, forget, keyOf, type How } from "./textDraft";
 
   let {
@@ -64,6 +65,10 @@
 
   type Other = "edit" | "suggest" | "amend";
   let busy = $state(false);
+  // What the record held when this form opened, and what has been warned of since. Kept here only (SPEC §9).
+  const known = untrack(() => new Set(set.proposals.map((x) => x.id)));
+  let filed = $state<string[]>([]);
+  let checking = $state(false);
   let error = $state<string | null>(null);
   let refusedStale = $state(false);
   let unconfirmed = $state(false);
@@ -128,11 +133,14 @@
 
   const before = $derived(beside ? d.initial : wordingOf(splitlines(d.adopted), d.start, d.end));
   const changed = $derived(changedSentences(linesOfWording(before), linesOfWording(d.text)));
+  /** The sentences these words change, on the adopted text. */
+  const hunks = () =>
+    editsOf(splitlines(d.adopted), splitlines(typedText(d))).filter((e) => touchesHunk(e, { start: d.start, end: d.end }));
   const rivals = $derived.by(() => {
     // An amendment is read against its parent, and a suggestion competes with nothing until its author takes it.
     if (beside && !agree) return [];
     const base = splitlines(d.adopted);
-    const here = editsOf(base, splitlines(typedText(d))).filter((e) => touchesHunk(e, { start: d.start, end: d.end }));
+    const here = hunks();
     const others = drawnProposals(set, d.doc)
       .filter((o) => o.id !== p?.id)
       .map((o) => [o.id, o.edits[d.doc]!] as [string, Edit[]]);
@@ -258,8 +266,27 @@
     }
   }
 
+  /** Propose, unless someone filed on this sentence meanwhile. A try already sent is pressed again to settle it, not warned about. */
+  async function press(how: How) {
+    if (how !== "new" || d.filingKey) return send(how);
+    if (offFor(how) || checking) return;
+    const [key, epoch] = [keyOf(d), sessionEpoch()];
+    checking = true;
+    // A failed read is no news: the send says what is wrong.
+    await readPassively().catch(() => {});
+    await tick();
+    checking = false;
+    // Nothing is sent for a card that is gone, or another draft or sign-in.
+    const now = textDraft.get();
+    if (!card?.isConnected || !now || keyOf(now) !== key || sessionEpoch() !== epoch) return;
+    const read = snapshot.get()?.sets.find((x) => x.id === set.id);
+    filed = read ? filedOnSince(read, d.doc, hunks(), known) : [];
+    if (!filed.length) return send(how);
+  }
+
   async function send(how: How) {
     if (offFor(how)) return;
+    filed = [];
     // What is filed as something new carries a key, so pressing again after a lost answer cannot file it twice.
     const keyed = how !== "save" && how !== "agree";
     const fresh = keyed && !d.filingKey;
@@ -364,14 +391,16 @@
     {#if retitling}
       <div class="field">
         <label for="change-title">Title</label>
-        <input
+        <textarea
           id="change-title"
+          class="is-title"
+          rows="2"
           maxlength="120"
           value={d.title ?? draftTitle(set, d, p)}
           readonly={busy}
           placeholder={draftTitle(set, d, p)}
-          oninput={(e) => onType({ title: e.currentTarget.value })}
-        />
+          onkeydown={noBreak}
+          oninput={(e) => onType({ title: typedTitle(e.currentTarget) })}></textarea>
         {@render titleCount(d.title ?? draftTitle(set, d, p))}
       </div>
     {:else}
@@ -425,8 +454,8 @@
     </div>
   {:else if closed && !unsettled && !isStale && !busy}<p class="notice">#{d.target?.id} can no longer be changed here.</p>{/if}
   {#if behind && !isStale && !busy && p}<p class="notice" role="status">
-      #{p.id} is behind: it is updated on <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>its page</a> first, by its author, the
-      chair or an admin. Your words are kept, and are listed above the text to copy afterwards.
+      <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a> is behind the current text. Its author, the chair or an admin
+      must update it before it can be amended. Your words are kept, and are listed above the text to copy afterwards.
     </p>{/if}
   {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
   {#if unread}<p class="notice" role="alert">
@@ -441,6 +470,23 @@
       You are signed out. Your words are kept: sign in again to send them.
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
     </p>{/if}
+  {#if filed.length && main === "new"}<div class="notice" role="alert">
+      <p>{listed(filed)} {filed.length === 1 ? "was" : "were"} filed on this sentence while you were typing.</p>
+      <div class="toolbar">
+        <button
+          type="button"
+          class="btn"
+          disabled={offFor("new")}
+          onclick={() => {
+            filed.forEach((id) => known.add(id));
+            void press("new");
+          }}
+        >
+          Propose anyway
+        </button>
+        <a class="btn is-plain" href={hashFor({ kind: "proposal", set: set.id, id: filed[0]! })}>Read #{filed[0]}</a>
+      </div>
+    </div>{/if}
   <div class="toolbar">
     {#if inMeeting && agree}{@render agreeButton()}{/if}
     {#if main}
@@ -449,8 +495,8 @@
         class="btn is-wrap"
         class:is-primary={!(inMeeting && agree)}
         disabled={offFor(main)}
-        aria-busy={busy}
-        onclick={() => void send(main)}
+        aria-busy={busy || checking}
+        onclick={() => void press(main)}
       >
         {main === "save" ? "Save" : again}
       </button>

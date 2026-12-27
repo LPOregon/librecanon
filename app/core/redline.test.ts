@@ -7,6 +7,7 @@ import {
   bodyStart,
   cleanPieces,
   contentStart,
+  continuedParagraph,
   removedHeadingOf,
   renamedOnly,
   renumberedFrom,
@@ -23,6 +24,7 @@ import {
   proposedHeadingContext,
   proposedPassage,
   proposedHunks,
+  unchangedLabel,
   separated,
 } from "./redline";
 import type { Segment } from "./merge/merge";
@@ -192,11 +194,32 @@ describe("passageBlocks", () => {
     expect(side(blocks[0]!.parts, "del")).toBe("Article XI – Procedures");
   });
 
-  it("splits an inserted section into a heading block and one block per line, blanks dropped", () => {
+  it("splits an inserted section into a heading block and its paragraph, blanks dropped", () => {
     const blocks = passageBlocks([], ["", "### Sec. 6. Absences", "", "Text one.", "Text two."])!;
-    expect(blocks.map((b) => b.level)).toEqual([3, 0, 0]);
-    expect(blocks.every((b) => b.parts.every((p) => p.change === "ins"))).toBe(true);
+    expect(blocks.map((b) => b.level)).toEqual([3, 0]);
+    // The space that joins the sentences is the only run not marked added.
+    const marked = blocks.flatMap((x) => x.parts).filter((p) => p.tokens.some((t) => !("text" in t) || t.text.trim()));
+    expect(marked.every((p) => p.change === "ins")).toBe(true);
     expect(side(blocks[0]!.parts, "del")).toBe("Sec. 6. Absences");
+    expect(side(blocks[1]!.parts, "del")).toBe("Text one. Text two.");
+  });
+
+  it("keeps a paragraph typed one sentence per line whole, and breaks it at a blank line or a list item", () => {
+    const read = (lines: string[]) => passageBlocks([], lines)!.map((b) => side(b.parts, "del"));
+    expect(read(["### Sec. 7", "One.", "Two.", "Three."])).toEqual(["Sec. 7", "One. Two. Three."]);
+    expect(read(["### Sec. 7", "One.", "", "Two.", "(a) three;", "(b) four."])).toEqual([
+      "Sec. 7",
+      "One.",
+      "Two.",
+      "(a) three;",
+      "(b) four.",
+    ]);
+  });
+
+  it("keeps a rewritten paragraph whole when line counts match", () => {
+    const blocks = passageBlocks(["### Sec. 7", "Old one.", "Old two."], ["### Sec. 7", "New one.", "New two."])!;
+    expect(blocks.map((b) => b.level)).toEqual([3, 0]);
+    expect(side(blocks[1]!.parts, "del")).toBe("New one. New two.");
   });
 
   it("strikes a deleted section", () => {
@@ -271,6 +294,20 @@ describe("sentenceDiff", () => {
       .flatMap((p) => p.tokens)
       .map((t) => ("text" in t ? t.text : `[[${t.blank}]]`))
       .join("");
+  it("strikes an old sentence whole where the new wording splits it into two paragraphs", () => {
+    for (const [old, next] of [
+      ["Dues are set each year by the committee and paid by members in March of that year.", "The treasurer proposes dues."],
+      ["The Chair presides at meetings and keeps order in the hall.", "An officer chosen by lot opens each session."],
+    ] as const) {
+      const parts = sentenceDiff([old], [next, "", "Payment falls due on a date the convention picks."]);
+      expect(parts.map((p) => p.change)).toEqual(["del", "ins"]);
+      expect(text(parts, "del")).toBe(old);
+      expect(text(parts, "ins")).toBe(`${next}\n\nPayment falls due on a date the convention picks.`);
+    }
+    // A paragraph added between two whole sentences still ends the first one.
+    const between = sentenceDiff(["Dues are due in March.", "Ok."], ["Members pay fees each spring.", "", "Ok."]);
+    expect(text(between, "del").trim()).toBe("Dues are due in March.");
+  });
   it("keeps word marks when a sentence changes by a word or two", () => {
     const parts = sentenceDiff(["A quorum is one-fourth of its members."], ["A quorum is one-third of its members."]);
     expect(text(parts, "del")).toBe("one-fourth");
@@ -481,6 +518,62 @@ it("an added paragraph that starts with a blank line draws no empty block", () =
   expect(paragraphsOf([{ change: "ins", tokens: [{ text: "\nNew procedure.\n" }] }])).toHaveLength(1);
 });
 
+it("does not read a replacement stored one sentence per line as several paragraphs", () => {
+  const drawn = (old: string[], lines: string[]) => paragraphsOf(sentenceDiff(old, lines));
+  expect(
+    drawn(["Schools are run locally."], ["Parents choose the school.", "Funding follows the child.", "Schools compete."]),
+  ).toHaveLength(1);
+  expect(drawn(["The chair presides.", "Dues are five dollars."], ["The chair may preside.", "Dues are set yearly."])).toHaveLength(1);
+  expect(drawn(["First.", "", "Second."], ["First, revised.", "", "Second, revised."])).toHaveLength(2);
+  // The new side's blank line, with struck words between its two newlines.
+  const parts: DiffPart[] = [
+    { change: "ins", tokens: [{ text: "New one.\n" }] },
+    { change: "del", tokens: [{ text: "Old." }] },
+    { change: "same", tokens: [{ text: "\n" }, { text: "Two." }] },
+  ];
+  expect(paragraphsOf(parts)).toHaveLength(2);
+});
+
+describe("an insertion stored with no blank line after the paragraph before it", () => {
+  const base = ["## A", "One.", "Two.", "", "Three."];
+  const add = (at: number, lines: string[]): Segment => ({ kind: "edit", base: [at, at], lines, from: ["1"] });
+  const run = (...segments: Segment[]) => continuedParagraph(base, segments, groupHunks(segments)[0]!);
+
+  it("runs on in that paragraph", () => {
+    expect(run(add(3, ["Added."]))).toEqual([1, 3]);
+    expect(run(add(2, ["Added."]))).toEqual([1, 3]);
+    expect(run(add(3, ["Added.", "", "A new paragraph."]))).toEqual([1, 3]);
+  });
+
+  it("stays its own paragraph after a blank line, or starting with one, a heading or a list item", () => {
+    expect(run(add(4, ["Added.", ""]))).toBeNull();
+    expect(run(add(3, ["", "Added."]))).toBeNull();
+    expect(run(add(3, ["### B", "Added."]))).toBeNull();
+    expect(run(add(3, ["(a) added;"]))).toBeNull();
+  });
+
+  it("runs into the paragraph after it where no blank line parts them", () => {
+    expect(run(add(1, ["Added."]))).toEqual([1, 3]);
+    expect(run(add(1, ["Added.", ""]))).toBeNull();
+  });
+
+  it("is not claimed where another change redraws the paragraph", () => {
+    const rewrite: Segment = { kind: "edit", base: [1, 2], lines: ["One, revised."], from: ["2"] };
+    expect(continuedParagraph(base, [rewrite, add(3, ["Added."])], groupHunks([rewrite, add(3, ["Added."])])[1]!)).toBeNull();
+  });
+
+  it("is one proposed change with a rewrite earlier in the paragraph", () => {
+    const segments: Segment[] = [{ kind: "edit", base: [1, 2], lines: ["One, revised."], from: ["1"] }, add(3, ["Added."])];
+    const hunks = proposedHunks(base, segments);
+    expect(hunks).toHaveLength(1);
+    expect(proposedPassage(base, [hunks[0]!.baseStart, hunks[0]!.baseEnd], [], hunks[0]!.segments)).toEqual([
+      "One, revised.",
+      "Two.",
+      "Added.",
+    ]);
+  });
+});
+
 describe("struckSentences", () => {
   const base = ["## A", "The chair presides.", "The treasurer keeps the accounts.", "", "Officers serve two years."];
   const struck = (start: number, end: number, lines: string[]) =>
@@ -528,4 +621,17 @@ describe("peeled", () => {
     expect(tokens).toEqual([{ text: " a" }]);
     expect(one([{ text: " " }])).toEqual(["", [{ text: " " }], ""]);
   });
+});
+
+it("counts the section just before an inserted one, past the blank line between them", () => {
+  const lines = ["## A", "### One", "Text.", "", "### Two", "More."];
+  expect(unchangedLabel(lines, 1, 3)).toBe("1 unchanged section");
+});
+
+it("keeps Markdown bullets, quotes and table rows of a changed passage apart", () => {
+  const added = ["### B", "", "The Party may:", "- run candidates", "> quoted", "| a | b |", "after"];
+  const read = passageBlocks([], added)!.map((b) => b.parts.flatMap((p) => p.tokens.map((t) => ("text" in t ? t.text : ""))).join(""));
+  expect(read).toEqual(["B", "The Party may:", "- run candidates", "> quoted", "| a | b |", "after"]);
+  const plain = paragraphsOf([{ change: "ins", tokens: [{ text: "Lead:\n- one\n- two" }] }]);
+  expect(plain).toHaveLength(3);
 });

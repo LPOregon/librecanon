@@ -34,8 +34,10 @@
     onShowOnly,
     onShowAll,
     onWithdraw,
+    byPage = false,
     onChange,
     barred,
+    waits,
     owner,
     writing,
     quiet,
@@ -67,10 +69,14 @@
     onShowAll?: () => void;
     /** Present for the person's own open proposal. */
     onWithdraw?: () => void;
+    /** Withdraw is done on the proposal's page: something goes with it, or that is not yet known. */
+    byPage?: boolean;
     /** Present for whoever may type on this wording. */
     onChange?: () => void;
     /** Under vote or decided, and the reader has no vote: only a voting member or the chair can take it further. */
     barred: boolean;
+    /** Why Edit or Amend is missing on a proposal or an amendment of this note, or "". */
+    waits: (q: SnapProposal) => string;
     /** Whose "seen" marks these are. */
     owner: string | undefined;
     /** The comment field is open in this note. */
@@ -181,6 +187,7 @@
     {#if foldState(set, [child]).unfolded.length}
       <p class="meta">Not yet folded into #{child.parentId}, so the text does not show it.</p>
     {/if}
+    {#if waits(child) !== waits(p)}<p class="meta">{waits(child)}</p>{/if}
     {#if child.id !== inBar}<NoteChair {set} p={child} {role} {toast} otherItem={inBar !== undefined} />{/if}
     {#each openAmendments(set, child) as c (c.id)}{@render amendment(c)}{/each}
   </div>
@@ -224,20 +231,22 @@
     {#if competes.length}
       <p class="meta">
         Competes with {#each competes as id, i (id)}{#if i > 0},
-          {/if}<a class="id" href={href(id)}>#{id}</a>{/each}.
+          {/if}<a class="id" href={href(id)}>#{id}</a>{/each}: {competes.length === 1 ? "both" : "they"} change the same place in the text.
       </p>
     {/if}
-    {#each p.alternatives as id (id)}<p class="meta">Offered as an alternative to <a class="id" href={href(id)}>#{id}</a></p>{/each}
+    {#each p.alternatives as id (id)}<p class="meta">Offered as a competing version of <a class="id" href={href(id)}>#{id}</a></p>{/each}
     {#if agreed}<p class="meta">The committee agreed this wording on {fmtDate(agreed.date)}.</p>{/if}
     {#each [...record.lines, ...record.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
     {#if suggested.length}<NoteSuggestions {set} {p} rows={suggested} {owner} onWritten={onSuggestions} {toast} />{/if}
     <NoteComments setId={set.id} {p} {owner} {writing} {quiet} {onWrite} {toast} />
     {#if p.id !== inBar}<NoteChair {set} {p} {role} {toast} otherItem={inBar !== undefined} />{/if}
+    {#if waits(p)}<p class="meta">{waits(p)}</p>{/if}
     {#if onChange || onWithdraw}
       <div class="toolbar">
         {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}
         {#if onWithdraw}
-          {#if pending.undecided.length}<a class="btn is-plain" href={href(p.id)}>Open proposal to withdraw</a>
+          <!-- What goes with it is named on its page before anything is sent. -->
+          {#if byPage}<a class="btn is-plain" href={href(p.id)}> Open proposal to withdraw </a>
           {:else}<button type="button" class="btn is-plain" disabled={busy} onclick={onWithdraw}>Withdraw</button>{/if}
         {/if}
       </div>

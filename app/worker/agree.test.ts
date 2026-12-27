@@ -1,5 +1,6 @@
 // POST /api/proposal/<n>/agree (SPEC §5 Record as agreed wording): the chair records the wording the committee agreed on as a new revision of the same item.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { autoTitle } from "../core/autoTitle";
 import { sha256Hex as sha } from "../core/hash";
 import { fingerprint } from "../core/members";
 import type { D1 } from "./d1";
@@ -159,6 +160,17 @@ describe("POST /api/proposal/<n>/agree", () => {
       ).status,
     ).toBe(201);
     expect(await lastEvent()).toMatchObject({ event_kind: "status", bound_rev: 2, consensus: 1 });
+  });
+
+  it("writes an automatic title again from the agreed wording", async () => {
+    await seed();
+    const titleOf = (text: string) => autoTitle([{ structure: undefined, base: BASE, text }]);
+    await propose(TWO, BASE, { title: titleOf(TWO) });
+    await consider(1, 1);
+    const res = await agree(1, await wording());
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(titleOf(AGREED)).not.toBe(titleOf(TWO));
+    expect((await rev("A", 2))["title"]).toBe(titleOf(AGREED));
   });
 
   it("refuses agreed wording over the line limit", async () => {
