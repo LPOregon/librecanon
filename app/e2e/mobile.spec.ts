@@ -28,7 +28,8 @@ test("the closed Contents line in the Selection sheet is a full-size touch targe
   await page.locator(".sel-btn").click();
   const contents = page.getByRole("dialog", { name: "Selection" }).locator(".rail-contents > summary");
   await expect(contents).toBeVisible();
-  expect((await contents.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The laid-out height: the sheet is still sliding up, and a box measured mid-slide can come out as 43.99998.
+  expect(await contents.evaluate((el: HTMLElement) => el.offsetHeight)).toBeGreaterThanOrEqual(44);
 });
 
 test("the Proposals toolbar fits without sideways page scroll", async ({ page }) => {
