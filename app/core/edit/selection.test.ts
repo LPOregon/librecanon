@@ -11,6 +11,7 @@ import {
   changedSeeds,
   editSeeds,
   refiledSeeds,
+  ownTitled,
   refiledTitle,
   openingSeeds,
   mergeRanges,
@@ -289,6 +290,16 @@ describe("Remove this change on a two-change proposal", () => {
     expect(removalsOf(before, own, [first!, second!], second!).map((r) => [r.seed.start, r.seed.end])).toEqual([
       [second!.start, second!.end],
     ]);
+  });
+});
+
+describe("ownTitled", () => {
+  it("names a proposal's documents in the set's order, whatever order its edits are kept in", () => {
+    const text = "## 1. A\n\nOne.\n";
+    const documents = ["first", "second"].map((id) => ({ id, base: { sha: id, text } }));
+    const p = { id: "1", edits: { second: [[2, 3, ["Two."]]], first: [[2, 3, ["Three."]]] } } as unknown as SnapProposal;
+    const set = { documents, config: { documents: [{ id: "first" }, { id: "second" }] }, proposals: [p] } as unknown as SetSnapshot;
+    expect(ownTitled(set, p).map((d) => d.text)).toEqual(["## 1. A\n\nThree.\n", "## 1. A\n\nTwo.\n"]);
   });
 });
 

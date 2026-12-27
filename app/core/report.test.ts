@@ -8,6 +8,7 @@ import { splitlines } from "./merge/merge";
 import {
   reportPassages,
   diffEditions,
+  leftOut,
   behindInPackage,
   illustratedReport,
   publishChecklist,
@@ -239,6 +240,50 @@ describe("the package", () => {
     } as SetSnapshot;
     expect(packageList(none)).toEqual([]);
     expect(packageEntries(none)).toEqual([]);
+  });
+  it("leaves out a recommendation already in the adopted text, with what amends it, and names it", () => {
+    const set = withProposals(s, [
+      inPkg("a", 1, { behind: { onto: "adopted", result: "empty" } }),
+      inPkg("a1", 2, { parentId: "a", behind: { onto: "a", result: "rebased" } }),
+      inPkg("b", 3),
+      mk(s, "c", 4, "C", { behind: { onto: "adopted", result: "empty" } }),
+    ]);
+    expect(packageList(set).map((p) => p.id)).toEqual(["b"]);
+    expect(behindInPackage(set)).toEqual([]);
+    expect(leftOut(set).adopted.map((p) => p.id)).toEqual(["a"]);
+  });
+  it("names the recommended amendments that leave with it, apart from those whose change the text holds too", () => {
+    const rebased = { onto: "a", result: "rebased" } as const;
+    const set = withProposals(s, [
+      inPkg("a", 1, { behind: { onto: "adopted", result: "empty" } }),
+      inPkg("changes", 2, { parentId: "a", behind: rebased }),
+      inPkg("held", 3, { parentId: "a", behind: rebased, edits: { [doc(s)]: [] } }),
+      inPkg("clash", 4, { parentId: "a", behind: { onto: "a", result: "conflict" }, edits: { [doc(s)]: [] } }),
+      mk(s, "adopted", 5, "Ad", { parentId: "a", status: "adopted", locked: true, behind: rebased }),
+      mk(s, "pending", 6, "P", { parentId: "a", behind: rebased }),
+      inPkg("gone", 7, { parentId: "a", state: "withdrawn", behind: rebased }),
+      inPkg("b", 8),
+      inPkg("b1", 9, { parentId: "b" }),
+    ]);
+    const { adopted, withParent } = leftOut(set);
+    expect(adopted.map((p) => p.id)).toEqual(["a", "held"]);
+    expect(withParent.map(({ p, parent }) => [p.id, parent])).toEqual([
+      ["changes", "a"],
+      ["clash", "a"],
+      ["adopted", "a"],
+    ]);
+  });
+  it("counts nothing that already stands in the text it changes as still to decide", () => {
+    const set = withProposals(s, [
+      mk(s, "a", 1, "A"),
+      mk(s, "a1", 2, "A1", { parentId: "a", behind: { onto: "a", result: "empty" } }),
+      mk(s, "a2", 3, "A2", { parentId: "a" }),
+      mk(s, "c", 4, "C", { behind: { onto: "adopted", result: "empty" } }),
+    ]);
+    const voting = mk(s, "v", 5, "V", { locked: true, behind: { onto: "adopted", result: "empty" } });
+    expect(standingOf(withProposals(s, [voting])).voting.map((p) => p.id)).toEqual(["v"]); // an open vote still has to be closed
+    const { undecided, amendments } = standingOf(set);
+    expect([undecided, amendments].map((list) => list.map((p) => p.id))).toEqual([["a"], ["a2"]]);
   });
   it("behindInPackage returns only behind package members", () => {
     const set = withProposals(s, [inPkg("a", 1), inPkg("b", 2, { behind: { onto: "adopted", result: "rebased" } })]);
@@ -764,6 +809,14 @@ describe("publishChecklist", () => {
       ["a", "No standing decision recorded"],
       ["b", "No standing decision recorded"],
     ]);
+  });
+  it("does not ask to settle an amendment its parent already holds, unless its vote is open", () => {
+    const kid = (extra: Partial<SnapProposal> = {}) => mk(s, "a1", 2, "A1", { parentId: "a", ...extra });
+    const behind = { onto: "a", result: "empty" } as const;
+    const unsettled = (p: SnapProposal) => run(withProposals(s, [inPkg("a", 1), p])).unsettled.map((x) => x.p.id);
+    expect(unsettled(kid())).toEqual(["a1"]);
+    expect(unsettled(kid({ behind }))).toEqual([]);
+    expect(unsettled(kid({ behind, locked: true }))).toEqual(["a1"]);
   });
   it("treats declared alternatives as a choice, settled once the illustration holds only one", () => {
     const set = withProposals(s, [inPkg("a", 1, "A", { alternatives: ["b"] }), inPkg("b", 2)]);

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { asksAdoption } from "../../core/decision";
-  import { editionIllustrationText, editionOutput } from "../../core/editionOutput";
+  import { editionDesignation, editionIllustrationText, editionOutput } from "../../core/editionOutput";
   import Sheet from "../Sheet.svelte";
   import { refusalText, saveWrite } from "../../core/client";
-  import { freezeEdition, nextEditionSlug, recordChanges, type PublishEditionInput } from "../../core/edition";
+  import { freezeEdition, nextEditionSlug, recordChanges, yearEditions, type PublishEditionInput } from "../../core/edition";
   import { hashFor } from "../../core/route";
   import type { Selection } from "../../core/select";
   import type { EditionDoc, SetSnapshot, Snapshot } from "../../core/snapshot";
@@ -27,9 +27,11 @@
   let opening = $state(false);
   // The record as last reviewed, to say what a later change to it changed here.
   let seen: Snapshot | undefined = $state.raw();
-  const hasFinal = $derived(set.editions.some((e) => e.designation === "final"));
-  const slug = $derived(nextEditionSlug(set.editions, designation) ?? "");
-  const suggested = $derived(slug ? slug.replace(/^[a-z]/, (c) => c.toUpperCase()).replace("-", " ") : "");
+  // The year the designation and title were chosen for.
+  let year: string | undefined;
+  const hasFinal = $derived(yearEditions(set).some((e) => e.designation === "final"));
+  const slug = $derived(nextEditionSlug(set, designation) ?? "");
+  const suggested = $derived(slug ? editionDesignation({ slug, designation }) : "");
   const request = $derived<PublishEditionInput>({
     set: set.id,
     expectedRevision: reviewRevision,
@@ -69,7 +71,19 @@
     return lines.join() === "No report changes" ? ["Nothing in this edition changed."] : lines;
   });
   const localDay = () => new Date().toLocaleDateString("en-CA");
+  /** The year the record is now in may have gained its Final, or be a new one: a Final or a title meant for one year never passes to the next. A typed
+   *  cover note stays: it is in view, and clearing it would lose work. */
+  function fitDesignation() {
+    if (year !== set.config.cycle) {
+      year = set.config.cycle;
+      designation = "draft";
+      title = "";
+    }
+    if (hasFinal) designation = "supplement";
+    else if (designation !== "final") designation = "draft";
+  }
   function review() {
+    fitDesignation();
     // A dialog can stay open for days; the Worker takes only a day next to its own.
     today = localDay();
     reviewRevision = snapshot.revision;
@@ -83,7 +97,8 @@
     await refreshSnapshot().catch(() => {});
     opening = false;
     today = localDay();
-    designation = hasFinal ? "supplement" : "draft";
+    designation = "draft";
+    fitDesignation();
     if (!date) date = new Date().toLocaleDateString("sv-SE");
     message = "";
     diagnostics = [];
@@ -124,7 +139,7 @@
           await refreshSnapshot().catch(() => {
             message = "Couldn’t refresh the recommended proposals. Reload Reports before confirming.";
           });
-          if (set.editions.some((e) => e.designation === "final") && designation !== "supplement") designation = "supplement";
+          fitDesignation();
         }
       } else if (result.kind === "uncertain") message = "Publication could not be confirmed. Check the permanent link before trying again.";
       else if (result.kind === "preflight-failed") message = result.message;
@@ -145,7 +160,7 @@
       void confirm();
     }}
   >
-    <p class="help">Final is published once.</p>
+    <p class="help">Final is published once in {set.config.cycle}.</p>
     <label>
       Designation
       <select bind:value={designation}>

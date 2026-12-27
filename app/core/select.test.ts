@@ -24,6 +24,17 @@ it("selection URL round-trips", () => {
   expect(hashFor(parseHash(h))).toBe(h);
 });
 
+it("credits a change to the parent, not to a selected amendment whose wording the parent already holds", () => {
+  const byId = new Map([
+    ["p", p("p")],
+    ["c", { ...p("c", "p"), behind: { onto: "p", result: "empty" } } as SnapProposal],
+    ["d", p("d", "p")],
+  ]);
+  expect(selectionForMerge(byId, ["p", "c"])).toEqual(["p"]);
+  expect(selectionForMerge(byId, ["c"])).toEqual(["c"]);
+  expect(selectionForMerge(byId, ["p", "c", "d"])).toEqual(["d"]);
+});
+
 it("merges only eligible explicit descendants", () => {
   const byId = new Map([
     ["p", p("p")],

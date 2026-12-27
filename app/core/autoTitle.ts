@@ -80,23 +80,25 @@ function itemsOf({ structure, base, text }: Titled): Item[] {
   return items;
 }
 
-/** "3. The Community, 3.9 Libraries: “100%” to “wholly”", "Strike 3.9 Libraries", "Add plank: Museums"; "" when no wording changes. */
+/** "3. The Community, 3.9 Libraries: “100%” to “wholly”", "Strike 3.9 Libraries", "Add plank: Museums"; several changes name their places, "Changes to 1.5 Smoking and 3.3 Towing"; "" when no wording changes. */
 export function autoTitle(docs: readonly Titled[]): string {
   const items = docs.flatMap(itemsOf);
   const [first] = items;
   if (!first) return "";
-  // One per place, named alone: "Section 1" under two headings is two.
-  const places = [...new Map(items.map((i) => [i.place, i])).values()];
-  const names = places.map((i) => i.name);
   const more = items.length > 1 ? ` and ${items.length - 1} more change${items.length > 2 ? "s" : ""}` : "";
-  const level = places[1]?.level;
-  // A change in two places names both; in more, the first and how many others, unless the others are of different levels.
   let title: string;
   if (first.whole) title = `${first.what}${more}`;
-  else if (names.length === 2) title = `${names[0]} and ${names[1]}: ${first.what}${more}`;
-  else if (names.length > 2 && items.every((i) => i.place === first.place || i.level === level))
-    title = `${names[0]} and ${names.length - 1} more ${level}s: ${first.what}${more}`;
-  else title = `${first.place ? `${first.place}: ` : ""}${first.what}${more}`;
+  else if (!more) title = `${first.place ? `${first.place}: ` : ""}${first.what}`;
+  else {
+    // One per place, named alone: "Section 1" under two headings is two.
+    const places = [...new Map(items.map((i) => [i.place, i])).values()];
+    const [name, second] = places.map((i) => i.name || "the opening text");
+    const level = places[1]?.level;
+    // A change in two places names both; in more, the first and how many others, in their own word when they share one.
+    if (places.length === 1) title = `Changes to ${first.place || name}`;
+    else if (places.length === 2) title = `Changes to ${name} and ${second}`;
+    else title = `Changes to ${name} and ${places.length - 1} more ${places.slice(1).every((i) => i.level === level) ? level : "place"}s`;
+  }
   return title.length > 120 ? `${cutText(title, 119)}…` : title;
 }
 

@@ -19,7 +19,12 @@ const draft = (id: string, fields: Partial<SnapProposal> = {}) =>
 function setup(proposals: SnapProposal[]) {
   const set = {
     id: "birthday-party",
-    config: { statuses: [{ id: "package", in_package: true }] },
+    config: {
+      statuses: [
+        { id: "package", in_package: true },
+        { id: "recommended", decided: true, in_package: true },
+      ],
+    },
     proposals,
   } as SetSnapshot;
   const current = () => set;
@@ -40,12 +45,37 @@ describe("Update all", () => {
       draft("3", { behind: undefined }),
       draft("4", { state: "withdrawn" }),
       draft("5", { locked: true }),
+      draft("6", { locked: true, status: "recommended" }),
     ]);
     env.post.mockResolvedValueOnce({ ok: false, refusal: { status: 409, error: "stale-revision" } });
     const count = behindCount(env.set, "all");
     const { items } = await updateAll(env.set, "all", env);
     expect(items.filter((item) => !item.reason?.startsWith("The vote"))).toHaveLength(count);
-    expect(count).toBe(2);
+    expect(count).toBe(3);
+  });
+
+  it("sends a decided proposal that is behind, and skips one whose vote is open", async () => {
+    const env = setup([draft("1", { locked: true, status: "recommended" }), draft("2", { locked: true })]);
+    const { items } = await updateAll(env.set, "all", env);
+    expect(env.post.mock.calls.map(([path]) => path)).toEqual(["/api/proposal/1/rebase"]);
+    expect(items).toMatchObject([
+      { id: "1", outcome: "Updated" },
+      { id: "2", outcome: "Skipped", reason: "The vote on this proposal is open." },
+    ]);
+  });
+
+  it("names the parent that already has an amendment's wording, and the adopted text for a proposal", async () => {
+    const env = setup([
+      draft("1", { behind: undefined }),
+      draft("2", { parentId: "1", behind: { onto: "1", result: "empty" } }),
+      draft("3", { behind: { onto: "adopted", result: "empty" } }),
+    ]);
+    env.post.mockResolvedValue({ ok: false, refusal: { status: 409, error: "already-in-base" } });
+    const { items } = await updateAll(env.set, "all", env);
+    expect(items).toMatchObject([
+      { id: "2", outcome: "Skipped", reason: "#1 already has this wording." },
+      { id: "3", outcome: "Skipped", reason: "Its change is already in the adopted text." },
+    ]);
   });
 
   it("processes a parent ahead of a child that becomes behind, retaining the captured revisions", async () => {
@@ -109,7 +139,7 @@ describe("Update all", () => {
       expect(result.items[0]).toMatchObject({
         id: "1",
         outcome: "Skipped",
-        reason: expect.stringMatching(/vote on this proposal is open, or it is decided/),
+        reason: "The vote on this proposal is open.",
       });
   });
 

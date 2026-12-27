@@ -27,9 +27,12 @@ const ancestors = (set: SetSnapshot, p: SnapProposal): SnapProposal[] => {
   return parent ? [parent, ...ancestors(set, parent)] : [];
 };
 
-/** Still for the committee to decide: open, undecided, and not under something closed or decided against. */
+/** Still for the committee to decide: open, undecided, not under something closed or decided against, and not (vote unopened) already in the text it changes. */
 export const toDecide = (set: SetSnapshot, p: SnapProposal): boolean =>
-  p.state === "open" && !isDecided(set, p) && !ancestors(set, p).some((a) => a.state !== "open" || against(set, a));
+  p.state === "open" &&
+  !isDecided(set, p) &&
+  (p.locked || p.behind?.result !== "empty") &&
+  !ancestors(set, p).some((a) => a.state !== "open" || against(set, a));
 
 /** Where a proposal first changes the documents, in the set's order; one with no place comes last. */
 function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {

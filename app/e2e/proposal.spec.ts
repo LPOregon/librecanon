@@ -563,7 +563,7 @@ test("the history says a decision was by consensus, and the Wording timeline sho
   await expect(page.locator(".chip", { hasText: "by consensus" }).first()).toBeVisible();
   await expect(aside(page).getByRole("list").filter({ hasText: "Recommended · by consensus" })).toBeVisible();
   const wording = aside(page).getByRole("list", { name: "Wording" });
-  await expect(wording.getByText("Wording agreed by consensus · revision 1 → 2")).toBeVisible();
+  await expect(wording.getByText("Wording agreed · revision 1 → 2")).toBeVisible();
   await expect(wording.getByText("Agreed aloud.")).toBeVisible();
   await wording.getByRole("button", { name: "View earlier wording, revision 1" }).click();
   await expect(page.getByRole("dialog", { name: "Earlier wording · revision 1" })).toBeVisible();
@@ -749,7 +749,7 @@ test("a proposal its cycle closed says what became of it, links the one it was c
   await expect(head).toContainText("Failed; carried forward as #");
   await expect(head).toContainText("not what the convention did");
   await expect(head.getByRole("link", { name: "Open #7" })).toHaveAttribute("href", "#/birthday-party/p/7");
-  await expect(head.locator(".chip", { hasText: "Out of date" })).toHaveCount(0);
+  await expect(head.locator(".chip", { hasText: /earlier text|No longer fits/ })).toHaveCount(0);
 });
 
 test("a folded amendment reads as folded into its parent, not closed or adopted text", async ({ page }) => {
@@ -1612,7 +1612,7 @@ test("an instance admin without a set role can update one proposal", async ({ pa
 });
 
 // A proposal carried as passed first (SPEC §5): its wording cannot change, so the page offers no wording action, only re-filing it.
-test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-file opens a new proposal from its wording", async ({
+test("a passed-first proposal offers no Edit, Amend or Try out a wording, and Re-file opens a new proposal from its wording", async ({
   page,
 }) => {
   await signIn(page, { roles: { "birthday-party": "chair" } });
@@ -1630,7 +1630,7 @@ test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-f
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/p/2");
   await expect(page.getByText("Passed first in 2025: up for ratification as it stands")).toBeVisible();
-  for (const name of ["Edit", "Amend", "Preview wording", "Record as agreed wording"])
+  for (const name of ["Edit", "Amend", "Try out a wording", "Record as agreed wording"])
     await expect(page.getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
   await recordAction(page, "Re-file as a new first-passage proposal");
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
@@ -1712,7 +1712,7 @@ test("an amendment withdrawn with its parent is filed again as a proposal, its o
 });
 
 for (const state of ["open", "withdrawn"])
-  test(`an amendment in conflict with its parent, ${state}: ${state === "open" ? "keeps its wording and offers Update" : "says Withdrawn, not Update needed"}`, async ({
+  test(`an amendment in conflict with its parent, ${state}: ${state === "open" ? "keeps its wording and offers Update" : "says Withdrawn, not that it no longer fits"}`, async ({
     page,
   }) => {
     await patch(page, (json) => {
@@ -1734,8 +1734,8 @@ for (const state of ["open", "withdrawn"])
     await signIn(page, { name: AUTHOR });
     await page.goto("/#/birthday-party/p/1a");
     await expect(page.locator(".doc .hunk").first()).toContainText("The amendment's own wording.");
-    if (state === "withdrawn") return expect(page.getByText("Update needed")).toHaveCount(0);
-    await expect(page.getByText("Conflicts with later changes to #1. Update needed.")).toBeVisible();
+    if (state === "withdrawn") return expect(page.getByText("No longer fits #1")).toHaveCount(0);
+    await expect(page.getByText("No longer fits #1")).toBeVisible();
     await recordAction(page, "Update");
     const editor = page.getByRole("dialog");
     await expect(editor.getByLabel("Your wording").first()).toHaveValue(/The amendment's own wording\./);
@@ -1753,7 +1753,7 @@ test("an amendment in conflict with no wording to update it from is offered neit
   });
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/1a");
-  await expect(page.getByText("Conflicts with later changes to #1. Update needed.")).toBeVisible();
+  await expect(page.getByText("No longer fits #1")).toBeVisible();
   const rail = page.getByRole("complementary", { name: "Actions and history" });
   await expect(rail.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   const more = rail.getByRole("button", { name: "More actions" });
@@ -1767,7 +1767,7 @@ test("a proposal in conflict with the adopted text is offered nothing Save would
   });
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/1");
-  await expect(page.getByText("Conflicts with later changes to the adopted text. Update needed.")).toBeVisible();
+  await expect(page.getByText("No longer fits the adopted text")).toBeVisible();
   const rail = page.getByRole("complementary", { name: "Actions and history" });
   await expect(rail.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   const more = rail.getByRole("button", { name: "More actions" });
@@ -1899,4 +1899,221 @@ test("signing out on a proposal page does not store its unread comment again", a
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByText("Signed out", { exact: true })).toBeVisible();
   expect(await seen()).toBeUndefined();
+});
+
+test("the author accepts an amendment's wording into their proposal", async ({ page }) => {
+  let parents = "";
+  await patch(page, (json) => {
+    const p = proposal(json, "2");
+    const [s, t] = p.edits.bylaws[0];
+    parents = p.edits.bylaws[0][2].find((l: string) => l.trim());
+    Object.assign(proposal(json, "4.4"), { parentId: "2", depth: 1, edits: { bylaws: [[s, t, ["The amendment's words."]]] } });
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/2");
+  const accept = page.getByRole("button", { name: "Accept into #2" });
+  await expect(accept).toBeVisible();
+  // A narrow row hides its marks, never its action.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(accept).toBeVisible();
+  await accept.click();
+  const dialog = page.getByRole("dialog", { name: "Edit #2" });
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue(/The amendment's words\./);
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toMatch(/\/edit$/);
+  expect(sent[0]!.body["changes"][0].text).toContain("The amendment's words.");
+  expect(sent[0]!.body["changes"][0].text).not.toContain(parents);
+});
+
+/** #1 written on an adopted text whose line it changes has since been changed too: in conflict, its last wording kept (SPEC §5). */
+const conflicted = (json: any, over: Record<string, unknown> = {}) => {
+  const base: string = birthdayParty(json).documents[0].base.text;
+  const [start, end] = proposal(json, "1").edits.bylaws[0];
+  Object.assign(proposal(json, "1"), {
+    edits: { bylaws: [] },
+    behind: { onto: "adopted", result: "conflict", written: { bylaws: { base, edits: [[start, end, ["Its own last wording."]]] } } },
+    ...over,
+  });
+};
+const DECIDED = {
+  status: "recommended",
+  locked: true,
+  statusHistory: [{ id: "9001", status: "recommended", date: "2026-11-10", by: "Ruth Root", boundRev: 1 }],
+};
+
+test("a recommended proposal behind the adopted text is updated from its first action, and keeps its decision", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await patch(page, (json) => {
+    const behind = sent.length === 0;
+    Object.assign(proposal(json, "1"), DECIDED, {
+      revision: behind ? 1 : 2,
+      wordingRevision: 1,
+      ...(behind ? { behind: { onto: "adopted", result: "rebased" } } : { restatedAt: "2026-12-27T00:00:00Z" }),
+    });
+  });
+  await page.goto("/#/birthday-party/p/1");
+  const first = page.getByRole("region", { name: "Take part and read" }).locator(".actions > button").first();
+  await expect(first).toHaveText("Update to the current text");
+  await first.click();
+  await expect
+    .poll(() => sent.map((s) => [s.path, s.body]))
+    .toEqual([["/api/proposal/1/rebase", { set: "birthday-party", expectedRev: 1 }]]);
+  await expect(aside(page).getByText("Decided on revision 1; restated on the adopted text since.")).toBeVisible();
+  await expect(page.locator(".head .facts")).toContainText("Recommended");
+});
+
+test("a proposal in conflict with the adopted text shows its last wording, and its author's Update opens on it", async ({ page }) => {
+  await patch(page, (json) => conflicted(json));
+  await signIn(page, { name: AUTHOR, roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/1");
+  await expect(page.getByText("No longer fits the adopted text")).toBeVisible();
+  await expect(page.locator(".doc .hunk").first()).toContainText("Its own last wording.");
+  await recordAction(page, "Update");
+  await expect(page.getByRole("dialog").getByLabel("Your wording").first()).toHaveValue(/Its own last wording\./);
+});
+
+test("a decided proposal in conflict says the chair reopens it, and the chair is offered that", async ({ page }) => {
+  await patch(page, (json) => conflicted(json, DECIDED));
+  await signIn(page);
+  await page.goto("/#/birthday-party/p/1");
+  await expect(
+    page.getByText(
+      "This was decided on the earlier text. The chair reopens it and closes the vote; then it can be edited onto the new text.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Reopen/ }).first()).toBeVisible();
+  for (const name of ["Update", "Update to the current text", "Edit"])
+    await expect(page.getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
+});
+
+test("an amendment its parent already holds shows what it proposed, is not put to a vote, and does not hold its parent up", async ({
+  page,
+}) => {
+  await patch(page, (json) => {
+    const base: string = birthdayParty(json).documents[0].base.text;
+    const own = proposal(json, "1").edits.bylaws;
+    Object.assign(proposal(json, "1a"), {
+      parentId: "1",
+      depth: 1,
+      edits: { bylaws: own },
+      behind: { onto: "1", result: "empty", included: { bylaws: { base, edits: own } } },
+    });
+  });
+  await signIn(page);
+  await page.goto("/#/birthday-party/p/1a");
+  await expect(page.getByText("Nothing is left to decide. Its author or the chair can withdraw it.")).toBeVisible();
+  await expect(page.locator(".doc .hunk").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Open the vote/ })).toHaveCount(0);
+  await page.goto("/#/birthday-party/p/1");
+  await expect(page.getByRole("button", { name: /^Open the vote/ }).first()).toBeVisible();
+});
+
+test("withdrawn amendments are listed last and counted apart in the heading", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, state: "withdrawn" });
+  });
+  await page.goto("/#/birthday-party/p/1");
+  await expect(page.getByRole("heading", { name: "Amendments (0) · 1 withdrawn" })).toBeVisible();
+});
+
+test("competing versions ticked on a sheet that another chair's save has overtaken are refused, not written over it", async ({
+  browser,
+  baseURL,
+}) => {
+  // One record for both chairs, answering as the Worker does: a save on another revision than the current one is refused.
+  const record = { revision: 1, dataVersion: 5, alternatives: ["4.1"] };
+  const answers: number[] = [];
+  let hold: Promise<void> | undefined; // while set, the record cannot be read again
+  const chair = async (name: string) => {
+    const page = await (await browser.newContext({ baseURL: baseURL! })).newPage();
+    await signIn(page, { name, email: `${name.toLowerCase()}@example.org` });
+    const json = await (await page.request.get("/data/snapshot.json")).json();
+    await page.route("**/api/snapshot", async (route) => {
+      await hold;
+      json.revision = record.dataVersion;
+      Object.assign(proposal(json, "4.0"), { revision: record.revision, alternatives: record.alternatives });
+      return route.fulfill({ json });
+    });
+    // No private record: the page then follows the snapshot itself.
+    await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
+    await page.route("**/api/proposal/7/alternatives", async (route) => {
+      const { expectedRev, alternatives } = route.request().postDataJSON();
+      const stale = expectedRev !== record.revision;
+      if (!stale) Object.assign(record, { revision: record.revision + 1, dataVersion: record.dataVersion + 1, alternatives });
+      answers.push(stale ? 409 : 201);
+      await route.fulfill(
+        stale
+          ? { status: 409, json: { error: "stale-revision" } }
+          : { status: 201, json: { id: "4.0", number: 7, revision: record.revision, dataVersion: record.dataVersion } },
+      );
+    });
+    await page.goto("/#/birthday-party/p/4.0");
+    await recordAction(page, "Competing versions");
+    const sheet = page.getByRole("dialog", { name: "Competing versions of #4.0" });
+    await expect(sheet).toBeVisible();
+    return { page, sheet };
+  };
+  const first = await chair("Ada");
+  await first.sheet.getByRole("checkbox", { name: /^#4\.1 / }).uncheck();
+  await first.sheet.getByRole("checkbox", { name: /^#4\.3 / }).check();
+  const second = await chair("Bea");
+  await second.sheet.getByRole("checkbox", { name: /^#4\.2 / }).check();
+  await second.sheet.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => answers).toEqual([201]);
+  // Ada's page takes in Bea's save while Ada's sheet is still open with the old ticks.
+  await first.page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(first.page.locator(".head .facts")).toContainText("#4.2");
+  let release = () => {};
+  hold = new Promise((done) => (release = done));
+  await first.sheet.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => answers).toEqual([201, 409]);
+  // Until the record has been read again there is nothing to check the ticks against, so Save waits.
+  await first.page.waitForTimeout(300);
+  await expect(first.sheet.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(answers).toEqual([201, 409]);
+  release();
+  // The sheet stays open with what Ada had ticked, says what is recorded now, and saves on a second, informed press.
+  await expect(first.sheet.getByRole("alert")).toContainText("Your ticks are kept. Recorded now: #4.1, #4.2.");
+  await expect(first.sheet.getByRole("checkbox", { name: /^#4\.1 / })).not.toBeChecked();
+  await expect(first.sheet.getByRole("checkbox", { name: /^#4\.3 / })).toBeChecked();
+  expect(record.alternatives).toEqual(["4.1", "4.2"]);
+  await first.sheet.getByRole("button", { name: "Save" }).click();
+  await expect(first.sheet).toBeHidden();
+  expect(answers).toEqual([201, 409, 201]);
+  expect(record.alternatives).toEqual(["4.3"]);
+});
+
+test("a withdrawal is refused when the proposal changed while its sheet was open, and the reason typed is kept", async ({ page }) => {
+  const json = await (await page.request.get("/data/snapshot.json")).json();
+  await signIn(page);
+  await page.route("**/api/snapshot", (route) => route.fulfill({ json }));
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
+  const sent = await mockWrites(page, [{ path: /withdraw$/, status: 409, json: { error: "stale-revision" }, times: 1 }]);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Withdraw");
+  const sheet = page.getByRole("dialog", { name: "Withdraw #4.2?" });
+  await sheet.getByLabel("Why").fill("Asked by its author.");
+  json.revision++;
+  Object.assign(proposal(json, "4.2"), { revision: 2, title: "Changed meanwhile" });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator("main h1")).toHaveText("Changed meanwhile");
+  await sheet.getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
+  await recordAction(page, "Withdraw");
+  await expect(sheet.getByLabel("Why")).toHaveValue("Asked by its author.");
+  await sheet.getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect.poll(() => sent.map((s) => s.body["expectedRev"])).toEqual([1, 2]);
+});
+
+test("Reports tells every reader what left the package with a proposal already adopted, in words true of each", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1"), DECIDED, { edits: { bylaws: [] }, behind: { onto: "adopted", result: "empty" } });
+    Object.assign(proposal(json, "1a"), DECIDED, { parentId: "1", depth: 1, behind: { onto: "1", result: "rebased" } });
+  });
+  await page.goto("/#/birthday-party/reports");
+  await expect(page.getByText(/^Left out, already in the adopted text: #1 /)).toBeVisible();
+  await expect(page.getByText(/^Left out with the proposal each amends, .*#1a .*\(amends #1\)\.$/)).toBeVisible();
 });

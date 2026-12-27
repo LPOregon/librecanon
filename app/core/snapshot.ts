@@ -254,6 +254,8 @@ export type SnapProposal = {
   /** When the wording last changed by an edit or a fold (not a rebase); absent if never revised. */
   revisedAt?: string;
   wordingRevision?: number;
+  /** When an Update last placed this same wording on a newer text (SPEC §5); absent when none has since the wording last changed. */
+  restatedAt?: string;
   parentId?: string;
   depth: number;
   alternatives: string[];
@@ -264,8 +266,8 @@ export type SnapProposal = {
   /** Document id → line edits against that document's adopted text, an amendment's ancestors' changes included (SPEC §6, §7): what Combine merges. Rebased edits when `behind`; empty for a conflict. */
   edits: Record<string, Edit[]>;
   /**
-   * Amendments only, per document: the parent's text one was written on and its own edits against that. `written`: one in conflict, so it can
-   * still be read (every document it keeps, one its parent already holds included). `included`: one already in its parent, whose `edits` are the parent's, so Edit can open on what it addressed.
+   * Per document: the text one was written on (the parent's, or for a top-level proposal the adopted text then) and its own edits against
+   * that. `written`: one in conflict, so it can still be read (every document it keeps, one its base already holds included). `included`: an amendment already in its parent, whose `edits` are the parent's, so Edit can open on what it addressed.
    */
   behind?: {
     onto: "adopted" | string;

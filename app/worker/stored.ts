@@ -648,6 +648,8 @@ export const wordingPatch =
       condition: draft.condition,
     }))
       own.set(`${path}.${key}`, value);
+    // New wording ends "restated" (`RESTATED_AT`), by the test WORDING_REV makes.
+    if (moved || JSON.stringify(draft.blanks) !== String(self["blanks_json"])) own.set(`${path}.restatedAt`, undefined);
     const out = [
       // The assembler's own subqueries, asked again now that the revision is in.
       change(

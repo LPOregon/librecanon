@@ -5,14 +5,23 @@ import {
   blankNamesIn,
   checkBlank,
   credit,
+  fillBlank,
+  fillProblem,
+  groundOf,
+  standsOn,
+  stillMarked,
   headingText,
   nextBlankName,
   openAdvice,
   placeLabel,
   readDraft,
+  sectionParts,
   sectionWording,
   touches,
   typedDirty,
+  usesOutside,
+  widened,
+  withKept,
   type Passage,
 } from "./passage";
 import { LOCAL, type Comparison } from "./workbench";
@@ -48,6 +57,10 @@ describe("readDraft", () => {
     const filed = [{ before: "a", after: "b", n: 1, id: "3" }, { before: "a", after: "b", n: -1, id: "3" }, { before: 1 }, null];
     expect(readDraft("k", 9, store(JSON.stringify({ text: "x", filed })))?.filed).toEqual([{ before: "a", after: "b", n: 1, id: "3" }]);
   });
+  it("keeps the words a passage stood on, and nothing else in their place", () => {
+    expect(readDraft("k", 9, store('{"text":"a","ground":"One."}'))?.ground).toBe("One.");
+    expect(readDraft("k", 9, store('{"text":"a","ground":1}'))).not.toHaveProperty("ground");
+  });
   it("reads a throwing storage as no draft", () => {
     expect(
       readDraft("k", 9, {
@@ -56,6 +69,39 @@ describe("readDraft", () => {
         },
       }),
     ).toBeNull();
+  });
+});
+
+describe("withKept", () => {
+  const seed = (start: number, end: number, more: object = {}) => ({ docId: "d", start, end, ...more });
+  it("opens a kept passage in place of one it holds, and the others beside it", () => {
+    const [wide, far] = [seed(1, 6), seed(9, 10)];
+    expect(withKept([seed(2, 3), seed(4, 5)], [wide, far])).toEqual({ open: [wide, far], aside: [] });
+  });
+  it("never puts a narrower one, or one over words asked for, in place of what was asked", () => {
+    const narrow = seed(2, 3);
+    expect(withKept([seed(1, 6)], [narrow])).toEqual({ open: [seed(1, 6)], aside: [narrow] });
+    const asked = seed(2, 3, { text: "Theirs." });
+    expect(withKept([asked], [seed(1, 6)])).toEqual({ open: [asked], aside: [seed(1, 6)] });
+  });
+  it("opens a kept section or strike beside the rest", () => {
+    const [section, strike] = [seed(8, 8, { section: true }), seed(10, 12, { strike: true })];
+    expect(withKept([seed(2, 3)], [section, strike]).open).toEqual([seed(2, 3), section, strike]);
+  });
+});
+
+describe("standsOn", () => {
+  // Typed on lines 3 to 5 of a parent's text, whose author then put two lines in above them.
+  const before = ["# T", "", "Alpha.", "Gamma.", "Delta."];
+  const after = ["# T", "", "New.", "Newer.", "Alpha.", "Gamma.", "Delta."];
+  it("is true only while the lines a stored passage was typed on read the same", () => {
+    expect(standsOn({ ground: "Gamma. Delta." }, before, { start: 3, end: 5 })).toBe(true);
+    expect(standsOn({ ground: "Gamma. Delta." }, after, { start: 3, end: 5 })).toBe(false);
+    expect(standsOn({ ground: "Gamma. Delta." }, before, { start: 3, end: 9 })).toBe(false);
+    expect(standsOn({}, after, { start: 3, end: 5 })).toBe(true);
+    const place = { start: 5, end: 5 };
+    expect(standsOn({ ground: groundOf(before, place) }, before, place)).toBe(true);
+    expect(standsOn({ ground: groundOf(before, place) }, after, place)).toBe(false);
   });
 });
 
@@ -68,6 +114,41 @@ describe("touches", () => {
   it("two insertions touch only at the same line", () => {
     expect(touches({ docId: "a", start: 3, end: 3 }, { docId: "a", start: 3, end: 3 })).toBe(true);
     expect(touches({ docId: "a", start: 3, end: 3 }, { docId: "a", start: 4, end: 4 })).toBe(false);
+  });
+});
+
+describe("widened", () => {
+  const lines = ["A one.", "B two.", "C three.", "D four.", "E five."];
+  it("covers every old passage and the seed, with typed text in its place", () => {
+    const olds = [
+      { start: 1, end: 2, text: "B changed." },
+      { start: 3, end: 4, text: null },
+    ];
+    expect(widened(lines, olds, { start: 2, end: 3 })).toEqual({ start: 1, end: 4, text: "B changed. C three. D four." });
+  });
+  it("has no text of its own when nothing was typed", () => {
+    const olds = [
+      { start: 1, end: 2, text: null },
+      { start: 3, end: 4, text: null },
+    ];
+    expect(widened(lines, olds, { start: 0, end: 5 })).toEqual({ start: 0, end: 5, text: null });
+  });
+  it("leaves an old passage that already holds the seed as it is", () => {
+    const old = { start: 1, end: 4, text: "Typed  by hand.\nAs is." };
+    expect(widened(lines, [old], { start: 2, end: 3 })).toEqual(old);
+  });
+  it("keeps every line of typed text longer than its range, and of two passages", () => {
+    const olds = [
+      { start: 3, end: 4, text: "D new." },
+      { start: 1, end: 2, text: "B new. And more.\n\n- an item\n- another" },
+    ];
+    expect(widened(lines, olds, { start: 0, end: 5 }).text).toBe(
+      "A one. B new. And more.\n\n- an item\n- another\nC three. D new. E five.",
+    );
+  });
+  it("leaves out struck wording and one of the blank lines around it", () => {
+    const paragraphs = ["A one.", "", "B two.", "", "C three."];
+    expect(widened(paragraphs, [{ start: 2, end: 3, text: "" }], { start: 0, end: 5 }).text).toBe("A one.\n\nC three.");
   });
 });
 
@@ -91,6 +172,27 @@ describe("typedDirty and sectionWording", () => {
   });
 });
 
+describe("a new section whose heading is typed with its wording", () => {
+  const typed = (text: string, heading = "", section: true | "article" = true) =>
+    passage({ kind: "section", seed: { docId: "d", start: 3, end: 3, section }, text, heading });
+  it("takes a heading line at the top of the wording as its heading, at the level it goes in at", () => {
+    expect(sectionParts(typed("### Candles\n\nNone are lit."))).toEqual({ heading: "Candles", text: "None are lit." });
+    expect(sectionWording(typed("## Candles\n\nNone are lit.", "", "article"))).toBe("## Candles\n\nNone are lit.");
+    expect(sectionWording(typed("# Candles\n\nNone are lit.", "", "article"))).toBe("## Candles\n\nNone are lit.");
+  });
+  it("asks for a heading when the line is of another level: a new article's first section, or a line that opens with a number sign", () => {
+    const article = "### Section 1. Name\n\nThe name.";
+    expect(sectionParts(typed(article, "", "article"))).toEqual({ heading: "", text: article });
+    expect(sectionParts(typed("# is the number sign."))).toEqual({ heading: "", text: "# is the number sign." });
+    expect(sectionWording(typed("## Candles\n\nNone."))).toBe("");
+  });
+  it("leaves the wording alone when the heading has its own box filled, or there is no heading line", () => {
+    expect(sectionParts(typed("### Lamps\n\nNone.", "Candles"))).toEqual({ heading: "Candles", text: "### Lamps\n\nNone." });
+    expect(sectionParts(typed("#1 rule: none."))).toEqual({ heading: "", text: "#1 rule: none." });
+    expect(sectionWording(typed("None are lit."))).toBe("");
+  });
+});
+
 describe("placeLabel", () => {
   const lines = ["## Platform", "", "### 3.9 Libraries", "", "One.", "Two.", "", "Three.", "", "### 3.10 Parks", "", "Four."];
   it("names the heading and the paragraph the lines sit in", () => {
@@ -110,15 +212,25 @@ describe("placeLabel", () => {
 });
 
 describe("defaultTitle", () => {
+  const titleOf = (text: string, structure: object | undefined, seed: object) =>
+    defaultTitle(
+      { documents: [{ id: "d", base: { text } }], config: { documents: [{ id: "d", structure }] } } as unknown as Parameters<
+        typeof defaultTitle
+      >[0],
+      { docId: "d", ...seed } as Parameters<typeof defaultTitle>[1],
+    );
   it("needs no article chosen for the unit's name", () => {
-    const set = {
-      documents: [{ id: "d", base: { text: "## Article I\n\n### Section 1. Name\nThe name." } }],
-      config: { documents: [{ id: "d" }] },
-    };
-    const seed = { docId: "d", start: 3, end: 3, section: "article" };
-    expect(
-      defaultTitle(set as unknown as Parameters<typeof defaultTitle>[0], seed as unknown as Parameters<typeof defaultTitle>[1]),
-    ).toMatch(/^Add a new article near /);
+    expect(titleOf("## Article I\n\n### Section 1. Name\nThe name.", undefined, { start: 4, end: 4, section: "article" })).toBe(
+      "Add a new article after Art. I",
+    );
+  });
+  it("says which rule a new one goes after, or before when it goes above the first", () => {
+    const rules = "# House Rules\n\n## 1. Living Here\n\n### 1.5 Smoking\n\nNo smoking.\n\n## 2. Shared Places\n";
+    const structure = { level1: "Section", level2: "Rule", numbering: "decimal" };
+    const after = titleOf(rules, structure, { start: 8, end: 8, section: true });
+    expect(after).toMatch(/^Add a new rule after 1\. Living Here .*1\.5/);
+    expect(titleOf(rules, structure, { start: 2, end: 2, section: "article" })).toBe("Add a new section before 1. Living Here");
+    expect(titleOf("No headings here.", structure, { start: 1, end: 1, section: true })).toBe("Add a new rule");
   });
 });
 
@@ -168,6 +280,35 @@ describe("blanks", () => {
     expect(checkBlank({ label: "x", options: [" "] })).toEqual({ error: "Give at least one option." });
     expect(checkBlank({ label: "x", options: ["y".repeat(101)] })).toHaveProperty("error");
     expect(checkBlank({ label: "x", options: Array.from({ length: 21 }, (_, i) => `o${i}`) })).toHaveProperty("error");
+  });
+  it("puts the value chosen in every use of one blank, as typed", () => {
+    expect(fillBlank("no more than [[nights]] nights, [[nights]] in all; fee [[fee]]", "nights", "21")).toBe(
+      "no more than 21 nights, 21 in all; fee [[fee]]",
+    );
+    expect(fillBlank("fee [[fee]]", "fee", "$5")).toBe("fee $5");
+    expect(fillBlank("fee [[fee]]", "fee", "$&")).toBe("fee $&");
+  });
+  it("refuses a value that would leave a marker behind", () => {
+    expect(fillProblem("21")).toBeNull();
+    expect(fillProblem("[21]")).toBeNull();
+    for (const value of ["[[nights]]", "21]]", "[[21"]) expect(fillProblem(value)).toMatch(/double brackets/);
+  });
+  it("finds a filled blank still marked anywhere in what is sent, in a document or change that is not open too", () => {
+    const texts = ["At most 21 nights.", "# Rules\n\nStay [[nights]] nights.\n"];
+    expect(stillMarked(texts, ["nights", "fee"])).toEqual(["nights"]);
+    expect(stillMarked(texts.slice(0, 1), ["nights"])).toEqual([]);
+  });
+  it("finds the lines that use a blank outside what is open, one range for sentences side by side", () => {
+    const lines = ["Stay [[n]] nights.", "Or [[n]].", "", "None.", "At most [[n]].", "Fee [[m]]."];
+    expect(usesOutside(lines, "n", [])).toEqual([
+      [0, 2],
+      [4, 5],
+    ]);
+    expect(usesOutside(lines, "n", [[0, 1]])).toEqual([
+      [1, 2],
+      [4, 5],
+    ]);
+    expect(usesOutside(lines, "n", [[0, 6]])).toEqual([]);
   });
   it("finds the names a text uses and hands out the next free one", () => {
     expect(blankNamesIn("Meet on [[B1]] or [[B3]].")).toEqual(["B1", "B3"]);

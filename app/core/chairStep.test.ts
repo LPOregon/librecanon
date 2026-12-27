@@ -74,6 +74,16 @@ test("a held-over or rejected amendment does not block its parent", () => {
   expect(step(rejected3a, "3")).toEqual({ kind: "closed", reopens: [] });
 });
 
+test("an amendment its parent already holds does not block it, and no vote is offered on what is already in the text it changes", () => {
+  const held = { "3a": { behind: { onto: "3", result: "empty" } } } as const;
+  expect(step({}, "3")).toMatchObject({ kind: "first", child: { id: "3a" } });
+  expect(step(held, "3")).toEqual({ kind: "closed", reopens: [] });
+  expect(step(held, "3a")).toEqual({ kind: "none" });
+  expect(step({ "2": { behind: { onto: "adopted", result: "empty" } } }, "2")).toEqual({ kind: "none" });
+  // A vote already open still has to be closed or recorded.
+  expect(step({ "2": { locked: true, behind: { onto: "adopted", result: "empty" } } }, "2")).toMatchObject({ kind: "open" });
+});
+
 test("a hold counts on its day and not from the day after", () => {
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA");
   const held = (to: string) => ({ stateHistory: [{ id: "1", event: "held-over" as const, by: "x", date: "2026-12-20", to }] });

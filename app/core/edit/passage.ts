@@ -9,6 +9,7 @@ import { nth } from "../notice";
 import { projectNumbering, provisionAt } from "../structuralNumbering";
 import { placesOf, unitWords } from "./sections";
 import type { Seed } from "./selection";
+import { spliceRange, wordingOf } from "./split";
 import { readMotions, type Motion } from "./motions";
 import { LOCAL, type Comparison } from "./workbench";
 
@@ -47,6 +48,13 @@ export type SavedDraft = {
   motionTarget?: string;
   motionsInvalid?: true;
   filingKey?: string;
+  /** The words the passage stood on (`groundOf`): it opens again only while they still read the same (`standsOn`). */
+  ground?: string;
+  /** The key of the first passage the editor had opened on. Unfiled proposals on one text are told apart by it. */
+  with?: string;
+  /** What the passage was: a strike, or a renamed heading. */
+  strike?: true;
+  rename?: true;
   /** "Remove this change" was pressed on this passage of an edit: it is not opened again, and the proposal's change there stays out. */
   removed?: true;
 };
@@ -82,6 +90,10 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
       ...(typeof title === "string" && { title }),
       ...(autoTitle === true && { autoTitle }),
       ...((v as { removed?: unknown }).removed === true && { removed: true as const }),
+      ...(typeof (v as { ground?: unknown }).ground === "string" && { ground: (v as { ground: string }).ground }),
+      ...(typeof (v as { with?: unknown }).with === "string" && { with: (v as { with: string }).with }),
+      ...((v as { strike?: unknown }).strike === true && { strike: true as const }),
+      ...((v as { rename?: unknown }).rename === true && { rename: true as const }),
       ...(typeof filingKey === "string" && FILING_KEY.test(filingKey) && { filingKey }),
       ...(Array.isArray(body) && {
         body: body.flatMap((b) =>
@@ -114,6 +126,51 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
 export const touches = (a: Seed, b: Seed): boolean =>
   a.docId === b.docId && (a.start === a.end && b.start === b.end ? a.start === b.start : a.start < b.end && b.start < a.end);
 
+/**
+ * One passage for `seed` and the wording passages it touches: the union of their lines, each old passage's typed text in its place.
+ * `text` is null when none had typed text. An old passage that already holds the seed is given back as it is.
+ */
+export function widened(
+  lines: readonly string[],
+  olds: ReadonlyArray<{ start: number; end: number; text: string | null }>,
+  seed: { start: number; end: number },
+): { start: number; end: number; text: string | null } {
+  const start = Math.min(seed.start, ...olds.map((o) => o.start));
+  const end = Math.max(seed.end, ...olds.map((o) => o.end));
+  const holds = olds.find((o) => o.start === start && o.end === end);
+  if (holds) return { start, end, text: holds.text };
+  if (olds.every((o) => o.text === null)) return { start, end, text: null };
+  let built = [...lines];
+  // Bottom up, so the lines above keep their numbers.
+  for (const o of [...olds].sort((a, b) => b.start - a.start)) if (o.text !== null) built = spliceRange(built, o.start, o.end, o.text);
+  return { start, end, text: wordingOf(built, start, built.length - (lines.length - end)) };
+}
+
+/** The words a passage stands on: its own lines, or for a new section the lines around the place it goes in at. */
+export const groundOf = (lines: readonly string[], { start, end }: { start: number; end: number }): string =>
+  start < end ? wordingOf(lines, start, end) : wordingOf(lines, Math.max(0, start - 2), Math.min(lines.length, start + 2));
+
+/**
+ * Whether a stored passage may open at `at`: the lines it was typed on still read the same. A parent's text can move under an amendment
+ * whose draft key stays.
+ */
+export const standsOn = ({ ground }: Pick<SavedDraft, "ground">, lines: readonly string[], at: { start: number; end: number }): boolean =>
+  ground === undefined || (at.end <= lines.length && groundOf(lines, at) === ground);
+
+/**
+ * The passages to open: the `asked` ones, each replaced by a `kept` one that holds it unless it brings words or a strike of its own,
+ * and the kept ones elsewhere. `aside`: kept ones that only overlap what is open, so they cannot stand beside it.
+ */
+export function withKept(asked: readonly Seed[], kept: readonly Seed[]): { open: Seed[]; aside: Seed[] } {
+  const holds = (k: Seed, s: Seed) => !k.section && k.start <= s.start && s.end <= k.end && touches(k, s);
+  const open = new Set(
+    asked.map((s) => (s.text !== undefined || s.strike || s.section || s.rename ? s : (kept.find((k) => holds(k, s)) ?? s))),
+  );
+  const aside: Seed[] = [];
+  for (const k of kept) if (!open.has(k)) [...open].some((o) => touches(o, k)) ? aside.push(k) : open.add(k);
+  return { open: [...open], aside };
+}
+
 /** The person has typed something that differs from the wording it replaces (`current`). */
 export const typedDirty = (p: Passage, current: string): boolean =>
   p.kind === "section" ? p.heading !== "" || p.text !== "" : p.text !== null && p.text !== current;
@@ -124,28 +181,41 @@ export const headingText = (heading: string): string =>
     .replace(/^#+\s*/, "")
     .replace(/\s+/g, " ");
 
+/**
+ * A new section's heading and text. A heading line of its own level typed at the top of the wording is its heading while the heading's
+ * own box is empty; one of another level (a new article's first section) stays in the wording.
+ */
+export const sectionParts = (p: Pick<Passage, "heading" | "text" | "seed">): { heading: string; text: string } => {
+  const text = (p.text ?? "").trim();
+  const heading = headingText(p.heading);
+  const typed = heading ? null : (p.seed.section === "article" ? /^##? +(\S.*)(?:\n|$)/ : /^### +(\S.*)(?:\n|$)/).exec(text);
+  return typed ? { heading: headingText(typed[1]!), text: text.slice(typed[0].length).trim() } : { heading, text };
+};
+
 /** A new section as Markdown: its heading at the level its seed asks for, then its text. Empty until it has a heading. */
 export const sectionWording = (p: Passage): string => {
-  const h = headingText(p.heading);
-  const t = (p.text ?? "").trim();
+  const { heading: h, text: t } = sectionParts(p);
   return h ? `${p.seed.section === "article" ? "##" : "###"} ${h}${t ? `\n\n${t}` : ""}` : "";
 };
 
-/** A new proposal's starting title, "Change to Art. V §2" ("Strike …", "Add a new section near …"), from where its first passage sits in the adopted text. */
+/** A new proposal's starting title, "Change to Art. V §2" ("Strike …", "Add a new section after …"), from where its first passage sits in the adopted text. */
 export function defaultTitle(set: Pick<SetSnapshot, "documents" | "config">, seed: Seed | undefined): string {
   const doc = seed && set.documents.find((d) => d.id === seed.docId);
   if (!seed || !doc) return "";
-  const [first] = articlesTouched(
-    splitlines(doc.base.text),
-    [[seed.start, seed.end, []]],
-    subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure),
-  );
-  if (!first) return "";
   const structure = set.config.documents.find((c) => c.id === doc.id)?.structure;
+  const lines = splitlines(doc.base.text);
+  const at = (start: number, end: number) => articlesTouched(lines, [[start, end, []]], subUnitOf(structure))[0];
+  const first = at(seed.start, seed.end);
+  if (!first) return "";
   if (seed.strike) return `Strike ${shortCite(first)}`;
   if (seed.section) {
     const word = unitWords(structure)[seed.section === "article" ? "top" : "sub"];
-    return `Add a new ${word} near ${shortCite(first)}`;
+    // A whole article goes after the one above it, not after that one's last section.
+    const above = shortCite(seed.section === "article" ? { ...first, section: "" } : first);
+    if (above) return `Add a new ${word} after ${above}`;
+    const next = placesOf(lines).find((p) => p.line >= seed.start);
+    const below = next && at(next.line, next.line + 1);
+    return `Add a new ${word}${below ? ` before ${shortCite(below)}` : ""}`;
   }
   return `Change to ${shortCite(first)}`;
 }
@@ -233,6 +303,32 @@ export function checkBlank(card: { label: string; options: readonly string[] }):
 
 /** The `[[names]]` a text already uses. */
 export const blankNamesIn = (text: string): string[] => [...text.matchAll(/\[\[([^[\]]+)\]\]/g)].map((m) => m[1]!);
+
+/** `text` with `value` in every `[[name]]`; other blanks stay. */
+export const fillBlank = (text: string, name: string, value: string): string => text.split(`[[${name}]]`).join(value);
+
+/** What is wrong with a value for a blank: double brackets would be read as another blank, which nobody could fill. */
+export const fillProblem = (value: string): string | null => (/\[\[|\]\]/.test(value) ? "Write the value without double brackets." : null);
+
+/** Those of `names` whose marker is still in one of `texts`. */
+export const stillMarked = (texts: readonly string[], names: readonly string[]): string[] =>
+  names.filter((name) => texts.some((t) => t.includes(`[[${name}]]`)));
+
+/** The lines that use `[[name]]` outside the `open` ranges, sentences side by side as one range. */
+export function usesOutside(
+  lines: readonly string[],
+  name: string,
+  open: ReadonlyArray<readonly [number, number]>,
+): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  lines.forEach((line, i) => {
+    if (!line.includes(`[[${name}]]`) || open.some(([a, b]) => a <= i && i < b)) return;
+    const last = out.at(-1);
+    if (last?.[1] === i) last[1] = i + 1;
+    else out.push([i, i + 1]);
+  });
+  return out;
+}
 
 /** The first `B1`, `B2`, … that none of `used` has taken. */
 export const nextBlankName = (used: ReadonlySet<string>): string => {

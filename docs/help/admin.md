@@ -11,7 +11,7 @@ The adopted text changes only when the organization adopts amendments; Admin imp
 
 ## Who uses this
 
-- A **chair** manages the people and the committee settings of their own committee.
+- A **chair** manages the people of their own committee and can change the date of its convention in **Committee settings**; the other settings there are an admin's.
 - An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups, **Adopted text changed** (the organization adopted new text during the year) and **New term**. An admin does not need a role in a document set to do this.
 - A **founding chair**, invited by an admin, sets up one new document set and chairs it.
 
@@ -98,5 +98,6 @@ When the cycle closes, note what became of each proposal: its page then shows th
 A carried proposal becomes a new proposal in the new cycle that cites the old one, and is brought up to date with **Update**.
 A closed proposal keeps its decisions, placement and number as recorded.
 The committee's quorum and recommendation rules stay as they are; change them in **Committee settings**.
+Published editions start again at Draft 1, and the closed year's move to **Previous years** on Reports.
 After a new term, everyone with a current role can read the earlier committee's working record, so the next committee can pick up its work.
 An outgoing member whose role is cleared loses that access; the cycle archive downloaded at the new term keeps all of it.

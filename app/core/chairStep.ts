@@ -76,11 +76,15 @@ export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefin
     return { kind: "decided", standing, count: countOf(standing).tally ?? null, fold };
   }
   if (!chair && !p.locked) return { kind: "none" };
+  // What it would change already reads that way, so there is nothing to vote on.
+  if (!p.locked && p.behind?.result === "empty") return { kind: "none" };
   const { unfolded, undecided } = foldState(set, openAmendments(set, p));
   if (unfolded[0]) return { kind: "first", child: unfolded[0], why: "fold" };
   // Adopting an amendment folds it, which would strand an undecided one below, so there a held-over one blocks as well.
   // An open vote anywhere below blocks too, held over or not: the Worker refuses a result here as `amendment-pending`.
-  const blocking = undecided.find((c) => p.parentId !== undefined || !heldNow(set, c)) ?? votedBelow(set, p);
+  // One this wording already holds waits for nothing, except below an amendment, whose folding the Worker refuses over any undecided one.
+  const blocking =
+    undecided.find((c) => p.parentId !== undefined || (!heldNow(set, c) && c.behind?.result !== "empty")) ?? votedBelow(set, p);
   if (blocking) return { kind: "first", child: blocking, why: "decide" };
   const reopens = reopensAbove(set, p);
   if (p.locked || (meeting && !reopens.length)) return { kind: "open", chair, outcomes, reopens };

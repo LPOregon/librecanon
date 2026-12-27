@@ -98,6 +98,19 @@ const created = async (res: Response) => {
 };
 
 describe("supplying and accepting a rationale after the vote", () => {
+  it("survives an Update of the decided proposal, and one supplied afterwards on what the page is told is accepted", async () => {
+    const decision = await recommended();
+    const first = await created(await submit(decision));
+    expect((await accept(first, decision)).status).toBe(201);
+    await setDocument(t.db, "birthday-party", "bylaws", `${BASE}\nThree.\n`);
+    expect((await call("/api/proposal/1/rebase", { set: "birthday-party", expectedRev: 1 }, CHAIR)).status).toBe(201);
+    const view = await json(await read(CHAIR));
+    expect(view).toMatchObject({ decision: String(decision), revision: 1, current: { Justification: String(first) } });
+    expect((view["rationales"] as Array<{ state: string }>).map((r) => r.state)).toEqual(["accepted"]);
+    const second = await created(await submit(decision, { revision: view["revision"], expected: first, text: "Better still." }));
+    expect((await accept(second, decision, { revision: view["revision"] })).status).toBe(201);
+  });
+
   it("stores a second member's text and the chair's acceptance with server attribution, and changes nothing that was voted", async () => {
     const decision = await recommended();
     const before = await record();

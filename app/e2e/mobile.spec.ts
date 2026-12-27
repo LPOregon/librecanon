@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signIn } from "./helpers";
+import { patch, signIn } from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -74,7 +74,17 @@ test("the article filter shows its whole value and the status chips wrap", async
 });
 
 test("a strip that still scrolls sideways fades at the edge", async ({ page }) => {
-  await page.goto("/#/lp-national/text");
+  await page.setViewportSize({ width: 768, height: 1024 }); // phones wrap the document names instead
+  await patch(page, (json) => {
+    const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
+    const [config, doc] = [set.config.documents[0], set.documents[0]];
+    const titles = ["Standing Rules of the Convention", "Judicial Committee Rules of Procedure", "Platform and Statement of Principles"];
+    titles.forEach((title, i) => {
+      set.config.documents.push({ ...config, id: `extra${i}`, title });
+      set.documents.push({ ...doc, id: `extra${i}` });
+    });
+  });
+  await page.goto("/#/birthday-party/text");
   const row = page.locator(".scroll-x").first();
   await expect(row).toBeVisible();
   expect(await row.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);

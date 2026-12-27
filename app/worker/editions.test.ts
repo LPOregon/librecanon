@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { editionDecisionText, editionOutput } from "../core/editionOutput";
 import { diffEditions } from "../core/report";
 import { ANONYMOUS } from "../core/redact";
@@ -22,7 +22,7 @@ const actor = async (email: string, roles: Record<string, string>, admin = false
 const draft = {
   set: "birthday-party",
   expectedRevision: 1,
-  slug: "draft-1",
+  slug: "2027-draft-1",
   title: "Town hall draft",
   date: "2026-11-14",
   designation: "draft",
@@ -89,7 +89,7 @@ it("publishes an edition covering a proposal under an exceptional procedure that
   const stored = await t.db.prepare("SELECT snapshot_json FROM editions WHERE set_id = 'strict'").first<{ snapshot_json: string }>();
   expect(stored!.snapshot_json).toContain('"procedure":{"label":"Exceptional procedure","detail":"Three-fourths."}');
   expect((await restore(await exportArchive("strict@example.org"), "strict@example.org")).status).toBe(201);
-  const back = (await (await handleRead(new Request(`${ORIGIN}/api/editions/strict/draft-1`), deps()))!.json()) as EditionDoc;
+  const back = (await (await handleRead(new Request(`${ORIGIN}/api/editions/strict/2027-draft-1`), deps()))!.json()) as EditionDoc;
   expect(back.proposals[0]!.procedure).toEqual({ label: "Exceptional procedure", detail: "Three-fourths." });
 });
 
@@ -103,7 +103,7 @@ it("never freezes a machine review into an edition", async () => {
   expect((await publish())?.status).toBe(201);
   const stored = await t.db.prepare("SELECT snapshot_json FROM editions").first<{ snapshot_json: string }>();
   expect(stored!.snapshot_json).not.toContain("REVIEW-TEXT-MARKER");
-  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`), deps()))!;
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/2027-draft-1`), deps()))!;
   expect(await res.text()).not.toContain("REVIEW-TEXT-MARKER");
 });
 
@@ -112,7 +112,7 @@ it("publishes one immutable readable edition for simultaneous confirmations", as
   expect(responses.map((r) => r?.status).sort()).toEqual([201, 409]);
   expect(await count()).toBe(1);
   expect(await version()).toBe(2);
-  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`), deps()))!;
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/2027-draft-1`), deps()))!;
   expect(res.status).toBe(200);
   const doc = await json(res);
   expect(doc).toMatchObject({ package: ["2"], date: draft.date, publishedAt: NOW, composite: { included: true } });
@@ -126,22 +126,22 @@ it("reads, supplements and exports a published edition with passed-first wording
   await t.db.prepare("UPDATE proposals SET passed_first = '2026' WHERE id = '2'").run();
   await t.db.prepare("UPDATE members SET admin = 1").run();
 
-  expect((await publish({ designation: "final", slug: "final" })).status).toBe(201);
-  const final = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/final`), deps()))!;
+  expect((await publish({ designation: "final", slug: "2027-final" })).status).toBe(201);
+  const final = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/2027-final`), deps()))!;
   expect.soft(final.status).toBe(200);
   expect.soft(await json(final)).toMatchObject({ proposals: [{ id: "2", passedFirst: "2026" }] });
 
-  const supplement = await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" });
+  const supplement = await publish({ expectedRevision: 2, designation: "supplement", slug: "2027-supplement-1" });
   expect.soft(supplement.status).toBe(201);
-  const next = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/supplement-1`), deps()))!;
+  const next = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/2027-supplement-1`), deps()))!;
   expect.soft(await json(next)).toMatchObject({
     proposals: [{ id: "2", passedFirst: "2026" }],
-    supplement: { final: "final", previous: "final", changed: [], removed: [] },
+    supplement: { final: "2027-final", previous: "2027-final", changed: [], removed: [] },
   });
   const archive = (await exportArchive(chair)) as { editions: { slug: string; snapshot_json: string }[] };
   expect(archive.editions.map(({ slug, snapshot_json }) => ({ slug, proposals: JSON.parse(snapshot_json).proposals }))).toMatchObject([
-    { slug: "final", proposals: [{ id: "2", passedFirst: "2026" }] },
-    { slug: "supplement-1", proposals: [{ id: "2", passedFirst: "2026" }] },
+    { slug: "2027-final", proposals: [{ id: "2", passedFirst: "2026" }] },
+    { slug: "2027-supplement-1", proposals: [{ id: "2", passedFirst: "2026" }] },
   ]);
 });
 
@@ -198,11 +198,11 @@ it("refuses members, other-set chairs, admins without the chair role, and demote
 it("rejects invalid dates, stale previews and out-of-sequence designations", async () => {
   expect((await publish({ date: "2026-02-29" }))?.status).toBe(400);
   expect((await publish({ expectedRevision: 2 }))?.status).toBe(409);
-  expect((await publish({ designation: "supplement", slug: "supplement-1" }))?.status).toBe(409);
-  expect((await publish({ designation: "final", slug: "final" }))?.status).toBe(201);
-  expect((await publish({ expectedRevision: 2, designation: "final", slug: "final" }))?.status).toBe(409);
+  expect((await publish({ designation: "supplement", slug: "2027-supplement-1" }))?.status).toBe(409);
+  expect((await publish({ designation: "final", slug: "2027-final" }))?.status).toBe(201);
+  expect((await publish({ expectedRevision: 2, designation: "final", slug: "2027-final" }))?.status).toBe(409);
   expect((await publish({ expectedRevision: 2 }))?.status).toBe(409);
-  expect((await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" }))?.status).toBe(201);
+  expect((await publish({ expectedRevision: 2, designation: "supplement", slug: "2027-supplement-1" }))?.status).toBe(201);
   expect(await version()).toBe(3);
 });
 
@@ -218,7 +218,7 @@ it("archives the exact historical bases and refuses a corrupt base without repla
 
   const response = await publish();
   expect(response.status, await response.clone().text()).toBe(201);
-  const url = `${ORIGIN}/api/editions/birthday-party/draft-1`;
+  const url = `${ORIGIN}/api/editions/birthday-party/2027-draft-1`;
   const load = async (d = deps()) => (await handleRead(new Request(url), d))!.json() as Promise<EditionDoc>;
   const original = await load();
   expect(original.baseTexts[oldSha]).toBe("Earlier adopted text.\n");
@@ -337,19 +337,19 @@ it("archives the exact historical bases and refuses a corrupt base without repla
 });
 
 it("tracks changes relative to the preceding supplement independently of packet dates", async () => {
-  const final = await publish({ designation: "final", slug: "final" });
+  const final = await publish({ designation: "final", slug: "2027-final" });
   expect(final.status).toBe(201);
   await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Forty days.\n" } });
-  const first = await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" });
+  const first = await publish({ expectedRevision: 2, designation: "supplement", slug: "2027-supplement-1" });
   expect(first.status, await first.clone().text()).toBe(201);
-  const second = await publish({ expectedRevision: 3, date: "2026-01-03", designation: "supplement", slug: "supplement-2" });
+  const second = await publish({ expectedRevision: 3, date: "2026-01-03", designation: "supplement", slug: "2027-supplement-2" });
   expect(second.status, await second.clone().text()).toBe(201);
   for (const [slug, previous, changed] of [
-    ["supplement-1", "final", ["2"]],
-    ["supplement-2", "supplement-1", []],
+    ["2027-supplement-1", "2027-final", ["2"]],
+    ["2027-supplement-2", "2027-supplement-1", []],
   ] as const) {
     const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/${slug}`), deps()))!;
-    expect(await json(res)).toMatchObject({ supplement: { final: "final", previous, changed } });
+    expect(await json(res)).toMatchObject({ supplement: { final: "2027-final", previous, changed } });
   }
 });
 
@@ -357,7 +357,9 @@ it("a supplement lists a recommendation now printed as a minority report as remo
   const wording = { bylaws: "Forty days.\n" };
   await addProposal(t.db, { id: "3", number: 3, changes: wording, status: "recommended", lock: "decided" });
   await addStatusEvent(t.db, { proposal: "3", status: "recommended", boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } });
-  expect((await publish({ designation: "final", slug: "final", composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  expect((await publish({ designation: "final", slug: "2027-final", composite: { included: false, reason: "Alternatives" } })).status).toBe(
+    201,
+  );
   // #2 is no longer recommended and is now a report on its own decision; #4 was never recommended and is declared the same way.
   for (const [id, number, rev] of [
     ["2", 2, 2],
@@ -371,9 +373,9 @@ it("a supplement lists a recommendation now printed as a minority report as remo
       status: "discussing",
       minorityReport: { for: id, signers: [{ name: "Ada" }] },
     });
-  const next = await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" });
+  const next = await publish({ expectedRevision: 2, designation: "supplement", slug: "2027-supplement-1" });
   expect(next.status, await next.clone().text()).toBe(201);
-  const doc = await read("supplement-1");
+  const doc = await read("2027-supplement-1");
   expect(doc.proposals.map((p) => p.id)).toEqual(["3", "2", "4"]);
   expect(editionOutput(doc, "supplement", true)).toContain("Removed from the recommended proposals: #2\n");
 });
@@ -388,7 +390,7 @@ it("re-evaluates visibility even when a public response is cached for this slug"
       store.set(key, response.clone());
     },
   };
-  const request = new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`);
+  const request = new Request(`${ORIGIN}/api/editions/birthday-party/2027-draft-1`);
   const d = deps({ cache, engine: "edition-test", verify: async () => new Response(null, { status: 401 }) });
   const publicRead = (await handleRead(request, d))!;
   expect(editionOutput(await publicRead.json(), "report", false)).toContain("Chair Person");
@@ -459,8 +461,8 @@ it("keeps an earlier edition's count after a correction, and the next edition sh
       )
     ).status,
   ).toBe(201);
-  expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
-  const [d1, d2] = [await read("draft-1"), await read("draft-2")];
+  expect((await publish({ slug: "2027-draft-2", expectedRevision: 3 })).status).toBe(201);
+  const [d1, d2] = [await read("2027-draft-1"), await read("2027-draft-2")];
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).toContain("4 yes, 1 no, 0 abstain");
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).not.toContain("corrected");
   expect(editionDecisionText(d2.proposals[0]!, d2.proposals[0]!.statusHistory[0]!)).toContain("3 yes, 2 no, 0 abstain · count corrected");
@@ -515,12 +517,12 @@ it("prints the count first recorded, each correction, and which placement applie
     expect(report).toMatch(/Standing decision · Recommended · 8 yes, 1 no, 0 abstain/);
     expect(report).toMatch(/Placement vote in effect · Move #2\? · to the if-time-permits list · carried · 3 yes, 2 no, 0 abstain/);
   };
-  check(await read("draft-1"));
-  expect(editionOutput(await read("draft-1"), "report", false)).toContain(
+  check(await read("2027-draft-1"));
+  expect(editionOutput(await read("2027-draft-1"), "report", false)).toContain(
     "Roll call as first recorded: Roll Voter: yes\n\nCount corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain",
   );
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
-  const redacted = await read("draft-1");
+  const redacted = await read("2027-draft-1");
   check(redacted);
   for (const hidden of ["Chair Person", "Roll Voter", "Roll call"]) expect(editionOutput(redacted, "report", false)).not.toContain(hidden);
 });
@@ -528,8 +530,8 @@ it("prints the count first recorded, each correction, and which placement applie
 it("lists a reserve placement between editions as a placement change", async () => {
   expect((await publish()).status).toBe(201);
   expect((await place("reserve", true)).status).toBe(201);
-  expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
-  expect(diffEditions(await read("draft-1"), await read("draft-2")).changed).toEqual([
+  expect((await publish({ slug: "2027-draft-2", expectedRevision: 3 })).status).toBe(201);
+  expect(diffEditions(await read("2027-draft-1"), await read("2027-draft-2")).changed).toEqual([
     { id: "2", reasons: ["decision record changed", "placement changed"] },
   ]);
 });
@@ -540,10 +542,10 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   expect((await publish({ composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
   expect((await place("cut", false)).status).toBe(201);
   const failed = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
-  expect((await publish({ slug: "draft-2", expectedRevision: 3, composite: { included: false, reason: "Alternatives" } })).status).toBe(
-    201,
-  );
-  expect((await read("draft-2")).package).toEqual(["2", "3"]);
+  expect(
+    (await publish({ slug: "2027-draft-2", expectedRevision: 3, composite: { included: false, reason: "Alternatives" } })).status,
+  ).toBe(201);
+  expect((await read("2027-draft-2")).package).toEqual(["2", "3"]);
   expect((await place("cut", true, failed)).status).toBe(201);
   // Losing the wording binding of an already removed item does not block the remaining package.
   await t.db.prepare("UPDATE status_events SET bound_rev = NULL WHERE proposal_id = '2' AND event_kind = 'status'").run();
@@ -563,10 +565,10 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
     .prepare("UPDATE status_events SET roll_json = ? WHERE proposal_id = '2' AND event_kind = 'status'")
     .bind(JSON.stringify([{ member: "Roll Voter", vote: "yes" }]))
     .run();
-  expect((await publish({ slug: "draft-3", expectedRevision: 5, composite: { included: false, reason: "Alternatives" } })).status).toBe(
-    201,
-  );
-  const [d1, d3] = [await read("draft-1"), await read("draft-3")];
+  expect(
+    (await publish({ slug: "2027-draft-3", expectedRevision: 5, composite: { included: false, reason: "Alternatives" } })).status,
+  ).toBe(201);
+  const [d1, d3] = [await read("2027-draft-1"), await read("2027-draft-3")];
   expect(d1.package).toEqual(["2", "3"]);
   expect(d3.package).toEqual(["3"]);
   // The frozen appendix: the cut item and the vote that removed it; earlier editions have none.
@@ -587,20 +589,20 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   expect(report).toMatch(
     /## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4 yes, 1 no, 0 abstain[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3 yes, 2 no, 0 abstain[^\n]*\n\nWith its amendments #2\.1 /,
   );
-  const diff = diffEditions(await read("draft-2"), d3);
+  const diff = diffEditions(await read("2027-draft-2"), d3);
   expect(diff).toMatchObject({ cut: { "2": "2" }, cutNew: ["2"], cutChanged: [], cutDropped: [] });
-  expect(diffEditions(d1, await read("draft-2"))).toMatchObject({ cut: {}, cutNew: [], cutChanged: [], cutDropped: [] });
+  expect(diffEditions(d1, await read("2027-draft-2"))).toMatchObject({ cut: {}, cutNew: [], cutChanged: [], cutDropped: [] });
   // Withdrawn after its cut: the next edition no longer lists it, and the comparison says so.
   await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = '2'").run();
-  expect((await publish({ slug: "draft-4", expectedRevision: 6, composite: { included: false, reason: "Alternatives" } })).status).toBe(
-    201,
-  );
-  const d4 = await read("draft-4");
+  expect(
+    (await publish({ slug: "2027-draft-4", expectedRevision: 6, composite: { included: false, reason: "Alternatives" } })).status,
+  ).toBe(201);
+  const d4 = await read("2027-draft-4");
   expect(d4.cut).toBeUndefined();
   expect(diffEditions(d3, d4)).toMatchObject({ cutNew: [], cutChanged: [], cutDropped: ["2"] });
   expect(editionOutput(d3, "notice", true)).not.toContain("Removed from the report");
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
-  const redacted = await read("draft-3");
+  const redacted = await read("2027-draft-3");
   expect(redacted.cut?.[0]?.vote.by).toBe(ANONYMOUS);
   expect(redacted.cut?.[0]?.decision.by).toBe(ANONYMOUS);
   expect(JSON.stringify(redacted.cut)).not.toMatch(/Roll Voter|Chair Person/);
@@ -612,9 +614,9 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
   expect((await place("cut", true)).status).toBe(201);
   const vote = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
   const omit = { composite: { included: false, reason: "Alternatives" } };
-  expect((await publish({ designation: "final", slug: "final", expectedRevision: 2, ...omit })).status).toBe(201);
-  expect((await publish({ designation: "supplement", slug: "supplement-1", expectedRevision: 3, ...omit })).status).toBe(201);
-  const unchanged = await read("supplement-1");
+  expect((await publish({ designation: "final", slug: "2027-final", expectedRevision: 2, ...omit })).status).toBe(201);
+  expect((await publish({ designation: "supplement", slug: "2027-supplement-1", expectedRevision: 3, ...omit })).status).toBe(201);
+  const unchanged = await read("2027-supplement-1");
   expect(unchanged.supplement?.changed).toEqual([]);
   expect(editionOutput(unchanged, "supplement", true)).not.toContain("Removed from the report");
   expect(editionOutput(unchanged, "report", true)).toContain("Removed from the report");
@@ -634,8 +636,8 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
       )
     ).status,
   ).toBe(201);
-  expect((await publish({ designation: "supplement", slug: "supplement-2", expectedRevision: 5, ...omit })).status).toBe(201);
-  const corrected = await read("supplement-2");
+  expect((await publish({ designation: "supplement", slug: "2027-supplement-2", expectedRevision: 5, ...omit })).status).toBe(201);
+  const corrected = await read("2027-supplement-2");
   expect(corrected.supplement?.changed).toEqual(["2"]);
   expect(editionOutput(corrected, "supplement", true)).toMatch(
     /## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3 yes, 2 no, 0 abstain to 3 yes, 1 no, 1 abstain/,
@@ -646,7 +648,7 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
 it("marks a reserve item in the edition and keeps it in the Notice under If time permits", async () => {
   expect((await place("reserve", true)).status).toBe(201);
   expect((await publish({ expectedRevision: 2 })).status).toBe(201);
-  const d1 = await read("draft-1");
+  const d1 = await read("2027-draft-1");
   expect(d1.proposals.find((p) => p.id === "2")!.placement).toBe("reserve");
   expect(d1.proposals[0]!.placementHistory![0]).toMatchObject({ question: "Move #2?", placement: "reserve", carried: true });
   const notice = editionOutput(d1, "notice", true);
@@ -686,8 +688,8 @@ it("freezes the accepted rationale with its acceptor; a later correction reaches
   const correction = await submit("Thirty days matches the notice rule.", first);
   await accept(correction);
   await submit("SENTINEL pending wording.", correction);
-  expect((await publish({ slug: "draft-2", expectedRevision: 7 })).status).toBe(201);
-  const [d1, d2] = [await read("draft-1"), await read("draft-2")];
+  expect((await publish({ slug: "2027-draft-2", expectedRevision: 7 })).status).toBe(201);
+  const [d1, d2] = [await read("2027-draft-1"), await read("2027-draft-2")];
   expect(d1.proposals[0]!.body).toEqual([{ heading: "Justification", text: "Thirty days gives members time." }]);
   expect(d1.proposals[0]!.rationales).toEqual([
     expect.objectContaining({ heading: "Justification", acceptedBy: "Pat Member", acceptedAt: NOW }),
@@ -729,10 +731,10 @@ const storeClosing = async (over: Record<string, unknown>) => {
 it("reads the closing lists and the meeting of a frozen edition, for the redacted public view too", async () => {
   expect((await publish()).status).toBe(201);
   await storeClosing({ declined: [{ ...closing.declined[0], by: "Private recorder" }] });
-  expect(await read("draft-1")).toMatchObject(closing);
+  expect(await read("2027-draft-1")).toMatchObject(closing);
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
   const anonymous = deps({ verify: async () => new Response(null, { status: 401 }) });
-  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`), anonymous))!;
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/2027-draft-1`), anonymous))!;
   const doc = (await res.json()) as EditionDoc & EditionExtras;
   expect({ declined: doc.declined, held: doc.held, meeting: doc.meeting }).toEqual(closing);
   expect(JSON.stringify(doc)).not.toMatch(/Private recorder|Chair Person/);
@@ -757,13 +759,13 @@ it("publishes a declined and a held-over proposal and reads them back", async ()
   for (const today of ["2026-11-15", "2026-11-19", "2026-02-30", 7]) expect(await json(await send(today))).toEqual({ error: "bad-date" });
   // A US evening: the publisher's day is the day before the Worker's (NOW), and counts.
   expect((await send("2026-11-16")).status).toBe(201);
-  const doc = (await read("draft-1")) as EditionDoc & EditionExtras;
+  const doc = (await read("2027-draft-1")) as EditionDoc & EditionExtras;
   expect(doc.declined).toEqual([expect.objectContaining({ id: "5", statusLabel: "Not recommended" })]);
   expect(doc.held).toEqual([{ id: "6", title: expect.any(String), statusLabel: "Discussing", to: "2026-11-17" }]);
   expect(doc.meeting).toEqual({ name: "Convention", date: "2026-11-16" });
   // With no day sent, the Worker's own.
-  expect((await publish({ expectedRevision: await version(), slug: "draft-2" })).status).toBe(201);
-  const later = (await read("draft-2")) as EditionDoc & EditionExtras;
+  expect((await publish({ expectedRevision: await version(), slug: "2027-draft-2" })).status).toBe(201);
+  const later = (await read("2027-draft-2")) as EditionDoc & EditionExtras;
   expect([later.held, later.meeting]).toEqual([undefined, undefined]);
 });
 
@@ -777,15 +779,80 @@ it("drops a malformed closing list or meeting on read, and a backup holding one 
     held: [{ ...closing.held[0], to: 7 }],
     meeting: "soon",
   });
-  for (const key of ["declined", "held", "meeting"]) expect(await read("draft-1")).not.toHaveProperty(key);
+  for (const key of ["declined", "held", "meeting"]) expect(await read("2027-draft-1")).not.toHaveProperty(key);
   await storeClosing({
     declined: [{ ...closing.declined[0], date: "yesterday" }],
     held: [{ ...closing.held[0], to: "2026-02-30" }],
     meeting: { name: "Convention", date: "Call 555-0100" },
   });
-  const doc = await read("draft-1");
+  const doc = await read("2027-draft-1");
   for (const key of ["declined", "held", "meeting"]) expect(doc).not.toHaveProperty(key);
   expect((await restore(await exportArchive(chair), chair)).status).toBe(400);
   expect((await restore(good, chair)).status).toBe(201);
-  expect(await read("draft-1")).toMatchObject(closing);
+  expect(await read("2027-draft-1")).toMatchObject(closing);
+});
+
+describe("an edition belongs to its year", () => {
+  const omit = { composite: { included: false, reason: "Not needed" } };
+  /** The year's close as the admin sends it: #2 passed once and is carried to be ratified, so the new year has a package. */
+  const newTerm = async () => {
+    await t.db.prepare("UPDATE members SET admin = 1").run();
+    const res = await call(
+      "/api/admin/new-term",
+      {
+        set: "birthday-party",
+        expectedDataVersion: await version(),
+        expected: { cycle: "2027" },
+        cycle: "2028",
+        rows: [{ number: 2, outcome: "carry", ratifyStatus: "recommended" }],
+      },
+      chair,
+    );
+    expect(res.status, await res.clone().text()).toBe(201);
+  };
+  const send = async (over: Record<string, unknown>) => publish({ expectedRevision: await version(), ...omit, ...over });
+
+  it("starts the new year at Draft 1 after a year that had its Final, and leaves last year's edition as it was", async () => {
+    expect((await send({ designation: "final", slug: "2027-final" })).status).toBe(201);
+    const stored = () => t.db.prepare("SELECT * FROM editions WHERE slug = '2027-final'").first();
+    const served = async () => (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/2027-final`), deps()))!.text();
+    const [row, text] = [await stored(), await served()];
+    await newTerm();
+
+    const early = await send({ designation: "supplement", slug: "2028-supplement-1" });
+    expect([early.status, await json(early)]).toEqual([409, { error: "edition-sequence" }]);
+    for (const [designation, slug] of [
+      ["supplement", "2027-supplement-1"],
+      ["draft", "2027-draft-1"],
+      ["draft", "draft-1"],
+    ]) {
+      const old = await send({ designation, slug });
+      expect([slug, old.status, await json(old)]).toEqual([slug, 409, { error: "edition-sequence" }]);
+    }
+    expect(await count()).toBe(1);
+
+    const first = await send({ slug: "2028-draft-1" });
+    expect(first.status, await first.clone().text()).toBe(201);
+    expect(await read("2028-draft-1")).toMatchObject({ slug: "2028-draft-1", cycle: "2028", designation: "draft" });
+    expect(await stored()).toEqual(row);
+    expect(await served()).toBe(text);
+  });
+
+  it("a supplement follows its own year's Final and preceding edition, whatever another year published since", async () => {
+    expect((await send({ designation: "final", slug: "2027-final" })).status).toBe(201);
+    await newTerm();
+    expect((await send({ designation: "final", slug: "2028-final" })).status).toBe(201);
+    // Last year's rows read as the newest: only the year in the slug keeps them out.
+    await t.db.prepare("UPDATE editions SET published_at = '2099-01-01T00:00:00.000Z' WHERE slug = '2027-final'").run();
+    const next = await send({ designation: "supplement", slug: "2028-supplement-1" });
+    expect(next.status, await next.clone().text()).toBe(201);
+    expect(await read("2028-supplement-1")).toMatchObject({
+      supplement: { final: "2028-final", previous: "2028-final", changed: [], removed: [] },
+    });
+  });
+
+  it("refuses a slug outside the table's characters as a bad request", async () => {
+    for (const slug of ["-2027-draft-1", "2027/draft-1", "2027-Draft-1", "2027-draft-0", "2027-report-1", `${"9".repeat(600)}-draft-1`])
+      expect([slug, (await publish({ slug })).status]).toEqual([slug, 400]);
+  });
 });

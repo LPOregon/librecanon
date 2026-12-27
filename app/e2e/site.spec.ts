@@ -186,7 +186,7 @@ test("the sample shows what the page promises: each kind of decision, the report
   await expect(main).toContainText("Reopened · the decision of 9 Dec 2026");
 
   await page.goto("./demo/#/birthday-party/p/A.a1");
-  await expect(main).toContainText("Out of date: based on older wording");
+  await expect(main).toContainText("No longer fits #A");
 
   await page.goto("./demo/#/birthday-party/p/A");
   await page.getByRole("button", { name: "Show every revision" }).click();

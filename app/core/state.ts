@@ -44,6 +44,13 @@ export const lastSitting = atom<{ set: string; date: string; ballot: string } | 
 
 /** The route of a screen just entered by in-app navigation, so the shell can move focus there; never set by the first load. */
 export const arrived = atom<Route | null>(null);
+/** The document last read on Text, by set, when it is not the set's first: links back to Text name it. In memory only. */
+export const lastDoc = atom<Readonly<Record<string, string | undefined>>>({});
+/** Text at the document last read. The link names it, so an address without a document always means the first and Back works. */
+export const textRoute = (set: string, last: Readonly<Record<string, string | undefined>>): Route => {
+  const doc = last[set];
+  return { kind: "text", set, ...(doc && { doc }) };
+};
 /** How a route was reached. "quiet": the first load, or an edit of the URL in place. "push": a new history entry. "traverse": Back or Forward. */
 type How = "quiet" | "push" | "traverse";
 // Positions are relative to a run of known entries. A legacy entry starts a new run because its distance is unknown.

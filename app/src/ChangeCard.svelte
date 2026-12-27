@@ -2,13 +2,15 @@
   // The card under the paragraph being typed on (SPEC §9): what will change, what it competes with, and the only buttons that send it.
   import { onMount, tick, untrack } from "svelte";
   import { readFiling, refusalText, saveWrite } from "../core/client";
-  import { competing, drawnProposals, filedOnSince, listed, reasonHeading, typedText } from "../core/edit/inline";
+  import { filedOnSince, listed, reasonHeading, rivalsOf, titleIsOurs, typedText } from "../core/edit/inline";
   import { noBreak, typedTitle } from "./titleBox";
+  import { PROPOSAL_LIMITS } from "../core/edit/draft";
   import { touchesHunk } from "../core/edit/selection";
+  import { cutText } from "../core/format";
   import { linesOfWording, wordingOf } from "../core/edit/split";
   import { inputProblems } from "../core/merge/blank-lines";
   import { editsOf } from "../core/merge/difflib";
-  import { splitlines, type Edit } from "../core/merge/merge";
+  import { splitlines } from "../core/merge/merge";
   import { blankWords, changedSentences, type BlankPart } from "../core/redline";
   import { loadPassages } from "../core/passageClient";
   import { hashFor } from "../core/route";
@@ -73,6 +75,11 @@
   let refusedStale = $state(false);
   let unconfirmed = $state(false);
   let retitling = $state(false);
+  const title = $derived(draftTitle(set, d, p));
+  /** Their own Why is open to be changed; `whyCleared` while its field is empty, which sends nothing. */
+  let rewhying = $state(false);
+  let whyCleared = $state(false);
+  const focusField = (id: string) => void tick().then(() => document.getElementById(id)?.focus());
   let card = $state<HTMLElement>();
   // When the field opens, move the page so the button stays on screen, if field and card fit. Never on a keystroke.
   onMount(() => {
@@ -139,12 +146,7 @@
   const rivals = $derived.by(() => {
     // An amendment is read against its parent, and a suggestion competes with nothing until its author takes it.
     if (beside && !agree) return [];
-    const base = splitlines(d.adopted);
-    const here = hunks();
-    const others = drawnProposals(set, d.doc)
-      .filter((o) => o.id !== p?.id)
-      .map((o) => [o.id, o.edits[d.doc]!] as [string, Edit[]]);
-    return competing(base, here, others);
+    return rivalsOf(set, d.doc, p, splitlines(d.adopted), hunks());
   });
   const blanks = (text: string) => text.split("[[").length;
   const newBlank = $derived(blanks(d.text) > blanks(d.initial));
@@ -211,6 +213,13 @@
       reasonHeading(set) !== null &&
       (beside || !p?.body.some((s) => s.heading === reasonHeading(set) && s.text.trim())),
   );
+
+  /** The Why their own proposal already has. */
+  const ownWhy = $derived(
+    main === "save" && !beside ? (p?.body.find((s) => s.heading === reasonHeading(set) && s.text.trim())?.text.trim() ?? "") : "",
+  );
+
+  const whyLine = $derived(cutText(ownWhy.split("\n")[0]!, 80));
 
   /** A refused filing: its key is dropped unless an earlier try with it may have landed and cannot be ruled out. */
   async function settleKey(fresh: boolean, sent: TextDraft, patch: (p: Partial<TextDraft>) => void) {
@@ -366,11 +375,6 @@
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
 <section class="margin-card change-card" aria-label="Your change" bind:this={card}>
-  {#if !unchanged}{#each changed as parts, n (n)}<p class="change-preview">
-        {#each parts as part, i (i)}{#if part.change === "del"}<del>
-              {@render words(part.tokens)}
-            </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}
-      </p>{/each}{/if}
   {#if primary}<p class="meta">Nothing is sent until you press {primary} below.</p>{/if}
   {#if main === "suggest"}
     <p class="meta">
@@ -396,17 +400,32 @@
           class="is-title"
           rows="2"
           maxlength="120"
-          value={d.title ?? draftTitle(set, d, p)}
+          value={d.title ?? title}
           readonly={busy}
-          placeholder={draftTitle(set, d, p)}
+          placeholder={title}
+          onfocus={(e) => {
+            const box = e.currentTarget;
+            // After the click that brought the focus has put its caret down.
+            if (titleIsOurs(set, d, beside ? undefined : p)) setTimeout(() => box === document.activeElement && box.select());
+          }}
           onkeydown={noBreak}
           oninput={(e) => onType({ title: typedTitle(e.currentTarget) })}></textarea>
-        {@render titleCount(d.title ?? draftTitle(set, d, p))}
+        {@render titleCount(d.title ?? title)}
       </div>
     {:else}
       <p class="title-line">
-        <span>Title: {draftTitle(set, d, p)}</span>
-        <button type="button" class="btn is-plain" onclick={() => (retitling = true)}>Change</button>
+        <span>Title: {title || "none yet"}</span>
+        <button
+          type="button"
+          class="btn is-plain"
+          aria-label="Change title"
+          onclick={() => {
+            retitling = true;
+            focusField("change-title");
+          }}
+        >
+          Change
+        </button>
       </p>
     {/if}
   {/if}
@@ -417,7 +436,45 @@
       </label>
       <input id="change-why" value={d.reason} readonly={busy} oninput={(e) => onType({ reason: e.currentTarget.value })} />
     </div>
+  {:else if ownWhy && (rewhying || d.reason)}
+    <div class="field">
+      <label for="change-why">Why?</label>
+      <textarea
+        id="change-why"
+        rows="3"
+        value={d.reason || (whyCleared ? "" : ownWhy)}
+        placeholder={ownWhy}
+        maxlength={PROPOSAL_LIMITS.section}
+        readonly={busy}
+        oninput={(e) => {
+          const text = e.currentTarget.value;
+          whyCleared = !text.trim();
+          onType({ reason: whyCleared || text === ownWhy ? "" : text });
+        }}></textarea>
+      {#if d.reason}<p class="meta">This replaces the Why you have.</p>
+      {:else if whyCleared}<p class="meta">Leaving this empty keeps the Why you have.</p>{/if}
+    </div>
+  {:else if ownWhy}
+    <p class="title-line">
+      <span>Why: {whyLine}{whyLine === ownWhy ? "" : "…"}</span>
+      <button
+        type="button"
+        class="btn is-plain"
+        aria-label="Change why"
+        onclick={() => {
+          rewhying = true;
+          focusField("change-why");
+        }}
+      >
+        Change
+      </button>
+    </p>
   {/if}
+  {#if !unchanged}{#each changed as parts, n (n)}<p class="change-preview">
+        {#each parts as part, i (i)}{#if part.change === "del"}<del>
+              {@render words(part.tokens)}
+            </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}
+      </p>{/each}{/if}
   {#if unchanged}<p class="meta">The wording is not changed yet.</p>
   {:else if adoptedAgain}<p class="meta">
       {beside

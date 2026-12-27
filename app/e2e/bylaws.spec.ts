@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { patch, proposal, signIn, selectSentence, fullEditor, mockWrites } from "./helpers";
+import { birthdayParty, patch, proposal, signIn, selectSentence, fullEditor, mockWrites } from "./helpers";
 
 const toc = (page: Page) => page.getByRole("navigation", { name: "Contents" });
 /** A Contents entry's name, with or without its "· N open". */
@@ -554,4 +554,99 @@ test("a heading with a number and no name is offered a name after the document's
   await page.getByRole("button", { name: "File anyway" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(JSON.stringify(sent[0]!.body)).toContain("## Article IV – Who Belongs");
+});
+
+test("on a phone both document names stay inside the screen", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = birthdayParty(json);
+    set.config.documents[0].title = "Larkspur Court Housing Cooperative Bylaws";
+    set.config.documents.push({ ...set.config.documents[0], id: "rules", title: "Larkspur Court Housing Cooperative House Rules" });
+    set.documents.push({ ...set.documents[0], id: "rules" });
+  });
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".doc-switch .seg label")).toHaveCount(2);
+  for (const label of await page.locator(".doc-switch .seg label").all()) {
+    const b = (await label.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(375);
+  }
+});
+
+test("adopted text only counts no open changes, and its copied link keeps the view", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/#/birthday-party/text?view=adopted");
+  await expect(toc(page)).toBeVisible();
+  await expect(toc(page)).not.toContainText(/\d+ open/);
+  await page
+    .getByRole("button", { name: /^More about/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Copy link", exact: true }).click();
+  await expect(page.getByRole("status").getByText("Link copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("view=adopted");
+});
+
+test("More downloads the adopted text for Word", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  await openMore(page);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download (Word)" }).click();
+  expect((await download).suggestedFilename()).toBe("bylaws.docx");
+});
+
+test("an article's menu adds a section to it", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  await page.getByRole("button", { name: /^More about Article I\b/ }).click();
+  await page.locator(":popover-open").getByRole("button", { name: "New section in this article" }).click();
+  await expect(page.getByRole("dialog", { name: "Propose a change" })).toBeVisible();
+});
+
+test("on a phone the Contents button does not lie over the links of Yours, and Contents is in the toolbar", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 500 });
+  await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  await expect(page.getByRole("group", { name: "Yours" }).getByRole("link").first()).toBeVisible();
+  // Scrolls, lets the button's slide finish, and says whether it lies over any of the links.
+  const covered = (top: number) =>
+    page.evaluate(async (y) => {
+      const frame = () => new Promise(requestAnimationFrame);
+      const button = document.querySelector(".sel-btn")!;
+      window.scrollTo({ top: y, behavior: "instant" });
+      await frame();
+      await frame();
+      await Promise.all(button.getAnimations().map((a) => a.finished));
+      if (getComputedStyle(button).visibility === "hidden") return false;
+      const b = button.getBoundingClientRect();
+      return [...document.querySelectorAll(".above a")].some((a) => {
+        const r = a.getBoundingClientRect();
+        return r.height > 0 && r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom;
+      });
+    }, top);
+  for (const top of [0, 300, 40, 0]) expect(await covered(top), `scrolled to ${top}`).toBe(false);
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toHaveCount(1); // never two of one name over the lists
+  await page.locator(".contents-inline").click();
+  await expect(page.getByRole("dialog", { name: "Contents" })).toBeVisible();
+});
+
+test("Back after a change of document shows the first again, and the nav's link returns to the one last read", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = birthdayParty(json);
+    set.config.documents.push({ ...set.config.documents[0], id: "rules", title: "House Rules" });
+    set.documents.push({ ...set.documents[0], id: "rules" });
+  });
+  await page.goto("/#/birthday-party/text");
+  const second = page.getByRole("radio", { name: "House Rules" });
+  await page.locator(".doc-switch label", { hasText: "House Rules" }).click();
+  await expect(second).toBeChecked();
+  await page.goBack();
+  await expect(second).not.toBeChecked();
+  await page.goForward();
+  await expect(second).toBeChecked();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Proposals" }).click();
+  await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
+  await nav.getByRole("link").first().click();
+  await expect(second).toBeChecked();
 });

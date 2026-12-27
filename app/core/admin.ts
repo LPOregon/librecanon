@@ -8,9 +8,12 @@ export const VISIBILITY = ["private", "redacted", "public"] as const;
 /** How open a visibility is: a save or a restore to a higher rank opens the record, which needs the admin's explicit word (SPEC §15). */
 export const visibilityRank = (v: string) => VISIBILITY.indexOf(v as (typeof VISIBILITY)[number]);
 
-/** SPEC.md §11: lowercase, any run of other characters becomes `-`. */
+/** SPEC.md §11: lowercase, any run of other characters becomes `-`, none at either end (an edition's slug starts with it, §18). */
 export function cycleSlug(cycle: string): string {
-  return cycle.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  return cycle
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 export type StatusSpec = { id: string; applies_to: string[]; default?: boolean };

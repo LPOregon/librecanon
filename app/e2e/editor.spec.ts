@@ -1482,3 +1482,344 @@ test("editing an amendment keeps the space before the dot in the line above the 
   await recordAction(page, "Edit");
   await expect(page.locator(".editor-context")).toContainText("Bylaws · amends #4.0");
 });
+
+test("Put it back restores a removed change with what was typed in it", async ({ page }) => {
+  await twoChanges(page);
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByLabel("Your wording").first().fill("Resignation, typed again.");
+  await dialog.getByRole("button", { name: "Remove this change" }).first().click();
+  const back = dialog.getByRole("button", { name: "Put it back" });
+  await expect(back).toBeFocused();
+  await back.click();
+  await expect(dialog.getByLabel("Your wording").first()).toBeFocused();
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue("Resignation, typed again.");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"][0].text).toContain("Resignation, typed again.");
+});
+
+test("a removed change put back, then cancelled, leaves nothing stored", async ({ page }) => {
+  await twoChanges(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByRole("button", { name: "Remove this change" }).first().click();
+  await dialog.getByRole("button", { name: "Put it back" }).click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")))).toEqual([]);
+  await recordAction(page, "Edit");
+  await expect(dialog.getByLabel("Your wording")).toHaveCount(2);
+});
+
+test("striking a section keeps the words typed in it, and strikes one nothing was typed in", async ({ page }) => {
+  await twoChanges(page);
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  const strike = async () => {
+    await dialog.getByRole("button", { name: "Add another change" }).click();
+    await chooseSection(dialog.getByRole("group", { name: "Add another change" }), "Sec. 5. Meetings");
+    await dialog.getByRole("button", { name: "Strike this section" }).click();
+  };
+  const quorum = dialog.getByLabel("Your wording").nth(1);
+  const filed = await quorum.inputValue();
+  await quorum.fill("Quorum, typed over.");
+  await strike();
+  await expect(dialog.getByText("You have typed in this passage. Remove that change first, then strike it.")).toBeVisible();
+  await expect(quorum).toHaveValue("Quorum, typed over.");
+  await quorum.fill(filed);
+  await strike();
+  await expect(dialog.getByText("Struck the passage you chose.")).toBeVisible();
+  // A strike is kept over a reload like typed words.
+  await page.reload();
+  await recordAction(page, "Edit");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"][0].text).not.toContain("### Sec. 5. Meetings");
+  expect(sent[0]!.body["changes"][0].text).toContain("Resignation, reworded.");
+});
+
+test("Put it back is still there after a refused save", async ({ page }) => {
+  await twoChanges(page);
+  const sent = await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "text-unchanged" }, times: 1 }]);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByRole("button", { name: "Remove this change" }).first().click();
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await dialog.getByRole("button", { name: "Put it back" }).click();
+  await expect(dialog.getByLabel("Your wording")).toHaveCount(2);
+});
+
+/** As a parent's author would by adding lines above: the same place in the text now reads otherwise than when the drafts were typed. */
+const moveGround = (page: import("@playwright/test").Page) =>
+  page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith("librecanon/draft/")) continue;
+      localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), ground: "Other words." }));
+    }
+  });
+
+test("words typed on a text that has changed are shown, never opened, and Discard leaves newer typing alone", async ({ page }) => {
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  const boxes = await dialog.getByLabel("Your wording").count();
+  const add = async () => {
+    await dialog.getByRole("button", { name: "Add another change" }).click();
+    await chooseSection(dialog.getByRole("group", { name: "Add another change" }), "Sec. 5. Meetings");
+    await dialog.getByRole("button", { name: "Change this section", exact: true }).click();
+    await expect(dialog.getByLabel("Your wording")).toHaveCount(boxes + 1);
+  };
+  const focused = page.locator("dialog[open] textarea:focus");
+  await add();
+  await focused.fill("Typed on the earlier text.");
+  await moveGround(page);
+  await page.reload();
+  await recordAction(page, "Edit");
+  await expect(dialog.getByLabel("Your wording")).toHaveCount(boxes);
+  await expect(dialog.getByText("Typed on the earlier text.")).toBeVisible();
+  await add();
+  await expect(focused).not.toHaveValue("Typed on the earlier text.");
+  await focused.fill("Typed on the text now.");
+  await dialog.getByRole("button", { name: "Discard these words" }).click();
+  await expect(dialog.getByText("Typed on the earlier text.")).toHaveCount(0);
+  await expect(focused).toHaveCount(1);
+  await page.reload();
+  await recordAction(page, "Edit");
+  await expect(dialog.getByLabel("Your wording")).toHaveCount(boxes + 1);
+  await expect(dialog.getByText("Typed on the text now.").first()).toBeVisible();
+});
+
+test("the opened passage's own words are shown, not opened, once the text under them has changed", async ({ page }) => {
+  await twoChanges(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByLabel("Your wording").first().fill("Typed on the earlier text.");
+  await moveGround(page);
+  await page.reload();
+  await recordAction(page, "Edit");
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue("Resignation, reworded.");
+  await expect(dialog.locator("blockquote", { hasText: "Typed on the earlier text." })).toBeVisible();
+});
+
+test("a strike whose text has changed says that it no longer stands", async ({ page }) => {
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByRole("button", { name: "Add another change" }).click();
+  await chooseSection(dialog.getByRole("group", { name: "Add another change" }), "Sec. 6. Resignation from Membership");
+  await dialog.getByRole("button", { name: "Strike this section" }).click();
+  await moveGround(page);
+  await page.reload();
+  await recordAction(page, "Edit");
+  const note = dialog.getByText("A passage you struck has changed since, or overlaps what is open, so it is not struck now.");
+  await expect(note).toBeVisible();
+  await dialog.getByRole("button", { name: "Discard this note" }).click();
+  await expect(note).toHaveCount(0);
+});
+
+test("a passage typed in after the sign-in ran out comes back with the next one", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await mockWrites(page, [{ path: "/api/propose", status: 401, json: { error: "signed-out" }, times: 1 }]);
+  await page.goto("/#/birthday-party/proposals");
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  const start = async () => {
+    await page.getByRole("button", { name: "New proposal", exact: true }).click();
+    await chooseSection(page.locator("dialog[open]").last(), "Sec. 2. Local Chapters");
+    await page.getByRole("button", { name: "Change this section", exact: true }).click();
+  };
+  await start();
+  await editor.getByLabel("Why?").fill("Needed.");
+  await editor.getByRole("button", { name: "Add another change" }).click();
+  await chooseSection(editor.getByRole("group", { name: "Add another change" }), "Sec. 5. Meetings");
+  await editor.getByRole("button", { name: "Add a new section after it" }).click();
+  await editor.getByLabel("Section heading").fill("Remote meetings");
+  await editor.getByLabel("Section wording").fill("By telephone.");
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(editor.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await editor.getByLabel("Section wording").fill("By telephone or video.");
+  await page.reload();
+  await start();
+  await expect(editor.getByLabel("Section wording")).toHaveValue("By telephone or video.");
+});
+
+test("a heading line typed last moves without losing the click on Propose, and not when only the window loses focus", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "New proposal", exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  await chooseSection(chooser, "End of the document");
+  await chooser.getByRole("button", { name: /Add a new article/ }).click();
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  await editor.getByLabel("Why?").fill("Add an article.");
+  const wording = editor.getByLabel("Article wording");
+  await wording.fill("## Fees\n\nThe fee is ten dollars.");
+  await wording.evaluate((e) => e.dispatchEvent(new FocusEvent("blur")));
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 50)));
+  await expect(editor.getByLabel("Article heading")).toHaveValue("");
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"][0].text).toContain("## Fees\n\nThe fee is ten dollars.");
+});
+
+test("a section added to a new proposal comes back with its words after a reload", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party/proposals");
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  const start = async () => {
+    await page.getByRole("button", { name: "New proposal", exact: true }).click();
+    await chooseSection(page.locator("dialog[open]").last(), "Sec. 2. Local Chapters");
+    await page.getByRole("button", { name: "Change this section", exact: true }).click();
+  };
+  await start();
+  await editor.getByRole("button", { name: "Add another change" }).click();
+  await chooseSection(editor.getByRole("group", { name: "Add another change" }), "Sec. 5. Meetings");
+  await editor.getByRole("button", { name: "Add a new section after it" }).click();
+  await editor.getByLabel("Section heading").fill("Remote meetings");
+  await editor.getByLabel("Section wording").fill("Members may join by telephone.");
+  await page.reload();
+  await start();
+  await expect(editor.getByLabel("Section heading")).toHaveValue("Remote meetings");
+  await expect(editor.getByLabel("Section wording")).toHaveValue("Members may join by telephone.");
+});
+
+test("Put it back stands under the document the change was removed from", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = birthdayParty(json);
+    set.config.documents.push({ ...set.config.documents[0], id: "rules", title: "House Rules" });
+    set.documents.push({ ...set.documents[0], id: "rules" });
+    const at = set.documents[0].base.text.split("\n").indexOf("A quorum of the Executive Committee is one-fourth of its members.");
+    proposal(json, "4.2").edits = {
+      bylaws: [[at, at + 1, ["Quorum of the bylaws."]]],
+      rules: [[at, at + 1, ["Quorum of the rules."]]],
+    };
+  });
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByRole("button", { name: "Remove this change" }).first().click();
+  const back = dialog.getByRole("button", { name: "Put it back" });
+  await expect(back).toBeFocused();
+  const order = (await dialog.locator("h3.editor-doc, button").allTextContents()).map((t) => t.trim());
+  expect(order.indexOf("Put it back")).toBeLessThan(order.indexOf("House Rules"));
+  await back.click();
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue("Quorum of the bylaws.");
+});
+
+test("a new article takes a heading line of its own level from the wording, not its first section's", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "New proposal", exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  await chooseSection(chooser, "End of the document");
+  await chooser.getByRole("button", { name: /Add a new article/ }).click();
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  const [heading, wording] = [editor.getByLabel("Article heading"), editor.getByLabel("Article wording")];
+  await wording.fill("### Section 1. Name\n\nThe name.");
+  await editor.getByLabel("Why?").fill("Add an article.");
+  await expect(heading).toHaveValue("");
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(editor.getByRole("alert")).toContainText("The new article needs a heading.");
+  expect(sent).toHaveLength(0);
+  await wording.fill("## Fees\n\n### Section 1. Name\n\nThe name.");
+  await heading.focus();
+  await expect(heading).toHaveValue("Fees");
+  await expect(wording).toHaveValue("### Section 1. Name\n\nThe name.");
+  await editor.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"][0].text).toContain("## Fees\n\n### Section 1. Name\n\nThe name.");
+});
+
+test("a sentence between two changed ones joins them in one box", async ({ page }) => {
+  await patch(page, (json) => {
+    const base = birthdayParty(json).documents[0].base;
+    const lines: string[] = base.text.split("\n");
+    const at = lines.indexOf("A quorum of the Executive Committee is one-fourth of its members.");
+    lines.splice(at, 1, "First old.", "Middle stays.", "Third old.");
+    base.text = lines.join("\n");
+    birthdayParty(json).proposals = [proposal(json, "4.2")];
+    proposal(json, "4.2").edits = {
+      bylaws: [
+        [at, at + 1, ["First new."]],
+        [at + 2, at + 3, ["Third new."]],
+      ],
+    };
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByRole("button", { name: "Add another change" }).click();
+  await chooseSection(dialog.getByRole("group", { name: "Add another change" }), "Sec. 5. Meetings");
+  await dialog.getByRole("button", { name: "Change this section", exact: true }).click();
+  await expect(dialog.getByText("Widened to take in the passage you chose.")).toBeVisible();
+  const box = dialog.getByLabel("Your wording");
+  await expect(box).toHaveCount(1);
+  await box.fill((await box.inputValue()).replace("Middle stays.", "Middle new."));
+  // The wider box is kept under lines of its own: a reload finds it again, and saving leaves nothing of it behind.
+  await page.reload();
+  await recordAction(page, "Edit");
+  await expect(box).toHaveCount(1);
+  await expect(box).toHaveValue(/Middle new\./);
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"][0].text).toContain("First new.\nMiddle new.\nThird new.");
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")))).toEqual([]);
+});
+
+test("the chair records wording on a proposal that no longer fits the adopted text", async ({ page }) => {
+  await patch(page, (json) => {
+    const p = proposal(json, "4.2");
+    p.behind = {
+      onto: "adopted",
+      result: "conflict",
+      written: { bylaws: { base: birthdayParty(json).documents[0].base.text, edits: p.edits.bylaws } },
+    };
+    p.edits = { bylaws: [] };
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Record as agreed wording");
+  const dialog = page.getByRole("dialog", { name: "Record agreed wording · #4.2" });
+  await dialog.getByLabel("Your wording").first().fill("Wording for the new text.");
+  await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"][0].text).toContain("Wording for the new text.");
+});
+
+test("a new proposal's sheet starts in the wording; Tab goes Title, Why, Competing; a new option is focused", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party/proposals");
+  await page.getByRole("button", { name: "New proposal" }).click();
+  await chooseSection(page.locator("dialog[open]").last(), "Sec. 2. Local Chapters");
+  await page.getByRole("button", { name: "Change this section", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  await expect(dialog.getByLabel("Your wording")).toBeFocused();
+  await dialog.getByLabel("Title").focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Why?")).toBeFocused();
+  await dialog.getByRole("button", { name: "Make a blank" }).click();
+  await dialog.getByRole("button", { name: "Add an option" }).first().click();
+  await expect(dialog.getByLabel(/^Option \d+$/).last()).toBeFocused();
+});

@@ -413,6 +413,9 @@ const WORDS: Record<string, string> = {
   "needs-wording": "This needs wording that changes the adopted text.",
   "already-filed": "This idea has already been filed.",
   "idea-resolved": "This was resolved or taken back. Reopen it before filing it.",
+  "target-behind": "This proposal is behind the adopted text. It must be updated before wording can be suggested.",
+  "idea-behind":
+    "This wording was written on an earlier adopted text, so no change to it can be suggested. Post a reply with your wording instead; its author can write it again on the current text.",
   "stale-suggestion": "The target wording changed. Review the suggestion against the current wording.",
   "suggestion-wording-changed":
     "Your wording no longer matches the suggestion you reviewed, or no longer changes its document. Reopen the suggestion, or continue without it.",

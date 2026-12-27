@@ -1,4 +1,4 @@
-import { askedSentence, asksAdoption, ASKS_ADOPTION, countOf, tallyWords, mannerText, PLACEMENT_PHRASE } from "./decision";
+import { askedSentence, asksAdoption, ASKS_ADOPTION, countOf, tallyWords, mannerText, PLACEMENT_PHRASE, restatedWords } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { subUnitOf } from "./compute";
@@ -11,7 +11,7 @@ import { withoutRawHtml } from "./markdown";
 import { plainLine } from "./outline";
 import { blankWords, changedSentences, lineParts, plainBlanks, type BlankDef, type DiffPart } from "./redline";
 import type { EditionExtras } from "./edition";
-import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal } from "./snapshot";
+import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal, SnapProposal } from "./snapshot";
 
 /** The line under an item that points to its minority reports: "Minority report: #3", "Minority reports: #3, #4". */
 export const minorityPointer = (ids: readonly string[]): string =>
@@ -297,12 +297,34 @@ function editionBoundPassages(
 }
 
 /**
+ * Whether the standing decision was taken on an earlier adopted text and an Update has since placed the same change on this one (SPEC §5).
+ * Read edit by edit: a neighbouring sentence the new text changed is not a change to what was decided.
+ */
+export function editionRestated(e: EditionDoc, p: FrozenProposal, decision: Status): boolean {
+  const bound = decision.wording?.edits;
+  if (decision.id !== p.decisionId || !bound || bound === "current" || decision.wording!.boundRev >= p.revision) return false;
+  const sha = new Map(e.documents.map((d) => [d.id, d.sha]));
+  if (!Object.entries(bound).some(([doc, b]) => b.edits.length && b.baseSha !== sha.get(doc))) return false;
+  const words = (lines: string[]) => lines.filter((line) => line.trim());
+  const changes = (doc: string, base: string | undefined, edits: SnapProposal["edits"][string] = []) =>
+    edits
+      .map(([start, end, lines]) => [doc, words(splitlines(base ?? "").slice(start, end)), words(lines)])
+      .filter(([, was, now]) => JSON.stringify(was) !== JSON.stringify(now));
+  const docs = [...new Set([...Object.keys(bound), ...Object.keys(p.edits)])].sort();
+  return (
+    JSON.stringify(docs.flatMap((doc) => changes(doc, e.baseTexts[bound[doc]?.baseSha ?? ""], bound[doc]?.edits))) ===
+      JSON.stringify(docs.flatMap((doc) => changes(doc, e.baseTexts[sha.get(doc) ?? ""], p.edits[doc]))) &&
+    editionBlankCandidates(decision.wording!.blanks).join("\n") === editionBlankCandidates(p.blanks ?? {}).join("\n")
+  );
+}
+
+/**
  * What an earlier decision prints under its line (SPEC §18): only the passages and blanks that differ from the item's own, so
  * the wording is printed once. Null when there is nothing to print; `passages` is undefined when the bound wording cannot be read.
  */
 export function editionEarlierWording(e: EditionDoc, p: FrozenProposal, decision: Status) {
   const binding = decision.wording;
-  if (!binding || binding.edits === "current") return null;
+  if (!binding || binding.edits === "current" || editionRestated(e, p, decision)) return null;
   const bound = editionBoundPassages(e, p, decision);
   const blanks = editionBlankCandidates(binding.blanks);
   if (!bound) return { rev: binding.boundRev, passages: bound, blanks };
@@ -449,6 +471,7 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
       }
       for (const decision of editionDecisions(p)) {
         lines.push(...editionDecisionLines(p, decision));
+        if (editionRestated(e, p, decision)) lines.push(restatedWords(decision.wording!.boundRev));
         const earlier = editionEarlierWording(e, p, decision);
         if (earlier) {
           lines.push(`Wording as decided then: revision ${earlier.rev}`);

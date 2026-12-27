@@ -195,13 +195,11 @@ describe("POST /api/proposal/<n>/rebase", () => {
     expect(await count("proposal_revisions")).toBe(1);
   });
 
-  it("refuses a stale revision, a locked or decided draft, and a proposal that is not open, without writing", async () => {
+  it("refuses a stale revision, a proposal whose vote is open, and one that is not open, without writing", async () => {
     await behindProposal();
     expect(await json(await rebase(1, { expectedRev: 2 }))).toEqual({ error: "stale-revision" });
-    for (const lock of ["considering", "decided"]) {
-      await setState("A", "lock_state", lock);
-      expect(await json(await rebase(1))).toEqual({ error: "locked" });
-    }
+    await setState("A", "lock_state", "considering");
+    expect(await json(await rebase(1))).toEqual({ error: "locked" });
     await setState("A", "lock_state", "draft");
     await setState("A", "state", "withdrawn");
     expect(await json(await rebase(1))).toEqual({ error: "closed" });
@@ -267,6 +265,85 @@ describe("POST /api/proposal/<n>/rebase", () => {
   ])("refuses %s with 400", async (_l, over) => {
     await behindProposal();
     expect((await rebase(1, over as Record<string, unknown>)).status).toBe(400);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+});
+
+describe("Update on a decided proposal", () => {
+  /** #1 recommended at revision 1; then the adopted text moves on (SPEC §5). */
+  const recommended = async (next = NEW_BASE) => {
+    await seed();
+    await t.db
+      .prepare("UPDATE sets SET config_json = json_insert(config_json, '$.statuses[#]', json(?)) WHERE id = 'birthday-party'")
+      .bind(JSON.stringify({ id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true }))
+      .run();
+    await propose([await change("bylaws", UNO, BASE)]);
+    const decided = await call(
+      "/api/status",
+      {
+        set: "birthday-party",
+        number: 1,
+        event: "status",
+        status: "recommended",
+        date: "2026-11-01",
+        expectedRev: 1,
+        tally: { yes: 5, no: 1, abstain: 0 },
+      },
+      CHAIR,
+    );
+    expect(decided.status, await decided.clone().text()).toBe(201);
+    await setDocument(t.db, "birthday-party", "bylaws", next);
+  };
+  const row = () => one("SELECT lock_state, status_id, current_rev FROM proposals WHERE id = 'A'");
+  const events = async () => (await t.db.prepare("SELECT * FROM status_events ORDER BY id").all()).results;
+
+  it.each([
+    ["the chair", CHAIR],
+    ["its author", PAT],
+  ])("places the same change on the new text for %s, and leaves the decision on the revision it was taken on", async (_who, email) => {
+    await recommended();
+    const before = await events();
+    expect(before.at(-1)).toMatchObject({ status_id: "recommended", bound_rev: 1 });
+    const res = await rebase(1, {}, email);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await row()).toEqual({ lock_state: "decided", status_id: "recommended", current_rev: 2 });
+    expect((await rev("A", 2))["reason"]).toBe("rebase");
+    expect(await changesOf("A", 2)).toEqual([{ docId: "bylaws", baseSha: await sha(NEW_BASE), text: UNO.replace("Three.", "Drei.") }]);
+    expect(await events()).toEqual(before);
+  });
+
+  it("refuses with 409 rebase-conflict, writing nothing, when the new text changed the same passage", async () => {
+    await recommended(BASE.replace("One.", "Eins."));
+    expect(await json(await rebase(1, {}, CHAIR))).toEqual({ error: "rebase-conflict" });
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("in conflict, is reopened by the chair, returned to drafting, and then edited onto the new text by its author", async () => {
+    const next = BASE.replace("One.", "Eins.");
+    await recommended(next);
+    const onto = [await change("bylaws", next.replace("Eins.", "Uno."), next)];
+    expect((await edit(1, onto)).status).toBe(409); // an author's edit never undoes the committee's decision by itself
+    const { id } = await one<{ id: number }>("SELECT max(id) AS id FROM status_events");
+    const reopen = {
+      set: "birthday-party",
+      number: 1,
+      event: "status",
+      reconsidersEventId: id,
+      date: "2026-11-02",
+      note: "The text changed",
+    };
+    const reopened = await call("/api/status", reopen, CHAIR);
+    expect(reopened.status, await reopened.clone().text()).toBe(201);
+    const release = { set: "birthday-party", number: 1, event: "return_to_drafting", date: "2026-11-02", note: "To fit the new text" };
+    const released = await call("/api/status", release, CHAIR);
+    expect(released.status, await released.clone().text()).toBe(201);
+    expect((await edit(1, onto)).status).toBe(201);
+  });
+
+  it("does not land once the vote was opened again between the check and the commit", async () => {
+    await recommended();
+    const racing = afterRead("FROM base_texts", async () => void (await setState("A", "lock_state", "considering")));
+    expect(await json(await rebase(1, {}, CHAIR, deps({ db: racing })))).toEqual({ error: "locked" });
     expect(await count("proposal_revisions")).toBe(1);
   });
 });

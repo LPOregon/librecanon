@@ -170,6 +170,20 @@ test("competing versions are chosen from proposals that change the same place, a
   expect(competingChoices(added, added.proposals[0]!, []).map((x) => x.id)).toEqual(["2"]);
 });
 
+test("a proposal in conflict competes by the heading it was written under, never by a line number of the earlier text", () => {
+  const written = (base: string, edits: unknown[]) => ({
+    behind: { onto: "adopted", result: "conflict", written: { b: { base, edits } } },
+  });
+  const set = planks([
+    ["1", [], written("## Rules\n### Libraries\nBooks were free.\n", [[2, 3, ["Books are cheap."]]])],
+    ["same-plank", [[3, 4, ["Loans last a month."]]]],
+    ["2", [], written("Older.\n".repeat(7), [[7, 7, ["### Trees", "Plant them."]]])],
+    ["added-there-now", [[7, 7, ["### Rivers", "Clean them."]]]],
+  ]);
+  expect(competingChoices(set, set.proposals[0]!, []).map((x) => x.id)).toEqual(["same-plank"]);
+  expect(competingChoices(set, set.proposals[2]!, []).map((x) => x.id)).not.toContain("added-there-now");
+});
+
 test("a fold names the proposal it folded into", () => {
   expect(stateWords({ parentId: "4.0" } as SnapProposal, "fold")).toBe("Folded into #4.0");
   expect(stateWords({} as SnapProposal, "withdraw")).toBe("Withdrawn");

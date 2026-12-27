@@ -28,6 +28,7 @@
     pageRecovers = false,
     meeting,
     otherItem = false,
+    onAgree,
   }: {
     set: SetSnapshot;
     p: SnapProposal;
@@ -50,6 +51,8 @@
     };
     /** A meeting is running and its bar is on another item. */
     otherItem?: boolean;
+    /** Opens the page's own "Record as agreed wording". */
+    onAgree?: () => void;
   } = $props();
 
   const uid = $props.id();
@@ -724,6 +727,18 @@
               <span>Reason</span>
               <input type="text" maxlength="500" placeholder="optional" autocomplete="off" bind:value={reason} />
             </label>
+          {/if}
+          {#if (outcome.in_package || outcome.enables_fold) && Object.keys(p.blanks).length}
+            {@const labels = Object.values(p.blanks).map((b) => b.label)}
+            <p class="notice">
+              This wording still has {labels.length > 1 ? "blanks" : "a blank"}: {labels.join(", ")}. If the committee chose {labels.length >
+              1
+                ? "values, record them"
+                : "a value, record it"} first:
+              {#if onAgree}<button type="button" class="btn is-plain" disabled={off} onclick={onAgree}>
+                  Record as agreed wording
+                </button>{:else}Record as agreed wording.{/if}
+            </p>
           {/if}
           <p id="{uid}-how"><b>{outcome.label}.</b> How did the committee decide?</p>
           <div class="toolbar" role="group" aria-labelledby="{uid}-how">

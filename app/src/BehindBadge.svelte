@@ -3,8 +3,8 @@
   const where = $derived(onto === "adopted" ? "the adopted text" : `#${onto}`);
   const text = $derived(
     result === "rebased"
-      ? `Shown as it would read on ${where} as it is now. Update to make this permanent.`
-      : `Conflicts with later changes to ${where}. Update needed.`,
+      ? `${where[0]!.toUpperCase()}${where.slice(1)} has changed since. This is how the change reads on it now; Update records that.`
+      : "The same passage was changed. It must be edited onto the new text.",
   );
 </script>
 
@@ -12,10 +12,12 @@
 {#if result === "empty"}
   <span class="chip">{onto === "adopted" ? `Already in ${where}` : `${where} already has this wording`}</span>
 {:else if short}
-  <span class="chip is-warn" title={text}>{result === "conflict" ? "Out of date: conflict" : "Out of date"}</span>
+  <span class="chip" class:is-warn={result === "conflict"} title={text}>{result === "conflict" ? "Conflict" : "Earlier text"}</span>
 {:else}
   <span class="behind">
-    <span class="chip is-warn">Out of date: based on older wording</span>
+    <span class="chip" class:is-warn={result === "conflict"}>
+      {result === "conflict" ? `No longer fits ${where}` : "Written on an earlier text"}
+    </span>
     <span>{text}</span>
   </span>
 {/if}

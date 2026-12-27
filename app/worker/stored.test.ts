@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { sha256Hex as sha } from "../core/hash";
 import { fingerprint } from "../core/members";
 import { redactSnapshot } from "../core/redact";
+import { restated } from "../core/decision";
 import type { Snapshot } from "../core/snapshot";
 import { splitlines } from "../core/merge/merge";
 import type { D1 } from "./d1";
@@ -407,6 +408,123 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
         r.status === 201 ? r : consider(3, { note: "The committee agreed", reopens: [await standing(2)] }),
       ),
     );
+  });
+
+  it("Update on a decided proposal: the decision keeps the wording it was taken on, spelled out, and a rebuild agrees", async () => {
+    await patched(() => decide(1, "recommended"));
+    await adopt(BASE.replace("Eight.", "Ocho."));
+    await rebuild();
+    await ok(await call("/api/proposal/1/rebase", { set: SET, expectedRev: 1 }, CHAIR));
+    const p = (await rebuild()).sets[1]!.proposals[0]!;
+    expect(p).toMatchObject({ status: "recommended", locked: true, revision: 2, wordingRevision: 1, restatedAt: NOW });
+    expect(p.behind).toBeUndefined();
+    const { wording } = p.statusHistory.at(-1)!;
+    expect(wording!.boundRev).toBe(1);
+    expect(wording!.edits).toMatchObject({ bylaws: { baseSha: await sha(BASE) } });
+    // A write patched onto that body afterwards still leaves it equal to a fresh one.
+    await patched(() => call("/api/comment", { set: SET, number: 1, body: "Noted" }, PAT));
+  });
+
+  it("a top-level proposal in conflict keeps its last wording through a patched write, and its author's edit brings it up to date", async () => {
+    await adopt(BASE.replace("One.", "Eins."));
+    await rebuild();
+    await patched(() => call("/api/comment", { set: SET, number: 1, body: "Noted" }, PAT));
+    const behind = (await expectCurrent()).sets[1]!.proposals[0]!.behind!;
+    expect(behind).toMatchObject({ onto: "adopted", result: "conflict", written: { bylaws: { base: BASE } } });
+    const now = BASE.replace("One.", "Eins.");
+    await patched(async () => edit(1, {}, { changes: [{ doc: "bylaws", baseSha: await sha(now), text: now.replace("Eins.", "Uno.") }] }));
+    expect((await expectCurrent()).sets[1]!.proposals[0]!).not.toHaveProperty("behind");
+  });
+
+  /** #1 recommended at revision 1, then restated by an Update at revision 2. */
+  const restate = async () => {
+    await ok(await decide(1, "recommended"));
+    await adopt(BASE.replace("Eight.", "Ocho."));
+    await ok(await call("/api/proposal/1/rebase", { set: SET, expectedRev: 1 }, CHAIR));
+    await rebuild();
+  };
+  const reopen = async () => ok(await status(1, { event: "status", reconsidersEventId: await standing(1), note: "Reopened" }));
+  const lastBound = async () =>
+    (await t.db.prepare("SELECT bound_rev FROM status_events ORDER BY id DESC LIMIT 1").first<{ bound_rev: number | null }>())!.bound_rev;
+  const privateRecord = async () =>
+    json(
+      (await handleRead(
+        new Request(`${ORIGIN}/api/passage-ideas?set=${SET}&number=1`, { headers: { "x-email": LEE } }),
+        deps() as unknown as ReadDeps,
+      ))!,
+    );
+
+  it("a placement vote after an Update binds the wording decided, so the instance still backs up and restores", async () => {
+    await restate();
+    await ok(
+      await call(
+        "/api/proposal/1/placement",
+        {
+          set: SET,
+          decision: await standing(1),
+          expectedRev: 2,
+          expected: 0,
+          question: "If time permits?",
+          placement: "reserve",
+          carried: true,
+          consensus: true,
+        },
+        CHAIR,
+      ),
+    );
+    expect(await lastBound()).toBe(1);
+    await expectCurrent();
+    const archive = await exportArchive(ADMIN);
+    expect(archive).not.toHaveProperty("error");
+    await ok(await restore(archive, ADMIN));
+  });
+
+  it("a restated decision reopened: members suggest on the wording the page shows, also after competing versions are ticked", async () => {
+    await restate();
+    await reopen();
+    expect(await privateRecord()).toMatchObject({ revision: 2, currentRevision: 2, canSuggest: true });
+    await ok(await suggest(1, uuid(7), "Un."));
+    await ok(await propose({ bylaws: say("Two.", "Dos.") }));
+    await ok(await call("/api/proposal/1/alternatives", { set: SET, expectedRev: 2, alternatives: ["B"] }, CHAIR));
+    expect((await proposal(1)).current_rev).toBe(3);
+    expect(await privateRecord()).toMatchObject({ revision: 3, currentRevision: 3, canSuggest: true });
+    await ok(await suggest(1, uuid(8), "Eins."));
+    await ok(await release(1));
+    expect(await lastBound()).toBe(3); // the wording put back is the one that was before the committee
+  });
+
+  it("a restated decision reopened and taken again is a decision on the wording as it stands, no longer a restated one", async () => {
+    await restate();
+    await reopen();
+    await ok(await decide(1, "recommended"));
+    const p = (await expectCurrent()).sets[1]!.proposals[0]!;
+    expect(p.statusHistory.at(-1)).toMatchObject({ boundRev: 2, wording: { edits: "current" } });
+    expect(restated(p, p.statusHistory.at(-1)!)).toBe(false);
+  });
+
+  it("an amendment whose parent was restated is behind until its own Update, and is then restated on that parent", async () => {
+    await ok(await propose({ bylaws: say("Two.", "Dos.") }, 1));
+    await ok(await decide(2, "adopted"));
+    await adopt(BASE.replace("Eight.", "Ocho."));
+    await ok(await call("/api/proposal/1/rebase", { set: SET, expectedRev: 1 }, CHAIR));
+    const child = async () => (await rebuild()).sets[1]!.proposals[1]!;
+    const before = await child();
+    expect(before.behind).toEqual({ onto: "A", result: "rebased" });
+    expect(restated(before, before.statusHistory.at(-1)!)).toBe(false);
+    await ok(await call("/api/proposal/2/rebase", { set: SET, expectedRev: 1 }, CHAIR));
+    const after = await child();
+    expect(after.behind).toBeUndefined();
+    expect(restated(after, after.statusHistory.at(-1)!)).toBe(true);
+  });
+
+  it("an edit after an Update: one of the reasons keeps it restated, one of the wording does not", async () => {
+    await adopt(BASE.replace("Eight.", "Ocho."));
+    await ok(await call("/api/proposal/1/rebase", { set: SET, expectedRev: 1 }, CHAIR));
+    await rebuild();
+    await patched(() => edit(1, {}, { sections: [{ heading: "Justification", text: "Other reasons." }] }));
+    expect((await expectCurrent()).sets[1]!.proposals[0]!.restatedAt).toBe(NOW);
+    await patched(() => edit(1, { bylaws: say("Uno.", "Eins.") }));
+    expect((await expectCurrent()).sets[1]!.proposals[0]!).not.toHaveProperty("restatedAt");
   });
 
   it("a decision on a proposal that is behind binds its wording against the earlier adopted text", async () => {

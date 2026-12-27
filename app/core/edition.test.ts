@@ -1,6 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { freezeEdition, recordChanges, type ClosingItem, type EditionExtras, type PublishEditionInput } from "./edition";
+import {
+  editionYear,
+  editionYearLabel,
+  freezeEdition,
+  nextEditionSlug,
+  previousYears,
+  recordChanges,
+  yearEditions,
+  type ClosingItem,
+  type EditionExtras,
+  type PublishEditionInput,
+} from "./edition";
 import { editionDocx, editionOutput } from "./editionOutput";
 import { splitlines } from "./merge/merge";
 import { changeLines, diffEditions, heldByDate } from "./report";
@@ -271,6 +282,67 @@ describe("a paragraph with several edits", () => {
   });
 });
 
+describe("a decision restated on a newer adopted text (SPEC §5, §18)", () => {
+  // Decided on revision 1, on a text whose first two sentences have changed since; only the second is the proposal's.
+  const OLD = "Old first.\nSecond.\n";
+  const set = { documents: [{ ...doc, base: { ...doc.base, text: "New first.\nSecond.\n" } }], baseTexts: { old: OLD } };
+  const decided = (revision: number, was = "Second changed.") =>
+    proposal("A", 1, [], {
+      revision,
+      edits: { [doc.id]: [[1, 2, ["Second changed."]]] } as SnapProposal["edits"],
+      statusHistory: [
+        {
+          id: "1",
+          status,
+          boundRev: 1,
+          wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: { [doc.id]: { baseSha: "old", edits: [[1, 2, [was]]] } } },
+        },
+      ],
+    });
+
+  it.each([2, 3])("prints the change once, with one sentence under the decision, at revision %i", (revision) => {
+    const out = editionOutput(published([decided(revision)], {}, set), "report", false);
+    expect(count(out, "Will read:")).toBe(1);
+    expect(count(out, "Decided on revision 1; restated on the adopted text since.")).toBe(1);
+    expect(out).not.toContain("Wording as decided then");
+  });
+
+  it("says nothing of a restating for a decision taken on the revision the report prints", () => {
+    expect(editionOutput(published([decided(1)], {}, set), "report", false)).not.toContain("restated on");
+  });
+
+  it("refuses to publish one restated and then behind again", () => {
+    const again = { ...decided(2), restatedAt: "2026-12-01", behind: { onto: "adopted", result: "rebased" } } as SnapProposal;
+    expect(() => published([again], {}, set)).toThrow('"behind"');
+  });
+
+  it("prints an amendment's decided wording in full, never as restated: its frozen edits hold its parent's changes too", () => {
+    const parent = proposal("P", 2, [], { edits: { [doc.id]: [[0, 1, ["First changed."]]] } as SnapProposal["edits"] });
+    const both = {
+      [doc.id]: [
+        [0, 1, ["First changed."]],
+        [1, 2, ["Second changed."]],
+      ],
+    } as SnapProposal["edits"];
+    const child = { ...decided(2), id: "P.a1", number: 3, parentId: "P", edits: both } as SnapProposal;
+    const out = editionOutput(published([parent, child], {}, set), "report", false);
+    expect(out).not.toContain("restated on");
+    expect(out).toContain("Wording as decided then: revision 1");
+  });
+
+  it("publishes without a recommendation that is already in the adopted text", () => {
+    const done = { ...proposal("B", 2, []), behind: { onto: "adopted", result: "empty" } } as SnapProposal;
+    expect(published([decided(2), done], {}, set).proposals.map((p) => p.id)).toEqual(["A"]);
+  });
+
+  it("still prints what was decided when that is not the change the report prints", () => {
+    const out = editionOutput(published([decided(2, "Second decided otherwise.")], {}, set), "report", false);
+    expect(out).toContain("Wording as decided then: revision 1");
+    expect(out).toContain("Second decided otherwise.");
+    expect(out).not.toContain("restated on");
+  });
+});
+
 describe("review fixes", () => {
   const redecide = (p: SnapProposal, wording: ReturnType<typeof bound>): SnapProposal =>
     ({ ...p, statusHistory: [{ id: "0", status, boundRev: 1, wording }, ...p.statusHistory], decisionId: "1" }) as SnapProposal;
@@ -371,5 +443,84 @@ describe("review fixes", () => {
     const item: ClosingItem = { id: "A", title: "A", statusLabel: "L" };
     const older = { ...base, package: [], proposals: [], held: [item], declined: [item] };
     expect(changeLines(diffEditions(older, base)).join("\n")).not.toContain("no longer");
+  });
+});
+
+describe("an edition belongs to its year (SPEC §18)", () => {
+  const edition = (slug: string): SetSnapshot["editions"][number] => ({
+    slug,
+    name: slug,
+    designation: slug.endsWith("final") ? "final" : slug.includes("supplement-") ? "supplement" : "draft",
+    date: "2027-03-01T00:00:00.000Z",
+    publishedBy: "Chair",
+  });
+  const inYear = (cycle: string, ...slugs: string[]): SetSnapshot => ({
+    ...s,
+    config: { ...s.config, cycle },
+    editions: slugs.map(edition),
+  });
+
+  it("starts each year's names again, whatever last year published", () => {
+    const set = inYear("2028", "2027-draft-1", "2027-final");
+    expect(nextEditionSlug(set, "draft")).toBe("2028-draft-1");
+    expect(nextEditionSlug(set, "final")).toBe("2028-final");
+    expect(nextEditionSlug(set, "supplement")).toBeUndefined();
+  });
+
+  it("numbers on within the year", () => {
+    expect(nextEditionSlug(inYear("2028", "2027-draft-7", "2028-draft-1", "2028-draft-2"), "draft")).toBe("2028-draft-3");
+    const closed = inYear("2028", "2028-draft-1", "2028-final", "2028-supplement-1");
+    expect(nextEditionSlug(closed, "supplement")).toBe("2028-supplement-2");
+    expect(nextEditionSlug(closed, "draft")).toBeUndefined();
+    expect(nextEditionSlug(closed, "final")).toBeUndefined();
+  });
+
+  it("does not mix years whose names begin alike", () => {
+    const slugs = ["2027-final", "2027-b-draft-1"];
+    expect(yearEditions(inYear("2027", ...slugs)).map((e) => e.slug)).toEqual(["2027-final"]);
+    expect(yearEditions(inYear("2027 B", ...slugs)).map((e) => e.slug)).toEqual(["2027-b-draft-1"]);
+    expect(nextEditionSlug(inYear("2027 B", ...slugs), "draft")).toBe("2027-b-draft-2");
+  });
+
+  it("reads the year of a slug, also of a year named like an edition", () => {
+    expect(["2027-draft-12", "2027-final", "2026-27-supplement-1"].map(editionYear)).toEqual(["2027", "2027", "2026-27"]);
+    expect(["final-final", "final-draft-1", "draft-1-final", "draft-1-draft-1"].map(editionYear)).toEqual([
+      "final",
+      "final",
+      "draft-1",
+      "draft-1",
+    ]);
+  });
+
+  it("puts an edition named before years were in the address in no current year", () => {
+    expect(["draft-1", "final", "supplement-2"].map(editionYear)).toEqual(["", "", ""]);
+    const set = inYear("2027", "draft-1", "final");
+    expect(yearEditions(set)).toEqual([]);
+    expect(nextEditionSlug(set, "draft")).toBe("2027-draft-1");
+  });
+
+  it("lists the other years newest first, each newest first, and never the current one", () => {
+    const at = (slug: string, date: string) => ({ ...edition(slug), date });
+    const set = {
+      ...inYear("2028"),
+      editions: [
+        at("draft-1", "2024-01-01T00:00:00.000Z"),
+        at("2026-final", "2026-03-01T00:00:00.000Z"),
+        at("2027-draft-1", "2027-01-01T00:00:00.000Z"),
+        at("2028-draft-1", "2028-01-01T00:00:00.000Z"),
+        at("2027-final", "2027-03-01T00:00:00.000Z"),
+      ],
+    };
+    expect(previousYears(set).map(({ year, label, editions }) => [year, label, editions.map((e) => e.slug)])).toEqual([
+      ["2027", "2027", ["2027-final", "2027-draft-1"]],
+      ["2026", "2026", ["2026-final"]],
+      ["", "", ["draft-1"]],
+    ]);
+    expect(previousYears(inYear("2028", "2028-final"))).toEqual([]);
+  });
+
+  it("names a year as its proposals do, else by its address", () => {
+    const set = { ...inYear("2028"), proposals: [{ ...s.proposals[0]!, cycle: "2026/27" }] };
+    expect(["2026-27", "2025", ""].map((year) => editionYearLabel(set, year))).toEqual(["2026/27", "2025", ""]);
   });
 });

@@ -5,7 +5,7 @@ import { editsOf, type Edit } from "../merge/difflib";
 import { rebase, splitlines } from "../merge/merge";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { applyEdits, baseTextFor, effectiveText, newBaseText, ownParent } from "./draft";
-import { autoTitle } from "../autoTitle";
+import { autoTitle, type Titled } from "../autoTitle";
 import { touches } from "./passage";
 
 type Highlight = { text: string; block?: { text: string; start: number } };
@@ -174,18 +174,21 @@ export function refiledSeeds(set: SetSnapshot, p: SnapProposal, docId: string): 
   });
 }
 
-/** The title a withdrawn amendment takes with it when filed again: the author's own. "" for one the app made, so the new one is named for its own wording. */
-export function refiledTitle(set: SetSnapshot, p: SnapProposal): string {
-  // shortcut: an amendment rebased over a parent that moved has no record of the text its title was built on, so that title is carried
-  // over as if typed; keep the old base in the snapshot if that comes up.
-  const own = set.documents.map(({ id }) => {
+/** What each document of `p` was written on and what it makes of it, in the set's order: what an automatic title of it is made from. */
+export const ownTitled = (set: SetSnapshot, p: SnapProposal): Titled[] =>
+  // shortcut: one rebased over a text that moved has no record of the text its title was built on, so that title reads as typed;
+  // keep the old base in the snapshot if that comes up.
+  set.documents.map(({ id }) => {
     const read = p.behind?.written?.[id] ?? p.behind?.included?.[id];
     const base = read?.base ?? baseTextFor(set, p, id);
     const structure = set.config.documents?.find((c) => c.id === id)?.structure;
     return { structure, base, text: read ? applyEdits(base, read.edits) : effectiveText(set, p, id) };
   });
+
+/** The title a withdrawn amendment takes with it when filed again: the author's own. "" for one the app made, so the new one is named for its own wording. */
+export function refiledTitle(set: SetSnapshot, p: SnapProposal): string {
   const app = `Amendment to #${p.parentId}`;
-  return p.title === autoTitle(own) || p.title === app || p.title.startsWith(`${app}: `) ? "" : p.title;
+  return p.title === autoTitle(ownTitled(set, p)) || p.title === app || p.title.startsWith(`${app}: `) ? "" : p.title;
 }
 
 /** `lines[start, end)` with the edits inside it made. Applied here, not by `wordingOver`, which leaves out what goes in at the very start. */
@@ -197,13 +200,13 @@ function applied(lines: string[], edits: readonly Edit[], start: number, end: nu
 }
 
 /**
- * The passages an edit of `p` opens on. For an amendment in conflict: the paragraphs it changed, as its parent words them now, with its
- * own words already typed, for its author to bring up to date (SPEC §5).
+ * The passages an edit of `p` opens on. For one in conflict: the paragraphs it changed, as its parent, or the adopted text, words them
+ * now, with its own words already typed, to be brought up to date (SPEC §5). A top-level proposal's document that still fits opens as filed.
  */
 export function editSeeds(set: SetSnapshot, p: SnapProposal, docId: string): Seed[] {
   const included = p.behind?.included?.[docId];
   const written = included ?? p.behind?.written?.[docId];
-  if (!written) return changedSeeds(set, p, docId);
+  if (!written || (p.parentId === undefined && p.edits[docId]?.length)) return changedSeeds(set, p, docId);
   const doc = set.documents.find((d) => d.id === docId);
   const old = splitlines(written.base);
   const now = splitlines(newBaseText(set, ownParent(set, p), docId));
@@ -241,6 +244,33 @@ export const openingSeeds = (set: SetSnapshot, p: SnapProposal, shown: readonly 
   const ids = mine ? all.filter((id) => id in mine) : shown.length || p.behind?.result !== "empty" ? shown : all;
   return ids.flatMap((id) => editSeeds(set, p, id));
 };
+
+/**
+ * The passages an edit of `parent` opens on to take in the wording of `amendment`, ticked as a source: the parent's own, and where the
+ * amendment differs from it. Lines are those of the parent's text.
+ */
+export function acceptSeeds(set: SetSnapshot, parent: SnapProposal, amendment: SnapProposal): Seed[] {
+  return set.documents.flatMap(({ id: docId, base }) => {
+    const lines = splitlines(effectiveText(set, parent, docId));
+    const amended = splitlines(effectiveText(set, amendment, docId));
+    const edits = editsOf(lines, amended);
+    const theirs = edits.map(([s, t, added]): [number, number] => {
+      if (s < t) return [paragraphAt(lines, s)?.[0] ?? s, paragraphAt(lines, t - 1)?.[1] ?? t];
+      // A new section is taken in only inside a passage, never at its edge.
+      if (added.some((l) => HEADING.test(l))) return [Math.max(0, s - 2), Math.min(lines.length, s + 1)];
+      return paragraphAt(lines, s) ?? (s > 0 ? paragraphAt(lines, s - 1) : null) ?? [s, s];
+    });
+    const own = changedSeeds(set, parent, docId).map((x): [number, number] => [x.start, x.end]);
+    // Nothing stands below a new section at the document's end, so no passage can hold it inside: that one starts typed.
+    const atEnd = edits.some(([s, t, added]) => s === t && s === lines.length && added.some((l) => HEADING.test(l)));
+    return mergeInParagraphs(lines, [...own, ...theirs]).map(([start, end]) => {
+      const seed: Seed = { docId, start, end, baseSha: base.sha };
+      if (!atEnd || end !== lines.length) return seed;
+      const from = edits.reduce((n, [s, t, added]) => (t <= start && s < start ? n + added.length - (t - s) : n), start);
+      return { ...seed, text: wordingOf(amended, from, amended.length) };
+    });
+  });
+}
 
 /**
  * The lines `[a, b)` of a proposal's own text as they stood before its changes there (on the adopted text, or its parent's), for

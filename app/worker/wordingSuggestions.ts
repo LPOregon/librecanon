@@ -124,6 +124,10 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
   if (target.passed_first !== null) return refuse(409, "passed-first");
   if (target.declared) return refuse(409, "minority-report");
   if (target.rev !== sourceRev) return stale();
+  // Written on a text that has since changed: its page's lines are not the ones a suggestion would replace (SPEC §5).
+  const { expected } = await chainBases(db, set, target.parent_id, true);
+  if (storedDraft(target).changes.some((c) => expected.get(c.docId) !== c.baseSha))
+    return refuse(409, target.number === null ? "idea-behind" : "target-behind");
   const source = await wordingAt(ctx, set, target, range, replacement);
   if (source instanceof Response) return source;
   if (source.excerpt === replacement) return refuse(409, "text-unchanged");

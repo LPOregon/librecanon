@@ -307,8 +307,9 @@ test.describe("covered controls", () => {
       await page.keyboard.press("Escape");
 
       await settle(page, "/#/birthday-party/text");
-      const contents = page.locator(".sel-btn");
-      // The floating Contents button and its sheet are phone-only (< 48rem); wider screens keep Contents in the rail.
+      // The floating button, or the toolbar's while a list above the text would lie under the floating one.
+      const contents = page.getByRole("button", { name: "Contents", exact: true }).first();
+      // The Contents sheet is phone-only (< 48rem); wider screens keep Contents in the rail.
       if (viewport.width < 768) {
         await expect(contents).toBeVisible();
         await contents.click();

@@ -636,7 +636,9 @@ test("a non-voting member types on adopted text and it goes to the chair, once",
   await card(page).getByRole("button", { name: "Suggest", exact: true }).click();
   await expect(page.getByText("Sent to the chair.")).toBeVisible();
   await expect(field(page)).toHaveCount(0);
-  await expect(page.locator(".margin-card .note-head:focus")).toHaveCount(1);
+  // Adopted text draws no suggested wording (SPEC §9), so the keyboard stays with the paragraph.
+  await expect(page.locator(".margin-card")).toHaveCount(0);
+  await expect(page.locator("button[data-change]:focus")).toHaveCount(1);
   await noProposing(page);
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ set: "birthday-party", ideaId: expect.any(String), anchor: { docId: "bylaws" } });

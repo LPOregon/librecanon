@@ -8,6 +8,8 @@ import {
   placementOf,
   standingDecision,
   tallyWords,
+  restated,
+  restatedWords,
 } from "./decision";
 import { markdownToDocx } from "./docx";
 import { publishableMinority } from "./edition";
@@ -113,7 +115,12 @@ function proposalDetails(
     lines.push(...corrected(decision.corrections));
     if (decision.by) lines.push(`Recorded by: ${inline(decision.by)}`);
     if (decision.date) lines.push(`Recorded on: ${dateText(decision.date)}`);
-    if (decision.boundRev !== undefined) lines.push(`Wording as decided: revision ${decision.boundRev}.`);
+    if (decision.boundRev !== undefined)
+      lines.push(
+        restated(p, decision)
+          ? restatedWords(decision.boundRev, p.parentId ? `#${p.parentId}` : undefined)
+          : `Wording as decided: revision ${decision.boundRev}.`,
+      );
     if (decision.ballot) lines.push("Ballot:\n\n" + block(decision.ballot));
     if (decision.note) lines.push("Decision note:\n\n" + block(decision.note));
   } else if (!wordingProblem) {
@@ -131,7 +138,7 @@ function proposalDetails(
 
   for (const agreed of p.considerationHistory.filter((e) => e.action === "agree")) {
     lines.push(
-      `Wording agreed by consensus: revision ${agreed.fromRev} to ${agreed.boundRev}, recorded by ${inline(agreed.by)} on ${dateText(agreed.date)}.`,
+      `Wording agreed: revision ${agreed.fromRev} to ${agreed.boundRev}, recorded by ${inline(agreed.by)} on ${dateText(agreed.date)}.`,
     );
     if (agreed.authorization) lines.push("Note on agreed wording:\n\n" + block(agreed.authorization));
   }

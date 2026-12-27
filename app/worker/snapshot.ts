@@ -32,11 +32,15 @@ const s = (v: unknown): string => String(v);
 const opt = <T>(v: unknown, f: (x: string) => T): T | undefined => (v === null || v === undefined ? undefined : f(s(v)));
 const json = (v: unknown): unknown => JSON.parse(s(v));
 
-/** (`readRevisions` in worker/read.ts repeats WORDING_REV's wording-changed test; change them together.) Subqueries over `proposals p`: the revision whose wording readers see, and when it last changed (SPEC §7). A patch of the stored snapshot asks them again. */
+/** (`readRevisions` in worker/read.ts lists these revisions and, on purpose, each Update as well.) Subqueries over `proposals p`: the revision whose wording readers see, and when it last changed (SPEC §7). A patch of the stored snapshot asks them again. */
 export const WORDING_REV =
   "(SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json))))";
 export const REVISED_AT =
   "(SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree'))";
+
+/** When an Update last placed the wording on a newer text, unchanged since `WORDING_REV` (SPEC §5, §7); null when none has.
+ *  `filed_rev` is implied by `WORDING_REV` today; it stays so that nothing from before filing can show if that ever changes (SPEC §20). */
+const RESTATED_AT = `(SELECT MAX(r3.created_at) FROM proposal_revisions r3 WHERE r3.set_id = p.set_id AND r3.proposal_id = p.id AND r3.rev >= p.filed_rev AND r3.reason = 'rebase' AND r3.rev > COALESCE(${WORDING_REV}, p.current_rev))`;
 
 /** With `comments`: its words are served. A withdrawn one's only on a private instance (SPEC §20); the row and the backup keep them. */
 export const SERVED = "(comments.withdrawn_at IS NULL OR EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = 'private'))";
@@ -44,7 +48,7 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
-  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${REVISED_AT} AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
+  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
   `SELECT id, set_id, proposal_id, author_name, CASE WHEN ${SERVED} THEN quote END AS quote, CASE WHEN ${SERVED} THEN body ELSE '' END AS body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id`,
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
@@ -208,9 +212,9 @@ export async function layered<C extends Based>(
   const conflicted = new Set(above?.conflicted);
   const results: Effective["results"] = (above?.results ?? []).map((r) => (r === "empty" ? "rebased" : r));
   const written: Effective["written"] = new Map();
-  // An amendment in conflict, or already in its parent, is read against what it was written on (SPEC §5); a top-level proposal has no parent wording to name.
+  // One in conflict, or an amendment already in its parent, is read against what it was written on (SPEC §5).
   const keep = async (c: C, old: string | undefined): Promise<void> => {
-    if (above && old !== undefined) written.set(c.docId, { base: old, text: await how.own(c, old) });
+    if (old !== undefined) written.set(c.docId, { base: old, text: await how.own(c, old) });
   };
   for (const c of changes) {
     if (conflicted.has(c.docId)) {
@@ -242,11 +246,13 @@ export const editsAgainst = (eff: Effective, adopted: Adopted, diff = diffTexts)
     [...eff.texts].map(([docId, text]) => [docId, eff.conflicted.has(docId) ? [] : diff(adopted.get(docId)?.text ?? "", text)]),
   );
 
-// shortcut: each such amendment repeats the parent's old text whole; hash it into `baseTexts` when the body nears D1's 2 MB row.
+// shortcut: each such amendment repeats the parent's old text whole, and a top-level proposal in conflict a whole adopted document; hash it into `baseTexts` when the body nears D1's 2 MB row.
 export const behindOf = (parentId: unknown, { results, written }: Effective): SnapProposal["behind"] => {
   const result = results.includes("conflict") ? "conflict" : results.includes("rebased") ? "rebased" : results[0];
   // Every kept document, one the parent already holds included: an update is refused unless each it shows no edits for is here.
-  const read = result === "rebased" ? [] : [...written].map(([docId, w]) => [docId, { base: w.base, edits: diffTexts(w.base, w.text) }]);
+  // One already in the adopted text is finished business: no edit opens on it.
+  const none = result === "rebased" || (result === "empty" && parentId == null);
+  const read = none ? [] : [...written].map(([docId, w]) => [docId, { base: w.base, edits: diffTexts(w.base, w.text) }]);
   const key = result === "empty" ? "included" : "written";
   return (
     result && { onto: parentId == null ? "adopted" : s(parentId), result, ...(read.length > 0 && { [key]: Object.fromEntries(read) }) }
@@ -354,6 +360,7 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
     revision: Number(p["current_rev"]),
     wordingRevision: Number(p["wording_rev"] ?? p["current_rev"]),
     ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
+    ...opt(p["restated_at"], (restatedAt) => ({ restatedAt })),
     ...opt(p["parent_id"], (parentId) => ({ parentId })),
     depth: parts.depth,
     alternatives: json(p["alternatives_json"]) as string[],

@@ -368,6 +368,24 @@ describe("a proposal", () => {
     expect((await snap()).sets[0]?.proposals[0]?.revisedAt).toBe("2026-11-16T00:00:02Z");
   });
 
+  it("restatedAt is the latest Update since the wording last changed, and goes when the wording changes again", async () => {
+    await withSet();
+    const two = { bylaws: BASE.replace("one year", "two years") };
+    const add = async (rev: number, changes: Record<string, string>, reason = "edit") => {
+      await addProposal(t.db, { id: "A", number: 1, rev, changes, baseShas: { bylaws: `base-${reason === "rebase" ? rev : 0}` } });
+      await t.db.prepare("UPDATE proposal_revisions SET reason = ? WHERE proposal_id = 'A' AND rev = ?").bind(reason, rev).run();
+    };
+    const restated = async () => (await snap()).sets[0]?.proposals[0]?.restatedAt;
+    await addProposal(t.db, { id: "A", number: 1, changes: two });
+    expect(await restated()).toBeUndefined();
+    await add(2, two, "rebase");
+    expect(await restated()).toBe("2026-11-16T00:00:02Z");
+    await add(3, two, "rebase");
+    expect(await restated()).toBe("2026-11-16T00:00:03Z");
+    await add(4, { bylaws: BASE.replace("one year", "three years") });
+    expect(await restated()).toBeUndefined();
+  });
+
   describe("bound wording", () => {
     const TWO = BASE.replace("one year", "two years");
     const decide = (proposal: string, boundRev: number | null, kind = "status") =>
@@ -738,7 +756,12 @@ describe("a proposal that is behind", () => {
     await written();
     await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("The seat is B.", "The seat is E."));
     const p = await first();
-    expect(p?.behind).toEqual({ onto: "adopted", result: "conflict" });
+    // Its last wording stays readable, against the text it was written on (SPEC §5).
+    expect(p?.behind).toEqual({
+      onto: "adopted",
+      result: "conflict",
+      written: { bylaws: { base: BASE, edits: editsOf(lines(BASE), lines(proposed)) } },
+    });
     expect(p?.edits).toEqual({ bylaws: [] });
   });
 
@@ -771,7 +794,11 @@ describe("a proposal that is behind", () => {
     const newRules = rules.replace("Three.", "Tres.");
     await setDocument(t.db, "birthday-party", "rules", newRules);
     const p = await first();
-    expect(p?.behind).toEqual({ onto: "adopted", result: "conflict" });
+    expect(p?.behind).toEqual({
+      onto: "adopted",
+      result: "conflict",
+      written: { bylaws: { base: BASE, edits: editsOf(lines(BASE), lines(proposed)) } },
+    });
     expect(p?.edits).toEqual({
       bylaws: [],
       rules: editsOf(lines(newRules), lines(newRules.replace("One.", "Uno."))),
@@ -887,7 +914,7 @@ describe("an amendment", () => {
     await amended();
     await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("The seat is B.", "The seat is E."));
     const [a, c] = (await snap()).sets[0]?.proposals ?? [];
-    expect(a?.behind).toEqual({ onto: "adopted", result: "conflict" });
+    expect(a?.behind).toMatchObject({ onto: "adopted", result: "conflict", written: { bylaws: { base: BASE } } });
     // The amendment's own change stays readable against the parent wording it was written on.
     expect(c?.behind).toMatchObject({
       onto: "A",

@@ -15,8 +15,10 @@ import {
   openCounts,
   reasonHeading,
   reasonInto,
+  rivalsOf,
   suggestTo,
   titled,
+  titleIsOurs,
   typedTitle,
   typeOn,
   versionsText,
@@ -81,6 +83,13 @@ describe("competing and versionsText", () => {
     expect(competing(base, rewrite(247, ["thirty", "twenty"]), all)).toEqual(["4.2", "4.3"]);
     expect(competing(base, rewrite(246, ["may attend", "shall attend"]), all)).toEqual([]);
   });
+  it("names the drawn proposals a proposal's wording competes with, never itself, and none for an amendment", () => {
+    const mine = rewrite(247, ["thirty", "twenty"]);
+    expect(rivalsOf(fixture, DOC, undefined, base, mine)).toEqual(["4.2", "4.3"]);
+    expect(rivalsOf(fixture, DOC, get(fixture, "4.2"), base, mine)).toEqual(["4.3"]);
+    expect(rivalsOf(patched("4.3", { state: "withdrawn" }), DOC, get(fixture, "4.2"), base, mine)).toEqual([]);
+    expect(rivalsOf(fixture, DOC, { ...get(fixture, "4.2"), parentId: "1" }, base, mine)).toEqual([]);
+  });
   it("says which versions compete and which can pass beside them", () => {
     expect(versionsText(base, sides("4.2", "4.3", "4.4"))).toEqual([
       "#4.2 and #4.3 compete: both change the same place in the text.",
@@ -115,12 +124,24 @@ describe("the automatic title of one changed line", () => {
     expect(title(246, " and observe", "")).toBe("Article XI: strike “and observe”");
     expect(title(246, "vote.", "speak.")).toBe("Article XI: “vote” to “speak”");
   });
-  it("cuts a long side, counts further changes and stays within 120 characters", () => {
+  it("cuts a long side, names the place alone for several changes and stays within 120 characters", () => {
     expect(title(246, "may not vote", "are welcome to watch from the gallery")).toContain("“are welcome to watch from…”");
-    expect(over(246, "a b c d e f g", "x b c d e f y")).toBe("Article XI: “a” to “x” and 1 more change");
+    expect(over(246, "a b c d e f g", "x b c d e f y")).toBe("Changes to Article XI");
     expect(title(246, "may not vote", `${"x".repeat(200)}`)).toHaveLength(120);
     const emoji = [0, 1].map((n) => title(246, "may not vote", "x".repeat(n) + "\u{1F600}".repeat(100)));
     for (const cut of emoji) expect(cut).not.toMatch(/[\uD800-\uDFFF]/u);
+  });
+});
+
+describe("titleIsOurs", () => {
+  const own = base.join("\n").replace("may", "shall");
+  const d = { doc: DOC, adopted: base.join("\n"), writtenOn: own, title: null } as unknown as TextDraft;
+  const app = autoTitle(titled(fixture, DOC, base.join("\n"), own));
+  it("is true for the app's title, never for one typed here or before", () => {
+    expect(titleIsOurs(fixture, d)).toBe(true);
+    expect(titleIsOurs(fixture, { ...d, title: "Mine" })).toBe(false);
+    expect(titleIsOurs(fixture, d, { title: app } as SnapProposal)).toBe(true);
+    expect(titleIsOurs(fixture, d, { title: "Mine" } as SnapProposal)).toBe(false);
   });
 });
 
@@ -141,12 +162,21 @@ describe("the title of an amendment typed on from Text", () => {
 });
 
 describe("the reason", () => {
-  it("goes under the required heading, only when that is empty", () => {
+  it("goes under the required heading, in place of what is there, and an empty one changes nothing", () => {
     expect(reasonHeading(fixture)).toBe("Justification");
     expect(reasonInto(fixture, [], " Fixes a typo. ")).toEqual([{ heading: "Justification", text: "Fixes a typo." }]);
     expect(reasonInto(fixture, [{ heading: "Justification", text: "" }], "Why")).toEqual([{ heading: "Justification", text: "Why" }]);
     const written = [{ heading: "Justification", text: "Already." }];
-    expect(reasonInto(fixture, written, "Why")).toBe(written);
+    expect(reasonInto(fixture, written, " ")).toBe(written);
+    expect(reasonInto(fixture, written, "Why").filter((s) => s.heading === "Justification")).toEqual([
+      { heading: "Justification", text: "Why" },
+    ]);
+    expect(reasonInto(fixture, written, "Why")).toHaveLength(written.length);
+    const twice = [
+      { heading: "Justification", text: "One." },
+      { heading: "Justification", text: "Two." },
+    ];
+    expect(reasonInto(fixture, twice, "Why").map((s) => s.text)).toEqual(["Why", "Two."]);
     expect(reasonInto(fixture, [], "  ")).toEqual([]);
   });
   it("is missing from a proposal, never from an amendment", () => {

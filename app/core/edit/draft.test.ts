@@ -13,6 +13,8 @@ import {
   ownParent,
   thirdDegreeWarning,
   draftKey,
+  draftRanges,
+  editedOn,
   ownedDraftPrefix,
   retypable,
   signoutClears,
@@ -21,6 +23,7 @@ import {
   unsentDrafts,
   workingText,
 } from "./draft";
+import { openingSeeds } from "./selection";
 
 const BYLAWS = "# One\nAlpha.\nBeta.\nGamma.\n";
 const RULES = "# Rules\nRule one.\nRule two.\n";
@@ -173,6 +176,42 @@ describe("retypable", () => {
   });
 });
 
+describe("a proposal in conflict with the adopted text in one of its two documents", () => {
+  // Written on "Beta old."; the adopted text says "Beta." now. Its change to the rules still fits.
+  const old = BYLAWS.replace("Beta.", "Beta old.");
+  const p = {
+    ...prop("A", { bylaws: [], rules: [[2, 3, ["Rule two b."]]] }),
+    behind: {
+      onto: "adopted",
+      result: "conflict",
+      written: {
+        bylaws: { base: old, edits: [[2, 3, ["Beta mine."]]] },
+        rules: { base: RULES, edits: [[2, 3, ["Rule two b."]]] },
+      },
+    },
+  } as unknown as SnapProposal;
+  const s = set([p]);
+  it("is typed over the adopted text where it conflicts and over its own where it fits", () => {
+    expect(retypable(p)).toBe(true);
+    expect(editedOn(s, p, "bylaws")).toBe(p);
+    expect(workingText(s, undefined, p, "bylaws")).toBe(BYLAWS);
+    expect(workingText(s, undefined, p, "rules")).toBe("# Rules\nRule one.\nRule two b.\n");
+  });
+  it("opens the conflicting passage on the adopted lines with its last wording typed, and the other as filed", () => {
+    expect(openingSeeds(s, p, ["bylaws", "rules"])).toEqual([
+      { docId: "bylaws", start: 1, end: 4, baseSha: "x", text: "Alpha. Beta mine. Gamma." },
+      { docId: "rules", start: 2, end: 3, baseSha: "y" },
+    ]);
+  });
+  it("sends the retyped document on the adopted text and the other as filed", async () => {
+    const text = BYLAWS.replace("Beta.", "Beta mine.");
+    expect(await editChanges(s, p, [{ doc: "bylaws", text }])).toEqual([
+      { doc: "bylaws", baseSha: await sha256Hex(BYLAWS), text },
+      { doc: "rules", baseSha: await sha256Hex(RULES), text: "# Rules\nRule one.\nRule two b.\n" },
+    ]);
+  });
+});
+
 describe("a parent that is behind", () => {
   const behind = { ...prop("A", {}), behind: { onto: "adopted", result: "rebased" } } as unknown as SnapProposal;
   const child = prop("A.a1", {}, "A");
@@ -218,6 +257,13 @@ describe("draftKey", () => {
     expect(draftKey({ ...k, start: 5, end: 6 })).not.toBe(draftKey(k));
     expect(draftKey({ ...k, baseSha: "abd" })).not.toBe(draftKey(k));
     expect(draftKey({ ...k, mode: "amend" })).not.toBe(draftKey(k));
+  });
+  it("finds the ranges kept beside one, for the same person, document, target, mode and text only", () => {
+    const beside = { ...k, start: 0, end: 12 };
+    const keys = [k, beside, { ...k, mode: "amend" as const }, { ...k, doc: "rules" }, { ...k, baseSha: "abd" }, { ...k, owner: "you" }];
+    expect(draftRanges(["other", ...keys.map(draftKey), `${draftKey(k)}/article`], draftKey(k))).toEqual([[0, 12]]);
+    const article = `${draftKey(k)}/article`;
+    expect(draftRanges([...keys.map(draftKey), article, `${draftKey(beside)}/article`], article)).toEqual([[0, 12]]);
   });
   it("differs per person, so the next sign-in on this browser never restores it", () => {
     expect(draftKey({ ...k, owner: "you" })).not.toBe(draftKey(k));

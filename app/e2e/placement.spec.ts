@@ -4,8 +4,8 @@ import { mockRoster, mockWrites, patch, proposal, recordAction, signIn } from ".
 
 type Vote = { placement: "primary" | "reserve" | "cut"; carried: boolean } & Record<string, unknown>;
 /** #2 and #3 recommended 9 yes, 2 no, 1 abstain (trap 6a: the fixture has none); #2 also carries the given placement votes and corrections. */
-/** #2 and #3 recommended; #2's decision id is read at each snapshot read, so a test can replace it mid-test. */
-const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = [], decision2 = () => "902") =>
+/** #2 and #3 recommended; #2's decision id and revision are read at each snapshot read, so a test can replace them mid-test. */
+const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = [], decision2 = () => "902", revision2 = () => 1) =>
   patch(page, (json) => {
     for (const id of ["2", "3"]) {
       Object.assign(proposal(json, id), {
@@ -23,6 +23,7 @@ const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = [], 
         ],
       });
     }
+    proposal(json, "2").revision = revision2();
     proposal(json, "2").placementHistory = votes.map((v, i) => ({
       id: `v${i}`,
       decision: "902",
@@ -169,6 +170,39 @@ test("a placement vote refused because the decision it was opened on was replace
   await sheet.getByRole("button", { name: "Record placement vote" }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]!.body).toMatchObject({ decision: 912, expected: 0 });
+});
+
+test("a placement vote refused because the proposal was brought onto a new text keeps its draft and binds the new revision", async ({
+  page,
+}) => {
+  await signIn(page);
+  const updated = { now: false };
+  await recommend(
+    page,
+    [],
+    [],
+    () => "902",
+    () => (updated.now ? 2 : 1),
+  );
+  const sent = await mockWrites(page, [{ path: /\/placement$/, status: 409, json: { error: "stale-revision" }, times: 1 }]);
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Record a placement vote");
+  const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
+  await sheet.getByLabel("Question as put").fill("Remove #2 from the report");
+  await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
+  await sheet.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
+  await sheet.getByRole("group", { name: "How it was decided" }).getByText("By consensus", { exact: true }).click();
+  updated.now = true; // another chair pressed Update
+  const reread = page.waitForResponse(/\/snapshot/);
+  await sheet.getByRole("button", { name: "Record placement vote" }).click();
+  await expect(page.getByText("Someone changed this since you opened it", { exact: false })).toBeVisible();
+  await reread;
+  expect(sent[0]!.body).toMatchObject({ decision: 902, expectedRev: 1 });
+  await recordAction(page, "Record a placement vote");
+  await expect(sheet.getByLabel("Question as put")).toHaveValue("Remove #2 from the report");
+  await sheet.getByRole("button", { name: "Record placement vote" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]!.body).toMatchObject({ decision: 902, expectedRev: 2, placement: "cut" });
 });
 
 test("the page's gold button gives way while the placement or correction sheet is open", async ({ page }) => {

@@ -324,18 +324,15 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (req.event === "return_to_drafting") {
       if (derived.lock !== "considering") return refuse(409, "not-considering");
       // The wording the release concerns is the one the committee has pending, whatever the proposal's newest revision is: the one it was
-      // put before the committee on, or the one a reconsideration reopened (the reconsidered decision's).
+      // put before the committee on. A reconsideration binds none: it reopens the wording as it stands, which an Update may have placed on a
+      // newer text since the decision, the same reading as TARGET_ROWS in worker/passageIdeas.ts.
       // Agreed wording replaces what is pending: it is the wording under consideration from then on.
       const pending = [...events]
         .reverse()
         .find(
           (e) => e.event_kind === "consider" || e.event_kind === "agree" || (e.event_kind === "status" && e.reconsiders_event_id !== null),
         );
-      const reopened =
-        pending?.event_kind === "consider" || pending?.event_kind === "agree"
-          ? pending
-          : events.find((e) => e.id === pending?.reconsiders_event_id);
-      return plan({ boundRev: reopened?.bound_rev ?? null });
+      return plan({ boundRev: pending?.bound_rev ?? row.current_rev });
     }
     // The proposal and amendments this one amends, nearest first, with the reconsideration each decided one would take.
     const ancestors = async (): Promise<Above[]> => {

@@ -142,6 +142,15 @@ export const draftKey = (k: {
   end: number;
   baseSha: string;
 }): string => `${DRAFT_PREFIX}${k.owner}/${k.set}/${k.doc}/${k.target}/${k.mode}/${k.start}-${k.end}/${k.baseSha}`;
+/** The line ranges of the drafts kept beside the one under `key`: same person, document, target, mode and text. */
+export function draftRanges(keys: Iterable<string>, key: string): Array<[number, number]> {
+  const cut = (k: string) => /^(.*\/)(\d+)-(\d+)(\/[^/]*(?:\/article)?)$/.exec(k);
+  const own = cut(key);
+  return [...keys].flatMap((k): Array<[number, number]> => {
+    const m = k === key ? null : cut(k);
+    return m && own && m[1] === own[1] && m[4] === own[4] ? [[Number(m[2]), Number(m[3])]] : [];
+  });
+}
 /** The owned-draft prefix of one person, or null when it cannot be told (signed out, or a key from before owner keying). */
 export const ownedDraftPrefix = (owner: string | undefined): string | null =>
   owner !== undefined && /^[a-f0-9]{64}$/.test(owner) ? `${DRAFT_PREFIX}${owner}/` : null;

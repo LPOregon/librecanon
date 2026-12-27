@@ -18,7 +18,8 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 - **Recommended proposals:** the list of proposals the committee chose to put in the Report and Notice, in the order it set. The chair sets that order on **Proposals**, with **Set report order**, which appears once two or more proposals are recommended.
 - **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints in its own section after the recommended proposals, and the recommended proposal it answers points to it; one on a proposal decided against asks that it be adopted and has no such pointer.
 - **Edition:** a fixed, dated copy of the Report and Notice, kept as it was when published. Later changes go in a new edition.
-- **Draft, Final and Supplement:** editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something.
+- **Draft, Final and Supplement:** each year's editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something. A new year starts again at Draft 1.
+- **Previous years:** the editions of earlier years, still there to read. They are what the committee reported then, not what the convention adopted; the text in force is on **Text**.
 - **Items to ratify:** proposals passed first at the last convention that must pass again (they carry the status *To ratify*, or whatever name your instance gave it); they come first in the Report, each part in the committee's order.
 - **Full text as amended:** an unofficial reading of the whole text with the recommended changes made, for reading only; it is not adopted text.
 
@@ -39,7 +40,7 @@ The chair or an admin can update all the recommended proposals with **Update all
 
 ## The interim record
 
-Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip. Once the Final edition is published, only the full record is offered.
+Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip. Once this year's Final edition is published, only the full record is offered.
 The Word document holds the recommended wording, the minority reports (those that answer it, and those asking that a proposal decided against be adopted), the proposals held over and an index of the other proposals and amendments, without comments; the wording of the other proposals is under the pending proposals.
 A proposal that was not recommended is listed with its result, and its reason where one is recorded.
 The zip holds the report with its comments as Markdown, everything you can read on the site as one JSON file, and a manifest with the date and a checksum of each of those two.

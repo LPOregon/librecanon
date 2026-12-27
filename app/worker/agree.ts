@@ -1,6 +1,7 @@
 // POST /api/proposal/<number>/agree (SPEC.md §5 Record as agreed wording; §9): the chair records the wording the committee agreed on as a new
 // revision of the same item. It is not a decision, not a motion and not an amendment: the item keeps its number, parent, status and lock, and
 // the replaced wording stays in the history. One transaction; a write that lost a race fails whole, then is explained from what is there now.
+import { PROPOSAL_LIMITS } from "../core/edit/draft";
 import { IDEA_ID } from "../core/passageIdeas";
 import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Bases, type Draft, wordingKey } from "./propose";
 import { refuse } from "./read";
@@ -48,11 +49,12 @@ type Row = {
 const adoptedChild = (ids: readonly string[]) =>
   `SELECT 1 FROM proposals WHERE set_id = ?1 AND parent_id = ?2 AND state = 'open' AND lock_state = 'decided' AND status_id IN (${ids.map((_, i) => `?${i + 3}`).join(", ")})`;
 
-/** POST /api/proposal/<n>/agree {set, expectedRev, changes, blanks?, note?, date?, suggestionId?}: the set's chair records agreed wording. */
+/** POST /api/proposal/<n>/agree {set, expectedRev, changes, blanks?, title?, note?, date?, suggestionId?}: the set's chair records agreed wording. */
 export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response> {
   const { db, member, body, now } = ctx;
   const { set, expectedRev, suggestionId } = body;
   const note = body["note"] === undefined ? undefined : oneLine(body["note"], 500);
+  const title = body["title"] === undefined ? undefined : oneLine(body["title"], PROPOSAL_LIMITS.title);
   const date = decisionDate(body["date"], now);
   if (
     typeof set !== "string" ||
@@ -61,6 +63,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     (expectedRev as number) < 1 ||
     date === undefined ||
     (body["note"] !== undefined && note === undefined) ||
+    (body["title"] !== undefined && title === undefined) ||
     (suggestionId !== undefined && !(typeof suggestionId === "string" && IDEA_ID.test(suggestionId))) ||
     !Array.isArray(body["changes"]) ||
     (body["blanks"] !== undefined && !isObj(body["blanks"]))
@@ -109,11 +112,11 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
         .first())
     )
       return refuse(409, "amendment-adopted");
-    // Only the wording and the blanks are the chair's: they are validated as an edit's are. Title, explanation, alternatives and condition carry over verbatim.
+    // The wording, the blanks and, when sent, the title are the chair's: they are validated as an edit's are. Explanation, alternatives and condition carry over verbatim.
     const sent = parseDraft({ title: "-", sections: [], blanks: body["blanks"], changes: body["changes"] });
     if (!sent) return bad();
     const draft: Draft = {
-      title: row.title,
+      title: title ?? row.title,
       sections: JSON.parse(row.sections_json),
       blanks: sent.blanks,
       alternatives: JSON.parse(row.alternatives_json),
@@ -123,7 +126,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     const bases = await chainBases(db, set, row.parent_id);
     const refusal = baseRefusal(draft.changes, bases);
     if (refusal) return refusal;
-    await retitle(db, set, draft, row, bases);
+    if (title === undefined) await retitle(db, set, draft, row, bases);
     if (wordingKey(draft.changes, draft.blanks) === wordingKey(JSON.parse(row.changes_json), JSON.parse(row.blanks_json)))
       return refuse(409, "text-unchanged");
     if (suggestionId !== undefined) {

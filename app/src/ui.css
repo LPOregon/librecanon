@@ -812,6 +812,12 @@ label.chip:has(:checked) {
   .row > .marks {
     display: none; /* repeated as words in the meta line at this width */
   }
+  /* A button is an action, not a mark: it takes the meta line, which a row of amendments does not use. */
+  .row > .marks:has(button) {
+    grid-area: meta;
+    display: inline-flex;
+    justify-self: start;
+  }
   /* A narrow list keeps a decided item's count (the media query below shows it), on a second line of its chip. */
   .row .chip:has(> .vote) {
     flex-wrap: wrap;
@@ -1777,6 +1783,9 @@ html:has(dialog.sheet[open]) {
 .sel-btn.is-tucked:focus-visible {
   translate: none;
 }
+.sel-btn.is-over {
+  visibility: hidden;
+}
 
 /* ---- Proposal page ---- */
 
@@ -2653,7 +2662,7 @@ textarea.is-long {
 }
 @media screen and (width < 42rem) {
   .edition-columns {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @page published-edition {

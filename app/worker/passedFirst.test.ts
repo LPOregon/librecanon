@@ -240,20 +240,6 @@ describe("a passed-first proposal's wording cannot change", () => {
     expect(await refusal(await call("/api/proposal/1/rebase", { set: "mini", expectedRev: 1 }, CHAIR))).toEqual([409, "locked"]);
   });
 
-  it("Update on a decided item that stopped being passed-first after the checks is refused and writes nothing", async () => {
-    await t.db.prepare("UPDATE proposals SET status_id = 'ratify', lock_state = 'decided' WHERE id = 'A'").run();
-    await publish();
-    const before = await revisions();
-    const raced = afterRead("p.proposer_fingerprint, p.state, p.lock_state", () =>
-      t.db.prepare("UPDATE proposals SET passed_first = NULL WHERE id = 'A'").run(),
-    );
-    expect(await refusal(await call("/api/proposal/1/rebase", { set: "mini", expectedRev: 1 }, CHAIR, deps({ db: raced })))).toEqual([
-      409,
-      "locked",
-    ]);
-    expect(await revisions()).toBe(before);
-  });
-
   it("a reconsidered passed-first decision returned to drafting still takes no wording change", async () => {
     await t.db.prepare("UPDATE proposals SET status_id = 'ratify', lock_state = 'decided' WHERE id = 'A'").run();
     await addStatusEvent(t.db, { set: "mini", proposal: "A", status: "ratify", boundRev: 1 });
@@ -323,8 +309,5 @@ describe("a passed-first proposal's wording cannot change", () => {
     expect(JSON.parse(rev.changes_json)).toEqual([
       { docId: "bylaws", baseSha: await sha(published), text: published.replace("One.", "Uno.") },
     ]);
-    // An ordinary decided proposal is still refused: only a passed-first item is updated while decided.
-    await t.db.prepare("UPDATE proposals SET status_id = 'ratify', lock_state = 'decided' WHERE id = 'B'").run();
-    expect(await refusal(await call("/api/proposal/2/rebase", { set: "mini", expectedRev: 1 }, CHAIR))).toEqual([409, "locked"]);
   });
 });

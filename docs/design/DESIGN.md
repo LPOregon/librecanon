@@ -144,7 +144,7 @@ loud "rejected" look and no red status.
 **A decided chip carries its vote** (proposal page, reports, list rows): the label, then the outcome in words inside the same chip, never a bare triple (a
 person misread “1–2–0” aloud): “Recommended 9 yes, 3 no, 1 abstain”, “Recommended · without
 objection”, “Recommended as amended 11 yes, 2 no, 0 abstain”. The date goes in the meta line or timeline, not the chip. Below 40rem a list row and the line under a proposal’s title keep the vote, wrapping inside the chip; other chips show the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`. A proposal turned down and recorded as amended reads its status’s name, then “, with its amendments” (“Cut, with its amendments”, not “Cut as amended”); which statuses read so comes from their configuration (SPEC.md §5).
-A decision's manner is one button each in the chair's step (§8, Proposal); a placement vote's is a `.seg`, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode (titled “Record agreed wording · #N” for the chair on an undecided item, “Preview wording · #N” otherwise), with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
+A decision's manner is one button each in the chair's step (§8, Proposal); a placement vote's is a `.seg`, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Try out a wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode (titled “Record agreed wording · #N” for the chair on an undecided item, “Try out a wording · #N” otherwise), with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -583,11 +583,11 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   lists its corrections (“Count corrected to 8 yes, 3 no, 1 abstain · reason · source · by · when”) under the original count,
   and for the chair a quiet “Correct the count” on a placement vote opens a sheet with Count / Roll call, Reason and Source (both required) and the
   date. Each sheet has one gold button; a stale write keeps the draft and says someone recorded a change first.
-  **Wording timeline and Preview wording (#45).** Below History, a `.timeline` named by its visible “Wording” label lists each
-  consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with by, date and note as `.meta`) and release;
-  each consideration and agreement has “View wording” (a release has none) and an agreement also “View earlier wording”, with the revision in its accessible name. “Preview wording”
-  opens the editor sheet in `agree` mode: the item's own wording to type over, the selected changes for comparison only, no title or
-  explanation, and, for the chair on an undecided item, a “Committee agreement” fieldset (note, date) with one gold “Record agreed
+  **Wording timeline and Try out a wording (#45).** Below History, a `.timeline` named by its visible “Wording” label lists each
+  consideration, agreed wording (“Wording agreed · revision N → M”, with by, date and note as `.meta`) and release;
+  each consideration and agreement has “View wording” (a release has none) and an agreement also “View earlier wording”, with the revision in its accessible name. “Try out a wording”
+  opens the editor sheet in `agree` mode: the item's own wording to type over, the selected changes for comparison only, no
+  explanation, and, for the chair on an undecided item, the title and a “Committee agreement” fieldset (note, date) with one gold “Record agreed
   wording”. Anyone else, and anyone on a decided item, gets “Done” and nothing to record.
   Under the step the stage zone shows the set's configured recommendation rule in one `.help` line while the vote is open or once it is decided, and nothing when none is
   configured. New term lists both committee rules and, where one is not configured, RONR’s default, labelled “Robert’s Rules default, if your bylaws adopt it”
@@ -647,7 +647,7 @@ above the title); and one `.meta` line with the count of changes shown and the c
 last visit” (plain links, #181) follow as `.above`, two lists sharing one `.meta` label column, one item to a row at `--t-small`: a
 mention has a plain “Done” after its link; above five rows four show and a plain “N more” button (`aria-expanded`, then “Show
 fewer”) opens the rest in the same list; “Mark all as seen” is the last row. On a phone the label sits above its rows and “Done”,
-“Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. “Yours” (the reader's own proposals,
+“Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. While any of the three lists shows, a plain “Contents” comes first in the toolbar line, and the floating button is hidden wherever it would lie over them. “Yours” (the reader's own proposals,
 “no reason yet”, Restore) follows as a list of underlined links on one edge, 44 px tall on touch. Each of the three shows only when it has something to say; no panel. A heading's “Copy link” and “Comment on this section” are behind one
 plain “…” at the end of its line, at every width.
 
@@ -750,7 +750,7 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
   at < 40rem the table becomes stacked rows.
   A row whose address is not on the sign-in list says "Cannot sign in" in `--danger` text beside the name, with **Add address again** as the row's repair.
 - **Committee settings:** cycle, convention name and date, and the quorum and recommendation rules (rule, detail, and the basis it comes from), in a
-  fieldset per rule; an admin edits and saves, a chair sees the same fields disabled under “Only an admin can change these.”; the statuses follow as a
+  fieldset per rule; an admin edits and saves; a chair sees the same fields read-only, except the convention date where a convention is set, which they edit and save with **Save the date**; the statuses follow as a
   read-only list with each one's meaning in words.
 - **Visibility:** three radios under “Who can read”, each with a line saying what it does; `redacted` states what is hidden and what remains.
 - **Adopted document & config import:** upload or update the set's `config.yml` and canonical
@@ -777,7 +777,7 @@ Chairs and admins see one `.meta` line with the software version (the first 12 c
 to quote when asking for help.
 
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
-An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too); once an edition is published the line links to the latest edition (the link does not print).
+An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too); once an edition is published this year the line links to the latest edition (the link does not print).
 **Where things stand** comes next, for everyone, on screen only (#182): plain sentences, no heading, box or colour.
 Print drops it and every other working line, and the print-only `h1` names what is printed (“<set>: Committee Report”) in place of that view’s `h2`.
 The first counts what is in the report by status, what is still to decide, amendments counted apart (and how many with the vote open) and what is held over until when.
@@ -785,12 +785,15 @@ The second says what stops publication, the third what leaves the text unsettled
 With nothing recommended, the `.empty` block stands here instead: “No proposal is recommended yet.”, that the report fills
 in as the chair records decisions and which statuses recommend, and “Go to proposals”. The publish and download buttons follow it. With an illustrative selection shown, the one line
 “Nothing is in the report yet. It fills in as the chair records decisions.” stays instead.
+Both are followed by “Last published: <title>” when there is an edition, with its year in brackets when it is an earlier year’s.
+Below “Published editions” (this year’s), an `h2` “Previous years” has one lead line, then an `h3` and a list per year.
+An edition of an earlier year opens with a `.notice.is-info` under its heading that says it is not what the convention adopted; it prints.
 A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip and vote,
 then the change as a redline; minority reports follow the entries under an `h2` “Minority reports”, then “Not recommended” and “Held over”. When the package holds items carried to be ratified (passed first, SPEC §5) as well as new ones,
 both views list it in two parts, each an `h2` before its first item: the passed-first items under their status label (“To ratify”), then
 “New proposals”; with only one kind, no part heading. A passed-first proposal's page says “Passed first in <cycle>: up for ratification as
 it stands, so its wording cannot change.” as a `.meta` line under its origin, and offers **Re-file as a new first-passage proposal** in
-place of Edit, Amend and Preview wording. The Notice lists each with its procedure chip, **the amendment stated
+place of Edit, Amend and Try out a wording. The Notice lists each with its procedure chip, **the amendment stated
 formally first** (RONR 57:14), then current and proposed text, the redline with unfilled blanks as their labels, and every option.
 In print each change appears once: the statement and the redline, with no current and proposed text and no rows counting unchanged sections.
 Headings carry no margin of their own, so “Before you publish”, its subheadings and the view tabs are given space above and below.

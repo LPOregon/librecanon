@@ -169,9 +169,12 @@
               void tick().then(() => document.querySelector<HTMLElement>('main.admin [aria-invalid="true"]:not([readonly])')?.focus());
           }
           if (out.refusal.error === "signed-out") session.set(null);
-          // A founding chair refused here has lost the right since the page was drawn (SPEC §10): say so, and drop the controls.
-          if (out.refusal.error === "forbidden" && !isAdmin && (where === "import" || where === "seed")) {
-            error = "You can no longer import or seed this set: an admin may have changed it, or your role. Ask an admin.";
+          // A chair refused here has lost the right since the page was drawn (SPEC §10): say so, and drop the controls.
+          if (out.refusal.error === "forbidden" && !isAdmin && (where === "import" || where === "seed" || where === "committee")) {
+            error =
+              where === "committee"
+                ? "You can no longer change the convention date: your role has changed. Ask an admin."
+                : "You can no longer import or seed this set: an admin may have changed it, or your role. Ask an admin.";
             await loadSession();
             void tick().then(() => {
               if (!document.activeElement || document.activeElement === document.body) document.getElementById("admin-top")?.focus();
@@ -1049,6 +1052,7 @@
             <AdminCommittee bind:this={committeeSection} {set} {ctx} {why} {report} />
           {:else if $session}
             <!-- A member, alternate or non-voting member who typed the address: say what the page is for and where the people are. -->
+            {@render report("committee")}
             <p>This page is for the chair of {set.config.name} and admins. It has nothing for you to change.</p>
             <p><a href={`#/${set.id}/people`}>See who holds a role in {set.config.name}</a></p>
           {/if}

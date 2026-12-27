@@ -746,7 +746,7 @@ test("the bar covers neither the end of the text nor the Contents button on a ph
   const lastLine = await box(".doc .line");
   expect(lastLine.y + lastLine.height).toBeLessThanOrEqual(top);
   await page.evaluate(() => window.scrollTo(0, 600));
-  const contents = page.getByRole("button", { name: "Contents", exact: true });
+  const contents = page.locator(".sel-btn");
   await expect(contents).toBeVisible();
   const c = (await contents.boundingBox())!;
   expect(c.y + c.height).toBeLessThanOrEqual((await bar(page).boundingBox())!.y);

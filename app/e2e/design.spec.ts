@@ -27,7 +27,7 @@ test("a proposal that is Behind the adopted text has no horizontal scroll at 360
   });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/#/birthday-party/p/4.2");
-  await expect(page.getByText("Update to make this permanent.")).toBeVisible();
+  await expect(page.getByText("Update records that.")).toBeVisible();
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(1);
 });

@@ -38,7 +38,7 @@ test("once an edition is published, the live draft's line links to the latest ed
   await patch(page, (json) => {
     json.sets
       .find((s: { id: string }) => s.id === "birthday-party")
-      .editions.push({ slug: "final", name: "Final report", designation: "final", date: "2026-11-24", publishedBy: "Chair" });
+      .editions.push({ slug: "2027-final", name: "Final report", designation: "final", date: "2026-11-24", publishedBy: "Chair" });
   });
   await page.goto("/#/birthday-party/reports");
   await expect(page.getByText(/Live draft from the current record/).getByRole("link", { name: "latest edition" })).toHaveAttribute(
@@ -461,12 +461,12 @@ test("a chair confirms publication once and reaches its permanent link", async (
     birthdayParty(snapshot).config.template = [];
   });
   const writes = await mockWrites(page);
-  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+  await page.route("**/api/editions/birthday-party/2027-draft-1", (route) =>
     route.fulfill({
       json: {
         v: 2,
         set: "birthday-party",
-        slug: "draft-1",
+        slug: "2027-draft-1",
         name: "Town hall packet",
         designation: "draft",
         date: "2026-11-24",
@@ -493,7 +493,7 @@ test("a chair confirms publication once and reaches its permanent link", async (
   await opener.click();
   await dialog.getByLabel("Title").fill("Town hall packet");
   await dialog.getByRole("button", { name: "Confirm publication" }).click();
-  await expect(page).toHaveURL(/reports\/draft-1$/);
+  await expect(page).toHaveURL(/reports\/2027-draft-1$/);
   await expect(page.getByRole("heading", { name: "Town hall packet" })).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
   await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toHaveCount(0);
@@ -547,12 +547,12 @@ test("the publish dialog lists a minority report apart from the recommended prop
 
 test("a supplement prints a minority report on its own decision as asking for adoption, and lists it as removed", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
-  await page.route("**/api/editions/birthday-party/supplement-1", (route) =>
+  await page.route("**/api/editions/birthday-party/2027-supplement-1", (route) =>
     route.fulfill({
       json: {
         v: 2,
         set: "birthday-party",
-        slug: "supplement-1",
+        slug: "2027-supplement-1",
         name: "Supplement",
         designation: "supplement",
         date: "2026-11-24",
@@ -565,7 +565,7 @@ test("a supplement prints a minority report on its own decision as asking for ad
         cycle: "2027",
         documents: [],
         baseTexts: {},
-        supplement: { final: "final", previous: "final", changed: ["3"], removed: ["3"] },
+        supplement: { final: "2027-final", previous: "2027-final", changed: ["3"], removed: ["3"] },
         proposals: [
           {
             id: "3",
@@ -585,7 +585,7 @@ test("a supplement prints a minority report on its own decision as asking for ad
       },
     }),
   );
-  await page.goto("/#/birthday-party/reports/supplement-1");
+  await page.goto("/#/birthday-party/reports/2027-supplement-1");
   await expect(page.getByText("Removed from the recommended proposals: #3")).toBeVisible();
   await page.getByText("Complete report", { exact: true }).click();
   await expect(page.getByText("Minority report: the signers ask that this proposal be adopted.")).toBeVisible();
@@ -594,12 +594,12 @@ test("a supplement prints a minority report on its own decision as asking for ad
 
 test("a reader downloads a published edition as a Word document", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "member" } });
-  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+  await page.route("**/api/editions/birthday-party/2027-draft-1", (route) =>
     route.fulfill({
       json: {
         v: 2,
         set: "birthday-party",
-        slug: "draft-1",
+        slug: "2027-draft-1",
         name: "Town hall packet",
         designation: "draft",
         date: "2026-11-24",
@@ -616,9 +616,9 @@ test("a reader downloads a published edition as a Word document", async ({ page 
       },
     }),
   );
-  await page.goto("/#/birthday-party/reports/draft-1");
+  await page.goto("/#/birthday-party/reports/2027-draft-1");
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Word", exact: true }).click()]);
-  expect(download.suggestedFilename()).toBe("birthday-party-draft-1-report.docx");
+  expect(download.suggestedFilename()).toBe("birthday-party-2027-draft-1-report.docx");
   const doc = readStoredZip(await readFile(await download.path()));
   expect(doc["word/document.xml"]).toContain("Town hall packet");
   expect(doc["word/footer1.xml"]).toContain("DRAFT — not for adoption");
@@ -633,12 +633,12 @@ test("a published edition strikes and inserts only the changed words, and names 
   await signIn(page, { roles: { "birthday-party": "member" } });
   const now = "The term is two years. Others stay.";
   const next = "The term is [[TERM]] years. Others stay.";
-  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+  await page.route("**/api/editions/birthday-party/2027-draft-1", (route) =>
     route.fulfill({
       json: {
         v: 2,
         set: "birthday-party",
-        slug: "draft-1",
+        slug: "2027-draft-1",
         name: "Town hall packet",
         designation: "draft",
         date: "2026-11-24",
@@ -670,7 +670,7 @@ test("a published edition strikes and inserts only the changed words, and names 
       },
     }),
   );
-  await page.goto("/#/birthday-party/reports/draft-1");
+  await page.goto("/#/birthday-party/reports/2027-draft-1");
   const passage = page.locator(".edition-passage");
   await expect(passage.locator("del")).toHaveText("two");
   await expect(passage.locator("ins")).toHaveText("Length of term");
@@ -692,12 +692,12 @@ test("an ordinary member can open an edition but cannot publish", async ({ page 
 
 test("an Access redirect on an edition gives sign-in feedback", async ({ page }) => {
   let expired = false;
-  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+  await page.route("**/api/editions/birthday-party/2027-draft-1", (route) =>
     expired
       ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
       : route.abort(),
   );
-  await page.goto("/#/birthday-party/reports/draft-1");
+  await page.goto("/#/birthday-party/reports/2027-draft-1");
   await expect(page.getByRole("alert")).toBeVisible();
   expired = true;
   await page.getByRole("button", { name: "Try again" }).click();
@@ -727,15 +727,17 @@ test("a slow edition fetch cannot replace the newly selected edition", async ({ 
     proposals: [],
     baseTexts: {},
   });
-  await page.route("**/api/editions/birthday-party/draft-1", async (route) => {
+  await page.route("**/api/editions/birthday-party/2027-draft-1", async (route) => {
     await slow;
-    await route.fulfill({ json: packet("draft-1", "Earlier packet") }).catch(() => {});
+    await route.fulfill({ json: packet("2027-draft-1", "Earlier packet") }).catch(() => {});
   });
-  await page.route("**/api/editions/birthday-party/draft-2", (route) => route.fulfill({ json: packet("draft-2", "Newer packet") }));
-  const started = page.waitForRequest("**/api/editions/birthday-party/draft-1");
-  await page.goto("/#/birthday-party/reports/draft-1");
+  await page.route("**/api/editions/birthday-party/2027-draft-2", (route) =>
+    route.fulfill({ json: packet("2027-draft-2", "Newer packet") }),
+  );
+  const started = page.waitForRequest("**/api/editions/birthday-party/2027-draft-1");
+  await page.goto("/#/birthday-party/reports/2027-draft-1");
   await started;
-  await page.goto("/#/birthday-party/reports/draft-2");
+  await page.goto("/#/birthday-party/reports/2027-draft-2");
   await expect(page.getByRole("heading", { name: "Newer packet" })).toBeVisible();
   release();
   await expect(page.getByRole("heading", { name: "Earlier packet" })).toHaveCount(0);
@@ -754,12 +756,12 @@ const fix = (id: string, yes: number, no: number) => ({
 test("an edition lists each item removed from the report with the recommendation and the vote that removed it and the vote history it was published with", async ({
   page,
 }) => {
-  await page.route("**/api/editions/birthday-party/draft-1", (route) =>
+  await page.route("**/api/editions/birthday-party/2027-draft-1", (route) =>
     route.fulfill({
       json: {
         v: 2,
         set: "birthday-party",
-        slug: "draft-1",
+        slug: "2027-draft-1",
         name: "Draft with a cut",
         designation: "draft",
         date: "2026-11-24",
@@ -856,7 +858,7 @@ test("an edition lists each item removed from the report with the recommendation
       },
     }),
   );
-  await page.goto("/#/birthday-party/reports/draft-1");
+  await page.goto("/#/birthday-party/reports/2027-draft-1");
   await expect(page.getByRole("heading", { name: "Removed from the report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
   await expect(page.getByText(/Standing decision · Recommended · 9 yes, 3 no, 1 abstain/)).toBeVisible();
@@ -912,6 +914,24 @@ test("the Report says where things stand to every reader: counts in the set's ow
   await page.emulateMedia({ media: "screen" });
   await standing(page).getByRole("link", { name: "#6", exact: true }).click();
   await expect(page.locator('.margin-card[data-proposal-id="6"] .note-head').first()).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a held-over number opens its note in the document that draws it, not in the first one", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = birthdayParty(json);
+    const first = set.documents[0].id;
+    set.config.documents.push({ ...set.config.documents[0], id: "rules", title: "House Rules" });
+    set.documents.push({ ...set.documents[0], id: "rules" });
+    const p = proposal(json, "6");
+    p.edits = { rules: p.edits[first] };
+    p.stateHistory = [{ event: "held-over", by: "Chair", date: "2026-12-20", to: "2099-01-03", note: "Numbers to come" }];
+  });
+  await page.goto("/#/birthday-party/reports");
+  const link = standing(page).getByRole("link", { name: "#6" });
+  await expect(link).toHaveAttribute("href", "#/birthday-party/text/rules?note=6");
+  await link.click();
+  await expect(page.locator('.note-head[aria-expanded="true"]')).toHaveCount(1);
+  await expect(page.locator('.note-head[aria-expanded="true"]')).toBeInViewport();
 });
 
 test("two statuses in the report may carry the same label", async ({ page }) => {
@@ -1123,7 +1143,7 @@ test("a Final is named once and ends the interim report", async ({ page }) => {
   await patch(page, (json) => {
     json.sets
       .find((s: { id: string }) => s.id === "birthday-party")
-      .editions.push({ slug: "final", name: "Final", designation: "final", date: "2026-11-24", publishedBy: "Chair" });
+      .editions.push({ slug: "2027-final", name: "Final", designation: "final", date: "2026-11-24", publishedBy: "Chair" });
   });
   await page.goto("/#/birthday-party/reports");
   const published = page.getByRole("region", { name: "Published editions" });

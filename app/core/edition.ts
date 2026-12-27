@@ -1,3 +1,4 @@
+import { cycleSlug } from "./admin";
 import { articlesTouched, combineSet, orderIds, shortCite, subUnitOf } from "./compute";
 import { upcomingConvention } from "./format";
 import { minorityView, ruleFor } from "./minority";
@@ -76,15 +77,41 @@ export function editionHistory(editions: SetSnapshot["editions"]): SetSnapshot["
   );
 }
 
-export function nextEditionSlug(editions: SetSnapshot["editions"], designation: EditionDoc["designation"]): string | undefined {
+/** The year an edition belongs to: its slug without the edition's own name. "" for one published before the year was in the slug. */
+export const editionYear = (slug: string): string => slug.replace(/-?(?:final|(?:draft|supplement)-[1-9]\d*)$/, "");
+
+/** The editions of the set's current year (SPEC §18): nothing in a new year is numbered or built from an earlier year's. */
+export function yearEditions(set: SetSnapshot): SetSnapshot["editions"] {
+  const year = cycleSlug(set.config.cycle ?? "");
+  return set.editions.filter((e) => editionYear(e.slug) === year);
+}
+
+/** A year as its proposals name it, else as it stands in the address; "" when neither names one. */
+export const editionYearLabel = (set: SetSnapshot, year: string): string =>
+  set.proposals.find((p) => cycleSlug(p.cycle ?? "") === year)?.cycle || year;
+
+/** Every other year that has editions, newest first, each with its own newest first. */
+export function previousYears(set: SetSnapshot): { year: string; label: string; editions: SetSnapshot["editions"] }[] {
+  const current = yearEditions(set);
+  const earlier = editionHistory(set.editions).filter((e) => !current.includes(e));
+  return [...new Set(earlier.map((e) => editionYear(e.slug)))].map((year) => ({
+    year,
+    label: editionYearLabel(set, year),
+    editions: earlier.filter((e) => editionYear(e.slug) === year),
+  }));
+}
+
+export function nextEditionSlug(set: SetSnapshot, designation: EditionDoc["designation"]): string | undefined {
+  const editions = yearEditions(set);
+  const inYear = (name: string) => [cycleSlug(set.config.cycle ?? ""), name].filter(Boolean).join("-");
   const hasFinal = editions.some((e) => e.designation === "final");
-  if (designation === "final") return hasFinal ? undefined : "final";
+  if (designation === "final") return hasFinal ? undefined : inYear("final");
   if (hasFinal !== (designation === "supplement")) return undefined;
   const previous = editions.reduce((last, e) => {
-    const n = e.designation === designation && e.slug.startsWith(designation + "-") ? Number(e.slug.split("-").at(-1)) : 0;
+    const n = e.designation === designation ? Number(e.slug.split("-").at(-1)) : 0;
     return Number.isSafeInteger(n) ? Math.max(last, n) : last;
   }, 0);
-  return `${designation}-${previous + 1}`;
+  return inYear(`${designation}-${previous + 1}`);
 }
 
 /** The minority reports an edition prints for the proposals in `answered`: open, complete, not reconsidered, and only where the rule allows them. Reports lists the same ones. */

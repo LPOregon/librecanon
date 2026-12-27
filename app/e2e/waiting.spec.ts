@@ -40,9 +40,11 @@ test("a comment that names you waits after you open it until you press Done, and
 
 /** On a phone a button above the text stays clear of the floating Contents button. */
 async function clearOfContents(page: Page, button: Locator) {
+  const floating = page.locator(".sel-btn");
+  if (!(await floating.isVisible())) return; // hidden while it would lie over the lists
   const box = (await button.boundingBox())!;
-  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
-  expect(box.x).toBeGreaterThan(contents.x + contents.width);
+  const contents = (await floating.boundingBox())!;
+  expect(box.x >= contents.x + contents.width || contents.x + contents.width <= 0 || box.y + box.height <= contents.y).toBe(true);
 }
 
 test("Done passes the keyboard to the next line, and to the group after the last", async ({ page }) => {
@@ -341,11 +343,9 @@ test("on a narrow phone a Done sits beside its line, clear of the floating Conte
   await mockRoster(page, PEOPLE);
   await toText(page);
   const link = (await waiting(page).getByRole("link").boundingBox())!;
-  const done = (await waiting(page)
-    .getByRole("button", { name: /^Done: / })
-    .boundingBox())!;
-  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
-  expect(done.x).toBeGreaterThan(contents.x + contents.width);
+  const button = waiting(page).getByRole("button", { name: /^Done: / });
+  const done = (await button.boundingBox())!;
+  await clearOfContents(page, button);
   expect(done.y).toBeLessThan(link.y + link.height);
 });
 

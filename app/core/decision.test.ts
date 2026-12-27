@@ -12,6 +12,8 @@ import {
   rollTally,
   stageOf,
   standingDecision,
+  restated,
+  restatedWords,
 } from "./decision";
 import type { Correction, PlacementEntry, SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
 
@@ -357,4 +359,20 @@ describe("otherSide: a corrected count on the other side of the one that stands"
     expect(otherSide({ roll }, t(1, 2))).toBe(false);
   });
   it("is false with no count to compare", () => expect(otherSide({}, t(1, 0))).toBe(false));
+});
+
+describe("restated: the decided wording, since placed on a newer text (SPEC §5)", () => {
+  const p = prop({ revision: 3, wordingRevision: 1, restatedAt: "2026-12-01T00:00:00Z" });
+  it("holds for a decision on this wording, once or twice restated", () => {
+    expect(restated({ ...p, revision: 2 }, { boundRev: 1 })).toBe(true);
+    expect(restated(p, { boundRev: 1 })).toBe(true);
+    expect(restatedWords(1)).toBe("Decided on revision 1; restated on the adopted text since.");
+  });
+  it("does not hold when the wording changed since, nothing was restated since, or it is behind again", () => {
+    expect(restated({ ...p, wordingRevision: 2 }, { boundRev: 1 })).toBe(false);
+    expect(restated(p, { boundRev: 3 })).toBe(false);
+    expect(restated(p, {})).toBe(false);
+    expect(restated(prop({ revision: 3, wordingRevision: 1 }), { boundRev: 1 })).toBe(false);
+    expect(restated({ ...p, behind: { onto: "adopted", result: "rebased" } }, { boundRev: 1 })).toBe(false);
+  });
 });

@@ -7,6 +7,8 @@ import { adoptedRange, lineageOf, mergeIdsFor, NO_SOURCES, offersFor, struckRang
 import { combineSet, isSwappable, mergeDocument } from "../compute";
 import { splitlines, type MergeResult } from "../merge/merge";
 import { effectiveText } from "./draft";
+import { acceptSeeds } from "./selection";
+import { spliceRange } from "./split";
 import {
   comparePassage,
   conflictStates,
@@ -41,6 +43,82 @@ const fake = (id: string, edits: Edit[], more: Partial<SnapProposal> = {}): Snap
   }) as unknown as SnapProposal;
 const setOf = (proposals: SnapProposal[]): SetSnapshot =>
   ({ id: "s", config: {}, editions: [], proposals, documents: [{ id: "bylaws", base: { sha: "x", text: "" } }] }) as unknown as SetSnapshot;
+
+describe("accepting an amendment into its parent", () => {
+  const text = "# T\n\n## 1. A\n\nOne.\nTwo.\n\nThree.\nFour.\n\n## 2. B\n\nFive.\n";
+  const lines = splitlines(text);
+  const opened = (amendment: Edit[]) => {
+    const parent = fake("1", [[4, 5, ["One new."]]]);
+    const child = fake("1.a", amendment, { parentId: "1", depth: 1, number: 2 });
+    const set = {
+      ...setOf([parent, child]),
+      config: { documents: [{ id: "bylaws" }] },
+      documents: [{ id: "bylaws", base: { sha: "x", text } }],
+    } as unknown as SetSnapshot;
+    const ids = mergeIdsFor(set, parent, { ids: ["1.a"], blanks: {} });
+    const target = splitlines(effectiveText(set, parent, "bylaws"));
+    const seeds = acceptSeeds(set, parent, child);
+    // Bottom up, as the editor builds what it saves from the untouched fields.
+    const built = [...seeds].reverse().reduce((into, { start, end, text: typed }) => {
+      const v = passageView({
+        docId: "bylaws",
+        base: lines,
+        target,
+        targetEdits: parent.edits["bylaws"]!,
+        range: [start, end],
+        merged: combineSet(set, ids).perDoc["bylaws"]!,
+        lineage: lineageOf(set, parent),
+        choices: {},
+        picks: {},
+        blanks: {},
+      });
+      return typed === undefined ? spliceRange(into, v.targetSpan[0], v.targetSpan[1], v.wording) : spliceRange(into, start, end, typed);
+    }, target);
+    const said = (l: string[]) => l.filter((x) => x.trim());
+    return { built: said(built), wanted: said(splitlines(effectiveText(set, child, "bylaws"))) };
+  };
+  it.each<[string, Edit[]]>([
+    ["the parent's own sentence reworded", [[4, 5, ["One newer."]]]],
+    [
+      "a paragraph the parent leaves alone",
+      [
+        [4, 5, ["One new."]],
+        [8, 9, ["Four new."]],
+      ],
+    ],
+    [
+      "a sentence added",
+      [
+        [4, 5, ["One new."]],
+        [9, 9, ["And more."]],
+      ],
+    ],
+    [
+      "a sentence struck",
+      [
+        [4, 5, ["One new."]],
+        [7, 8, []],
+      ],
+    ],
+    [
+      "a section added between two",
+      [
+        [4, 5, ["One new."]],
+        [10, 10, ["### 1.1 C", "", "New.", ""]],
+      ],
+    ],
+    [
+      "a section added at the end",
+      [
+        [4, 5, ["One new."]],
+        [13, 13, ["", "### 2.1 C", "", "New."]],
+      ],
+    ],
+  ])("starts the editor on the amendment's wording: %s", (_, edits) => {
+    const { built, wanted } = opened(edits);
+    expect(built).toEqual(wanted);
+  });
+});
 
 describe("touchesRange", () => {
   it("an insertion touches either edge of the range", () => {

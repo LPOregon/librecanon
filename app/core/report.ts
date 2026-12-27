@@ -71,15 +71,48 @@ export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, 
 export const conflictsWith = (map: Map<string, string[]>, id: string, selected: string[]): boolean =>
   !selected.includes(id) && (map.get(id) ?? []).some((o) => selected.includes(o));
 
+/** A proposal whose whole change the adopted text already holds is finished business (SPEC §5): New term closes it, and no report prints it. */
+const inAdoptedText = (p: SnapProposal): boolean => p.behind?.onto === "adopted" && p.behind.result === "empty";
+
+/** Its wording is already in the text it changes, so nothing is left to decide; an open vote still has to be closed. */
+const settledByText = (p: SnapProposal): boolean => p.behind?.result === "empty" && !p.locked;
+
+/**
+ * What leaves the package because the adopted text already holds it (SPEC §5), in report order: the recommendations it holds (`adopted`), and
+ * the amendments the committee recommended or adopted that leave with one although their own change is not in the text (`withParent`).
+ */
+export function leftOut(set: SetSnapshot): { adopted: SnapProposal[]; withParent: Array<{ p: SnapProposal; parent: string }> } {
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const adopted: SnapProposal[] = [];
+  const withParent: Array<{ p: SnapProposal; parent: string }> = [];
+  const under = (id: string, top: string): void => {
+    for (const p of set.proposals.filter((c) => c.parentId === id && c.state === "open")) {
+      const def = set.config.statuses.find((x) => x.id === p.status);
+      if (def?.in_package === true || (isDecided(set, p) && def?.enables_fold === true)) {
+        // No edits left and no conflict: the text holds this one's change as well.
+        if (p.behind?.result !== "conflict" && Object.values(p.edits).every((edits) => !edits.length)) adopted.push(p);
+        else withParent.push({ p, parent: top });
+      }
+      under(p.id, top);
+    }
+  };
+  for (const p of reportList(set))
+    if (inAdoptedText(p) && placedInPackage(set, p, byId)) {
+      adopted.push(p);
+      under(p.id, p.id);
+    }
+  return { adopted, withParent };
+}
+
 /** The committee's package: open, non-withdrawn proposals whose status is `in_package`, top-level ones in report order, each amendment right after its top-level ancestor. */
 export function packageList(set: SetSnapshot): SnapProposal[] {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   // An item under a withdrawn or closed ancestor is out too (SPEC §5).
   const live = (p: SnapProposal): boolean => {
     for (let a = p.parentId ? byId.get(p.parentId) : undefined; a; a = a.parentId ? byId.get(a.parentId) : undefined) {
-      if (a.state !== "open" || isWithdrawn(a)) return false;
+      if (a.state !== "open" || isWithdrawn(a) || inAdoptedText(a)) return false;
     }
-    return true;
+    return !inAdoptedText(p);
   };
   // A recommendation removed from the report by a placement vote leaves the package, and its amendments with it.
   const inPkg = (p: SnapProposal) => p.state === "open" && !isWithdrawn(p) && placedInPackage(set, p, byId) && live(p);
@@ -402,7 +435,7 @@ export function conflictGroups(set: SetSnapshot, report: Pick<ReturnType<typeof 
 export function standingOf(set: SetSnapshot, today?: string) {
   const top = packageList(set).filter((p) => !p.parentId);
   const amendments = set.proposals.filter((p) => p.parentId && toDecide(set, p));
-  const open = [...reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p)), ...amendments];
+  const open = [...reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p)), ...amendments].filter((p) => !settledByText(p));
   const undecided = open.filter((p) => !heldNow(set, p, today));
   return {
     inReport: set.config.statuses
@@ -448,13 +481,13 @@ export function publishChecklist(
     ...reportList(set).filter((p) => !inPkg.has(p.id) && !standingDecision(set, p)),
     // One that amends the package is in `unsettled`.
     ...set.proposals.filter((p) => p.parentId && !inPkg.has(topOf(p).id) && toDecide(set, p)),
-  ];
+  ].filter((p) => !settledByText(p));
   return {
     wording: entries.flatMap(({ p, wordingProblem }) => (wordingProblem ? [{ p, problem: wordingProblem }] : [])),
     overlaps: groups.overlaps,
     alternatives: groups.alternatives.filter((g) => !chosen || g.every((id) => chosen.includes(id))),
     unsettled: set.proposals
-      .filter((p) => p.parentId && p.state === "open" && inPkg.has(topOf(p).id) && (foldable(p) || !isDecided(set, p)))
+      .filter((p) => p.parentId && p.state === "open" && inPkg.has(topOf(p).id) && (foldable(p) || !isDecided(set, p)) && !settledByText(p))
       .map((p) => ({ p, parent: topOf(p).id, folds: foldable(p) })),
     undecided: open.filter((p) => !heldNow(set, p)),
     heldOver: open.flatMap((p) => {

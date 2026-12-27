@@ -780,7 +780,9 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     const card = author.locator(".margin-card", { hasText: "Notice timing" });
     await expect(card.getByText("Should this rule change?")).toBeVisible();
     await card.getByRole("link", { name: "Reply on the full record" }).click();
-    await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
+    // A comment with no wording is headed "Comment": its first line is read once, in the comment itself.
+    await expect(author.getByRole("heading", { level: 1, name: "Comment", exact: true })).toBeVisible();
+    await expect(author.getByRole("region", { name: "Passage comment" })).toContainText("Notice timing");
     const ideaUrl = author.url();
     // Wording for the same passage opens in place over the paragraph; the question's card stays beside it.
     // "Adopted text only": the sentence selected here is redrawn with its proposed changes in the default view.
@@ -994,9 +996,9 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     await preview.getByRole("button", { name: "Record as agreed wording" }).click();
     await expect(preview).toBeHidden();
     const history = page.getByRole("list", { name: "Wording" });
-    await expect(history.getByText("Wording agreed by consensus · revision 1 → 2")).toBeVisible();
+    await expect(history.getByText("Wording agreed · revision 1 → 2")).toBeVisible();
     await page.reload();
-    await expect(history.getByText("Wording agreed by consensus · revision 1 → 2")).toBeVisible();
+    await expect(history.getByText("Wording agreed · revision 1 → 2")).toBeVisible();
     await history.getByRole("button", { name: "View earlier wording, revision 1" }).click();
     const earlier = page.getByRole("dialog", { name: "Earlier wording · revision 1" });
     // The wording of revision 1, read from the record, not the agreed revision 2.
@@ -1311,7 +1313,7 @@ template:
     await expect(page).toHaveURL(new RegExp(`reports/${slug}$`));
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   };
-  await publish("draft-1", "Town hall packet");
+  await publish("2027-draft-1", "Town hall packet");
   await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toBeVisible();
   await expect(page.locator(".published-edition")).toContainText("twenty days");
   await page.pdf({ path: testInfo.outputPath("draft.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
@@ -1360,12 +1362,12 @@ template:
   await page.getByRole("button", { name: "Set report order" }).click();
   await expect(sheet.locator("li").first()).toContainText("Extend the deadline");
   await page.keyboard.press("Escape");
-  await publish("final", "Convention packet", "final");
+  await publish("2027-final", "Convention packet", "final");
   await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Full text as amended omitted.*incompatible changes/)).toBeVisible();
   const c = await recommend("Offer a late substitute", "forty", "Late recommendation rationale.");
-  await publish("supplement-1", "Late supplement");
-  await expect(page.getByRole("link", { name: "Final edition" })).toHaveAttribute("href", new RegExp(`#/${set}/reports/final$`));
+  await publish("2027-supplement-1", "Late supplement");
+  await expect(page.getByRole("link", { name: "Final edition" })).toHaveAttribute("href", new RegExp(`#/${set}/reports/2027-final$`));
   await expect(page.getByRole("heading", { name: `#${c} — Offer a late substitute` })).toBeVisible();
   await expect(page.getByRole("heading", { name: `#${a} — Extend the deadline` })).toHaveCount(0);
   await expect(page.getByText("Late recommendation rationale.")).toBeVisible();
@@ -1378,11 +1380,11 @@ template:
   const reader = await browser.newPage({ baseURL: "http://127.0.0.1:8788", viewport: { width: 390, height: 844 } });
   try {
     await as(reader, readerEmail);
-    await reader.goto(`${live}/draft-1`);
+    await reader.goto(`${live}/2027-draft-1`);
     await expect(reader.getByRole("heading", { level: 1, name: "Town hall packet" })).toBeVisible();
     await expect(reader.locator(".published-edition")).toContainText("twenty days");
     await expect(reader.locator(".published-edition")).not.toContainText("thirty days");
-    await reader.goto(`${live}/compare/final/supplement-1`);
+    await reader.goto(`${live}/compare/2027-final/2027-supplement-1`);
     await expect(reader.getByRole("heading", { name: "Compare editions" })).toBeVisible();
     await expect(reader.getByText(`#${c} added`, { exact: true })).toBeVisible();
     expect(await reader.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -1526,7 +1528,7 @@ template:
     });
 
   // Blank: publication refuses, naming the heading.
-  const refused = await publish("draft-1");
+  const refused = await publish("2027-draft-1");
   expect(refused.status()).toBe(422);
   expect(await refused.text()).toContain("Justification");
 
@@ -1551,7 +1553,7 @@ template:
       await request.get(`/api/report-rationales?set=${set}&number=${number}`, { headers: { "cf-access-jwt-assertion": outsider } })
     ).status(),
   ).toBe(403);
-  expect((await publish("draft-1")).status()).toBe(422); // pending text does not make it publishable
+  expect((await publish("2027-draft-1")).status()).toBe(422); // pending text does not make it publishable
 
   // The chair accepts it, by keyboard.
   await as(page, ADMIN_EMAIL);
@@ -1565,16 +1567,16 @@ template:
   await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText("accepted by E2E Admin");
 
   // The check clears, and the frozen edition prints the same words; the voted revision stays blank.
-  const published = await publish("draft-1");
+  const published = await publish("2027-draft-1");
   expect(published.status(), await published.text()).toBe(201);
   const edition = await (
-    await request.get(`/api/editions/${set}/draft-1`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
+    await request.get(`/api/editions/${set}/2027-draft-1`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
   ).json();
   expect(edition.proposals[0].body).toEqual([
     { heading: "Justification", text: "PENDING-SENTINEL: twenty days gives members time to respond." },
   ]);
   expect(edition.proposals[0].rationales[0].acceptedBy).toBe("E2E Admin");
-  await page.goto(`/#/${set}/reports/draft-1`);
+  await page.goto(`/#/${set}/reports/2027-draft-1`);
   await expect(page.locator(".published-edition")).toContainText("twenty days gives members time to respond.");
   await expect(page.locator(".published-edition")).toContainText("Explanation accepted after the vote by E2E Admin");
   const live = await (
@@ -1616,7 +1618,7 @@ template:
   // Redacted: the snapshot and the edition name nobody; the committee's own read still does.
   sql("UPDATE instance_settings SET visibility = 'redacted', data_version = data_version + 1 WHERE id = 1");
   const admin = { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) };
-  const redacted = await (await request.get(`/api/editions/${set}/draft-1`, { headers: admin })).text();
+  const redacted = await (await request.get(`/api/editions/${set}/2027-draft-1`, { headers: admin })).text();
   expect(redacted).not.toContain("E2E Admin");
   expect(redacted).toContain("Committee member");
   const publicRecord = await (await request.get("/api/snapshot", { headers: admin })).text();
@@ -1770,6 +1772,29 @@ statuses:
   });
   expect(filed.status()).toBe(201);
   const { number } = (await filed.json()) as { number: number };
+  // The closing year has its Final: the new year must start at Draft 1 all the same.
+  const vote = await post(request, ADMIN_EMAIL, "/api/status", {
+    set: "nt",
+    number,
+    event: "status",
+    status: "ratify",
+    expectedRev: 1,
+    withoutObjection: true,
+  });
+  expect(vote.status(), await vote.text()).toBe(201);
+  const { revision } = await (
+    await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })
+  ).json();
+  const final = await post(request, ADMIN_EMAIL, "/api/editions", {
+    set: "nt",
+    expectedRevision: revision,
+    slug: "2027-final",
+    title: "Convention packet",
+    designation: "final",
+    date: "2026-11-30",
+    composite: { included: true },
+  });
+  expect(final.status(), await final.text()).toBe(201);
 
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/nt/admin");
@@ -1798,7 +1823,7 @@ statuses:
   await page.goto(`/#/nt/p/${id}`);
   await expect(page.getByText(`origin: Carried forward from #${number} (A), 2027, passed-first 2027`)).toBeVisible();
   await expect(page.getByText("Passed first in 2027: up for ratification as it stands")).toBeVisible();
-  for (const name of ["Edit", "Amend", "Preview wording", "Record as agreed wording"])
+  for (const name of ["Edit", "Amend", "Try out a wording", "Record as agreed wording"])
     await expect(page.getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 
   await page.goto("/#/nt/reports");
@@ -1808,6 +1833,20 @@ statuses:
   const report = page.locator("article", { has: page.getByRole("heading", { name: `#${id} — Spanish one` }) });
   await expect(report).toContainText("Uno.");
   await expect(page.getByRole("button", { name: "Print" })).toBeVisible();
+
+  await expect(page.getByRole("region", { name: "Previous years" }).getByRole("link", { name: "Convention packet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Latest edition" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Publish edition…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Publish edition" });
+  await expect(dialog.getByLabel("Designation").getByRole("option")).toHaveText(["Draft", "Final"]);
+  await dialog.getByRole("button", { name: "Confirm publication" }).click();
+  await expect(page).toHaveURL(/#\/nt\/reports\/2029-draft-1$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Draft 1" })).toBeVisible();
+  await expect(page.getByText("It does not say what the convention adopted.")).toHaveCount(0);
+  await page.goto("/#/nt/reports/2027-final");
+  await expect(
+    page.getByText(/^This is an edition of the committee’s 2027 report\. It does not say what the convention adopted\./),
+  ).toBeVisible();
 });
 
 test("New term archives the outgoing roster and proposal history after reload, then clears roles and Access", async ({ page, request }) => {
@@ -1859,7 +1898,7 @@ statuses:
   const edition = await post(request, ADMIN_EMAIL, "/api/editions", {
     set,
     expectedRevision: revision,
-    slug: "draft-1",
+    slug: "2027-draft-1",
     title: "Convention packet",
     designation: "draft",
     date: "2026-11-30",
@@ -1907,8 +1946,8 @@ statuses:
   expect(entry("handover.md")).toContain("Carried forward as");
   expect(entry("report.md")).not.toContain("Renamed recommendation");
   expect(entry("report.md")).toMatch(/## Recommended proposals[\s\S]*### #A — Spanish one/);
-  expect(entry("editions/draft-1-notice.md")).toContain("Spanish one");
-  expect(entry("editions/draft-1-composite.md")).toContain("Uno.");
+  expect(entry("editions/2027-draft-1-notice.md")).toContain("Spanish one");
+  expect(entry("editions/2027-draft-1-composite.md")).toContain("Uno.");
   expect(entry("proposals.md")).toContain("Note: Not reached");
   expect(entry("proposals.md")).toContain("    Uno.");
   const backup = JSON.parse(entry("backup.json"));

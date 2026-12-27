@@ -658,3 +658,9 @@ describe("an open tab re-reads the record (A9)", () => {
     expect(state.snapshot.get()?.revision).toBe(1);
   });
 });
+
+it("names the document last read in a link to Text, and none when it is the first", async () => {
+  const { textRoute } = await import("./state");
+  expect(textRoute("s", { s: "b" })).toEqual({ kind: "text", set: "s", doc: "b" });
+  expect(textRoute("s", { s: undefined, other: "b" })).toEqual({ kind: "text", set: "s" });
+});

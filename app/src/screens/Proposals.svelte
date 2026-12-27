@@ -42,6 +42,8 @@
     readPassively,
     snapshot,
     UPDATED,
+    lastDoc,
+    textRoute,
   } from "../../core/state";
   import { blankWords } from "../../core/redline";
   import { heldOver, heldWords, latestRecorded, onForNextCall } from "../../core/proposalView";
@@ -74,9 +76,11 @@
   function touchedOf(set: SetSnapshot, linesByDoc: Map<string, string[]>, p: SnapProposal): TouchedDoc[] {
     const out: TouchedDoc[] = [];
     for (const doc of set.documents) {
-      const edits = p.edits[doc.id] ?? [];
+      // One in conflict is placed by the text it was written on (SPEC §5).
+      const written = p.behind?.written?.[doc.id];
+      const edits = written?.edits ?? p.edits[doc.id] ?? [];
       const touched = articlesTouched(
-        linesByDoc.get(doc.id) ?? [],
+        written ? splitlines(written.base) : (linesByDoc.get(doc.id) ?? []),
         edits,
         subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure),
       );
@@ -168,7 +172,9 @@
   // Every article a proposal touches, in any of its documents; the first one groups it while no article is chosen.
   const keysOf = (p: SnapProposal): string[] => {
     const keys = (docsById.get(p.id) ?? []).flatMap((d) => d.touched.filter((t) => t.article).map((t) => `${d.docId}|${t.article}`));
-    return keys.length > 0 ? [...new Set(keys)] : ["—"];
+    // An amendment that changes nothing where it stands now is listed with what it amends.
+    const parent = keys.length > 0 ? undefined : set.proposals.find((q) => q.id === p.parentId);
+    return keys.length > 0 ? [...new Set(keys)] : parent ? keysOf(parent) : ["—"];
   };
   const headOf = (key: string): string => {
     const [docId, token] = key.split("|") as [string, string];
@@ -240,7 +246,7 @@
       ? from.filter((p) => awaiting.has(p))
       : f === AWAITING_PICKUP
         ? // Open and still in drafting: pickup is refused once the proposal is under consideration or decided (SPEC §9).
-          from.filter((p) => p.state === "open" && !p.locked && awaitingPickup.has(p.number))
+          from.filter((p) => p.state === "open" && !p.locked && p.behind?.result !== "empty" && awaitingPickup.has(p.number))
         : f === MINE
           ? from.filter((p) => !isWithdrawn(p) && p.author === $session?.name)
           : f === DECIDED
@@ -737,7 +743,7 @@
       {#if !past}<NewProposal {set} onClosed={() => draftsRead++} />{/if}
       {#if !past && mayComment($session, set.id) && !mayPropose($session, set.id)}<a
           class="btn is-plain"
-          href={hashFor({ kind: "text", set: set.id })}
+          href={hashFor(textRoute(set.id, $lastDoc))}
         >
           Suggest a change
         </a>{/if}

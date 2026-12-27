@@ -240,4 +240,12 @@
   .comment-form > :global(*) {
     margin-block: 0;
   }
+  /* On a phone three rows are few words: the box starts at three and grows, so the first line is not scrolled out of it. */
+  @media (width < 48rem) {
+    .comment-form textarea {
+      field-sizing: content;
+      min-height: calc(3lh + 2 * var(--s-2) + var(--s-1));
+      max-height: 50dvh;
+    }
+  }
 </style>

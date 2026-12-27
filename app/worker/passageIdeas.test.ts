@@ -185,6 +185,18 @@ it("refuses to accept a suggestion that would empty an idea with no question", a
   await restores();
 }, 20_000);
 
+it("refuses a suggestion on an unfiled idea's wording once the adopted text has moved, in the idea's own words", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const range = { ...anchor(), sha: await setSha(with45()) };
+  await setDocument(t.db, "birthday-party", "bylaws", `${BASE}\nAdded since.\n`);
+  const res = await call(
+    "/api/wording-suggestions",
+    { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range, replacement: "Allow 50 days." },
+    alex,
+  );
+  expect([res.status, await json(res)]).toEqual([409, { error: "idea-behind" }]);
+});
+
 it("restores a suggestion withdrawn by someone since renamed", async () => {
   expect((await capture()).status).toBe(201);
   const suggested = await call(

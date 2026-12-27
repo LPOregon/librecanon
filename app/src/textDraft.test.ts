@@ -139,3 +139,33 @@ test("a reload brings back the words and the id they were sent under", () => {
     expect(isDirty(back as TextDraft)).toBe(true);
   }
 });
+
+test("a title typed for agreed wording in the full editor sends the card there, so the next keystroke cannot drop it", () => {
+  const d = draft({ mode: "agree", filingKey: undefined, text: "The quorum is twenty." });
+  const stored = { text: "The quorum is thirty.", span: d.span };
+  kept.set(keyOf(d), JSON.stringify({ ...stored, title: "A larger quorum" }));
+  expect(restore(set, d, parent)).toBe("full");
+  kept.set(keyOf(d), JSON.stringify(stored));
+  expect(restore(set, d, parent)).toMatchObject({ text: "The quorum is thirty.", title: null });
+});
+
+test("typing on in the card keeps what the full editor marked the passage with", () => {
+  const d = draft({ mode: "edit", filingKey: undefined, text: "The quorum is twenty." });
+  const mark = { with: "k", rename: true, strike: true };
+  kept.set(keyOf(d), JSON.stringify({ text: "The quorum is thirty.", span: d.span, ground: "The quorum is twenty.", ...mark }));
+  textDraft.set(d);
+  change(set, { text: "The quorum is forty." }, parent);
+  expect(JSON.parse(kept.get(keyOf(d))!)).toMatchObject({ text: "The quorum is forty.", ground: "The quorum is twenty.", ...mark });
+});
+
+test("words typed on an amendment do not open on other lines once its parent has gained two above them", () => {
+  const d = draft({ mode: "edit", filingKey: undefined, text: "The quorum is twenty." });
+  textDraft.set(d);
+  change(set, { text: "The quorum is thirty." }, parent);
+  expect(restore(set, d, parent)).toMatchObject({ text: "The quorum is thirty." });
+  // The amendment keeps its revision, so the key is the same.
+  const writtenOn = WRITTEN.replace("A new line.\n", "One more.\nAnd one.\nA new line.\n");
+  const moved = { ...d, writtenOn, initial: "And one.", text: "And one." };
+  expect(keyOf(moved)).toBe(keyOf(d));
+  expect(restore(set, moved, parent)).toBe("full");
+});

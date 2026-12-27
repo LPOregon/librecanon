@@ -7,6 +7,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import contextlib
+import io
 import unittest
 
 import yaml
@@ -62,6 +64,51 @@ class HeadingTest(unittest.TestCase):
         out = convert(["ARTICLE III", "Sec. 1. Members may appeal to the", "", "Judicial Committee within thirty days."], "T")
         self.assertIn("### Sec. 1.\n", out)
         self.assertNotIn("### Sec. 1. Members", out)
+
+
+class DecimalTest(unittest.TestCase):
+    def test_decimal_build_keeps_the_preamble_and_drops_the_title_line_once(self):
+        source = ["House Rules", "", "We share this house.", "", "1.  Living Here", "", "1.1 Quiet Hours", "", "Be quiet at night.", "",
+                  "2", "2. Money", "", "Sec. 1. Dues", "", "House Rules"]
+        self.assertEqual(
+            convert(source, "House Rules"),
+            "# House Rules\n\nWe share this house.\n\n## 1. Living Here\n\n### 1.1 Quiet Hours\n\nBe quiet at night.\n\n"
+            "## 2. Money\n\n### Sec. 1. Dues\n\nHouse Rules\n",
+        )
+
+    def test_a_title_line_after_a_cover_line_is_still_dropped(self):
+        out = convert(["Adopted by all", "", "House Rules", "", "We share this house.", "", "1. Living Here"], "House Rules")
+        self.assertEqual(out, "# House Rules\n\nAdopted by all\n\nWe share this house.\n\n## 1. Living Here\n")
+
+    def test_a_numbered_list_after_a_colon_stays_a_list(self):
+        out = convert(["1. Living Here", "", "Bring:", "", "1. Snacks", "", "2. Drinks", "", "2. Money"], "T")
+        self.assertEqual([x for x in out.splitlines() if x.startswith("#")], ["# T", "## 1. Living Here", "## 2. Money"])
+        self.assertIn("\n1. Snacks", out)
+
+    def test_an_unpunctuated_list_does_not_become_headings(self):
+        out = convert(["1. Living Here", "", "Please bring", "1. Snacks", "2. Drinks", "3. Ice"], "T")
+        self.assertEqual([x for x in out.splitlines() if x.startswith("#")], ["# T", "## 1. Living Here"])
+
+    def test_a_subsection_before_any_article_heading(self):
+        out = convert(["1.1 Quiet Hours", "", "Be quiet.", "", "1.2 Guests"], "T")
+        self.assertEqual(out, "# T\n\n### 1.1 Quiet Hours\n\nBe quiet.\n\n### 1.2 Guests\n")
+
+    def test_a_list_in_a_source_with_only_section_headings_is_not_chapters(self):
+        out = convert(["Section 1. Officers", "", "The officers are", "", "1. President", "", "2. Treasurer"], "T")
+        self.assertNotIn("##", out)
+
+    def test_the_title_line_is_dropped_in_capitals_too(self):
+        self.assertEqual(convert(["HOUSE RULES", "", "1. Living Here"], "House Rules"), "# House Rules\n\n## 1. Living Here\n")
+
+    def test_a_refused_number_is_reported(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            convert(["1. Living Here", "", "Be kind.", "", "3. Money"], "T")
+        self.assertEqual(err.getvalue(), "kept as text, check that it is not a heading: 3. Money\n")
+
+    def test_a_source_with_articles_converts_as_before(self):
+        source = ["Cover", "", "ARTICLE I", "", "1. Something", "", "Text here.", "", "1.1 Other", "", "More."]
+        self.assertEqual(convert(source, "T"), "# T\n\n## Article I\n\n1. Something Text here.\n\n1.1 Other More.\n")
 
 
 if __name__ == "__main__":

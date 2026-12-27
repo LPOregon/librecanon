@@ -202,7 +202,7 @@ const DIALOG_OPENERS = [
   /^View decided wording/,
   /^View wording/,
   /^Amend$/,
-  /^Preview wording$/,
+  /^Try out a wording$/,
   /^Record as agreed wording$/,
   /^Set status$/,
   /^Declare as minority report$/,

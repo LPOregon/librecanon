@@ -1,5 +1,5 @@
 // POST /api/admin/committee-settings (SPEC §15; §20): an admin changes a set's cycle, convention and committee_rules and nothing else,
-// through the shared validator, guarded by the config the form was read against.
+// and the set's chair its convention date; through the shared validator, guarded by the config the form was read against.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import { addMember } from "./seedD1";
@@ -130,7 +130,7 @@ describe("committee settings", () => {
     expect(await stored()).toEqual(before);
   });
 
-  it("a chair is refused (403) before the body is read, and nothing is written", async () => {
+  it("a chair is refused (403) any field but the date, and nothing is written", async () => {
     const before = await rawConfig();
     expect((await save({ cycle: "2028" }, CHAIR)).status).toBe(403);
     expect(await rawConfig()).toBe(before);
@@ -231,5 +231,99 @@ describe("committee settings", () => {
   it("a set that does not exist is 404, and a malformed set id is 400", async () => {
     expect((await call("/api/admin/committee-settings", { set: "nope", expected: {}, cycle: "2028" }, ROOT)).status).toBe(404);
     expect((await call("/api/admin/committee-settings", { set: "No Such", expected: {}, cycle: "2028" }, ROOT)).status).toBe(400);
+  });
+});
+
+describe("a chair and the meeting date", () => {
+  const HELD = { name: "Spring Convention", date: "2028-04-15" };
+  const LATER = { ...HELD, date: "2028-05-20" };
+  const NOW = { cycle: "2027", convention: HELD };
+  beforeEach(async () => {
+    expect((await save({ convention: HELD, committee_rules: null })).status).toBe(201);
+  });
+  const move = (body: Record<string, unknown> = {}, as = CHAIR, d = deps()) => save({ expected: NOW, convention: LATER, ...body }, as, d);
+  const refused = async (status: number, body: Record<string, unknown> = {}, as = CHAIR) => {
+    const before = await rawConfig();
+    const v = await version();
+    expect([(await move(body, as)).status, body]).toEqual([status, body]);
+    expect(await rawConfig()).toBe(before);
+    expect(await version()).toBe(v);
+  };
+
+  it("changes the date and nothing else", async () => {
+    const before = await stored();
+    const res = await move();
+    expect(res.status).toBe(201);
+    expect(await stored()).toEqual({ ...before, convention: LATER });
+  });
+
+  it("is refused (403) every other change", async () => {
+    await refused(403, { convention: { ...LATER, name: "Renamed" } });
+    await refused(403, { cycle: "2028" });
+    await refused(403, { cycle: "2027" });
+    await refused(403, { committee_rules: { quorum: RULE } });
+    await refused(403, { committee_rules: null });
+    await refused(403, { convention: null });
+    await refused(403, { convention: { ...LATER, extra: 1 } });
+    await refused(403, { convention: { date: LATER.date } });
+    await refused(403, { convention: undefined, cycle: "2028" });
+  });
+
+  it("cannot add a convention where none is set", async () => {
+    expect((await save({ expected: NOW, convention: null })).status).toBe(201);
+    await refused(403, { expected: READ });
+  });
+
+  it("is refused (403) to a member, an alternate, a non-voting member and another set's chair", async () => {
+    expect(
+      (
+        await call(
+          "/api/admin/import-set",
+          { config: CONFIG.replace("id: mini", "id: other"), files: { "bylaws.md": "# B\n\nOne.\n" } },
+          ROOT,
+        )
+      ).status,
+    ).toBe(201);
+    for (const [who, roles] of [
+      ["mem@example.org", { mini: "member" }],
+      ["alt@example.org", { mini: "alternate" }],
+      ["nv@example.org", { mini: "nonvoting" }],
+      ["far@example.org", { other: "chair" }],
+    ] as const) {
+      await addMember(t.db, { fingerprint: await fingerprint(who, KEY), name: who, roles });
+      await refused(403, {}, who);
+    }
+  });
+
+  it("gets a 409 over a stale read and the admin's 400 for a malformed date", async () => {
+    await refused(409, { expected: { cycle: "2027", convention: { ...HELD, date: "2028-01-01" } } });
+    await refused(400, { convention: { ...HELD, date: "soon" } });
+  });
+
+  it("writes nothing for a chair demoted between the read and the commit (403)", async () => {
+    const before = await rawConfig();
+    const raced = afterRead("SELECT config_json FROM sets", () =>
+      t.db.prepare("UPDATE member_roles SET role = 'member' WHERE set_id = 'mini' AND role = 'chair'").run(),
+    );
+    expect((await move({}, CHAIR, deps({ db: raced }))).status).toBe(403);
+    expect(await rawConfig()).toBe(before);
+  });
+
+  it("keeps a founding chair's grant, which an admin's change still ends", async () => {
+    const founding = async () =>
+      (await t.db.prepare("SELECT founding FROM members WHERE name = 'Chris Chair'").first<{ founding: string | null }>())!.founding;
+    await t.db.prepare("UPDATE members SET founding = 'mini' WHERE name = 'Chris Chair'").run();
+    expect((await move()).status).toBe(201);
+    expect(await founding()).toBe("mini");
+    expect((await save({ expected: { cycle: "2027", convention: LATER }, convention: HELD })).status).toBe(201);
+    expect(await founding()).toBeNull();
+  });
+
+  it("leaves an admin who is also the chair the whole form, and their change ends a founding grant", async () => {
+    await t.db.prepare("UPDATE members SET admin = 1, founding = 'mini' WHERE name = 'Chris Chair'").run();
+    expect((await move({ cycle: "2028", committee_rules: null })).status).toBe(201);
+    expect(await stored()).toMatchObject({ cycle: "2028", convention: LATER });
+    const row = await t.db.prepare("SELECT founding FROM members WHERE name = 'Chris Chair'").first<{ founding: string | null }>();
+    expect(row!.founding).toBeNull();
   });
 });

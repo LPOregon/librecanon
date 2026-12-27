@@ -217,7 +217,7 @@
     {#if !reason}<p class="meta">No reason yet.</p>
     {:else if !own}<Markdown text={reason} />
     {:else}
-      <div class="note-reason" class:is-clamped={!whole} use:measure><Markdown text={reason} /></div>
+      <div class="note-reason" class:is-clamped={!whole} use:measure onfocusin={() => (whole = true)}><Markdown text={reason} /></div>
       {#if long}
         <div class="toolbar">
           <button

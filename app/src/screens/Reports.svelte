@@ -1,7 +1,7 @@
 <script lang="ts">
   import PublishEdition from "./PublishEdition.svelte";
   import PublishedEdition from "./PublishedEdition.svelte";
-  import { editionHistory, publishableMinority } from "../../core/edition";
+  import { editionHistory, previousYears, publishableMinority, yearEditions } from "../../core/edition";
   import { plainLine } from "../../core/outline";
   import { blankWords, plainBlanks } from "../../core/redline";
   import { editionDesignation, editionPlacementText } from "../../core/editionOutput";
@@ -30,6 +30,7 @@
     standingOf,
     heldByDate,
     illustratedReport,
+    leftOut,
     type ReportPassage,
   } from "../../core/report";
   import type { SetSnapshot, SnapProposal, Snapshot } from "../../core/snapshot";
@@ -62,11 +63,13 @@
     compare?: [string, string] | undefined;
     canPublish: boolean;
   } = $props();
-  const history = $derived(editionHistory(set.editions));
+  const history = $derived(editionHistory(yearEditions(set)));
+  const earlierYears = $derived(previousYears(set));
   // The live draft prints with whose record it is and a page count on every page; a published edition does the same in PublishedEdition.
   $effect(() =>
     installPageRules(["draft", "composite"], recordHeader(snapshot.organization?.name, set.config), "Live draft — not a published edition"),
   );
+  const listed = (slug: string) => history.some((e) => e.slug === slug);
   let compareOlder = $state("");
   let compareNewer = $state("");
 
@@ -98,6 +101,7 @@
   const fixable = (headings: string[]) =>
     mayComment($session, set.id) && headings.every((h) => set.config.template.some((t) => t.heading === h && t.role === "rationale"));
   const behind = $derived(behindInPackage(set));
+  const out = $derived(leftOut(set));
   const todo = $derived(publishChecklist(set, entries, packaged, illustration?.blanks ?? {}, illustration?.ids));
   const blockers = $derived(behind.length + missingFields.length + todo.wording.length);
   const todoCount = $derived(
@@ -129,8 +133,13 @@
   const moreAmendments = $derived(standing.undecided.length && standing.amendments.length ? `, and ${amendmentWords}` : "");
   const unsettledText = $derived(todo.blanks.length + todo.alternatives.length + todo.overlaps.length > 0);
   // A number in the standing opens the proposal's note in the text, where the chair's step is; an amendment, or a proposal that changes no text, has none.
-  const noted = $derived(new Set(set.documents.flatMap((d) => notedProposals(set, d.id).map((p) => p.id))));
-  const noteHref = (id: string) => hashFor(noted.has(id) ? { kind: "text", set: set.id, note: id } : { kind: "proposal", set: set.id, id });
+  // By proposal, the document that draws its note: the link must open that one.
+  const noted = $derived(new Map(set.documents.flatMap((d) => notedProposals(set, d.id).map((p) => [p.id, d.id] as const)).reverse()));
+  const noteHref = (id: string) => {
+    const doc = noted.get(id);
+    if (!doc) return hashFor({ kind: "proposal", set: set.id, id });
+    return hashFor({ kind: "text", set: set.id, note: id, ...(doc !== set.documents[0]!.id && { doc }) });
+  };
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusDef = $derived(new Map(set.config.statuses.map((s) => [s.id, s])));
   // Items to ratify come first under their own heading when the package also has new ones (SPEC §5, R12).
@@ -316,6 +325,21 @@
       #{id}
     </a>{/each}{/snippet}
 
+{#snippet editionRow(item: (typeof history)[number])}
+  <li>
+    <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{editionLabel(item).slice(item.name.length)} · published
+    {reportDate(item.date)}
+  </li>
+{/snippet}
+<!-- Where a reader who finds nothing in the report yet can go: this year's newest edition, else the newest of an earlier year. -->
+{#snippet lastPublished()}
+  {@const item = history[0] ?? earlierYears[0]?.editions[0]}
+  {@const year = history.length ? "" : earlierYears[0]?.label}
+  {#if item}<p class="no-print">
+      Last published: <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{year ? ` (${year})` : ""}
+    </p>{/if}
+{/snippet}
+
 {#snippet note(id: string)}<a href={noteHref(id)}>#{id}</a>{/snippet}
 {#snippet noteList(group: string[])}{#each group as id, i (id)}{i === 0 ? "" : i === group.length - 1 ? " and " : ", "}{@render note(
       id,
@@ -351,7 +375,8 @@
               : ""}{@render note(p.id)}{` until ${fmtDate(to)}`}{/each}){/if}.
       </p>
       {#if entries.length === 0}
-        {#if illustration}<p>Nothing is in the report yet. It fills in as the chair records decisions.</p>{/if}
+        {#if illustration}<p>Nothing is in the report yet. It fills in as the chair records decisions.</p>
+          {@render lastPublished()}{/if}
       {:else}
         {#if blockers > 0}
           <p>
@@ -381,6 +406,16 @@
         {#if blockers === 0 && !unsettledText}<p>Nothing blocks publishing what is in the report so far.</p>{/if}
       {/if}
     </section>
+    {#if out.adopted.length}
+      <p class="meta no-print">Left out, already in the adopted text: {out.adopted.map((p) => `#${p.id} ${p.title}`).join(", ")}.</p>
+    {/if}
+    {#if out.withParent.length}
+      <p class="meta no-print">
+        Left out with the proposal each amends, though its own change is not in the adopted text: {out.withParent
+          .map(({ p, parent }) => `#${p.id} ${p.title} (amends #${parent})`)
+          .join(", ")}.
+      </p>
+    {/if}
     {#if entries.length === 0 && !illustration}
       <div class="empty">
         <p class="lead">No proposal is recommended yet.</p>
@@ -392,6 +427,7 @@
             No status in this set’s configuration makes a proposal recommended.
           {/if}
         </p>
+        {@render lastPublished()}
         <a class="btn" href={`#/${set.id}`}>Go to proposals</a>
       </div>
     {/if}
@@ -537,14 +573,7 @@
         <h2>Published editions</h2>
         <p><a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>Latest edition</a></p>
         <ul>
-          {#each history as item (item.slug)}
-            <li>
-              <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{editionLabel(item).slice(
-                item.name.length,
-              )} · published
-              {reportDate(item.date)}
-            </li>
-          {/each}
+          {#each history as item (item.slug)}{@render editionRow(item)}{/each}
         </ul>
         {#if history.length > 1}
           <div class="toolbar compare">
@@ -560,11 +589,23 @@
                 {#each history as item (item.slug)}<option value={item.slug}>{editionLabel(item)}</option>{/each}
               </select>
             </label>
-            {#if compareOlder && compareNewer && compareOlder !== compareNewer}
+            {#if listed(compareOlder) && listed(compareNewer) && compareOlder !== compareNewer}
               <a href={hashFor({ kind: "reports", set: set.id, compare: [compareOlder, compareNewer] })}>Compare editions</a>
             {/if}
           </div>
         {/if}
+      </section>
+    {/if}
+    {#if earlierYears.length}
+      <section class="no-print" aria-label="Previous years">
+        <h2>Previous years</h2>
+        <p>What the committee reported in earlier years. These are not the text the convention adopted.</p>
+        {#each earlierYears as { year, label, editions } (year)}
+          <h3>{label || "Earlier"}</h3>
+          <ul>
+            {#each editions as item (item.slug)}{@render editionRow(item)}{/each}
+          </ul>
+        {/each}
       </section>
     {/if}
 

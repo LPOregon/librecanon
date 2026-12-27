@@ -816,7 +816,7 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
 }
 
 /**
- * (The wording-changed test below is the same as `WORDING_REV` in worker/snapshot.ts; change them together.)
+ * (`WORDING_REV` in worker/snapshot.ts, and on purpose each Update as well: the same change placed on a newer text.)
  * `GET /api/proposal-wording?revisions=1`: the formal revisions of a proposal whose wording changed, newest last (SPEC §5): number, when, who, and how (`reason`). Same readers and same
  * `rev >= filed_rev` boundary as the wording read above; a revision before filing is the committee's working record (§20). On a redacted
  * instance no one is named.
@@ -832,7 +832,7 @@ async function readRevisions(params: URLSearchParams, deps: ReadDeps, allowed: A
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
       LEFT JOIN proposal_revisions prior ON prior.set_id = r.set_id AND prior.proposal_id = r.proposal_id AND prior.rev = r.rev - 1
       WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
-      AND (r.rev = p.filed_rev OR (r.reason IN ('edit', 'fold', 'agree') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json)))
+      AND (r.rev = p.filed_rev OR (r.reason IN ('edit', 'fold', 'agree', 'rebase') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json)))
       AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`,
       )
       .bind(set, number, allowed.dataVersion)

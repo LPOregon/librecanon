@@ -390,6 +390,11 @@ describe("the line limit", () => {
   const suggest = (over: Record<string, unknown>) =>
     call("/api/wording-suggestions", { set: SET, target: { number: 1 }, suggestionId: other, sourceRev: 1, range, ...over }, lee);
 
+  it("refuses a suggestion on a proposal behind the adopted text, and says so", async () => {
+    await setDocument(t.db, SET, "bylaws", `${BASE}\nAdded since.\n`);
+    expect(await answer(await suggest({ replacement: "Allow 60 days." }))).toEqual([409, "target-behind"]);
+  });
+
   it("refuses a suggestion, an offer and an acceptance whose wording would pass it", async () => {
     expect(await answer(await suggest({ replacement: LONG.trimEnd() }))).toEqual([413, "too-many-lines"]);
     // Stored before the adopted text was shortened, say.

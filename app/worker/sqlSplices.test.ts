@@ -384,9 +384,10 @@ const REVIEWED: Record<string, Record<string, number>> = {
     'sets.join(", ")': 1,
   },
   "worker/snapshot.ts": {
+    RESTATED_AT: 1,
     REVISED_AT: 1,
     SERVED: 2,
-    WORDING_REV: 1,
+    WORDING_REV: 2,
     "prepare(q)": 1,
   },
   "worker/status.ts": {

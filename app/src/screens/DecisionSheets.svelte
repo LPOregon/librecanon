@@ -57,6 +57,10 @@
   const dateInvalid = $derived(dateError !== null);
   let altPicked = $state<string[]>([]);
   let altOpen = $state(false);
+  let altRev = 0; // the revision the ticks were read from: a change made since refuses the save
+  let altProblem = $state<string | null>(null); // why the last save was refused, said on the sheet that keeps the ticks
+  let altSaving = $state(false); // until a refusal has been read out: a second press before that would send ticks nobody checked
+  let altNote = $state<HTMLElement>();
   // The manner of a placement vote, and the roll call from the roster (SPEC §5).
   type Vote = "yes" | "no" | "abstain" | "absent";
   // Empty until chosen: the record holds how the committee actually decided, so nothing is preselected (SPEC §5).
@@ -192,17 +196,41 @@
   };
   export const openAlternatives = () => {
     altPicked = [...proposal.alternatives];
+    altRev = proposal.revision;
+    altProblem = null;
     altOpen = true;
   };
-  const submitAlternatives = (proposal: SnapProposal) => {
-    altOpen = false;
-    void act("Competing versions saved.", (post) =>
-      post(`/api/proposal/${proposal.number}/alternatives`, { set: set.id, expectedRev: proposal.revision, alternatives: altPicked }),
-    );
+  const submitAlternatives = async () => {
+    altSaving = true;
+    try {
+      await saveAlternatives();
+    } finally {
+      altSaving = false;
+    }
+  };
+  const saveAlternatives = async () => {
+    altProblem = null;
+    // Read now: the write waits its turn, and what it sends must be what was on the sheet at the press.
+    const body = { set: set.id, expectedRev: altRev, alternatives: altPicked };
+    const saved = await act("Competing versions saved.", (post) => post(`/api/proposal/${proposal.number}/alternatives`, body));
+    // An unknown result is settled by the page's own "Check the record", which an open sheet would cover.
+    if (saved || $writeRecovery !== null) altOpen = false;
+    if (!altOpen) return;
+    if (lastRefusal() === "stale-revision" && (await reread())) {
+      altRev = proposal.revision;
+      const now = proposal.alternatives.map((id) => `#${id}`).join(", ") || "none";
+      altProblem = `Someone changed #${proposal.id} since you opened this. Your ticks are kept. Recorded now: ${now}. Check your ticks, then save again.`;
+    } else altProblem = error;
+    if (!altOpen) return; // closed meanwhile: the page keeps the refusal
+    error = null;
+    await tick();
+    altNote?.focus();
   };
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
   let wdAction = $state<"withdraw" | "restore">("withdraw");
+  let wdRev = 0; // the revision the person was looking at when the sheet opened
+  let wdKept: "withdraw" | "restore" | null = null; // a refused sheet's reason is there again when the same sheet is reopened
   let wdNote = $state(""); // why someone other than the author acts on their draft
   const wdTakes = $derived(withdrawOpen && wdAction === "withdraw" ? goesWith(set, proposal) : []);
   /** Open suggestions that go too; undefined while they are being read, null when they could not be. */
@@ -288,7 +316,8 @@
     ).then(async (saved) => {
       keptVote = saved ? null : `placement ${target.decision}`;
       // What the sheet was opened on moved: read the record again, so the next open binds what stands now.
-      if (["stale-decision", "stale-placement", "not-decided", "not-in-package"].includes(lastRefusal() ?? "")) await reread();
+      if (["stale-decision", "stale-revision", "stale-placement", "not-decided", "not-in-package"].includes(lastRefusal() ?? ""))
+        await reread();
     });
   };
   const submitCorrection = (proposal: SnapProposal) => {
@@ -333,7 +362,9 @@
   export const isOpen = () => statusOpen || withdrawOpen || altOpen || placeOpen || correctOpen;
   export const openWithdraw = (action: "withdraw" | "restore") => {
     wdAction = action;
-    wdNote = "";
+    if (wdKept !== action) wdNote = "";
+    wdKept = null;
+    wdRev = proposal.revision;
     withdrawOpen = true;
     if (action === "withdraw") void countSuggestions();
   };
@@ -649,22 +680,24 @@
         post(`/api/proposal/${proposal.number}/withdraw`, {
           set: set.id,
           action: wdAction,
-          expectedRev: proposal.revision,
+          expectedRev: wdRev,
           date: today(),
           ...(wdNote.trim() && { note: wdNote.trim() }),
         }),
-      )
-        .then(() => tick())
-        .then(() => {
-          // The button that opened this can leave with the redraw (More goes when one action is left).
-          if (document.activeElement === document.body) document.querySelector<HTMLElement>("main")?.focus();
-        });
+      ).then(async (saved) => {
+        wdKept = saved ? null : wdAction;
+        if (lastRefusal() === "stale-revision") await reread();
+        await tick();
+        // The button that opened this can leave with the redraw (More goes when one action is left).
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>("main")?.focus();
+      });
     }}
   >
     {wdAction === "restore" ? "Restore" : "Withdraw"} #{proposal.id}
   </button>
 {/snippet}
 <Sheet bind:open={altOpen} title="Competing versions of #{proposal.id}" footer={altFooter}>
+  {#if altProblem}<p class="notice" role="alert" tabindex="-1" bind:this={altNote}>{altProblem}</p>{/if}
   <p class="help">Each of these is a separate proposal for the same place in the text. To change a proposal's wording, amend it.</p>
   {#each competingChoices(set, proposal, [...proposal.alternatives, ...altPicked]) as x (x.id)}
     <label class="tick-row">
@@ -680,5 +713,7 @@
 </Sheet>
 {#snippet altFooter()}
   <button type="button" class="btn is-plain" onclick={() => (altOpen = false)}>Cancel</button>
-  <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitAlternatives(proposal)}>Save</button>
+  <button type="button" class="btn is-primary" disabled={busy || blocked || altSaving} onclick={() => void submitAlternatives()}>
+    Save
+  </button>
 {/snippet}

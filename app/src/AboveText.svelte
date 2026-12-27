@@ -6,6 +6,7 @@
   import { fmtDate } from "../core/format";
   import type { SuggestionActivity } from "../core/passageClient";
   import type { IdeaSummary } from "../core/passageIdeas";
+  import { otherDocument } from "../core/docLabel";
   import { activityChanged, markActivity, markIdeaMention, markVisit, readActivity, readIdeaMentions } from "../core/proposalActivity";
   import { heldOver } from "../core/proposalView";
   import { hashFor } from "../core/route";
@@ -22,6 +23,7 @@
     owner,
     updated,
     reach,
+    docId,
     children,
   }: {
     set: SetSnapshot;
@@ -38,6 +40,8 @@
     updated: readonly SnapProposal[];
     /** Opens the item's note or card on this page; false when it is not on it, and the link then goes to its record. */
     reach: (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }) => boolean;
+    /** The document shown: a line about another one says which. */
+    docId: string;
     /** A further list, sharing the two lists' label column. */
     children?: Snippet;
   } = $props();
@@ -85,6 +89,7 @@
     (w.kind === "suggestion-gone" && w.proposal === p.id) || (w.kind === "amendment-gone" && (w.proposal === p.id || w.parent === p.id));
   const news = $derived(updated.filter((p) => !waiting?.some((w) => covers(w, p))));
   const proposalOf = (id: string) => set.proposals.find((p) => p.id === id)!;
+  const elsewhere = (id: string) => otherDocument(set.config.documents, proposalOf(id).edits, docId);
   const label = (w: Waiting): string => {
     if (w.kind === "mention") return `${w.by} named you in a comment on #${w.proposal}`;
     if (w.kind === "idea-mention") return `${w.by} named you in a comment on “${w.title}”`;
@@ -186,9 +191,13 @@
       <span class="meta">Waiting for you</span>
       <ul class="above-rows">
         {#each waiting as w, i (keyOf(w))}
+          {@const other = "proposal" in w ? elsewhere(w.proposal) : undefined}
           {#if i === 4 && waiting.length > 5}{@render fold(waiting.length - 4, "waiting")}{/if}
           <li class="waiting-line" hidden={folded(waiting, "waiting", i)}>
-            <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
+            <span>
+              <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
+              {#if other}<span class="meta">· {other}</span>{/if}
+            </span>
             {#if canDone(w)}
               <button
                 type="button"

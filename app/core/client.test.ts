@@ -362,6 +362,10 @@ describe("machine review", () => {
 describe("refusalText", () => {
   it("speaks plainly for a known code and never repeats an unknown one", () => {
     expect(refusalText({ status: 409, error: "locked" })).toMatch(/vote is open/);
+    expect(refusalText({ status: 409, error: "idea-behind" })).not.toMatch(/proposal|updated/);
+    expect(refusalText({ status: 409, error: "target-behind" })).toBe(
+      "This proposal is behind the adopted text. It must be updated before wording can be suggested.",
+    );
     expect(refusalText({ status: 409, error: "sign-in-busy" })).toBe(
       "Another change to the sign-in list is still running. Try again in a minute.",
     );

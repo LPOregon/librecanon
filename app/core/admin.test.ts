@@ -17,8 +17,10 @@ describe("cycleSlug (SPEC §11)", () => {
   it("keeps a plain year", () => {
     expect(cycleSlug("2027")).toBe("2027");
   });
-  it("maps runs of other characters to one dash", () => {
-    expect(cycleSlug("2026-27!")).toBe("2026-27-");
+  it("maps runs of other characters to one dash, with none at either end", () => {
+    expect(cycleSlug("2026 / 27")).toBe("2026-27");
+    expect(cycleSlug("2026-27!")).toBe("2026-27");
+    expect(cycleSlug("'27")).toBe("27");
   });
 });
 

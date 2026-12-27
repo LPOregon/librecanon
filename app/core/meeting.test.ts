@@ -56,6 +56,12 @@ const agenda = (patches: Record<string, Partial<SnapProposal>>) => agendaOf(only
 const at = (over: Partial<Meeting> = {}): Meeting => ({ since: 10, items: [], cur: null, ...over });
 const title = (id: string) => `#${id} ${base.proposals.find((p) => p.id === id)!.title}`;
 
+test("what is already in the text it changes is not on the agenda, unless its vote is open", () => {
+  const behind = { onto: "adopted", result: "empty" } as const;
+  expect(agenda({ "1": {}, "2": { behind } })).toEqual(["1"]);
+  expect(agenda({ "1": {}, "2": { behind, locked: true } })).toEqual(["1", "2"]);
+});
+
 test("the agenda is in the order of the text, amendments before what they amend, and an item with no place last", () => {
   expect(agenda({ "1": {}, "1a": {}, "2": {} })).toEqual(["1a", "1", "2"]);
   expect(agenda({ "2": {}, "1a": { parentId: "2", depth: 1 }, "1b": { parentId: "1a", depth: 2 }, "1": { edits: {} } })).toEqual([

@@ -173,6 +173,83 @@ describe("POST /api/proposal/<n>/agree", () => {
     expect((await rev("A", 2))["title"]).toBe(titleOf(AGREED));
   });
 
+  it("brings a proposal written on a superseded text onto the adopted one, and refuses wording on the old one", async () => {
+    await pending();
+    const now = BASE.replace("One.", "One, amended.");
+    await setDocument(t.db, "birthday-party", "bylaws", now);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.behind).toMatchObject({ result: "conflict" });
+    expect(await json(await agree(1, await wording()))).toMatchObject({ error: "stale-base" });
+    const text = now.replace("One, amended.", "Uno, amended.");
+    const res = await agree(1, await wording(text, now));
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(JSON.parse((await rev("A", 2))["changes_json"]!)).toMatchObject([{ docId: "bylaws", baseSha: await sha(now), text }]);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.behind).toBeUndefined();
+  });
+
+  it("refuses the same on a decided proposal (409 decided)", async () => {
+    await pending();
+    const now = BASE.replace("One.", "One, amended.");
+    await setDocument(t.db, "birthday-party", "bylaws", now);
+    await t.db.prepare("UPDATE proposals SET lock_state = 'decided', status_id = 'recommended' WHERE id = 'A'").run();
+    expect(await json(await agree(1, await wording(now.replace("Two.", "Zwei."), now)))).toEqual({ error: "decided" });
+  });
+
+  it("stores the title the chair sends with the wording, and leaves the rest as it was", async () => {
+    await pending();
+    const res = await agree(1, { ...(await wording()), title: "Guests may stay fifteen nights" });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const [before, after] = [await rev("A", 1), await rev("A", 2)];
+    expect(after).toMatchObject({ reason: "agree", title: "Guests may stay fifteen nights", sections_json: before["sections_json"] });
+    expect(before["title"]).toBe("Move it");
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]).toMatchObject({ title: "Guests may stay fifteen nights", revision: 2 });
+    expect(await lastEvent()).toMatchObject({ event_kind: "agree", from_rev: 1, bound_rev: 2, note: null });
+    expect((await agree(1, { ...(await wording(AGREED.replace("Three.", "Drei."))), expectedRev: 2 })).status).toBe(201);
+    expect((await rev("A", 3))["title"]).toBe("Guests may stay fifteen nights");
+  });
+
+  it("leaves a sent title automatic when it is the one the wording makes: the next wording writes it again", async () => {
+    await seed();
+    const auto = (text: string) => autoTitle([{ structure: undefined, base: BASE, text }]);
+    await propose(TWO, BASE, { title: auto(TWO) });
+    expect((await agree(1, { ...(await wording()), title: auto(AGREED) })).status).toBe(201);
+    const next = BASE.replace("Three.", "Drei.");
+    expect((await agree(1, { ...(await wording(next)), expectedRev: 2 })).status).toBe(201);
+    expect((await rev("A", 3))["title"]).toBe(auto(next));
+  });
+
+  it("keeps a sent title that is the automatic one of the wording before", async () => {
+    await seed();
+    const old = autoTitle([{ structure: undefined, base: BASE, text: TWO }]);
+    await propose(TWO, BASE, { title: old });
+    expect((await agree(1, { ...(await wording()), title: old })).status).toBe(201);
+    expect((await rev("A", 2))["title"]).toBe(old);
+  });
+
+  it.each([
+    ["over the limit", "x".repeat(121)],
+    ["empty", "  "],
+    ["not text", 7],
+    ["null", null],
+    ["on two lines", "Guests\nmay stay"],
+    ["broken by a line separator", "Guests\u2028may stay"],
+    ["holding a hidden character", "Guests\u202Emay stay"],
+  ])("refuses a title that is %s (400), writing nothing", async (_, title) => {
+    await pending();
+    const res = await agree(1, { ...(await wording()), title });
+    expect([res.status, await json(res)]).toEqual([400, { error: "bad-request" }]);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("records no title without new wording (409 text-unchanged), nor one sent on an older revision (409 stale-revision)", async () => {
+    await pending();
+    const alone = await agree(1, { ...(await wording(TWO)), title: "Another title" });
+    expect([alone.status, (await json(alone))["error"]]).toEqual([409, "text-unchanged"]);
+    expect((await agree(1, await wording())).status).toBe(201);
+    const late = await agree(1, { ...(await wording(AGREED.replace("Three.", "Drei."))), title: "Another title" });
+    expect([late.status, (await json(late))["error"]]).toEqual([409, "stale-revision"]);
+    expect([await count("proposal_revisions"), (await rev("A", 2))["title"]]).toEqual([2, "Move it"]);
+  });
+
   it("refuses agreed wording over the line limit", async () => {
     await pending();
     const over = await agree(1, await wording(AGREED + "Line.\n".repeat(300)));
@@ -565,9 +642,9 @@ describe("POST /api/proposal/<n>/agree", () => {
       expect((await agree(1, { changes: [] })).status).toBe(400);
       expect((await agree(1, { changes: [{ doc: "bylaws", baseSha: await sha(BASE), text: "" }] })).status).toBe(400);
     });
-    it("takes no manner, tally, status or title of its own (400): neither is in the route's keys", async () => {
+    it("takes no manner, tally or status of its own (400): none is in the route's keys", async () => {
       await pending();
-      for (const extra of [{ tally: { yes: 1, no: 0, abstain: 0 } }, { consensus: true }, { status: "recommended" }, { title: "Other" }]) {
+      for (const extra of [{ tally: { yes: 1, no: 0, abstain: 0 } }, { consensus: true }, { status: "recommended" }]) {
         expect((await agree(1, { ...(await wording()), ...extra })).status).toBe(400);
       }
       expect(await count("proposal_revisions")).toBe(1);

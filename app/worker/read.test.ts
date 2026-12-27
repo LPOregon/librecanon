@@ -524,6 +524,19 @@ describe("a redacted instance", () => {
     expect(JSON.parse(text).sets[0].proposals[0].statusHistory[0]).toMatchObject({ tally: { yes: 2, no: 0, abstain: 0 } });
   });
 
+  it("shows a top-level proposal in conflict in its last filed wording, and nothing from before it was filed", async () => {
+    await addSet(t.db, "tbp");
+    await setDocument(t.db, "tbp", "bylaws", "# Bylaws\n\nOne.\n");
+    await addProposal(t.db, { set: "tbp", id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nDraft words.\n" } });
+    await addProposal(t.db, { set: "tbp", id: "A", number: 1, rev: 2, changes: { bylaws: "# Bylaws\n\nFiled words.\n" } });
+    await t.db.prepare("UPDATE proposals SET filed_rev = 2 WHERE id = 'A'").run();
+    await setDocument(t.db, "tbp", "bylaws", "# Bylaws\n\nChanged since.\n");
+    await setVisibility("redacted");
+    const text = JSON.stringify(await body((await handleRead(get("/api/snapshot"), deps()))!));
+    expect(text).toContain('"written":{"bylaws":{"base":"# Bylaws\\n\\nOne.\\n","edits":[[2,3,["Filed words."]]]}}');
+    expect(text).not.toContain("Draft words");
+  });
+
   it("stores only the redacted copy in the cache", async () => {
     await seedNames();
     await setVisibility("redacted");
@@ -1090,6 +1103,18 @@ describe("GET /api/proposal-wording?revisions=1 (SPEC §5)", () => {
     // A revision above the current one is not part of what readers see.
     await t.db.prepare("UPDATE proposals SET current_rev = 3 WHERE id = 'A'").run();
     expect(((await (await handleRead(get(q), deps()))!.json()) as Array<{ rev: number }>).map((r) => r.rev)).toEqual([2]);
+  });
+  it("lists an Update from filing on as its own row, and none from before filing", async () => {
+    await seed();
+    await setVisibility("public");
+    await addProposal(t.db, { id: "A", number: 1, rev: 5, changes: { bylaws: "# Bylaws\n\nFour.\n" }, baseShas: { bylaws: "newer" } });
+    await t.db.prepare("UPDATE proposal_revisions SET reason = 'rebase' WHERE rev IN (1, 5)").run();
+    const body = (await (await handleRead(get(q), deps()))!.json()) as Array<{ rev: number; reason: string }>;
+    expect(body.map((r) => [r.rev, r.reason])).toEqual([
+      [2, "edit"],
+      [4, "edit"],
+      [5, "rebase"],
+    ]);
   });
   it("names no one to an anonymous reader of a redacted instance, and needs a listed member on a private one", async () => {
     await seed();

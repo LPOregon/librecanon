@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
-import { isExternalHref, isSafeHref, typedBullets, withoutRawHtml } from "./markdown";
+import type { Nodes } from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { drawable, isExternalHref, isSafeHref, typedBullets, withoutRawHtml } from "./markdown";
 
 it("rejects normalized network paths and unsafe schemes", () => {
   for (const href of ["//evil.example", String.raw`/\evil.example`, String.raw`\\evil.example`, "  /\t/evil.example "]) {
@@ -20,4 +22,106 @@ it("reads pasted typographic bullets as list items, and leaves a bullet inside a
   expect(typedBullets("I see:\n• Venue: $1,500\n  ◦ Printing\n- Insurance\na • b")).toBe(
     "I see:\n- Venue: $1,500\n  - Printing\n- Insurance\na • b",
   );
+});
+
+const links = (text: string) => {
+  const found: { url: string; words: string }[] = [];
+  const walk = (n: Nodes) => {
+    if (n.type === "link") found.push({ url: n.url, words: plain(n) });
+    if ("children" in n) n.children.forEach(walk);
+  };
+  walk(drawable(fromMarkdown(text)));
+  return found;
+};
+const plain = (n: Nodes): string => ("children" in n ? n.children.map(plain).join("") : "value" in n ? n.value : "");
+const one = (url: string) => [{ url, words: url }];
+
+it("links a bare https address, without the punctuation or bracket that follows it", () => {
+  expect(links("see https://example.org/a.")).toEqual(one("https://example.org/a"));
+  expect(links("(see https://example.org/a), then?!")).toEqual(one("https://example.org/a"));
+  expect(links("**https://example.org/?q=1&r=2#s**;")).toEqual(one("https://example.org/?q=1&r=2#s"));
+  expect(links("https://a.example and\nhttps://b.example")).toEqual([...one("https://a.example"), ...one("https://b.example")]);
+  expect(links("[https://a.example]")).toEqual(one("https://a.example"));
+  expect(links("\"https://a.example/x\" 'https://b.example' <https://c.example>")).toEqual([
+    ...one("https://a.example/x"),
+    ...one("https://b.example"),
+    ...one("https://c.example"),
+  ]);
+  expect(links("see https://example.org/a_(b).")).toEqual(one("https://example.org/a_(b)"));
+  expect(links("(https://example.org/a_(b))")).toEqual(one("https://example.org/a_(b)"));
+  expect(links("https://example.org—which is, https://b.example…")).toEqual([...one("https://example.org"), ...one("https://b.example")]);
+  expect(links("https://example.org/O'Brien and 'https://b.example',")).toEqual([
+    ...one("https://example.org/O'Brien"),
+    ...one("https://b.example"),
+  ]);
+  expect(links("**https://a.example**, *https://b.example*")).toEqual([...one("https://a.example"), ...one("https://b.example")]);
+});
+
+it("makes no link of an address Markdown took apart: it would lead somewhere else", () => {
+  for (const text of [
+    "https://example.org/_draft_/x",
+    "https://example.org/__init__/x",
+    "https://example.org/a*b*c",
+    "https://exa**mple**.org/x",
+    "*https://exa*mple.org/x",
+    "https://example.org/`a`",
+  ])
+    expect(links(text), text).toEqual([]);
+});
+
+it("makes no link whose real address the reader cannot see", () => {
+  for (const text of [
+    "https://good.example@evil.example",
+    "https://good.example&#64;evil.example/x",
+    "https://a.example/&#x202E;gpj.exe",
+    "https://exa\u200bmple.org/a",
+    "https://example.org/a\u2060b",
+    "http://a.example/?u=https://b.example",
+    "http://good.example#https://evil.example",
+    "https://[",
+    "https://[::1]",
+  ])
+    expect(links(text), text).toEqual([]);
+});
+
+it("makes no link of another scheme, a lookalike, an empty address or anything in code", () => {
+  for (const text of [
+    "http://example.org",
+    "www.example.org",
+    "a@example.org",
+    "javascript:alert(1)",
+    "data:text/html,https",
+    "//evil.example",
+    "https://",
+    "https://.",
+    "xhttps://example.org",
+    "javascript:https://example.org",
+    "`https://example.org`",
+    "```\nhttps://example.org\n```",
+    "    https://example.org",
+    "<div>https://example.org</div>",
+  ])
+    expect(links(text), text).toEqual([]);
+});
+
+it("leaves a written link and an image as they are, and reads a very long line quickly", () => {
+  expect(links("[x](https://a.example)")).toEqual([{ url: "https://a.example", words: "x" }]);
+  expect(links("[https://shown.example](https://real.example)")).toEqual([{ url: "https://real.example", words: "https://shown.example" }]);
+  expect(links("[see https://shown.example](javascript:alert(1))")).toEqual([
+    { url: "javascript:alert(1)", words: "see https://shown.example" },
+  ]);
+  expect(links("![https://a.example](x.png)")).toEqual([]);
+  const long = `https://a.example/${".".repeat(100_000)}x`;
+  const started = performance.now();
+  expect(links(long)).toEqual(one(long));
+  links("https://a.example/" + ")".repeat(100_000));
+  links("https:/".repeat(20_000));
+  expect(performance.now() - started).toBeLessThan(2_000);
+});
+
+it("draws what is nested past any real depth as plain text", () => {
+  const depth = (n: Nodes): number => ("children" in n ? 1 + Math.max(0, ...n.children.map(depth)) : 1);
+  const tree = drawable(fromMarkdown(">".repeat(5_000) + " still here"));
+  expect(depth(tree)).toBeLessThan(110);
+  expect(plain(tree)).toBe("still here");
 });

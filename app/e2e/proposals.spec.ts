@@ -31,14 +31,14 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
   });
   await page.goto("/#/birthday-party");
   const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/birthday-party/p/${id}"]`) }).first();
-  await expect(row("4.2")).toContainText("Out of date: conflict"); // was "Conflicts with newer current main"
+  await expect(row("4.2")).toContainText("Conflict"); // was "Conflicts with newer current main"
   await expect(row("4.2")).not.toContainText(/no changes/i);
   await expect(row("6")).not.toContainText(/no changes/i);
-  await expect(row("7")).toContainText("Out of date"); // was "Shown rebased onto current main"
+  await expect(row("7")).toContainText("Earlier text"); // was "Shown rebased onto current main"
   await expect(row("7")).toContainText(/Art\. VII §5(?!\.| Meetings)/); // its changes are still listed
   await expect(row("4.0")).not.toContainText("main"); // an ordinary row stays quiet
-  await expect(row("4.2").locator(".chip.is-warn", { hasText: "Out of date" })).toHaveCount(1);
-  await expect(row("7").locator(".chip.is-warn", { hasText: "Out of date" })).toHaveCount(1);
+  await expect(row("4.2").locator(".chip.is-warn", { hasText: "Conflict" })).toHaveCount(1);
+  await expect(row("7").locator(".chip.is-warn")).toHaveCount(0); // it can be updated, so it is no warning
   await expect(row("6").locator(".chip.is-warn")).toHaveCount(0); // already in main needs no attention
   await expect(row("6").locator(".chip", { hasText: "Already in the adopted text" })).toHaveCount(1);
   await expect(row("6").locator(".chip", { hasText: "Already in the adopted text" })).not.toHaveAttribute("title");

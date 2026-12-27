@@ -110,7 +110,8 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
     }));
     const standing = standingDecision(history, statuses, "proposal");
     const decision = events.find((e) => e.id === standing);
-    if (!decision) return refuse(409, "not-decided");
+    // A status only later configured as decided bound no wording, so there is no decided wording to place.
+    if (!decision || decision.bound_rev === null) return refuse(409, "not-decided");
     // The decision the chair saw: a reconsideration and a fresh recommendation on the same wording, with no placement yet, look the same otherwise.
     if (decision.id !== expectedDecision) return refuse(409, "stale-decision");
     // A placement moves a recommendation within the report; whether the committee recommends an item at all is a decision (Reconsider, then decide).
@@ -129,6 +130,8 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
       row,
       configJson,
       standing: decision.id,
+      // Not the current revision: an Update may have placed the decided wording on a newer text since (SPEC §5).
+      boundRev: decision.bound_rev,
       status: deriveState(history, statuses, "proposal").status,
       lastEvent: events.reduce((m, e) => Math.max(m, e.id), 0),
     };
@@ -136,11 +139,11 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
 
   const checked = await check();
   if (checked instanceof Response) return checked;
-  const { row, configJson, standing, status, lastEvent } = checked;
+  const { row, configJson, standing, boundRev, status, lastEvent } = checked;
   const counted = countedOf(manner.tally, manner.roll);
   const event = {
     event_kind: "placement",
-    bound_rev: row.current_rev,
+    bound_rev: boundRev,
     recorder_name: member.name,
     recorded_date: date,
     note: note ?? null,

@@ -276,7 +276,7 @@ const ROUTES: Route[] = [
   {
     label: "agree",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/agree$/,
-    keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "suggestionId"],
+    keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "title", "suggestionId"],
     maxBytes: 1_300_000,
     run: agree,
   },
@@ -413,7 +413,7 @@ const ROUTES: Route[] = [
     path: /^\/api\/admin\/committee-settings$/,
     keys: ["set", "expected", "cycle", "convention", "committee_rules"],
     maxBytes: 20_000,
-    admin: true,
+    // Admin, or the set's chair for the meeting date only: the handler checks.
     run: committeeSettings,
   },
   {

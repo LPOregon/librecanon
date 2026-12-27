@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { textLabel } from "../core/docLabel";
   import { SAMPLE, sampleAsked } from "../core/sample";
   import Help, { type HelpPage } from "./Help.svelte";
   import Icon from "./Icon.svelte";
@@ -9,7 +10,7 @@
   import { copyLink } from "./copyLink";
   import { roleWords } from "../core/members";
   import NotFound from "./screens/NotFound.svelte";
-  import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "../core/state";
+  import { accessRefused, arrived, lastDoc, refreshSnapshot, remembered, route, snapshot, textRoute } from "../core/state";
   import { init } from "../core/state";
   import { ACTIVITY_PREFIX } from "../core/activityKeys";
   import { activityChanged } from "../core/proposalActivity";
@@ -103,7 +104,7 @@
   // closed with its term) is not counted.
   const selCount = $derived(set ? selectableIds(set, selForNav.ids).filter((id) => set.proposals.some((p) => p.id === id)).length : 0);
   // Document-kind label for the Text tab (SPEC §8, DESIGN §6).
-  const textLabel = $derived((set?.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text");
+  const textTab = $derived(textLabel(set?.config.documents ?? []));
   // After in-app navigation, keyboard and screen-reader users land on the new screen's heading.
   $effect(() => {
     const to = $arrived;
@@ -155,7 +156,7 @@
       r.kind === "combine"
         ? "Combined"
         : r.kind === "text"
-          ? textLabel
+          ? textTab
           : r.kind === "idea"
             ? "Passage comment"
             : r.kind === "reports"
@@ -337,9 +338,13 @@
           scrollTo({ top: 0 });
       }}
     >
-      <a href={hashFor({ kind: "text", set: set.id })} aria-current={tab === "text" ? "page" : undefined}>
+      <!-- On Text it is the page's own document, so pressing it again scrolls to the top. -->
+      <a
+        href={hashFor(textRoute(set.id, $route.kind === "text" ? { [set.id]: $route.doc } : $lastDoc))}
+        aria-current={tab === "text" ? "page" : undefined}
+      >
         <Icon name="text" />
-        {textLabel}
+        {textTab}
       </a>
       <a href={hashFor({ kind: "set", set: set.id, sel: selForNav })} aria-current={tab === "proposals" ? "page" : undefined}>
         <Icon name="proposals" />

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The "Make a blank" card (SPEC §9): what is being chosen and the options for the convention. It owns the draft and its refusal;
   // the editor owns where the blank goes, and inserts it when this hands over one that passed `checkBlank`.
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { checkBlank } from "../../core/edit/passage";
 
   let {
@@ -38,13 +38,22 @@
     <legend>Options for the convention</legend>
     {#each options as _, i (i)}
       <span class="editor-actions">
-        <input aria-label={`Option ${i + 1}`} bind:value={options[i]} />
+        <input id={`${id}-card-option-${i}`} aria-label={`Option ${i + 1}`} bind:value={options[i]} />
         {#if options.length > 1}<button class="btn is-plain" type="button" onclick={() => (options = options.filter((_, j) => j !== i))}>
             Remove option {i + 1}
           </button>{/if}
       </span>
     {/each}
-    <button class="btn is-plain" type="button" onclick={() => options.push("")}>Add an option</button>
+    <button
+      class="btn is-plain"
+      type="button"
+      onclick={() => {
+        options.push("");
+        void tick().then(() => document.getElementById(`${id}-card-option-${options.length - 1}`)?.focus());
+      }}
+    >
+      Add an option
+    </button>
   </fieldset>
   {#if error}<p class="help" role="alert">{error}</p>{/if}
   <div class="editor-actions">

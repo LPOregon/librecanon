@@ -63,6 +63,21 @@ export function competing(base: string[], mine: Edit[], others: ReadonlyArray<[i
   return others.filter((other) => collide(base, ["", mine], other)).map(([id]) => id);
 }
 
+/**
+ * The proposals that `mine`, a change to the adopted text `base`, competes with; `p` is the proposal it is the wording of, never its own
+ * rival. None for an amendment: it is read against its parent.
+ */
+export function rivalsOf(set: SetSnapshot, docId: string, p: SnapProposal | undefined, base: string[], mine: Edit[]): string[] {
+  if (p?.parentId !== undefined) return [];
+  return competing(
+    base,
+    mine,
+    drawnProposals(set, docId)
+      .filter((o) => o.id !== p?.id)
+      .map((o): [string, Edit[]] => [o.id, o.edits[docId]!]),
+  );
+}
+
 /** Proposals drawn now, not on the record `known` was read from, that change or add beside a sentence `mine` changes (SPEC §9). */
 export function filedOnSince(set: SetSnapshot, docId: string, mine: Edit[], known: ReadonlySet<string>): string[] {
   return drawnProposals(set, docId)
@@ -102,11 +117,13 @@ export function reasonHeading(set: SetSnapshot): string | null {
 /** What a form calls a template field: the reason is asked as "Why?"; reports and exports keep the heading. */
 export const reasonLabel = (set: SetSnapshot, heading: string): string => (heading === reasonHeading(set) ? "Why?" : heading);
 
-/** `body` with the reason filed under `reasonHeading`, unless something is already written there. */
+/** `body` with the reason filed under `reasonHeading`, in place of what was written there; an empty reason changes nothing. */
 export function reasonInto(set: SetSnapshot, body: SnapProposal["body"], reason: string): SnapProposal["body"] {
   const heading = reasonHeading(set);
   const text = reason.trim();
-  if (heading === null || !text || body.some((s) => s.heading === heading && s.text.trim())) return body;
+  if (heading === null || !text) return body;
+  const at = body.findIndex((s) => s.heading === heading);
+  if (at >= 0) return body.with(at, { ...body[at]!, text });
   return [{ heading, text }, ...body.filter((s) => s.heading !== heading)];
 }
 
@@ -181,6 +198,13 @@ export function typedTitle(set: SetSnapshot, d: TextDraft, p?: SnapProposal): st
   const base = p?.parentId === undefined ? d.adopted : baseTextFor(set, p, d.doc);
   const of = (text: string) => titled(set, d.doc, base, text);
   return p ? retitled(p.title, of(d.writtenOn), of(typedText(d))) : autoTitle(of(typedText(d)));
+}
+
+/** `typedTitle` is one the app wrote, not a person: its box is selected whole when entered, so typing replaces it. */
+export function titleIsOurs(set: SetSnapshot, d: TextDraft, p?: SnapProposal): boolean {
+  if (d.title?.trim()) return false;
+  const base = !p || p.parentId === undefined ? d.adopted : baseTextFor(set, p, d.doc);
+  return !p || p.title === autoTitle(titled(set, d.doc, base, d.writtenOn));
 }
 
 /** What a wrapping title box holds: a pasted line break becomes a space, or nothing where it ends the text. */

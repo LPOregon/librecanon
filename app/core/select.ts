@@ -112,7 +112,13 @@ export function selectedDescendant(byId: Map<string, SnapProposal>, ids: string[
 
 export function selectionForMerge(byId: Map<string, SnapProposal>, ids: string[]): string[] {
   const eligible = dropWithdrawn(byId, ids).ids;
-  return eligible.filter((id) => !eligible.some((other) => other !== id && isAncestor(byId, id, other)));
+  // An amendment whose parent already holds its wording adds nothing: selected with that parent, the change is the parent's (SPEC §5).
+  const held = (id: string): boolean => {
+    const p = byId.get(id);
+    return p?.parentId !== undefined && p.behind?.result === "empty" && eligible.includes(p.parentId);
+  };
+  const merged = eligible.filter((id) => !held(id));
+  return merged.filter((id) => !merged.some((other) => other !== id && isAncestor(byId, id, other)));
 }
 
 // SPEC.md §6: a selected child pulls in its ancestors; an ancestor selected

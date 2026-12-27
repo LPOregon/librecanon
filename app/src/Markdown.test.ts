@@ -22,6 +22,13 @@ describe("Markdown", () => {
     expect(out).toContain('rel="noopener noreferrer"');
     expect(out).toContain('target="_blank"');
   });
+  it("draws a bare address as a hardened link, and none inside a link with an unsafe scheme", () => {
+    expect(html("see https://example.com/x.")).toContain('<a href="https://example.com/x" target="_blank" rel="noopener noreferrer">');
+    expect(html("[see https://example.com](javascript:alert(1))")).not.toContain("href=");
+  });
+  it("draws deeply nested text instead of overflowing the stack", () => {
+    expect(html(">".repeat(5_000) + " still here")).toContain("still here");
+  });
   it("does not render raw HTML", () => {
     const out = html("<script>alert(1)</script>");
     expect(out).not.toContain("<script>");

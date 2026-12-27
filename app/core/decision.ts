@@ -73,6 +73,13 @@ export function standingDecision(set: SetSnapshot, p: SnapProposal): StatusEntry
   return null;
 }
 
+/** The standing decision `e` was taken on this same wording, since placed on a newer text by an Update (SPEC §5): the change is shown once, as it reads now. */
+export const restated = (p: SnapProposal, e: { boundRev?: number }): boolean =>
+  p.restatedAt !== undefined && e.boundRev !== undefined && e.boundRev < p.revision && e.boundRev >= (p.wordingRevision ?? 0) && !p.behind;
+/** What stands under such a decision; `onto`: the adopted text, or the proposal an amendment amends. */
+export const restatedWords = (boundRev: number, onto = "the adopted text"): string =>
+  `Decided on revision ${boundRev}; restated on ${onto} since.`;
+
 /**
  * Where a top-level recommendation sits in the report (SPEC §5): null for an amendment or an item whose standing decision is not in the
  * package; otherwise the placement of the last carried placement vote on that decision, or the main report when none carried. A placement

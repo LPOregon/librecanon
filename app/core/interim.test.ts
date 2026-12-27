@@ -249,6 +249,16 @@ it("preserves free prose and exposes no structured identities in a redacted arch
   expect(JSON.parse(files["snapshot.json"]!)).toEqual(authorized);
 });
 
+it("says once that a decision was restated on a newer text, and says nothing of it while the item is behind again", async () => {
+  const snapshot = fixture();
+  const first = snapshot.sets.find((s) => s.id === "birthday-party")!.proposals[0]!;
+  const report = async () => extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
+  Object.assign(first, { wordingRevision: 6, restatedAt: "2026-11-21T00:00:00Z" });
+  expect(await report()).not.toContain("restated on");
+  delete first.behind;
+  expect((await report()).split("Decided on revision 6; restated on the adopted text since.")).toHaveLength(2);
+});
+
 it("prints a decision by consensus and each agreed wording with who recorded it, and binds both revisions", async () => {
   const snapshot = fixture();
   const first = snapshot.sets.find((s) => s.id === "birthday-party")!.proposals[0]!;
@@ -267,7 +277,7 @@ it("prints a decision by consensus and each agreed wording with who recorded it,
   const files = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt));
   expect(files["report.md"]).toContain("Manner: by consensus");
   expect(files["report.md"]).not.toContain("Vote: without objection");
-  expect(files["report.md"]).toContain("Wording agreed by consensus: revision 4 to 5, recorded by Consideration Hidden on 2026-11-19.");
+  expect(files["report.md"]).toContain("Wording agreed: revision 4 to 5, recorded by Consideration Hidden on 2026-11-19.");
   expect(files["report.md"]).toContain("Agreed after a short discussion.");
   expect(JSON.parse(files["manifest.json"]!).sets[0].proposals[0].boundRevs).toEqual([4, 5, 6]);
   snapshot.visibility = "redacted";

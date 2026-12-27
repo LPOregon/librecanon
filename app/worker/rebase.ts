@@ -1,5 +1,6 @@
-// POST /api/proposal/<number>/rebase (SPEC.md §5, Keeping proposals current): "Update" writes our three-way rebase of an unlocked
-// proposal as a new revision (reason 'rebase') on the base as it is now. An amendment is updated only once its parent is
+// POST /api/proposal/<number>/rebase (SPEC.md §5, Keeping proposals current): "Update" writes our three-way rebase of a proposal
+// as a new revision (reason 'rebase') on the base as it is now. Never while its vote is open; a decided one keeps its decision, bound to
+// the revision it was taken on. An amendment is updated only once its parent is
 // current, and is then written on the parent's current text. Like every write it is one transaction whose guards re-assert what
 // the check relied on; a write that lost a race looks again and rebases onto what is there now, or is refused with its reason.
 import { retitled, type Titled } from "../core/autoTitle";
@@ -34,7 +35,6 @@ type Row = {
   state: string;
   lock_state: string;
   current_rev: number;
-  passed_first: string | null;
   title: string;
   sections_json: string;
   blanks_json: string;
@@ -127,7 +127,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
   const check = async (): Promise<Response | { row: Row; bases: Bases; changes: Change[] }> => {
     const row = await db
       .prepare(
-        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
+        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
       )
       .bind(set, Number(numberText))
       .first<Row>();
@@ -136,8 +136,8 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
     if (scope !== undefined && row.id !== expectedId) return refuse(409, "stale-revision");
     if (row.state !== "open") return refuse(409, "closed");
     if (await isDeclared(db, set, row.id)) return refuse(409, "minority-report");
-    // A passed-first item is decided, yet brought onto the published text like any other (SPEC §5, R13): the same change, on the new base.
-    if (row.lock_state !== "draft" && !(row.passed_first !== null && row.lock_state === "decided")) return refuse(409, "locked");
+    // A decided item is updated like any other (SPEC §5): the same change on the new base. Never while its vote is open.
+    if (row.lock_state === "considering") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
     if (scope === "package" && !(await holds(db, inPackage(row.id)))) return refuse(409, "out-of-package");
     const bases = await chainBases(db, set, row.parent_id, true);
@@ -179,7 +179,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
       guard(db, permission, ...params),
       guard(
         db,
-        `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND number = ? AND current_rev = ? AND (lock_state = 'draft' OR (passed_first IS NOT NULL AND lock_state = 'decided')) AND state = 'open' AND ${NOT_DECLARED})`,
+        `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND number = ? AND current_rev = ? AND lock_state IN ('draft', 'decided') AND state = 'open' AND ${NOT_DECLARED})`,
         set,
         row.id,
         Number(numberText),

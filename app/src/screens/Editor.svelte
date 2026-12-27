@@ -16,7 +16,7 @@
     sources?: Sources;
     idea?: { ideaId: string; read: () => Promise<PassageRecord | null>; currentRevision: () => number | undefined };
     suggestionOffer?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string };
-    /** Preview wording against `proposal` and, for the chair, record it as agreed (SPEC §9). `suggestion` is a saved suggestion the preview was opened from. */
+    /** Try out a wording against `proposal` and, for the chair, record it as agreed (SPEC §9). `suggestion` is a saved suggestion the preview was opened from. */
     agree?: {
       suggestion?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string };
     };
@@ -41,7 +41,7 @@
   import { checkWriteRecord, guardTraversal, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
   import { autoTitle } from "../../core/autoTitle";
-  import { filedOnSince, listed, reasonLabel, titled } from "../../core/edit/inline";
+  import { filedOnSince, listed, reasonLabel, rivalsOf, titled } from "../../core/edit/inline";
   import { noBreak, typedTitle } from "../titleBox";
   import { editsOf } from "../../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../../core/merge/merge";
@@ -98,6 +98,7 @@
     blockingParent,
     buildFileText,
     draftKey,
+    draftRanges,
     editChanges,
     editedOn,
     retypable,
@@ -108,7 +109,7 @@
   } from "../../core/edit/draft";
   import { editorPreviewContext, type PreviewScope } from "../../core/edit/context";
   import { isDecided } from "../../core/decision";
-  import { highlightIn, mergeRanges, removalsOf } from "../../core/edit/selection";
+  import { highlightIn, mergeRanges, ownTitled, removalsOf } from "../../core/edit/selection";
   import { markOwnActivity } from "../../core/proposalActivity";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
   import type { SuggestionRange } from "../../core/passageIdeas";
@@ -126,11 +127,20 @@
     MAX_OPTIONS,
     nextBlankName,
     openAdvice,
+    fillBlank,
+    fillProblem,
+    groundOf,
+    standsOn,
+    stillMarked,
+    withKept,
     readDraft,
+    sectionParts,
     sectionWording,
     tidy,
     touches,
     typedDirty,
+    usesOutside,
+    widened,
     type Filed,
     type SavedDraft,
     type Passage,
@@ -184,7 +194,7 @@
   let pins = $state.raw<Pins>(untrack(() => pinSources(liveSet, {}, sourceIds(open.sources?.ids ?? []))));
   const set = $derived(pinnedSet(targetSet, { ...lineagePins, ...pins }));
   const titleOf = (id: string): string => set.config.documents.find((d) => d.id === id)?.title ?? id;
-  // Preview wording (SPEC §9): any member or the chair may read the comparison; only the chair, on an item that is still open and undecided, may record it.
+  // Try out a wording (SPEC §9): any member or the chair may read the comparison; only the chair, on an item that is still open and undecided, may record it.
   const agreeing = $derived(open.agree !== undefined && proposal !== undefined);
   const undecided = (p: SnapProposal | undefined): boolean => p !== undefined && p.state === "open" && !isDecided(liveSet, p);
   const openedUndecided = untrack(() => undecided(proposal));
@@ -270,10 +280,13 @@
   // Opened from a suggestion, an earlier unsent draft on the same lines does not replace it.
   const storedDraftOf = (seed: Seed) =>
     open.agree?.suggestion || open.suggestionOffer ? null : readPassageDraft(draftKeyOf(seed), seed.docId);
+  /** The one rule for opening, clearing or keeping what is stored for a passage: the words it was typed on are still there. */
+  const mayOpen = (saved: SavedDraft, at: { docId: string; start: number; end: number }) =>
+    standsOn(saved, splitlines(working(at.docId)), at);
   // A stored removal holds no wording to restore.
   const savedDraftOf = (seed: Seed) => {
     const saved = storedDraftOf(seed);
-    return saved?.removed ? null : saved;
+    return !saved || saved.removed || !mayOpen(saved, seed) ? null : saved;
   };
   const makePassage = (seed: Seed, saved: SavedDraft | null): Passage => {
     const initial = seed.section ? "" : wordingOf(splitlines(working(seed.docId)), seed.start, seed.end);
@@ -312,7 +325,9 @@
   };
   const forget = (p: Passage, ownGroup = false) => {
     try {
-      if (!ownGroup && hasGroup(readPassageDraft(p.draft, p.seed.docId))) return;
+      const stored = readPassageDraft(p.draft, p.seed.docId);
+      // Words from before that could not open here are shown to be copied: only "Discard" clears them.
+      if (!ownGroup && (hasGroup(stored) || (stored && !mayOpen(stored, p.seed)))) return;
       localStorage.removeItem(p.draft);
     } catch {
       /* ignore */
@@ -372,12 +387,14 @@
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
+  /** The first passage this opened on, as stored: read once, since `draftKeyOf` follows the session and that can end in an open sheet. */
+  const openedKey = untrack(() => open.passages[0] && draftKeyOf(open.passages[0]));
   const persist = (p: Passage) => {
     if (accepted || elsewhere || motions || motionsInvalid || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
     try {
       if (hasGroup(readPassageDraft(p.draft, p.seed.docId))) return;
       const filingKey = keyIn(p);
-      if (!typedDirtyNow(p) && !filingKey) localStorage.removeItem(p.draft);
+      if (!typedDirtyNow(p) && !filingKey) forget(p);
       else
         localStorage.setItem(
           p.draft,
@@ -388,7 +405,11 @@
             ...(p.filed.length > 0 && { filed: p.filed }),
             ...(filingKey && { filingKey }),
             // shortcut: Title and sections ride with the first passage's draft, so they are kept once wording is typed; upgrade to a draft of their own if that bites.
-            ...(!agreeing && p.key === passages[0]?.key && draftMeta()),
+            ...(p.key === passages[0]?.key && (agreeing ? titleTyped && { title } : draftMeta())),
+            ground: groundOf(splitlines(working(p.seed.docId)), p.seed),
+            with: openedKey,
+            ...(p.seed.strike && { strike: true }),
+            ...(p.seed.rename && { rename: true }),
           }),
         );
     } catch {
@@ -411,9 +432,86 @@
     }));
   };
   // A removal kept in the browser from before a reload. One passage always stays: opened on the removed ones alone, they show again.
-  const storedRemovals = untrack(() => open.passages.filter((seed) => proposal && storedDraftOf(seed)?.removed));
+  const storedRemovals = untrack(() =>
+    open.passages.filter((seed) => {
+      const saved = proposal && storedDraftOf(seed);
+      return saved?.removed && mayOpen(saved, seed);
+    }),
+  );
   const restoredRemovals = untrack(() => (storedRemovals.length < open.passages.length ? storedRemovals : []));
-  const openPassages = untrack(() => open.passages.filter((seed) => !restoredRemovals.includes(seed)));
+  // Passages stored before a reload that the opened ones do not find: added, widened or opened to fill a blank, or typed on words that
+  // have changed since.
+  const kept = untrack(() => {
+    // Separate motions stand alone.
+    if (open.passages.some((seed) => hasGroup(storedDraftOf(seed)))) return [];
+    const asked = new Set(open.passages.map(draftKeyOf));
+    try {
+      return set.documents.flatMap(({ id: docId, base }) =>
+        ([true, "article"] as const).flatMap((section) =>
+          draftRanges(
+            Object.keys(localStorage),
+            draftKeyOf({ docId, start: 0, end: 1e9, ...(section === "article" && { section }) }),
+          ).flatMap(([start, end]) => {
+            const at: Seed = { docId, start, end, baseSha: base.sha, ...(section === "article" && { section }) };
+            const draft = draftKeyOf(at);
+            const saved = storedDraftOf(at);
+            if (saved?.ground === undefined || hasGroup(saved)) return [];
+            const fits = mayOpen(saved, at);
+            // In place, only the paragraph chosen on the text is opened.
+            if (asked.has(draft) ? fits : inPlace || (!proposal && saved.with !== openedKey) || (saved.removed && fits)) return [];
+            const seed: Seed = {
+              ...at,
+              // Only wording stores the lines it replaces.
+              ...(start === end && !saved.span && { section }),
+              ...(saved.strike && { strike: true }),
+              ...(saved.rename && { rename: true }),
+            };
+            return [{ seed, saved, draft, fits }];
+          }),
+        ),
+      );
+    } catch {
+      return [];
+    }
+  });
+  const { open: openPassages, aside } = untrack(() =>
+    withKept(
+      open.passages.filter((s) => !restoredRemovals.includes(s)),
+      kept.filter((k) => k.fits).map((k) => k.seed),
+    ),
+  );
+  /** What is kept from before and cannot be opened: the text under it has changed, or it only overlaps what is open. */
+  let misplaced = $state.raw(
+    untrack(() =>
+      kept
+        .filter((k) => !k.fits || aside.includes(k.seed))
+        .map(({ draft, saved }) => {
+          const words = [saved.heading, saved.text].filter((x) => x?.trim()).join("\n\n");
+          return {
+            draft,
+            words,
+            note: words
+              ? "You typed these words here earlier, and they no longer fit what is open. Copy what you need."
+              : saved.removed
+                ? "The text under a change you removed has changed since, so the change is not removed now."
+                : "A passage you struck has changed since, or overlaps what is open, so it is not struck now.",
+          };
+        }),
+    ),
+  );
+  const discardKept = (m: (typeof misplaced)[number]) => {
+    // Typed or removed again on the same lines since: what is stored there now is that.
+    const again = [...passages, ...reverted].find((x) => x.draft === m.draft);
+    const stored = again && readPassageDraft(m.draft, "seed" in again ? again.seed.docId : again.docId);
+    if (!again || (stored && !mayOpen(stored, "seed" in again ? again.seed : again))) dropRemoval(m.draft);
+    misplaced = misplaced.filter((x) => x !== m);
+    const first = ordered[0];
+    void tick().then(() =>
+      focusId(
+        misplaced.length ? `${uid}-kept-0` : first ? `${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}` : `${uid}-add`,
+      ),
+    );
+  };
   const initialDrafts = untrack(() => openPassages.map(savedDraftOf));
   const groupRestoreBlocked = (initialDrafts.length > 1 || untrack(() => open.refiledFrom !== undefined)) && initialDrafts.some(hasGroup);
   let passages = $state<Passage[]>(untrack(() => openPassages.map((seed, i) => makePassage(seed, initialDrafts[i] ?? null))));
@@ -531,16 +629,29 @@
     }
   };
   const forgetRemovals = () => reverted.forEach((r) => dropRemoval(r.draft));
+  /** The change just removed, until something else is added, removed or saved: what "Put it back" restores. */
+  let removed = $state<{ passage: Passage; at: number; label: string; filingKey: string | undefined } | null>(null);
   const removePassage = (key: number) => {
     const gone = passages.find((p) => p.key === key);
     if (!gone) return;
+    removed = {
+      passage: gone,
+      at: passages.indexOf(gone),
+      label: reviewPassages.find((r) => r.key === key)?.label ?? (sectionParts(gone).heading || titleOf(gone.seed.docId)),
+      filingKey: keyIn(gone),
+    };
     forgetOwn(gone);
     const undo = undoOf(gone.seed);
     for (const r of undo) {
       try {
         localStorage.setItem(
           r.draft,
-          JSON.stringify({ removed: true, text: "", ...(!agreeing && gone.key === passages[0]?.key && draftMeta()) }),
+          JSON.stringify({
+            removed: true,
+            text: "",
+            ground: groundOf(splitlines(working(r.docId)), r),
+            ...(!agreeing && gone.key === passages[0]?.key && draftMeta()),
+          }),
         );
       } catch {
         /* storage is a convenience */
@@ -548,12 +659,37 @@
     }
     reverted = [...reverted, ...undo];
     passages = passages.filter((p) => p.key !== key);
+    // The Title and sections are kept with the first passage's draft, which may be another one now.
+    if (removed.at === 0 && passages[0]) persist(passages[0]);
+    addedNote = "";
+    void tick().then(() => focusId(`${uid}-put-back`));
+  };
+  /** The passages under `seed` are changed again: what "Remove this change" put back there no longer is. */
+  const unrevert = (seed: Seed) => {
+    for (const r of reverted.filter((r) => touches(r, seed))) dropRemoval(r.draft);
+    reverted = reverted.filter((r) => !touches(r, seed));
+  };
+  const putBack = () => {
+    if (!removed || frozen || busy) return;
+    const { passage, at, filingKey } = removed;
+    removed = null;
+    unrevert(passage.seed);
+    passages = passages.toSpliced(at, 0, passage);
+    persist(passage);
+    if (filingKey) {
+      sentKeys.add(filingKey);
+      setKey(passage, filingKey);
+    }
+    void tick().then(() => focusId(`${uid}-p${passage.key}${passage.kind === "section" ? "-heading" : ""}`));
   };
   const order = (a: Passage, b: Passage) =>
     set.documents.findIndex((d) => d.id === a.seed.docId) - set.documents.findIndex((d) => d.id === b.seed.docId) ||
     a.seed.start - b.seed.start ||
     a.seed.end - b.seed.end;
   const ordered = $derived([...passages].sort(order));
+  /** Where in its document the removed change's box was; -1 in any other. */
+  const removedAt = (docId: string): number =>
+    removed?.passage.seed.docId === docId ? ordered.filter((p) => p.seed.docId === docId && order(p, removed!.passage) < 0).length : -1;
 
   // The proposals borrowed from: a local copy, so choosing, ticking and typing here never touch Combined's selection or the route
   // (SPEC §9 Working passage). The target is what the motion is written against; it is always part of the merge.
@@ -807,6 +943,10 @@
   let competing = $state("");
   // A title the app made is not listed back as the person's own words when the draft goes stale.
   let titleTyped = untrack(() => restored?.title !== undefined && !restored.autoTitle);
+  /** The proposal's stored title is one the app wrote. */
+  const storedAuto = $derived(!!proposal && proposal.title === autoTitle(ownTitled(set, proposal)));
+  /** The box holds a title the app wrote, not one a person typed. */
+  const titleIsOurs = (): boolean => !titleTyped && (proposal ? storedAuto : !parent && !open.prefill?.title);
   let title = $state(
     // A restored draft's Title is the person's own typing: it wins over the edited proposal's stored one.
     untrack(() => restored?.title ?? proposal?.title ?? open.prefill?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
@@ -836,6 +976,7 @@
       options: [...b.candidates],
     }));
   const openedBlanks = untrack(() => JSON.stringify(proposalBlanks()));
+  // Not kept over a reload: a blank already given its value is listed again then, and Save drops it once no wording uses it.
   let blanks = $state<Blank[]>(untrack(proposalBlanks));
   let blanksOpen = $state(untrack(() => blanks.length > 0));
   let busy = $state(false);
@@ -897,6 +1038,7 @@
     forgetRemovals();
     passages = open.passages.map((seed) => makePassage(seed, null));
     reverted = [];
+    removed = null;
     blanks = proposalBlanks();
     included = {};
     card = null;
@@ -1226,12 +1368,37 @@
       return { id, base: shownBase, built, changed, seeded, struck, preview };
     }),
   );
+  /** The whole text of every document an edit of the proposal sends, those not open here included. */
+  const sentTexts = (): Array<{ id: string; text: string }> =>
+    set.documents
+      .filter(({ id }) => id in (proposal?.edits ?? {}) || docs.some((d) => d.id === id))
+      .map(({ id }) => {
+        const d = docs.find((x) => x.id === id);
+        return { id, text: d ? (d.seeded ?? buildFileText(working(id), d.built)) : workingText(set, parent, proposal, id) };
+      });
   // A new proposal's title follows its wording until the person types one.
   $effect(() => {
     // The same text that is sent, so the Worker later finds the stored title automatic.
     const auto = autoTitle(docs.flatMap((d) => titled(set, d.id, working(d.id), d.seeded ?? buildFileText(working(d.id), d.built))));
-    if (!titleTyped && !proposal && !parent && !open.prefill?.title) title = auto || defaultTitle(set, open.passages[0]);
+    if (titleTyped) return;
+    if (!proposal && !parent && !open.prefill?.title) title = auto || defaultTitle(set, open.passages[0]);
+    // Recording agreed wording writes an automatic title again: shown as it will be recorded.
+    else if (proposal && canRecord && storedAuto)
+      title = autoTitle(sentTexts().flatMap(({ id, text }) => titled(set, id, baseTextFor(set, proposal, id), text))) || proposal.title;
   });
+  /** The proposals the wording about to be sent competes with (SPEC §9). */
+  // shortcut: each keystroke compares the changed documents whole, as the preview does; wait for a pause in typing if a long text lags.
+  const rivals = $derived(
+    (mode === "edit" || canRecord) && !open.idea
+      ? [
+          ...new Set(
+            docs
+              .filter((d) => d.changed)
+              .flatMap((d) => rivalsOf(set, d.id, proposal, adoptedLines(d.id), editsOf(adoptedLines(d.id), d.built))),
+          ),
+        ]
+      : [],
+  );
   const contexts = $derived(
     docs.map((d) => ({
       id: d.id,
@@ -1312,8 +1479,9 @@
     for (const p of ordered.filter((x) => x.kind === "section")) {
       const w = wordsOf(p.seed.docId);
       const noun = p.seed.section === "article" ? w.top : w.sub;
-      if (!headingText(p.heading)) out.push({ id: `${uid}-p${p.key}-heading`, text: `The new ${noun} needs a heading.` });
-      if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: `The new ${noun} needs wording.` });
+      const { heading, text } = sectionParts(p);
+      if (!heading) out.push({ id: `${uid}-p${p.key}-heading`, text: `The new ${noun} needs a heading.` });
+      if (!text) out.push({ id: `${uid}-p${p.key}-text`, text: `The new ${noun} needs wording.` });
     }
     for (const p of ordered.filter((x) => renaming(x) !== undefined))
       if (!shown(p).slice(renaming(p)!.length).trim()) out.push({ id: `${uid}-p${p.key}`, text: "The heading needs a name." });
@@ -1321,9 +1489,22 @@
     if (!agreeing)
       for (const x of openConflicts)
         out.push({ id: firstRadio(x.p, x.c), text: `Choose a version at the conflict in ${x.c.heading || "this passage"}, or reword it.` });
+    if (canRecord && !title.trim()) out.push({ id: `${uid}-title-input`, text: "The agreed wording needs a title." });
+    // An imported title can be longer than the Worker takes.
+    else if (canRecord && title.trim().length > 120) out.push({ id: `${uid}-title-input`, text: "Keep the title to 120 characters." });
     // A marker counts only when the motion holds more of it than the text it is written on (the target's own blank of that name is not borrowed).
     const count = (text: string, marker: string) => text.split(marker).length - 1;
     // The stored format reads `[[name]]` as a blank, so pasted or typed double brackets that name none would be filed as an undefined blank.
+    // A blank given its value is gone: a marker of it left anywhere in what is recorded could never be filled.
+    if (canRecord && proposal)
+      for (const name of stillMarked(
+        sentTexts().map((d) => d.text),
+        Object.keys(proposal.blanks).filter((n) => !blanks.some((b) => b.name === n)),
+      ))
+        out.push({
+          id: `${uid}-blanks`,
+          text: `“[[${name}]]” is still in the wording, but “${proposal.blanks[name]!.label}” was filled. Put that change back, or write the value there.`,
+        });
     const stray = (text: string, was: string, borrowed: readonly { name: string }[], id: string) => {
       const known = new Set([
         ...blanks.map((b) => b.name),
@@ -1352,6 +1533,8 @@
     }
     blanks.forEach((b, i) => {
       const options = b.options.map(tidy).filter(Boolean);
+      const other = tidy(anotherValue[b.name] ?? "");
+      if (canRecord && other) out.push({ id: `${uid}-blank-${i}-other`, text: `Press Use it to put in “${other}”, or empty this box.` });
       if (!tidy(b.label)) out.push({ id: `${uid}-blank-${i}-label`, text: "Say what is being chosen." });
       else if (tidy(b.label).length > MAX_LABEL)
         out.push({ id: `${uid}-blank-${i}-label`, text: `Keep what is being chosen under ${MAX_LABEL} characters.` });
@@ -1378,7 +1561,7 @@
   let pasteNote = $state<string | null>(null);
   let pasteAnnounce = $state("");
   const PASTE_NOTE = "Pasted as plain text. Check the paragraph breaks.";
-  const pastePlain = (e: ClipboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+  const pastePlain = (e: ClipboardEvent & { currentTarget: HTMLTextAreaElement | HTMLInputElement }) => {
     const el = e.currentTarget;
     const raw = e.clipboardData?.getData("text/plain");
     if (el.readOnly || !raw) return; // an image- or HTML-only clipboard pastes nothing, as a plain textarea would
@@ -1386,7 +1569,7 @@
     const text = pastedWording(raw);
     // execCommand is deprecated but is the only insertion that keeps the field's undo history
     if (!document.execCommand("insertText", false, text)) {
-      el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
+      el.setRangeText(text, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, "end");
       el.dispatchEvent(new Event("input", { bubbles: true }));
     }
     pasteNote = text !== raw ? el.id : null;
@@ -1412,6 +1595,30 @@
       },
     };
   };
+  /** A heading line typed at the top of a new section's wording goes into the heading's own box, where it can be seen and changed. */
+  // Not between a press and its release: what moves then can slide the button from under the pointer, and the click is lost.
+  let pressed = false;
+  const afterPress = (run: () => void) => {
+    if (!pressed) return void setTimeout(run);
+    const over = new AbortController();
+    for (const type of ["pointerup", "pointercancel"])
+      window.addEventListener(type, () => (over.abort(), setTimeout(run)), { signal: over.signal });
+  };
+  const takeHeading = (key: number) => {
+    const p = passages.find((x) => x.key === key);
+    if (!p || p.kind !== "section" || headingText(p.heading) || frozen || busy || elsewhere || !editorAlive) return;
+    const { heading, text } = sectionParts(p);
+    if (!heading) return;
+    // The place kept for a blank moves up with the words.
+    const up = p.text!.trimEnd().length - text.length;
+    if (cursor?.passage === key)
+      cursor = {
+        passage: key,
+        start: Math.max(0, Math.min(cursor.start - up, text.length)),
+        end: Math.max(0, Math.min(cursor.end - up, text.length)),
+      };
+    change(key, { heading, text });
+  };
   function focusHighlight(): boolean {
     const matches = ordered.flatMap((p) => {
       if (p.kind !== "wording" || p.text !== null) return [];
@@ -1428,6 +1635,8 @@
   }
   let card = $state<{ passage: number; start: number; end: number; options: string[] } | null>(null);
   const openCard = async () => {
+    // First, so that the place for the blank is counted in the wording as it stays.
+    if (cursor) takeHeading(cursor.passage);
     const target = (cursor && passages.find((p) => p.key === cursor!.passage)) ?? passages.find((p) => p.kind === "wording") ?? passages[0];
     if (!target) return;
     const text = shown(target);
@@ -1463,6 +1672,57 @@
     void tick().then(() => focusId(`${uid}-p${target.key}${target.kind === "section" ? "-text" : ""}`));
   };
 
+  /** What the chair types for a blank the committee filled with a value not among its options, by the blank's name. */
+  let anotherValue = $state<Record<string, string>>({});
+  /** The last blank given its value, with what stood before and after it: Undo is there while nothing has been changed since. */
+  let filled = $state.raw<{
+    note: string;
+    before: { passages: Passage[]; blanks: Blank[]; removed: typeof removed; card: typeof card; at: [number, number] };
+    after: { passages: Passage[]; blanks: Blank[] };
+  } | null>(null);
+  const canUnfill = $derived(!!filled && passages === filled.after.passages && blanks === filled.after.blanks);
+  /** Writes the value the committee chose into every use of the blank, opening the passages of the proposal that are not on screen. */
+  const fill = (b: Blank, chosen: string) => {
+    const value = tidy(chosen);
+    if (!value || !proposal || busy || frozen) return;
+    if (fillProblem(value)) {
+      anotherValue[b.name] = value;
+      return void tick().then(() => focusId(`${uid}-blank-${blanks.findIndex((x) => x.name === b.name)}-other`));
+    }
+    const before = { passages, blanks, removed, card, at: [card?.start ?? 0, card?.end ?? 0] as [number, number] };
+    // An open "Make a blank" card keeps its typing, and its place in the words.
+    const cardOn = card && passages.find((p) => p.key === card!.passage);
+    if (card && cardOn)
+      [card.start, card.end] = before.at.map((n) => fillBlank(shown(cardOn).slice(0, n), b.name, value).length) as [number, number];
+    for (const docId of Object.keys(proposal.edits)) {
+      const taken = passages.filter((p) => p.seed.docId === docId && p.kind === "wording").map(fspan);
+      for (const [start, end] of usesOutside(splitlines(working(docId)), b.name, taken))
+        passages = [...passages, makePassage({ docId, start, end }, null)];
+    }
+    for (const p of passages)
+      if (`${p.heading}\n${shown(p)}`.includes(`[[${b.name}]]`))
+        change(p.key, { heading: fillBlank(p.heading, b.name, value), text: fillBlank(shown(p), b.name, value) });
+    blanks = blanks.filter((x) => x.name !== b.name);
+    delete anotherValue[b.name];
+    cursor = null;
+    removed = null;
+    filled = { note: `Filled: ${tidy(b.label)} is now “${value}”. Save records it.`, before, after: { passages, blanks } };
+    void tick().then(() => focusId(`${uid}-blanks`));
+  };
+  const unfill = () => {
+    if (!filled || !canUnfill || busy || frozen) return;
+    const { before } = filled;
+    passages.forEach(forgetOwn);
+    ({ passages, blanks, removed } = before);
+    // A card opened since counts its place in the filled words.
+    if (card !== before.card) card = null;
+    else if (card) [card.start, card.end] = before.at;
+    cursor = null;
+    passages.forEach(persist);
+    filled = null;
+    void tick().then(() => focusId(`${uid}-blanks`));
+  };
+
   // Add another change: another passage of this document or another document, one title and one explanation for all of them.
   let adding = $state(false);
   let addBtn: HTMLButtonElement | undefined = $state();
@@ -1470,20 +1730,78 @@
   const addPassage = async (seed: Seed) => {
     if (frozen) return;
     adding = false;
-    // Adding a removed change's passage back takes the removal back.
-    for (const r of reverted.filter((r) => touches(r, seed))) dropRemoval(r.draft);
-    reverted = reverted.filter((r) => !touches(r, seed));
-    const same = passages.find((p) => touches(p.seed, seed));
-    const saved = same ? null : savedDraftOf(seed);
+    // Emptied first, so the same sentence twice is announced twice.
+    addedNote = "";
+    await tick();
+    const lines = splitlines(working(seed.docId));
+    const at = (p: Passage): Seed => {
+      const [start, end] = p.kind === "section" ? [p.seed.start, p.seed.end] : fspan(p);
+      return { docId: p.seed.docId, start, end };
+    };
+    const touched = passages.filter((p) => touches(at(p), seed));
+    const typed = touched.some(typedDirtyNow);
+    // Wording that follows the selected changes is kept as shown once the box is the person's.
+    const wide = widened(
+      lines,
+      touched.map((p) => ({ ...at(p), text: typed && !sameWording(shown(p), currentOf(p)) ? shown(p) : null })),
+      seed,
+    );
+    // A new section is never merged; nor is a passage that holds the seed already.
+    const section = touched.find((p) => p.kind === "section");
+    if (seed.strike && touched.length && !section) {
+      const covers = wide.start === seed.start && wide.end === seed.end;
+      // Typed words are never dropped by a strike, and half of an open box is struck in the box.
+      if (typed || !covers) {
+        const box = touched.find(typedDirtyNow) ?? touched[0]!;
+        addedNote = !covers
+          ? "Part of this passage is already open for changes. Strike the words in its box instead."
+          : `You have typed in this passage. ${passages.length > 1 ? "Remove that change" : "Put its wording back as it was"} first, then strike it.`;
+        await tick();
+        focusId(`${uid}-p${box.key}`);
+        return;
+      }
+    }
+    const same = section ?? (seed.strike ? undefined : touched.find((p) => at(p).start === wide.start && at(p).end === wide.end));
+    const place: Seed = touched.length && !seed.strike ? { ...seed, start: wide.start, end: wide.end, rename: undefined } : seed;
+    const saved = same || typed ? null : savedDraftOf(place);
     if (hasGroup(saved)) {
       addedNote = "This passage has separate motions saved. Open it on its own to continue.";
       await tick();
       addBtn?.focus();
       return;
     }
-    addedNote = same ? "That passage is already part of this change." : "";
-    const target = same ?? makePassage(seed, saved);
-    if (!same) passages = [...passages, target];
+    // Adding a removed change's passage back takes the removal back.
+    unrevert(seed);
+    removed = null;
+    const target = same ?? makePassage(place, saved);
+    if (same) {
+      const w = wordsOf(same.seed.docId);
+      addedNote =
+        same.kind === "section"
+          ? `That new ${same.seed.section === "article" ? w.top : w.sub} is already part of this change.`
+          : "That passage is already part of this change.";
+    } else {
+      addedNote = !touched.length ? "" : seed.strike ? "Struck the passage you chose." : "Widened to take in the passage you chose.";
+      if (typed && wide.text !== null && !seed.strike) {
+        target.text = wide.text;
+        target.span = [wide.start, wide.end];
+      }
+      // An unanswered Propose of one of them may have landed: its key goes on with the wider passage (SPEC §7).
+      const key = touched.map(keyIn).find(Boolean);
+      if (touched.length) {
+        target.filed = touched.flatMap((p) => p.filed);
+        included = { ...included, [target.key]: Object.assign({}, ...touched.map((p) => included[p.key])) };
+        touched.forEach(forgetOwn);
+      }
+      // In the place of the first one it takes in: Title and sections are kept with the first passage's draft.
+      const first = touched[0];
+      passages = first ? passages.flatMap((p) => (p === first ? [target] : touched.includes(p) ? [] : [p])) : [...passages, target];
+      if (touched.length || seed.strike) persist(passages.find((p) => p.key === target.key)!);
+      if (key) {
+        sentKeys.add(key);
+        setKey(target, key);
+      }
+    }
     await tick();
     focusId(`${uid}-p${target.key}${target.kind === "section" ? "-heading" : ""}`);
   };
@@ -1497,6 +1815,7 @@
   const save = async () => {
     error = null;
     submitted = true;
+    for (const p of passages) takeHeading(p.key);
     await tick();
     if (problems.length > 0) {
       if (problems.some((p) => p.id.includes("-blank-"))) blanksOpen = true;
@@ -1552,7 +1871,7 @@
       const behindTarget = proposal ? proposal.behind : parent?.behind;
       const behindId = proposal ? proposal.id : parent?.id;
       // Editing an amendment in conflict is how it is brought up to date: it is typed over its parent's current text.
-      if (behindTarget?.result === "conflict" && !(mode === "edit" && retypable(proposal!))) {
+      if (behindTarget?.result === "conflict" && !((mode === "edit" || agreeing) && retypable(proposal!))) {
         throw new Error(
           `#${behindId} conflicts with ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`,
         );
@@ -1564,7 +1883,7 @@
           `#${behindParent.id} is behind the current text. Its author, the chair or an admin must update it before ${agreeing ? "this can be recorded" : proposal ? "it can be edited" : "it can be amended"}.`,
         );
       const first = ordered[0];
-      const fallback = first ? (first.kind === "section" ? first.heading.trim() : cutText(first.initial.split("\n")[0]!, 80)) : "";
+      const fallback = first ? (first.kind === "section" ? sectionParts(first).heading : cutText(first.initial.split("\n")[0]!, 80)) : "";
       const firstFiled = ordered.find((p) => sectionsFiled.includes(p) || filing.some((change) => change.passage === p.key));
       const name =
         title.trim() ||
@@ -1573,11 +1892,13 @@
       if (proposal) {
         const changes = await editChanges(set, proposal, edited);
         if (agreeing) {
-          // The chair's record of what the committee agreed: wording and blanks only; title, explanation and the rest carry over (SPEC §5).
+          // The chair's record of what the committee agreed: wording, blanks and a title they changed; the explanation and the rest carry over (SPEC §5).
           return post(`/api/proposal/${proposal.number}/agree`, {
             set: set.id,
             expectedRev: openedRevision,
             changes,
+            // What the chair saw is what is recorded; an automatic one stays automatic, as it is the one the wording makes.
+            title: title.trim(),
             ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
             ...(agreeNote.trim() && { note: agreeNote.trim() }),
             date: agreeDate.trim() || new Date().toLocaleDateString("en-CA"), // never the Worker's UTC day
@@ -1643,6 +1964,7 @@
     // This motion is filed: its changes are marked, and the next one starts empty over the same passage.
     const enterFiled = () => {
       if (filedId === undefined) return false;
+      removed = null;
       // The new sections this motion filed are done: gone from the editor, drafts included. The wording passages stay.
       for (const gone of sectionsFiled) forget(gone);
       passages = passages
@@ -1779,7 +2101,7 @@
   });
   const heading = $derived(
     agreeing
-      ? `${canRecord ? "Record agreed wording" : "Preview wording"} · #${proposal?.id}`
+      ? `${canRecord ? "Record agreed wording" : "Try out a wording"} · #${proposal?.id}`
       : open.idea
         ? "Write the wording"
         : proposal
@@ -1794,9 +2116,10 @@
   onMount(() => {
     const first = ordered[0];
     if (motions || motionsInvalid) void tick().then(() => document.getElementById(uid + "-motions-heading")?.focus());
-    else if (inPlace || open.passages.some((p) => p.highlight))
+    else if (inPlace || mode === "new" || open.passages.some((p) => p.highlight))
       void tick().then(() => {
-        if (!focusHighlight() && inPlace && first) focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
+        if (!focusHighlight() && (inPlace || mode === "new") && first)
+          focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
       });
     if (!inPlace) return;
     const unregister = guardTraversal(() => allowClose(true));
@@ -1845,7 +2168,12 @@
 </script>
 
 <!-- Another tab may send the words in a draft this editor still holds, then clear it (SPEC §7). -->
-<svelte:window onstorage={onStorage} />
+<svelte:window
+  onstorage={onStorage}
+  onpointerdowncapture={() => (pressed = true)}
+  onpointerupcapture={() => (pressed = false)}
+  onpointercancelcapture={() => (pressed = false)}
+/>
 
 {#snippet footer()}
   {#if motions || motionsInvalid}
@@ -1910,6 +2238,12 @@
             : ""}{#if !agreeing && !open.idea}{@render filingNotice()}{:else if agreeing && canRecord && $snapshot?.visibility === "redacted"}
           Names are hidden on this site, but a name or email address you type here stays visible.{/if}
       </p>
+      <!-- There from the start, so that what comes into it is announced. -->
+      <div role="status">
+        {#if rivals.length}<p class="notice">
+            {agreeing ? "Recorded as agreed wording, this" : "This"} competes with {listed(rivals)}.
+          </p>{/if}
+      </div>
       <!-- Beside Save, not at the top of a long sheet: a refusal can arrive seconds after the click, and stays until dismissed or saved again. -->
       {#if error}<p class="notice" role="alert">
           <span>{error}</span>
@@ -2038,6 +2372,18 @@
   {#if elsewhere}<p role="alert">
       This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.
     </p>{/if}
+  {#each misplaced as m, i (m.draft)}
+    <div class="notice">
+      <p>{m.note}</p>
+      {#if m.words}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (long words scroll, by the keyboard too) -->
+        <blockquote class="editor-quote editor-preview-pane" tabindex="0">{m.words}</blockquote>
+      {/if}
+      <button type="button" class="btn is-plain" id={`${uid}-kept-${i}`} disabled={elsewhere} onclick={() => discardKept(m)}>
+        {m.words ? "Discard these words" : "Discard this note"}
+      </button>
+    </div>
+  {/each}
   {#if stale || (motions && motionStale)}<p role="alert" bind:this={heldReason}>
       {agreeing
         ? "This item or its wording changed since you opened the preview. Close it and open it again."
@@ -2148,12 +2494,16 @@
 {/snippet}
 
 {#snippet passagesBlock()}
-  {#each docIds as id (id)}
-    {#if docIds.length > 1}<h3 class="label editor-doc">{titleOf(id)}</h3>{/if}
-    {#each ordered.filter((p) => p.seed.docId === id) as p (p.key)}
+  <!-- A document whose only change was just removed keeps its place while "Put it back" stands there. -->
+  {@const blocks = set.documents.map((d) => d.id).filter((id) => docIds.includes(id) || removed?.passage.seed.docId === id)}
+  {#each blocks as id (id)}
+    {#if blocks.length > 1}<h3 class="label editor-doc">{titleOf(id)}</h3>{/if}
+    {@const here = ordered.filter((p) => p.seed.docId === id)}
+    {#each here as p, k (p.key)}
       {@const many = passages.length > 1}
       {@const n = ordered.indexOf(p)}
       {@const v = p.kind === "wording" ? views.get(p.key) : undefined}
+      {#if k === removedAt(id)}{@render putBackLine()}{/if}
       <div class="editor-passage" role="group" aria-label={many ? `Change ${n + 1}` : "Change"}>
         {#if v}
           {#each locations(p, v).filter((loc) => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
@@ -2199,12 +2549,16 @@
             <summary>
               Compare with adopted wording{#if many}<span class="visually-hidden"> for change {n + 1}</span>{/if}
             </summary>
-            <blockquote class="editor-quote">
-              {wordingOf(splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? ""), v.span[0], v.span[1])
-                .split("\n")
-                .map(plainLine)
-                .join("\n")}
-            </blockquote>
+            {#if v.span[0] === v.span[1]}
+              <p class="meta">Nothing here in the adopted text: this change adds new text.</p>
+            {:else}
+              <blockquote class="editor-quote">
+                {wordingOf(splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? ""), v.span[0], v.span[1])
+                  .split("\n")
+                  .map(plainLine)
+                  .join("\n")}
+              </blockquote>
+            {/if}
           </details>
         {/if}
         {#if v?.contributes}
@@ -2310,6 +2664,10 @@
             />
             {#if hp}<span class="help" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
           </label>
+          {#if p.seed.section === true}
+            {@const after = placesOf(splitlines(working(p.seed.docId))).findLast((h) => h.line < p.seed.start)}
+            {#if after}<p class="help">New {noun.toLowerCase()}, after {after.text}</p>{/if}
+          {/if}
           <label class="field" for={`${uid}-p${p.key}-text`}>
             {noun} wording <span class="help" aria-hidden="true">required</span>
             <textarea
@@ -2323,6 +2681,11 @@
               aria-invalid={tp ? true : undefined}
               aria-describedby={tp ? `${uid}-p${p.key}-text-error` : undefined}
               oninput={(e) => change(p.key, { text: e.currentTarget.value })}
+              onblur={(e) => {
+                // Only the window lost focus: the person is still typing here.
+                const box = e.currentTarget;
+                if (document.activeElement !== box) afterPress(() => document.activeElement !== box && takeHeading(p.key));
+              }}
               rows={4}></textarea>
             {#if tp}<span class="help" id={`${uid}-p${p.key}-text-error`}>{tp.text}</span>{/if}
           </label>
@@ -2401,18 +2764,37 @@
             disabled={frozen}
             onclick={() => {
               removePassage(p.key);
-              void tick().then(() => addBtn?.focus());
             }}
           >
             Remove this change
           </button>{/if}
       </div>
     {/each}
+    {#if here.length === removedAt(id)}{@render putBackLine()}{/if}
   {/each}
 {/snippet}
 
+{#snippet putBackLine()}
+  <p class="help">
+    <!-- Focus lands on the button, which reads this out. -->
+    <span id={`${uid}-removed`}>Removed the change to {removed?.label}.</span>
+    <button
+      type="button"
+      class="btn is-plain"
+      id={`${uid}-put-back`}
+      aria-describedby={`${uid}-removed`}
+      disabled={frozen || busy}
+      onclick={putBack}
+    >
+      Put it back
+    </button>
+  </p>
+{/snippet}
+
 {#snippet restA()}
-  {#if addedNote}<p class="help" role="status">{addedNote}</p>{/if}
+  <div role="status">
+    {#if addedNote}<p class="help">{addedNote}</p>{/if}
+  </div>
   <div class="editor-actions">
     <button
       class="btn"
@@ -2434,8 +2816,9 @@
     >
       Make a blank
     </button>
+    <!-- In the buttons' row: on a line of its own the sheet's foot cut it in half. -->
+    <span class="help">To make a blank, select the words, then choose Make a blank.</span>
   </div>
-  <p class="help">To make a blank, select the words, then choose Make a blank.</p>
   {#if adding && !frozen}
     <div class="editor-card" id={`${uid}-add`} role="group" aria-label="Add another change">
       <Chooser
@@ -2532,15 +2915,26 @@
       rows="2"
       maxlength={120}
       readonly={elsewhere || busy || locked}
+      aria-invalid={problemFor(`${uid}-title-input`) ? true : undefined}
+      aria-describedby={problemFor(`${uid}-title-input`) ? `${uid}-title-error` : undefined}
       value={title}
+      onfocus={(e) => {
+        const box = e.currentTarget;
+        // After the click that brought the focus has put its caret down.
+        if (titleIsOurs()) setTimeout(() => box === document.activeElement && box.select());
+      }}
       onkeydown={noBreak}
       oninput={(e) => {
         title = typedTitle(e.currentTarget);
         titleTyped = true;
         if (passages[0]) persist(passages[0]);
       }}></textarea>
+    {#if problemFor(`${uid}-title-input`)}<span class="help" id={`${uid}-title-error`}>{problemFor(`${uid}-title-input`)!.text}</span>{/if}
   </label>
   {#if title.length >= 100}<p class="meta">{title.length} of 120 characters</p>{/if}
+  {#if agreeing && proposal?.body.some((s) => s.text.trim())}
+    <p class="help">The explanation stays as its author wrote it; they can edit it.</p>
+  {/if}
 {/snippet}
 
 {#snippet restB()}
@@ -2564,8 +2958,22 @@
       </label>
     </fieldset>
   {/if}
+  {#if canRecord && !phoneSheet.current}{@render titleBox()}{/if}
   {#if !agreeing}
     {#if !phoneSheet.current}{@render titleBox()}{/if}
+    {#if missingFields.length && proposal}<p class="help">
+        You can propose now. Add {missingNames} before the report is published. Until then the whole committee sees this proposal.
+      </p>{/if}
+    {#each sections as s, index (index)}
+      {#if isRequired(s.heading)}
+        {@render sectionField(s, index)}
+      {:else}
+        <details open={openSection[index]} ontoggle={(e) => (openSection[index] = e.currentTarget.open)}>
+          <summary>{fieldName(s.heading)}</summary>
+          {@render sectionField(s, index)}
+        </details>
+      {/if}
+    {/each}
     {#if mode === "new" && !open.idea}
       <label class="field">
         Competing version of<select
@@ -2581,27 +2989,56 @@
         </select>
       </label>
     {/if}
-    {#if missingFields.length && proposal}<p class="help">
-        You can propose now. Add {missingNames} before the report is published. Until then the whole committee sees this proposal.
-      </p>{/if}
-    {#each sections as s, index (index)}
-      {#if isRequired(s.heading)}
-        {@render sectionField(s, index)}
-      {:else}
-        <details open={openSection[index]} ontoggle={(e) => (openSection[index] = e.currentTarget.open)}>
-          <summary>{fieldName(s.heading)}</summary>
-          {@render sectionField(s, index)}
-        </details>
-      {/if}
-    {/each}
   {/if}
+  <!-- There from the start, so that what comes into it is announced. -->
+  <div role="status">
+    {#if filled && canUnfill}<p class="help">{filled.note}</p>{/if}
+  </div>
+  {#if canUnfill}<button type="button" class="btn is-plain" disabled={busy || frozen} onclick={unfill}>Undo</button>{/if}
   <details bind:open={blanksOpen}>
-    <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
+    <summary id={`${uid}-blanks`}>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
     {#if blanks.length === 0}<p class="help">None yet. Select the words and use Make a blank.</p>{/if}
     {#each blanks as b, i (b.name)}
       {@const lp = problemFor(`${uid}-blank-${i}-label`)}
       <fieldset class="field">
         <legend>{b.label || "Blank"}</legend>
+        {#if canRecord}
+          <div class="editor-actions" role="group" aria-labelledby={`${uid}-blank-${i}-chose`}>
+            <span id={`${uid}-blank-${i}-chose`}>The committee chose:</span>
+            {#each [...new Set(b.options.map(tidy).filter(Boolean))] as o (o)}
+              <button type="button" class="btn is-wrap" disabled={busy || frozen} onclick={() => fill(b, o)}>{o}</button>
+            {/each}
+          </div>
+          {@const op = fillProblem(anotherValue[b.name] ?? "") ?? problemFor(`${uid}-blank-${i}-other`)?.text}
+          <div class="editor-actions">
+            <label class="field">
+              Another value<input
+                id={`${uid}-blank-${i}-other`}
+                maxlength={MAX_OPTION}
+                value={anotherValue[b.name] ?? ""}
+                readonly={busy || frozen}
+                aria-invalid={op ? true : undefined}
+                aria-describedby={op ? `${uid}-blank-${i}-other-error` : undefined}
+                onpaste={pastePlain}
+                oninput={(e) => (anotherValue[b.name] = e.currentTarget.value)}
+                onkeydown={(e) => {
+                  if (e.key !== "Enter" || e.isComposing) return;
+                  e.preventDefault();
+                  fill(b, anotherValue[b.name] ?? "");
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              class="btn"
+              disabled={busy || frozen || !anotherValue[b.name]?.trim()}
+              onclick={() => fill(b, anotherValue[b.name] ?? "")}
+            >
+              Use it
+            </button>
+          </div>
+          {#if op}<span class="help" id={`${uid}-blank-${i}-other-error`}>{op}</span>{/if}
+        {/if}
         <label class="field">
           What is being chosen?<input
             id={`${uid}-blank-${i}-label`}
@@ -2643,7 +3080,10 @@
           class="btn is-plain"
           type="button"
           disabled={frozen}
-          onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: [...x.options, ""] } : x)))}
+          onclick={() => {
+            blanks = blanks.map((x, j) => (j === i ? { ...x, options: [...x.options, ""] } : x));
+            void tick().then(() => focusId(`${uid}-blank-${i}-${blanks[i]!.options.length - 1}`));
+          }}
         >
           Add an option
         </button>
@@ -2719,7 +3159,7 @@
           {@render motionCards()}
         {:else}
           {@render passagesBlock()}
-          {#if phoneSheet.current && !agreeing}{@render titleBox()}{/if}
+          {#if phoneSheet.current && (!agreeing || canRecord)}{@render titleBox()}{/if}
           {@render preview()}
           {@render sourcesBlock()}
           {@render restA()}
@@ -2738,10 +3178,10 @@
         {@render motionCards()}
       {:else}
         {@render passagesBlock()}
+        <!-- On a phone nobody scrolled past the preview to find the title. -->
+        {#if phoneSheet.current && (!agreeing || canRecord)}{@render titleBox()}{/if}
         {@render restA()}
         {@render sourcesBlock()}
-        <!-- On a phone nobody scrolled past the preview to find the title. -->
-        {#if phoneSheet.current && !agreeing}{@render titleBox()}{/if}
         {@render preview()}
         {@render restB()}
       {/if}

@@ -33,6 +33,13 @@ export const quoteWithin = (quote: string, excerpt: string): boolean => {
   const words = readable(quote);
   return words !== "" && readable(excerpt).includes(words);
 };
+/** Whether the passage a comment was made on still reads the same: at its old line, or once elsewhere (an import moves lines). */
+export function passageStands(current: string, start: number, excerpt: string): boolean {
+  const words = excerpt.replace(/^\n+|\s+$/g, "").split("\n");
+  const lines = current.split("\n");
+  const at = lines.flatMap((_, i) => (words.every((line, j) => lines[i + j] === line) ? [i] : []));
+  return words[0] !== "" && (at.includes(start) || at.length === 1);
+}
 type PassageDraft = {
   title: string;
   sections: { heading: string; text: string }[];

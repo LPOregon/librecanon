@@ -336,7 +336,7 @@ for (const reload of [false, true])
     await changeOwn(page, "7");
     await field(page).press("End");
     await field(page).pressSequentially(" Always.");
-    await card(page).getByRole("button", { name: "Change", exact: true }).click();
+    await card(page).getByRole("button", { name: "Change title" }).click();
     await card(page).getByLabel("Title").fill("The proposal renamed");
     open = true;
     if (reload) {
@@ -445,9 +445,10 @@ test("a withdrawn proposal is restored from Yours", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await toText(page);
   const restore = page.getByRole("group", { name: "Yours" }).getByRole("button", { name: "Restore" });
-  // On a phone the button stays clear of the floating Contents button.
-  const contents = (await page.getByRole("button", { name: "Contents" }).boundingBox())!;
-  expect((await restore.boundingBox())!.x).toBeGreaterThan(contents.x + contents.width);
+  // On a phone the floating Contents button is hidden while it would lie over this list; the toolbar's own stands in.
+  await expect(restore).toBeVisible();
+  await expect(page.locator(".sel-btn")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toHaveCount(1);
   await restore.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body).toMatchObject({ action: "restore", expectedRev: 1 });
@@ -593,7 +594,7 @@ test("a title alone is kept over a reload", async ({ page }) => {
   await signIn(page, MEMBER);
   await toText(page);
   await paragraph(page, DEBT).click();
-  await card(page).getByRole("button", { name: "Change", exact: true }).click();
+  await card(page).getByRole("button", { name: "Change title" }).click();
   await card(page).getByLabel("Title").fill("My own title");
   await page.reload();
   await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
@@ -859,7 +860,7 @@ test("a long title says how much of the limit it has used", async ({ page }) => 
   await toText(page);
   await paragraph(page, DEBT).click();
   await retype(page, "one thousand", "two thousand");
-  await card(page).getByRole("button", { name: "Change", exact: true }).click();
+  await card(page).getByRole("button", { name: "Change title" }).click();
   const title = card(page).getByRole("textbox", { name: "Title" });
   await title.fill("A larger quorum");
   await pressEnterMid(title);
@@ -930,4 +931,38 @@ test("Propose says first that someone filed on this sentence meanwhile, and Prop
   await card(page).getByRole("button", { name: "Propose anyway" }).click();
   await expect(page.getByText("Proposed as #A.")).toBeVisible();
   expect(sent.map((s) => s.path)).toEqual(["/api/propose"]);
+});
+
+test("Change title puts focus in the box with the app's title selected", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await toText(page);
+  await paragraph(page, DEBT).click();
+  await retype(page, "one thousand", "two thousand");
+  await card(page).getByRole("button", { name: "Change title" }).click();
+  const title = card(page).getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
+  await expect.poll(() => title.evaluate((e: HTMLTextAreaElement) => e.selectionEnd - e.selectionStart)).toBeGreaterThan(0);
+  await page.keyboard.type("Mine");
+  await expect(title).toHaveValue("Mine");
+});
+
+test("their own Why is shown, and sent only when changed", async ({ page }) => {
+  await patch(page, (json) => void (proposal(json, "7").body = [{ heading: "Justification", text: "Old why." }]));
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await toText(page);
+  await changeOwn(page, "7");
+  await field(page).press("End");
+  await field(page).pressSequentially(" Always.");
+  await expect(card(page).getByText("Why: Old why.")).toBeVisible();
+  await card(page).getByRole("button", { name: "Change why" }).click();
+  const why = card(page).getByLabel(/^Why\?/);
+  await expect(why).toHaveValue("Old why.");
+  await why.fill("");
+  await expect(card(page).getByText("Leaving this empty keeps the Why you have.")).toBeVisible();
+  await why.fill("New why.");
+  await expect(card(page).getByText("This replaces the Why you have.")).toBeVisible();
+  await card(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["sections"]).toContainEqual({ heading: "Justification", text: "New why." });
 });

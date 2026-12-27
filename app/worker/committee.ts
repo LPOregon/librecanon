@@ -1,12 +1,13 @@
-// POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?} (SPEC §15; §20). Admin only (the route refuses
-// everyone else before the body is read, and the batch asserts it again). Changes only those three fields of `sets.config_json`, through the
-// validator import and restore use, and only if the stored three still equal `expected`, the values the form was read with: a stale read is a 409.
+// POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?} (SPEC §15; §20). An admin, or the chair of the set
+// for `convention.date` and nothing else (the handler decides; everyone else is refused before anything about the set is read), asserted again
+// in the batch. Changes only those three fields of `sets.config_json`, through the validator import and restore use, and only if the stored
+// three still equal `expected`, the values the form was read with: a stale read is a 409.
 import { cycleSlug } from "../core/admin";
 import { validateSetConfig } from "../core/setConfig";
 import type { D1Statement } from "./d1";
 import { adminGuard, cycleTaken, endFounding, lost, problems } from "./admin";
 import { refuse } from "./read";
-import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
+import { SET_ID, bump, commit, created, guard, isObj, readVersion, roleGuard, roleStill, type Ctx } from "./writeKit";
 
 export const FIELDS = ["cycle", "convention", "committee_rules"] as const;
 /** JSON with sorted keys, so the same value read back in another key order still matches. */
@@ -69,9 +70,15 @@ export async function patchConfig(
   });
 }
 
+/** Both conventions exist and differ at most in their date: what a chair may send, so they cannot rename, add or clear the meeting. */
+const dateOnly = (held: unknown, next: unknown): boolean =>
+  isObj(held) && isObj(next) && canon({ ...held, date: undefined }) === canon({ ...next, date: undefined });
+
 export async function committeeSettings(ctx: Ctx): Promise<Response> {
   const { db, member, body } = ctx;
   const { set, expected } = body;
+  // Before anything about the set is read: another set's chair learns nothing, not even that it exists.
+  if (!member.admin && !(typeof set === "string" && member.roles[set] === "chair")) return refuse(403, "forbidden");
   if (
     typeof set !== "string" ||
     !SET_ID.test(set) ||
@@ -81,9 +88,24 @@ export async function committeeSettings(ctx: Ctx): Promise<Response> {
     return refuse(400, "bad-request");
   const sent = FIELDS.filter((k) => body[k] !== undefined);
   if (!sent.length) return refuse(400, "bad-request");
-  return patchConfig(ctx, set, FIELDS, expected, Object.fromEntries(sent.map((k) => [k, body[k]])), {
-    guard: adminGuard(db, member.fingerprint),
-    also: [endFounding(db, set)],
-    still: async () => (await lost(db, member.fingerprint)).status === 409,
-  });
+  if (!member.admin && (sent.join() !== "convention" || !dateOnly(expected["convention"], body["convention"])))
+    return refuse(403, "forbidden");
+  return patchConfig(
+    ctx,
+    set,
+    FIELDS,
+    expected,
+    Object.fromEntries(sent.map((k) => [k, body[k]])),
+    member.admin
+      ? {
+          guard: adminGuard(db, member.fingerprint),
+          also: [endFounding(db, set)],
+          still: async () => (await lost(db, member.fingerprint)).status === 409,
+        }
+      : // No endFounding: a founding grant ends on an admin's change, not on the chair's own.
+        {
+          guard: roleGuard(db, member.fingerprint, set, ["chair"]),
+          still: () => roleStill(db, member.fingerprint, set, ["chair"]),
+        },
+  );
 }

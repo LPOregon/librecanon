@@ -184,9 +184,8 @@ export const PROPOSER_VOTES =
 const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, ${PROPOSER_VOTES} AS proposer_votes, pe.id AS pending_event, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
   FROM proposals p
   LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
-  LEFT JOIN status_events prior ON prior.id = pe.reconsiders_event_id
   JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id
-    AND r.rev = CASE WHEN p.lock_state = 'considering' THEN COALESCE(prior.bound_rev, pe.bound_rev) ELSE p.current_rev END
+    AND r.rev = COALESCE(pe.bound_rev, p.current_rev)
   LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id`;
 
 const SUGGESTIONS =

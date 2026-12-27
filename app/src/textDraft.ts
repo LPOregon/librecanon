@@ -2,7 +2,7 @@
 import { draftKey, editChanges, newChanges } from "../core/edit/draft";
 import { autoTitle } from "../core/autoTitle";
 import { reasonHeading, reasonInto, titled, typedText, typedTitle } from "../core/edit/inline";
-import { readDraft } from "../core/edit/passage";
+import { groundOf, readDraft, standsOn } from "../core/edit/passage";
 import { sha256Hex } from "../core/hash";
 import { splitlines } from "../core/merge/merge";
 import type { SetSnapshot, SnapProposal } from "../core/snapshot";
@@ -44,9 +44,13 @@ export const isDirty = (d: TextDraft): boolean =>
 function keep(set: SetSnapshot, d: TextDraft, p?: SnapProposal): void {
   if (!isDirty(d)) return forget(d);
   try {
+    // What the full editor marked the passage with: without it a reload there would open these words as something else.
+    const was = readDraft(keyOf(d), splitlines(d.writtenOn).length, localStorage);
     localStorage.setItem(
       keyOf(d),
       JSON.stringify({
+        ground: groundOf(splitlines(d.writtenOn), { start: d.span[0], end: d.span[1] }),
+        ...(was && { with: was.with, strike: was.strike, rename: was.rename }),
         text: d.text,
         span: d.span,
         ...(d.filingKey && { filingKey: d.filingKey }),
@@ -71,6 +75,9 @@ export function restore(set: SetSnapshot, d: TextDraft, p?: SnapProposal): TextD
     return d;
   }
   if (!saved) return d;
+  // Typed on other words: the full editor shows them to be copied. A suggestion has no full editor.
+  if (d.mode !== "suggest" && d.mode !== "idea" && !standsOn(saved, splitlines(d.writtenOn), { start: d.span[0], end: d.span[1] }))
+    return "full";
   const heading = reasonHeading(set);
   const own = revised(d, p)?.body ?? [];
   const textUnder = (rows: ReadonlyArray<{ heading: string; text: string }>, h: string) => rows.find((r) => r.heading === h)?.text ?? "";
@@ -78,6 +85,8 @@ export function restore(set: SetSnapshot, d: TextDraft, p?: SnapProposal): TextD
     saved.motions ||
     saved.motionsInvalid ||
     saved.filed.length > 0 ||
+    // The card has no title box for agreed wording: one typed in the full editor is opened there.
+    (d.mode === "agree" && !!saved.title) ||
     (saved.span && (saved.span[0] !== d.span[0] || saved.span[1] !== d.span[1])) ||
     saved.body?.some((s) => s.heading !== heading && s.text.trim() && s.text !== textUnder(own, s.heading));
   if (more) return "full";

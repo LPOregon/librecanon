@@ -57,7 +57,10 @@
     writeRecovery,
     type TextDraft,
     refreshSnapshot,
+    lastDoc,
   } from "../../core/state";
+  import { adoptedDocx } from "../../core/adoptedDocx";
+  import { otherDocument } from "../../core/docLabel";
   import ChangeCard from "../ChangeCard.svelte";
   import ChangeField from "../ChangeField.svelte";
   import AboveText from "../AboveText.svelte";
@@ -119,11 +122,11 @@
       return raw;
     }
   };
-  const download = (id: string, text: string) => {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const download = (name: string, content: Blob) => {
+    const url = URL.createObjectURL(content);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${id}.md`;
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -132,6 +135,7 @@
     return docDef ? docDef.title : id;
   };
   const cur = $derived(set.documents.find((d) => d.id === doc) ?? set.documents[0]!);
+  $effect(() => void lastDoc.set({ ...lastDoc.get(), [set.id]: cur.id === set.documents[0]!.id ? undefined : cur.id }));
   const adopted = $derived(adoptedNote(cur.base.text));
   const base = $derived(splitlines(cur.base.text));
   const blocks = $derived(textBlocks(base));
@@ -147,7 +151,9 @@
     const text = applySuggestion(cur.base.text, i.suggestion.range, i.suggestion.replacement)?.nextText;
     return text === undefined ? i : { ...i, changes: [{ docId: cur.id, baseSha: currentSha, text }] };
   };
-  const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt).map(withSuggestion));
+  const visibleIdeas = $derived(
+    ideas.filter((idea) => showResolved || !idea.resolvedAt).map((i) => (view === "adopted" ? i : withSuggestion(i))),
+  );
   /** An unfiled idea whose wording is on the current text. A filed idea is a proposal and stays a link. */
   const drawable = (i: IdeaSummary) => !i.filed && !!i.changes?.some((c) => c.docId === cur.id && c.baseSha === currentSha);
   const ideaCards = $derived(
@@ -445,7 +451,7 @@
   $effect(() => {
     void [visibleSegments, blocks, typing, $textComment, view, edit];
     const root = article;
-    const words = visibleIdeas.filter((i) => i.quote && i.anchor.docId === cur.id && i.anchor.sha === currentSha);
+    const words = shownInView(visibleIdeas).filter((i) => i.quote && i.anchor.docId === cur.id && i.anchor.sha === currentSha);
     const noted = showChanges
       ? units.map((u) => [u.first, notesOf(u).filter((p) => !hiddenIds.has(p.id) && !offIds.has(p.id))] as const)
       : [];
@@ -1112,6 +1118,7 @@
           ideas,
         ),
   );
+  const aboveOwn = $derived(yours.length + mySuggestions.length > 0);
   $effect(() => {
     const who = $session;
     const setId = set.id;
@@ -1150,7 +1157,7 @@
   /** The section whose link the clipboard refused, and the link, to copy by hand. */
   let manualLink = $state<{ line: number; url: string } | null>(null);
   async function copySectionLink(line: number) {
-    const url = new URL(hashFor({ kind: "text", set: set.id, doc: cur.id, line }), window.location.href).href;
+    const url = new URL(hashFor({ kind: "text", set: set.id, doc: cur.id, line, ...(view && { view }) }), window.location.href).href;
     if (await copyLink(url)) {
       manualLink = null;
       toaster?.show("Link copied.");
@@ -1226,6 +1233,9 @@
     !!commenting &&
       (commenting.baseSha !== currentSha || !blocks.some((b) => spanOf(b)[0] < commenting.end && spanOf(b)[1] >= commenting.end)),
   );
+  /** "Adopted text only" leaves the comments, each without the wording others suggest on it: that is not the text's. */
+  const shownInView = (items: IdeaSummary[]) =>
+    view === "adopted" ? items.filter((i) => !i.filed && !i.changes?.length && !i.worded) : items;
   const atPassage = (start: number, end: number) =>
     visibleIdeas.filter(
       (idea) => !ideaCards.includes(idea) && idea.anchor.sha === currentSha && start <= idea.anchor.start && idea.anchor.start < end,
@@ -1440,8 +1450,8 @@
           {current}
           {go}
           word={unitWords(set.config.documents.find((d) => d.id === cur.id)?.structure).sub}
-          counts={openCounts(set, cur.id)}
-          updated={articleCounts(set, cur.id, updated)}
+          counts={view === "adopted" ? undefined : openCounts(set, cur.id)}
+          updated={view === "adopted" ? undefined : articleCounts(set, cur.id, updated)}
         />
       {/if}
     </div>
@@ -1497,7 +1507,13 @@
         Rename this heading
       </button>
       <!-- A `###` heading is the document's smaller unit (structure.level2): a whole one is added or struck from here. -->
-      {#if b.level === 3}
+      {#if b.level === 2}
+        {@const add = () => {
+          const at = afterLine(base, { line: b.line, level: 2, text: b.text });
+          openSeed({ docId: cur.id, start: at, end: at, baseSha: currentSha, section: true });
+        }}
+        <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={add}>New {words.sub} in this {word}</button>
+      {:else if b.level === 3}
         {@const after = () => {
           const at = afterLine(base, { line: b.line, level: 3, text: b.text });
           openSeed({ docId: cur.id, start: at, end: at, baseSha: currentSha, section: true });
@@ -1625,8 +1641,8 @@
 
 <!-- What is said about the lines [start, end): the comment being written, then the comments there, then a heading's `sketches`, in one `.cards`. -->
 {#snippet thread(start: number, end: number, sketches: IdeaSummary[] = [])}
-  {@const here = atPassage(start, end)}
-  {@const said = [...here.filter((i) => !i.filed), ...sketches]}
+  {@const here = shownInView(atPassage(start, end))}
+  {@const said = [...here.filter((i) => !i.filed), ...shownInView(sketches)]}
   {@const writing = commenting && !commentLost && start < commenting.end && commenting.end <= end ? commenting : null}
   {#if writing || said.length}
     <div class="cards no-print">
@@ -1752,6 +1768,7 @@
         {#if adopted}<p class="meta">Adopted {adopted}</p>{/if}
         {#if !edit}
           <div class="toolbar no-print">
+            <button type="button" class="btn is-plain contents-inline" onclick={() => (sheetOpen = true)}>Contents</button>
             {#if meeting}<p class="meta">Meeting in progress. The bar at the bottom walks through what is left to decide.</p>
             {:else}
               <Seg
@@ -1794,7 +1811,27 @@
                 {/if}
                 <a class="btn is-plain report-more" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
                 <NewProposal {set} docId={cur.id} />
-                <button type="button" class="btn is-plain" onclick={() => download(cur.id, cur.base.text)}>Download (Markdown)</button>
+                <button
+                  type="button"
+                  class="btn is-plain"
+                  onclick={() => download(`${cur.id}.md`, new Blob([cur.base.text], { type: "text/markdown;charset=utf-8" }))}
+                >
+                  Download (Markdown)
+                </button>
+                <button
+                  type="button"
+                  class="btn is-plain"
+                  onclick={() =>
+                    download(
+                      `${cur.id}.docx`,
+                      new Blob([adoptedDocx(titleOf(cur.id), cur.base.text, adopted)], {
+                        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                      }),
+                    )}
+                >
+                  Download (Word)
+                </button>
+                <button type="button" class="btn is-plain" onclick={() => window.print()}>Print the adopted text</button>
                 {#if unsent > 0 && $session?.activityOwner}
                   {#key set.id + "/" + $session.activityOwner}
                     <SavedMotions setId={set.id} owner={$session.activityOwner} />
@@ -1849,16 +1886,20 @@
             {ideasRead}
             updated={[...updated, ...withdrawn]}
             {reach}
+            docId={cur.id}
           >
-            {#if yours.length || mySuggestions.length}
+            {#if aboveOwn}
               <div role="group" aria-label="Yours">
                 <span class="meta">Yours</span>
                 <ul class="above-rows">
                   {#each yours as p (p.id)}
+                    {@const elsewhere = otherDocument(set.config.documents, p.edits, cur.id)}
                     <li class="waiting-line">
                       <span>
                         <a data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>
                         <span class="meta">
+                          {#if elsewhere}
+                            · {elsewhere}{/if}
                           {#if missingReason(set, p)}
                             · no reason yet{/if}
                           {#if p.state === "withdrawn"}
@@ -1878,6 +1919,8 @@
                     </li>
                   {/each}
                   {#each mySuggestions as s (s.key)}
+                    {@const on = "ideaId" in s.to ? undefined : set.proposals.find((p) => "proposal" in s.to && p.id === s.to.proposal)}
+                    {@const elsewhere = on && otherDocument(set.config.documents, on.edits, cur.id)}
                     <li class="waiting-line">
                       <span>
                         <a
@@ -1889,7 +1932,7 @@
                         >
                           {s.title}
                         </a>
-                        <span class="meta">· {s.outcome}</span>
+                        <span class="meta">· {s.outcome}{elsewhere ? ` · ${elsewhere}` : ""}</span>
                       </span>
                     </li>
                   {/each}
@@ -1930,7 +1973,7 @@
             {showResolved ? "Hide resolved" : "Show resolved"}
           </button>
         {/if}
-        {@render ideaLinks(visibleIdeas.filter((idea) => idea.anchor.sha !== currentSha))}
+        {@render ideaLinks(shownInView(visibleIdeas.filter((idea) => idea.anchor.sha !== currentSha)))}
       </div>
       {#if before.length > 0 || !cut}
         <!-- The keyboard path to a note is its own button; this is the pointer's shortcut from the changed words. -->
@@ -2038,7 +2081,7 @@
       onShow={showCurrent}
     />
   {/if}
-  {#if !edit}<button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}>Contents</button>{/if}
+  {#if !edit}<button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}> Contents </button>{/if}
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
   <Toast bind:this={toaster} />
 </main>
@@ -2052,6 +2095,25 @@
   }
   .doc-switch {
     margin-bottom: var(--s-5);
+  }
+  /* On a phone two long titles side by side would cut one off (DESIGN §8): they share the row and wrap. */
+  @media (width < 48rem) {
+    .doc-switch :global(.seg),
+    .doc-switch :global(.seg label) {
+      flex: 1 1 auto;
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+  /* The floating Contents button's stand-in while the lists above the text have something to say, on the widths that have one. */
+  main:not(:has(:global(.above > :not([hidden])))) .contents-inline {
+    display: none;
+  }
+  @media (width >= 48rem) {
+    .contents-inline {
+      display: none;
+    }
   }
   /* "More" floats its actions over the page, like the other menus (DESIGN §7). */
   .more {

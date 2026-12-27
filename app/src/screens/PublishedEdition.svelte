@@ -4,7 +4,9 @@
   import { wordDiff } from "../../core/wordDiff";
   import Markdown from "../Markdown.svelte";
   import Seg from "../Seg.svelte";
-  import { editionHistory } from "../../core/edition";
+  import { cycleSlug } from "../../core/admin";
+  import { textLabel } from "../../core/docLabel";
+  import { editionHistory, editionYear, yearEditions } from "../../core/edition";
   import { plainLine } from "../../core/outline";
   import { blankWords, plainBlanks, type BlankDef, type BlankPart } from "../../core/redline";
   import { fmtLocalDate } from "../../core/format";
@@ -12,7 +14,7 @@
   import Toast from "../Toast.svelte";
   import LinkField from "../LinkField.svelte";
   import { signerLine } from "../../core/minority";
-  import { askedSentence, asksAdoption, ASKS_ADOPTION } from "../../core/decision";
+  import { askedSentence, asksAdoption, ASKS_ADOPTION, restatedWords } from "../../core/decision";
   import {
     rationaleFor,
     editionAmendment,
@@ -20,6 +22,7 @@
     editionClosingLists,
     editionCompositeLines,
     editionEarlierWording,
+    editionRestated,
     editionItemHeading,
     editionCutIds,
     editionCutItems,
@@ -62,9 +65,11 @@
     visibility: Visibility;
     revision: number;
   } = $props();
-  const history = $derived(editionHistory(set.editions));
-  const selected = $derived(edition === "latest" ? history[0]?.slug : edition);
+  const selected = $derived(edition === "latest" ? editionHistory(yearEditions(set))[0]?.slug : edition);
+  // The edition before it in its own year: an earlier year's report is never what a new year's first draft changed.
   const predecessor = $derived.by(() => {
+    const year = editionYear(selected ?? "");
+    const history = editionHistory(set.editions.filter((e) => editionYear(e.slug) === year));
     const index = history.findIndex((e) => e.slug === selected);
     return index >= 0 ? history[index + 1]?.slug : undefined;
   });
@@ -132,7 +137,7 @@
     error = "";
     if (changedRoute) packetDiffOpen = false;
     if (!slug) {
-      error = "No edition has been published.";
+      error = `No edition has been published in ${set.config.cycle}.`;
       return;
     }
     void (async () => {
@@ -290,6 +295,7 @@
       {/each}
       {#each editionDecisions(p) as decision}
         {#each editionDecisionLines(p, decision) as line}<p>{line}</p>{/each}
+        {#if editionRestated(doc, p, decision)}<p>{restatedWords(decision.wording!.boundRev)}</p>{/if}
         {@const earlier = editionEarlierWording(doc, p, decision)}
         {#if earlier}
           <h4>Wording as decided then: revision {earlier.rev}</h4>
@@ -305,6 +311,19 @@
     {#each editionPassages(doc, p) as item}{@render passage(doc, item, notice, p.blanks ?? {})}{/each}
     {#each editionBlankCandidates(p.blanks ?? {}) as line}<p>{line}</p>{/each}
   </article>
+{/snippet}
+
+<!-- Said on the page from the live record, never in the frozen edition or a download of it. -->
+{#snippet pastYear(doc: EditionDoc)}
+  {@const year = editionYear(doc.slug)}
+  {#if year !== cycleSlug(set.config.cycle ?? "")}
+    <p class="notice is-info">
+      <span class="past-year">
+        This is an edition of the committee’s {doc.cycle} report. It does not say what the convention adopted. The text in force is on
+        <a href={hashFor({ kind: "text", set: set.id })}>{textLabel(set.config.documents)}</a>.
+      </span>
+    </p>
+  {/if}
 {/snippet}
 
 {#snippet coverNote(doc: EditionDoc)}
@@ -365,11 +384,13 @@
       <section>
         <h2>{older.name}</h2>
         <p>{editionMasthead(older)}</p>
+        {@render pastYear(older)}
         {#if older.notes}<Markdown text={older.notes} />{/if}
       </section>
       <section>
         <h2>{current.name}</h2>
         <p>{editionMasthead(current)}</p>
+        {@render pastYear(current)}
         {#if current.notes}<Markdown text={current.notes} />{/if}
       </section>
     </div>
@@ -399,6 +420,7 @@
       <h1>{current.name}</h1>
       <p>{editionMasthead(current)}</p>
     </header>
+    {@render pastYear(current)}
     {#if current.designation === "draft"}<p class="no-print">DRAFT — not for adoption</p>{/if}
     <p class="no-print">
       Published by {current.publishedBy} ·
@@ -497,5 +519,8 @@
   }
   .insertion-context {
     color: var(--ink-2);
+  }
+  .past-year {
+    min-width: 0;
   }
 </style>

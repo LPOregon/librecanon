@@ -7,12 +7,13 @@
   import type { Seed } from "../../core/edit/selection";
   import { loadPassages, savePassage } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
-  import { threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
+  import { passageStands, threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
   import { missingRequiredHeadings } from "../../core/report";
+  import { titleOf } from "../textComment";
   import { hashFor } from "../../core/route";
   import { ensureWorkerSession, mayComment, session } from "../../core/session";
   import type { SetSnapshot, SnapProposal, Visibility } from "../../core/snapshot";
-  import { checkWriteRecord, writeRecovery } from "../../core/state";
+  import { checkWriteRecord, lastDoc, textRoute, writeRecovery } from "../../core/state";
   import Markdown from "../Markdown.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
   import Redline from "../Redline.svelte";
@@ -55,6 +56,11 @@
   const idea = $derived(record?.idea);
   const documents = $derived(new Map(set.documents.map((doc) => [doc.id, doc])));
   const currentAnchor = $derived(idea && documents.get(idea.anchor.docId)?.base.sha === idea.anchor.sha ? idea.anchor : undefined);
+  const passageChanged = $derived(
+    !!idea && !currentAnchor && !passageStands(documents.get(idea.anchor.docId)?.base.text ?? "", idea.anchor.start, idea.excerpt),
+  );
+  // A comment with no wording is named by its own first line (textComment.ts), which as a page title is the comment again, huge.
+  const ownWords = $derived(!!idea && idea.title === titleOf(idea.question));
   const outdatedDraft = $derived(idea?.draft.changes.some((change) => documents.get(change.docId)?.base.sha !== change.baseSha) ?? false);
 
   function clear() {
@@ -250,18 +256,20 @@
           Back to {set.config.documents.find((doc) => doc.id === idea?.anchor.docId)?.title ?? "adopted text"}
         </a>
       </p>
-      <h1>{idea.title}</h1>
+      <h1>{ownWords ? "Comment" : idea.title}</h1>
       <p class="meta">{idea.author} · Only people on the committee can see this</p>
     </div>
     <section aria-label="Passage comment">
-      <h2>Comment</h2>
-      <blockquote><Markdown text={threadQuote(idea)} /></blockquote>
-      {#if !currentAnchor}<p class="help">This passage is from an earlier adopted text.</p>{/if}
-      <Markdown text={idea.question} />
-      {#each idea.draft.sections.filter((s) => s.text.trim()) as part (part.heading)}
-        <p class="label">{part.heading}</p>
-        <Markdown text={part.text} />
-      {/each}
+      {#if !ownWords}<h2>Comment</h2>{/if}
+      <article class="comment">
+        <blockquote><Markdown text={threadQuote(idea)} minHeading={ownWords ? 2 : 3} /></blockquote>
+        {#if passageChanged}<p class="help">This passage is from an earlier adopted text.</p>{/if}
+        <Markdown text={idea.question} minHeading={ownWords ? 2 : 3} />
+        {#each idea.draft.sections.filter((s) => s.text.trim()) as part (part.heading)}
+          <p class="label">{part.heading}</p>
+          <Markdown text={part.text} minHeading={ownWords ? 2 : 3} />
+        {/each}
+      </article>
       {#if idea.resolvedBy}
         <p class="meta">
           {!idea.filed && (wording || !record.replies.length) && idea.resolvedBy === idea.author ? "Taken back" : "Resolved"} by {idea.resolvedBy}.
@@ -275,7 +283,7 @@
       {#each record.replies as item (item.replyId)}
         <article class="comment">
           <p class="meta">{item.author}</p>
-          <Markdown text={item.body} />
+          <Markdown text={item.body} minHeading={ownWords ? 2 : 3} />
         </article>
       {/each}
       <form
@@ -315,7 +323,7 @@
               <p>{item.draft.title}</p>
               {@render draftText(item.draft)}
               {#each item.draft.sections as part (part.heading)}<p class="label">{part.heading}</p>
-                <Markdown text={part.text} />{/each}
+                <Markdown text={part.text} minHeading={3} />{/each}
             </details>
           </li>
         {/each}
@@ -407,7 +415,7 @@
       {:else if !$session}
         <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button>
       {/if}
-      <p><a href={hashFor({ kind: "text", set: set.id })}>Back to adopted text</a></p>
+      <p><a href={hashFor(textRoute(set.id, $lastDoc))}>Back to adopted text</a></p>
     </div>
   {/if}
   {#if message && !fileOpen}<p role="status" class="notice">{message}</p>{/if}

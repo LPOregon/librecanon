@@ -774,6 +774,50 @@ test("a chair sees Committee only, and the committee settings read-only with a l
   await expect(page.getByRole("heading", { name: "Statuses" })).toBeVisible();
 });
 
+test("a chair changes the meeting date and nothing else", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  await patch(page, (json) => {
+    birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" };
+  });
+  const sent = await mockWrites(page);
+  await page.goto("/#/birthday-party/admin");
+  await expect(page.getByText("You can change the convention date. Only an admin can change the rest.")).toBeVisible();
+  await expect(page.getByLabel("Cycle", { exact: true })).not.toBeEditable();
+  await expect(page.getByLabel("Convention name")).not.toBeEditable();
+  await page.getByLabel("Convention date").fill("");
+  await page.getByRole("button", { name: "Save the date" }).click();
+  await expect(page.getByText("Choose the convention's date.")).toBeVisible();
+  expect(sent).toHaveLength(0);
+  await page.getByLabel("Convention date").fill("2027-05-01");
+  await page.getByRole("button", { name: "Save the date" }).click();
+  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
+  expect(Object.keys(sent[0]!.body).sort()).toEqual(["convention", "expected", "set"]);
+  expect(sent[0]!.body["convention"]).toEqual({ name: "Spring Convention", date: "2027-05-01" });
+});
+
+test("a chair refused over a stale date loads the current settings, and one no longer chair loses the button", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  await patch(page, (json) => {
+    birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" };
+  });
+  await mockWrites(page, [
+    { path: "/api/admin/committee-settings", status: 409, json: { error: "conflict" }, times: 1 },
+    { path: "/api/admin/committee-settings", status: 403, json: { error: "forbidden" } },
+  ]);
+  await page.goto("/#/birthday-party/admin");
+  const date = page.getByLabel("Convention date");
+  const save = page.getByRole("button", { name: "Save the date" });
+  await date.fill("2027-05-01");
+  await save.click();
+  await page.getByRole("button", { name: "Load the current settings" }).click();
+  await expect(date).toHaveValue("2027-04-17");
+  await date.fill("2027-05-01");
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "member" } });
+  await save.click();
+  await expect(page.getByText("You can no longer change the convention date")).toBeVisible();
+  await expect(save).toHaveCount(0);
+});
+
 test("an admin sees both parts and edits the convention date without uploading a file", async ({ page }) => {
   await signIn(page, admin);
   await patch(page, (json) => {

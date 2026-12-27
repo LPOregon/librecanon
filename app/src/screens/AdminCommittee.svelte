@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { committeeFieldErrors } from "../../core/fieldProblems";
   import { refusalText } from "../../core/client";
+  import { session } from "../../core/session";
   import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
   import { recorders, type SetSnapshot } from "../../core/snapshot";
   import type { AdminContext } from "./adminContext";
@@ -32,6 +33,9 @@
   let convName = $state("");
   let convDate = $state("");
   let ruleForm = $state<Record<RuleKey, RuleForm>>({ quorum: blankRule(), recommendation: blankRule() });
+  // A chair may change the date of a meeting that is set, and nothing else (the Worker holds them to it).
+  let hasConvention = $state(false);
+  const mayDate = $derived(!ctx.isAdmin && hasConvention && $session?.roles[set.id] === "chair");
   function fillCommittee(c: SetSnapshot["config"]) {
     const conv = c.convention as { name?: string; date?: string } | undefined;
     const rules = (c.committee_rules ?? {}) as Partial<Record<RuleKey, Partial<RuleForm>>>;
@@ -41,6 +45,7 @@
       ...(c.committee_rules !== undefined && { committee_rules: c.committee_rules }),
     };
     cycle = c.cycle;
+    hasConvention = !!conv?.name;
     convName = conv?.name ?? "";
     convDate = conv?.date ?? "";
     for (const { key } of RULES)
@@ -99,6 +104,34 @@
     );
     committeeConflict = !data && ctx.error === refusalText({ status: 409, error: "conflict" });
   };
+  const saveDate = async () => {
+    if (!convDate) {
+      // Not sent: the admin form's words, less "clear the name", which a chair cannot do.
+      ctx.area = "committee";
+      ctx.error = ctx.notice = null;
+      ctx.problems = [];
+      ctx.fieldErr = { "committee-conv-date": "Choose the convention's date." };
+      await tick();
+      document.getElementById(ctx.fa("committee-conv-date").id)?.focus();
+      return;
+    }
+    const data = await ctx.run(
+      "committee",
+      "Committee settings saved.",
+      (post) =>
+        post("/api/admin/committee-settings", {
+          set: ctx.setId,
+          expected: committeeRead,
+          convention: { ...(committeeRead["convention"] as object), date: convDate },
+        }),
+      // The shared words offer to clear the name, which a chair cannot do.
+      (list): Record<string, string> =>
+        "committee-conv-date" in committeeFieldErrors(list, { convName, convDate })
+          ? { "committee-conv-date": "Choose a valid date." }
+          : {},
+    );
+    committeeConflict = !data && ctx.error === refusalText({ status: 409, error: "conflict" });
+  };
   const MEANINGS: Array<[keyof SetSnapshot["config"]["statuses"][number], string]> = [
     ["default", "the starting status"],
     ["in_package", "goes in the recommended proposals"],
@@ -119,7 +152,8 @@
   <h3 id="admin-committee" tabindex="-1">Committee settings</h3>
   <p class="help">
     {#if ctx.isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it
-      does not set the rule.{:else}Only an admin can change these; ask one if they need to change.{/if}
+      does not set the rule.{:else if mayDate}You can change the convention date. Only an admin can change the rest.{:else}Only an admin can
+      change these; ask one if they need to change.{/if}
   </p>
   <div class="fields" oninput={ctx.unmark} onchange={ctx.unmark}>
     <label class="field">
@@ -149,7 +183,7 @@
         {...ctx.fa("committee-conv-date")}
         type="date"
         value={convDate}
-        readonly={!ctx.isAdmin}
+        readonly={!ctx.isAdmin && !mayDate}
         oninput={(e) => (convDate = e.currentTarget.value)}
       />{@render why("committee-conv-date")}
     </label>
@@ -186,8 +220,10 @@
       </fieldset>
     {/each}
   </div>
-  {#if ctx.isAdmin}<div class="actions">
-      <button class="btn" disabled={ctx.busy || ctx.blocked} onclick={() => void saveCommittee()}>Save committee settings</button>
+  {#if ctx.isAdmin || mayDate}<div class="actions">
+      <button class="btn" disabled={ctx.busy || ctx.blocked} onclick={() => void (mayDate ? saveDate() : saveCommittee())}>
+        {mayDate ? "Save the date" : "Save committee settings"}
+      </button>
     </div>{/if}
   {@render report("committee")}
   {#if committeeConflict}<p>

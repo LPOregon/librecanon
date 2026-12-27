@@ -1,4 +1,11 @@
-import { editionHistory, freezeEdition, nextEditionSlug, type PublicationProblem, type PublishEditionInput } from "../core/edition";
+import {
+  editionHistory,
+  freezeEdition,
+  nextEditionSlug,
+  yearEditions,
+  type PublicationProblem,
+  type PublishEditionInput,
+} from "../core/edition";
 import { PROPOSAL_ID } from "./propose";
 import { diffEditions } from "../core/report";
 import { editionDoc, refuse } from "./read";
@@ -21,7 +28,8 @@ import {
 } from "./writeKit";
 
 const CHAIR = ["chair"] as const;
-const SLUG = /^(?:final|(?:draft|supplement)-[1-9]\d{0,8})$/;
+/** The year, then the edition's name (SPEC §18), in the characters the `editions` table takes. Which one is next is `nextEditionSlug`'s to say. */
+const SLUG = /^(?:[a-z0-9][a-z0-9-]*-)?(?:final|(?:draft|supplement)-[1-9]\d{0,8})$/;
 
 function compositeInput(raw: unknown): PublishEditionInput["composite"] | undefined {
   if (!isObj(raw)) return undefined;
@@ -65,6 +73,8 @@ function input(body: Record<string, unknown>): PublishEditionInput | undefined {
     !Number.isSafeInteger(expectedRevision) ||
     expectedRevision < 1 ||
     typeof slug !== "string" ||
+    // Room for the longest cycle the settings take (200 characters, some of which lower-case to two) and the name.
+    slug.length > 500 ||
     !SLUG.test(slug) ||
     !title ||
     !composite ||
@@ -100,7 +110,7 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
   if (snapshot.revision !== expectedRevision) return refuse(409, "stale-preview");
   const current = snapshot.sets.find((s) => s.id === set);
   if (!current) return refuse(404, "not-found");
-  if (slug !== nextEditionSlug(current.editions, designation)) return refuse(409, "edition-sequence");
+  if (slug !== nextEditionSlug(current, designation)) return refuse(409, "edition-sequence");
 
   const frozen = freezeEdition(snapshot, { ...request, today });
   if (!frozen.ok)
@@ -115,8 +125,9 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
 
   const payload = frozen.payload;
   if (designation === "supplement") {
-    const final = current.editions.find((e) => e.designation === "final");
-    const previous = editionHistory(current.editions)[0];
+    const editions = yearEditions(current);
+    const final = editions.find((e) => e.designation === "final");
+    const previous = editionHistory(editions)[0];
     if (!final || !previous) return refuse(409, "edition-sequence");
     const row = await db
       .prepare("SELECT * FROM editions WHERE set_id = ? AND slug = ?")

@@ -195,6 +195,7 @@ function proposal(p: SnapProposal): SnapProposal {
     revision: p.revision,
     ...(p.wordingRevision !== undefined && { wordingRevision: p.wordingRevision }),
     ...(p.revisedAt !== undefined && { revisedAt: p.revisedAt }),
+    ...(p.restatedAt !== undefined && { restatedAt: p.restatedAt }),
     ...(p.parentId !== undefined && { parentId: p.parentId }),
     depth: p.depth,
     alternatives: [...p.alternatives],

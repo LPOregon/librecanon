@@ -246,7 +246,8 @@ function placesOf(set: SetSnapshot, p: SnapProposal): string[] {
     const edits = (written?.edits ?? p.edits[d.id] ?? []) as unknown as Edit[];
     return [
       ...articlesTouched(splitlines(written?.base ?? d.base.text), edits).map((t) => `${d.id}|${t.article}|${t.section}`),
-      ...edits.filter(([from, to]) => from === to).map(([from]) => `${d.id}|+${from}`),
+      // A line number in the text it was written on names no place in today's.
+      ...(written ? [] : edits.filter(([from, to]) => from === to).map(([from]) => `${d.id}|+${from}`)),
     ];
   });
 }

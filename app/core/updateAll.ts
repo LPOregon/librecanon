@@ -19,8 +19,8 @@ type Options = {
 const members = (set: SetSnapshot, scope: Scope) =>
   scope === "package" ? packageList(set) : set.proposals.filter((p) => p.state === "open");
 
-/** A run leaves this one alone. A passed-first item is decided yet updated like a draft (SPEC §5): the same change on the published text. */
-const votedOn = (set: SetSnapshot, p: SnapProposal) => p.locked && !(p.passedFirst !== undefined && isDecided(set, p));
+/** A run leaves this one alone. A decided one is updated like a draft and keeps its decision (SPEC §5). */
+const votedOn = (set: SetSnapshot, p: SnapProposal) => p.locked && !isDecided(set, p);
 
 /** How many proposals a run over `scope` would try to update: what the button says. */
 export const behindCount = (set: SetSnapshot, scope: Scope): number =>
@@ -73,7 +73,7 @@ export async function updateAll(
     if (scope === "package" && !packageList(set).some((member) => member.id === p.id)) {
       throw new NoPost("This proposal is no longer recommended.");
     }
-    if (votedOn(set, p)) throw new NoPost("The vote on this proposal is open, or it is decided.");
+    if (votedOn(set, p)) throw new NoPost("The vote on this proposal is open.");
     for (let id = p.parentId; id;) {
       const parent = proposals.get(id);
       if (!parent || parent.state !== "open") throw new NoPost(`Parent #${id} is unavailable or closed.`);
@@ -116,7 +116,11 @@ export async function updateAll(
         case "refused": {
           const { refusal } = out;
           const reason =
-            refusal.error === "stale-revision" ? "This proposal changed. Refresh the record before trying again." : refusalText(refusal);
+            refusal.error === "stale-revision"
+              ? "This proposal changed. Refresh the record before trying again."
+              : refusal.error === "already-in-base" && target.parentId
+                ? `#${target.parentId} already has this wording.`
+                : refusalText(refusal);
           const skipped = [
             "out-of-package",
             "locked",

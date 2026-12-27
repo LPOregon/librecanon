@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quoteWithin, threadQuote, savedAsSent } from "./passageIdeas";
+import { passageStands, quoteWithin, threadQuote, savedAsSent } from "./passageIdeas";
 
 it("quotes the words selected, else the passage's first line cut at a word near 200 characters", () => {
   expect(threadQuote({ quote: "30 days before", excerpt: "A long paragraph." })).toBe("30 days before");
@@ -34,4 +34,15 @@ describe("savedAsSent", () => {
     // A title typed here is never remade, so another title is another save.
     expect(savedAsSent(draft("Old", "b"), sent, "Old")).toBe(false);
   });
+});
+
+it("says a passage stands when its words are the same after an import elsewhere, and not when they changed or left", () => {
+  const excerpt = "Notice is given.\nIt is written.";
+  expect(passageStands("# A\nNotice is given.\nIt is written.", 1, excerpt)).toBe(true);
+  expect(passageStands("# A\nNew line.\nNotice is given.\nIt is written.\n", 1, excerpt)).toBe(true);
+  expect(passageStands("# A\nNotice is given.\nIt is spoken.", 1, excerpt)).toBe(false);
+  expect(passageStands("# A", 1, excerpt)).toBe(false);
+  // Two copies and neither at the old line: which one is meant is unknown.
+  expect(passageStands("x\nSame.\ny\nSame.", 0, "Same.")).toBe(false);
+  expect(passageStands("", 0, "")).toBe(false);
 });
