@@ -331,11 +331,14 @@
   color: var(--ink-2);
   margin: var(--s-1) 0 0;
 }
+.shots-lead {
+  margin: var(--s-6) 0 var(--s-3);
+  color: var(--ink-2);
+}
 .shots {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--s-5);
-  margin-top: var(--s-6);
 }
 .shots figure {
   margin: 0;

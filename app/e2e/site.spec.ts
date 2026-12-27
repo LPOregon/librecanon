@@ -24,6 +24,7 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   await expect(page).toHaveTitle(/(?=.*bylaws)(?=.*platform)(?=.*party)/i);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /(?=.*bylaws)(?=.*platform)(?=.*party)/i);
   // The only pictures are the three of signed-in work (`npm run site:shots`): each one loaded, each with words for a reader who cannot see it.
+  await expect(page.getByText("Pictured: three things members do once signed in.")).toBeVisible(); // or they pass for live controls
   const shots = page.locator(".shots img");
   await expect(shots).toHaveCount(3);
   await expect(page.locator("img")).toHaveCount(3);
