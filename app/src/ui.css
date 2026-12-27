@@ -1005,7 +1005,12 @@ html:has(.tray:not(.is-empty, .action-bar)) {
 }
 .rail-body .rail-contents > summary {
   display: list-item;
+  line-height: var(--control-h);
   cursor: pointer;
+}
+/* First in the scrolling list, whose edge would cut off an outer ring. */
+.rail-body .rail-contents > summary:focus-visible {
+  outline-offset: -2px;
 }
 .rail-list > .input {
   width: 100%;

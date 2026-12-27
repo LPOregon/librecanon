@@ -16,6 +16,7 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   expect(resultsBox.x).toBeGreaterThan(controlsBox.x + controlsBox.width);
   expect(resultsBox.y).toBeCloseTo(controlsBox.y, 0);
   await expect(visible.locator("ins").first()).toBeVisible();
+  await expect(visible.locator(".passage")).toContainText("member who signs in at was registered forty-five days"); // whole phrases, as the app draws them
   await expect(page.locator(".btn.is-primary")).toHaveCount(1);
   await expect(page.locator("a.btn.is-primary")).toHaveText("Try the demo");
   await expect(page.locator("a.btn.is-primary")).toHaveAttribute("href", /^\.\/demo\/#\/birthday-party\/combine/);
@@ -121,7 +122,7 @@ test("the not-found page is styled from any depth and links home", async ({ page
   expect(await page.evaluate(() => document.baseURI)).toMatch(/\/librecanon\/$/);
 });
 
-// The hosted sample runs the real app on the fixture, read-only, beside the page.
+// The hosted sample runs the real app on the simulated round's record (worker/sample.gen.ts), read-only, beside the page.
 test("the sample opens on Combined, says it is read-only, and a sign-in tap stays put", async ({ page }) => {
   await page.goto("./");
   await page.locator("a.btn.is-primary").click();
@@ -142,7 +143,44 @@ test("the sample opens on Combined, says it is read-only, and a sign-in tap stay
 test("the sample carries a recommended package that loads without conflicts", async ({ page }) => {
   await page.goto("./demo/#/birthday-party/combine");
   await page.getByRole("button", { name: "Load recommended proposals" }).click();
-  await expect(page).toHaveURL(/sel=2,4\.2,6|sel=2%2C4\.2%2C6/);
+  await expect(page).toHaveURL(/sel=1,4\.3,4\.4,5,6,B,G$/);
   await expect(page.locator(".doc ins").first()).toBeVisible();
   await expect(page.locator(".doc .conflict")).toHaveCount(0);
+});
+
+test("the sample shows what the page promises: each kind of decision, the report, an edition and the revisions", async ({ page }) => {
+  const api: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) api.push(request.url());
+  });
+  const main = page.getByRole("main");
+
+  await page.goto("./");
+  await page.getByRole("link", { name: "See one in the demo" }).click();
+  await expect(page).toHaveURL(/\/librecanon\/demo\/#\/birthday-party\/reports$/);
+  await expect(main).toContainText("Recommended · by consensus");
+  await expect(main).toContainText(/Recommended\s*4 yes, 1 no, 1 abstain/);
+  await expect(main.getByRole("heading", { name: /^Minority report #2/ })).toBeVisible();
+  await expect(main).toContainText(/#2 — Circulate minutes within two weeks · .* · without objection/);
+  await expect(main).toContainText(/#9 — Vacate seats after repeated absences · until 13 Jan \d{4}/);
+
+  await main.getByRole("link", { name: "Committee draft" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Committee draft" })).toBeVisible();
+  await expect(main).toContainText("Published by Peg Lindqvist");
+
+  await page.goto("./demo/#/birthday-party/p/6");
+  await page.getByText("Roll call", { exact: true }).click();
+  await expect(page.getByText("Rosa Delgado: no")).toBeVisible();
+
+  await page.goto("./demo/#/birthday-party/p/2");
+  await expect(main).toContainText("Reopened · the decision of 9 Dec 2026");
+
+  await page.goto("./demo/#/birthday-party/p/A.a1");
+  await expect(main).toContainText("Out of date: based on older wording");
+
+  await page.goto("./demo/#/birthday-party/p/A");
+  await page.getByRole("button", { name: "Show every revision" }).click();
+  await page.getByRole("button", { name: "View wording changes, revision 7" }).click();
+  await expect(page.getByRole("dialog").locator("ins")).toHaveText("four");
+  expect(api).toEqual([]);
 });

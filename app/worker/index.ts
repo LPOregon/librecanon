@@ -129,7 +129,7 @@ async function route(
     cache: (globalThis as { caches?: { default?: EdgeCache } }).caches?.default,
     review: endpoint(env.REVIEW_BASE_URL, env.REVIEW_API_KEY),
   };
-  // The demo and test fixture (`npm run snapshot`) is never part of a site: a stray copy in dist/ must not be served to anyone.
+  // The test fixture (`npm run snapshot`) and the hosted sample's data are never part of a site: a stray copy in dist/ must not be served to anyone.
   if (path.startsWith("/data/")) return refuse(404, "not-found");
   if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
   if (path === "/api/health") return handleHealth(request, { db: env.DB, assets: env.ASSETS, schemaIds });

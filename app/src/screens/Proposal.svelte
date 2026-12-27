@@ -59,6 +59,7 @@
   import { AMEND_HINT, SUGGEST_HINT, selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
+  import { publicRead } from "../../core/sample";
   import { ensureWorkerSession, mayComment, mayPropose, session } from "../../core/session";
   import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, upcomingConvention } from "../../core/format";
   import { mergeEdits, splitlines } from "../../core/merge/merge";
@@ -774,7 +775,7 @@
     revisions = null;
     try {
       const response = await fetch(
-        `/api/proposal-wording?${new URLSearchParams({ revisions: "1", set: set.id, number: String(p?.number ?? 0) })}`,
+        publicRead(`/api/proposal-wording?${new URLSearchParams({ revisions: "1", set: set.id, number: String(p?.number ?? 0) })}`),
         {
           cache: "no-store",
           redirect: "manual",

@@ -208,7 +208,8 @@ test("nothing is spliced into SQL beyond the reviewed list", () => {
 
 // Reviewed 2026-12-12. Each entry is an expression in that file and how often it is spliced.
 // All are module constants, fragments written in the file, names from `TABLES` or schema.sql, numbers, or lists of `?` placeholders
-// (`exec(url.pathname)` is a regular expression's `exec`, and `testdb.ts`, `testkit.ts` and `setup/fake.ts` serve tests).
+// (`exec(url.pathname)` is a regular expression's `exec`, and `testdb.ts`, `testkit.ts` and `setup/fake.ts` serve tests; `sample.gen.ts` runs
+// the lines of fixtures/lived-in.sql when the hosted sample is built).
 const REVIEWED: Record<string, Record<string, number>> = {
   "setup/database.ts": {
     base: 2,
@@ -375,6 +376,9 @@ const REVIEWED: Record<string, Record<string, number>> = {
   "worker/reviewSettings.ts": {
     "prepare(SELECT)": 2,
     'sets.join(", ")': 1,
+  },
+  "worker/sample.gen.ts": {
+    "prepare(line)": 1,
   },
   "worker/settings.ts": {
     'sets.join(", ")': 1,

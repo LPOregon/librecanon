@@ -23,6 +23,14 @@ test("the last lines of Text and Combined scroll clear of the floating controls"
   expect(combEnd).toBeLessThanOrEqual(Math.min(...floating));
 });
 
+test("the closed Contents line in the Selection sheet is a full-size touch target", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=2,4.2");
+  await page.locator(".sel-btn").click();
+  const contents = page.getByRole("dialog", { name: "Selection" }).locator(".rail-contents > summary");
+  await expect(contents).toBeVisible();
+  expect((await contents.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
 test("the Proposals toolbar fits without sideways page scroll", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party");

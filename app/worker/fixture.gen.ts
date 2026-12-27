@@ -1,4 +1,4 @@
-// Builds the static demo and test fixture (`public/data/snapshot.json`, `version.json`) with the real Worker: both seed sets go through
+// Builds the static offline and test fixture (`public/data/snapshot.json`, `version.json`) with the real Worker: both seed sets go through
 // POST /api/admin/import-set and /api/admin/seed on a local D1, and the file is what `assembleSnapshot` reads back, so the fixture
 // cannot drift from `GET /api/snapshot` (SPEC §7, §17). Run with `npm run snapshot`; `npm test` runs it first.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

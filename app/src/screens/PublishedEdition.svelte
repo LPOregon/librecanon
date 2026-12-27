@@ -36,6 +36,7 @@
   } from "../../core/editionOutput";
   import { diffEditions, type ReportPassage } from "../../core/report";
   import { hashFor } from "../../core/route";
+  import { publicRead } from "../../core/sample";
   import type { EditionDoc, FrozenProposal, SetSnapshot, Visibility } from "../../core/snapshot";
 
   let {
@@ -90,7 +91,7 @@
   const compareLink = (a: string, b: string) => hashFor({ kind: "reports", set: set.id, compare: [a, b] });
 
   async function readEdition(setId: string, slug: string, signal: AbortSignal): Promise<EditionDoc> {
-    const response = await fetch(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`, {
+    const response = await fetch(publicRead(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`), {
       cache: "no-cache",
       redirect: "manual",
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),

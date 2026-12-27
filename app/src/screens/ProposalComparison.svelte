@@ -5,6 +5,7 @@
   import { markActivity } from "../../core/proposalActivity";
   import { editsOf } from "../../core/merge/difflib";
   import { splitlines } from "../../core/merge/merge";
+  import { publicRead } from "../../core/sample";
   import { session } from "../../core/session";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import Redline from "../Redline.svelte";
@@ -64,7 +65,7 @@
     docs = [];
     const params = new URLSearchParams({ set: set.id, number: String(proposal.number), from: String(from), to: String(to) });
     try {
-      const response = await fetch(`/api/proposal-wording?${params}`, {
+      const response = await fetch(publicRead(`/api/proposal-wording?${params}`), {
         cache: "no-store",
         redirect: "manual",
         signal: AbortSignal.timeout(15000),

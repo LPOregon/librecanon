@@ -278,7 +278,8 @@
 .plank .btn::after {
   content: "";
   grid-area: 1 / 1;
-  border: 1px solid var(--ink-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
   width: 1rem;
   height: 1rem;
   align-self: start;
@@ -287,8 +288,9 @@
 }
 .plank .btn[aria-pressed="true"]::after {
   content: "✓" / "";
-  background: var(--ink);
-  color: var(--paper);
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--on-gold);
 }
 #plank-results {
   border-top: 1px solid var(--line);

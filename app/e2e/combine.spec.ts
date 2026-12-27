@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { patchStructuralFixture, birthdayParty, patch, proposal, openMore } from "./helpers";
 const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
+/** Contents starts closed in the side panel and in the phone's sheet. */
+const openContents = (panel: Locator) => panel.locator(".rail-contents > summary").click();
 
 test("sharing a Combined passage lands a fresh reader on that change", async ({ page, browser, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -275,6 +277,7 @@ test("changes under the same headings print them once, and Contents stays in Cha
   const headings = await contextHeads.allInnerTexts();
   expect(headings.filter((h, i) => h === headings[i - 1])).toEqual([]);
   expect(await page.locator(".doc h2.context-head").count()).toBeLessThan(await page.locator(".doc .hunk").count());
+  await openContents(rail(page));
   await rail(page)
     .getByRole("button", { name: /^Article VII\b/ })
     .click();
@@ -290,6 +293,16 @@ test("base headings render as headings in redline view", async ({ page }) => {
   await expect(doc.getByText(/^#{2,3} /)).toHaveCount(0);
   await expect(doc.getByText("title: The Birthday Party Bylaws")).toHaveCount(0);
   await expect(doc.getByText("---", { exact: true })).toHaveCount(0);
+});
+
+test("the side panel opens with Contents closed and the selected proposals on screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
+  for (const id of ["4.0", "4.2"]) await expect(rail(page).getByRole("checkbox", { name: `Select #${id}`, exact: true })).toBeInViewport();
+  const article = rail(page).getByRole("button", { name: /^Article II\b/ });
+  await expect(article).toBeHidden();
+  await openContents(rail(page));
+  await expect(article).toBeVisible();
 });
 
 test("rail groups the selection first and keeps focus when a row moves", async ({ page }) => {
@@ -792,6 +805,7 @@ test("contents focus an unchanged heading below the toolbar, on desktop and on a
       )
       .toBeGreaterThanOrEqual(0);
   };
+  await openContents(rail(page));
   await rail(page).getByRole("button", { name }).click();
   await expectLanding();
 
@@ -799,6 +813,7 @@ test("contents focus an unchanged heading below the toolbar, on desktop and on a
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole("button", { name: "Selection · 1" }).click();
   const sheet = page.getByRole("dialog", { name: "Selection" });
+  await openContents(sheet);
   await sheet.getByRole("button", { name }).click();
   await expect(sheet).toBeHidden();
   await expectLanding();
@@ -807,6 +822,7 @@ test("contents focus an unchanged heading below the toolbar, on desktop and on a
 test("contents reveal an omitted heading in Changes only and focus a renamed heading’s change", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=3");
   await page.getByText("Changes only", { exact: true }).click();
+  await openContents(rail(page));
   await rail(page)
     .getByRole("button", { name: /^Article XI\b/ })
     .click();

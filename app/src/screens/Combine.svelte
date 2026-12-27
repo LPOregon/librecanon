@@ -680,7 +680,7 @@
   <div class="rail-body">
     <div class="rail-list">
       {#if effIds.length > 0}
-        <details class="rail-contents" open>
+        <details class="rail-contents">
           <summary class="label">Contents</summary>
           {#each docs as d (d.def.id)}
             {#if docs.length > 1}<p class="meta">{docTitle(set, d.def.id)}</p>{/if}

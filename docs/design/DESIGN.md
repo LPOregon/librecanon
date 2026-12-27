@@ -462,8 +462,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 ```
 ≥ 78rem viewport (document container ≥ 52rem)
 ┌ rail 18rem ───────┬ document ─────────────────────────────┬ margin 15rem ┐
-│ CONTENTS          │ [Redline|Clean|Changes]    Share Export│              │
-│ Article V         │ Jump to conflict in Article V          │              │
+│ ▸ CONTENTS        │ [Redline|Clean|Changes]    Share Export│              │
+│                   │ Jump to conflict in Article V          │              │
 │ SELECTION      3  │                                        │              │
 │ ☑ #2  Title…      │                                        │              │
 │ ☑ #4.2 Title…     │                                        │              │
@@ -475,7 +475,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 └───────────────────┴────────────────────────────────────────┴──────────────┘
 ```
 
-- The rail starts with the Text screen's Contents list, grouped by document in a multi-document set. A jump lands on the
+- The rail starts with the Text screen's Contents list, grouped by document in a multi-document set. It starts closed, one line, so the
+  proposals' checkboxes are on screen when Combined opens: switching them is what the screen is for (decided 2026-12-26). A jump lands on the
   heading or on the change that edits or deletes it. If the current view omits the target, switch to Redline.
   Below Contents, show every proposal as a compact row (check, id, the whole title wrapped, status as a dot-less
   word in `--ink-2`), grouped “Selected” first then “Not selected”; a filter field at the top

@@ -1462,7 +1462,8 @@ test("the title box wraps a long title and takes no line break", async ({ page }
   await recordAction(page, "Edit");
   const title = page.getByRole("dialog", { name: "Edit #4.2" }).getByLabel("Title");
   const short = (await title.boundingBox())!.height;
-  await title.fill("A long title that cannot fit on one line of the box ".repeat(2) + "\nand a pasted break");
+  // Capitals: 120 small letters, the most the box takes, can fit on one line (they do on Linux).
+  await title.fill("A TITLE MUCH TOO WIDE FOR ONE LINE OF THE BOX ".repeat(2) + "\nAND A PASTED BREAK");
   await expect(title).not.toHaveValue(/\n/);
   expect((await title.boundingBox())!.height).toBeGreaterThan(short);
   await title.fill("A larger quorum");

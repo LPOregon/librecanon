@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { defineConfig } from "vite";
 import { merge, mergedLines, splitlines, statusOf, type MergeResult } from "./core/merge/merge";
-import { diffWithBlanks, headingContext } from "./core/redline";
+import { headingContext, sentenceDiff, separated } from "./core/redline";
 import { validateSetConfig } from "./core/setConfig";
 
 const site = new URL("./site/", import.meta.url);
@@ -18,7 +18,7 @@ const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "
 const selected = (mask: number, index: number) => Boolean(mask & (1 << index));
 
 function redline(before: string[], after: string[]) {
-  return diffWithBlanks(before, after)
+  return separated(sentenceDiff(before, after))
     .map(({ change, tokens }) => {
       const text = tokens.map((token) => escape("text" in token ? token.text : `[[${token.blank}]]`)).join("");
       return change === "same" ? text : `<${change}>${text}</${change}>`;

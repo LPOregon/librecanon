@@ -5,7 +5,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [app/site/**, app/src/**, app/vite.site.config.ts, app/vite.sample.config.ts, app/package-lock.json, fixtures/**, texts/**, seed/**, .github/workflows/pages.yml]
+    paths: [app/site/**, app/src/**, app/core/**, app/worker/**, app/public/**, app/index.html, app/vite.site.config.ts, app/vite.sample.config.ts, app/vitest.fixture.config.ts, app/package.json, app/package-lock.json, fixtures/**, texts/**, seed/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 concurrency:
