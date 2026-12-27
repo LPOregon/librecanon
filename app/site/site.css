@@ -331,6 +331,34 @@
   color: var(--ink-2);
   margin: var(--s-1) 0 0;
 }
+.shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-5);
+  margin-top: var(--s-6);
+}
+.shots figure {
+  margin: 0;
+  max-width: 24rem;
+}
+.shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+}
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  font-size: var(--t-small);
+}
+.shots figcaption {
+  margin-top: var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
 /* 404.html: the drawing's rules from src/screens/NotFound.svelte, whose styles are scoped to the component. */
 .chart .diamond {
   fill: none;
@@ -382,7 +410,8 @@
   .demo-body {
     padding-inline: var(--s-3);
   }
-  .cycle {
+  .cycle,
+  .shots {
     grid-template-columns: 1fr;
   }
 }

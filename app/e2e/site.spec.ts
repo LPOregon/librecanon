@@ -23,7 +23,16 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   await expect(page.getByRole("link", { name: "Set it up" })).toHaveAttribute("href", /SETUP\.md$/);
   await expect(page).toHaveTitle(/(?=.*bylaws)(?=.*platform)(?=.*party)/i);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /(?=.*bylaws)(?=.*platform)(?=.*party)/i);
-  await expect(page.locator("img")).toHaveCount(0);
+  // The only pictures are the three of signed-in work (`npm run site:shots`): each one loaded, each with words for a reader who cannot see it.
+  const shots = page.locator(".shots img");
+  await expect(shots).toHaveCount(3);
+  await expect(page.locator("img")).toHaveCount(3);
+  for (const shot of await shots.all()) {
+    await shot.scrollIntoViewIfNeeded(); // they load lazily
+    await expect(shot).toHaveAttribute("alt", /\S/);
+    await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  }
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Security policy" })).toHaveAttribute("href", /\/security\/policy$/);
 
   for (const [index, pressed, mask] of [
     [2, true, 7],

@@ -123,7 +123,7 @@ jobs:
       - run: npm --prefix app exec -- playwright install --with-deps chromium webkit
       - run: npm --prefix app run e2e -- --shard=${{ matrix.shard }}/3
       - if: matrix.shard == 1
-        run: npm --prefix app run site && npm --prefix app run sample && npm --prefix app run e2e:site
+        run: npm --prefix app run site:shots && npm --prefix app run site && npm --prefix app run sample && npm --prefix app run e2e:site
       - name: Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

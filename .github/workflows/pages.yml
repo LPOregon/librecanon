@@ -5,7 +5,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [app/site/**, app/src/**, app/core/**, app/worker/**, app/public/**, app/index.html, app/vite.site.config.ts, app/vite.sample.config.ts, app/vitest.fixture.config.ts, app/package.json, app/package-lock.json, fixtures/**, texts/**, seed/**, .github/workflows/pages.yml]
+    paths: [app/site/**, app/src/**, app/core/**, app/worker/**, app/public/**, app/index.html, app/vite.config.ts, app/wrangler.toml, app/vite.site.config.ts, app/vite.sample.config.ts, app/e2e/backend/**, app/playwright.shots.config.ts, app/playwright.lived-in.config.ts, app/vitest.fixture.config.ts, app/package.json, app/package-lock.json, fixtures/**, texts/**, seed/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 concurrency:
@@ -34,6 +34,11 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm --prefix app ci
+      # The page's pictures of signed-in work are taken from this commit's app (SPEC §13): the Worker serves dist/, so `build` comes first.
+      - run: npm --prefix app run snapshot
+      - run: npm --prefix app run build
+      - run: npm --prefix app exec -- playwright install --with-deps chromium
+      - run: npm --prefix app run site:shots
       - run: npm --prefix app run site
       # The sample lands inside the page's output, so it follows `site` (it empties nothing else).
       - run: npm --prefix app run sample

@@ -856,7 +856,7 @@
   {#if !edit}<EditPopover {set} sourceIds={cur.ids} resolve={passageActions} />{/if}
   {#if edit?.parent}<Editor {set} parent={edit.parent} open={edit} onClose={closeEditor} />{/if}
   <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
-  <p class="meta">{illustrationNotice}</p>
+  <p class="meta what-if">{illustrationNotice}</p>
   {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}
   {#if !present && conflictedIds.length > 0}<p class="notice print-warning">{staleNote}</p>{/if}
 
@@ -968,5 +968,16 @@
   }
   .toolbar > .only-narrow {
     margin-left: auto;
+  }
+  /* On a phone the what-if notice follows the text: above it, four lines of it pushed the first change under the floating controls. */
+  @media screen and (width < 48rem) {
+    main {
+      display: flex;
+      flex-direction: column;
+    }
+    .what-if {
+      order: 1;
+      margin-top: var(--s-5);
+    }
   }
 </style>

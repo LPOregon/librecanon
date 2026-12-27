@@ -18,6 +18,7 @@
     "test:workerd": "TEST_D1=workerd vitest run worker --testTimeout=30000 --hookTimeout=30000",
     "site": "tsc --noEmit -p tsconfig.node.json && vite build -c vite.site.config.ts --configLoader runner",
     "sample": "tsc --noEmit -p tsconfig.node.json && npm run snapshot && vite build -c vite.sample.config.ts --configLoader runner && vitest run --config vitest.fixture.config.ts worker/sample.gen.ts",
+    "site:shots": "playwright test -c playwright.shots.config.ts",
     "e2e:site": "playwright test -c playwright.site.config.ts",
     "preview": "vite preview",
     "e2e": "playwright test",

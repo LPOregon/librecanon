@@ -164,6 +164,48 @@
             <p>Publish the committee’s report, dated, so everyone cites the same text.</p>
           </li>
         </ol>
+        <!-- Taken from the app by `npm run site:shots` (e2e/backend/site-shots.ts), not kept in the repository. -->
+        <div class="shots">
+          <figure>
+            <picture>
+              <source srcset="./shots/suggest-dark.png" media="(prefers-color-scheme: dark)" />
+              <img
+                src="./shots/suggest-light.png"
+                width="390"
+                height="780"
+                loading="lazy"
+                alt="A member types new wording into a paragraph of the bylaws; the change shows as a redline underneath."
+              />
+            </picture>
+            <figcaption>Suggest wording where it stands in the text. The author accepts it or declines it.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source srcset="./shots/meeting-dark.png" media="(prefers-color-scheme: dark)" />
+              <img
+                src="./shots/meeting-light.png"
+                width="390"
+                height="780"
+                loading="lazy"
+                alt="The meeting bar over the bylaws text: the chair records a recommendation by a count of 5 yes, 1 no."
+              />
+            </picture>
+            <figcaption>In a meeting, the chair records each decision and how it was made.</figcaption>
+          </figure>
+          <figure>
+            <picture>
+              <source srcset="./shots/ranking-dark.png" media="(prefers-color-scheme: dark)" />
+              <img
+                src="./shots/ranking-light.png"
+                width="390"
+                height="780"
+                loading="lazy"
+                alt="The ranking sheet: a member’s ordered list of the recommended proposals, with arrows to move each one."
+              />
+            </picture>
+            <figcaption>Each member ranks the recommended proposals in their own order.</figcaption>
+          </figure>
+        </div>
       </section>
 
       <section class="wrap band" aria-labelledby="gets-title">
@@ -178,11 +220,6 @@
           <li>Sign in with a code sent to your email. No passwords, and LibreCanon never stores your members’ email addresses.</li>
           <li>Backups you can export and restore from the admin panel.</li>
           <li>Optional machine review of a proposal’s wording, off unless an admin turns it on. It suggests and changes nothing.</li>
-          <li>
-            Coming soon: connect the AI assistant you already use, such as Claude or ChatGPT, by signing in with the same emailed code. It
-            reads what you can read and drafts wording into your editor; you review it and send it yourself. Off unless your admin turns it
-            on.
-          </li>
         </ul>
       </section>
 
@@ -207,5 +244,10 @@
         </p>
       </section>
     </main>
+    <footer class="wrap band site-footer">
+      <a href="https://github.com/LPOregon/librecanon">Source on GitHub</a>
+      <a href="https://github.com/LPOregon/librecanon/issues">Ask a question or report a problem</a>
+      <a href="https://github.com/LPOregon/librecanon/security/policy">Security policy</a>
+    </footer>
   </body>
 </html>

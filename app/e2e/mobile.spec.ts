@@ -23,6 +23,16 @@ test("the last lines of Text and Combined scroll clear of the floating controls"
   expect(combEnd).toBeLessThanOrEqual(Math.min(...floating));
 });
 
+// The what-if notice follows the text on a phone: above it, its four lines opened the page with the first change under the floating controls.
+test("Combined opens with its first change above the floating controls, the what-if notice after the text", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.2,4.4");
+  const change = (await page.locator(".doc ins, .doc del").first().boundingBox())!;
+  const floating = [(await page.locator(".sel-btn").boundingBox())!.y, (await page.locator(".jumper").boundingBox())!.y];
+  expect(change.y + change.height).toBeLessThanOrEqual(Math.min(...floating));
+  const text = (await page.locator(".doc").last().boundingBox())!;
+  expect((await page.getByText(/unofficial what-if illustration/).boundingBox())!.y).toBeGreaterThanOrEqual(text.y + text.height);
+});
+
 test("the closed Contents line in the Selection sheet is a full-size touch target", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2,4.2");
   await page.locator(".sel-btn").click();
