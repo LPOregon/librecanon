@@ -416,6 +416,7 @@
             with: openedKey,
             ...(p.seed.strike && { strike: true }),
             ...(p.seed.rename && { rename: true }),
+            ...(p.seed.over && { over: p.seed.over }),
           }),
         );
     } catch {
@@ -471,6 +472,7 @@
               ...(start === end && !saved.span && { section }),
               ...(saved.strike && { strike: true }),
               ...(saved.rename && { rename: true }),
+              ...(saved.over && { over: saved.over }),
             };
             return [{ seed, saved, draft, fits }];
           }),
@@ -1033,8 +1035,7 @@
     if (motionsInvalid) return true;
     if (accepted || elsewhere || $writeRecovery !== null) return true;
     const metadataChanged = includeMetadata && (title !== initialTitle || JSON.stringify(sections) !== initialSections);
-    // Wording the editor itself opened with (`Seed.text`) is already in the record, not something typed.
-    const typed = passages.some((p) => typedDirtyNow(p) && p.text !== p.seed.text);
+    const typed = passages.some(typedHere);
     // A note to the record and a blank's label or options are stored in no draft: closing would lose them.
     const unsaved = agreeNote.trim() !== "" || JSON.stringify(blanks) !== openedBlanks;
     if (!metadataChanged && !reverted.length && !typed && !unsaved) return true;
@@ -1056,6 +1057,8 @@
     confirmUse = null;
   };
   const typedDirtyNow = (p: Passage): boolean => typedDirty(p, currentOf(p));
+  /** Typed by the person: wording the editor itself opened with (`Seed.text`) is already in the record. */
+  const typedHere = (p: Passage): boolean => typedDirtyNow(p) && p.text !== p.seed.text;
   /** The wording of this passage that goes in this proposal: the person's, with any change they left out kept as it was. */
   const motionOf = (p: Passage): string => {
     const now = shown(p);
@@ -1771,8 +1774,8 @@
     if (seed.strike && touched.length && !section) {
       const covers = wide.start === seed.start && wide.end === seed.end;
       // Typed words are never dropped by a strike, and half of an open box is struck in the box.
-      if (typed || !covers) {
-        const box = touched.find(typedDirtyNow) ?? touched[0]!;
+      if (touched.some(typedHere) || !covers) {
+        const box = touched.find(typedHere) ?? touched[0]!;
         addedNote = !covers
           ? "Part of this passage is already open for changes. Strike the words in its box instead."
           : `You have typed in this passage. ${passages.length > 1 ? "Remove that change" : "Put its wording back as it was"} first, then strike it.`;
@@ -1782,7 +1785,12 @@
       }
     }
     const same = section ?? (seed.strike ? undefined : touched.find((p) => at(p).start === wide.start && at(p).end === wide.end));
-    const place: Seed = touched.length && !seed.strike ? { ...seed, start: wide.start, end: wide.end, rename: undefined } : seed;
+    const over = [...new Set(touched.flatMap((p) => [...(p.seed.over ?? []), ...(p.seed.text === undefined ? [] : [p.seed.text])]))];
+    const place: Seed = {
+      ...seed,
+      ...(touched.length && !seed.strike && { start: wide.start, end: wide.end, rename: undefined }),
+      ...(over.length && { over }),
+    };
     const saved = same || typed ? null : savedDraftOf(place);
     if (hasGroup(saved)) {
       addedNote = "This passage has separate proposals saved. Open it on its own to continue.";

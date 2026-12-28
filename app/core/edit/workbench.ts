@@ -553,8 +553,16 @@ export function comparePassage(o: {
   }
   if (!placed) sides.unshift([LOCAL, draft]);
   const merged = mergeEdits(base, sides);
-  // What the member left as the target wrote it is the target's, not theirs.
-  const mine = new Set(o.targetId === undefined ? [] : o.targetEdits.map((e) => JSON.stringify(e)));
+  // What the member left as the target wrote it is the target's, not theirs: what the merge would hold with the target's own edits in their place.
+  const mine = new Set(
+    (o.targetId === undefined
+      ? []
+      : mergeEdits(
+          base,
+          sides.map(([id, e]): [string, Edit[]] => [id, id === LOCAL ? [...o.targetEdits] : e]),
+        ).segments
+    ).flatMap((s) => (s.kind === "edit" && s.from.includes(LOCAL) ? [JSON.stringify([s.base[0], s.base[1], s.lines])] : [])),
+  );
   const credited: MergeResult = {
     soft: merged.soft,
     segments: merged.segments.map((s) =>

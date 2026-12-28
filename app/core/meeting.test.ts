@@ -8,6 +8,7 @@ import {
   IN_ERROR,
   isAhead,
   joinItems,
+  withItem,
   lastEvent,
   leftToDecide,
   minutesOf,
@@ -103,6 +104,8 @@ test("what comes up during the meeting joins before what it amends, or at the en
   const set = only({ "1": {}, "2": decided("11", "recommended"), "3": {}, "3a": { parentId: "3" } });
   expect(joinItems(set, ["2", "3"], TODAY)).toEqual(["2", "3a", "3", "1"]);
   expect(joinItems(set, ["2", "3a", "3", "1"], TODAY)).toEqual(["2", "3a", "3", "1"]);
+  expect(withItem(set, ["2", "3"], "3a")).toEqual(["2", "3a", "3"]);
+  expect(withItem(set, ["2", "3a", "3"], "3a")).toEqual(["2", "3a", "3"]);
 });
 
 test("the count is of items decided since the meeting began", () => {
@@ -125,6 +128,14 @@ test("a fold is pending for an adopted amendment that is not part of the proposa
   expect(pending({ ...decided("11", "adopted"), state: "closed" })).toBe(false);
   expect(pending(decided("11", "adopted"), decided("5", "recommended"))).toBe(false);
   expect(foldPending(only({ "2": {} }), "2")).toBe(false);
+});
+
+test("going on sends no fold the Worker would refuse", () => {
+  const child = { parentId: "2", ...decided("11", "adopted") };
+  const under = (b: Partial<SnapProposal>) => foldPending(only({ "2": {}, "1a": child, "1b": { parentId: "1a", ...b } }), "1a");
+  expect([under({}), under(decided("12", "adopted")), under(decided("12", "rejected"))]).toEqual([false, false, true]);
+  const behind = { onto: "2", result: "conflict" } as const;
+  expect(foldPending(only({ "2": {}, "1a": { ...child, behind } }), "1a")).toBe(false);
 });
 
 test("Undo reaches the last decision recorded from the bar, while it stands, is not folded and the meeting runs", () => {

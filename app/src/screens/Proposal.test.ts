@@ -1,8 +1,9 @@
 /// <reference path="../vite-env.d.ts" />
 import { readFileSync } from "node:fs";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { splitlines } from "../../core/merge/merge";
+import { session } from "../../core/session";
 import type { SetSnapshot, Snapshot } from "../../core/snapshot";
 import Proposal from "./Proposal.svelte";
 
@@ -60,4 +61,45 @@ it("names what a withdrawn proposal was replaced by, and where that one stands",
   }, "2");
   expect(text(html)).toMatch(/Withdrawn\. Replaced by #3/);
   expect(text(html)).toContain("(withdrawn since)");
+});
+
+describe("what the page offers under a proposal that is not open, or with a vote open below", () => {
+  const actions = (patch: (set: SetSnapshot) => void, id: string) => {
+    session.set({ name: "Ada Chair", roles: { "birthday-party": "chair" } } as never);
+    const html = page(patch, id);
+    session.set(null);
+    return (label: string) => new RegExp(`>\\s*${label}\\s*<`).test(html);
+  };
+  const get = (set: SetSnapshot, id: string) => set.proposals.find((p) => p.id === id)!;
+  const chain = (set: SetSnapshot, above: "open" | "withdrawn") => {
+    Object.assign(get(set, "1a"), { parentId: "1", depth: 1 });
+    get(set, "1").state = above;
+  };
+
+  it("restores only under an open proposal", () => {
+    const at = (above: "open" | "withdrawn") =>
+      actions((set) => {
+        chain(set, above);
+        Object.assign(get(set, "1a"), { state: "withdrawn", cycle: set.config.cycle });
+      }, "1a")("Restore");
+    expect([at("open"), at("withdrawn")]).toEqual([true, false]);
+  });
+
+  it("does not withdraw while an amendment below has its vote open", () => {
+    const at = (locked: boolean) =>
+      actions((set) => {
+        chain(set, "open");
+        get(set, "1a").locked = locked;
+      }, "1")("Withdraw");
+    expect([at(false), at(true)]).toEqual([true, false]);
+  });
+
+  it("does not update under a grandparent that is not open", () => {
+    const at = (above: "open" | "withdrawn") =>
+      actions((set) => {
+        chain(set, above);
+        Object.assign(get(set, "1b"), { parentId: "1a", depth: 2, behind: { onto: "1a", result: "rebased" } });
+      }, "1b")("Update to the current text");
+    expect([at("open"), at("withdrawn")]).toEqual([true, false]);
+  });
 });

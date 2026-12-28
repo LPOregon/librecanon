@@ -95,7 +95,7 @@ export function selectionActions(o: {
       );
     if (o.amend && mayPropose(who, set.id)) {
       const amend = o.amend;
-      for (const p of owners.filter(amendable)) {
+      for (const p of owners.filter((p) => amendable(set, p))) {
         const parent = ownParent(set, p);
         const relative = pick.hunks.some((h) => h.parentRelative && h.owners.includes(p.id));
         const edits =
@@ -131,7 +131,7 @@ export function selectionActions(o: {
     const seed = withHighlight(seedOf(passage));
     const out: PopoverAction[] = [];
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => comment(parent, pick.quote) });
-    if (amendable(parent) && o.amend && mayPropose(who, set.id))
+    if (amendable(set, parent) && o.amend && mayPropose(who, set.id))
       out.push({
         label: `Amend #${parent.id}`,
         hint: AMEND_HINT,

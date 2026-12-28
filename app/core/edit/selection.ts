@@ -39,6 +39,7 @@ export type Seed = {
   /** The whole section, heading included, struck: the wording starts empty. */ strike?: true;
   /** One heading line, whose name alone is typed. */ rename?: true;
   /** The wording starts typed with this. */ text?: string;
+  /** Wording the editor opened with (`text`) that a strike or a widened box took in, so it may open in its place again. */ over?: string[];
 };
 
 /** What the rendered document says a selection touched: whole paragraphs of the comparison text, and changed hunks with their owners. */

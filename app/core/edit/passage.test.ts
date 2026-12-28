@@ -61,6 +61,14 @@ describe("readDraft", () => {
     expect(readDraft("k", 9, store('{"text":"a","ground":"One."}'))?.ground).toBe("One.");
     expect(readDraft("k", 9, store('{"text":"a","ground":1}'))).not.toHaveProperty("ground");
   });
+  it("keeps the seeded words a strike or wider box took in only as a list of strings, and the rest of the draft either way", () => {
+    expect(readDraft("k", 9, store('{"text":"a","over":["x",""]}'))?.over).toEqual(["x", ""]);
+    for (const over of ['"x"', "[1]", '["x",null]', '{"0":"x"}', "null"]) {
+      const saved = readDraft("k", 9, store(`{"text":"a","over":${over}}`));
+      expect(saved?.over).toBeUndefined();
+      expect(saved?.text).toBe("a");
+    }
+  });
   it("reads a throwing storage as no draft", () => {
     expect(
       readDraft("k", 9, {
@@ -81,8 +89,20 @@ describe("withKept", () => {
   it("never puts a narrower one, or one over words asked for, in place of what was asked", () => {
     const narrow = seed(2, 3);
     expect(withKept([seed(1, 6)], [narrow])).toEqual({ open: [seed(1, 6)], aside: [narrow] });
+  });
+  it("opens a strike or a wider box over words the editor opened with only where it was made over those words", () => {
     const asked = seed(2, 3, { text: "Theirs." });
-    expect(withKept([asked], [seed(1, 6)])).toEqual({ open: [asked], aside: [seed(1, 6)] });
+    for (const kept of [seed(1, 6, { over: ["Theirs."] }), seed(2, 3, { strike: true, over: ["Old.", "Theirs."] })])
+      expect(withKept([asked], [kept])).toEqual({ open: [kept], aside: [] });
+    for (const kept of [seed(1, 6), seed(1, 6, { over: ["Theirs, as it was."] })])
+      expect(withKept([asked], [kept])).toEqual({ open: [asked], aside: [kept] });
+  });
+  it("sets aside one that may replace only some of what it touches, and puts one that may in the first one's place", () => {
+    const [plain, seeded, far] = [seed(2, 3), seed(4, 5, { text: "Theirs." }), seed(9, 10)];
+    const wide = seed(1, 6);
+    expect(withKept([plain, seeded], [wide])).toEqual({ open: [plain, seeded], aside: [wide] });
+    const over = seed(1, 6, { over: ["Theirs."] });
+    expect(withKept([plain, seeded, far], [over])).toEqual({ open: [over, far], aside: [] });
   });
   it("opens a kept section or strike beside the rest", () => {
     const [section, strike] = [seed(8, 8, { section: true }), seed(10, 12, { strike: true })];

@@ -2,16 +2,16 @@
   // The chair's next step on one proposal, between meetings (SPEC §5): open the vote, record its result, and put either right.
   // Drawn from the record alone, so a snapshot that moves the proposal redraws the step; an open form and what is typed in it are only here.
   import { tick, untrack } from "svelte";
-  import { amendable, recordLines, reopenedWhy, stepOf } from "../core/chairStep";
+  import { amendable, misfitWords, recordLines, refitDecided, reopenedWhy, stepOf } from "../core/chairStep";
   import { refusalText, saveWrite, type WriteRequest } from "../core/client";
   import { isDecided, mannerText, otherSide, RECOMMEND_A_REPORT, standingDecision } from "../core/decision";
   import { waitingForSigners } from "../core/minority";
-  import { ownParent } from "../core/edit/draft";
+  import { misfit, ownParent } from "../core/edit/draft";
   import { listed } from "../core/edit/inline";
   import { fmtDate } from "../core/format";
   import { IN_ERROR } from "../core/meeting";
   import { deriveState } from "../core/deriveState";
-  import { ballotLabel, dropsOf, heldOver, reopensAbove } from "../core/proposalView";
+  import { ballotLabel, dropsOf, heldOver, reopensAbove, type First } from "../core/proposalView";
   import { markOwnActivity } from "../core/proposalActivity";
   import { conflictMap, packageList } from "../core/report";
   import { hashFor } from "../core/route";
@@ -72,6 +72,8 @@
     const open = stepOf(set, p, role, true);
     return open.kind === "open" && open.outcomes.length > 0;
   });
+  /** Why adopting is not offered; said in the step's place for it. */
+  const wontFit = $derived(step.kind === "open" || step.kind === "closed" ? misfitWords(set, p) : "");
   let form = $state<"result" | "hold" | "close" | "reopen" | "correct" | null>(null);
   /** The outcome being recorded, by status id. */
   let chosen = $state("");
@@ -479,9 +481,9 @@
     void send((post) => post("/api/status", body), `#${p.id} is open again. Its history keeps the result as recorded in error.`);
   };
   /** The amendment's own row is in this note; on its full record there is none, and the link goes there. */
-  const toRow = (e: MouseEvent) => {
-    if (step.kind !== "first" || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const row = section?.closest(".margin-card")?.querySelector<HTMLElement>(`[data-amendment="${CSS.escape(step.child.id)}"]`);
+  const toRow = (e: MouseEvent, id: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const row = section?.closest(".margin-card")?.querySelector<HTMLElement>(`[data-amendment="${CSS.escape(id)}"]`);
     if (!row) return;
     e.preventDefault();
     row.focus();
@@ -628,6 +630,56 @@
   </button>
 {/snippet}
 
+{#snippet itemLink(child: SnapProposal)}
+  <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: child.id })} onclick={(e) => toRow(e, child.id)}>#{child.id}</a>
+{/snippet}
+
+{#snippet firstLine(first: First)}
+  {@const child = first.child}
+  {@const parent = ownParent(set, child)}
+  <!-- Nothing folds into decided wording: it is reopened first. -->
+  {@const sealed = first.why === "fold" && !!parent && isDecided(set, parent)}
+  <p>
+    {#if first.why === "misfit"}
+      {@render itemLink(child)} is adopted but no longer fits #{child.parentId} as #{child.parentId} now reads. Reopen it first.
+    {:else if sealed}
+      Reopen #{child.parentId} first: {@render itemLink(child)} is adopted and not yet part of its wording.
+    {:else}
+      {{ fold: "Fold", empty: "Withdraw", decide: "Decide" }[first.why]}
+      {@render itemLink(child)}
+      {#if first.why === "fold"}
+        in first: it is adopted and not yet part of {child.parentId === p.id ? "this" : `#${child.parentId}’s`} wording.
+      {:else if first.why === "empty"}
+        first: #{child.parentId} already has this wording.
+      {:else}
+        first: it changes {child.parentId === p.id ? "this proposal" : `#${child.parentId}`}.
+      {/if}
+    {/if}
+  </p>
+  {#if meeting}
+    {@const to = sealed ? parent! : child}
+    <div class="toolbar">
+      {#if first.why === "fold" && !sealed}
+        <button type="button" class="btn" disabled={off} onclick={() => void foldIn(`#${child.id} folded into #${child.parentId}.`, child)}>
+          Fold in
+        </button>
+      {:else if first.why === "empty"}
+        <!-- The bar has no step for it: it is withdrawn on its page. -->
+        <a href={hashFor({ kind: "proposal", set: set.id, id: child.id })}>Open #{child.id}</a>
+      {:else if to.id !== p.id}
+        <button type="button" class="btn" disabled={off} onclick={() => meeting.go(to.id)}>Go to #{to.id}</button>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet misfitLine(words: string)}
+  <p class="meta">
+    {words}
+    {#if meeting}<a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>Open #{p.id}</a>{/if}
+  </p>
+{/snippet}
+
 {#if step.kind !== "none"}
   <div
     class="step"
@@ -644,23 +696,7 @@
       {#each rivals as r (r.id)}{@render rivalLine(r)}{/each}
     {/if}
     {#if step.kind === "first"}
-      <p>
-        {step.why === "fold" ? "Fold" : "Decide"}
-        <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: step.child.id })} onclick={toRow}>#{step.child.id}</a>
-        {step.why === "fold" ? "in first: it is adopted and not yet part of this wording." : "first: it changes this proposal."}
-      </p>
-      {#if meeting}
-        {@const child = step.child}
-        <div class="toolbar">
-          {#if step.why === "fold"}
-            <button type="button" class="btn" disabled={off} onclick={() => void foldIn(`#${child.id} folded into #${p.id}.`, child)}>
-              Fold in
-            </button>
-          {:else}
-            <button type="button" class="btn" disabled={off} onclick={() => meeting.go(child.id)}>Go to #{child.id}</button>
-          {/if}
-        </div>
-      {/if}
+      {@render firstLine(step)}
     {:else if form === "hold" && applies}
       {@render reasonForm("hold", "Hold over")}
     {:else if form === "close" && applies}
@@ -672,6 +708,7 @@
     {:else if step.kind === "closed"}
       {@const reopens = step.reopens}
       {@render reopensLine(reopens)}
+      {#if wontFit}{@render misfitLine(wontFit)}{/if}
       <div class="toolbar">
         <button type="button" class="btn" disabled={off} onclick={() => void openVote(reopens)}>Open the vote</button>
         {@render opens("hold", "Hold over")}
@@ -770,6 +807,7 @@
       {:else}
         {@render reopensLine(step.reopens)}
         {@render noRecommendation()}
+        {#if wontFit}{@render misfitLine(wontFit)}{/if}
         {#if step.outcomes.length}
           <div class="toolbar">
             {#each step.outcomes as s (s.id)}
@@ -778,7 +816,7 @@
               </button>
             {/each}
           </div>
-        {:else}
+        {:else if !wontFit}
           <p class="meta">This set has no result to record for this kind of proposal.</p>
         {/if}
         {#if already}
@@ -802,6 +840,14 @@
         {/if}
       {/if}
     {:else}
+      {#if step.first}{@render firstLine(step.first)}{/if}
+      {#if misfit(set, p) && set.config.statuses.find((s) => s.id === p.status)?.enables_fold}
+        {@render misfitLine(
+          meeting
+            ? refitDecided(p)
+            : `It no longer fits #${p.parentId} as #${p.parentId} now reads, so it can’t be folded in. Reopen it first.`,
+        )}
+      {/if}
       <div class="toolbar">
         {#if step.count}{@render opens("correct", "Correct the record")}{/if}
         <span class="far">
@@ -817,7 +863,7 @@
         <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
       {/if}
     {/if}
-    {#if meeting && form === null && amendable(p)}
+    {#if meeting && form === null && amendable(set, p)}
       <a class="btn is-plain" aria-label="Propose another version" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>
         Another version
       </a>

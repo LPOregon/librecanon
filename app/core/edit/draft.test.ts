@@ -234,6 +234,12 @@ describe("a parent that is behind", () => {
     // Nobody can update a withdrawn parent, so no update is promised.
     const gone = { ...behind, state: "withdrawn" } as SnapProposal;
     expect(waitsFor(set([gone, mine]), mine, who)).toBe("#A is on an earlier text and is no longer open, so this cannot be edited.");
+    // Nor one under a proposal that is gone: the update would be refused.
+    const top = { ...prop("G", {}), state: "withdrawn" } as SnapProposal;
+    const under = { ...open, parentId: "G" } as SnapProposal;
+    expect(waitsFor(set([top, under, mine]), mine, who)).toBe(
+      "#A is on an earlier text and what it amends is no longer open, so this cannot be edited.",
+    );
     // A second-level amendment takes no amendment, so none is promised.
     const deep = { ...open, depth: 2 } as SnapProposal;
     expect(waitsFor(set([deep]), deep, who)).toBe("");

@@ -275,7 +275,7 @@ A proposal is based on adopted text. "Amend this proposal" (`parent_id` = the pr
 amendment (first level, also called primary); an amendment to an amendment is the second level
 (secondary). The app supports two levels of amendment
 (a product limit, not a procedural rule): the Worker refuses a third (`400 third-degree`), Amend is
-not offered on a second-level amendment, and the editor says why. Deeper changes go through **Record
+not offered on a second-level amendment, and the editor says why. Nor is it offered on an amendment while anything it amends is not open. Deeper changes go through **Record
 agreed wording** (§1, #45). Any number of amendments to the same wording may be under consideration
 at once. An informal suggestion becomes a formal amendment only if a member chooses that action. An
 amendment is any set of edits to the proposal's wording; the forms of amendment (insert, strike out,
@@ -600,7 +600,7 @@ statuses:
   A document sent as its base has it and a blank no text uses are not wording. **Update to the current text** is not refused: it
   carries the author's same change onto the new adopted text. A proposal that is behind is updated first, since an edit of it
   sends the wording on the new text; so is one an amendment is typed on, and the card says so. If the new adopted text touched the sentence the amendment changes, folding the amendment in later can
-  answer `409 fold-conflict`; no text is lost.
+  answer `409 fold-conflict`; no text is lost. Once the proposal is on the new text, the app says which amendment no longer fits and does not offer to adopt or fold it (**The chair's step**, below).
   Members may still propose amendments to the fixed wording; doing so does not unlock the parent.
   An adopted amendment may be folded through the committee-authorized `/api/proposal/<n>/fold` path,
   preserving the earlier wording at its `bound_rev` and appending the resulting parent revision;
@@ -636,11 +636,14 @@ statuses:
 - **The chair's step** (decided 2026-12-24, #182; it replaces the decision, consideration, Undo and fold sheets). What the chair can record next is
   drawn in the proposal's note on Text, in each amendment's row inside that note, and on the full record: one component in three places, and in the meeting's bar for its current item, because
   a proposal with no edits in the open document, or an amendment to an amendment, would otherwise have nowhere to be decided. It shows the first of these that applies:
-  1. **Decided:** **Correct the record** when the decision that stands has a count; then, at the far end of the row (never where **Open the vote** stood), **Fold in** when the item is an adopted amendment whose proposal is undecided, and **Reopen**.
+  1. **Decided:** **Correct the record** when the decision that stands has a count; then, at the far end of the row (never where **Open the vote** stood), **Fold in** when the item is an adopted amendment whose proposal is undecided and nothing keeps it from being folded, and **Reopen**.
+     What keeps it is said instead, naming the deepest amendment to settle: "Decide #7a.1 first…", "Withdraw #7a.1 first: #7a already has this wording.", "Fold #7a.1 in first…", "Reopen #7a first: #7a.1 is adopted and not yet part of its wording.", or "#7a is adopted but no longer fits #7 as #7 now reads. Reopen it first."
   2. **An amendment comes first:** "Decide #7a first: it changes this proposal." while an amendment is undecided and not held over (on an amendment, held over or not), or while any amendment below, at any depth, has
-     its vote open; "Fold #7a in first: it is adopted and not yet part of this wording." The Worker refuses only part of this (`amendment-pending`, above); the step covers the rest.
+     its vote open; "Fold #7a in first: it is adopted and not yet part of this wording." The Worker refuses only part of this (`amendment-pending`, above); the step covers the rest. Where that amendment waits for one of its own, the step names the deepest.
   3. **Vote not open:** **Open the vote** and **Hold over**, with "Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed."
   4. **Vote open:** one button per outcome (the set's deciding statuses, `eligibleStatuses`), then **Hold over** and **Close the vote**.
+  **An amendment that no longer fits its proposal** as that now reads (its change conflicts, and the proposal is neither behind, decided nor a minority report) can still go to a vote and be rejected or held over, but no route offers an outcome with `enables_fold`, because the fold would be refused after the adoption was recorded (decided 2026-12-28).
+  The step says so and names only the ways out its page offers: **Record as agreed wording**, **Update** while no vote is open, or, when its earlier wording cannot be read, rejecting it (where the set has such a result) or withdrawing it, once the vote is closed. In a meeting the bar links to its page, and an item decided before the meeting joins the agenda, before what it amends, when the chair goes to it from another item's step. While the proposal is itself behind the offer stays, since the Worker's answer can differ.
   A result between meetings is therefore recorded while the vote is open, so members have seen the frozen wording first, except one already made elsewhere (below). The Worker still accepts a decided status on an item whose
   vote is not open; the app sends one only in a meeting (below) and from **Record a decision already made**. Below a standing decision it refuses one (`409 parent-decided`, checked again in the batch), because only **Open the vote** reopens that decision (#187). Decided 2026-12-27: beside **Open the vote** the chair also has **Record a decision already made** (not below a standing decision), for a result the committee reached before anyone opened the vote here: it shows the same results, with the date and name, and writes the same single status event. No vote opening is written. An outcome opens a short form: **Decided on**, **Decided at or by** (optional), for a result that turns a proposal down (never an amendment's) **Reason** (optional, at most 500 characters, printed in the interim report; offered in a meeting too), then **Without objection**, **By consensus**, or a count with
   **Record count**; each of the three records at once. The date starts as today and the name empty. After a result has been recorded for this set since the page was loaded, **Same as the last one: <date>, <name>** fills both; they are kept in memory only, and a meeting's bar neither shows nor changes them. A name is shown as typed, with "ballot" before it only when it is a bare number. The form names a competing proposal already in the package. Everyone who can read the note sees, in words and without names, that the vote is
@@ -709,7 +712,7 @@ statuses:
 - **A withdrawn proposal can be restored** by its author or the chair while its cycle is open: the
   Worker sets `proposals.state = 'open'`, appends a `'restore'` event, and returns it with the
   status and lock state it had. Once the set is in another cycle (told apart by slug, §11: a relabel is the same cycle) the restore is refused (`409 cycle-over`, checked again in the batch; #187)
-  and the app does not offer it. Its history shows both events. A person other than the author who
+  and the app does not offer it, nor for an amendment while anything it amends, at any depth, is not open. Its history shows both events. A person other than the author who
   withdraws or restores a draft (in practice the chair) must say why in a note, so the history shows
   why someone else acted on the author's draft; the Worker refuses it without one (`400 note-required`,
   an audit-trail rule).
@@ -828,13 +831,14 @@ statuses:
   undecided, held over or not, or adopted and not yet folded (`409 open-amendments`: decide or withdraw the first, fold the second).
   An amendment decided against does not block: it stays as recorded under the folded amendment, as it does under a withdrawn one, and
   neither its vote nor its decision can be reopened once an amendment or proposal above it is folded, withdrawn or closed (`409 parent-closed`).
+  The app offers no **Fold in** in any of these cases (**The chair's step**, above).
   Because adopting an amendment also folds it, the step asks for every undecided amendment to an amendment first, held over or not
   (decided 2026-12-25, #182). An amendment written on an earlier
   revision of the parent is rebased onto the parent's current text as it is folded (a decided
   amendment is locked, so Update could not do it); `409 fold-conflict` if the two overlap. The step offers **Fold in** with no
   confirmation, because the amendment's row already shows the words that move, or, when they are in another document, its title and that document (decided 2026-12-24, #182). While its proposal is undecided,
   recording an outcome with `enables_fold` also folds the amendment: two writes from one button, the fold sent only after the adoption is confirmed saved. That is the chair's button: someone else who may record the outcome adopts without folding, and is told the chair still has to fold it.
-  If the fold does not land the amendment stays adopted, its row says it is not yet folded, and **Fold in** is there. A folded amendment's stage reads
+  If the fold does not land the amendment stays adopted, its row says it is not yet folded, and **Fold in** is there unless something keeps it (**The chair's step**). A folded amendment's stage reads
   “Folded into #parent” (#108).
 - **Naming a replacement.** A withdrawal may name what replaces it (`replacedBy`, an open proposal that does not go with it; else
   `409 bad-replacement`). It ends the event's note: "Replaced by #Z", or "<note>; replaced by #Z". The page links it and says if that one was
@@ -844,7 +848,7 @@ statuses:
   cleared. The event `assigned` records "From <old> to <new>" and changes no state. Refusals: `404`; `409 closed`, `author-present`,
   `not-a-member`, `minority-report` (declared: its author can remove every signature).
 - **Withdrawing a proposal and cascade to open children.** An author or chair may withdraw an
-  unlocked draft (`lock_state = 'draft'`, `POST /api/proposal/<number>/withdraw`). Withdrawing a
+  unlocked draft (`lock_state = 'draft'`, `POST /api/proposal/<number>/withdraw`); the app does not offer it while an amendment below, at any depth, has its vote open. Withdrawing a
   parent proposal atomically cascades withdrawal to its open child amendments, at any depth, that have no recorded decision (an adopted or rejected amendment stays as recorded), in the same
   D1 transaction (the confirmation sheet names what goes: *"Withdrawing #X also withdraws amendment #X.a1 and closes 2 suggestions."*, only the parts that exist, the suggestions being the unanswered ones on it and on those amendments; a note whose proposal has either, or whose suggestions have not been read, leads to its page instead of withdrawing at once; the sheet says “Checking for suggested wording…” and holds Withdraw until that count is read or fails), and
   `closeSelection` excludes any proposal with a withdrawn ancestor as defense-in-depth. Proposals
@@ -935,7 +939,7 @@ the only conflicts are the ones our merge reports.
 
 - **Stacks** are processed parents first: a child rebases onto its parent's effective text, and
   is updated only after its parent is current (Update on a child whose parent is behind is refused;
-  Update all handles the stack). The child's rebase revision records the SHA of its parent's current
+  Update all handles the stack). The app offers no Update on an amendment while anything it amends, at any depth, is not open. The child's rebase revision records the SHA of its parent's current
   revision.
 - **Update all** is available to the chair and instance admins. Reports updates the package and
   Proposals updates all behind items in the set, except a proposal decided against and the amendments under it. Both update items in parent-first order
@@ -2039,7 +2043,9 @@ On the parent's page its author can **Accept into #M** an open amendment that is
 The amendment is not decided or withdrawn by it.
 Adding a passage that touches open wording widens that box to hold both.
 Striking a passage never drops words typed in it: the box stays, and the person is told to remove that change first.
+Wording the editor itself opened with (a proposal's earlier wording, a proposal filed again) is not typed: it can be struck.
 In the editor sheet, passages added, widened, struck or added as new sections are kept with their words over a reload; a new proposal's when it is started again from the same first passage.
+A kept strike or widened box opens in place of wording the editor opened with only when it was made over exactly that wording, which its draft records. A draft kept on exactly the lines the editor opens on takes their place as before.
 Any passage kept in the browser opens again only while the lines it was typed on still read the same.
 Where they have changed, or it only overlaps what is open, its words are shown to be copied instead, and a strike or a removal is said not to stand.
 Before saving, review all affected passages grouped by document. Every document uses the same
@@ -2429,7 +2435,7 @@ there is one. The app records results; it does not run ballots.
 - **No answer:** the step offers **Check the record** and never sends again by itself. An adoption that was not confirmed sends no fold.
 - **Saved but not refreshed:** the step offers **Retry refresh**.
 - **Reload, or the note closed:** an open form and its words are lost. Nothing of the step is kept in the browser.
-- **From the meeting's bar** (§5; #183): the same requests. An outcome sends today's date and no ballot, Undo of a decision is Reopen with the reason "Recorded in error" (or the Reopen form with an empty reason when a decision above it would reopen too), Undo of a hold-over takes it back (above), and leaving an adopted amendment sends Fold in. While one is in flight or unanswered the bar cannot leave the item. After a reload the current item comes back, and an adopted amendment that is not folded is still folded on leaving. A meeting open in two tabs is one meeting: each takes up what the other stores.
+- **From the meeting's bar** (§5; #183): the same requests. An outcome sends today's date and no ballot, Undo of a decision is Reopen with the reason "Recorded in error" (or the Reopen form with an empty reason when a decision above it would reopen too), Undo of a hold-over takes it back (above), and leaving an adopted amendment sends Fold in. While one is in flight or unanswered the bar cannot leave the item. After a reload the current item comes back, and an adopted amendment that is not folded is still folded on leaving, unless something keeps it (§5). A meeting open in two tabs is one meeting: each takes up what the other stores.
 - **The record moves under an open form:** the form stays while it still applies and otherwise gives way to what the record says. If the decision or count it was opened on
   changed, the first press says so and sends nothing.
 The full record shows the set's configured recommendation rule in one line, separately from convention adoption guidance (§5). The recorder confirms the applicable rule;

@@ -966,3 +966,23 @@ test("their own Why is shown, and sent only when changed", async ({ page }) => {
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["sections"]).toContainEqual({ heading: "Justification", text: "New why." });
 });
+
+test("Yours offers no Restore for an amendment under a withdrawn proposal", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await patch(page, (json) => {
+    proposal(json, "8").state = "withdrawn";
+    Object.assign(proposal(json, "7"), { state: "withdrawn", parentId: "8", depth: 1 });
+  });
+  await toText(page);
+  await expect(page.getByRole("group", { name: "Yours" })).toContainText("#7");
+  await expect(page.getByRole("group", { name: "Yours" }).getByRole("button", { name: "Restore" })).toHaveCount(0);
+});
+
+test("the note offers no Withdraw while an amendment below has its vote open", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await patch(page, (json) => voteOpenOn(json, "8", "7"));
+  await toText(page);
+  await note(page, "7").locator(".note-head").click();
+  await expect(note(page, "7").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
+  await expect(note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
+});

@@ -3,7 +3,7 @@
 // to the shortest sequence. PROPERTY_RUNS raises the number of sequences.
 import * as fc from "fast-check";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { amendable, openAmendments, stepOf } from "../core/chairStep";
+import { amendable, stepOf } from "../core/chairStep";
 import { isDecided } from "../core/decision";
 import { retypable } from "../core/edit/draft";
 import { freezeEdition } from "../core/edition";
@@ -123,8 +123,7 @@ const gone = (set: SetSnapshot, p: SnapProposal): boolean => {
 /** "Amend" (Proposal.svelte): anyone who may propose, on an item `amendable` allows. */
 async function amendOffers(model: Model, set: SetSnapshot, at: number, replace: boolean): Promise<Offer[]> {
   const offers: Offer[] = [];
-  // KNOWN 2 (pinned below): Amend is offered under a closed proposal too, so those are left out here.
-  for (const parent of set.proposals.filter((p) => amendable(p) && !gone(set, p))) {
+  for (const parent of set.proposals.filter((p) => amendable(set, p))) {
     const body = await draft(set, parent, at, replace);
     for (const p of model.people.filter((p) => mayPropose(whoIs(p), SET)))
       offers.push({ as: p.email, label: `amend #${parent.id}`, path: "/api/propose", body, on: parent.id });
@@ -190,7 +189,6 @@ function stepOffers(model: Model, set: SetSnapshot): Offer[] {
           ...(step.chair ? [hold(), offer("close the vote on", { ...about, event: "return_to_drafting", note: "Not yet." })] : []),
         ];
       if (step.kind !== "decided") return [];
-      const above = set.proposals.find((q) => q.id === p.parentId);
       return [
         offer("reopen", {
           ...about,
@@ -199,10 +197,7 @@ function stepOffers(model: Model, set: SetSnapshot): Offer[] {
           note: "Take it again.",
           reopens: reopensAbove(set, p).map((r) => r.decision),
         }),
-        // KNOWN 1 (pinned below): Fold in is offered over an amendment to this one that is undecided, or adopted and not folded.
-        ...(step.fold && above && !openAmendments(set, p).some((c) => !isDecided(set, c) || c.status === "adopted")
-          ? [offer("fold in", { expectedRev: p.revision }, `/api/proposal/${p.number}/fold`)]
-          : []),
+        ...(step.fold ? [offer("fold in", { expectedRev: p.revision }, `/api/proposal/${p.number}/fold`)] : []),
       ];
     }),
   );
@@ -295,10 +290,13 @@ async function send(model: Model, kind: string, offers: Offer[], pick: number): 
   if (!offers.length) return void count(`${kind}: nothing to do`);
   const o = offers[pick % offers.length]!;
   model.log.push(`${o.as.split("@")[0]}: ${o.label}`);
+  const before = o.path.endsWith("/fold") ? await read() : undefined;
+  const folding = before?.proposals.find((p) => p.id === o.on);
   const res = await kit.call(o.path, o.body, o.as, deps());
   const answer = await res.text();
-  // SPEC §5: Fold in may answer `409 fold-conflict` when the adopted text moved under both.
-  const conflict = o.path.endsWith("/fold") && res.status === 409 && answer.includes('"fold-conflict"');
+  // SPEC §5: Fold in may answer `409 fold-conflict` when the adopted text moved under both, the proposal still behind.
+  const conflict =
+    !!before?.proposals.find((p) => p.id === folding?.parentId)?.behind && res.status === 409 && answer.includes('"fold-conflict"');
   expect(res.ok || conflict, `offered but refused ${res.status} ${answer}\n${model.log.join("\n")}`).toBe(true);
   count(conflict ? "fold-conflict" : kind);
   if (kind === "people") {
@@ -510,72 +508,42 @@ async function replay(
 const filed = (m: Model, set: SetSnapshot) => fileOffers(m, set, 0, false);
 const amended = (m: Model, set: SetSnapshot) => amendOffers(m, set, 0, false);
 
-/**
- * A known bug, kept failing. Only `rule` may fail it: if `reach` cannot get to the bug any more, the test returns and so goes red,
- * as it does once the rule holds.
- */
-const pinned = <T>(name: string, reach: () => Promise<T>, rule: (at: T) => Promise<void>) =>
-  it.skipIf(workerd).fails(name, async () => {
-    let got: T;
-    try {
-      got = await reach();
-    } catch (e) {
-      console.error("the steps to a pinned bug no longer work", e);
-      return;
-    }
-    await rule(got);
-  });
+it.skipIf(workerd)("offers no Fold in over an unsettled amendment to the amendment", async () => {
+  const model = await begin([]);
+  await replay(model, [
+    ["file a proposal", filed],
+    ["amend #A", amended],
+    ["record adopted on #A.a1", stepOffers],
+    ["amend #A.a1", amended],
+  ]);
+  const set = await read();
+  const p = set.proposals.find((x) => x.id === "A.a1")!;
+  expect(stepOf(set, p, "chair")).toMatchObject({ kind: "decided", fold: false, first: { child: { id: "A.a1.a1" }, why: "decide" } });
+});
 
-// KNOWN 1: an amendment filed after A.a1 was adopted leaves Fold in on offer; the Worker answers 409 open-amendments (core/chairStep.ts stepOf).
-pinned(
-  "folds in whenever it offers to",
-  async () => {
-    const model = await begin([]);
-    await replay(model, [
-      ["file a proposal", filed],
-      ["amend #A", amended],
-      ["record adopted on #A.a1", stepOffers],
-      ["amend #A.a1", amended],
-    ]);
-    return read();
-  },
-  async (set) => {
-    const p = set.proposals.find((x) => x.id === "A.a1")!;
-    const step = stepOf(set, p, "chair");
-    if (step.kind !== "decided" || !step.fold) return;
-    const res = await kit.call(`/api/proposal/${p.number}/fold`, { set: SET, date: DAY, expectedRev: p.revision }, chairEmail, deps());
-    expect(res.status, await res.text()).toBe(200);
-  },
-);
-
-// KNOWN 2: an adopted amendment stays open when #A is withdrawn and still offers Amend (core/chairStep.ts amendable); Save answers parent-closed.
-pinned(
-  "accepts an amendment wherever it offers Amend",
-  async () => {
-    const model = await begin([]);
-    await replay(model, [
-      ["file a proposal", filed],
-      ["amend #A", amended],
-      ["record adopted on #A.a1", stepOffers],
-    ]);
-    const a = (await read()).proposals.find((x) => x.id === "A")!;
-    const res = await kit.call(
-      `/api/proposal/${a.number}/withdraw`,
-      { set: SET, date: DAY, expectedRev: a.revision, action: "withdraw", note: "Not now." },
-      chairEmail,
-      deps(),
-    );
-    expect(res.ok, await res.text()).toBe(true);
-    const set = await read();
-    const parent = set.proposals.find((x) => x.id === "A.a1")!;
-    return { parent, body: await draft(set, parent, 1, false) };
-  },
-  async ({ parent, body }) => {
-    if (!amendable(parent)) return;
-    const res = await kit.call("/api/propose", body, chairEmail, deps());
-    expect(res.ok, await res.text()).toBe(true);
-  },
-);
+it.skipIf(workerd)("offers no Amend under a withdrawn proposal", async () => {
+  const model = await begin([]);
+  await replay(model, [
+    ["file a proposal", filed],
+    ["amend #A", amended],
+    ["record adopted on #A.a1", stepOffers],
+  ]);
+  const a = (await read()).proposals.find((x) => x.id === "A")!;
+  const res = await kit.call(
+    `/api/proposal/${a.number}/withdraw`,
+    { set: SET, date: DAY, expectedRev: a.revision, action: "withdraw", note: "Not now." },
+    chairEmail,
+    deps(),
+  );
+  expect(res.ok, await res.text()).toBe(true);
+  const set = await read();
+  expect(
+    amendable(
+      set,
+      set.proposals.find((x) => x.id === "A.a1")!,
+    ),
+  ).toBe(false);
+});
 
 it.skipIf(workerd)("accepts whatever it offers, through any sequence of actions", { timeout: 1_200_000 }, async () => {
   ran.clear();

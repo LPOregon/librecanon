@@ -5,7 +5,7 @@ import { fmtDate } from "./format";
 import { waitingForSigners } from "./minority";
 import { plainLine } from "./outline";
 import { wentWith } from "./proposalActivity";
-import { heldOver, latestRecorded, standingState } from "./proposalView";
+import { foldBlock, heldOver, latestRecorded, standingState } from "./proposalView";
 import { plainBlanks } from "./redline";
 import type { ConsiderationEntry, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
 
@@ -79,16 +79,16 @@ export function agendaOf(set: SetSnapshot, today: string, snap?: Snapshot): stri
   return walk(undefined).filter((id) => wanted.has(id));
 }
 
-/** `items` with what came up since: each before the nearest thing it amends, else at the end. Nothing leaves or moves. */
-export function joinItems(set: SetSnapshot, items: string[], today: string, snap?: Snapshot): string[] {
-  const out = [...items];
-  for (const id of agendaOf(set, today, snap)) {
-    if (out.includes(id)) continue;
-    const above = ancestors(set, find(set, id)!).find((a) => out.includes(a.id));
-    out.splice(above ? out.indexOf(above.id) : out.length, 0, id);
-  }
-  return out;
+/** `items` with `id` among them: before the nearest thing it amends, else at the end. Nothing leaves or moves. */
+export function withItem(set: SetSnapshot, items: string[], id: string): string[] {
+  if (items.includes(id)) return items;
+  const above = ancestors(set, find(set, id)!).find((a) => items.includes(a.id));
+  return items.toSpliced(above ? items.indexOf(above.id) : items.length, 0, id);
 }
+
+/** `items` with what came up since. */
+export const joinItems = (set: SetSnapshot, items: string[], today: string, snap?: Snapshot): string[] =>
+  agendaOf(set, today, snap).reduce((out, id) => withItem(set, out, id), items);
 
 /** Which of its items the meeting still has to settle: not decided, not gone, and not put off past today in this meeting. */
 export function leftToDecide(set: SetSnapshot, m: Pick<Meeting, "items" | "since">, today: string, snap?: Snapshot): string[] {
@@ -114,7 +114,8 @@ export const decidedSince = (set: SetSnapshot, m: Meeting): number =>
 export function foldPending(set: SetSnapshot, id: string): boolean {
   const p = find(set, id);
   const parent = p && ownParent(set, p);
-  return !!parent && p.state === "open" && isDecided(set, p) && !against(set, p) && !isDecided(set, parent) && !parent.minorityReport;
+  if (!parent || p.state !== "open" || !isDecided(set, p) || against(set, p)) return false;
+  return !isDecided(set, parent) && !parent.minorityReport && !foldBlock(set, p);
 }
 
 /**

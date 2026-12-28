@@ -1759,8 +1759,8 @@ for (const state of ["open", "withdrawn"])
     await signIn(page, { name: AUTHOR });
     await page.goto("/#/birthday-party/p/1a");
     await expect(page.locator(".doc .hunk").first()).toContainText("The amendment's own wording.");
-    if (state === "withdrawn") return expect(page.getByText("No longer fits #1")).toHaveCount(0);
-    await expect(page.getByText("No longer fits #1")).toBeVisible();
+    if (state === "withdrawn") return expect(page.locator(".chip", { hasText: "No longer fits #1" })).toHaveCount(0);
+    await expect(page.locator(".chip", { hasText: "No longer fits #1" })).toBeVisible();
     await recordAction(page, "Update");
     const editor = page.getByRole("dialog");
     await expect(editor.getByLabel("Your wording").first()).toHaveValue(/The amendment's own wording\./);
@@ -1778,7 +1778,7 @@ test("an amendment in conflict with no wording to update it from is offered neit
   });
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/1a");
-  await expect(page.getByText("No longer fits #1")).toBeVisible();
+  await expect(page.locator(".chip", { hasText: "No longer fits #1" })).toBeVisible();
   const rail = page.getByRole("complementary", { name: "Actions and history" });
   await expect(rail.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   const more = rail.getByRole("button", { name: "More actions" });
@@ -2296,4 +2296,45 @@ test("a committee list that arrives late does not replace the one the Assign she
   const picker = page.getByRole("dialog", { name: "New author" });
   await expect(picker.getByRole("button", { name: "Bea New" })).toBeVisible();
   await expect(picker.getByRole("button", { name: "Ann Old" })).toHaveCount(0);
+});
+
+/** #4.2 with #4.3 as its amendment, and what `more` changes. */
+const amended = async (page: Page, id: string, more: (json: any) => void) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "4.3"), { parentId: "4.2", depth: 1 });
+    more(json);
+  });
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR, roles: { "birthday-party": "chair" } });
+  await page.goto(`/#/birthday-party/p/${id}`);
+  await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
+  // What waits in More is not on the page until it is opened.
+  const menu = aside(page).getByRole("button", { name: "More actions" });
+  await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  if (await menu.isVisible()) await menu.click();
+};
+const offered = (page: Page, name: string) => page.getByRole("button", { name, exact: true, includeHidden: true });
+
+test("an amendment under a withdrawn proposal is not offered Restore", async ({ page }) => {
+  await amended(page, "4.3", (json) => {
+    proposal(json, "4.2").state = "withdrawn";
+    proposal(json, "4.3").state = "withdrawn";
+  });
+  await expect(offered(page, "Comment")).not.toHaveCount(0);
+  await expect(offered(page, "Restore")).toHaveCount(0);
+});
+
+test("a proposal with a vote open on an amendment below is not offered Withdraw", async ({ page }) => {
+  await amended(page, "4.2", (json) => (proposal(json, "4.3").locked = true));
+  await expect(aside(page).getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  await expect(offered(page, "Withdraw")).toHaveCount(0);
+});
+
+test("an amendment behind, under a withdrawn grandparent, is not offered Update", async ({ page }) => {
+  await amended(page, "4.4", (json) => {
+    proposal(json, "4.2").state = "withdrawn";
+    Object.assign(proposal(json, "4.4"), { parentId: "4.3", depth: 2, behind: { onto: "4.3", result: "rebased" } });
+  });
+  await expect(offered(page, "Comment")).not.toHaveCount(0);
+  await expect(offered(page, "Update to the current text")).toHaveCount(0);
 });

@@ -1272,3 +1272,33 @@ test("the date and ballot name of one set's results are not offered in another",
   await expect(field(page, "4", "Decided at or by")).toHaveValue("");
   await expect(note(page, "4").getByRole("button", { name: /^Same as the last one/ })).toHaveCount(0);
 });
+
+/** #1 amends #2, and no longer fits it as it now reads. */
+const misfits = (json: any) => {
+  amends(json, "1", "2");
+  proposal(json, "1").behind = { onto: "2", result: "conflict", written: {} };
+};
+
+test("an amendment that no longer fits is not offered for adoption, and the note says why", async ({ page }) => {
+  await patch(page, (json) => {
+    misfits(json);
+    voteOpen(json, "1");
+  });
+  await mockWrites(page);
+  await openNote(page, "2");
+  await expect(step(page, "1")).toContainText("It no longer fits #2 as #2 now reads, so it can’t be adopted as written.");
+  await expect(button(page, "1", "Rejected")).toBeVisible();
+  await expect(button(page, "1", "Adopted")).toHaveCount(0);
+});
+
+test("adopted already, one that no longer fits has no Fold in and the proposal says to reopen it", async ({ page }) => {
+  await patch(page, (json) => {
+    misfits(json);
+    decided(json, "1", "adopted");
+  });
+  await mockWrites(page);
+  await openNote(page, "2");
+  await expect(step(page, "1").getByRole("button")).toHaveText(["Reopen"]);
+  await expect(step(page, "2")).toContainText("#1 is adopted but no longer fits #2 as #2 now reads. Reopen it first.");
+  await expect(step(page, "2").getByRole("button")).toHaveCount(0);
+});

@@ -55,6 +55,8 @@ export type SavedDraft = {
   /** What the passage was: a strike, or a renamed heading. */
   strike?: true;
   rename?: true;
+  /** `Seed.over`. */
+  over?: string[];
   /** "Remove this change" was pressed on this passage of an edit: it is not opened again, and the proposal's change there stays out. */
   removed?: true;
 };
@@ -74,6 +76,7 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
     const motionTarget = (v as { motionTarget?: unknown }).motionTarget;
     const filingKey = (v as { filingKey?: unknown }).filingKey;
     const autoTitle = (v as { autoTitle?: unknown }).autoTitle;
+    const over = (v as { over?: unknown }).over;
     const validSpan =
       Array.isArray(span) &&
       span.length === 2 &&
@@ -94,6 +97,7 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
       ...(typeof (v as { with?: unknown }).with === "string" && { with: (v as { with: string }).with }),
       ...((v as { strike?: unknown }).strike === true && { strike: true as const }),
       ...((v as { rename?: unknown }).rename === true && { rename: true as const }),
+      ...(Array.isArray(over) && over.every((x): x is string => typeof x === "string") && { over }),
       ...(typeof filingKey === "string" && FILING_KEY.test(filingKey) && { filingKey }),
       ...(Array.isArray(body) && {
         body: body.flatMap((b) =>
@@ -158,17 +162,26 @@ export const standsOn = ({ ground }: Pick<SavedDraft, "ground">, lines: readonly
   ground === undefined || (at.end <= lines.length && groundOf(lines, at) === ground);
 
 /**
- * The passages to open: the `asked` ones, each replaced by a `kept` one that holds it unless it brings words or a strike of its own,
- * and the kept ones elsewhere. `aside`: kept ones that only overlap what is open, so they cannot stand beside it.
+ * The passages to open: the `asked` ones and the `kept` ones. A kept one takes the place of the asked ones it touches when it holds them
+ * all and may replace each: not a strike, new section or rename, and words asked for only where it was made over them (`over`).
+ * `aside`: kept ones that touch what is open and may not replace it, so they cannot stand beside it.
  */
 export function withKept(asked: readonly Seed[], kept: readonly Seed[]): { open: Seed[]; aside: Seed[] } {
-  const holds = (k: Seed, s: Seed) => !k.section && k.start <= s.start && s.end <= k.end && touches(k, s);
-  const open = new Set(
-    asked.map((s) => (s.text !== undefined || s.strike || s.section || s.rename ? s : (kept.find((k) => holds(k, s)) ?? s))),
-  );
+  const replaces = (k: Seed, s: Seed) =>
+    asked.includes(s) &&
+    !(k.section || s.section || s.strike || s.rename) &&
+    k.start <= s.start &&
+    s.end <= k.end &&
+    (s.text === undefined || !!k.over?.includes(s.text));
+  let open = [...asked];
   const aside: Seed[] = [];
-  for (const k of kept) if (!open.has(k)) [...open].some((o) => touches(o, k)) ? aside.push(k) : open.add(k);
-  return { open: [...open], aside };
+  for (const k of kept) {
+    const under = open.filter((o) => touches(o, k));
+    if (!under.every((s) => replaces(k, s))) aside.push(k);
+    // In the place of the first one it takes in: Title and sections are kept with the first passage.
+    else open = under.length ? open.flatMap((o) => (o === under[0] ? [k] : under.includes(o) ? [] : [o])) : [...open, k];
+  }
+  return { open, aside };
 }
 
 /** The person has typed something that differs from the wording it replaces (`current`). */

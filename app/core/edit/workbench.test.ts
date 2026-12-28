@@ -703,6 +703,51 @@ describe("passage comparison", () => {
     });
   });
 
+  describe("a removal that meets another, or a change the merge trims a blank edge from, stays the target's", () => {
+    const text = "Zero.\n\nOne.\nTwo.\n\nThree.\nFour.";
+    const strikesOne = fake("S", [[2, 3, []]]);
+    const compare = (T: SnapProposal, typed: string, end: number) =>
+      cmp({ set: noticeSet([T, strikesOne], text), ids: ["S"], range: [0, 7], target: T, typed: { text: typed, targetSpan: [0, end] } });
+    it("two strikes in one paragraph", () => {
+      const c = compare(fake("T", [[3, 4, []]]), "Zero.\n\nOne.\n\nThree changed. Four.", 6);
+      expect(mergedOf(c)).toEqual([
+        { from: ["S"], lines: [] },
+        { from: ["T"], lines: [] },
+        { from: [LOCAL], lines: ["Three changed."] },
+      ]);
+    });
+    it.each([
+      ["before it", ["", "New two."], "Zero.\n\nOne.\n\nNew two.\n\nThree.\nFour changed.", 8],
+      ["after it", ["New two.", ""], "Zero.\n\nOne.\nNew two.\n\n\nThree.\nFour changed.", 8],
+    ])("a replacement that brings its own blank line %s", (_, lines, typed, end) => {
+      const c = compare(fake("T", [[3, 4, lines]]), typed, end);
+      expect(mergedOf(c)).toEqual([
+        { from: ["S"], lines: [] },
+        { from: ["T"], lines: ["New two."] },
+        { from: [LOCAL], lines: ["Four changed."] },
+      ]);
+    });
+    it("but joining the paragraphs around the target's strike is the member's", () => {
+      const T = fake("T", [[3, 4, []]]);
+      const c = cmp({
+        set: noticeSet([T], text),
+        ids: [],
+        range: [0, 7],
+        target: T,
+        typed: { text: "Zero.\n\nOne. Three. Four.", targetSpan: [0, 6] },
+      });
+      expect(c.contributors).toContain(LOCAL);
+    });
+    it("but a strike the member made there stays theirs", () => {
+      const c = compare(fake("T", [[6, 7, ["Four new."]]]), "Zero.\n\nOne.\n\nThree.\nFour new.", 7);
+      expect(mergedOf(c)).toEqual([
+        { from: ["S"], lines: [] },
+        { from: [LOCAL], lines: [] },
+        { from: ["T"], lines: ["Four new."] },
+      ]);
+    });
+  });
+
   it("equal sentences at different offsets stay separate changes", () => {
     const A = fake("A", [[0, 1, ["Give written notice."]]]);
     const s = noticeSet([A], "Give notice.\nMiddle.\nGive notice.\nEnd.");

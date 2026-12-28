@@ -2,7 +2,7 @@
   // The meeting's bar (SPEC §5): one agenda item at a time, with the chair's step on it. Where the chair is, is kept in this browser; the rest is the record.
   import { onMount, tick, untrack } from "svelte";
   import { isDecided, standingDecision } from "../core/decision";
-  import { decidedSince, foldPending, joinItems, lastEvent, leftToDecide, undoable, type Meeting } from "../core/meeting";
+  import { decidedSince, foldPending, joinItems, lastEvent, leftToDecide, undoable, withItem, type Meeting } from "../core/meeting";
   import { heldOver, standingState } from "../core/proposalView";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
@@ -129,7 +129,8 @@
   const move = (cur: string | null) => {
     agenda = false;
     refused = null;
-    onKeep({ ...m, cur });
+    // One decided before the meeting is not on the agenda until the chair goes to it.
+    onKeep({ ...m, cur, ...(cur !== null && { items: withItem(set, m.items, cur) }) });
     return toHead();
   };
 

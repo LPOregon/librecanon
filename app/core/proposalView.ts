@@ -1,7 +1,7 @@
 // What the proposal screen derives from the snapshot alone: which statuses a role may set, which decisions a reconsideration
 // reopens, which amendments still await folding. Pure: the screen and its sheets call these with the same inputs.
 import { boundWording, droppedByReopening, isDecided, placedAnew, standingDecision } from "./decision";
-import { effectiveText, ownParent } from "./edit/draft";
+import { effectiveText, misfit, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
 import { articlesTouched, mergeDocument, subUnitOf } from "./compute";
 import { unitWords } from "./edit/sections";
@@ -91,6 +91,30 @@ export function foldState(set: SetSnapshot, children: SnapProposal[]): { unfolde
     unfolded: children.filter((c) => c.state === "open" && foldable(c)),
     undecided: children.filter((c) => c.state === "open" && !isDecided(set, c)),
   };
+}
+
+/** The direct amendments to `p` still open, in id order. */
+export const openAmendments = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
+  set.proposals
+    .filter((c) => c.parentId === p.id && c.state === "open")
+    .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+
+/** An amendment to settle before something else can go on, and how: decide it, withdraw it when its change is already in the wording (`empty`),
+ *  fold it, or reopen one that no longer fits. */
+export type First = { child: SnapProposal; why: "decide" | "empty" | "fold" | "misfit" };
+
+/** How the undecided amendment `child` is settled: one with nothing left to change is offered no vote (SPEC §5). */
+export const toSettle = (child: SnapProposal): First => ({
+  child,
+  why: !child.locked && child.behind?.result === "empty" ? "empty" : "decide",
+});
+
+/** What keeps the amendment `p` from being folded (SPEC §5): the deepest amendment below still to settle, or `p` itself. */
+export function foldBlock(set: SetSnapshot, p: SnapProposal): First | null {
+  const { unfolded, undecided } = foldState(set, openAmendments(set, p));
+  const next = unfolded[0] ?? undecided[0];
+  if (next) return foldBlock(set, next) ?? (unfolded[0] ? { child: next, why: "fold" } : toSettle(next));
+  return isDecided(set, p) && misfit(set, p) ? { child: p, why: "misfit" } : null;
 }
 
 export const decidedTitle = (e: StatusEntry): string => (e.date ? `Wording decided ${fmtDate(e.date)}` : "Wording decided");

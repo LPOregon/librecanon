@@ -1568,6 +1568,94 @@ test("striking a section keeps the words typed in it, and strikes one nothing wa
   expect(sent[0]!.body["changes"][0].text).toContain("Resignation, reworded.");
 });
 
+/** #4.2 no longer fits the adopted text, so Update opens on the wording it had written: one seeded passage, `old` in `section`. */
+const seededUpdate = async (
+  page: import("@playwright/test").Page,
+  old = "A quorum of the Executive Committee is one-fourth of its members.",
+  section = "Sec. 5. Meetings",
+) => {
+  await patch(page, (json) => {
+    const base: string = birthdayParty(json).documents[0].base.text;
+    const at = base.split("\n").indexOf(old);
+    const p = proposal(json, "4.2");
+    p.behind = { onto: "adopted", result: "conflict", written: { bylaws: { base, edits: [[at, at + 1, ["Opened wording."]]] } } };
+    p.edits = { bylaws: [] };
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Update");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  const addSection = async (name: "Strike this section" | "Change this section") => {
+    await dialog.getByRole("button", { name: "Add another change" }).click();
+    await chooseSection(dialog.getByRole("group", { name: "Add another change" }), section);
+    await dialog.getByRole("button", { name, exact: true }).click();
+  };
+  const box = dialog.getByLabel("Your wording");
+  await expect(box).toHaveValue(/Opened wording\./);
+  return { sent, dialog, box, addSection, title: dialog.getByLabel("Title", { exact: true }), why: dialog.getByLabel("Why?") };
+};
+const draftKeys = (page: import("@playwright/test").Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")));
+
+test("a strike of wording the editor opened with goes through, and a reload keeps it with the Title and Why", async ({ page }) => {
+  const { sent, dialog, box, addSection, title, why } = await seededUpdate(page);
+  await title.fill("Meetings, struck.");
+  await addSection("Strike this section");
+  await expect(dialog.getByText("Struck the passage you chose.")).toBeVisible();
+  await why.fill("The rule is not needed.");
+  await page.reload();
+  await recordAction(page, "Update");
+  await expect(box).toHaveCount(1);
+  await expect(box).toHaveValue("");
+  await expect(title).toHaveValue("Meetings, struck.");
+  await expect(why).toHaveValue("The rule is not needed.");
+  await expect(dialog.getByText("A passage you struck has changed since")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["title"]).toBe("Meetings, struck.");
+  expect(sent[0]!.body["sections"]).toContainEqual({ heading: "Justification", text: "The rule is not needed." });
+  expect(sent[0]!.body["changes"][0].text).not.toContain("### Sec. 5. Meetings");
+  expect(sent[0]!.body["changes"][0].text).not.toContain("Opened wording.");
+  await expect(dialog).toHaveCount(0);
+  expect(await draftKeys(page)).toEqual([]);
+});
+
+test("a box widened over wording the editor opened with is kept over a reload with the Title and Why", async ({ page }) => {
+  const { sent, dialog, box, addSection, title, why } = await seededUpdate(
+    page,
+    "(b) Matters sent to it by an annual convention resolution or by most of the Executive Committee's members; and",
+    "Sec. 4. Jurisdiction",
+  );
+  await title.fill("Every case, heard.");
+  await addSection("Change this section");
+  await expect(dialog.getByText("Widened to take in the passage you chose.")).toBeVisible();
+  await expect(box).toHaveValue(/Every disciplinary case[\s\S]*Opened wording\./);
+  await box.fill((await box.inputValue()).replace("Every disciplinary case", "Every case"));
+  await why.fill("No case is left out.");
+  await page.reload();
+  await recordAction(page, "Update");
+  await expect(box).toHaveCount(1);
+  await expect(box).toHaveValue(/Every case[\s\S]*Opened wording\./);
+  await expect(title).toHaveValue("Every case, heard.");
+  await expect(why).toHaveValue("No case is left out.");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["title"]).toBe("Every case, heard.");
+  expect(sent[0]!.body["changes"][0].text).toContain("Every case");
+  expect(sent[0]!.body["changes"][0].text).toContain("Opened wording.");
+  await expect(dialog).toHaveCount(0);
+  expect(await draftKeys(page)).toEqual([]);
+});
+
+test("typing in wording the editor opened with still refuses the strike", async ({ page }) => {
+  const { dialog, box, addSection } = await seededUpdate(page);
+  await box.fill("Typed over the opened wording.");
+  await addSection("Strike this section");
+  await expect(dialog.getByText("You have typed in this passage. Put its wording back as it was first, then strike it.")).toBeVisible();
+  await expect(box).toHaveValue("Typed over the opened wording.");
+});
+
 test("Put it back is still there after a refused save", async ({ page }) => {
   await twoChanges(page);
   const sent = await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "text-unchanged" }, times: 1 }]);

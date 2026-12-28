@@ -33,7 +33,8 @@
   import { isAhead, leftToDecide, minutesOf, minutesText, readMeeting, type Meeting } from "../../core/meeting";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
-  import { effectiveText, staleDrafts, unsentDraftAt, unsentDrafts, waitsFor } from "../../core/edit/draft";
+  import { votedBelow } from "../../core/chairStep";
+  import { effectiveText, openAbove, staleDrafts, unsentDraftAt, unsentDrafts, waitsFor } from "../../core/edit/draft";
   import { readDraft } from "../../core/edit/passage";
   import { selectionActions } from "../popoverActions";
   import { changedSeeds, highlightIn, touchesHunk, type Seed } from "../../core/edit/selection";
@@ -1933,7 +1934,7 @@
                             {#if p.state === "withdrawn"}<span class="yours-tag">· withdrawn</span>{/if}
                           </span>
                         </span>
-                        {#if p.state === "withdrawn" && cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
+                        {#if p.state === "withdrawn" && cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "") && openAbove(set, p)}
                           <button
                             type="button"
                             class="btn is-plain"
@@ -2087,7 +2088,9 @@
                       problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
                       own={isOwn(p, typist)}
                       waits={(q) => waitsFor(set, q, typist)}
-                      onWithdraw={isOwn(p, typist) && p.state === "open" && !p.locked ? () => void setWithdrawn(p, "withdraw") : undefined}
+                      onWithdraw={isOwn(p, typist) && p.state === "open" && !p.locked && !votedBelow(set, p)
+                        ? () => void setWithdrawn(p, "withdraw")
+                        : undefined}
                       byPage={withdrawsOnPage(p)}
                       onChange={!offIds.has(p.id) && typeOn(set, p, cur.id, wordingRange(p, u), typist)
                         ? () => void changeWording(p, ...wordingRange(p, u))

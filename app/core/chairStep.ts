@@ -1,24 +1,38 @@
 // What the chair's step offers on a proposal, and what its note says to everyone (SPEC §5). Pure.
 import { countOf, isDecided, mannerText, standingDecision, tallyWords, voteOpen } from "./decision";
-import { effectiveText, ownParent, thirdDegreeWarning } from "./edit/draft";
+import { effectiveText, misfit, openAbove, ownParent, retypable, thirdDegreeWarning } from "./edit/draft";
 import { fmtDate } from "./format";
 import { IN_ERROR } from "./meeting";
 import { rebase, splitlines } from "./merge/merge";
-import { ballotLabel, eligibleStatuses, foldState, heldNow, heldOver, heldWords, reopensAbove, standingState } from "./proposalView";
+import {
+  ballotLabel,
+  eligibleStatuses,
+  foldBlock,
+  foldState,
+  heldNow,
+  heldOver,
+  heldWords,
+  openAmendments,
+  reopensAbove,
+  standingState,
+  toSettle,
+  type First,
+} from "./proposalView";
 import type { SetSnapshot, SnapProposal, StatusDef, StatusEntry } from "./snapshot";
 
 export type Step =
   | { kind: "none" }
-  | { kind: "first"; child: SnapProposal; why: "fold" | "decide" }
+  | ({ kind: "first" } & First)
   | { kind: "closed"; reopens: Array<{ id: string; decision: number }> }
   | { kind: "open"; chair: boolean; outcomes: StatusDef[]; reopens: Array<{ id: string; decision: number }> }
-  | { kind: "decided"; standing: StatusEntry; count: { yes: number; no: number; abstain: number } | null; fold: boolean };
-
-/** The direct amendments to `p` still open, in id order. */
-export const openAmendments = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
-  set.proposals
-    .filter((c) => c.parentId === p.id && c.state === "open")
-    .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  | {
+      kind: "decided";
+      standing: StatusEntry;
+      count: { yes: number; no: number; abstain: number } | null;
+      fold: boolean;
+      /** The amendment below that has to be settled before this one can be folded. */
+      first?: First | undefined;
+    };
 
 /**
  * The pending amendments that `next` as `p`'s wording of `docId` puts out of date (SPEC §5): not one already behind or decided (folding
@@ -42,13 +56,26 @@ export const reopenedWhy = (p: SnapProposal): string => {
 
 /** Whether a further amendment may be filed under `p` (SPEC §5); who may file one is the caller's to check.
  *  None under a proposal that is behind: Save would refuse it until the proposal is updated. */
-export const amendable = (p: SnapProposal): boolean =>
-  p.state === "open" && p.passedFirst === undefined && !p.minorityReport && !p.behind && !thirdDegreeWarning(p.depth);
+export const amendable = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.state === "open" && openAbove(set, p) && p.passedFirst === undefined && !p.minorityReport && !p.behind && !thirdDegreeWarning(p.depth);
 
-/** Whether everything `p` amends is still open; under a folded, withdrawn or closed one its record stays as it is (SPEC §5). */
-const openAbove = (set: SetSnapshot, p: SnapProposal): boolean => {
-  const parent = ownParent(set, p);
-  return !parent || (parent.state === "open" && openAbove(set, parent));
+/** What is left to do with a decided amendment or proposal whose earlier text moved under it (SPEC §5). */
+export const refitDecided = (p: SnapProposal): string =>
+  retypable(p)
+    ? "This was decided on the earlier text. To fit it to the new one: the chair chooses Reopen, then Close the vote, which sets the decision aside; its author chooses Update and fits the wording by hand; the chair then records the committee’s decision on the fitted wording (Record a decision already made)."
+    : "This was decided on the earlier text, and its wording there cannot be read, so it cannot be fitted to the new one. The chair chooses Reopen, then Close the vote, which sets the decision aside; it can then be withdrawn.";
+
+/** What a step says of an amendment that no longer fits, with only the ways out its page offers (SPEC §5); "" when it fits. */
+export const misfitWords = (set: SetSnapshot, p: SnapProposal): string => {
+  if (!misfit(set, p)) return "";
+  const rejectable = eligibleStatuses(set, p, "chair").decided.some((s) => s.enables_fold !== true);
+  const withdraw = p.locked ? "close the vote and withdraw it" : "withdraw it";
+  const out = retypable(p)
+    ? `To fit it, the chair chooses Record as agreed wording${p.locked ? "" : ", or its author chooses Update"}.`
+    : rejectable
+      ? `Reject it, or ${withdraw}.`
+      : `${withdraw[0]!.toUpperCase()}${withdraw.slice(1)}.`;
+  return `It no longer fits #${p.parentId} as #${p.parentId} now reads, so it can’t be adopted as written. ${out}`;
 };
 
 /** Every proposal written on `p`'s wording, at any depth. */
@@ -62,30 +89,34 @@ export const votedBelow = (set: SetSnapshot, p: SnapProposal): SnapProposal | un
 /** `meeting`: the bar records in one step, so an item with nothing above it to reopen needs no open vote first (SPEC §5). */
 export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefined, meeting = false): Step => {
   const chair = role === "chair";
-  const outcomes = eligibleStatuses(set, p, role).decided;
-  if (p.state !== "open" || !openAbove(set, p) || (!chair && !outcomes.length)) return { kind: "none" };
+  const all = eligibleStatuses(set, p, role).decided;
+  if (p.state !== "open" || !openAbove(set, p) || (!chair && !all.length)) return { kind: "none" };
+  // Adopting one that cannot be folded would only be refused at the fold, so it is not offered.
+  const outcomes = misfit(set, p) ? all.filter((s) => s.enables_fold !== true) : all;
   if (isDecided(set, p)) {
     const standing = standingDecision(set, p);
     if (!standing || !chair) return { kind: "none" };
     const parent = ownParent(set, p);
-    const fold =
+    const adopted =
       set.config.statuses.find((s) => s.id === p.status)?.enables_fold === true &&
       parent !== undefined &&
       !isDecided(set, parent) &&
       !parent.minorityReport;
-    return { kind: "decided", standing, count: countOf(standing).tally ?? null, fold };
+    const block = adopted ? foldBlock(set, p) : null;
+    const first = block && block.child !== p ? block : undefined;
+    return { kind: "decided", standing, count: countOf(standing).tally ?? null, fold: adopted && !block, first };
   }
   if (!chair && !p.locked) return { kind: "none" };
   // What it would change already reads that way, so there is nothing to vote on.
   if (!p.locked && p.behind?.result === "empty") return { kind: "none" };
   const { unfolded, undecided } = foldState(set, openAmendments(set, p));
-  if (unfolded[0]) return { kind: "first", child: unfolded[0], why: "fold" };
+  if (unfolded[0]) return { kind: "first", ...(foldBlock(set, unfolded[0]) ?? { child: unfolded[0], why: "fold" }) };
   // Adopting an amendment folds it, which would strand an undecided one below, so there a held-over one blocks as well.
   // An open vote anywhere below blocks too, held over or not: the Worker refuses a result here as `amendment-pending`.
   // One this wording already holds waits for nothing, except below an amendment, whose folding the Worker refuses over any undecided one.
   const blocking =
     undecided.find((c) => p.parentId !== undefined || (!heldNow(set, c) && c.behind?.result !== "empty")) ?? votedBelow(set, p);
-  if (blocking) return { kind: "first", child: blocking, why: "decide" };
+  if (blocking) return { kind: "first", ...(foldBlock(set, blocking) ?? toSettle(blocking)) };
   const reopens = reopensAbove(set, p);
   if (p.locked || (meeting && !reopens.length)) return { kind: "open", chair, outcomes, reopens };
   return { kind: "closed", reopens };

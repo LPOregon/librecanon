@@ -1176,3 +1176,54 @@ for (const [name, viewport] of [
     for (const now of [fold!, reopen!]) expect(now.x).toBeGreaterThanOrEqual(was.x + was.width);
     expect(reopen!.y).toBe(fold!.y);
   });
+
+test("an adopted amendment with one still undecided below it is not folded, and both steps name that one", async ({ page }) => {
+  const world = await record(page, ["1", "1a", "1b", "2"], (json) => {
+    Object.assign(proposal(json, "1b"), { parentId: "1a", depth: 2 });
+    adoptedAgainst(json, "1a", "adopted");
+  });
+  await start(page);
+  await press(page, "Next item");
+  await expect(what(page)).toContainText("#1a");
+  await expect(bar(page)).toContainText("Decide #1b first: it changes this proposal.");
+  await expect(bar(page).getByRole("button", { name: "Fold in", exact: true })).toHaveCount(0);
+  await expect(bar(page).getByRole("button", { name: "Reopen", exact: true })).toBeVisible();
+  await press(page, "Next item");
+  await expect(what(page)).not.toContainText("amendment");
+  await expect(bar(page)).toContainText("Decide #1b first: it changes #1a.");
+  await expect(bar(page).getByRole("button", { name: "Fold in", exact: true })).toHaveCount(0);
+  expect(world.paths()).toEqual([]);
+});
+
+const noLongerFits = (json: any) => (proposal(json, "1a").behind = { onto: "1", result: "conflict", written: {} });
+
+test("an amendment that no longer fits is not offered for adoption in the bar, which links to its page", async ({ page }) => {
+  await record(page, ["1", "1a", "2"], noLongerFits);
+  await start(page);
+  await expect(bar(page)).toContainText("It no longer fits #1 as #1 now reads, so it can’t be adopted as written.");
+  await expect(bar(page).getByRole("button", { name: "Rejected", exact: true })).toBeVisible();
+  await expect(bar(page).getByRole("button", { name: "Adopted", exact: true })).toHaveCount(0);
+  await expect(bar(page).getByRole("link", { name: "Open #1a", exact: true })).toHaveAttribute("href", "#/birthday-party/p/1a");
+});
+
+test("adopted already, one that no longer fits is reopened from the proposal's step, not folded", async ({ page }) => {
+  const world = await record(page, ["1", "1a", "2"], (json) => {
+    noLongerFits(json);
+    adoptedAgainst(json, "1a", "adopted");
+  });
+  await start(page);
+  await expect(bar(page)).toContainText("#1a is adopted but no longer fits #1 as #1 now reads. Reopen it first.");
+  await expect(bar(page).getByRole("button", { name: "Fold in", exact: true })).toHaveCount(0);
+  await press(page, "Go to #1a");
+  await expect(what(page)).toContainText("#1a");
+  await expect(bar(page)).toContainText("This was decided on the earlier text.");
+  await expect(bar(page).getByRole("button", { name: "Reopen", exact: true })).toBeVisible();
+  await expect(bar(page).getByRole("button", { name: "Fold in", exact: true })).toHaveCount(0);
+  // It was decided before the meeting, so it joins the agenda here, before what it amends, and a reload keeps the place.
+  await expect(bar(page)).toContainText("Item 1 of 3");
+  await page.reload();
+  await expect(what(page)).toContainText("#1a");
+  await press(page, "Next item");
+  await expect(what(page)).not.toContainText("amendment");
+  expect(world.paths()).toEqual([]);
+});

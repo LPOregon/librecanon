@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { amendable, openAmendments, outdatedBy, recordLines, reopenedWhy, stepOf } from "./chairStep";
+import { amendable, misfitWords, outdatedBy, recordLines, reopenedWhy, stepOf } from "./chairStep";
 import { effectiveText } from "./edit/draft";
+import { openAmendments } from "./proposalView";
 import { splitlines } from "./merge/merge";
 import type { SetSnapshot, Snapshot, SnapProposal, StatusEntry } from "./snapshot";
 
@@ -298,10 +299,100 @@ test("the pending amendments a new wording of their parent puts out of date", ()
 });
 
 test("a proposal that is behind takes no amendment, since Save refuses one", () => {
-  const behind = (result: "conflict" | "rebased") => of(patched({ "3": { behind: { onto: "adopted", result } } }), "3");
-  expect([amendable(of(patched(), "3")), amendable(behind("rebased")), amendable(behind("conflict"))]).toEqual([true, false, false]);
+  const behind = (result: "conflict" | "rebased") => patched({ "3": { behind: { onto: "adopted", result } } });
+  expect([patched(), behind("rebased"), behind("conflict")].map((set) => amendable(set, of(set, "3")))).toEqual([true, false, false]);
 });
 
 test("a bare ballot number is named as a ballot on the decided line", () => {
   expect(lines(decided("recommended", { ballot: "7" })).lines.join(" ")).toContain("Decided 20 Dec 2026, ballot 7.");
+});
+
+/** #1b amends #1a, which amends #1. */
+const under1a = (patch: Partial<SnapProposal> = {}): Partial<SnapProposal> => ({ parentId: "1a", ...patch });
+
+test("Fold in waits for every amendment to the amendment, save a rejected one", () => {
+  const at = (b: Partial<SnapProposal>) => step({ "1a": decided("adopted"), "1b": under1a(b) }, "1a");
+  expect(at({})).toMatchObject({ kind: "decided", fold: false, first: { child: { id: "1b" }, why: "decide" } });
+  expect(at(decided("adopted"))).toMatchObject({ kind: "decided", fold: false, first: { child: { id: "1b" }, why: "fold" } });
+  expect(at(decided("rejected"))).toMatchObject({ kind: "decided", fold: true, first: undefined });
+});
+
+test("the proposal's step names the deepest amendment still unsettled", () => {
+  const at = (b: Partial<SnapProposal>) => step({ "1a": decided("adopted"), "1b": under1a(b) }, "1");
+  expect(at({})).toMatchObject({ kind: "first", child: { id: "1b" }, why: "decide" });
+  expect(at(decided("adopted"))).toMatchObject({ kind: "first", child: { id: "1b" }, why: "fold" });
+  expect(at(decided("rejected"))).toMatchObject({ kind: "first", child: { id: "1a" }, why: "fold" });
+});
+
+test("nothing is amended under a proposal withdrawn above", () => {
+  const at = (state: SnapProposal["state"]) => {
+    const set = patched({ "1": { state }, "1b": under1a() });
+    return amendable(set, of(set, "1b"));
+  };
+  expect([at("open"), at("withdrawn")]).toEqual([true, false]);
+});
+
+const conflict: Partial<SnapProposal> = { behind: { onto: "3", result: "conflict", written: {} } };
+/** What can be recorded, the vote open or not ("Record a decision already made"). */
+const ids = (patches: Record<string, Partial<SnapProposal>>, id: string) => {
+  const set = patched(patches);
+  const s = stepOf(set, of(set, id), "chair", true);
+  return s.kind === "open" ? s.outcomes.map((o) => o.id) : [];
+};
+
+test("an amendment that no longer fits is not offered for adoption, before the vote or during it", () => {
+  for (const vote of [{}, { locked: true }]) {
+    const patches = { "3a": { ...conflict, ...vote } };
+    expect(ids(patches, "3a")).toEqual(["rejected"]);
+    const set = patched(patches);
+    expect(misfitWords(set, of(set, "3a"))).toContain("It no longer fits #3 as #3 now reads");
+  }
+});
+
+test("adopted already, it has no Fold in, and the proposal's step says to reopen it", () => {
+  const patches = { "3a": { ...conflict, ...decided("adopted") } };
+  expect(step(patches, "3a")).toMatchObject({ kind: "decided", fold: false, first: undefined });
+  expect(step(patches, "3")).toMatchObject({ kind: "first", child: { id: "3a" }, why: "misfit" });
+});
+
+test("while the proposal is itself behind, adoption stays offered", () => {
+  const patches = { "3": { behind: { onto: "adopted" as const, result: "rebased" as const } }, "3a": conflict };
+  expect(ids(patches, "3a")).toContain("adopted");
+});
+
+test("a recorder who is not the chair is not offered it either, and with no other result there is none", () => {
+  const set = patched({ "3a": { ...conflict, locked: true } });
+  const only = (roles: string[], statuses = set.config.statuses) => ({
+    ...set,
+    config: { ...set.config, statuses: statuses.map((s) => (s.decided ? { ...s, roles } : s)) },
+  });
+  const teller = only(["chair", "teller"]);
+  expect(stepOf(teller, of(teller, "3a"), "teller")).toMatchObject({ kind: "open", chair: false, outcomes: [{ id: "rejected" }] });
+  const adoptOnly = only(
+    ["chair"],
+    set.config.statuses.filter((s) => s.id !== "rejected"),
+  );
+  expect(stepOf(adoptOnly, of(adoptOnly, "3a"), "chair")).toMatchObject({ kind: "open", outcomes: [] });
+});
+
+test("what cannot be refitted is rejected or withdrawn, and only what is offered is named", () => {
+  const words = (locked: boolean, statuses?: SetSnapshot["config"]["statuses"]) => {
+    const set = patched({ "3a": { behind: { onto: "3", result: "conflict" }, locked } });
+    return misfitWords(statuses ? { ...set, config: { ...set.config, statuses } } : set, of(set, "3a"));
+  };
+  const adoptOnly = patched().config.statuses.filter((s) => s.id !== "rejected");
+  expect(words(false)).toMatch(/ Reject it, or withdraw it\.$/);
+  expect(words(true)).toMatch(/ Reject it, or close the vote and withdraw it\.$/);
+  expect(words(false, adoptOnly)).toMatch(/ Withdraw it\.$/);
+  expect(words(true, adoptOnly)).toMatch(/ Close the vote and withdraw it\.$/);
+});
+
+test("an amendment whose change is already in the wording is withdrawn, not decided", () => {
+  const empty = under1a({ behind: { onto: "1a", result: "empty" } });
+  expect(step({ "1a": decided("adopted"), "1b": empty }, "1a")).toMatchObject({ first: { child: { id: "1b" }, why: "empty" } });
+  expect(step({ "1b": { ...empty, locked: true } }, "1a")).toMatchObject({ child: { id: "1b" }, why: "decide" });
+});
+
+test("an undecided amendment waiting for its own is passed over for that one", () => {
+  expect(step({ "1b": under1a() }, "1")).toMatchObject({ kind: "first", child: { id: "1b" }, why: "decide" });
 });

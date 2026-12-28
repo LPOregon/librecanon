@@ -73,8 +73,8 @@
     waitingForSigners,
   } from "../../core/minority";
   import Seg from "../Seg.svelte";
-  import { amendable } from "../../core/chairStep";
-  import { effectiveText, newBaseText, ownParent, retypable, waitsFor, workingText } from "../../core/edit/draft";
+  import { amendable, refitDecided, votedBelow } from "../../core/chairStep";
+  import { effectiveText, newBaseText, openAbove, ownParent, retypable, waitsFor, workingText } from "../../core/edit/draft";
   import { acceptSeeds, changedSeeds, openingSeeds, refiledSeeds, refiledTitle } from "../../core/edit/selection";
   import { changedPhrase, suggestionSpan, suggestionText } from "../../core/edit/proposalSuggestion";
   import { AMEND_HINT, SUGGEST_HINT, selectionActions } from "../popoverActions";
@@ -335,6 +335,7 @@
   const parent = $derived(p ? ownParent(set, p) : undefined);
   const parentClosed = $derived(parent !== undefined && parent.state !== "open");
   const parentBehind = $derived(!parentClosed && parent?.behind !== undefined);
+  const closedAbove = $derived(!!p && !openAbove(set, p));
   /** What is left to do with one that Update cannot bring along (SPEC §5). */
   const behindNote = $derived.by(() => {
     if (!p?.behind || p.state !== "open" || lapsed || (p.locked && !isDecided(set, p))) return "";
@@ -346,9 +347,7 @@
           : "Nothing is left to decide. Its author or the chair can withdraw it.";
     if (p.behind.result === "rebased")
       return isDecided(set, p) ? "The decision stays: the wording is restated on the new text, not changed." : "";
-    return isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport
-      ? "This was decided on the earlier text. To fit it to the new one: the chair chooses Reopen, then Close the vote, which sets the decision aside; its author chooses Update and fits the wording by hand; the chair then records the committee’s decision on the fitted wording (Record a decision already made)."
-      : "";
+    return isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport ? refitDecided(p) : "";
   });
   // What Edit and Amend wait for, in the words Save refuses them with (SPEC §5). A conflict is said by the badge: no update to wait for.
   const waits = $derived(p ? waitsFor(set, p, { name: $session?.name, mayPropose: proposing, redacted }) : "");
@@ -403,7 +402,7 @@
   };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const decidedLock = $derived(p !== undefined && p.locked && decided);
-  const canAmend = $derived(!!p && inCommittee && proposing && amendable(p));
+  const canAmend = $derived(!!p && inCommittee && proposing && amendable(set, p));
   // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item that is not a minority report, can record it.
   const records = $derived(isChair && !decidedLock && record === null);
   let privateDiscussion = $state.raw<PassageRecord | null>(null);
@@ -438,7 +437,7 @@
       (!proposal.locked || decidedLock) &&
       proposal.behind?.result === "rebased" &&
       !parentBehind &&
-      !parentClosed
+      !closedAbove
         ? {
             label: UPDATE,
             run: () => {
@@ -542,13 +541,13 @@
       list.push({ label: "Record a placement vote", run: () => decisionSheets?.openPlacement() });
     if (isChair && open && !decidedLock && !proposal.minorityReport && competingChoices(set, proposal, proposal.alternatives).length > 0)
       list.push({ label: "Competing versions", run: () => decisionSheets?.openAlternatives() });
-    if ((isAuthor || isChair) && open && !proposal.locked)
+    if ((isAuthor || isChair) && open && !proposal.locked && !votedBelow(set, proposal))
       list.push({
         label: "Withdraw",
         danger: true,
         run: () => decisionSheets?.openWithdraw("withdraw"),
       });
-    if ((isAuthor || isChair) && proposal.state === "withdrawn" && cycleSlug(proposal.cycle ?? "") === cycleSlug(set.config.cycle ?? "")) {
+    if ((isAuthor || isChair) && proposal.state === "withdrawn" && current(proposal) && openAbove(set, proposal)) {
       list.push({
         label: "Restore",
         run: () => decisionSheets?.openWithdraw("restore"),
@@ -1097,7 +1096,7 @@
             <BehindBadge
               onto={proposal.behind.onto}
               result={proposal.behind.result}
-              next={record !== null || parentClosed
+              next={record !== null || closedAbove
                 ? ""
                 : proposal.locked && !decidedLock
                   ? "It can be updated once the vote is closed."

@@ -1,6 +1,7 @@
 // What the editor sends to `POST /api/propose` and `POST /api/proposal/<n>/edit` (SPEC §7, §10): each document's full text and the
 // hash of the text it was written on. Pure, no Svelte. Everything here is derived from the snapshot the person was looking at, never
 // from a fresh read at save time, so a change that landed meanwhile is a 409 and not a silent overwrite.
+import { isDecided } from "../decision";
 import { sha256Hex } from "../hash";
 import type { Edit } from "../merge/difflib";
 import { splitlines } from "../merge/merge";
@@ -114,6 +115,21 @@ export function blockingParent(under: SnapProposal | undefined): SnapProposal | 
 export const ownParent = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined =>
   p.parentId === undefined ? undefined : set.proposals.find((q) => q.id === p.parentId);
 
+/** Whether everything `p` amends is still open; under a folded, withdrawn or closed one its record stays as it is (SPEC §5). */
+export const openAbove = (set: SetSnapshot, p: SnapProposal): boolean => {
+  const parent = ownParent(set, p);
+  return !parent || (parent.state === "open" && openAbove(set, parent));
+};
+
+/**
+ * An amendment that no longer fits its proposal as that now reads, so the Worker would refuse to fold it (SPEC §5). While the proposal
+ * is itself behind, the Worker's answer can differ from this, so nothing is taken back then.
+ */
+export const misfit = (set: SetSnapshot, p: SnapProposal): boolean => {
+  const parent = ownParent(set, p);
+  return p.behind?.result === "conflict" && !!parent && !parent.behind && !isDecided(set, parent) && !parent.minorityReport;
+};
+
 /**
  * Why `p` offers no Edit or Amend, in the proposal page's words, or "" (SPEC §5). A conflict is said by its badge: no update to wait for.
  * `who.redacted` shows no names, so anyone who may propose reads as the author; the Worker checks by fingerprint.
@@ -127,8 +143,10 @@ export function waitsFor(set: SetSnapshot, p: SnapProposal, who: { name?: string
   // Where depth forbids an amendment there is none to wait for.
   if (!edits && thirdDegreeWarning(p.depth)) return "";
   // Nobody can update a proposal that is no longer open (the Worker answers `parent-closed`), so no update is promised.
-  if (under.state !== "open")
-    return `#${under.id} is on an earlier text and is no longer open, so this cannot be ${edits ? "edited" : "amended"}.`;
+  if (under.state !== "open" || !openAbove(set, under)) {
+    const gone = under.state !== "open" ? "is" : "what it amends is";
+    return `#${under.id} is on an earlier text and ${gone} no longer open, so this cannot be ${edits ? "edited" : "amended"}.`;
+  }
   return `#${under.id} is on an earlier text. Its author, the chair or an admin must update it before it can be ${edits ? "edited" : "amended"}.`;
 }
 

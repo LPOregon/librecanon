@@ -50,7 +50,7 @@ function keep(set: SetSnapshot, d: TextDraft, p?: SnapProposal): void {
       keyOf(d),
       JSON.stringify({
         ground: groundOf(splitlines(d.writtenOn), { start: d.span[0], end: d.span[1] }),
-        ...(was && { with: was.with, strike: was.strike, rename: was.rename }),
+        ...(was && { with: was.with, strike: was.strike, rename: was.rename, over: was.over }),
         text: d.text,
         span: d.span,
         ...(d.filingKey && { filingKey: d.filingKey }),

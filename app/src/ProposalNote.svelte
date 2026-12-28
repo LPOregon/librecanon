@@ -1,12 +1,12 @@
 <script lang="ts">
   // One proposal's note beside the words it changes: a line when folded, what the committee needs when open.
   import { tick } from "svelte";
-  import { openAmendments, recordLines } from "../core/chairStep";
+  import { recordLines } from "../core/chairStep";
   import { isDecided, placementOf } from "../core/decision";
   import { reasonHeading } from "../core/edit/inline";
   import { baseTextFor, effectiveText } from "../core/edit/draft";
   import { fmtDate } from "../core/format";
-  import { foldState } from "../core/proposalView";
+  import { foldState, openAmendments } from "../core/proposalView";
   import { editsOf } from "../core/merge/difflib";
   import { splitlines } from "../core/merge/merge";
   import { blankWords, separated, sentenceDiff, type BlankDef, type BlankPart } from "../core/redline";
