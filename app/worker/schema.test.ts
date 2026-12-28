@@ -62,6 +62,7 @@ describe("schema.sql", () => {
       "documents",
       "editions",
       "instance_settings",
+      "meeting_now",
       "member_roles",
       "members",
       "minority_reports",

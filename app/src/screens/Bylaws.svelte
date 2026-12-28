@@ -28,7 +28,7 @@
   import ProposalNote from "../ProposalNote.svelte";
   import MeetingBar from "../MeetingBar.svelte";
   import MeetingMinutes, { isCopied } from "../MeetingMinutes.svelte";
-  import { followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting } from "../meeting";
+  import { echoMeeting, followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting } from "../meeting";
   import { isAhead, leftToDecide, minutesOf, minutesText, readMeeting, type Meeting } from "../../core/meeting";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
@@ -929,7 +929,16 @@
     if (startButton?.offsetParent) startButton.focus();
     else moreSummary?.focus();
   };
+  // A meeting ended today says so again when its list comes up or goes, in case End's own send was lost (SPEC §5).
+  // An older list says nothing: the set's one line may by now be another chair's.
+  const endedToday = $derived(kept?.until !== undefined && kept.day === new Date().toLocaleDateString("en-CA"));
+  // Whether it came up ended, not ended here: End sends for itself.
+  const cameUpEnded = $derived(endedToday && kept !== null && endedHere !== ends(kept));
+  $effect(() => {
+    if (cameUpEnded && meetKey !== null) echoMeeting(meetKey, null);
+  });
   const dismiss = async () => {
+    if (endedToday && meetKey !== null) echoMeeting(meetKey, null);
     keep(null);
     await focusStart();
   };
@@ -2079,6 +2088,7 @@
       toast={(text) => toaster?.show(text)}
       onKeep={keep}
       onShow={showCurrent}
+      onHere={(item) => meetKey && echoMeeting(meetKey, item)}
     />
   {/if}
   {#if !edit}<button type="button" class="btn sel-btn no-print" use:tuck onclick={() => (sheetOpen = true)}> Contents </button>{/if}

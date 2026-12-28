@@ -339,6 +339,15 @@ CREATE TABLE rankings (
   PRIMARY KEY (set_id, fingerprint)
 ) STRICT;
 
+-- The item before the committee while its chair's meeting is on (SPEC §5): an echo of the chair's browser, for the set's people. Not in the
+-- admin archive. A restore, New term, clearing the roster, deleting the set and demoting or removing a chair delete it.
+CREATE TABLE meeting_now (
+  set_id TEXT PRIMARY KEY REFERENCES sets (id) ON DELETE CASCADE,
+  proposal_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id) ON UPDATE CASCADE ON DELETE CASCADE
+) STRICT;
+
 CREATE TABLE editions (
   set_id TEXT NOT NULL REFERENCES sets (id),
   slug TEXT NOT NULL CHECK (length(slug) > 0 AND slug NOT GLOB '*[^a-z0-9-]*' AND slug GLOB '[a-z0-9]*'),

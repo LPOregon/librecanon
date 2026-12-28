@@ -63,8 +63,10 @@ The meeting happens in the room; the app keeps the place and records each result
 
 Every result recorded in the bar is dated today. To enter an earlier meeting, record each result from the proposal's note instead, where you can set the date.
 
+While the meeting is on, everyone with a role in the committee sees **Before the committee now** above the text, the proposals and each proposal, naming the item in your bar. It can take half a minute to follow you.
+
 The meeting is kept in the browser you started it in.
-Another person or another device does not see the bar, only the results as they are recorded.
+Another person or another device does not see the bar, only which proposal is before the committee and the results as they are recorded.
 
 ## What each role can send
 

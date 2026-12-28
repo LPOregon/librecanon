@@ -1118,6 +1118,7 @@ describe("delete-set", () => {
       set,
     );
     const other = await one<{ id: string }>("SELECT id FROM proposals WHERE set_id = ? AND id <> ? ORDER BY number LIMIT 1", set, id);
+    await t.db.prepare("INSERT INTO meeting_now VALUES (?, ?, 'now')").bind(set, id).run();
     const doc = await one<{ id: string; sha: string }>("SELECT id, sha FROM documents WHERE set_id = ? LIMIT 1", set);
     await t.db.batch(
       [

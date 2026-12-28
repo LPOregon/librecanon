@@ -537,6 +537,25 @@ describe("set-role and set-admin", () => {
     expect((await t.db.prepare("SELECT fingerprint FROM rankings").all()).results).toEqual([{ fingerprint: await fp(CHAIR) }]);
   });
 
+  it("takes down the meeting's line when its chair is demoted or removed", async () => {
+    await addProposal(t.db, { set: "mini", id: "A", number: 1, changes: {} });
+    await addProposal(t.db, { set: "other", id: "Z", number: 2, changes: {} });
+    const lines = () => t.db.prepare("INSERT OR REPLACE INTO meeting_now VALUES ('mini', 'A', 'now'), ('other', 'Z', 'now')").run();
+    const left = async () =>
+      (await t.db.prepare("SELECT set_id FROM meeting_now ORDER BY set_id").all<{ set_id: string }>()).results.map((r) => r.set_id);
+    const after = async (req: Record<string, unknown>) => {
+      await lines();
+      expect((await act(req, ROOT)).status).toBe(201);
+      return left();
+    };
+    expect(await after({ action: "set-role", email: PAT, set: "mini", role: "alternate" })).toEqual(["mini", "other"]);
+    expect(await after({ action: "set-role", email: CHAIR, set: "mini", role: "member" })).toEqual(["other"]);
+    expect(await after({ action: "set-role", email: CHAIR, set: "mini", role: "chair" })).toEqual(["mini", "other"]);
+    expect(await after({ action: "remove", email: CHAIR, set: "mini" })).toEqual(["other"]);
+    // Removed from the instance.
+    expect(await after({ action: "remove", email: OTHER_CHAIR })).toEqual(["mini"]);
+  });
+
   it("will not let a chair name a chair, change a chair, or act in another set", async () => {
     const before = await dump();
     expect((await act({ action: "set-role", email: PAT, set: "mini", role: "chair" }, CHAIR)).status).toBe(403);
@@ -1291,7 +1310,10 @@ describe("clear-set", () => {
       expect((await t.db.prepare("SELECT lease_holder FROM sign_in_state").first<{ lease_holder: string }>())?.lease_holder).toBeTruthy();
       await write(emails);
     };
+    await addProposal(t.db, { set: "mini", id: "A", number: 1, changes: {} });
+    await t.db.prepare("INSERT INTO meeting_now VALUES ('mini', 'A', 'now')").run();
     expect((await act(clear)).status).toBe(201);
+    expect(await count("meeting_now")).toBe(0);
     expect(access.atWrite).toEqual([{ members: 3 }]);
     expect(access.emails).toEqual([ROOT, CHAIR, OTHER_CHAIR]);
     expect(await rolesOf(ROOT)).toEqual({});

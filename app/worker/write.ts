@@ -3,6 +3,7 @@
 // the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
+import { setMeetingItem } from "./meetingNow";
 import { saveRanking } from "./rankings";
 import { sha256Hex } from "../core/hash";
 import { isSafeName } from "../core/members";
@@ -448,6 +449,7 @@ const ROUTES: Route[] = [
     maxBytes: 10_000,
     run: minorityReport,
   },
+  { label: "meeting", path: /^\/api\/meeting$/, keys: ["set", "item"], maxBytes: 1024, bucket: "meeting", run: setMeetingItem },
   { label: "rankings", path: /^\/api\/rankings$/, keys: ["set", "order", "out"], maxBytes: 24_000, run: saveRanking },
   { label: "report-order", path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   // Members and chairs of the proposal's set: the handler checks the role.
@@ -594,7 +596,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   if (deps.limit && !(route.unmetered && member.admin)) {
     let allowed: boolean;
     try {
-      allowed = await deps.limit(print);
+      allowed = await deps.limit(route.bucket ? `${print}:${route.bucket}` : print);
     } catch {
       console.error("write: limiter unavailable");
       return refuse(503, "unavailable"); // a limiter that cannot answer does not wave writes through

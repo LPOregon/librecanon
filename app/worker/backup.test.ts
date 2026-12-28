@@ -303,13 +303,16 @@ describe("restore", { timeout: 60_000 }, () => {
       t.db.prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 2)").bind(print, NOW),
     ]);
     await t.db.prepare("INSERT INTO rankings SELECT id, lower(hex(zeroblob(32))), '[]','[]','now' FROM sets").run();
+    await t.db.prepare("INSERT INTO meeting_now SELECT set_id, min(id), 'now' FROM proposals GROUP BY set_id").run();
     const archive = await exported();
     expect(archive).not.toHaveProperty("rankings");
+    expect(archive).not.toHaveProperty("meeting_now");
     expect(Object.keys(archive).filter((k) => /review|usage/i.test(k))).toEqual([]);
     expect(JSON.stringify(archive)).not.toContain("No problems found.");
     const settings = await t.db.prepare("SELECT * FROM review_settings").first();
     expect((await restore(archive)).status).toBe(201);
     expect(await count("rankings")).toBe(0);
+    expect(await count("meeting_now")).toBe(0);
     expect(await count("reviews")).toBe(0);
     expect(await count("review_usage")).toBe(0);
     expect(await t.db.prepare("SELECT * FROM review_settings").first()).toEqual(settings);

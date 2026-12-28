@@ -2675,3 +2675,69 @@ statuses:
   await section.getByRole("button", { name: "Import Mid Bylaws" }).click();
   await expect(section.getByText("Done: the published text is imported.")).toBeVisible();
 });
+
+test("a member sees which item the chair's meeting is on, until it ends", async ({ browser, request }) => {
+  const chairEmail = "meeting-chair@e2e.example";
+  const memberEmail = "meeting-member@e2e.example";
+  sql(
+    `INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(chairEmail)}', 'Meeting Chair', '2026-12-01'), ('${fingerprint(memberEmail)}', 'Meeting Member', '2026-12-01')`,
+  );
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(chairEmail)}', 'birthday-party', 'chair'), ('${fingerprint(memberEmail)}', 'birthday-party', 'member')`,
+  );
+  const open = async (email: string) => {
+    const page = await (await browser.newContext()).newPage();
+    await as(page, email);
+    await page.goto("/#/birthday-party/text");
+    await expect(page.getByRole("button", { name: /signed in as meeting/i })).toBeVisible();
+    return page;
+  };
+  const chair = await open(chairEmail);
+  const member = await open(memberEmail);
+  const bar = chair.getByRole("region", { name: "Meeting", exact: true });
+  const line = member.getByRole("status").filter({ hasText: "Before the committee now" });
+  /** The member's page asks again when it comes back into view, so no test waits out the 30 seconds. */
+  const sees = (check: () => Promise<void>) =>
+    expect(async () => {
+      await member.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await check();
+    }).toPass();
+
+  await chair.getByRole("button", { name: "Start meeting", exact: true }).click();
+  const first = await bar.locator(".what b.id").innerText();
+  await sees(() => expect(line).toContainText(`Before the committee now: ${first}`, { timeout: 500 }));
+  // The chair has the bar and no line.
+  await expect(chair.getByText("Before the committee now")).toHaveCount(0);
+  await line.getByRole("link").click();
+  await expect(member.locator(`.margin-card[data-proposal-id="${first.slice(1)}"]`).first()).toBeVisible();
+
+  await bar.getByRole("button", { name: "Hold over", exact: true }).click();
+  await bar.getByRole("textbox", { name: /why/i }).fill("Waiting for the treasurer.");
+  await bar.getByLabel(/until/i).fill("2099-01-14");
+  await bar.getByRole("button", { name: "Hold over", exact: true }).last().click();
+  await expect(bar.locator(".what b.id")).not.toHaveText(first);
+  const second = await bar.locator(".what b.id").innerText();
+  await sees(() => expect(line).toContainText(`Before the committee now: ${second}`, { timeout: 500 }));
+
+  await bar.getByRole("button", { name: "Next item" }).click();
+  await expect(bar.locator(".what b.id")).not.toHaveText(second);
+  const third = await bar.locator(".what b.id").innerText();
+  await sees(() => expect(line).toContainText(`Before the committee now: ${third}`, { timeout: 500 }));
+  await member.setViewportSize({ width: 360, height: 700 });
+  expect(await member.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await member.setViewportSize({ width: 1280, height: 720 });
+  await bar.getByRole("button", { name: "Previous item" }).click();
+  await sees(() => expect(line).toContainText(`Before the committee now: ${second}`, { timeout: 500 }));
+
+  // On the list and on a proposal's page too.
+  await member.goto("/#/birthday-party");
+  await expect(line).toContainText(second);
+  await member.goto(`/#/birthday-party/p/${second.slice(1)}`);
+  await expect(line).toContainText(second);
+
+  await bar.getByRole("button", { name: "End meeting", exact: true }).click();
+  await sees(() => expect(line).toHaveCount(0, { timeout: 500 }));
+  await expect(chair.getByText("Before the committee now")).toHaveCount(0);
+  await chair.context().close();
+  await member.context().close();
+});

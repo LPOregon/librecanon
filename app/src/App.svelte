@@ -10,6 +10,7 @@
   import { copyLink } from "./copyLink";
   import { roleWords } from "../core/members";
   import NotFound from "./screens/NotFound.svelte";
+  import MeetingNow from "./MeetingNow.svelte";
   import {
     accessRefused,
     arrived,
@@ -535,6 +536,9 @@
   {:else if !set}
     <NotFound />
   {:else}
+    {#if r.kind === "set" || r.kind === "text" || r.kind === "proposal"}
+      <MeetingNow {set} />
+    {/if}
     <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
     {#key set.id}
       {#if r.kind === "set"}

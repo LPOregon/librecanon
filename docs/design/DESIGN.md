@@ -665,6 +665,8 @@ a plain list, “Copy for the minutes” as `.btn`, plain “Resume meeting”, 
 
 A `:hover` ground is drawn only under `@media (hover: hover)`, so a tapped button does not stay shaded. “Back to where you were” goes when a meeting starts or ends, and its sticky strip covers the yellow item rule.
 
+Everyone else in the committee reads one `.notice.is-info` line above Text, Proposals and a proposal while a meeting is on (`MeetingNow.svelte`, SPEC §5): “Before the committee now:” and the item as a link. It does not stick or print.
+
 **Typing on the text.** The paragraph becomes a plain serif field where it stands, with one `.meta`
 line above it saying whose wording is being typed on. Under it, in the text column at every width, the card
 “Your change”: old and new wording redlined (drawn only once they differ, and only the sentences that

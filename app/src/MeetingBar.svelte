@@ -18,6 +18,7 @@
     toast,
     onKeep,
     onShow,
+    onHere,
   }: {
     set: SetSnapshot;
     m: Meeting;
@@ -30,6 +31,8 @@
     onKeep: (m: Meeting) => void;
     /** Brings the current item back into view. */
     onShow: () => void;
+    /** Says where the meeting is again, to the set's people. */
+    onHere: (item: string | null) => void;
   } = $props();
 
   type Found = (set: SetSnapshot, p: SnapProposal) => boolean;
@@ -99,6 +102,10 @@
     document.documentElement.style.setProperty("--meeting-h", `${height}px`);
   });
   onMount(() => () => document.documentElement.style.removeProperty("--meeting-h"));
+  // A reloaded meeting says where it is again (SPEC §5); one left open from another day does not, or reading it would announce it.
+  onMount(() => {
+    if (m.day === new Date().toLocaleDateString("en-CA")) onHere(m.cur);
+  });
 
   const toHead = async () => {
     await tick();

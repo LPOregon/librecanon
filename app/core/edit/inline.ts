@@ -25,6 +25,14 @@ export function notedProposals(set: SetSnapshot, docId: string): SnapProposal[] 
   return set.proposals.filter((p) => p.state === "open" && p.parentId === undefined && !!p.edits[docId]?.length);
 }
 
+/** Where Text shows a proposal's note: its top proposal's, on the first document that draws one; none for a change to no text. */
+export function noteOf(set: SetSnapshot, id: string): { doc: string; note: string } | undefined {
+  let p = set.proposals.find((x) => x.id === id);
+  while (p?.parentId !== undefined) p = ownParent(set, p);
+  const doc = p && set.documents.find((d) => notedProposals(set, d.id).includes(p))?.id;
+  return p && doc !== undefined ? { doc, note: p.id } : undefined;
+}
+
 /** The proposals the text shows: the noted ones not decided against. */
 export function drawnProposals(set: SetSnapshot, docId: string): SnapProposal[] {
   return notedProposals(set, docId).filter((p) => !isDecided(set, p) || placedInPackage(set, p));

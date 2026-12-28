@@ -53,6 +53,8 @@ export type Route = {
   maxBytes: number;
   admin?: boolean;
   unmetered?: boolean;
+  /** Counted apart from the person's other writes, so a write the screen sends by itself never uses up theirs (SPEC §10). */
+  bucket?: string;
   founder?: (member: Member) => boolean;
   run(ctx: Ctx, params: string[]): Promise<Response>;
 };

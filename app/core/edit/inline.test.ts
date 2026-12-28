@@ -9,6 +9,7 @@ import {
   competing,
   drawnProposals,
   filedOnSince,
+  noteOf,
   notedProposals,
   isOwn,
   missingReason,
@@ -66,6 +67,15 @@ describe("notedProposals", () => {
     expect(ids(patched("1", { state: "withdrawn" }))).not.toContain("1");
     expect(ids(patched("1", { parentId: "2" }))).not.toContain("1");
     expect(notedProposals(fixture, "no-such-document")).toEqual([]);
+  });
+});
+
+describe("noteOf", () => {
+  it("sends an amendment to its top proposal's note, and a change to no text nowhere", () => {
+    const [top, other] = notedProposals(fixture, DOC);
+    const set = patched(other!.id, { parentId: top!.id });
+    expect(noteOf(set, other!.id)).toEqual({ doc: DOC, note: top!.id });
+    expect(noteOf(patched(top!.id, { edits: {} }), top!.id)).toBeUndefined();
   });
 });
 

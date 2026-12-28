@@ -627,6 +627,20 @@ export async function saveWrite(
   return { kind: "saved", data: out.data };
 }
 
+/** The item before the committee (SPEC §5): null when no meeting is on, or when this person may not know. */
+export async function loadMeetingItem(set: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  const response = await fetchImpl("/api/meeting?" + new URLSearchParams({ set }), {
+    cache: "no-store",
+    redirect: "manual",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (response.ok && !response.headers.get("content-type")?.includes("json")) return null;
+  if (!response.ok) throw new Error("Couldn’t read the meeting.");
+  const data: unknown = await response.json();
+  return isObj(data) && typeof data["item"] === "string" ? data["item"] : null;
+}
+
 export type RankingsView = { rankings: Ranking[]; mine: Omit<Ranking, "name"> | null };
 export async function loadRankings(set: string, fetchImpl: typeof fetch = fetch): Promise<RankingsView | null> {
   const response = await fetchImpl("/api/rankings?" + new URLSearchParams({ set }), {

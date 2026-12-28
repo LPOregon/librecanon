@@ -495,7 +495,9 @@ describe("new-term: what a close records", () => {
       )
       .bind(NOW, NOW, NOW)
       .run();
+    await t.db.prepare("INSERT INTO meeting_now SELECT set_id, min(id), 'now' FROM proposals GROUP BY set_id").run();
     expect((await close(await body())).status).toBe(201);
+    expect(await count("meeting_now WHERE set_id = 'mini'")).toBe(0);
     expect(await config()).not.toHaveProperty("report_order");
     expect(await count("rankings WHERE set_id = 'other'")).toBe(1);
     expect(await count("rankings WHERE set_id = 'mini'")).toBe(0);

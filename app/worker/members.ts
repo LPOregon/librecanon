@@ -310,6 +310,7 @@ export async function members(ctx: Ctx): Promise<Response> {
         ...(transition === undefined ? [] : [guard(db, `EXISTS (SELECT 1 FROM sets WHERE ${pending})`, set, transition)]),
         ...(expected === undefined ? [] : [guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expected)]),
         db.prepare("DELETE FROM rankings WHERE set_id = ?").bind(set),
+        db.prepare("DELETE FROM meeting_now WHERE set_id = ?").bind(set),
         db.prepare("DELETE FROM member_roles WHERE set_id = ?").bind(set),
         endUnchaired(db, set!),
         db.prepare(
@@ -612,6 +613,8 @@ export async function members(ctx: Ctx): Promise<Response> {
       ...(req.role === "alternate" || req.role === "nonvoting"
         ? [db.prepare("DELETE FROM rankings WHERE fingerprint = ? AND set_id = ?").bind(print, set)]
         : []),
+      // A chair who stops being one takes their meeting's line with them.
+      ...(held === "chair" && req.role !== "chair" ? [db.prepare("DELETE FROM meeting_now WHERE set_id = ?").bind(set)] : []),
       endUnchaired(db, set!),
       bump(db, now),
       readVersion(db),
@@ -641,6 +644,12 @@ export async function members(ctx: Ctx): Promise<Response> {
       ...(whole
         ? []
         : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
+      // A removed chair's meeting line goes too.
+      db
+        .prepare(
+          "DELETE FROM meeting_now WHERE set_id IN (SELECT set_id FROM member_roles WHERE fingerprint = ?1 AND role = 'chair' AND (?2 IS NULL OR set_id = ?2))",
+        )
+        .bind(print, whole ? null : set),
       db.prepare(`DELETE FROM rankings WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
       db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
       // minority_signers stay: a signature outlives the roster entry (SPEC §5).
