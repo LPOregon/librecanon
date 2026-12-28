@@ -227,6 +227,7 @@ for (const [name, viewport] of [
 
     await expect(counter(page)).toHaveText("Item 4 of 5 · 3 decided");
     await press(page, "Hold over");
+    await expect(bar(page)).toContainText("Items left undecided are on the next meeting's agenda without being held over.");
     await bar(page).getByLabel(/until/i).fill("2099-01-14");
     await bar(page).getByRole("textbox", { name: /why/i }).fill("Waiting for the treasurer.");
     await bar(page).getByRole("button", { name: "Hold over", exact: true }).last().click();

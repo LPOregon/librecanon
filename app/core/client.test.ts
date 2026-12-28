@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ loadVersion: vi.fn(), checkVersion: vi.fn(), refreshSnapshot: vi.fn() }));
 vi.mock("./snapshot", () => ({
@@ -60,7 +60,19 @@ it("only treats a valid empty filing check as absent", async () => {
   ).resolves.toBeNull();
 });
 
+// Every request here is a signed-in person's, unless its test says otherwise.
+beforeEach(() => session.set({ name: "A", roles: {}, admin: true, activityOwner: "a".repeat(64) }));
+afterEach(() => session.set(null));
+
 describe("send", () => {
+  it("asks for nothing with no session held", async () => {
+    session.set(null);
+    const fetched = vi.fn<typeof fetch>();
+    expect(await send("/api/x", {}, fetched)).toEqual({ ok: false, refusal: { status: 401, error: "signed-out" } });
+    expect(await requestReview("birthday-party", 1, 2, fetched)).toMatchObject({ ok: false });
+    expect(await testReviewConnection("m", fetched)).toMatchObject({ ok: false });
+    expect(fetched).not.toHaveBeenCalled();
+  });
   it("posts JSON and returns what a 2xx says", async () => {
     let seen: RequestInit | undefined;
     const out = await send("/api/comment", { set: "birthday-party", number: 7, body: "hi" }, (async (_u, init) => {
@@ -378,7 +390,7 @@ describe("refusalText", () => {
 
 it("says why a minority report cannot be recommended, and keeps the other words for its other refusals", async () => {
   const said = async (path: string) => {
-    const out = await send(path, {}, answer(409, { error: "minority-report" }), null);
+    const out = await send(path, {}, answer(409, { error: "minority-report" }));
     return out.ok ? "" : refusalText(out.refusal);
   };
   expect(await said("/api/status")).toBe(RECOMMEND_A_REPORT);
@@ -392,6 +404,15 @@ describe("saveWrite", () => {
     mocks.checkVersion.mockReset().mockReturnValue(true);
     mocks.refreshSnapshot.mockReset().mockResolvedValue({});
     writeRecovery.set(null);
+  });
+
+  it("sends nothing with no session held: the Worker would record it as whoever Access names now", async () => {
+    session.set(null);
+    const request = vi.fn(async () => ok);
+    expect(await saveWrite(request)).toEqual({ kind: "preflight-failed", message: "You are not signed in here. Sign in again to save." });
+    expect(request).not.toHaveBeenCalled();
+    expect(mocks.loadVersion).not.toHaveBeenCalled();
+    expect(writeRecovery.get()).toBeNull();
   });
 
   it("sends no POST, confirms nothing and reads no snapshot when the version is incompatible, unavailable or rejected", async () => {

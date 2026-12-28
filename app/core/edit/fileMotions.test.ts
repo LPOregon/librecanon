@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { session } from "../session";
 import { writeRecovery } from "../state";
 import { fileMotions } from "./fileMotions";
 import type { Motion } from "./motions";
@@ -24,6 +25,7 @@ beforeEach(() => {
   mocks.checkVersion.mockReturnValue(true);
   mocks.refreshSnapshot.mockResolvedValue({});
   writeRecovery.set(null);
+  session.set({ name: "A", roles: {}, admin: true, activityOwner: "a".repeat(64) });
 });
 afterEach(() => vi.unstubAllGlobals());
 

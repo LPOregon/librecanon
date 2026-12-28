@@ -43,7 +43,7 @@ const draft = (patch: Partial<TextDraft>): TextDraft => ({
 const TYPED = WRITTEN.replace("twenty", "thirty");
 const sent = async (d: TextDraft, how: Parameters<typeof filing>[2], p?: SnapProposal) => {
   const post = vi.fn();
-  await filing(set, d, how, p)(post, null);
+  await filing(set, d, how, p)(post, "owner");
   expect(post).toHaveBeenCalledTimes(1);
   return post.mock.calls[0] as [string, Record<string, unknown>];
 };
@@ -123,7 +123,7 @@ test("an idea carries the wording and its place in the adopted text", async () =
 test("wording typed on a proposal that is gone is never sent as something else", async () => {
   for (const how of ["suggest", "amend", "save", "agree"] as const) {
     const post = vi.fn();
-    await expect(filing(set, draft({}), how)(post, null)).rejects.toThrow();
+    await expect(filing(set, draft({}), how)(post, "owner")).rejects.toThrow();
     expect(post).not.toHaveBeenCalled();
   }
 });

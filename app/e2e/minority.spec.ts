@@ -164,7 +164,9 @@ test("a declared report shows its signers with notes, how many more it needs, an
 
 test("a signer sees Take my name off and Change my note, not Add my name, and can change the note", async ({ page }) => {
   await fixture(page, { signers: [{ name: "Dee Declarer" }, { name: "Pat Member", note: "Old" }], declaredBy: "Dee Declarer" });
-  const sent = await mockWrites(page);
+  const sent = await mockWrites(page, [
+    { path: "/api/proposal/5/minority-report", status: 429, json: { error: "rate-limited" }, times: 1 },
+  ]);
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
   await expect(signers(page)).toBeVisible();
@@ -175,6 +177,11 @@ test("a signer sees Take my name off and Change my note, not Add my name, and ca
   await expect(note).toHaveValue("Old");
   await note.fill("New");
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await recordAction(page, "Change my note"); // refused: the words typed are still there
+  await expect(note).toHaveValue("New");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => sent.length).toBe(2);
   await expect
     .poll(() => sent.map((s) => s.body))
     .toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "New", was: "Old" });

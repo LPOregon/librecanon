@@ -2188,6 +2188,23 @@ test("a withdrawal can name what replaces it", async ({ page }) => {
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual(expect.objectContaining({ action: "withdraw", replacedBy: "3" }));
 });
 
+test("a dialog left open as the session ended sends nothing", async ({ page }) => {
+  await signIn(page);
+  const sent = await mockWrites(page);
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Withdraw");
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("textbox").fill("Merged");
+  await page.route("**/api/session", (route) => route.fulfill({ status: 401, json: { error: "signed-out" } }));
+  const answered = page.waitForResponse("**/api/session");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await answered;
+  await expect(page.getByRole("button", { name: /^Signed in as/, includeHidden: true })).toHaveCount(0);
+  await sheet.getByRole("button", { name: /^Withdraw/ }).click();
+  await expect(page.getByText("You are not signed in here. Sign in again to save.")).toBeVisible();
+  expect(sent).toHaveLength(0);
+});
+
 test("a refused withdrawal keeps its reason and what replaces it", async ({ page }) => {
   await signIn(page);
   const sent = await mockWrites(page, [{ path: /^\/api\/proposal\//, status: 409, json: { error: "busy" }, times: 1 }]);

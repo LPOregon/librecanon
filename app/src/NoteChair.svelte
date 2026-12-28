@@ -535,6 +535,7 @@
     }}
   >
     {#if which === "hold"}
+      {#if meeting}<p class="meta">Items left undecided are on the next meeting's agenda without being held over.</p>{/if}
       <label class="field">
         <span>Hold over until</span>
         <input

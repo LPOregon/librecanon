@@ -5,6 +5,7 @@
   import { asksAdoption, standingDecision } from "../../core/decision";
   import { fmtDate } from "../../core/format";
   import { declarable, declarablePick } from "../../core/minority";
+  import { session } from "../../core/session";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Sheet from "../Sheet.svelte";
@@ -37,6 +38,11 @@
   let mrSeen = $state.raw<SnapProposal>();
   let mrNote = $state("");
   let seenNote: string | null = null;
+  let mrOwner: string | undefined;
+  /** What was typed in a form that was sent and not saved: the same person finds it when they open that form again. */
+  let kept: { owner: string | undefined; number: number; action: "declare" | "sign"; note: string } | null = null;
+  const keptFor = (action: "declare" | "sign") =>
+    kept && mrOwner && kept.owner === mrOwner && kept.number === proposal.number && kept.action === action ? kept : null;
 
   export const isOpen = () => declareOpen || signOpen;
 
@@ -62,13 +68,15 @@
 
   export const openDeclare = (target = declarablePick(set, proposal)) => {
     mrSeen = proposal;
+    mrOwner = session.get()?.activityOwner;
     mrFor = target;
-    mrNote = "";
+    mrNote = keptFor("declare")?.note ?? "";
     declareOpen = true;
   };
   export const openSign = () => {
     mrSeen = proposal;
-    mrNote = mySignature?.note ?? "";
+    mrOwner = session.get()?.activityOwner;
+    mrNote = keptFor("sign")?.note ?? mySignature?.note ?? "";
     seenNote = mySignature?.note ?? null;
     signOpen = true;
   };
@@ -78,6 +86,7 @@
     const target = action === "declare" ? mrFor : seen?.minorityReport?.for;
     if (mrChanged || !seen || !target) return;
     const note = mrNote.trim();
+    const typed = { owner: mrOwner, number: seen.number, action, note: mrNote };
     declareOpen = signOpen = false;
     const declared = target === seen.id ? "Minority report declared." : `Minority report for #${target} declared.`;
     void act(action === "declare" ? declared : mySignature !== undefined ? "Note saved." : "Your name is added.", (post) =>
@@ -90,7 +99,9 @@
         // The note as read when the form opened: one changed meanwhile (another tab) is refused, not overwritten.
         ...(action === "sign" && { was: seenNote }),
       }),
-    );
+    ).then((saved) => {
+      kept = saved ? null : typed;
+    });
   };
 </script>
 

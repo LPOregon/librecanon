@@ -30,7 +30,7 @@ test("what is posted keeps the id it was opened with, after a reload too", async
   textComment.set(null);
   const back = restoreComment("me", "s")!;
   const post = vi.fn();
-  await posting(back)(post, null);
+  await posting(back)(post, "owner");
   expect(post).toHaveBeenCalledWith("/api/passage-ideas", {
     set: "s",
     ideaId: opened.ideaId,

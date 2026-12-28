@@ -154,7 +154,12 @@ for (const outcome of ["comment", "changed source", "lost access"] as const) {
     await page.route("**/api/session", (route) =>
       route.fulfill({
         status: returning ? 200 : 401,
-        json: { name: "Reader", admin: false, roles: outcome === "lost access" ? {} : { "birthday-party": "alternate" } },
+        json: {
+          name: "Reader",
+          admin: false,
+          roles: outcome === "lost access" ? {} : { "birthday-party": "alternate" },
+          activityOwner: "a".repeat(64),
+        },
       }),
     );
     await page.route("**/api/login", (route) => {

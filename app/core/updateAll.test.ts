@@ -31,7 +31,7 @@ function setup(proposals: SnapProposal[]) {
   const stop = vi.fn<() => string | undefined>(() => undefined);
   const post = vi.fn(async (_path: string, _body: Record<string, unknown>): Promise<Outcome> => ({ ok: true, status: 201, data: {} }));
   const save = vi.fn(async (request: WriteRequest) => {
-    const out = await request(post, null);
+    const out = await request(post, "owner");
     return out.ok ? { kind: "saved" as const, data: out.data } : { kind: "refused" as const, refusal: out.refusal };
   });
   return { set, current, stop, post, save };
@@ -147,7 +147,7 @@ describe("Update all", () => {
     const env = setup([draft("1"), draft("2")]);
     env.save.mockImplementationOnce(async (request) => {
       env.stop.mockReturnValue("You left this screen.");
-      return { kind: "saved", data: await request(env.post, null) };
+      return { kind: "saved", data: await request(env.post, "owner") };
     });
     const result = await updateAll(env.set, "all", env);
     expect(env.post).not.toHaveBeenCalled();

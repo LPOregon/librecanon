@@ -1,7 +1,7 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onDestroy } from "svelte";
-  import { send } from "../../core/client";
+  import { saveWrite } from "../../core/client";
   import { hashFor, parseHash } from "../../core/route";
   import { session, settleSession } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
@@ -37,9 +37,9 @@
           if (!active || here.kind !== (scope === "package" ? "reports" : "set") || here.set !== start.id) return "You left this screen.";
           if (!allowed(start.id)) return "Your role no longer allows this update.";
         },
-        post: async (path, body) => {
-          const out = await send(path, body);
-          if (!out.ok && out.refusal.error === "signed-out") session.set(null);
+        save: async (request) => {
+          const out = await saveWrite(request);
+          if (out.kind === "refused" && out.refusal.error === "signed-out") session.set(null);
           return out;
         },
       });

@@ -76,6 +76,7 @@ export async function send(
   fetchImpl: typeof fetch = fetch,
   owner = session.get()?.activityOwner ?? null,
 ): Promise<Outcome> {
+  if (!owner) return { ok: false, refusal: { status: 401, error: "signed-out" } }; // the Worker could not be told whose request this is
   let response: Response;
   try {
     response = await fetchImpl(path, {
@@ -285,6 +286,7 @@ export type ConnectionTest =
  * does not go through `saveWrite`, so it never holds the app-wide write lock or reads the snapshot again.
  */
 export async function testReviewConnection(model: string, fetchImpl: typeof fetch = fetch): Promise<ConnectionTest> {
+  if (!session.get()?.activityOwner) return { ok: false, message: WORDS["signed-out"]! };
   let response: Response;
   try {
     response = await fetchImpl("/api/admin/review-test", {
@@ -349,6 +351,7 @@ export async function requestReview(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true; review: ReviewView } | { ok: false; message: string; reread?: true }> {
   const failed = { ok: false as const, message: "The review could not be completed. Reload or try again.", reread: true as const };
+  if (!session.get()?.activityOwner) return { ok: false, message: "You are signed out. Sign in again." };
   let response: Response;
   try {
     response = await fetchImpl("/api/review", {
@@ -546,7 +549,7 @@ type SaveOutcome =
   | { kind: "saved"; data: Record<string, unknown> }
   | { kind: "saved-refresh-failed"; data: Record<string, unknown> };
 
-export type WriteRequest = (post: typeof send, owner: string | null) => Promise<Outcome>;
+export type WriteRequest = (post: typeof send, owner: string) => Promise<Outcome>;
 
 /**
  * The one write path: version check (no POST if it fails), one POST, then one snapshot read after a confirmed save.
@@ -562,9 +565,11 @@ export async function saveWrite(
   // One write at a time, app-wide: a recovery or a write in flight forbids another (the screens disable their controls too).
   if (writeRecovery.get() !== null)
     return { kind: "preflight-failed", message: "Wait for the last change to finish, or check the record, before trying again." };
+  // With no session held the Worker could not be told whose save this is, and would record it as whoever Access names now.
+  const owner = session.get()?.activityOwner;
+  if (!owner) return { kind: "preflight-failed", message: "You are not signed in here. Sign in again to save." };
   writeRecovery.set("pending");
   const epoch = sessionEpoch();
-  const owner = session.get()?.activityOwner ?? null;
   // A sign-out while this save waits drops the lock with the session; a late outcome must not free or open anything in the next one.
   const stale = () => sessionEpoch() !== epoch;
   // A screen must not act on a late outcome in the next session (notices, navigation, clearing a draft): it is told only that the person signed out.
