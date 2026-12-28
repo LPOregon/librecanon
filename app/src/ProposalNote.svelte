@@ -250,8 +250,8 @@
         {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}
         {#if onWithdraw}
           <!-- What goes with it is named on its page before anything is sent. -->
-          {#if byPage}<a class="btn is-plain" href={href(p.id)}> Open proposal to withdraw </a>
-          {:else}<button type="button" class="btn is-plain" disabled={busy} onclick={onWithdraw}>Withdraw</button>{/if}
+          {#if byPage}<a class="btn is-plain" href={href(p.id)}> Withdraw on its page </a>
+          {:else}<button type="button" class="btn is-plain" disabled={busy} onclick={onWithdraw}>Withdraw proposal</button>{/if}
         {/if}
       </div>
     {/if}

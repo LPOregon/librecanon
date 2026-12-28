@@ -5,7 +5,7 @@ import { birthdayParty, mockWrites, patch, proposal, signIn } from "./helpers";
 const listed = (slug: string, name: string, designation: string, date: string) => ({ slug, name, designation, date, publishedBy: "Chair" });
 const LAST_YEAR = listed("2026-final", "Convention packet", "final", "2026-03-01");
 const THIS_YEAR = listed("2027-draft-1", "Town hall packet", "draft", "2026-11-24");
-const NOTICE = "It does not say what the convention adopted.";
+const NOTICE = "It does not say what was adopted.";
 
 const publishedBefore = (page: Page, ...editions: ReturnType<typeof listed>[]) =>
   patch(page, (json) => {
@@ -58,7 +58,7 @@ test("a new year lists last year's Final under Previous years and has no latest 
   await page.goto("/#/birthday-party/reports");
   const earlier = page.getByRole("region", { name: "Previous years" });
   await expect(earlier.getByRole("heading", { name: "2026", exact: true })).toBeVisible();
-  await expect(earlier).toContainText("These are not the text the convention adopted.");
+  await expect(earlier).toContainText("They are not the adopted text.");
   await expect(earlier.getByRole("listitem")).toHaveText("Convention packet · Final · published 1 Mar 2026");
   await expect(earlier.getByRole("link", { name: "Convention packet" })).toHaveAttribute("href", "#/birthday-party/reports/2026-final");
   await expect(page.getByRole("region", { name: "Published editions" })).toHaveCount(0);
@@ -84,7 +84,7 @@ test("an edition of an earlier year says on screen and on paper that it is not w
   await serve(page, THIS_YEAR);
   await page.goto("/#/birthday-party/reports/2026-final");
   const notice = page.getByText(
-    /^This is an edition of the committee’s 2026 report\. It does not say what the convention adopted\. The text in force is on/,
+    /^This is an edition of the committee’s 2026 report\. It does not say what was adopted\. The text in force is on/,
   );
   await expect(notice).toBeVisible();
   await expect(notice.getByRole("link", { name: "Bylaws", exact: true })).toHaveAttribute("href", "#/birthday-party/text");

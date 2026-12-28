@@ -229,7 +229,7 @@ CREATE TABLE status_events (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   status_id TEXT NOT NULL,
-  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone')),
+  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned')),
   bound_rev INTEGER,
   from_rev INTEGER,
   recorder_fingerprint TEXT,

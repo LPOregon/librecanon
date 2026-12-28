@@ -20,7 +20,7 @@
   import NewProposal from "./NewProposal.svelte";
   import Ranking from "./Ranking.svelte";
   import ReportOrder from "./ReportOrder.svelte";
-  import { conflictMap, conflictsWith, standingOf } from "../../core/report";
+  import { conflictMap, conflictsWith, packageList, standingOf } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { asksAdoption, isDecided, placementOf, standingDecision, voteOpen } from "../../core/decision";
@@ -46,8 +46,8 @@
     textRoute,
   } from "../../core/state";
   import { blankWords } from "../../core/redline";
-  import { heldOver, heldWords, latestRecorded, onForNextCall } from "../../core/proposalView";
-  import { ruleFor } from "../../core/minority";
+  import { closedWith, heldOver, heldWords, latestRecorded, onForNextCall } from "../../core/proposalView";
+  import { isNoChange, NO_CHANGE_ASK, ruleFor } from "../../core/minority";
   import {
     cycleProposals,
     cyclesOf,
@@ -160,7 +160,22 @@
   const selectPackage = () => pick(recommendedIds);
   const clearSelection = () => pick([]);
   const hasPackage = $derived(recommendedIds.length > 0);
-  const clearFilters = () => show({ filter: "all", query: "", section: "" });
+  let search: HTMLInputElement | undefined = $state();
+  /** The box was given focus with its text selected: the reader's first click on it keeps the selection, as a first click does. */
+  let handed = false;
+  /** For the buttons that take themselves off the page: focus goes to the search box, not nowhere. */
+  const showAndSearch = (patch: Parameters<typeof show>[0]) => {
+    show(patch);
+    search?.focus();
+    handed = true;
+  };
+  const clearFilters = () => showAndSearch({ filter: "all", query: "", section: "" });
+  // The place Reports prints as "Report item N", said on the row once the committee has set an order.
+  const reportItems = $derived(
+    new Map(
+      Array.isArray(set.config.report_order) && set.config.report_order.length > 0 ? packageList(set).map((p, i) => [p.id, i + 1]) : [],
+    ),
+  );
   const toggleFilter = (id: string) => show({ filter: filter === id ? "all" : id });
 
   // Touched articles for every proposal, once per set: filters never recompute them.
@@ -544,7 +559,7 @@
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
   <!-- A proposal its cycle closed is no longer measured against the adopted text (SPEC §19); a withdrawn one needs no update. -->
   {@const behind = withdrawn || (p.state === "closed" && !p.folded) ? undefined : p.behind}
-  {@const location = touchedText || (behind ? "" : "No changes")}
+  {@const location = touchedText || (isNoChange(p) ? NO_CHANGE_ASK : behind ? "" : "No changes")}
   {@const blanks = Object.keys(p.blanks)}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
   {@const behindWord = !behind
@@ -598,11 +613,15 @@
       {:else if p.minorityReport && minorityAllowed}<span class="item">
           Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a>
         </span>{/if}
+      {#if reportItems.has(p.id)}<span class="item">Report item {reportItems.get(p.id)}</span>{/if}
       {#if location}<span class="item">{location}</span>{/if}
       <span class="item">{p.author}</span>
       {#if p.state === "closed"}
-        {@const note = p.stateHistory.findLast((e) => e.event === "cycle-closed")?.note}
-        <span class="item">{p.folded ? "folded" : `closed with the cycle${note ? `: ${note}` : ""}`}</span>
+        {@const closed = closedWith(set, p)}
+        <span class="item">{p.folded ? "folded" : `closed with the cycle${closed?.note ? `: ${closed.note}` : ""}`}</span>
+        {#if closed?.carried}<span class="item">
+            Carried forward as <a href={`#/${set.id}/p/${closed.carried.id}`}>#{closed.carried.id}</a>
+          </span>{/if}
       {/if}
       {#if heldOver(set, p)}
         {@const to = heldOver(set, p)?.to ?? ""}
@@ -660,6 +679,16 @@
       </p>{/if}
   </div>
 
+  <a
+    class="skip no-print"
+    href="#content"
+    onclick={(e) => {
+      e.preventDefault();
+      search?.focus();
+    }}
+  >
+    Skip to search
+  </a>
   <div class="toolbar no-print">
     {#if cycles.length > 1}
       <ChoicePicker
@@ -690,9 +719,16 @@
     </div>
     <span class="spacer"></span>
     <input
+      bind:this={search}
       class="input"
       type="search"
-      onmousedown={(event) => (swallowMouseup = document.activeElement !== event.currentTarget)}
+      onmousedown={(event) => {
+        swallowMouseup = document.activeElement !== event.currentTarget;
+        if (handed) event.preventDefault();
+        handed = false;
+      }}
+      onkeydown={() => (handed = false)}
+      onblur={() => (handed = false)}
       onmouseup={(event) => {
         if (swallowMouseup) event.preventDefault();
         swallowMouseup = false;
@@ -771,7 +807,7 @@
   {#if shown.length === 0 && !(filter === UPDATED && owner === undefined)}
     <div class="empty">
       {#if needle && (section || filter !== "all")}
-        <button type="button" class="btn is-plain" onclick={() => show({ filter: "all", section: "" })}>
+        <button type="button" class="btn is-plain" onclick={() => showAndSearch({ filter: "all", section: "" })}>
           Search all proposals for “{view.query}”
         </button>
       {/if}
@@ -785,7 +821,7 @@
         <p>Try another status, {words.top} or search.</p>
         {#if view.query !== "" && section !== ""}
           <p>The search for “{view.query}” is still applied to {sectionShort(section)}.</p>
-          <button type="button" class="btn" onclick={() => show({ query: "" })}>Clear the search</button>
+          <button type="button" class="btn" onclick={() => showAndSearch({ query: "" })}>Clear the search</button>
         {/if}
         <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
       {/if}

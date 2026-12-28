@@ -3,7 +3,7 @@
   // they survive this screen's remount on every proposal navigation and never leak onto another proposal. The effect below copies the
   // stored text in on navigation and when a send confirmed on an earlier mount clears it; typing writes the store from oninput, never
   // from rendering. The screen shares its `busy` and `error` with the other writes, and asks this form whether it is being typed in.
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { markActivity, markOwnActivity } from "../../core/proposalActivity";
   import { readersLine, withdrawLine } from "../../core/proposalView";
   import { loadCommittee, mentionNotice, refusalText, saveWrite } from "../../core/client";
@@ -46,6 +46,7 @@
 
   let body = $state("");
   let field: HTMLTextAreaElement | undefined = $state();
+  let button: HTMLButtonElement | undefined = $state();
   /** The public comment this one answers (SPEC §9), set by a comment's Reply button. */
   let replying = $state<SnapComment | null>(null);
 
@@ -100,6 +101,15 @@
     field?.focus({ preventScroll: true });
   };
 
+  /** The disabled button dropped focus: give it back, unless the person has since put it somewhere else. */
+  async function refocus(number: number, saved: boolean) {
+    await tick();
+    const at = document.activeElement;
+    if (proposal.number !== number || (at && at !== document.body && at !== button)) return;
+    const to = saved ? field : button;
+    if (to && !(to as HTMLButtonElement).disabled) to.focus({ preventScroll: true }); // they may have scrolled on
+  }
+
   async function submit() {
     const number = proposal.number;
     const epoch = sessionEpoch();
@@ -107,6 +117,7 @@
     const owner = $session?.activityOwner;
     error = null;
     busy = true;
+    let saved = false;
     patchCommentForm(setId, number, { mode: "sending", refreshPending: false });
     // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
     const posted = body.trim();
@@ -126,6 +137,7 @@
             ...(answering !== undefined && { replyTo: answering }),
           }),
         (data) => {
+          saved = true;
           if (replying?.id === answering) replying = null;
           if (typeof data["id"] === "number") void markOwnActivity(setId, number, "comments", data["id"], answering);
           if (answered.length) markActivity(owner, setId, number, "mentions", answered);
@@ -160,6 +172,7 @@
       error = e instanceof Error ? e.message : "Comment failed.";
     } finally {
       busy = false;
+      if (epoch === sessionEpoch()) void refocus(number, saved);
     }
   }
 </script>
@@ -210,6 +223,7 @@
       A name or email address you type here stays visible.{/if}
   </p>
   <button
+    bind:this={button}
     type="button"
     class="btn"
     class:is-primary={!dialogOpen && typing()}

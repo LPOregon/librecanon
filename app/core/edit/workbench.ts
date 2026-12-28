@@ -368,7 +368,7 @@ export type ConflictState = "chosen" | "reworded" | "open" | "outside";
 /** How many times `needle` occurs in `hay`. */
 const occurrences = (hay: string, needle: string): number => (needle === "" ? 0 : hay.split(needle).length - 1);
 /**
- * Where each conflict stands. A conflict outside the span the member's wording covers is not in the motion. Otherwise it is chosen,
+ * Where each conflict stands. A conflict outside the span the member's wording covers is not in the proposal. Otherwise it is chosen,
  * or reworded (the member's wording holds fewer copies of its current lines than the text it was written on, so a sentence that
  * also appears elsewhere does not hide the rewording), or open. A conflict with no current wording of its own has nothing to
  * reword: only a choice reconciles it. With `seen` (the conflicts the member has had in front of them while typing), a rewording
@@ -414,7 +414,11 @@ export function conflictWords(c: { choice?: string; sides: Array<{ id: string; c
     const side = c.sides.find((x) => x.id === c.choice);
     return side && !side.current ? `Reconciled here: #${side.id}’s wording` : "Reconciled here: the current wording";
   }
-  return state === "reworded" ? "Reconciled in your wording" : state === "outside" ? "Not in this motion" : "Choose a version or reword it";
+  return state === "reworded"
+    ? "Reconciled in your wording"
+    : state === "outside"
+      ? "Not in this proposal"
+      : "Choose a version or reword it";
 }
 
 /** The member's own wording in a comparison: a contributor that is never a proposal, so it never becomes a link or a save id. */

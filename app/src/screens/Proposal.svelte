@@ -16,7 +16,9 @@
   import ProposalComparison from "./ProposalComparison.svelte";
   import CommentForm from "./CommentForm.svelte";
   import { commentOn } from "../commentOn";
+  import AssignSheet from "./AssignSheet.svelte";
   import MinoritySheets from "./MinoritySheets.svelte";
+  import WriteMinority from "./WriteMinority.svelte";
   import DecisionSheets from "./DecisionSheets.svelte";
   import NoteChair from "../NoteChair.svelte";
   import ViewWordingSheet from "./ViewWordingSheet.svelte";
@@ -53,7 +55,16 @@
     asksAdoption,
     ASKS_ADOPTION,
   } from "../../core/decision";
-  import { declarable, minorityView, reportsAgainst, ruleFor, signerLine } from "../../core/minority";
+  import {
+    answerable,
+    declarable,
+    isNoChange,
+    minorityView,
+    NO_CHANGE_ASK,
+    reportsAgainst,
+    ruleFor,
+    signerLine,
+  } from "../../core/minority";
   import Seg from "../Seg.svelte";
   import { amendable } from "../../core/chairStep";
   import { effectiveText, newBaseText, ownParent, retypable, waitsFor, workingText } from "../../core/edit/draft";
@@ -68,6 +79,7 @@
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
   import Redline from "../Redline.svelte";
+  import { plainBlanks } from "../../core/redline";
   import { competingIds, decidedAgainst, isWithdrawn, selectableIds } from "../../core/select";
   import { hashFor } from "../../core/route";
   import {
@@ -75,6 +87,9 @@
     competingChoices,
     againstParent as againstParentOf,
     ballotLabel,
+    carriedFrom,
+    closedWith,
+    closedWording,
     decidedTitle,
     docTitle,
     eligibleStatuses,
@@ -82,6 +97,8 @@
     heldOver as heldOverOf,
     heldWords,
     histMeta,
+    outcomeText,
+    replacedBy,
     stateWords,
     withdrawAsk,
   } from "../../core/proposalView";
@@ -110,6 +127,8 @@
   let choosing = $state<"amend" | "edit" | "agree" | null>(null);
   // A new proposal started from wording selected here, on text this proposal does not change.
   let fresh = $state<EditOpen | null>(null);
+  let writing = $state.raw<SnapProposal | null>(null);
+  let assignSheet = $state<ReturnType<typeof AssignSheet>>();
   const startEdit = (mode: "amend" | "edit" | "agree") => {
     const passages = p
       ? openingSeeds(
@@ -170,9 +189,10 @@
   let toaster: { show: (text: string) => void } | undefined = $state();
   $effect(() => {
     const toast = toaster;
-    if (!p || !toast || $justFiled !== hashFor({ kind: "proposal", set: set.id, id: p.id })) return;
+    const filed = $justFiled;
+    if (!p || !toast || filed?.hash !== hashFor({ kind: "proposal", set: set.id, id: p.id })) return;
     justFiled.set(null);
-    const text = `Filed as #${p.id}. The committee can see it.`;
+    const text = filed.text ?? `Filed as #${p.id}. The committee can see it.`;
     void tick().then(() => toast.show(text)); // the live region is there before its words
   });
 
@@ -181,9 +201,15 @@
     return (sid: string) => m.get(sid) ?? sid;
   });
   const titleOf = (docId: string): string => docTitle(set, docId);
-  const docsOf = (q: SnapProposal) =>
-    set.documents
+  const docsOf = (q: SnapProposal) => {
+    // One its cycle closed is read as the committee left it, not against a text adopted since (SPEC §19).
+    const closed = q.state === "closed" && !q.folded ? closedWording(set, q) : undefined;
+    return set.documents
       .map((d) => {
+        if (closed) {
+          const own = closed.find((c) => c.docId === d.id);
+          return { def: d, base: splitlines(own?.base ?? d.base.text), edits: own?.edits ?? [] };
+        }
         // One in conflict is drawn against the text it was written on (SPEC §5).
         const written = q.behind?.written?.[d.id];
         return { def: d, base: splitlines(written?.base ?? d.base.text), edits: written?.edits ?? q.edits[d.id] ?? [] };
@@ -195,19 +221,26 @@
         result: mergeEdits(base, [[q.id, [...edits]]]),
         touched: articlesTouched(base, [...edits], subUnitOf(set.config.documents.find((c) => c.id === def.id)?.structure)),
       }));
+  };
   const docs = $derived(p ? docsOf(p) : []);
   // A new section shows the number it will take, as in Combined and Reports. Only the display is numbered: the line indices
   // that a selection maps back to (suggestFromRange) are those of the raw merge.
   const numbered = (d: (typeof docs)[number]) =>
     numberedSegments(d.result.segments, projectNumbering(d.base, set.config.documents.find((c) => c.id === d.def.id)?.structure, d.result));
+  /** Closed with its cycle after a decision: the wording drawn is the decision's own, on the text of that day. */
+  const asDecided = $derived(!!p && p.state === "closed" && !p.folded && standingDecision(set, p) !== null);
   const displayDocs = $derived.by(() => {
     const parent = p && ownParent(set, p);
-    if (!p || !parent || comparison === "current" || p.behind?.written) return docs;
+    if (!p || !parent || comparison === "current" || p.behind?.written || asDecided) return docs;
     // One its parent already holds changes nothing there now: its change is drawn on the parent's wording it was written on.
     return p.behind?.included ? docsOf({ ...p, behind: { ...p.behind, written: p.behind.included } }) : againstParentOf(set, p, parent);
   });
   /** The wording on screen is drawn on an earlier text, whose line numbers are not today's. */
-  const onEarlierText = $derived(!!p?.behind?.written || (!!p?.behind?.included && comparison === "parent"));
+  const onEarlierText = $derived(
+    !!p?.behind?.written ||
+      (!!p?.behind?.included && comparison === "parent") ||
+      (p?.state === "closed" && docs.some((d) => d.base.join("\n") !== splitlines(d.def.base.text).join("\n"))),
+  );
   /** Withdrawn ones last: the heading counts the others. */
   const children = $derived(
     p ? set.proposals.filter((q) => q.parentId === p.id).sort((a, b) => Number(isWithdrawn(a)) - Number(isWithdrawn(b))) : [],
@@ -235,13 +268,10 @@
   const decisionDate = (id: string) => p?.statusHistory.find((e) => e.id === id)?.date;
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   // What became of a proposal its cycle closed (SPEC §19): the outcome the admin noted, and the proposal it was carried forward as.
-  const closedWith = $derived.by(() => {
-    const e = p?.state === "closed" && !p.folded ? p.stateHistory.findLast((x) => x.event === "cycle-closed") : undefined;
-    if (!e) return null;
-    // closeNote (core/newTerm.ts) writes the clause last; anchored, so an admin's own words about another number link nothing.
-    const as = Number(/(?:^|; )carried forward as #(\d+)$/i.exec(e.note ?? "")?.[1]);
-    return { note: e.note, carried: set.proposals.find((x) => x.number === as && x.cycle !== p!.cycle) };
-  });
+  const closed = $derived(p ? closedWith(set, p) : null);
+  const outcome = $derived(p ? outcomeText(set, p) : []);
+  const from = $derived(p ? carriedFrom(set, p) : undefined);
+  const replacement = $derived(p ? replacedBy(set, p) : undefined);
   const chip = $derived(p ? statusChipOf(set, p) : null);
   // What happens next for an open top-level proposal the committee has not decided; absent when the committee set no convention date,
   // or the date has passed (SPEC §8).
@@ -334,6 +364,7 @@
   const mayUndeclare = $derived(
     proposing &&
       !!record?.declaredBy &&
+      !(p && isNoChange(p)) && // it has no wording to be an ordinary proposal with: its author withdraws it
       (isAuthor || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))),
   );
   type Action = {
@@ -352,6 +383,10 @@
   let privateDiscussion = $state.raw<PassageRecord | null>(null);
   // "The author decides" is not said to the author, nor where the chair answers for one who has left.
   const suggestHint = $derived(privateDiscussion?.proposer === "other" ? SUGGEST_HINT : undefined);
+  // Nobody on the committee is its author (left, or imported without one): only the private record says so. A declared report is never assigned.
+  const authorGone = $derived(
+    p?.state === "open" && !p.minorityReport && privateDiscussion !== null && privateDiscussion.proposer === null,
+  );
   const UPDATE = "Update to the current text";
   const actions = $derived.by((): Action[] => {
     if (!p) return [];
@@ -389,14 +424,14 @@
     if (!proposing && privateDiscussion?.canSuggest)
       list.push({ label: "Suggest wording", title: suggestHint, run: (event) => suggestionPanel?.suggest(event.currentTarget) });
     if (proposing && open && minority !== null && maySign)
-      list.push({ label: "Sign", primary: signFirst, run: () => minoritySheets?.openSign() });
+      list.push({ label: "Add my name", primary: signFirst, run: () => minoritySheets?.openSign() });
     if (proposing && open && minority !== null && !redacted && mySignature !== undefined)
       list.push({ label: "Change my note", run: () => minoritySheets?.openSign() });
     if (mayUnsign)
       list.push({
-        label: "Withdraw my signature",
+        label: "Take my name off",
         run: () =>
-          void act(redacted ? "If you had signed, your signature is withdrawn." : "Signature withdrawn.", (post) =>
+          void act(redacted ? "If your name was on it, it is taken off." : "Your name is taken off.", (post) =>
             post(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" }),
           ),
       });
@@ -421,6 +456,9 @@
       forChoices.length > 0
     )
       list.push({ label: "Declare as minority report", run: () => minoritySheets?.openDeclare() });
+    if (proposing && rule?.allowed && answerable(set).some((x) => x.id === proposal.id))
+      list.push({ label: "Write a minority report", run: () => (writing = proposal) });
+    if (isChair && authorGone) list.push({ label: "Assign to…", run: () => void assignSheet?.open() });
     if (canAmend) list.push({ label: "Amend", title: AMEND_HINT, run: () => startEdit("amend") });
     if (proposing && open && passedFirst)
       list.push({
@@ -478,7 +516,14 @@
   const minorityOpen = $derived(minoritySheets?.isOpen() ?? false);
   const decisionSheetOpen = $derived(decisionSheets?.isOpen() ?? false);
   const dialogOpen = $derived(
-    decisionSheetOpen || minorityOpen || wordingSheet?.isOpen() || edit !== null || choosing !== null || fresh !== null,
+    decisionSheetOpen ||
+      minorityOpen ||
+      writing !== null ||
+      (assignSheet?.isOpen() ?? false) ||
+      wordingSheet?.isOpen() ||
+      edit !== null ||
+      choosing !== null ||
+      fresh !== null,
   );
   const typing = $derived(commentForm?.typing() ?? false);
   const pagePrimary = $derived(!dialogOpen && !typing);
@@ -972,7 +1017,14 @@
       <!-- The dots are drawn after each item, so a wrapped line never starts with one. -->
       <p class="meta facts">
         <span class="pair">
-          <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} {withdrawn} placement={chip?.placement} />
+          <StatusChip
+            def={chip?.def ?? null}
+            id={proposal.status}
+            entry={chip?.entry}
+            {withdrawn}
+            placement={chip?.placement}
+            closed={!!closed}
+          />
         </span>
         <span>{proposal.author}</span>
         {#if touchedText}<span>{touchedText}</span>{/if}
@@ -994,14 +1046,11 @@
         {/if}
       </p>
       {#if behindNote}<p class="meta">{behindNote}</p>{/if}
-      {#if closedWith}
+      {#if closed}
         <p class="meta">
-          Closed with the {proposal.cycle} cycle{closedWith.note ? `: ${closedWith.note}` : ""}. The status above is where the committee
-          left it, not what the convention did.{#if closedWith.carried}{" "}<a
-              href={hashFor({ kind: "proposal", set: set.id, id: closedWith.carried.id })}
-            >
-              Open #{closedWith.carried.id}
-            </a>, the proposal it was carried forward as (no. {closedWith.carried.number}).{/if}
+          Closed with the {proposal.cycle} cycle{closed.note ? `: ${closed.note.replace(/\.$/, "")}` : ""}. The status above is where the
+          committee left it, not what the convention or members' meeting did.{#if closed.carried}{" "}Carried forward as
+            <a href={hashFor({ kind: "proposal", set: set.id, id: closed.carried.id })}>#{closed.carried.id}</a>.{/if}
         </p>
       {/if}
       {#each conflicts as other (other)}
@@ -1022,7 +1071,16 @@
         <summary class="only-narrow">About this proposal</summary>
         <!-- The tag above names the procedure; this line says what it requires. -->
         {#if proc.label && proc.detail}<p class="meta">{proc.detail}</p>{/if}
-        {#if proposal.origin}<p class="meta">Origin: {proposal.origin}</p>{/if}
+        {#if from}
+          {@const said = closedWith(set, from)?.note}
+          {@const count = from.comments.filter((c) => !c.withdrawnAt).length}
+          <p class="meta">
+            Carried forward from <a href={hashFor({ kind: "proposal", set: set.id, id: from.id })}>#{from.id}</a>
+            ({from.cycle}){said ? `: ${said.replace(/\.$/, "")}` : ""}.{#if count}{" "}{count === 1
+                ? "Its comment is there."
+                : `Its ${count} comments are there.`}{/if}
+          </p>
+        {:else if proposal.origin}<p class="meta">Origin: {proposal.origin}</p>{/if}
         {#if proposal.passedFirst}<p class="meta">
             Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
           </p>{/if}
@@ -1061,16 +1119,18 @@
       </p>{/if}
     <div class="proposal">
       <div id="proposal-wording" tabindex="-1">
-        <Seg
-          label="Wording view"
-          name="wording-view"
-          options={[
-            { value: "proposed", label: "Proposed wording" },
-            { value: "redline", label: "Redline" },
-          ]}
-          bind:value={wordingView}
-        />
-        {#if proposal.parentId && !proposal.behind?.written}
+        {#if !isNoChange(proposal)}
+          <Seg
+            label="Wording view"
+            name="wording-view"
+            options={[
+              { value: "proposed", label: "Proposed wording" },
+              { value: "redline", label: "Redline" },
+            ]}
+            bind:value={wordingView}
+          />
+        {/if}
+        {#if proposal.parentId && !proposal.behind?.written && !asDecided}
           <Seg
             label="Compare against"
             name="comparison"
@@ -1084,6 +1144,12 @@
         {#if Object.keys(proposal.blanks ?? {}).length}<p class="help">
             Choose a value from the list in the wording to see the text filled in.
           </p>{/if}
+        {#if isNoChange(proposal)}
+          <section>
+            <h2>Wording</h2>
+            <p>{NO_CHANGE_ASK}</p>
+          </section>
+        {/if}
         {#each displayDocs as d (d.def.id)}
           <section data-doc-id={d.def.id}>
             <h2>{displayDocs.length > 1 ? titleOf(d.def.id) : "Wording"}</h2>
@@ -1100,8 +1166,22 @@
               proposalView={true}
               proposed={wordingView === "proposed"}
               omitId={proposal.id}
-              parentRelative={!!comparisonParent}
+              parentRelative={!!comparisonParent && !asDecided}
             />
+          </section>
+        {/each}
+        {#each outcome as o, i (i)}
+          {@const plain = (text: string) =>
+            text
+              .split("\n")
+              .map((line) => plainBlanks(line, () => undefined, proposal.blanks))
+              .join("\n")}
+          <section class="argument">
+            <h2>What became of it{set.documents.length > 1 ? `: ${titleOf(o.docId)}` : ""}</h2>
+            <h3>{statusDef(proposal.status)?.in_package ? "The committee recommended" : "The proposal said"}</h3>
+            {#if o.recommended}<Markdown text={plain(o.recommended)} minHeading={4} />{:else}<p>To take this passage out.</p>{/if}
+            <h3>The adopted text says now</h3>
+            {#if o.now}<Markdown text={plain(o.now)} minHeading={4} />{:else}<p>Nothing in this place.</p>{/if}
           </section>
         {/each}
         {#if competing.length > 0}
@@ -1215,7 +1295,7 @@
         {:else if discussionLoading}
           <p role="status">Loading suggested wording…</p>
         {/if}
-        {#if privateDiscussion && (!proposal.folded || privateDiscussion.suggestions.length || privateDiscussion.pendingDraft)}
+        {#if privateDiscussion && (proposal.state !== "closed" || privateDiscussion.suggestions.length || privateDiscussion.pendingDraft)}
           {#if newSuggestions.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("suggestions")}>
               Mark suggested wording read
             </button>{/if}
@@ -1297,7 +1377,7 @@
                            redacted instance (every author "Committee member") offered to every commenter. The Worker checks the fingerprint (§9). -->
                       {#if (redacted || c.by === $session?.name) && confirmWithdraw !== id}
                         <button type="button" class="btn is-plain" disabled={busy || blocked} onclick={() => (confirmWithdraw = id)}>
-                          Withdraw
+                          Withdraw comment
                         </button>
                       {/if}
                     </div>
@@ -1323,7 +1403,7 @@
                               });
                             }}
                           >
-                            Withdraw comment
+                            Yes, withdraw it
                           </button>
                           <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
                         </div>
@@ -1363,7 +1443,13 @@
       </div>
       <aside aria-label="Actions and history">
         <section class="zone" aria-label="Stage and decision" tabindex="-1">
-          <p class="stage">{stage?.text}</p>
+          {#if authorGone && stage?.kind === "draft"}
+            <p class="stage">
+              Open. No one on the committee is its author.{#if isChair}{" "}Assign it to a member, or withdraw it.{/if}
+            </p>
+          {:else}
+            <p class="stage">{stage?.text}</p>
+          {/if}
           <!-- Said here too: on a phone the line under the title is a long way above the buttons it explains. -->
           {#if heldOver}<p class="meta">{heldWords(heldOver.to)}.</p>{/if}
           {#if stage?.kind === "decided" && stage.entry}
@@ -1455,7 +1541,13 @@
             {#if minority.reconsidered}<p class="meta">The decision it answered was reopened</p>{/if}
           </section>
         {/if}
-        {#if withdrawn}<p class="meta">Withdrawn.</p>{/if}
+        {#if withdrawn}<p class="meta">
+            Withdrawn.{#if replacement}{" "}Replaced by
+              <a href={hashFor({ kind: "proposal", set: set.id, id: replacement.id })}>
+                #{replacement.id}
+                {replacement.title}
+              </a>{replacement.state === "open" ? "" : ` (${replacement.folded ? "folded" : replacement.state} since)`}.{/if}
+          </p>{/if}
         {#if proposal.statusHistory.length > 0}
           <span class="label">History</span>
           <ol class="timeline">
@@ -1729,6 +1821,10 @@
       bind:error
     />
     <MinoritySheets bind:this={minoritySheets} {set} {proposal} {redacted} {mySignature} signable={!!minority} {act} {busy} {blocked} />
+    <AssignSheet bind:this={assignSheet} {set} {proposal} {act} {busy} {blocked} />
+    {#if writing}
+      <WriteMinority {set} target={writing} onClose={() => (writing = null)} />
+    {/if}
     <ViewWordingSheet bind:this={wordingSheet} {set} {proposal} />
     {#if fresh}
       <Editor {set} open={fresh} onClose={() => (fresh = null)} />

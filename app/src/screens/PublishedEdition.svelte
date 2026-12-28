@@ -13,7 +13,7 @@
   import { copyLink } from "../copyLink";
   import Toast from "../Toast.svelte";
   import LinkField from "../LinkField.svelte";
-  import { signerLine } from "../../core/minority";
+  import { isNoChange, NO_CHANGE_ASK, signerLine } from "../../core/minority";
   import { askedSentence, asksAdoption, ASKS_ADOPTION, restatedWords } from "../../core/decision";
   import {
     rationaleFor,
@@ -279,8 +279,9 @@
         <p>{ASKS_ADOPTION}</p>
         <p>{askedSentence(p.id)}</p>
       {:else}
-        <p>The undersigned, a minority of the committee, present their views on #{p.minorityReport.for} by leave of the convention.</p>
+        <p>The undersigned, a minority of the committee, present their views on #{p.minorityReport.for}.</p>
       {/if}
+      {#if isNoChange(p)}<p>{NO_CHANGE_ASK}</p>{/if}
       <ul>
         {#each p.minorityReport.signers as s, i (i)}<li>{signerLine(s)}</li>{/each}
       </ul>
@@ -319,7 +320,7 @@
   {#if year !== cycleSlug(set.config.cycle ?? "")}
     <p class="notice is-info">
       <span class="past-year">
-        This is an edition of the committee’s {doc.cycle} report. It does not say what the convention adopted. The text in force is on
+        This is an edition of the committee’s {doc.cycle} report. It does not say what was adopted. The text in force is on
         <a href={hashFor({ kind: "text", set: set.id })}>{textLabel(set.config.documents)}</a>.
       </span>
     </p>

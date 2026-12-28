@@ -442,6 +442,17 @@ describe("stale and competing requests", () => {
     await created(await accept(id, decision));
   });
 
+  it("keeps an accepted rationale, and accepts one more, after the chair gives the decided proposal to another member", async () => {
+    const decision = await recommended();
+    const first = await created(await submit(decision));
+    await created(await accept(first, decision));
+    const to = await one<{ id: number }>("SELECT rowid AS id FROM members WHERE name = 'Sam Member'");
+    expect((await call("/api/proposal/1/assign", { set: "birthday-party", to: to.id }, CHAIR)).status).toBe(201);
+    expect(await json(await read(CHAIR))).toMatchObject({ decision: String(decision), current: { Justification: String(first) } });
+    const second = await created(await submit(decision, { expected: first, text: "Better still." }));
+    await created(await accept(second, decision));
+  });
+
   it("refuses an acceptance whose heading the set no longer designates as rationale", async () => {
     const decision = await recommended();
     const id = await created(await submit(decision));

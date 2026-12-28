@@ -337,7 +337,7 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
       .filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"])))
       .map((e) => considerationEntry(e, parts.wordings?.get(e), parts.fromWordings?.get(e))),
     stateHistory: entries
-      .filter((e) => ["withdraw", "restore", "fold", "cycle-closed", "held-over", "hold-undone"].includes(s(e["event_kind"])))
+      .filter((e) => ["withdraw", "restore", "fold", "cycle-closed", "held-over", "hold-undone", "assigned"].includes(s(e["event_kind"])))
       .map(stateEvent),
     ...(placements.length > 0 && {
       placementHistory: placements.map((e) => placementEntryOf(e, correctionsOf.get(s(e["id"]))?.map(correctionOf))),

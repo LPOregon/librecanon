@@ -34,6 +34,7 @@ type Open = {
   current_rev: number;
   passed_first: string | null;
   report_number: string | null;
+  no_change: number;
 };
 
 const bad = () => refuse(400, "bad-request");
@@ -86,7 +87,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     db.prepare("SELECT config_json, new_term_json FROM sets WHERE id = ?").bind(set),
     db
       .prepare(
-        "SELECT p.number, p.id, p.parent_id, p.status_id, p.cycle, p.proposer_fingerprint, p.proposer_name, p.current_rev, p.passed_first, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.state = 'open' AND p.number IS NOT NULL ORDER BY p.number",
+        "SELECT p.number, p.id, p.parent_id, p.status_id, p.cycle, p.proposer_fingerprint, p.proposer_name, p.current_rev, p.passed_first, r.report_number, r.changes_json = '[]' AS no_change FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.state = 'open' AND p.number IS NOT NULL ORDER BY p.number",
       )
       .bind(set),
     db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
@@ -119,6 +120,8 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   for (const r of rows.filter((x) => x.carry)) {
     // Only a top-level proposal is carried: an amendment's wording is relative to an old revision of its parent (R6).
     if (byNumber.get(r.number)!.parent_id !== null) return bad();
+    // A report that asks for no change answers a decision of the cycle that closes: carried, it would propose nothing.
+    if (byNumber.get(r.number)!.no_change === 1) return refuse(409, "no-change-report");
     if (
       r.ratifyStatus !== undefined &&
       !statuses.some((s) => s.id === r.ratifyStatus && s.decided === true && s["in_package"] === true && s.applies_to.includes("proposal"))

@@ -749,7 +749,7 @@
     {#if hasFoot}
       <div class="rail-foot">
         {#if worst && rule.primary}
-          <div class="label"><span>Convention adoption</span></div>
+          <div class="label"><span>Vote needed to adopt</span></div>
           {#if ruleFor}<p class="meta">For the changes to {ruleFor}</p>{/if}
           {#if rule.secondary}
             <p>{rule.primary}</p>

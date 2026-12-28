@@ -3,6 +3,7 @@
 import { mannerText, placementOf, standingDecision } from "./decision";
 import { cycleSlug } from "./admin";
 import { editionOutput, type EditionView } from "./editionOutput";
+import { isNoChange } from "./minority";
 import { STATE_WORDS } from "./proposalView";
 import { sha256Hex } from "./hash";
 import { block, inline, passageText } from "./interim";
@@ -29,7 +30,13 @@ export type Row = {
 export type Chosen = { outcome: Outcome; note: string };
 
 /** The outcome notes offered for each closed or carried row (SPEC §19 step 2); the admin may write another. */
-export const OUTCOME_NOTES = ["Not reached", "Adopted at convention", "Already in the published text", "Failed"] as const;
+export const OUTCOME_NOTES = [
+  "Not reached",
+  "Adopted as recommended",
+  "Adopted as amended",
+  "Already in the published text",
+  "Failed",
+] as const;
 /** The longest outcome note (as `withdraw`'s note). */
 export const MAX_NOTE = 500;
 
@@ -55,7 +62,8 @@ export function closeRows(set: SetSnapshot): Row[] {
     const placed = placementOf(set, p);
     const group: Group = p.parentId ? "amendment" : !placed ? "held" : placed.placement === "primary" ? "recommended" : placed.placement;
     const status = statusOf(set, p.status);
-    const carry = !p.parentId && (status?.decided !== true || status.carry_forward === true) && p.behind?.result !== "empty";
+    const carry =
+      !p.parentId && (status?.decided !== true || status.carry_forward === true) && p.behind?.result !== "empty" && !isNoChange(p);
     const reason = group === "cut" ? (placed?.vote?.note ?? placed?.vote?.question) : undefined;
     return {
       number: p.number,
@@ -230,7 +238,8 @@ const sorted = (rows: BackupRow[], key: string) => rows.sort((a, b) => Number(a[
 
 function eventLine(event: BackupRow, labels: Map<string, string>, keptOut: Set<string>): string {
   const status = field(event, "status_id");
-  const kind = event["event_kind"] === "hold-undone" ? STATE_WORDS["hold-undone"] : prose(event, "event_kind");
+  const named = event["event_kind"];
+  const kind = named === "hold-undone" || named === "assigned" ? STATE_WORDS[named] : prose(event, "event_kind");
   const parts = [`Event ${prose(event, "id")}: ${kind}`];
   if (status) parts.push(inline(labels.get(status) ?? status));
   if (event["without_objection"]) parts.push("without objection");

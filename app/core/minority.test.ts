@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ANONYMOUS } from "./redact";
-import { declarable, declarablePick, minorityView, reportsAgainst, ruleFor, signerLine } from "./minority";
+import { answerable, declarable, declarablePick, isNoChange, minorityView, reportsAgainst, ruleFor, signerLine } from "./minority";
 import type { SetSnapshot, Snapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 const statuses = [
@@ -206,4 +206,25 @@ it("prints a signer's note beside their name, and keeps the stand-in name on a r
   expect(signerLine({ name: "Ada" })).toBe("Ada");
   expect(signerLine({ name: ANONYMOUS, note: "the last clause only" })).toBe("Committee member · Note: the last clause only");
   expect(signerLine({ name: ANONYMOUS })).toBe(ANONYMOUS);
+});
+
+describe("a report that asks for no change", () => {
+  const report = (over: Partial<SnapProposal> = {}) =>
+    prop("B", 2, { edits: {}, minorityReport: { for: "A", declaredAt: "2027-01-01T00:00:00Z", signers: [] }, ...over });
+
+  it("is a declared one on another decision with no wording", () => {
+    expect(isNoChange(report())).toBe(true);
+    expect(isNoChange(report({ edits: { bylaws: [] } }))).toBe(true);
+    expect(isNoChange(report({ edits: { bylaws: [[1, 2, ["x"]]] } }))).toBe(false);
+    expect(isNoChange(report({ behind: { onto: "adopted", result: "conflict" } }))).toBe(false);
+    expect(isNoChange(report({ minorityReport: { for: "B", declaredAt: "2027-01-01T00:00:00Z", signers: [] } }))).toBe(false);
+    expect(isNoChange(prop("B", 2, { edits: {} }))).toBe(false);
+  });
+
+  it("may answer an open, decided, top-level proposal that is not a report itself", () => {
+    const a = decided("A", 1);
+    expect(answerable(set([a, prop("C", 3), report()])).map((p) => p.id)).toEqual(["A"]);
+    expect(answerable(set([{ ...a, state: "closed" }]))).toEqual([]);
+    expect(answerable(set([{ ...a, parentId: "C" }]))).toEqual([]);
+  });
 });

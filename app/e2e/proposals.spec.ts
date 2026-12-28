@@ -101,6 +101,7 @@ test("chips filter, count and clear", async ({ page }) => {
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("zzzz no such proposal");
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeFocused();
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
   // Clicking the active status chip again returns to All.
@@ -256,6 +257,7 @@ test("the header count follows the active filter, amendments included", async ({
   await expect(rowOf(page, "4.2")).toBeVisible();
   // A number typed in full finds that proposal and its amendments, and says what the count is of.
   await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeFocused();
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("4.0");
   await expect(rowOf(page, "4.0")).toBeVisible();
   await expect(rowOf(page, "4.2")).toBeVisible();
@@ -959,4 +961,44 @@ test("closing the ranking with unsaved moves asks first", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect.poll(() => asked).toBe("Discard your changes to the ranking?");
   await expect(sheet).toBeVisible();
+});
+
+test("Skip to search lands in the search box", async ({ page }) => {
+  await page.goto("/#/birthday-party");
+  await page.getByRole("link", { name: "Skip to search" }).press("Enter");
+  await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeFocused();
+});
+
+test("Enter three times on a ranking arrow moves the item three places", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
+  await patchBirthdayParty(page, (set) => {
+    for (const p of set.proposals) if (["1", "2", "3", "5"].includes(p.id)) p.status = "recommended";
+  });
+  await page.route("**/api/rankings*", (route) => route.fulfill({ json: { rankings: [], mine: null } }));
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "Committee ranking" }).click();
+  const sheet = page.getByRole("dialog", { name: "Committee ranking" });
+  await sheet.getByRole("button", { name: "Move #1 down" }).focus();
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Enter");
+    await expect(sheet.locator("button:focus")).toHaveAccessibleName(/^Move #1 (up|down)$/);
+  }
+  await expect(sheet.getByRole("listitem").nth(3)).toContainText("#1");
+});
+
+test("a row says its Report item number, the one Reports prints, amendments counted", async ({ page }) => {
+  await patchBirthdayParty(page, (set) => {
+    for (const p of set.proposals) if (["2", "3", "3a"].includes(p.id)) p.status = "recommended";
+    set.proposals.find((p) => p.id === "3a")!.parentId = "3";
+    Object.assign(set, { config: { ...(set as any).config, report_order: ["3", "2"] } });
+  });
+  const numbered = { "3": "Report item 1", "3a": "Report item 2", "2": "Report item 3" };
+  await page.goto("/#/birthday-party");
+  for (const [id, item] of Object.entries(numbered)) await expect(rowOf(page, id)).toContainText(item);
+  await page.goto("/#/birthday-party/reports");
+  await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
+  for (const [id, item] of Object.entries(numbered))
+    await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: new RegExp(`^#${id} — `) }) })).toContainText(
+      item,
+    );
 });

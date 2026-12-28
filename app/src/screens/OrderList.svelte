@@ -1,5 +1,6 @@
 <!-- The draggable order list that Set report order and My ranking share: ids in `order`, "" is a divider, ids in `toRatify` stay in their own part. -->
 <script lang="ts">
+  import { tick } from "svelte";
   import { moveTo, moveId } from "../../core/report";
   import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
@@ -8,7 +9,15 @@
     titles,
     toRatify = new Set<string>(),
   }: { order: string[]; titles: Map<string, string>; toRatify?: Set<string> } = $props();
-  const move = (id: string, by: -1 | 1) => (order = moveId(order, id, by));
+  // Focus follows the moved item: the same arrow, or the other one where that arrow is now disabled.
+  const move = async (e: MouseEvent, id: string, by: -1 | 1) => {
+    const row = (e.currentTarget as HTMLElement).closest("li")!;
+    order = moveId(order, id, by);
+    await tick();
+    const [up, down] = row.querySelectorAll("button");
+    const [same, other] = by < 0 ? [up!, down!] : [down!, up!];
+    (same.disabled ? other : same).focus();
+  };
   // Drag and drop is the pointer path; the move buttons stay the keyboard and touch path. A drop never crosses between two parts.
   const crosses = (i: number, j: number) => toRatify.has(order[i]!) !== toRatify.has(order[j]!);
   let dragging = $state<string | null>(null);
@@ -45,7 +54,7 @@
             aria-label={`Move #${id} up`}
             title="Move up"
             disabled={i === 0 || crosses(i, i - 1)}
-            onclick={() => move(id, -1)}
+            onclick={(e) => move(e, id, -1)}
           >
             <Icon name="up" />
           </button>
@@ -55,7 +64,7 @@
             aria-label={`Move #${id} down`}
             title="Move down"
             disabled={i === order.length - 1 || crosses(i, i + 1)}
-            onclick={() => move(id, 1)}
+            onclick={(e) => move(e, id, 1)}
           >
             <Icon name="down" />
           </button>

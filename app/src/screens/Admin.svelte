@@ -173,7 +173,7 @@
           if (out.refusal.error === "forbidden" && !isAdmin && (where === "import" || where === "seed" || where === "committee")) {
             error =
               where === "committee"
-                ? "You can no longer change the convention date: your role has changed. Ask an admin."
+                ? "You can no longer change the date of the convention or members' meeting: your role has changed. Ask an admin."
                 : "You can no longer import or seed this set: an admin may have changed it, or your role. Ask an admin.";
             await loadSession();
             void tick().then(() => {
@@ -1234,6 +1234,7 @@
         place on the sign-in list. {#if !set}
           Records they wrote keep their name.{/if}
       </p>{/if}
+    <p>Any open proposals of theirs stay, and the chair can assign them to another member, except a declared minority report.</p>
     <div class="actions">
       {#if set}<button class="btn is-danger" disabled={busy || blocked || removing.role === null} onclick={() => void removePerson(false)}>
           Remove from this set

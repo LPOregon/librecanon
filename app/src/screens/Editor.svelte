@@ -5,10 +5,10 @@
   import { savedAsSent, type PassageRecord } from "../../core/passageIdeas";
   import type { Sources } from "../../core/edit/workbench";
   /** The page of a proposal or amendment an editor has just filed and is leaving for: that page says so once (SPEC §9). */
-  export const justFiled = atom<string | null>(null);
+  export const justFiled = atom<{ hash: string; text?: string } | null>(null);
   // Landing anywhere else drops the note, so a later visit does not announce a filing.
   route.listen((r) => {
-    if (justFiled.get() && hashFor(r) !== justFiled.get()) justFiled.set(null);
+    if (justFiled.get() && hashFor(r) !== justFiled.get()!.hash) justFiled.set(null);
   });
   /** What the editor opens on: the passages (source-line ranges of a document's text) it starts with, and the changes already chosen to borrow from (Combined's selection). */
   export type EditOpen = {
@@ -707,7 +707,7 @@
     })),
   );
   let choices = $state<Record<string, string>>({});
-  // Which of the changes from the target's wording to the person's go in this motion (D9): all, unless unticked; a change already
+  // Which of the changes from the target's wording to the person's go in this proposal (D9): all, unless unticked; a change already
   // filed in an earlier motion from this editor stays out of the next one.
   let included = $state<Record<number, Record<string, boolean>>>({});
   // Filed pieces are matched by content, because typing next to a filed change gives it a new key.
@@ -1050,13 +1050,13 @@
     confirmUse = null;
   };
   const typedDirtyNow = (p: Passage): boolean => typedDirty(p, currentOf(p));
-  /** The wording of this passage that goes in this motion: the person's, with any change they left out kept as it was. */
+  /** The wording of this passage that goes in this proposal: the person's, with any change they left out kept as it was. */
   const motionOf = (p: Passage): string => {
     const now = shown(p);
     const all = wordChanges(currentOf(p), now);
     return all.every((c) => isIncluded(p, c)) ? now : applyChanges(currentOf(p), now, (c) => isIncluded(p, c));
   };
-  /** The passage changes the text this motion is written on: typed, or borrowed from the selected changes. */
+  /** The passage changes the text this proposal is written on: typed, or borrowed from the selected changes. */
   const dirty = (p: Passage): boolean => (p.kind === "section" ? typedDirtyNow(p) : !sameWording(motionOf(p), currentOf(p)));
   const reviewPassages = $derived(
     wordingPassages.map((p) => ({
@@ -1074,6 +1074,8 @@
       })),
     })),
   );
+  /** Suggested wording files nothing, so the review and the preview do not call it a proposal. */
+  const written = $derived(open.idea ? "wording" : "proposal");
   const targetSentence = $derived(
     agreeing
       ? canRecord
@@ -1084,8 +1086,8 @@
         : proposal
           ? `This revises #${proposal.id}.`
           : parent
-            ? `This motion amends #${parent.id}.`
-            : "This motion proposes a change to the adopted text.",
+            ? `This proposal amends #${parent.id}.`
+            : "This proposes a change to the adopted text.",
   );
   const toggleChange = (passage: number, change: string, on: boolean) =>
     (included = { ...included, [passage]: { ...included[passage], [change]: on } });
@@ -1115,14 +1117,14 @@
     const p = passages[0];
     if (busy || !p || !splitReady) return;
     if (hasGroup(readPassageDraft(p.draft, p.seed.docId))) {
-      error = "This passage already has separate motions saved. Close it and reopen to continue.";
+      error = "This passage already has separate proposals saved. Close it and reopen to continue.";
       return;
     }
     // Each motion gets its own key, so an unanswered one is settled first.
     busy = true;
     error = null;
     try {
-      await unanswered([p], "Prepare separate motions");
+      await unanswered([p], "Prepare separate proposals");
     } catch (e) {
       error = e instanceof Error ? e.message : "Couldn't check the record. Try again.";
       return;
@@ -1185,13 +1187,13 @@
     forget(p, true);
   };
   const validMotion = (row: Motion, p: Passage): string | undefined => {
-    if (!row.title.trim()) return "Enter a title for this motion.";
+    if (!row.title.trim()) return "Enter a title for this proposal.";
     if (sameWording(row.wording, currentOf(p))) return "The proposed wording is unchanged.";
     const defined = new Set(blankNamesIn(currentOf(p)));
     for (const name of new Set(blankNamesIn(row.wording))) {
       const blank = row.blanks.find((b) => b.name === name);
       if (!blank) {
-        if (!defined.has(name)) return "This motion uses an undefined blank. Choose a value or reword it.";
+        if (!defined.has(name)) return "This proposal uses an undefined blank. Choose a value or reword it.";
         continue;
       }
       const result = checkBlank(blank);
@@ -1233,7 +1235,7 @@
     if (
       !openedParent &&
       rows.some((row) => !row.filed && missingRequiredHeadings(set.config.template, row.sections).length) &&
-      !window.confirm("Some motions are missing reasons required for publication. File anyway?")
+      !window.confirm("Some proposals are missing reasons required for publication. File anyway?")
     )
       return;
     busy = true;
@@ -1417,7 +1419,7 @@
   );
   const initialScope = (): PreviewScope => (contexts.every((c) => c.list.every((x) => x.initial === "section")) ? "section" : "document");
   let scope: PreviewScope = $state(untrack(initialScope));
-  // The words of the documents this motion touches; documents that disagree read as article / section.
+  // The words of the documents this proposal touches; documents that disagree read as article / section.
   const previewWords = $derived(setUnitWords(docIds.map((id) => set.config.documents.find((d) => d.id === id) ?? {})));
   const scoped = $derived(contexts.some((c) => c.list.some((x) => x.initial === "section")));
   const widerArticle = $derived(contexts.some((c) => c.list.some((x) => JSON.stringify(x.article) !== JSON.stringify(x.document))));
@@ -1770,7 +1772,7 @@
     const place: Seed = touched.length && !seed.strike ? { ...seed, start: wide.start, end: wide.end, rename: undefined } : seed;
     const saved = same || typed ? null : savedDraftOf(place);
     if (hasGroup(saved)) {
-      addedNote = "This passage has separate motions saved. Open it on its own to continue.";
+      addedNote = "This passage has separate proposals saved. Open it on its own to continue.";
       await tick();
       addBtn?.focus();
       return;
@@ -1970,7 +1972,7 @@
     const enterFiled = () => {
       if (filedId === undefined) return false;
       removed = null;
-      // The new sections this motion filed are done: gone from the editor, drafts included. The wording passages stay.
+      // The new sections this proposal filed are done: gone from the editor, drafts included. The wording passages stay.
       for (const gone of sectionsFiled) forget(gone);
       passages = passages
         .filter((p) => !sectionsFiled.includes(p))
@@ -2005,7 +2007,7 @@
         request,
         (data) => {
           // Before the refresh can change the snapshot: stop persisting and drop only these drafts (not when the editor stays: the
-          // wording left out of this motion is still the person's).
+          // wording left out of this proposal is still the person's).
           if (!stay) {
             accepted = true;
             drafts.forEach(forgetOwn);
@@ -2017,7 +2019,7 @@
             void markOwnActivity(set.id, proposal.number, "wording", data["revision"]);
           if (parent && typeof data["number"] === "number") void markOwnActivity(set.id, parent.number, "amendments", data["number"]);
           goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
-          if (goTo && !stay) justFiled.set(goTo);
+          if (goTo && !stay) justFiled.set({ hash: goTo });
         },
         open.idea
           ? async () => {
@@ -2225,8 +2227,8 @@
             {remainingMotions < motions.length
               ? "File remaining"
               : remainingMotions === 1
-                ? "File motion"
-                : "File " + remainingMotions + " motions"}
+                ? "File proposal"
+                : "File " + remainingMotions + " proposals"}
           </button>
         {/if}
       </div>
@@ -2352,6 +2354,9 @@
 
 {#snippet notices()}
   <p role="status" class="visually-hidden">{pasteAnnounce}</p>
+  {#if elsewhere}<p role="alert">
+      This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.
+    </p>{/if}
   <p class="editor-context">
     {docIds.map(titleOf).join(", ")}{#if proposal?.parentId}{" · "}amends #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0}{" · "}competing
       version of {proposal.alternatives.map((a) => `#${a}`).join(", ")}{/if}
@@ -2374,9 +2379,6 @@
     {#if frozen && (passages.some(dirty) || reverted.length > 0 || JSON.stringify(blanks) !== openedBlanks)}<p>
         <button type="button" class="btn" disabled={busy} onclick={putWordingBack}>Put the wording back</button>
       </p>{/if}{/if}
-  {#if elsewhere}<p role="alert">
-      This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.
-    </p>{/if}
   {#each misplaced as m, i (m.draft)}
     <div class="notice">
       <p>{m.note}</p>
@@ -2393,7 +2395,7 @@
       {agreeing
         ? "This item or its wording changed since you opened the preview. Close it and open it again."
         : motions
-          ? "The target changed. The remaining motions are kept for review."
+          ? "The target changed. The remaining proposals are kept for review."
           : "The text changed after you selected this passage. Cancel and select it again."}
     </p>{/if}
   {#if agreeing && proposal}<p class="meta">
@@ -2816,7 +2818,7 @@
     <button
       class="btn"
       type="button"
-      title="A blank is a gap the convention fills in by choosing between options, such as an amount."
+      title="A blank is a gap filled in later by choosing between options, such as an amount."
       disabled={passages.length === 0 || frozen}
       onclick={openCard}
     >
@@ -2857,16 +2859,16 @@
   {/if}
   <Toast bind:this={toaster} top silent />
   {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
-  <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />
+  <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} noun={written} onToggle={toggleChange} />
   {#if canSplit && reviewPassages[0] && reviewPassages[0].changes.filter((c) => c.filedAs === undefined && c.spacing !== "none").length > 1}
-    <p class="help">Untick changes to put them in a separate motion. The checked changes go in the first motion.</p>
-    <button type="button" class="btn" disabled={!splitReady || busy} onclick={prepareMotions}>Prepare separate motions</button>
+    <p class="help">Untick changes to put them in a separate proposal. The checked changes go in the first one.</p>
+    <button type="button" class="btn" disabled={!splitReady || busy} onclick={prepareMotions}>Prepare separate proposals</button>
   {/if}
 {/snippet}
 
 {#snippet preview()}
   <div class="editor-preview">
-    <span class="label">Preview of this motion</span>
+    <span class="label">Preview of this {written}</span>
     <div class="editor-scope">
       {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>
           Show affected {previewWords.sub}
@@ -2888,7 +2890,7 @@
     <div
       class="editor-preview-pane"
       role="region"
-      aria-label="Preview of this motion"
+      aria-label={`Preview of this ${written}`}
       tabindex="0"
       bind:this={previewPane}
       onscroll={checkFocus}
@@ -3099,15 +3101,15 @@
 {/snippet}
 
 {#snippet motionCards()}
-  <h4 id={uid + "-motions-heading"} tabindex="-1">Review separate motions</h4>
+  <h4 id={uid + "-motions-heading"} tabindex="-1">Review separate proposals</h4>
   {#if motionOwnerChanged}
-    <p role="alert">Sign in with the account that prepared these motions to see them again.</p>
+    <p role="alert">Sign in with the account that prepared these proposals to see them again.</p>
   {:else if groupRestoreBlocked}
-    <p role="alert">Open the passage with saved separate motions on its own to continue.</p>
+    <p role="alert">Open the passage with saved separate proposals on its own to continue.</p>
   {:else if motionsInvalid}
-    <p role="alert">The saved motion drafts could not be read. The saved copy is still in this browser.</p>
+    <p role="alert">The saved proposal drafts could not be read. The saved copy is still in this browser.</p>
   {:else if motions && passages[0]}
-    {#if motionParentBehind}<p role="alert">Update #{motionParentBehind.id} to the adopted text before filing these motions.</p>{/if}
+    {#if motionParentBehind}<p role="alert">Update #{motionParentBehind.id} to the adopted text before filing these proposals.</p>{/if}
     {#if motionStorageFailed}<p role="alert">
         The drafts couldn't be saved in this browser. Keep this editor open to retain your changes.
       </p>{/if}

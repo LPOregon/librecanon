@@ -237,6 +237,28 @@ describe("new-term: who may close a cycle, and races", () => {
     expect(await state()).toEqual(before);
   });
 
+  it("refuses carrying a minority report that asks for no change (409), closes it, and restores it whole", async () => {
+    await addProposal(t.db, {
+      set: "mini",
+      id: "D",
+      number: 5,
+      changes: {},
+      status: "discussing",
+      author: "Pat Member",
+      minorityReport: { for: "A", declaredBy: "Pat Member", signers: [{ name: "Pat Member" }] },
+    });
+    const before = await state();
+    const res = await close(await body({ rows: [...ROWS, { number: 5, outcome: "carry" }] }));
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "no-change-report"]);
+    expect(await state()).toEqual(before);
+    expect((await close(await body({ rows: [...ROWS, { number: 5, outcome: "close" }] }))).status).toBe(201);
+    const revision = await one("SELECT * FROM proposal_revisions WHERE proposal_id = 'D'");
+    const back = await restore(await exportArchive(ROOT), ROOT);
+    expect(back.status, await back.clone().text()).toBe(201);
+    expect(await one("SELECT * FROM proposal_revisions WHERE proposal_id = 'D'")).toEqual(revision);
+    expect(await count("minority_reports")).toBe(1);
+  });
+
   it("refuses a new cycle whose slug a proposal of the set already uses, or the current one (409 cycle-used)", async () => {
     await addProposal(t.db, {
       set: "mini",

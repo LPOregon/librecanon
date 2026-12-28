@@ -48,6 +48,22 @@ describe("the archive's columns", () => {
 });
 
 describe("export", () => {
+  it("keeps a proposal's assignment to a new author, and restores it", async () => {
+    await build();
+    await t.db
+      .prepare(
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, note, created_at) SELECT 'mini', id, status_id, 'assigned', 'Chris Chair', '2026-11-17', 'From Pat Member to Lee Member', 'n' FROM proposals WHERE id = 'A'",
+      )
+      .run();
+    const [archive, before] = [await exported(), await dump()];
+    expect((await restore(archive)).status).toBe(201);
+    const after = await dump();
+    expect({ ...after, instanceSettings: 0 }).toEqual({ ...before, instanceSettings: 0 }); // a restore raises data_version
+    expect(await t.db.prepare("SELECT note FROM status_events WHERE event_kind = 'assigned'").all()).toMatchObject({
+      results: [{ note: "From Pat Member to Lee Member" }],
+    });
+  });
+
   it("refuses to download a decision missing its history and restores an explicitly confirmed unbound decision", async () => {
     await build();
     await t.db.prepare("DELETE FROM status_events WHERE proposal_id = 'A.a1'").run();

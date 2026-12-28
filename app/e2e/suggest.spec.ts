@@ -1317,8 +1317,8 @@ test("a confirmation asks in its own sentence, with its buttons under it and the
   await expect(row.getByRole("button", { name: /^(Review|Decline|Open in preview)/ })).toHaveCount(0);
   await row.getByRole("button", { name: "Cancel" }).click();
   const comment = page.locator("article").filter({ hasText: "Mine." });
-  await comment.getByRole("button", { name: "Withdraw", exact: true }).click();
-  await clear(comment.getByText("Withdraw this comment?"), comment.getByRole("button", { name: "Withdraw comment" }));
+  await comment.getByRole("button", { name: "Withdraw comment", exact: true }).click();
+  await clear(comment.getByText("Withdraw this comment?"), comment.getByRole("button", { name: "Yes, withdraw it" }));
 });
 
 test("a confirmation the wording has moved past gives the row's other answers back", async ({ page }) => {

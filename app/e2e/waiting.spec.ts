@@ -419,8 +419,8 @@ test("a note's Withdraw goes by way of the proposal page while a suggestion on i
   await toText(page);
   const note = page.locator('.margin-card[data-proposal-id="7"]').first();
   await note.locator(".note-head").click();
-  await expect(note.getByRole("link", { name: "Open proposal to withdraw" })).toBeVisible();
-  await expect(note.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+  await expect(note.getByRole("link", { name: "Withdraw on its page" })).toBeVisible();
+  await expect(note.getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
 });
 
 test("the withdraw sheet holds Withdraw until the suggestions on it are counted", async ({ page }) => {
@@ -453,8 +453,8 @@ for (const [state, reply] of [
     await toText(page);
     const note = page.locator('.margin-card[data-proposal-id="7"]').first();
     await note.locator(".note-head").click();
-    await expect(note.getByRole("link", { name: "Open proposal to withdraw" })).toBeVisible();
-    await expect(note.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+    await expect(note.getByRole("link", { name: "Withdraw on its page" })).toBeVisible();
+    await expect(note.getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
   });
 
 test("a note's Withdraw goes by way of the proposal page while an amendment under a decided one is open", async ({ page }) => {
@@ -466,8 +466,8 @@ test("a note's Withdraw goes by way of the proposal page while an amendment unde
   await toText(page);
   const note = page.locator('.margin-card[data-proposal-id="7"]').first();
   await note.locator(".note-head").click();
-  await expect(note.getByRole("link", { name: "Open proposal to withdraw" })).toBeVisible();
-  await expect(note.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+  await expect(note.getByRole("link", { name: "Withdraw on its page" })).toBeVisible();
+  await expect(note.getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
 });
 
 test("a first visit does not call an old withdrawal news", async ({ page }) => {

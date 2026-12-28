@@ -233,6 +233,19 @@
   let wdKept: "withdraw" | "restore" | null = null; // a refused sheet's reason is there again when the same sheet is reopened
   let wdNote = $state(""); // why someone other than the author acts on their draft
   const wdTakes = $derived(withdrawOpen && wdAction === "withdraw" ? goesWith(set, proposal) : []);
+  let wdReplacedBy = $state(""); // kept with the reason
+  /** What may be named as the replacement: open proposals, and an amendment's siblings, that do not go with this one. */
+  const wdReplacements = $derived(
+    set.proposals.filter(
+      (q) =>
+        q.state === "open" &&
+        q.id !== proposal.id &&
+        (q.parentId === undefined || q.parentId === proposal.parentId) &&
+        !wdTakes.some((c) => c.id === q.id),
+    ),
+  );
+  /** The one chosen, while it can still be named. */
+  const wdReplacement = $derived(wdReplacements.some((q) => q.id === wdReplacedBy) ? wdReplacedBy : "");
   /** Open suggestions that go too; undefined while they are being read, null when they could not be. */
   let wdSuggestions = $state<number | null | undefined>();
   async function countSuggestions() {
@@ -362,7 +375,7 @@
   export const isOpen = () => statusOpen || withdrawOpen || altOpen || placeOpen || correctOpen;
   export const openWithdraw = (action: "withdraw" | "restore") => {
     wdAction = action;
-    if (wdKept !== action) wdNote = "";
+    if (wdKept !== action) wdNote = wdReplacedBy = "";
     wdKept = null;
     wdRev = proposal.revision;
     withdrawOpen = true;
@@ -665,6 +678,21 @@
       Why <input class="input" value={wdNote} oninput={(e) => (wdNote = e.currentTarget.value)} />
     </label>
   {/if}
+  {#if wdAction === "withdraw" && wdReplacements.length}
+    <ChoicePicker
+      label="Replaced by (optional)"
+      searchLabel="Search proposals"
+      value={wdReplacement}
+      options={[
+        { value: "", label: "None", pinned: true },
+        ...wdReplacements.map((q) => ({ value: q.id, label: `#${q.id} ${q.title}`, detail: q.author })),
+      ]}
+      onChoose={(id) => (wdReplacedBy = id)}
+    />
+  {/if}
+  {#if wdAction === "withdraw" && wdReplacedBy && !wdReplacement}
+    <p class="help" role="status">#{wdReplacedBy} can no longer be named as the replacement.</p>
+  {/if}
 </Sheet>
 {#snippet withdrawFooter()}
   <button type="button" class="btn is-plain" onclick={() => (withdrawOpen = false)}>
@@ -675,6 +703,7 @@
     class={wdAction === "restore" ? "btn is-primary" : "btn is-danger"}
     disabled={busy || blocked || (!isAuthor && !wdNote.trim()) || (wdAction === "withdraw" && wdSuggestions === undefined)}
     onclick={() => {
+      const replacedBy = wdAction === "withdraw" && wdReplacement;
       withdrawOpen = false;
       void act(wdAction === "restore" ? "Restored." : "Withdrawn.", (post) =>
         post(`/api/proposal/${proposal.number}/withdraw`, {
@@ -683,6 +712,7 @@
           expectedRev: wdRev,
           date: today(),
           ...(wdNote.trim() && { note: wdNote.trim() }),
+          ...(replacedBy && { replacedBy }),
         }),
       ).then(async (saved) => {
         wdKept = saved ? null : wdAction;

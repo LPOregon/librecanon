@@ -379,6 +379,11 @@ export async function requestReview(
 /** What a refusal says to a person, by its code. Unknown codes get the generic line; the code itself is never shown as text from the server. */
 const WORDS: Record<string, string> = {
   "already-declared": "This proposal is already a minority report.",
+  "bad-replacement": "The proposal you named as the replacement is not open, or goes with this one. Choose another, or none.",
+  "author-present": "Its author is on the committee, so it cannot be assigned to someone else. Reload to see who it belongs to now.",
+  "not-a-member": "That person is no longer a member or chair here. Choose someone else.",
+  "no-change-report":
+    "This minority report asks for no change, so it cannot be an ordinary proposal or be carried forward. Withdraw this report instead, or let it close with its cycle.",
   "bad-target": "That proposal cannot be answered by a minority report.",
   "not-decided": "The committee has not decided that proposal.",
   "already-answered": "A minority report already answers this proposal, so it cannot be one itself.",
@@ -487,7 +492,7 @@ const WORDS: Record<string, string> = {
   "cycle-used":
     "The cycle cannot be changed this way: filed proposals sit under the current cycle, or that cycle name was used before. To move on, start a new term with an unused name.",
   "passed-first":
-    "This wording passed a convention once and is up for ratification as it stands. To change it, re-file it as a new first-passage proposal.",
+    "This wording passed once and is up for ratification as it stands. To change it, re-file it as a new first-passage proposal.",
   "invalid-config": "Some settings were not accepted: check what you entered.",
   forbidden: "Your role does not allow that.",
   "not-on-list": "This address is not on the committee's list.",

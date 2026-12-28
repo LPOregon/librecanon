@@ -98,12 +98,12 @@
         {#if asking === id}
           <p role="alert">{withdrawAsk($snapshot?.visibility)}</p>
           <div class="toolbar">
-            <button type="button" class="btn" disabled={blocked} onclick={() => void withdraw(id)}>Withdraw comment</button>
+            <button type="button" class="btn" disabled={blocked} onclick={() => void withdraw(id)}>Yes, withdraw it</button>
             <button type="button" class="btn is-plain" onclick={() => (asking = null)}>Cancel</button>
           </div>
         {:else}
           <div class="toolbar">
-            <button type="button" class="btn is-plain" disabled={blocked} onclick={() => (asking = id)}>Withdraw</button>
+            <button type="button" class="btn is-plain" disabled={blocked} onclick={() => (asking = id)}>Withdraw comment</button>
           </div>
         {/if}
       {/if}

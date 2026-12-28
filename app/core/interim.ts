@@ -15,7 +15,7 @@ import { markdownToDocx } from "./docx";
 import { publishableMinority } from "./edition";
 import { sha256Hex } from "./hash";
 import { plainBlanks } from "./redline";
-import { signerLine } from "./minority";
+import { isNoChange, NO_CHANGE_ASK, signerLine } from "./minority";
 import {
   appliedRationales,
   docTitle,
@@ -159,7 +159,7 @@ function proposalDetails(
     lines.push("Proposed text:\n\n" + passageText(words(passage.proposed), "(deletion)"));
   }
   if (wordingProblem) lines.push(wordingProblem);
-  else if (!passages.length && p.behind?.result !== "conflict") lines.push("No change against the current text.");
+  else if (!passages.length && !isNoChange(p) && p.behind?.result !== "conflict") lines.push("No change against the current text.");
   const accepted = appliedRationales(set, p);
   for (const section of p.body) {
     lines.push(`${heading} ${inline(section.heading)}`, block(section.text));
@@ -179,6 +179,7 @@ function proposalDetails(
   if (p.minorityReport) {
     const { for: target, declaredBy, declaredAt, signers } = p.minorityReport;
     lines.push(asksAdoption(p) ? ASKS_ADOPTION : `Minority report on #${inline(target)}.`);
+    if (isNoChange(p)) lines.push(NO_CHANGE_ASK);
     lines.push(`Declared ${dateText(declaredAt)}${declaredBy ? ` by ${inline(declaredBy)}` : ""}.`);
     lines.push(signers.length ? "Signers:\n\n" + signers.map((s) => `- ${inline(signerLine(s))}`).join("\n") : "No signers recorded.");
   }
@@ -200,7 +201,7 @@ export function reportMarkdown(
   const report = [
     `# ${closing ? "Closing" : "Interim"} report — ${inline(set.config.name)}`,
     closing
-      ? "The committee's report as it stood when the cycle closed. What the meeting decided is in handover.md."
+      ? "The committee's report as it stood when the cycle closed. What the convention or members' meeting decided is in handover.md."
       : "This record is interim and unofficial.",
     `Generated ${when(generatedAt.toISOString())} from data as of ${inline(when(snapshot.generatedAt))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
     "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",

@@ -42,6 +42,7 @@ import { rebase } from "./rebase";
 import { captureIdea, editIdea, fileIdea, replyToIdea, resolveIdea } from "./passageIdeas";
 import { reviewSuggestion, suggestWording, withdrawSuggestion } from "./wordingSuggestions";
 import { status } from "./status";
+import { assign } from "./assign";
 import { agree } from "./agree";
 import { correction, placement } from "./placement";
 import { acceptRationale, submitRationale } from "./rationale";
@@ -268,7 +269,7 @@ const ROUTES: Route[] = [
   {
     label: "propose",
     path: /^\/api\/propose$/,
-    keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom", "filingKey", "parentRev"],
+    keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom", "filingKey", "parentRev", "minorityFor"],
     maxBytes: 1_300_000,
     run: propose,
   },
@@ -324,9 +325,16 @@ const ROUTES: Route[] = [
     run: acceptRationale,
   },
   {
+    label: "assign",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/assign$/,
+    keys: ["set", "to", "date"],
+    maxBytes: 10_000,
+    run: assign,
+  },
+  {
     label: "withdraw",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/,
-    keys: ["set", "expectedRev", "action", "note", "date"],
+    keys: ["set", "expectedRev", "action", "note", "date", "replacedBy"],
     maxBytes: 10_000,
     run: withdraw,
   },

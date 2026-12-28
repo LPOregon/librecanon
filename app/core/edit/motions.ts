@@ -97,7 +97,7 @@ export async function motionBody(
   const text = buildFileText(base, spliceRange(splitlines(base), ...span, motion.wording));
   if (text === base) throw new Error("The proposed wording is unchanged.");
   if (!text.trim() || new TextEncoder().encode(text).length > PROPOSAL_LIMITS.textBytes || inputProblems(splitlines(text)).length)
-    throw new Error("This motion would leave the document empty or outside the accepted document format and size.");
+    throw new Error("This proposal would leave the document empty or outside the accepted document format and size.");
   const title = motion.title.trim();
   const sections = writtenSections(motion.sections);
   if (!title || title.length > PROPOSAL_LIMITS.title) throw new Error("Enter a title of 120 characters or fewer.");

@@ -204,7 +204,7 @@ export type ConsiderationEntry = {
 export type StateEvent = {
   /** Stringified `status_events.id`: which event came last. */
   id: string;
-  event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone";
+  event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned";
   by: string;
   date: string;
   note?: string;

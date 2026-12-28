@@ -26,7 +26,7 @@ export async function fileMotions(
         return { key: row.filingKey, message: "This draft differs from the submitted copy. Check the record before proceeding." };
       prepared.push({ index, body, hash });
     } catch (e) {
-      return { key: row.filingKey, message: e instanceof Error ? e.message : "Couldn't prepare this motion." };
+      return { key: row.filingKey, message: e instanceof Error ? e.message : "Couldn't prepare this proposal." };
     }
   }
 
@@ -71,7 +71,7 @@ export async function fileMotions(
       if (out.refusal.error === "signed-out") session.set(null);
       return { key, message: refusalText(out.refusal) };
     } catch (e) {
-      return { key, message: e instanceof Error ? e.message : "Couldn't file this motion." };
+      return { key, message: e instanceof Error ? e.message : "Couldn't file this proposal." };
     }
   }
   return null;

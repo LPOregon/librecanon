@@ -56,23 +56,23 @@
   };
 </script>
 
-<button type="button" class="btn is-plain" aria-expanded={drafts !== undefined} onclick={load}>Review saved motions</button>
-{#if unavailable}<p role="alert">Saved motions could not be read from this browser.</p>{/if}
+<button type="button" class="btn is-plain" aria-expanded={drafts !== undefined} onclick={load}>Review saved separate proposals</button>
+{#if unavailable}<p role="alert">Saved separate proposals could not be read from this browser.</p>{/if}
 {#if drafts}
   {#if drafts.length === 0}
-    <p role="status">No separate motions saved in this browser.</p>
+    <p role="status">No separate proposals saved in this browser.</p>
   {:else}
     <p class="help">
       Select the passage again to continue filing. If the target changed, review the saved wording here and copy any changes to a new draft.
     </p>
     {#each drafts as draft (draft.key)}
-      <section aria-label={"Saved motions for " + draft.document + ", " + draft.target}>
+      <section aria-label={"Saved separate proposals for " + draft.document + ", " + draft.target}>
         <p class="meta">{draft.document} · {draft.target === "adopted" ? "Adopted text" : "#" + draft.target}</p>
         {#each draft.rows as row (row.filingKey)}
           {@const result = checked[row.filingKey]}
           {@const receipt = result?.receipt ?? row.filed}
           <details>
-            <summary>{row.title || "Untitled motion"}{row.filed ? " · Filed" : row.pendingHash ? " · Check filing" : " · Draft"}</summary>
+            <summary>{row.title || "Untitled proposal"}{row.filed ? " · Filed" : row.pendingHash ? " · Check filing" : " · Draft"}</summary>
             {#if row.pendingHash}
               <button type="button" class="btn" disabled={checking} onclick={() => check(row)}>Check the record</button>
             {/if}

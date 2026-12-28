@@ -16,7 +16,7 @@ LibreCanon stores every proposal as a precise change to one base text. Any combi
 - **Committee ranking**: each member ranks the proposals in the package, the committee sees the median, mean and left-out count for each, and the chair can sort the report order by the result.
 - **Reports and Notice** built from the committee's recommended proposals (the Notice is the formal text of the proposed changes, as sent to delegates), with a checklist of what is left to settle before publishing. The interim report downloads as a Word document.
 - **Editions**: fixed, dated Draft, Final and Supplement copies of the Report and Notice, each with a permanent link, printable and downloadable as Markdown, plain text or Word.
-- **New term**: after a convention, import the officially published amended text and start the next cycle.
+- **New term**: after the convention or members' meeting, import the officially published amended text and start the next cycle.
 - **Backup and restore** of the whole record as one file, from the Admin page.
 
 Members, chairs and admins never need a GitHub account. They sign in with an emailed code through Cloudflare Access. An instance can also be set to public, so it can be read without signing in.

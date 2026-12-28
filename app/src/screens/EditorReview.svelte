@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What this motion contains: the target it is written against, and (when there is a choice to make) each change from the target's
+  // What this proposal contains: the target it is written against, and (when there is a choice to make) each change from the target's
   // wording to the member's, to include or leave for another motion (SPEC §9 Working passage). Local: it makes no request.
   import type { WordChange } from "../../core/edit/changes";
 
@@ -9,13 +9,16 @@
     passages,
     canChoose = true,
     showChanges = false,
-    choiceLabel = "Include in this motion",
+    noun = "proposal",
+    choiceLabel = `Include in this ${noun}`,
     onToggle,
   }: {
     target: string;
     canChoose?: boolean;
     passages: Array<{ key: number; label: string; changes: ReviewChange[] }>;
     showChanges?: boolean;
+    /** What is being written: suggested wording files nothing, so it is not called a proposal. */
+    noun?: "proposal" | "wording";
     choiceLabel?: string;
     onToggle?: (passage: number, change: string, included: boolean) => void;
   } = $props();
@@ -42,10 +45,10 @@
   const choice = $derived(canChoose && (total > 1 || shown.some((p) => p.changes.some((c) => c.filedAs))));
 </script>
 
-<div class="editor-review" role="group" aria-label="In this motion">
+<div class="editor-review" role="group" aria-label={`In this ${noun}`}>
   <p>{target}</p>
   {#if choice || showChanges}
-    {#if choice}<p class="help">Untick a change to leave it out of this proposal.</p>{/if}
+    {#if choice}<p class="help">Untick a change to leave it out of this {noun}.</p>{/if}
     {#each shown as p (p.key)}
       {#if p.changes.length > 0}
         {#if choice}<p class="label">{p.label}</p>{/if}

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../core/hash";
-import { heldOver } from "../core/proposalView";
+import { heldOver, replacedBy } from "../core/proposalView";
 import { addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
@@ -836,6 +836,83 @@ describe("POST /api/proposal/<n>/withdraw", () => {
     expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]).toMatchObject({
       state: "withdrawn",
       stateHistory: [{ event: "withdraw", by: "Pat Member", date: "2026-11-17" }],
+    });
+  });
+
+  describe("naming what replaces it", () => {
+    const notes = async () =>
+      (await t.db.prepare("SELECT proposal_id AS id, note FROM status_events ORDER BY id").all<{ id: string; note: string | null }>())
+        .results;
+    const two = async () => {
+      await made(); // A
+      await propose({ title: "Second" }, LEE); // B
+    };
+    const found = async (id: string) => {
+      const set = (await assembleSnapshot(t.db)).sets[0]!;
+      return replacedBy(
+        set,
+        set.proposals.find((p) => p.id === id)!,
+      )?.id;
+    };
+
+    it("stores the replacement as the note's last clause, and a restore ends it", async () => {
+      await two();
+      expect((await withdraw(1, { replacedBy: "B" })).status).toBe(201);
+      expect(await notes()).toEqual([{ id: "A", note: "Replaced by #B" }]);
+      expect(await found("A")).toBe("B");
+      expect((await withdraw(1, { action: "restore" })).status).toBe(201);
+      expect(await found("A")).toBeUndefined();
+      expect((await withdraw(1, { note: "Merged", replacedBy: "B" })).status).toBe(201);
+      expect((await notes()).at(-1)).toEqual({ id: "A", note: "Merged; replaced by #B" });
+      expect(await found("A")).toBe("B");
+    });
+
+    it("refuses itself, its own amendment, an unknown id, another set's, and one that is not open", async () => {
+      await stack(); // A, with an amendment that has its own
+      await propose({ title: "Second" }, LEE); // B
+      await addSet(t.db, "other");
+      await addProposal(t.db, { set: "other", id: "Q", number: 90, title: "Theirs", changes: {} });
+      const below = (await t.db.prepare("SELECT id FROM proposals WHERE parent_id IS NOT NULL").all<{ id: string }>()).results.map(
+        (r) => r.id,
+      );
+      expect(below).toHaveLength(2);
+      for (const id of ["A", ...below, "ZZ", "Q"]) {
+        const res = await withdraw(1, { replacedBy: id });
+        expect([id, res.status, await json(res)]).toEqual([id, 409, { error: "bad-replacement" }]);
+      }
+      for (const state of ["withdrawn", "cycle-closed", "folded"]) {
+        await setState("B", state);
+        expect(await json(await withdraw(1, { replacedBy: "B" })), state).toEqual({ error: "bad-replacement" });
+      }
+      expect(await count("status_events")).toBe(0);
+    });
+
+    it("refuses it on a restore, a malformed id, and a note that is too long with the clause", async () => {
+      await two();
+      for (const replacedBy of ["", "#B", 2, null, { toString: 1, valueOf: 1 }])
+        expect((await withdraw(1, { replacedBy })).status).toBe(400);
+      expect((await withdraw(1, { note: "x".repeat(490), replacedBy: "B" })).status).toBe(400);
+      expect(await count("status_events")).toBe(0);
+      expect((await withdraw(1)).status).toBe(201);
+      expect((await withdraw(1, { action: "restore", replacedBy: "B" })).status).toBe(400);
+    });
+
+    it("writes nothing when the replacement is withdrawn between the check and the commit", async () => {
+      await two();
+      const db = afterRead(AFTER_CASCADE_READ, () => setState("B", "withdrawn"));
+      expect(await json(await withdraw(1, { replacedBy: "B" }, PAT, deps({ db })))).toEqual({ error: "bad-replacement" });
+      expect(await one("SELECT state FROM proposals WHERE id = 'A'")).toEqual({ state: "open" });
+      expect(await count("status_events")).toBe(0);
+    });
+
+    it("does not stand in for the chair's own note, and leaves the amendments' notes alone", async () => {
+      await stack();
+      await propose({ title: "Second" }, LEE);
+      expect(await json(await withdraw(1, { replacedBy: "B" }, CHAIR))).toEqual({ error: "note-required" });
+      expect((await withdraw(1, { note: "Merged", replacedBy: "B" }, CHAIR)).status).toBe(201);
+      const [own, ...others] = await notes();
+      expect(own).toEqual({ id: "A", note: "Merged; replaced by #B" });
+      expect(others.map((e) => e.note)).toEqual(Array(2).fill("Withdrawn with its parent, proposal A"));
     });
   });
 

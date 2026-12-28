@@ -25,7 +25,8 @@ export type EventKind =
   | "placement"
   | "correction"
   | "held-over"
-  | "hold-undone";
+  | "hold-undone"
+  | "assigned";
 /** One `status_events` row, reduced to what the derivation reads. */
 export type StateEvent = { id: number; kind: EventKind; status: string; /** `reconsiders_event_id` */ reconsiders: number | null };
 
@@ -89,7 +90,7 @@ export function advanceOrderedState(
       if (lock === "considering") lock = "draft";
     }
     // agree changes the wording under consideration, not the status or lock; withdraw, restore, fold and cycle-closed change the proposal's state,
-    // not its status or lock; a placement moves a decision within the report and a correction fixes a miscopied count, so neither changes either; held-over only records a date the item was put off to, and hold-undone takes one back.
+    // not its status or lock; a placement moves a decision within the report and a correction fixes a miscopied count, so neither changes either; held-over only records a date the item was put off to, and hold-undone takes one back; assigned changes whose proposal it is.
   }
   return { status, lock, standing };
 }

@@ -41,9 +41,8 @@ export function committeeFieldErrors(problems: readonly string[], typed: { convN
   for (const p of problems) {
     if (/^cycle must/.test(p)) put("committee-cycle", 'Enter the cycle on one line, such as "2027".');
     else if (/^convention must/.test(p)) {
-      if (!typed.convName.trim()) put("committee-conv-name", "Give the convention a name, or clear the date as well.");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(typed.convDate))
-        put("committee-conv-date", "Choose the convention's date, or clear the name as well.");
+      if (!typed.convName.trim()) put("committee-conv-name", "Give the meeting a name, or clear the date as well.");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(typed.convDate)) put("committee-conv-date", "Choose the meeting's date, or clear the name as well.");
       if (typed.convName.trim() && /^\d{4}-\d{2}-\d{2}$/.test(typed.convDate)) put("committee-conv-date", "Choose a valid date.");
     } else {
       const m = /^committee_rules\.(quorum|recommendation)\.(label|detail|basis)( is required)?/.exec(p);

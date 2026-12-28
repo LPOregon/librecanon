@@ -260,7 +260,8 @@ phone (< 48rem)
 - The bar is sticky at the top on desktop. On phones the top bar scrolls away and the bottom
   nav stays. It wraps rather than widening the page when text is large; `--bar-h`, which sticky
   headings and jumps clear, follows its real height (`--bar-min-h` is the one-line height).
-- A “Skip to content” link is the first focusable element.
+- A “Skip to content” link is the first focusable element; Proposals adds “Skip to search”.
+- A control that removes or disables itself hands focus on: clearing filters to the search box, a posted comment to its field, an order arrow to the moved item.
 - **Loading**: the shell paints at once from static markup; the screen area shows a skeleton
   shaped like the screen that is coming (`.skeleton` lines and rows), never the word
   “Loading…” alone and never a spinner. No layout shift when data arrives.
@@ -480,10 +481,10 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   word in `--ink-2`), grouped “Selected” first then “Not selected”; a filter field at the top
   when there are more than 12; the procedure summary and any warnings pinned at the bottom. The foot is shown whole:
   when it is too tall for the rail, the list keeps 14rem (32rem when the foot carries warnings, which would otherwise squeeze it to a sliver) and the rail scrolls as one. A rail or its list fades at the foot while there is more below.
-  Convention vote guidance is labelled “Convention adoption”, never an unqualified “Required vote”. It leads with the
+  Convention vote guidance is labelled “Vote needed to adopt”, never an unqualified “Required vote”. It leads with the
   configured rule `detail` as text and shows the `label` second as a chip. If the rule has no `detail`, show the chip alone.
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
-- Opened with one proposal (“Read in context”; not when opened presenting) the view is Redline, scrolled to the first change; otherwise it opens on “Changes only”, with each passage under its article and section headings (every “Changes only” view prints them, once for consecutive passages under the same ones; scrolling to a change keeps them on screen). The pinned “Convention adoption” guidance first names the articles it answers for (“For the changes to Art. VII”; under an exceptional rule, only the articles that call for it).
+- Opened with one proposal (“Read in context”; not when opened presenting) the view is Redline, scrolled to the first change; otherwise it opens on “Changes only”, with each passage under its article and section headings (every “Changes only” view prints them, once for consecutive passages under the same ones; scrolling to a change keeps them on screen). The pinned “Vote needed to adopt” guidance first names the articles it answers for (“For the changes to Art. VII”; under an exceptional rule, only the articles that call for it).
 - A segmented control directly in a `.toolbar` wraps its options onto a second line when large text leaves no
   room (#118); one in a `.scroll-x` strip scrolls instead.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
@@ -522,7 +523,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
   and decision** opens with the stage in plain words (`.stage`: draft, vote open, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
-  part and read** holds Read in context (or Add to combination), Comment and Amend in view (Suggest wording in Amend's place for a person who may only suggest; the chair's Competing versions when there is something to tick; and Sign when it is the gold button), and one plain **More**
+  part and read** holds Read in context (or Add to combination), Comment and Amend in view (Suggest wording in Amend's place for a person who may only suggest; the chair's Competing versions when there is something to tick; and Add my name when it is the gold button), and one plain **More**
   button (a `.menu` popover) for the rest; a lone extra action is a button of its own. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page, directly above the bar at the foot.
 - A header's meta line adds “Revised <date>” once the wording has changed; “Origin:” and
@@ -602,23 +603,27 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   remaining lock. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
 - **Aside in two zones** (SPEC §8, decided 2026-11-19; #10). First “Stage and decision”: the current
   stage in plain words and the chair's step, nothing else. Then “Take
-  part and read”: Read in context (or Add to combination), Amend, Comment (the chair's Competing versions, and Sign when it is the gold button), then
+  part and read”: Read in context (or Add to combination), Amend, Comment (the chair's Competing versions, and Add my name when it is the gold button), then
   **More**, or the one extra action as its own button. More holds everything
   rarer (Set status, placement vote, agreed wording, Edit, Withdraw or Restore); a withdrawal is
   in `--danger` inside the menu.
 - **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
-  as the first item of its meta line, on its page and in its row.
+  as the first item of its meta line, on its page and in its row. When the old proposal is in the record the page links it
+  instead: “Carried forward from #X (2027): Failed. Its 3 comments are there.”
 - **Condition line.** A proposal with a `condition` shows it directly under the title, in
   serif italic `--ink-2` (“Only if #16 does not pass”), on its page, in its row's meta line
   and in the Combined margin note.
 - **Minority report** (when the set allows them). On the minority proposal: a `.label`
   “Minority report on #4” above the title; in the aside a Signers block listing names, then
-  “Needs 2 more signers” in `--warn` while short of the minimum, and a “Sign” button for a
+  “Needs 2 more signers” in `--warn` while short of the minimum, and an “Add my name” button for a
   member who has not signed (primary for that member until they sign). On the committee's
   proposal: a line under the meta, “A minority report has been filed: #12”. In lists the
   row's meta line begins “Minority report on #4”. One on a proposal's own decision is labelled “Minority report: the signers ask
   that this proposal be adopted.” (in lists “Minority report asking for adoption”), and no pointer line is shown. No special colour. The declare sheet starts with who wrote the proposal
-  (“Alex Writer wrote #2.”), unless names are hidden.
+  (“Alex Writer wrote #2.”), unless names are hidden. **Write a minority report** is a sheet: the decision answered, a radio group
+  “What do the signers ask for?” (Keep the text as it is, Other wording, Adopt #X), then the title and the set's headings; File the report is primary, and the other two answers lead on with Continue.
+- **Assign to…** (chair, when no one on the committee is the author). A sheet with the proposal in its title and one list of the set's members and chair.
+  It says “Reading the committee’s list…” until the list is there.
 - **Committee ranking.** Show named ranks, median, mean and Would leave out in a table stacked below 40rem. My ranking shares the order list with a Would leave out divider. Sort by committee ranking fills the report order draft; the line saying why it is off sits a small space below it.
 - **Report order.** On Proposals, the chair's toolbar has “Set report order”: the package
   becomes a numbered list with a drag handle icon and move up/down buttons per row (both; the
@@ -731,9 +736,9 @@ unless a side is already the current wording). A conflict summary lists each con
 line (“N conflicts to reconcile”, “All conflicts reconciled.”). When the selection changes under typed wording, a quiet notice offers
 **Use the selected changes’ wording** (asks “Replace what you typed with the selected changes’ wording?” with **Replace my wording** / **Keep editing**, as Cancel does, before dropping typed wording) and **Keep my wording**. All of it uses the existing row, check, chip and field styles, wraps at
 360 px and reaches 44 px targets.
-Above the preview, **In this motion** names the target in one plain sentence and, when there are two or more word-level changes (or one
-is already filed), lists them with **Include in this motion** checkboxes and “Filed as #N” on those already filed; the preview is
-headed “Preview of this motion”. An Edit shows the target sentence only: it replaces the whole revision, so no change is left out. After a filing that left changes out, a status line reads “Filed as #N.” with **Go to #N**.
+Above the preview, **In this proposal** names the target in one plain sentence and, when there are two or more word-level changes (or one
+is already filed), lists them with **Include in this proposal** checkboxes and “Filed as #N” on those already filed; the preview is
+headed “Preview of this proposal”. While suggested wording is written nothing is filed, so the two headings read **In this wording** and “Preview of this wording”. An Edit shows the target sentence only: it replaces the whole revision, so no change is left out. After a filing that left changes out, a status line reads “Filed as #N.” with **Go to #N**.
 
 **Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, in two parts by role (SPEC §8, decided
 2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and
@@ -749,8 +754,8 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
   the rarer actions (rename, change address, admin, remove behind a confirmation) under a “More” disclosure named for the person (an email is typed only to add a person), synchronized with the Cloudflare Access sign-in list;
   at < 40rem the table becomes stacked rows.
   A row whose address is not on the sign-in list says "Cannot sign in" in `--danger` text beside the name, with **Add address again** as the row's repair.
-- **Committee settings:** cycle, convention name and date, and the quorum and recommendation rules (rule, detail, and the basis it comes from), in a
-  fieldset per rule; an admin edits and saves; a chair sees the same fields read-only, except the convention date where a convention is set, which they edit and save with **Save the date**; the statuses follow as a
+- **Committee settings:** cycle, the convention or members' meeting name and date, and the quorum and recommendation rules (rule, detail, and the basis it comes from), in a
+  fieldset per rule; an admin edits and saves; a chair sees the same fields read-only, except the date of the convention or members' meeting where one is set, which they edit and save with **Save the date**; the statuses follow as a
   read-only list with each one's meaning in words.
 - **Visibility:** three radios under “Who can read”, each with a line saying what it does; `redacted` states what is hidden and what remains.
 - **Adopted document & config import:** upload or update the set's `config.yml` and canonical
@@ -787,7 +792,7 @@ in as the chair records decisions and which statuses recommend, and “Go to pro
 “Nothing is in the report yet. It fills in as the chair records decisions.” stays instead.
 Both are followed by “Last published: <title>” when there is an edition, with its year in brackets when it is an earlier year’s.
 Below “Published editions” (this year’s), an `h2` “Previous years” has one lead line, then an `h3` and a list per year.
-An edition of an earlier year opens with a `.notice.is-info` under its heading that says it is not what the convention adopted; it prints.
+An edition of an earlier year opens with a `.notice.is-info` under its heading that says it is not what was adopted; it prints.
 A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip and vote,
 then the change as a redline; minority reports follow the entries under an `h2` “Minority reports”, then “Not recommended” and “Held over”. When the package holds items carried to be ratified (passed first, SPEC §5) as well as new ones,
 both views list it in two parts, each an `h2` before its first item: the passed-first items under their status label (“To ratify”), then

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Admin › New term (SPEC §11, §19): close a convention cycle one confirmed step at a time: the restore-point backup, each document's
+  // Admin › New term (SPEC §11, §19): close a cycle one confirmed step at a time: the restore-point backup, each document's
   // officially published text imported (with the word-count check) or marked unchanged, then the cycle closed (every open proposal closed
   // with its outcome, the chosen ones carried into the new cycle).
   // Admin renders this inside {#key set.id}, so nothing typed or done here carries over to another set.
@@ -22,7 +22,7 @@
   import { type EditionDoc, type SetSnapshot } from "../../core/snapshot";
   import { guidanceOf } from "../../core/decision";
   import { unitWords } from "../../core/edit/sections";
-  import { ruleFor } from "../../core/minority";
+  import { isNoChange, ruleFor } from "../../core/minority";
   import { sha256Hex } from "../../core/hash";
   import { editsOf } from "../../core/merge/difflib";
   import { bodyStart } from "../../core/redline";
@@ -139,6 +139,7 @@
   // Step 3: close the cycle. Each row's choice is kept by proposal number, so a re-read list keeps what was chosen for the rows still there.
   type Choice = { outcome: "carry" | "close"; note: string; passedFirst: boolean; ratify: string };
   const rows = $derived(closeRows(set));
+  const noChange = (id: string) => set.proposals.some((p) => p.id === id && isNoChange(p));
   const ratifiable = $derived(ratifyStatuses(set));
   let choice = $state<Record<number, Choice>>({});
   $effect.pre(() => {
@@ -228,7 +229,7 @@
   const passedAt = $derived.by(() => {
     return conv && conv.date <= today()
       ? `Recorded as passed first at ${conv.name} on ${conv.date}.`
-      : `Recorded as passed first in ${set.config.cycle}, dated today, because Committee settings has no convention dated today or earlier.`;
+      : `Recorded as passed first in ${set.config.cycle}, dated today, because Committee settings has no convention or members' meeting dated today or earlier.`;
   });
   const firstPassage = (n: number) => set.proposals.find((p) => p.number === n)?.passedFirst;
   const BEHIND = { empty: "already in the published text", conflict: "conflicts with the new text", rebased: "will need Update" } as const;
@@ -342,7 +343,7 @@
   let markSaid = $state("");
   const markAdopted = () => {
     const { mark, said } = markRecommended(rows, choice);
-    for (const n of mark) choice[n]!.note = "Adopted at convention";
+    for (const n of mark) choice[n]!.note = "Adopted as recommended";
     markSaid = said;
   };
 
@@ -386,8 +387,7 @@
 </script>
 
 {#if !textOnly}<p class="help">
-    At the end of a convention cycle: take a backup, then bring in the text the organization published. Each step opens when the one before
-    it is done.
+    At the end of a cycle: take a backup, then bring in the text the organization published. Each step opens when the one before it is done.
   </p>{/if}
 <ol class="steps">
   <li>
@@ -572,15 +572,24 @@
               </span>{/if}
           </label>
           <label class="field">
-            Next convention name <input class="input" value={convName} oninput={(e) => (convName = e.currentTarget.value)} />
+            Next convention or members' meeting: name <input
+              class="input"
+              value={convName}
+              oninput={(e) => (convName = e.currentTarget.value)}
+            />
           </label>
           <label class="field">
-            Next convention date <input class="input" type="date" value={convDate} oninput={(e) => (convDate = e.currentTarget.value)} />
+            Next convention or members' meeting: date <input
+              class="input"
+              type="date"
+              value={convDate}
+              oninput={(e) => (convDate = e.currentTarget.value)}
+            />
           </label>
         </div>
         <p class="help">
-          Closing {set.config.cycle}{conv ? `; last convention: ${conv.name}, ${conv.date}` : ""}. Leave the next convention blank if it is
-          not set yet.
+          Closing {set.config.cycle}{conv ? `; last meeting: ${conv.name}, ${conv.date}` : ""}. Leave the next meeting blank if it is not
+          set yet.
         </p>
         <datalist id="nt-notes">
           {#each OUTCOME_NOTES as n (n)}<option value={n}></option>{/each}
@@ -593,7 +602,7 @@
           {#if list.length}
             <h5>{heading}</h5>
             {#if group === "recommended"}<div class="actions">
-                <button class="btn is-plain" onclick={markAdopted}>Mark every recommended proposal: Adopted at convention</button>
+                <button class="btn is-plain" onclick={markAdopted}>Mark every recommended proposal: Adopted as recommended</button>
               </div>
               <p class="help" role="status">{markSaid}</p>{/if}
             <ul class="close-list">
@@ -718,6 +727,8 @@
     {#if x}
       {#if r.group === "amendment"}
         <p class="help">An amendment closes with its cycle.</p>
+      {:else if noChange(r.id)}
+        <p class="help">A minority report that asks for no change closes with its cycle.</p>
       {:else}
         <Seg
           label={`Carry or close #${r.number}`}

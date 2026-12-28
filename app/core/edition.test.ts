@@ -134,6 +134,15 @@ describe("what an edition prints", () => {
     expect(plain.split("\n").indexOf("New words.") - plain.split("\n").indexOf("Article I")).toBe(2);
   });
 
+  it("says what the signers of a report with no wording ask for", () => {
+    const report = proposal("M", 2, [], {
+      edits: {},
+      minorityReport: { for: "A", declaredAt: "2026-12-01", signers: [{ name: "Ann" }] },
+    } as unknown as Partial<SnapProposal>);
+    const out = editionOutput(published([proposal("A", 1, ["Kept."]), report]), "report", false);
+    expect(count(out, "The signers ask that the text stay as it is.")).toBe(1);
+  });
+
   it("lists what was decided against and held over at the report's end, and only there", () => {
     const e = published([
       proposal("A", 1, ["Kept."]),

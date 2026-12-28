@@ -110,7 +110,7 @@
       ctx.area = "committee";
       ctx.error = ctx.notice = null;
       ctx.problems = [];
-      ctx.fieldErr = { "committee-conv-date": "Choose the convention's date." };
+      ctx.fieldErr = { "committee-conv-date": "Choose the meeting's date." };
       await tick();
       document.getElementById(ctx.fa("committee-conv-date").id)?.focus();
       return;
@@ -152,8 +152,8 @@
   <h3 id="admin-committee" tabindex="-1">Committee settings</h3>
   <p class="help">
     {#if ctx.isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it
-      does not set the rule.{:else if mayDate}You can change the convention date. Only an admin can change the rest.{:else}Only an admin can
-      change these; ask one if they need to change.{/if}
+      does not set the rule.{:else if mayDate}You can change the date of the convention or members' meeting. Only an admin can change the
+      rest.{:else}Only an admin can change these; ask one if they need to change.{/if}
   </p>
   <div class="fields" oninput={ctx.unmark} onchange={ctx.unmark}>
     <label class="field">
@@ -166,10 +166,10 @@
       />{@render why("committee-cycle")}
     </label>
     <p class="help">
-      The convention name and date go together. Once set, each undecided proposal shows them as its next step, until the date passes.
+      The meeting's name and date go together. Once set, each undecided proposal shows them as its next step, until the date passes.
     </p>
     <label class="field">
-      Convention name <input
+      Convention or members' meeting: name <input
         class="input"
         {...ctx.fa("committee-conv-name")}
         value={convName}
@@ -178,7 +178,7 @@
       />{@render why("committee-conv-name")}
     </label>
     <label class="field">
-      Convention date <input
+      Convention or members' meeting: date <input
         class="input"
         {...ctx.fa("committee-conv-date")}
         type="date"

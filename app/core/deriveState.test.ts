@@ -93,9 +93,9 @@ describe("deriveState", () => {
     expect(run([ev("consider"), ev("consider"), ev("return_to_drafting")])).toEqual({ status: "discussing", lock: "draft" });
   });
 
-  it("is not changed by withdraw, restore, fold, cycle-closed, a placement vote or a correction", () => {
+  it("is not changed by withdraw, restore, fold, cycle-closed, a placement vote, a correction or a new author", () => {
     const decided = [ev("status", "recommended")];
-    for (const kind of ["withdraw", "restore", "fold", "cycle-closed", "placement", "correction"] as const)
+    for (const kind of ["withdraw", "restore", "fold", "cycle-closed", "placement", "correction", "assigned"] as const)
       expect(run([...decided, ev(kind)])).toEqual({ status: "recommended", lock: "decided" });
     expect(run([ev("withdraw"), ev("restore")])).toEqual({ status: "discussing", lock: "draft" });
   });

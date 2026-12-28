@@ -13,14 +13,14 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 
 ## Words used here
 
-- **Report:** the committee's recommendations to the convention, one entry per recommended proposal, with the reasons the chair accepted for each heading.
+- **Report:** the committee's recommendations to the convention or members' meeting, one entry per recommended proposal, with the reasons the chair accepted for each heading.
 - **Notice:** the advance announcement of the proposed changes, with their wording. Its *This notice covers* line lists the proposals it covers: a change offered later from the floor may not go beyond them.
 - **Recommended proposals:** the list of proposals the committee chose to put in the Report and Notice, in the order it set. The chair sets that order on **Proposals**, with **Set report order**, which appears once two or more proposals are recommended.
 - **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints in its own section after the recommended proposals, and the recommended proposal it answers points to it; one on a proposal decided against asks that it be adopted and has no such pointer.
 - **Edition:** a fixed, dated copy of the Report and Notice, kept as it was when published. Later changes go in a new edition.
 - **Draft, Final and Supplement:** each year's editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something. A new year starts again at Draft 1.
-- **Previous years:** the editions of earlier years, still there to read. They are what the committee reported then, not what the convention adopted; the text in force is on **Text**.
-- **Items to ratify:** proposals passed first at the last convention that must pass again (they carry the status *To ratify*, or whatever name your instance gave it); they come first in the Report, each part in the committee's order.
+- **Previous years:** the editions of earlier years, still there to read. They are what the committee reported then, not what was adopted; the text in force is on **Text**.
+- **Items to ratify:** proposals passed first at the last convention or members' meeting that must pass again (they carry the status *To ratify*, or whatever name your instance gave it); they come first in the Report, each part in the committee's order.
 - **Full text as amended:** an unofficial reading of the whole text with the recommended changes made, for reading only; it is not adopted text.
 
 ## Where things stand

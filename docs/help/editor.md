@@ -13,22 +13,22 @@ The organization's own rules decide whether a change can be adopted, by what vot
 - Type the text as it should read. The comparison below shows what changes.
 - If other proposals change the same passage, the editor shows their changes beside yours so you can see how they combine. Choosing them for comparison does not change their wording.
 - Unsaved wording is kept on this device until you save or discard it. Signing out discards it.
-- A **blank** is a gap the convention fills in by choosing between options, such as an amount. Select the words, then choose **Make a blank**.
+- A **blank** is a gap filled in later by choosing between options, such as an amount. Select the words, then choose **Make a blank**.
 - **Competing version of** makes a new proposal a competing version of another, a separate proposal for the same place in the text. To change a proposal's wording, amend it: choose **Amend** on that proposal.
 
-## Filing separate motions
+## Filing separate proposals
 
-When your wording makes more than one change to a passage, you can file the changes as separate motions, so the committee can decide each by itself.
+When your wording makes more than one change to a passage, you can file the changes as separate proposals, so the committee can decide each by itself.
 For example, you changed "30 days' notice by mail" to "50 days' notice by email": that is a timing change and a delivery change.
 
-1. Under **In this motion**, leave the timing change ticked and untick the delivery change.
-2. Choose **Prepare separate motions**. One draft now reads "50 days' notice by mail" and the other "30 days' notice by email".
+1. Under **In this proposal**, leave the timing change ticked and untick the delivery change.
+2. Choose **Prepare separate proposals**. One draft now reads "50 days' notice by mail" and the other "30 days' notice by email".
 3. Give each draft a title and check its wording and reasons. You can revise or remove either draft.
-4. Choose **File 2 motions**. Each filed motion gets its own proposal number and its own decision.
+4. Choose **File 2 proposals**. Each one gets its own number and its own decision.
 
 If filing stops partway through, the editor shows the numbers already filed and keeps the remaining drafts.
 If a response is interrupted, choose **Check the record** before filing again.
-If the text changed while your drafts were waiting, find your wording under **Review saved motions** on Text.
+If the text changed while your drafts were waiting, find your wording under **Review saved separate proposals** on Text.
 
 ## Before you save
 

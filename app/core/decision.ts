@@ -12,8 +12,7 @@ export const ASKS_ADOPTION = "Minority report: the signers ask that this proposa
 /** Why the chair's outcomes hold no recommendation for a declared report, and what a refused one answers (SPEC §5). */
 export const RECOMMEND_A_REPORT =
   "A minority report cannot be recommended. Its author can withdraw the report; so can the member who declared it, while no one else has signed. Or file the wording as a new proposal.";
-export const askedSentence = (id: string): string =>
-  `The undersigned, a minority of the committee, ask that #${id} be adopted, by leave of the convention.`;
+export const askedSentence = (id: string): string => `The undersigned, a minority of the committee, ask that #${id} be adopted.`;
 
 export const isDecided = (set: SetSnapshot, p: SnapProposal): boolean => p.locked && defOf(set, p.status)?.decided === true;
 
@@ -73,9 +72,11 @@ export function standingDecision(set: SetSnapshot, p: SnapProposal): StatusEntry
   return null;
 }
 
-/** The standing decision `e` was taken on this same wording, since placed on a newer text by an Update (SPEC §5): the change is shown once, as it reads now. */
-export const restated = (p: SnapProposal, e: { boundRev?: number }): boolean =>
-  p.restatedAt !== undefined && e.boundRev !== undefined && e.boundRev < p.revision && e.boundRev >= (p.wordingRevision ?? 0) && !p.behind;
+/** The standing decision `e` was taken on this same wording, since placed on a newer text by an Update (SPEC §5), whatever the text did after. */
+export const placedAnew = (p: SnapProposal, e: { boundRev?: number }): boolean =>
+  p.restatedAt !== undefined && e.boundRev !== undefined && e.boundRev < p.revision && e.boundRev >= (p.wordingRevision ?? 0);
+/** Such a decision on a proposal that is current: the change is shown once, as it reads now. */
+export const restated = (p: SnapProposal, e: { boundRev?: number }): boolean => placedAnew(p, e) && !p.behind;
 /** What stands under such a decision; `onto`: the adopted text, or the proposal an amendment amends. */
 export const restatedWords = (boundRev: number, onto = "the adopted text"): string =>
   `Decided on revision ${boundRev}; restated on ${onto} since.`;

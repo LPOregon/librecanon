@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../core/hash";
 import { fingerprint } from "../core/members";
-import { minorityView } from "../core/minority";
+import { isNoChange, minorityView } from "../core/minority";
 import { addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, afterBatch, json, writeKit } from "./testkit";
@@ -374,6 +374,108 @@ describe("declaring and withdrawing a minority report", () => {
     await addProposal(t.db, { set: "other", id: "O", number: 4, changes: { bylaws: "# Bylaws\n\nVier.\n" } });
     await decide("P");
     await decide("P.a1");
+  });
+
+  describe("a report that asks for no change, filed and declared at once", () => {
+    const draft = { title: "Minority report on #P", sections: [{ heading: "Why", text: "It costs too much." }], changes: [] };
+    const file = (over: Record<string, unknown> = {}, as = PAT, d = deps()) =>
+      call("/api/propose", { set: "mini", ...draft, minorityFor: "P", ...over }, as, d);
+    const rows = async () => (await t.db.prepare("SELECT COUNT(*) AS n FROM proposals").first<{ n: number }>())!.n;
+    const KEYED = { filingKey: "0b6f0f0e-6d0c-4c1e-9d3a-3f6c2f1f5a77" };
+    const barred = () =>
+      t.db
+        .prepare("UPDATE sets SET config_json = json_set(config_json, '$.minority_report', json('{\"allowed\":false}')) WHERE id = 'mini'")
+        .run();
+
+    it("commits the proposal, its declaration and the one signature together", async () => {
+      const v = await version();
+      const res = await file();
+      const body = await json(res);
+      expect([res.status, body["revision"], body["dataVersion"]]).toEqual([201, 1, v + 1]);
+      const id = String(body["id"]);
+      expect(await report(id)).toEqual({ for_id: "P", declarer_fingerprint: await fingerprint(PAT, KEY), declarer_name: "Pat Member" });
+      expect((await signers(id)).map((r) => r.name)).toEqual(["Pat Member"]);
+      const p = (await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals.find((x) => x.id === id)!;
+      expect([p.author, isNoChange(p), p.state]).toEqual(["Pat Member", true, "open"]);
+    });
+
+    it("returns the first report when the same filing key is sent again", async () => {
+      const first = await json(await file(KEYED));
+      const n = await rows();
+      expect(await json(await file(KEYED))).toEqual(first);
+      expect(await rows()).toBe(n);
+      expect(await code(await file({ ...KEYED, title: "Other" }))).toEqual([409, "filing-key-used"]);
+    });
+
+    it("refuses an empty change without a target, and a target with wording or anything that belongs to wording", async () => {
+      const n = await rows();
+      expect((await file({ minorityFor: undefined })).status).toBe(400);
+      const sha = await sha256Hex("x");
+      for (const over of [
+        { changes: [{ doc: "bylaws", baseSha: sha, text: "# Bylaws\n\nEins.\n" }] },
+        { parent: 1 },
+        { refiledFrom: 1 },
+        { suggestionOffer: "x" },
+        { alternatives: ["P"] },
+        { blanks: { x: { label: "X", candidates: ["1"] } } },
+        { condition: "If #1 fails" },
+        { minorityFor: 1 },
+        { minorityFor: "#P" },
+      ])
+        expect([over, (await file(over)).status]).toEqual([over, 400]);
+      for (const as of [ALT, OTHER_CHAIR]) expect(await code(await file({}, as))).toEqual([403, "forbidden"]);
+      expect(await rows()).toBe(n);
+    });
+
+    it("refuses a target that is a report, withdrawn, an amendment, in another set or undecided, and a rule that bars it", async () => {
+      const first = String((await json(await file()))["id"]);
+      const n = await rows();
+      for (const minorityFor of [first, "P.a1", "O", "ZZ"])
+        expect([minorityFor, await code(await file({ minorityFor }))]).toEqual([minorityFor, [409, "bad-target"]]);
+      expect(await code(await file({ minorityFor: "D" }))).toEqual([409, "not-decided"]);
+      await barred();
+      expect(await code(await file())).toEqual([409, "not-permitted"]);
+      await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = 'P'").run();
+      expect(await code(await file())).toEqual([409, "bad-target"]);
+      expect(await rows()).toBe(n);
+    });
+
+    it("asks for the template's required headings", async () => {
+      await t.db
+        .prepare(
+          'UPDATE sets SET config_json = json_set(config_json, \'$.template\', json(\'[{"heading":"Reason","required":true,"role":"rationale"}]\')) WHERE id = \'mini\'',
+        )
+        .run();
+      expect((await file()).status).toBe(400);
+      expect((await file({ sections: [{ heading: "Reason", text: "Cost." }] })).status).toBe(201);
+    });
+
+    it.each([
+      ["the target reopened", () => decide("P", "considering"), [409, "not-decided"]],
+      ["the rule turned off", barred, [409, "not-permitted"]],
+      [
+        "the member removed",
+        () => t.db.prepare("DELETE FROM member_roles WHERE set_id = 'mini' AND role = 'member'").run(),
+        [403, "forbidden"],
+      ],
+    ] as Array<[string, () => Promise<unknown>, unknown]>)(
+      "writes nothing with %s between the check and the commit",
+      async (_, action, refusal) => {
+        const n = await rows();
+        const db = afterRead("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL", action);
+        expect(await code(await file({}, PAT, deps({ db })))).toEqual(refusal);
+        expect(await rows()).toBe(n);
+      },
+    );
+
+    it("cannot be left an ordinary proposal: the declaration stays, and its author withdraws and restores it", async () => {
+      const { id, number } = (await json(await file())) as { id: string; number: number };
+      expect(await code(await post(number, { action: "undeclare" }))).toEqual([409, "no-change-report"]);
+      expect(await report(id)).not.toBeNull();
+      for (const action of ["withdraw", "restore"])
+        expect((await call(`/api/proposal/${number}/withdraw`, { set: "mini", expectedRev: 1, action }, PAT)).status).toBe(201);
+      expect(await report(id)).not.toBeNull();
+    });
   });
 
   it("a member declares a proposal for a decided one, on someone else's proposal, and is its first signer", async () => {

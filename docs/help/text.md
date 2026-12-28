@@ -8,10 +8,10 @@ Choose **Adopted text only** to read the text without the changes.
 ## What this text is, and what happens in meetings
 
 The adopted text changes only when the organization adopts amendments and an admin imports the officially published text at the start of a new term.
-Nothing done in the app changes it: a recommended or decided proposal is still a proposal until the organization adopts it under its own rules, usually by a vote of its convention.
+Nothing done in the app changes it: a recommended or decided proposal is still a proposal until the organization adopts it under its own rules, usually by a vote of its convention or members' meeting.
 
 Starting a proposal here files it for the committee to consider.
-The committee debates and decides each proposal in its meetings or by its authorized procedures, and the recommended ones go into the report for the convention.
+The committee debates and decides each proposal in its meetings or by its authorized procedures, and the recommended ones go into its report.
 
 If the organization's rules require notice of proposed amendments, they may limit what can be adopted to what the notice covered.
 The app does not decide whether a later change is within that scope; that is a question for the organization under its own rules.
@@ -23,7 +23,7 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Passage comment:** a note on words in the adopted text, with replies. It is never filed and can't be voted on.
 - **Suggested wording:** exact replacement wording for a passage, saved from the text or on a proposal. It changes nothing until it is filed as a proposal or the proposal's author accepts it (the chair, if the proposal has no author on the committee).
 - **Comment (on a proposal):** a remark on a proposal; it is part of the permanent record and everyone who can read the proposal can read it.
-- **Recommended proposals:** the proposals the committee recommends, which go into the report to the convention.
+- **Recommended proposals:** the proposals the committee recommends, which go into the committee's report.
 - **Conflict:** two proposals that change the same words so both cannot be adopted as written; Combined shows them side by side.
 - **Redline:** the text with a proposal's additions and deletions marked.
 - **Combined:** the text read with the proposals you choose made together; your own what-if, which changes nothing for anyone else.
@@ -37,7 +37,7 @@ The app does not decide whether a later change is within that scope; that is a q
 - **Answer a suggestion:** it is listed under **Waiting for you**. Open the proposal's note and choose **Accept**, which makes it the proposal's wording, or **Decline**. The chair answers for a proposal whose author has left the committee.
 - **Follow up a declined suggestion:** open the proposal's note. **Ask the committee to decide** files your wording as an amendment (if you are an alternate or a non-voting member, a voting member or the chair does this); **Leave it** clears the reminder on this device.
 - **Take back wording you suggested on the adopted text, or a comment of yours nobody has answered:** open its card and choose **Take back**. **Show resolved** finds it again, and **Reopen** puts it back.
-- **Withdraw a proposal:** open its note and choose **Withdraw**. **Yours**, above the text, lists your proposals and restores one withdrawn in this cycle.
+- **Withdraw a proposal:** open its note and choose **Withdraw proposal**. **Yours**, above the text, lists your proposals and restores one withdrawn in this cycle.
 - **Read some changes and not others:** open a note and choose **Hide**, or **Show only this**. **Show all** brings them back.
 - **Add a blank, a competing version or a second passage:** choose **Open in the full editor** under your change; your words go with you.
 - **Comment on a passage:** select the words, choose **Comment**, write in the box under the paragraph and choose **Post**. Only people on the committee see it. You can take it back, but it stays readable and cannot be edited, so reread it before you post. To comment on a whole section, open the **⋯** at the end of its heading and choose **Comment on this section** (the menu names your document's own kind of heading, such as section or plank); **Copy link** is there too.

@@ -1293,7 +1293,7 @@
       .filter((s) => s.key !== open)
       .flatMap((s) => {
         const saved = readDraft(s.key, Number.MAX_SAFE_INTEGER, localStorage);
-        // A group of separate motions has its own list, "Review saved motions".
+        // A group of separate proposals has its own list, "Review saved separate proposals".
         if (!saved || saved.motions) return [];
         // Only what was typed: not a title made from the change, nor what the proposal already says.
         const on = set.proposals.find((p) => p.id === s.target);

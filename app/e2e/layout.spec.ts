@@ -434,7 +434,7 @@ test("the editor's preview starts on a whole line", async ({ page }) => {
   await selectSentence(page, sentence!.trim());
   await fullEditor(page);
   const editor = page.getByRole("region", { name: "Propose a change" });
-  const pane = editor.getByRole("region", { name: "Preview of this motion" });
+  const pane = editor.getByRole("region", { name: "Preview of this proposal" });
   for (const name of ["Show full article", "Show full document", "Show affected section"]) {
     await editor.getByRole("button", { name }).click();
     await expect.poll(async () => sliced(pane, (await box(pane)).y), { message: name }).toEqual([]);

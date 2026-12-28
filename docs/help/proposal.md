@@ -26,7 +26,7 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 
 The chair's next step is shown on the proposal, here and in its note on Text, one step at a time.
 
-1. **Open.** The author can change the wording, unless the vote on an amendment to it is open, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, and **Restore** it later in the same cycle. An amendment withdrawn with its proposal can go on by itself: its author chooses **File as a new proposal** on its page.
+1. **Open.** The author can change the wording, unless the vote on an amendment to it is open, and anyone with a role can comment or suggest a change. The author or the chair can **Withdraw** it, naming the proposal that replaces it if there is one, and **Restore** it later in the same cycle. If no one on the committee is its author (the author has left, or it was imported), the chair can choose **Assign to…** (it may be under **More**) to give it to a member. An amendment withdrawn with its proposal can go on by itself: its author chooses **File as a new proposal** on its page.
 2. **Vote open.** The chair chooses **Open the vote** when the committee takes it up. The wording is frozen: a change goes in as an amendment, or the chair records it as the wording the committee agreed. **Close the vote** lets the author change it again without a decision.
 3. **Decided.** After the committee decides in its meeting, the chair chooses the outcome and how it was decided. The record keeps both, with the exact wording.
 4. **Reported.** A recommended proposal needs its Report explanation (below) before an edition can be published.
@@ -54,7 +54,7 @@ The chair also has a **Competing versions** button when another open proposal ch
 ## Changing a proposal, and commenting on it
 
 - **Change the wording**, in the proposal's note on Text, is for everyone with a role. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open. While the vote on an amendment to it is open, the author can change the title and explanation but not the wording: a change typed on Text goes in as an amendment.
-- **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If the author has left the committee, the chair answers instead. If it is declined, a voting member or the chair can still ask the committee to decide, which files it as an amendment.
+- **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If no one on the committee is its author (the author has left, or it was imported), the chair answers instead. If it is declined, a voting member or the chair can still ask the committee to decide, which files it as an amendment.
 - **An amendment** has its own wording and its own decision. It shows *amends #N* and joins the proposal's wording only if it is adopted and folded in. **Amend** here files one in the full editor.
 - **A competing version of #N** is a separate proposal for the same place in the text. To file one, start a new proposal in the full editor and pick **Competing version of**. To change a proposal's wording, amend it.
 - **A comment** is a remark in the discussion: it shows support or concern, is not a proposal and can't be voted on. It is part of the permanent record.
@@ -62,10 +62,11 @@ The chair also has a **Competing versions** button when another open proposal ch
 ## Minority reports and held-over items
 
 A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** (it may be under **More**) and pick the decided proposal it answers.
+To write one from the start, open the decided proposal, or Reports, and choose **Write a minority report**. Choose **Keep the text as it is** if you ask for no change.
 A proposal the committee decided against can be declared on its own decision: it then asks that the proposal be adopted, and it cannot be recommended while the declaration stands.
 You can declare a proposal someone else wrote; unless names are hidden, the sheet says who wrote it.
 It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
-Other members can then **Sign** it, and its wording is frozen once declared: it can no longer be edited, and nobody can suggest changes to it or amend it.
+Other members can then choose **Add my name**, and its wording is frozen once declared: it can no longer be edited, and nobody can suggest changes to it or amend it.
 If you declared the report, you can **Withdraw the declaration** only while no one else's signature is on it.
 If another member declared your proposal a minority report, you can withdraw that declaration even after others have signed.
 Withdrawal removes all signatures and lifts the freeze on the wording.

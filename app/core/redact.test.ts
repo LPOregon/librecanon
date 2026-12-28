@@ -201,6 +201,17 @@ describe("redactSnapshot", () => {
     const base = snapshot();
     base.sets[0]!.proposals[0]!.stateHistory.push({ id: "2", event: "hold-undone", undoes: "1", by: "S-state-by", date: "2026-11-14" });
     expect(redactSnapshot(base).sets[0]!.proposals[0]!.stateHistory[1]?.undoes).toBe("1");
+    // The one state note the program writes with two names in it.
+    base.sets[0]!.proposals[0]!.stateHistory.push({
+      id: "3",
+      event: "assigned",
+      by: "S-state-by",
+      date: "2026-11-15",
+      note: "From S-old to S-new",
+    });
+    const redacted = redactSnapshot(base).sets[0]!.proposals[0]!.stateHistory;
+    expect(redacted[2]).toEqual({ id: "3", event: "assigned", by: ANONYMOUS, date: "2026-11-15" });
+    expect(redacted[0]?.note).toBe("Superseded (prose stays)");
   });
 
   it("drops a roll call, which is only names, and keeps the tally computed from it", () => {

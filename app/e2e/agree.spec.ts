@@ -41,7 +41,7 @@ test("the chair previews wording and records it as agreed in one write, with no 
   await expect(dialog.getByLabel("Title")).toHaveValue("Waiting period for voting members");
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill(`${await wording.inputValue()} The committee agreed this sentence.`);
-  await expect(dialog.getByRole("region", { name: "Preview of this motion" })).toContainText("The committee agreed this sentence.");
+  await expect(dialog.getByRole("region", { name: "Preview of this proposal" })).toContainText("The committee agreed this sentence.");
   await dialog.getByLabel(/^Note \(optional\)/).fill("Agreed aloud.");
   await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);

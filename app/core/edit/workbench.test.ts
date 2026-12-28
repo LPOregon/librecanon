@@ -570,7 +570,7 @@ describe("conflictWords", () => {
   };
   it("says what is left to do, and says plainly when a conflict is not in the motion", () => {
     expect(conflictWords(c, "open")).toBe("Choose a version or reword it");
-    expect(conflictWords(c, "outside")).toBe("Not in this motion");
+    expect(conflictWords(c, "outside")).toBe("Not in this proposal");
     expect(conflictWords(c, "reworded")).toBe("Reconciled in your wording");
     expect(conflictWords({ ...c, choice: "P" }, "chosen")).toBe("Reconciled here: #P’s wording");
     expect(conflictWords({ ...c, choice: "T" }, "chosen")).toBe("Reconciled here: the current wording");
@@ -673,7 +673,7 @@ describe("passage comparison", () => {
     const s = noticeSet([A]);
     const range: [number, number] = [0, 2];
     it("keeps the three readings apart: the motion's own wording, with the source, without it", () => {
-      // The member changed 30 to 50 and left the email change out of this motion: the motion holds "mail".
+      // The member changed 30 to 50 and left the email change out of this proposal: the motion holds "mail".
       const motion = "Give notice by mail. Allow 50 days.";
       const withSource = cmp({ set: s, ids: ["A"], range, typed: { text: motion, targetSpan: range } });
       expect(withSource.wording).toBe("Give notice by email. Allow 50 days.");

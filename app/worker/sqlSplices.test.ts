@@ -243,6 +243,10 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "prepare(CONSIDERING_BELOW)": 1,
     "prepare(adoptedChild)": 1,
   },
+  "worker/assign.ts": {
+    NOT_DECLARED: 1,
+    PROPOSER_VOTES: 2,
+  },
   "worker/backup.ts": {
     "+ (key.length + 8)": 1,
     "+ column": 1,
@@ -313,14 +317,16 @@ const REVIEWED: Record<string, Record<string, number>> = {
   },
   "worker/lifecycle.ts": {
     ABOVE: 1,
-    BELOW: 3,
+    BELOW: 4,
     CLOSED_ABOVE: 1,
     CONSIDERING_BELOW: 1,
     HOLD_STANDS: 1,
     NOT_DECLARED: 1,
+    REPLACES: 1,
     "prepare(CLOSED_ABOVE)": 1,
     "prepare(CONSIDERING_BELOW)": 1,
     "prepare(HOLD_STANDS)": 1,
+    "prepare(REPLACES)": 1,
   },
   "worker/members.ts": {
     column: 5,

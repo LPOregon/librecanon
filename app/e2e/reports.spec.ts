@@ -589,7 +589,7 @@ test("a supplement prints a minority report on its own decision as asking for ad
   await expect(page.getByText("Removed from the recommended proposals: #3")).toBeVisible();
   await page.getByText("Complete report", { exact: true }).click();
   await expect(page.getByText("Minority report: the signers ask that this proposal be adopted.")).toBeVisible();
-  await expect(page.getByText("ask that #3 be adopted, by leave of the convention.")).toBeVisible();
+  await expect(page.getByText("ask that #3 be adopted.")).toBeVisible();
 });
 
 test("a reader downloads a published edition as a Word document", async ({ page }) => {

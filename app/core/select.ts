@@ -1,4 +1,5 @@
 import { isDecided, placedInPackage } from "./decision";
+import { isNoChange } from "./minority";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Selection = { ids: string[]; order?: [string, string]; blanks: Record<string, Record<string, string>>; present?: boolean };
@@ -70,13 +71,14 @@ export const decidedAgainst = (set: SetSnapshot, p: SnapProposal): boolean => {
 
 /**
  * The ids that can be selected (SPEC §8): not withdrawn or decided against anywhere up the lineage, and not itself closed (folded into its
- * parent, or closed with its cycle). An id the loaded snapshot does not hold yet is kept.
+ * parent, or closed with its cycle), nor a minority report that asks for no change. An id the loaded snapshot does not hold yet is kept.
  */
 export function selectableIds(set: SetSnapshot, ids: string[]): string[] {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
-  return dropWithdrawn(byId, ids).ids.filter(
-    (id) => byId.get(id)?.state !== "closed" && !inLineage(byId, id, (p) => decidedAgainst(set, p)),
-  );
+  return dropWithdrawn(byId, ids).ids.filter((id) => {
+    const p = byId.get(id);
+    return p?.state !== "closed" && !(p && isNoChange(p)) && !inLineage(byId, id, (x) => decidedAgainst(set, x));
+  });
 }
 
 /** The competing versions still before the committee: selectable, and with no decision standing (SPEC §10, Notice). */

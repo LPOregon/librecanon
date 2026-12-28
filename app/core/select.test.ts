@@ -139,6 +139,17 @@ it("does not select a proposal the committee decided against, one withdrawn, or 
   ]);
 });
 
+it("does not select a minority report that asks for no change", () => {
+  const item = (id: string, edits: SnapProposal["edits"], minorityReport?: object) =>
+    ({ id, state: "open", status: "s", edits, ...(minorityReport && { minorityReport }) }) as SnapProposal;
+  const own = { d: [[0, 1, ["x"]]] } as unknown as SnapProposal["edits"];
+  const set = {
+    config: { statuses: [{ id: "s", label: "S" }] },
+    proposals: [item("1", own), item("2", {}, { for: "1" }), item("3", own, { for: "1" })],
+  } as unknown as SetSnapshot;
+  expect(selectableIds(set, ["1", "2", "3"])).toEqual(["1", "3"]);
+});
+
 it("the Notice names as not in it only the competing versions still to be decided", () => {
   const statuses = [
     { id: "carried", label: "Carried", decided: true, in_package: true },

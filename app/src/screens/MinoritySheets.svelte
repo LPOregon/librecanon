@@ -60,9 +60,9 @@
       mrSeen.minorityReport?.for !== proposal.minorityReport?.for,
   );
 
-  export const openDeclare = () => {
+  export const openDeclare = (target = declarablePick(set, proposal)) => {
     mrSeen = proposal;
-    mrFor = declarablePick(set, proposal);
+    mrFor = target;
     mrNote = "";
     declareOpen = true;
   };
@@ -80,7 +80,7 @@
     const note = mrNote.trim();
     declareOpen = signOpen = false;
     const declared = target === seen.id ? "Minority report declared." : `Minority report for #${target} declared.`;
-    void act(action === "declare" ? declared : "Signed.", (post) =>
+    void act(action === "declare" ? declared : mySignature !== undefined ? "Note saved." : "Your name is added.", (post) =>
       post(`/api/proposal/${seen.number}/minority-report`, {
         set: set.id,
         action,
@@ -144,8 +144,8 @@
   title={mySignature !== undefined
     ? "Change my note"
     : mrSeen && asksAdoption(mrSeen)
-      ? "Sign the minority report"
-      : `Sign the minority report on #${mrSeen?.minorityReport?.for ?? ""}`}
+      ? "Add your name to the minority report"
+      : `Add your name to the minority report on #${mrSeen?.minorityReport?.for ?? ""}`}
   footer={signFooter}
 >
   {#if mrChanged}<p class="notice" role="status">The report changed. Close this form and read it again.</p>{/if}
@@ -167,6 +167,6 @@
 {#snippet signFooter()}
   <button type="button" class="btn is-plain" onclick={() => (signOpen = false)}>Cancel</button>
   <button type="button" class="btn is-primary" disabled={busy || blocked || mrChanged || !signable} onclick={() => submit("sign")}>
-    {mySignature !== undefined ? "Save" : "Sign"}
+    {mySignature !== undefined ? "Save" : "Add my name"}
   </button>
 {/snippet}

@@ -179,6 +179,9 @@ a.meta:focus-visible {
   border-block: 2px solid transparent;
   transition: color var(--d-1) var(--ease);
 }
+.nav a:focus-visible {
+  outline-offset: -2px;
+}
 .nav a:hover {
   color: var(--ink);
 }

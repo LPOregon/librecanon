@@ -412,7 +412,7 @@ test("an author withdraws from the note", async ({ page }) => {
   const sent = await mockWrites(page);
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  await note(page, "7").getByRole("button", { name: "Withdraw", exact: true }).click();
+  await note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true }).click();
   await expect(page.getByText("#7 withdrawn.")).toBeVisible();
   expect(sent[0]!.path).toBe("/api/proposal/15/withdraw");
   expect(sent[0]!.body).toMatchObject({ action: "withdraw", expectedRev: 1 });
@@ -423,7 +423,7 @@ test("a refused withdrawal says why in the note", async ({ page }) => {
   await mockWrites(page, [{ path: "/api/proposal/15/withdraw", status: 409, json: { error: "stale-revision" } }]);
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  await note(page, "7").getByRole("button", { name: "Withdraw", exact: true }).click();
+  await note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true }).click();
   await expect(note(page, "7").getByRole("alert")).toContainText("Someone changed this");
 });
 
@@ -618,7 +618,7 @@ test("Withdraw is off while a send is unanswered", async ({ page }) => {
   await page.route("**/api/propose", () => {});
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  const withdraw = note(page, "7").getByRole("button", { name: "Withdraw", exact: true });
+  const withdraw = note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true });
   await expect(withdraw).toBeEnabled();
   await paragraph(page, DEBT).click();
   await retype(page, "one thousand", "two thousand");

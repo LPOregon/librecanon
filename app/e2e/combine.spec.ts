@@ -795,10 +795,10 @@ test("the empty state loads the recommended package", async ({ page }) => {
   await expect(page.getByText("#4.2 has a withdrawn ancestor.")).toHaveCount(0);
 });
 
-test("the rail leads with the vote rule under Convention adoption", async ({ page }) => {
+test("the rail leads with the vote rule under Vote needed to adopt", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2");
   const foot = rail(page);
-  await expect(foot.getByText("Convention adoption")).toBeVisible();
+  await expect(foot.getByText("Vote needed to adopt")).toBeVisible();
   const lines = foot.locator(".rail-foot > p");
   await expect(lines.nth(0)).toHaveText(/^For the changes to Art\. [IVXLC]+/);
   await expect(lines.nth(1)).toContainText("Two-thirds vote at two successive annual conventions");

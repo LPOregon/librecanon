@@ -740,15 +740,15 @@ test("a proposal its cycle closed says what became of it, links the one it was c
   });
   await page.goto("/#/birthday-party/p/4.2");
   await expect(page.locator(".head")).toContainText("then dropped");
-  await expect(page.locator(".head")).not.toContainText("the proposal it was carried forward as");
+  await expect(page.locator(".head")).not.toContainText("Carried forward as");
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/#/birthday-party");
   await expect(page.locator("li.row", { hasText: "then dropped" })).not.toContainText("behind");
   await page.goto("/#/birthday-party/p/2");
   const head = page.locator(".head");
-  await expect(head).toContainText("Failed; carried forward as #");
-  await expect(head).toContainText("not what the convention did");
-  await expect(head.getByRole("link", { name: "Open #7" })).toHaveAttribute("href", "#/birthday-party/p/7");
+  await expect(head).toContainText("Failed. The status above");
+  await expect(head).toContainText("not what the convention or members' meeting did");
+  await expect(head.getByRole("link", { name: "#7", exact: true })).toHaveAttribute("href", "#/birthday-party/p/7");
   await expect(head.locator(".chip", { hasText: /earlier text|No longer fits/ })).toHaveCount(0);
 });
 
@@ -2116,4 +2116,142 @@ test("Reports tells every reader what left the package with a proposal already a
   await page.goto("/#/birthday-party/reports");
   await expect(page.getByText(/^Left out, already in the adopted text: #1 /)).toBeVisible();
   await expect(page.getByText(/^Left out with the proposal each amends, .*#1a .*\(amends #1\)\.$/)).toBeVisible();
+});
+
+test("Post comment leaves focus in the comment field", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/4.2");
+  const field = page.getByLabel("Add a comment");
+  await field.fill("Ready to post");
+  await page.getByRole("button", { name: "Post comment" }).press("Enter");
+  await expect(field).toHaveValue("");
+  await expect(field).toBeFocused();
+});
+
+for (const [status, said] of [
+  ["discussing", "The proposal said"],
+  ["recommended", "The committee recommended"],
+] as const)
+  test(`a closed proposal left ${status} shows its wording beside what the adopted text says now`, async ({ page }) => {
+    await patch(page, (json) => {
+      const set = birthdayParty(json);
+      const lines = set.documents[0].base.text.split("\n");
+      const at = lines.findIndex((l: string) => l.startsWith("This body is called"));
+      const p = proposal(json, "2");
+      p.status = status;
+      p.edits = {};
+      p.behind = {
+        onto: "adopted",
+        result: "conflict",
+        written: {
+          [set.documents[0].id]: {
+            base: lines.with(at, "This body is called the Board.").join("\n"),
+            edits: [[at, at + 1, ["This body is called the Council."]]],
+          },
+        },
+      };
+      p.state = "closed";
+      p.stateHistory = [{ id: "900", event: "cycle-closed", by: "Admin", date: "2027-06-30", note: "Adopted as amended" }];
+    });
+    await page.goto("/#/birthday-party/p/2");
+    const outcome = page.locator("section", { has: page.getByRole("heading", { name: "What became of it" }) }).last();
+    await expect(outcome.getByRole("heading", { level: 3 })).toHaveText([said, "The adopted text says now"]);
+    await expect(outcome).toContainText(/This body is called the Council\.\s*The adopted text says now\s*This body is called/);
+  });
+
+test("a carried proposal links the one it came from", async ({ page }) => {
+  await patch(page, (json) => {
+    const old = proposal(json, "2");
+    old.state = "closed";
+    old.stateHistory = [{ id: "900", event: "cycle-closed", by: "Admin", date: "2027-06-30", note: "Not reached" }];
+    proposal(json, "7").origin = `Carried forward from #${old.number} (2), ${old.cycle}: Not reached`;
+  });
+  await page.goto("/#/birthday-party/p/7");
+  await expect(page.locator(".head").getByRole("link", { name: "#2", exact: true })).toHaveAttribute("href", "#/birthday-party/p/2");
+  await expect(page.locator(".head")).toContainText("Not reached");
+});
+
+test("a withdrawal can name what replaces it", async ({ page }) => {
+  await signIn(page);
+  const sent = await mockWrites(page);
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Withdraw");
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: /^Replaced by/ }).click();
+  await page
+    .getByRole("dialog", { name: /^Replaced by/ })
+    .getByRole("button", { name: /^#3 / })
+    .click();
+  await sheet.getByRole("textbox").fill("Merged");
+  await sheet.getByRole("button", { name: /^Withdraw/ }).click();
+  await expect.poll(() => sent.map((s) => s.body)).toContainEqual(expect.objectContaining({ action: "withdraw", replacedBy: "3" }));
+});
+
+test("a refused withdrawal keeps its reason and what replaces it", async ({ page }) => {
+  await signIn(page);
+  const sent = await mockWrites(page, [{ path: /^\/api\/proposal\//, status: 409, json: { error: "busy" }, times: 1 }]);
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Withdraw");
+  const sheet = page.getByRole("dialog");
+  const replaced = sheet.getByRole("button", { name: /^Replaced by/ });
+  await replaced.click();
+  await page
+    .getByRole("dialog", { name: /^Replaced by/ })
+    .getByRole("button", { name: /^#3 / })
+    .click();
+  await sheet.getByRole("textbox").fill("Merged");
+  await sheet.getByRole("button", { name: /^Withdraw/ }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await expect(sheet).toHaveCount(0);
+  await recordAction(page, "Withdraw");
+  await expect(replaced).toContainText("#3");
+  await expect(sheet.getByRole("textbox")).toHaveValue("Merged");
+});
+
+test("a committee list that arrives late does not replace the one the Assign sheet has read since", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
+  await page.route("**/api/passage-ideas?*", (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).searchParams.has("doc")
+        ? { dataVersion: 1, ideas: [] }
+        : {
+            dataVersion: 1,
+            idea: null,
+            revision: 1,
+            wordingFrom: 1,
+            currentRevision: 1,
+            lock: "draft",
+            proposer: null,
+            canEdit: true,
+            canDismiss: true,
+            canFile: false,
+            canResolve: false,
+            canSuggest: true,
+            replies: [],
+            suggestions: [],
+          },
+    }),
+  );
+  const waiting: Array<(name: string) => Promise<void>> = [];
+  await page.route(/\/api\/members(\?|$)/, (route) => {
+    waiting.push((name) => route.fulfill({ json: { people: [{ id: 1, name, role: "member", admin: false }] } }));
+  });
+  await page.goto("/#/birthday-party/p/2");
+  const sheet = page.getByRole("dialog", { name: "Assign #2" });
+  await recordAction(page, "Assign to…");
+  await expect(sheet.getByText("Reading the committee’s list…")).toBeVisible();
+  await expect.poll(() => waiting.length).toBe(1);
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await recordAction(page, "Assign to…");
+  await expect.poll(() => waiting.length).toBe(2);
+  await waiting[1]!("Bea New");
+  await expect(sheet.getByText("Reading the committee’s list…")).toHaveCount(0);
+  const late = page.waitForResponse(/\/api\/members/);
+  await waiting[0]!("Ann Old");
+  await (await late).finished();
+  await sheet.getByRole("button", { name: /^New author/ }).click();
+  const picker = page.getByRole("dialog", { name: "New author" });
+  await expect(picker.getByRole("button", { name: "Bea New" })).toBeVisible();
+  await expect(picker.getByRole("button", { name: "Ann Old" })).toHaveCount(0);
 });

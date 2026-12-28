@@ -743,6 +743,15 @@ describe("automatic mode (each filed draft save)", () => {
     expect(outbound).toHaveBeenCalledTimes(2);
   });
 
+  it("does not review a report that asks for no change", async () => {
+    await t.db.prepare("UPDATE proposals SET lock_state = 'decided' WHERE id = 'A' AND set_id = 'birthday-party'").run();
+    const report = { set: "birthday-party", title: "Report", sections: [], changes: [], minorityFor: "A" };
+    expect((await call("/api/propose", report, PAT, auto())).status).toBe(201);
+    await settle();
+    expect(outbound).not.toHaveBeenCalled();
+    expect(await rows()).toEqual([]);
+  });
+
   it("reviews an idea when it is filed, and never while it is unfiled", async () => {
     const sha = await sha256Hex(BASE);
     expect(

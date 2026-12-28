@@ -220,7 +220,7 @@ test("Combined Amend after Access keeps picked sources, blank and insertion orde
   });
   const url = "/#/birthday-party/combine?sel=2,6&order=6>2&blank.6.X=25";
   const dialog = page.getByRole("dialog", { name: "Amend #2" });
-  const source = dialog.getByRole("region", { name: "Preview of this motion" });
+  const source = dialog.getByRole("region", { name: "Preview of this proposal" });
   const insertion = page.locator(".doc ins").filter({ hasText: "The first addition." });
   await page.goto(url);
   await expect(page.getByRole("button", { name: /signed in as member/i })).toBeVisible();

@@ -33,7 +33,7 @@ test("Propose a change opens over the passage, focused, with the preview under i
   expect(box.y).toBeGreaterThanOrEqual(prev.y + prev.height);
   expect(box.y + box.height).toBeLessThanOrEqual(next.y);
   await field(page).fill((await field(page).inputValue()).replace("one-fourth", "one-half"));
-  await expect(region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins")).toContainText(["half"]);
+  await expect(region(page).getByRole("region", { name: "Preview of this proposal" }).locator("ins")).toContainText(["half"]);
 });
 
 test("Escape with nothing typed closes and focuses the passage", async ({ page }) => {
@@ -99,7 +99,7 @@ test("no second editor while one is open", async ({ page }) => {
   await page.waitForTimeout(300);
   await expect(menu(page).getByRole("button", { name: "Change this" })).toHaveCount(0);
   await region(page)
-    .getByRole("region", { name: "Preview of this motion" })
+    .getByRole("region", { name: "Preview of this proposal" })
     .evaluate((el) => {
       const r = document.createRange();
       r.selectNodeContents(el);
@@ -276,7 +276,7 @@ test("paste is plain text, keeps paragraphs and literal brackets", async ({ page
   // The redline interleaves struck and inserted words: the inserted ones carry the brackets intact.
   await expect
     .poll(async () =>
-      (await region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins").allTextContents()).join(" "),
+      (await region(page).getByRole("region", { name: "Preview of this proposal" }).locator("ins").allTextContents()).join(" "),
     )
     .toMatch(/\[Zebra\s+clause\]/);
   await field(page).press("End");

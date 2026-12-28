@@ -5,7 +5,7 @@
 // proposal's state, never its status or lock.
 import { cycleSlug } from "../core/admin";
 import { refuse } from "./read";
-import { alternativesRefusal, parseAlternatives } from "./propose";
+import { PROPOSAL_ID, alternativesRefusal, parseAlternatives } from "./propose";
 import { badDate, decisionDate, isDate } from "./status";
 import {
   MAY,
@@ -44,6 +44,8 @@ const ABOVE =
   "WITH RECURSIVE a(id) AS (SELECT parent_id FROM proposals WHERE set_id = ?1 AND id = ?2 AND parent_id IS NOT NULL UNION SELECT p.parent_id FROM proposals p JOIN a ON p.id = a.id WHERE p.set_id = ?1 AND p.parent_id IS NOT NULL)";
 /** An amendment at any depth below under consideration (?1 = set, ?2 = proposal id). */
 export const CONSIDERING_BELOW = `${BELOW} SELECT 1 FROM proposals p JOIN d ON d.id = p.id WHERE p.set_id = ?1 AND p.state = 'open' AND p.lock_state = 'considering'`;
+/** The proposal named as the replacement (?3) is open in the set and is neither the withdrawn one (?2) nor below it. */
+const REPLACES = `${BELOW} SELECT 1 FROM proposals WHERE set_id = ?1 AND id = ?3 AND id <> ?2 AND state = 'open' AND id NOT IN (SELECT id FROM d)`;
 const CLOSED_ABOVE = `${ABOVE} SELECT 1 FROM proposals p JOIN a ON a.id = p.id WHERE p.set_id = ?1 AND p.state <> 'open'`;
 
 export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Response> {
@@ -52,13 +54,18 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   const expectedRev = body["expectedRev"];
   const action = body["action"];
   const note = body["note"] === undefined ? undefined : (oneLine(body["note"], 500) ?? null);
+  const replacedBy = body["replacedBy"];
+  // Kept as the note's last clause (SPEC §5), as a closed proposal's note names the one it was carried forward as.
+  const recorded = typeof replacedBy !== "string" ? note : note ? `${note}; replaced by #${replacedBy}` : `Replaced by #${replacedBy}`;
   if (
     typeof set !== "string" ||
     !SET_ID.test(set) ||
     !Number.isSafeInteger(expectedRev) ||
     (expectedRev as number) < 1 ||
     (action !== "withdraw" && action !== "restore") ||
-    note === null
+    note === null ||
+    (replacedBy !== undefined && (action !== "withdraw" || typeof replacedBy !== "string" || !PROPOSAL_ID.test(replacedBy))) ||
+    (recorded?.length ?? 0) > 500
   )
     return refuse(400, "bad-request");
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
@@ -89,6 +96,8 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
     if (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first()) return refuse(409, "amendment-locked");
+    if (replacedBy !== undefined && !(await db.prepare(REPLACES).bind(set, row.id, replacedBy).first()))
+      return refuse(409, "bad-replacement");
     return row;
   };
 
@@ -103,7 +112,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
       .prepare(
         "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_fingerprint, recorder_name, recorded_date, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(set, row.id, row.status_id, kind, member.fingerprint, member.name, date, note ?? null, now);
+      .bind(set, row.id, row.status_id, kind, member.fingerprint, member.name, date, recorded ?? null, now);
   const setState = (state: string) =>
     db.prepare("UPDATE proposals SET state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(state, now, set, row.id);
 
@@ -120,6 +129,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
           row.status_id,
         ),
         guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id),
+        ...(replacedBy === undefined ? [] : [guard(db, `EXISTS (${REPLACES})`, set, row.id, replacedBy)]),
         event("withdraw"),
         // Each open, unlocked amendment below gets its own event, then is withdrawn. Events first: they read the state the update changes.
         db

@@ -12,7 +12,7 @@
   import { buildInterimRecord, buildInterimReport } from "../../core/interim";
   import { notedProposals } from "../../core/edit/inline";
   import { hashFor } from "../../core/route";
-  import { mayComment, session } from "../../core/session";
+  import { mayComment, mayPropose, session } from "../../core/session";
   import Markdown from "../Markdown.svelte";
   import { minorityPointer, rationaleFor } from "../../core/editionOutput";
   import {
@@ -41,8 +41,9 @@
   import ProcBadge from "../ProcBadge.svelte";
   import Redline from "../Redline.svelte";
   import Seg from "../Seg.svelte";
+  import WriteMinority from "./WriteMinority.svelte";
   import StatusChip from "../StatusChip.svelte";
-  import { signerLine } from "../../core/minority";
+  import { answerable, isNoChange, NO_CHANGE_ASK, ruleFor, signerLine } from "../../core/minority";
   import { askedSentence, asksAdoption, ASKS_ADOPTION } from "../../core/decision";
   import { BEHIND } from "../../core/interim";
 
@@ -70,6 +71,8 @@
     installPageRules(["draft", "composite"], recordHeader(snapshot.organization?.name, set.config), "Live draft — not a published edition"),
   );
   const listed = (slug: string) => history.some((e) => e.slug === slug);
+  let writing = $state(false);
+  const mayWriteMinority = $derived(mayPropose($session, set.id) && ruleFor(snapshot, set).allowed && answerable(set).length > 0);
   let compareOlder = $state("");
   let compareNewer = $state("");
 
@@ -206,9 +209,12 @@
 <!-- The signers' own views, after the package and apart from the committee's report (SPEC §18). -->
 {#snippet minorityReports()}
   {@const answers = publishableMinority(snapshot, set, new Set(entries.map(({ p }) => p.id)))}
-  {#if answers.length}
-    <section aria-labelledby="minority-reports">
+  {#if answers.length || mayWriteMinority}
+    <section aria-labelledby="minority-reports" class:no-print={!answers.length}>
       <h2 id="minority-reports">Minority reports</h2>
+      {#if mayWriteMinority}<p class="no-print">
+          <button type="button" class="btn" onclick={() => (writing = true)}>Write a minority report</button>
+        </p>{/if}
       {#each answers as q (q.id)}
         {@const own = proposalEntry(set, q)}
         <section aria-label={`Minority report #${q.id}`}>
@@ -218,8 +224,9 @@
               {ASKS_ADOPTION}
               {askedSentence(q.id)}
             {:else}
-              The undersigned, a minority of the committee, present their views on #{q.minorityReport?.for} by leave of the convention.
+              The undersigned, a minority of the committee, present their views on #{q.minorityReport?.for}.
             {/if}
+            {#if isNoChange(q)}{NO_CHANGE_ASK}{/if}
           </p>
           <ul>
             {#each q.minorityReport?.signers ?? [] as x, i (i)}<li>{signerLine(x)}</li>{/each}
@@ -246,6 +253,8 @@
     </section>
   {/if}
 {/snippet}
+
+{#if writing}<WriteMinority {set} onClose={() => (writing = false)} />{/if}
 
 <!-- A change prints as a redline; a proposal whose text no longer merges keeps its two passages. -->
 {#snippet changes(p: SnapProposal, passages: ReportPassage[])}
@@ -599,7 +608,7 @@
     {#if earlierYears.length}
       <section class="no-print" aria-label="Previous years">
         <h2>Previous years</h2>
-        <p>What the committee reported in earlier years. These are not the text the convention adopted.</p>
+        <p>What the committee reported in earlier years. They are not the adopted text.</p>
         {#each earlierYears as { year, label, editions } (year)}
           <h3>{label || "Earlier"}</h3>
           <ul>

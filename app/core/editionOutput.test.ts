@@ -275,6 +275,9 @@ it("prints each signer of a minority report on a line of their own", () => {
   const out = editionOutput(edition, "report", true);
   expect(out).toContain("\nAda · Note: the last clause only\n");
   expect(out).toContain("\nBea\n");
+  expect(out).toContain("present their views on #1.\n\nThe signers ask that the text stay as it is.\n");
+  const reworded = { ...report, edits: { d: [[0, 1, ["x"]]] } } as unknown as FrozenProposal;
+  expect(editionOutput({ ...edition, proposals: [item("1", {}), reworded] }, "report", true)).not.toContain("stay as it is");
 });
 
 it("prints a minority report on its own decision as asking for adoption, and no pointer to itself", () => {
@@ -304,7 +307,7 @@ it("prints a minority report on its own decision as asking for adoption, and no 
   } as unknown as EditionDoc;
   const out = editionOutput(edition, "report", true);
   expect(out.split("\nMinority report: the signers ask that this proposal be adopted.\n")).toHaveLength(2);
-  expect(out).toContain("\nThe undersigned, a minority of the committee, ask that #2 be adopted, by leave of the convention.\n\nAda\n");
+  expect(out).toContain("\nThe undersigned, a minority of the committee, ask that #2 be adopted.\n\nAda\n");
   expect(out).not.toContain("present their views");
   expect(out).not.toContain("Minority report: #2");
 });

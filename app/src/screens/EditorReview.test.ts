@@ -16,12 +16,12 @@ const page = (current: string, working: string) => {
 it("says what a paragraph break does, and lists no spacing a reader cannot see", () => {
   const split = page("The old Grounds Committee. A plot is not kept.", "The new Grounds Committee.\n\nA plot is not kept.");
   expect(split.names).toEqual([
-    "Include in this motion: change “old” to “new”",
-    "Include in this motion: Start a new paragraph after “…Grounds Committee.”",
+    "Include in this proposal: change “old” to “new”",
+    "Include in this proposal: Start a new paragraph after “…Grounds Committee.”",
   ]);
   expect(split.text).toContain("Start a new paragraph after “…Grounds Committee.”");
   const joined = page("The old Grounds Committee.\n\nA plot is not kept.", "The new Grounds Committee. A plot is not kept.");
-  expect(joined.names[1]).toBe("Include in this motion: Join this paragraph to the one before: “A plot is…”");
+  expect(joined.names[1]).toBe("Include in this proposal: Join this paragraph to the one before: “A plot is…”");
   // One change left to see is no choice.
   expect(page("The old Grounds Committee. A plot is not kept.", "The new Grounds Committee.\nA plot is not kept.").names).toEqual([]);
 });

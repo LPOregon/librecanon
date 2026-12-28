@@ -2,7 +2,7 @@ import { askedSentence, asksAdoption, ASKS_ADOPTION, countOf, tallyWords, manner
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { subUnitOf } from "./compute";
-import { signerLine } from "./minority";
+import { isNoChange, NO_CHANGE_ASK, signerLine } from "./minority";
 import { formalStatement } from "./notice";
 import { packageParts, reportPassages, type ReportPassage } from "./report";
 import { fmtDate, fmtLocalDate } from "./format";
@@ -460,7 +460,8 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
       lines.push(
         ...(asksAdoption(p)
           ? [ASKS_ADOPTION, askedSentence(p.id)]
-          : [`The undersigned, a minority of the committee, present their views on #${p.minorityReport.for} by leave of the convention.`]),
+          : [`The undersigned, a minority of the committee, present their views on #${p.minorityReport.for}.`]),
+        ...(isNoChange(p) ? [NO_CHANGE_ASK] : []),
         ...p.minorityReport.signers.map((signer) => typed(signerLine(signer))),
       );
     if (view !== "notice") {

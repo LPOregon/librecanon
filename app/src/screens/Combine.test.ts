@@ -76,7 +76,7 @@ it("names a required vote only from the documents the selection changes (B10)", 
       rules!.default_rule = { label: "Majority", detail: "A majority (Rule 5.3)." };
     },
   );
-  const box = html.slice(html.indexOf("Convention adoption")).slice(0, 400);
+  const box = html.slice(html.indexOf("Vote needed to adopt")).slice(0, 400);
   expect(box).toContain("A majority (Rule 5.3).");
   expect(box).not.toContain("Two thirds");
 });

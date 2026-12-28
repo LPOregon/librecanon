@@ -396,10 +396,10 @@ test("Comment on changed words quotes them in the note, and the words are marked
   await expect(n.locator('[data-comment="900"]')).toContainText("Why these?");
   expect(posted.quote).toBeTruthy();
   await expect.poll(() => page.evaluate(() => CSS.highlights.get("commented")?.size ?? 0)).toBeGreaterThan(0);
-  await n.getByRole("button", { name: "Withdraw", exact: true }).last().click();
+  await n.getByRole("button", { name: "Withdraw comment", exact: true }).last().click();
   await expect(n.getByText("Withdraw this comment? It stays in the record")).toBeVisible();
   const withdrawn = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("withdraw"));
-  await n.getByRole("button", { name: "Withdraw comment" }).click();
+  await n.getByRole("button", { name: "Yes, withdraw it" }).click();
   expect(JSON.stringify((await withdrawn).postDataJSON())).toContain("900");
 });
 

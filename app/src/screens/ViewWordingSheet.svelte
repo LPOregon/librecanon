@@ -1,6 +1,7 @@
 <script lang="ts">
   import { boundWording } from "../../core/decision";
   import { mergeEdits } from "../../core/merge/merge";
+  import { isNoChange, NO_CHANGE_ASK } from "../../core/minority";
   import { docTitle } from "../../core/proposalView";
   import type { SetSnapshot, SnapProposal, StatusEntry } from "../../core/snapshot";
   import Redline from "../Redline.svelte";
@@ -28,7 +29,7 @@
     {:else if v.kind === "unavailable"}
       <p>Exact wording unavailable</p>
     {:else}
-      {#if v.docs.length === 0}<p>No changes to the text</p>{/if}
+      {#if v.docs.length === 0}<p>{isNoChange(proposal) ? NO_CHANGE_ASK : "No changes to the text"}</p>{/if}
       {#each v.docs as d (d.docId)}
         {@const result = mergeEdits(d.base, [[proposal.id, [...d.edits]]])}
         <section data-doc-id={d.docId}>

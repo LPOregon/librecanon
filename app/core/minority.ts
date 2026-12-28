@@ -47,27 +47,32 @@ export function minorityView(snap: Snapshot, set: SetSnapshot, p: SnapProposal):
   };
 }
 
+/** A declared report on another decision with no wording of its own: its signers ask that the text stay as it is (SPEC §5). */
+export const isNoChange = (p: Pick<SnapProposal, "id" | "minorityReport" | "behind" | "edits">): boolean =>
+  p.minorityReport !== undefined &&
+  !asksAdoption(p) &&
+  p.behind === undefined &&
+  Object.values(p.edits).every((edits) => edits.length === 0);
+export const NO_CHANGE_ASK = "The signers ask that the text stay as it is.";
+
 const byNumber = (a: SnapProposal, b: SnapProposal) => a.number - b.number;
 
 /** The minority reports that answer `p`. */
 export const reportsAgainst = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
   set.proposals.filter((x) => x.minorityReport?.for === p.id && x.id !== p.id).sort(byNumber);
 
+/** The decided proposals a minority report may answer, as the Worker checks. */
+export const answerable = (set: SetSnapshot): SnapProposal[] =>
+  set.proposals
+    .filter((x) => x.state === "open" && x.parentId === undefined && x.minorityReport === undefined && standingDecision(set, x) !== null)
+    .sort(byNumber);
+
 /**
  * What `p` may be declared the minority report for: open top-level proposals with a standing decision, not themselves minority reports
  * (as the Worker checks). `p` itself is one where its own decision did not recommend it: the signers then ask that it be adopted.
  */
 export const declarable = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
-  set.proposals
-    .filter(
-      (x) =>
-        (x.id !== p.id || set.config.statuses.find((s) => s.id === x.status)?.in_package !== true) &&
-        x.state === "open" &&
-        x.parentId === undefined &&
-        x.minorityReport === undefined &&
-        standingDecision(set, x) !== null,
-    )
-    .sort(byNumber);
+  answerable(set).filter((x) => x.id !== p.id || set.config.statuses.find((s) => s.id === x.status)?.in_package !== true);
 
 /** The choice the declare sheet starts on: the one decision this proposal clashes with or sits beside, none when there are two or none. */
 export function declarablePick(set: SetSnapshot, p: SnapProposal): string {

@@ -12,6 +12,9 @@ import { sha256Hex } from "../core/hash";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
 import { retitle } from "./rebase";
+import { missingRequiredHeadings } from "../core/report";
+import type { TemplateEntry } from "../core/snapshot";
+import { declarationRows, reportAllowed, rulesGuard, targetGuard, targetRefusal } from "./reports";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
 import { commitStored, filingPatch, wordingPatch } from "./stored";
@@ -21,6 +24,7 @@ import {
   MAY,
   bump,
   byteLength,
+  commit,
   created,
   guard,
   isDeclared,
@@ -302,7 +306,17 @@ export async function propose(ctx: Ctx): Promise<Response> {
   const refiledFrom = body["refiledFrom"];
   const filingKey = body["filingKey"];
   const parentRev = body["parentRev"];
-  const draft = parseDraft(body);
+  // A report on this decision that asks for no change (SPEC §5): the one filing with no wording, declared in the same transaction.
+  const minorityFor = body["minorityFor"];
+  const draft = parseDraft(body, minorityFor !== undefined);
+  if (
+    minorityFor !== undefined &&
+    (typeof minorityFor !== "string" ||
+      !PROPOSAL_ID.test(minorityFor) ||
+      draft?.changes.length !== 0 ||
+      ["parent", "refiledFrom", "suggestionOffer", "blanks", "alternatives", "condition"].some((k) => body[k] !== undefined))
+  )
+    return bad();
   if (
     typeof set !== "string" ||
     !SET_ID.test(set) ||
@@ -373,6 +387,23 @@ export async function propose(ctx: Ctx): Promise<Response> {
             .first<{ id: string; passed_first: string | null }>();
     if (refiledFrom !== undefined && !source) return refuse(404, "not-found");
     if (source && source.passed_first === null) return bad(); // only a passed-first proposal is re-filed
+    let answers: { forId: string; instanceJson: string } | null = null;
+    if (typeof minorityFor === "string") {
+      const template = (JSON.parse(setRow.config_json) as { template?: TemplateEntry[] }).template ?? [];
+      if (missingRequiredHeadings(template, draft.sections).length) return bad();
+      const [target, rules] = (await db.batch([
+        db
+          .prepare(
+            "SELECT p.parent_id, p.state, p.lock_state, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared FROM proposals p WHERE p.set_id = ? AND p.id = ?",
+          )
+          .bind(set, minorityFor),
+        db.prepare("SELECT minority_report_json FROM instance_settings WHERE id = 1"),
+      ])) as Array<{ results?: Array<Record<string, unknown>> }>;
+      const instanceJson = String(rules?.results?.[0]?.["minority_report_json"]);
+      const refused = targetRefusal(target?.results?.[0], reportAllowed(setRow.config_json, instanceJson));
+      if (refused) return refused;
+      answers = { forId: minorityFor, instanceJson };
+    }
     const bases = await chainBases(db, set, parent?.id ?? null);
     // The app supports two levels of amendment (a product limit). The chain holds the parent and its ancestors, so a new amendment's degree is its length.
     // MAX_CHAIN stays as a data-size backstop behind it.
@@ -400,45 +431,56 @@ export async function propose(ctx: Ctx): Promise<Response> {
       return refuse(500, "bad-config"); // a set with no default status for this kind cannot take a new item
     }
     const origin = source ? `Re-filed from #${refiledFrom as number} (${source.id})` : (offer?.credit ?? null);
-    const done = await commitStored(
-      ctx,
-      [
-        roleGuard(db, member.fingerprint, set, MAY.propose),
-        guard(
-          db,
-          "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.cycle') IS json_extract(?, '$.cycle') AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))",
-          set,
-          setRow.config_json,
-          setRow.config_json,
-        ), // the cycle and default status it is filed under: a term close lands first, or this looks again
-        ...(offer?.guards ?? []),
-        ...(offer ? [] : baseGuards(db, set, draft.changes, bases, parentRev !== undefined)),
-        ...(parent
-          ? [
-              guard(
-                db,
-                `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL AND ${NOT_DECLARED})`,
-                set,
-                parent.id,
-              ),
-            ]
-          : []),
-        ...(source
-          ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NOT NULL)", set, source.id)]
-          : []),
-        db
-          .prepare(
-            "INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at, filing_key_hash, filing_body_hash) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?, ?, ?)",
-          )
-          .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now, keyHash, bodyHash),
-        revisionRow(db, set, id, 1, "create", ctx, draft, { origin, report: null }),
-        ...(offer ? [offer.link(id)] : []),
-        bump(db, now),
-        db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
-        readVersion(db),
-      ],
-      filingPatch(ctx, { set, id, parent: parent?.id ?? null, rev: 1, cycle, status, proposer: member.name, origin, draft }),
-    );
+    const statements = [
+      roleGuard(db, member.fingerprint, set, MAY.propose),
+      guard(
+        db,
+        "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.cycle') IS json_extract(?, '$.cycle') AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))",
+        set,
+        setRow.config_json,
+        setRow.config_json,
+      ), // the cycle and default status it is filed under: a term close lands first, or this looks again
+      ...(offer?.guards ?? []),
+      ...(offer ? [] : baseGuards(db, set, draft.changes, bases, parentRev !== undefined)),
+      ...(parent
+        ? [
+            guard(
+              db,
+              `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL AND ${NOT_DECLARED})`,
+              set,
+              parent.id,
+            ),
+          ]
+        : []),
+      ...(source
+        ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NOT NULL)", set, source.id)]
+        : []),
+      db
+        .prepare(
+          "INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at, filing_key_hash, filing_body_hash) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?, ?, ?)",
+        )
+        .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now, keyHash, bodyHash),
+      revisionRow(db, set, id, 1, "create", ctx, draft, { origin, report: null }),
+      ...(answers
+        ? [
+            targetGuard(db, set, answers.forId),
+            rulesGuard(db, set, setRow.config_json, answers.instanceJson),
+            ...declarationRows(db, set, id, answers.forId, member, null, now),
+          ]
+        : []),
+      ...(offer ? [offer.link(id)] : []),
+      bump(db, now),
+      db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
+      readVersion(db),
+    ];
+    // The stored snapshot's patch has no words for a declaration, so a report takes a plain commit, as declaring does.
+    const done = answers
+      ? await commit(db, statements)
+      : await commitStored(
+          ctx,
+          statements,
+          filingPatch(ctx, { set, id, parent: parent?.id ?? null, rev: 1, cycle, status, proposer: member.name, origin, draft }),
+        );
     if (done.conflict) {
       // Removed or demoted during the request: refused. Otherwise someone else took the letter or number, or the base moved: look again.
       if (!(await roleStill(db, member.fingerprint, set, MAY.propose))) return refuse(403, "forbidden");
@@ -446,7 +488,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
     }
     const n = done.results.length;
     const number = done.results[n - 2]?.results?.[0]?.["number"];
-    scheduleAutoReview(ctx, set, Number(number), 1);
+    if (draft.changes.length) scheduleAutoReview(ctx, set, Number(number), 1); // a report that asks for no change has no wording to review
     return created({ id, number, revision: 1, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
   }
   return refuse(409, "conflict");

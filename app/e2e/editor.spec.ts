@@ -10,6 +10,7 @@ import {
   signIn,
   selectSentence,
   fullEditor,
+  openFullEditor,
   voteOpenOn,
   recordAction,
   pressEnterMid,
@@ -62,7 +63,7 @@ test("amend and save", async ({ page }) => {
   await para.fill(`${await para.inputValue()}\nAdditional sentence for e2e.`);
   await expect(dialog.getByText("Additional sentence for e2e.")).toBeVisible();
   // The preview names the unsaved change once, and the line above it keeps the space before its dot.
-  const note = dialog.getByRole("region", { name: "Preview of this motion" }).locator(".note").first();
+  const note = dialog.getByRole("region", { name: "Preview of this proposal" }).locator(".note").first();
   await expect(note).toHaveText("Draft");
   await dialog.getByLabel("Why?").fill("Because the committee asked.");
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
@@ -138,7 +139,7 @@ test("the phone's Edit sheet has the Title box", async ({ page }) => {
   const title = page.getByRole("dialog", { name: "Edit #4.2" }).getByLabel("Title");
   await title.scrollIntoViewIfNeeded();
   await expect(title).toBeInViewport();
-  const preview = page.getByRole("dialog", { name: "Edit #4.2" }).getByText("Preview of this motion");
+  const preview = page.getByRole("dialog", { name: "Edit #4.2" }).getByText("Preview of this proposal");
   expect((await title.boundingBox())!.y).toBeLessThan((await preview.boundingBox())!.y);
 });
 
@@ -619,7 +620,9 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   // In place the struck wording in the preview is the quote.
-  await expect(dialog.getByRole("region", { name: "Preview of this motion" })).toContainText("Regular meetings of the Executive Committee");
+  await expect(dialog.getByRole("region", { name: "Preview of this proposal" })).toContainText(
+    "Regular meetings of the Executive Committee",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await dialog.getByRole("button", { name: "Cancel" }).scrollIntoViewIfNeeded();
@@ -735,7 +738,7 @@ test("the preview gives a new paragraph its own, and keeps a sentence typed on t
   const dialog = page.getByRole("region", { name: "Propose a change" });
   const wording = dialog.getByLabel("Your wording").first();
   const value = await wording.inputValue();
-  const added = dialog.getByRole("region", { name: "Preview of this motion" }).locator("p", { has: page.locator("ins") });
+  const added = dialog.getByRole("region", { name: "Preview of this proposal" }).locator("p", { has: page.locator("ins") });
   await wording.fill(`${value}\n\nA paragraph of its own.`);
   await expect(added.filter({ hasText: "A paragraph of its own." })).not.toContainText(sentence);
   await wording.fill(`${value} One more on the end.`);
@@ -750,7 +753,7 @@ test("preview shows context and expands without changing wording", async ({ page
   const dialog = page.getByRole("region", { name: "Propose a change" });
   const wording = dialog.getByLabel("Your wording").first();
   const value = await wording.inputValue();
-  const preview = dialog.getByRole("region", { name: "Preview of this motion" });
+  const preview = dialog.getByRole("region", { name: "Preview of this proposal" });
   await expect(preview.getByText("No changes yet.")).toBeVisible();
   await expect(preview.locator("h2").first()).toBeVisible();
   await expect(preview.locator("h3").first()).toBeVisible();
@@ -768,7 +771,7 @@ test("the preview on a phone keeps the items of a list on lines of their own", a
   await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   await dialog.getByLabel("Your wording").first().fill("A quorum is:\n\n(a) one-fourth of the members; and\n\n(b) the Chair.");
-  const added = dialog.getByRole("region", { name: "Preview of this motion" }).locator("p", { has: page.locator("ins") });
+  const added = dialog.getByRole("region", { name: "Preview of this proposal" }).locator("p", { has: page.locator("ins") });
   await expect(added.filter({ hasText: "(a)" })).not.toContainText("(b)");
   await expect(added.filter({ hasText: "(b)" })).toBeVisible();
 });
@@ -814,7 +817,7 @@ test("a wheel past the end of the editor preview scrolls the page", async ({ pag
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await fullEditor(page);
-  const pane = page.getByRole("region", { name: "Propose a change" }).getByRole("region", { name: "Preview of this motion" });
+  const pane = page.getByRole("region", { name: "Propose a change" }).getByRole("region", { name: "Preview of this proposal" });
   await pane.scrollIntoViewIfNeeded();
   await pane.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
@@ -831,7 +834,7 @@ test("preview navigation preserves reading position while wording changes", asyn
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await fullEditor(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
-  const pane = dialog.getByRole("region", { name: "Preview of this motion" });
+  const pane = dialog.getByRole("region", { name: "Preview of this proposal" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toBeVisible();
   await expect
@@ -879,7 +882,7 @@ test("an amendment opens on the proposal's changed passage, never an empty selec
   const wording = dialog.getByLabel("Your wording").first();
   await expect(wording).not.toHaveValue("");
   await wording.fill(`${await wording.inputValue()} An appended change.`);
-  const pane = dialog.getByRole("region", { name: "Preview of this motion" });
+  const pane = dialog.getByRole("region", { name: "Preview of this proposal" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toContainText("An appended change.");
   await expect
@@ -1038,7 +1041,7 @@ test("a heading's menu adds a level-two heading after it and strikes it, in the 
   await page.locator(":popover-open").getByRole("button", { name: "Strike this plank" }).click();
   await expect(page.getByRole("heading", { name: "Strike Sec. 5. Term of Membership and Dues" })).toBeVisible();
   // The section's own wording goes with its heading.
-  const struck = page.getByRole("region", { name: "Preview of this motion" }).getByRole("deletion");
+  const struck = page.getByRole("region", { name: "Preview of this proposal" }).getByRole("deletion");
   await expect(struck.filter({ hasText: "Sustaining dues are forty dollars" })).toHaveCount(1);
 });
 
@@ -1265,7 +1268,7 @@ test("editing a strike shows the struck words, in the field and in the preview, 
   await recordAction(page, "Edit");
   await expect(page.locator(".editor-selected del", { hasText: "one-fourth" })).toBeVisible();
   await expect(page.locator(".editor-selected").getByText("Struck", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Preview of this motion" }).locator("del", { hasText: "one-fourth" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Preview of this proposal" }).locator("del", { hasText: "one-fourth" })).toBeVisible();
   await expect(page.getByText("No changes yet.")).toHaveCount(0);
   await expect(page.getByText("Leave this empty to remove the passage above.")).toHaveCount(0);
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
@@ -1288,7 +1291,9 @@ test("editing a struck section leaves the field empty and saves nothing", async 
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await expect(dialog.getByLabel("Your wording").first()).toHaveValue("");
   await expect(dialog.locator(".editor-selected del", { hasText: "written notice" })).toBeVisible();
-  await expect(dialog.getByRole("region", { name: "Preview of this motion" }).locator("del", { hasText: "written notice" })).toBeVisible();
+  await expect(
+    dialog.getByRole("region", { name: "Preview of this proposal" }).locator("del", { hasText: "written notice" }),
+  ).toBeVisible();
   await expect(dialog.getByText("Leave this empty to remove the passage above.")).toBeVisible();
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Nothing to save");
@@ -1822,4 +1827,21 @@ test("a new proposal's sheet starts in the wording; Tab goes Title, Why, Competi
   await dialog.getByRole("button", { name: "Make a blank" }).click();
   await dialog.getByRole("button", { name: "Add an option" }).first().click();
   await expect(dialog.getByLabel(/^Option \d+$/).last()).toBeFocused();
+});
+
+test("a second tab says it is read-only above the first field", async ({ page, context }) => {
+  const open = async (p: typeof page) => {
+    await mockWrites(p);
+    await signIn(p, MEMBER);
+    await p.goto("/#/birthday-party/text");
+    await selectSentence(p, "A quorum of the Executive Committee is one-fourth of its members.");
+    await openFullEditor(p);
+    return p.getByRole("region", { name: "Propose a change" });
+  };
+  await open(page);
+  const dialog = await open(await context.newPage());
+  const line = dialog.getByRole("alert").filter({ hasText: "open in another tab" });
+  await expect(line).toBeVisible();
+  const [at, field] = [await line.boundingBox(), await dialog.getByRole("textbox").first().boundingBox()];
+  expect(at!.y).toBeLessThan(field!.y);
 });

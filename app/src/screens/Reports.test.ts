@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import type { Snapshot, SnapProposal, StatusEntry } from "../../core/snapshot";
+import { session } from "../../core/session";
 import Reports from "./Reports.svelte";
 
 const data = readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8");
@@ -126,5 +127,22 @@ describe("the live Report", () => {
     expect(held).toContain("#3a");
     expect(held).toContain("until 14 Jan 2999");
     expect(held).toContain("Reason: Being redrafted.");
+  });
+
+  it("prints what a report that asks for no change asks, with no redline", () => {
+    const { html } = report(undefined, {}, (of) => (of("1").edits = {}));
+    const minority = region(html, 'aria-label="Minority report #1"');
+    expect(text(minority)).toContain("The signers ask that the text stay as it is.");
+    expect(minority).not.toMatch(/<ins>|<del>/);
+  });
+
+  it("offers to write a minority report to a member, not to a reader", () => {
+    expect(report().html).not.toContain("Write a minority report");
+    session.set({ name: "Pat", admin: false, roles: { "birthday-party": "member" } });
+    try {
+      expect(report().html).toContain("Write a minority report");
+    } finally {
+      session.set(null);
+    }
   });
 });

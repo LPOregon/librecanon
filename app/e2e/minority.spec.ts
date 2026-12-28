@@ -127,7 +127,7 @@ test("find a minority report's decision by number or title among similar proposa
     .toContainEqual({ set: "birthday-party", action: "declare", for: "144", rev: expect.any(Number), note: "Keep this draft note." });
 });
 
-test("a declared report shows its signers with notes, how many more it needs, and Sign as the member's primary action", async ({
+test("a declared report shows its signers with notes, how many more it needs, and Add my name as the member's primary action", async ({
   page,
 }) => {
   await fixture(
@@ -142,14 +142,14 @@ test("a declared report shows its signers with notes, how many more it needs, an
   await expect(signers(page)).toContainText("Dee Declarer");
   await expect(signers(page)).toContainText("Dee Declarer · Note: Except section 2");
   await expect(signers(page)).toContainText("Needs 2 more signers");
-  const sign = aside(page).getByRole("button", { name: "Sign", exact: true });
+  const sign = aside(page).getByRole("button", { name: "Add my name", exact: true });
   await expect(sign).toHaveClass(/is-primary/);
   await sign.click();
   await page
     .getByRole("dialog")
     .getByRole("textbox", { name: /Any part of this report you do not agree with/ })
     .fill("The date");
-  await page.getByRole("dialog").getByRole("button", { name: "Sign" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add my name" }).click();
   await expect
     .poll(() => sent.map((s) => s.body))
     .toContainEqual({
@@ -162,13 +162,13 @@ test("a declared report shows its signers with notes, how many more it needs, an
     });
 });
 
-test("a signer sees Withdraw my signature and Change my note, not Sign, and can change the note", async ({ page }) => {
+test("a signer sees Take my name off and Change my note, not Add my name, and can change the note", async ({ page }) => {
   await fixture(page, { signers: [{ name: "Dee Declarer" }, { name: "Pat Member", note: "Old" }], declaredBy: "Dee Declarer" });
   const sent = await mockWrites(page);
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
   await expect(signers(page)).toBeVisible();
-  await expect(aside(page).getByRole("button", { name: "Sign", exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Add my name", exact: true, includeHidden: true })).toHaveCount(0);
   await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0);
   await recordAction(page, "Change my note");
   const note = page.getByRole("dialog").getByRole("textbox", { name: /Any part of this report you do not agree with/ });
@@ -178,7 +178,7 @@ test("a signer sees Withdraw my signature and Change my note, not Sign, and can 
   await expect
     .poll(() => sent.map((s) => s.body))
     .toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "New", was: "Old" });
-  await recordAction(page, "Withdraw my signature");
+  await recordAction(page, "Take my name off");
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "unsign" });
 });
 
@@ -227,7 +227,7 @@ test("a reconsidered decision shows the note, and signing stays open", async ({ 
   await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
   await expect(signers(page)).toContainText("The decision it answered was reopened");
-  await expect(aside(page).getByRole("button", { name: "Sign", exact: true })).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Add my name", exact: true })).toBeVisible();
 });
 
 test("where minority reports are barred, the note and no controls", async ({ page }) => {
@@ -240,7 +240,7 @@ test("where minority reports are barred, the note and no controls", async ({ pag
   await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head")).toContainText("Minority reports are not permitted (Bylaws Art. 9)");
   await expect(signers(page)).toHaveCount(0);
-  for (const name of ["Sign", "Declare as minority report", "Withdraw my signature"])
+  for (const name of ["Add my name", "Declare as minority report", "Take my name off"])
     await expect(aside(page).getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 });
 
@@ -273,9 +273,9 @@ test("where minority reports are barred, the declarer can still take their name 
   const sent = await mockWrites(page);
   await signIn(page, { name: "Dee Declarer", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/p/2");
-  await expect(await railAction(page, "Withdraw my signature")).toBeVisible();
+  await expect(await railAction(page, "Take my name off")).toBeVisible();
   await expect(signers(page)).toHaveCount(0);
-  await expect(aside(page).getByRole("button", { name: "Sign", exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Add my name", exact: true, includeHidden: true })).toHaveCount(0);
   await recordAction(page, "Withdraw the declaration");
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "undeclare" });
 });
@@ -291,7 +291,7 @@ test("on a redacted instance, signing warns that it replaces any earlier note, a
   await page.goto("/#/birthday-party/p/2");
   await expect(signers(page)).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0); // no declarer: an import
-  await recordAction(page, "Sign");
+  await recordAction(page, "Add my name");
   await expect(page.getByRole("dialog")).toContainText("signing again replaces your note");
 });
 
@@ -337,7 +337,7 @@ test("a proposal the committee cut can be declared a minority report on its own 
   const section = page.getByRole("region", { name: "Minority reports" });
   await expect(section.getByRole("region", { name: "Minority report #2" })).toHaveCount(1);
   await expect(section).toContainText(says);
-  await expect(section).toContainText("ask that #2 be adopted, by leave of the convention.");
+  await expect(section).toContainText("ask that #2 be adopted.");
   await expect(page.getByRole("region", { name: "Not recommended" }).getByRole("link", { name: /^#2 — / })).toBeVisible();
   await page.goto("/#/birthday-party");
   await expect(page.getByText("Minority report asking for adoption")).toBeVisible();
@@ -364,4 +364,146 @@ test("the chair is told why a declared report is offered no recommendation, on r
   await page.reload();
   await expect(chair.getByText(why)).toBeVisible();
   await expect(chair.getByRole("button", { name: "Recommended", exact: true })).toHaveCount(0);
+});
+
+test("a member writes a report that asks for no change, from the page and from Reports", async ({ page }) => {
+  await fixture(page);
+  const sent = await mockWrites(page);
+  await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/1");
+  await recordAction(page, "Write a minority report");
+  const sheet = page.getByRole("dialog", { name: "Write a minority report" });
+  await expect(sheet.getByLabel("Title")).toHaveValue("Minority report on #1");
+  for (const box of await sheet.locator("textarea").all()) await box.fill("The present text works.");
+  await sheet.getByRole("button", { name: "File the report" }).click();
+  await expect
+    .poll(() => sent.map((s) => [s.path, s.body]))
+    .toContainEqual(["/api/propose", expect.objectContaining({ minorityFor: "1", changes: [], filingKey: expect.any(String) })]);
+  await expect(sheet).toBeHidden();
+  await expect(page).not.toHaveURL(/\/p\/1$/); // the app opens the filed report by itself: leaving before that would be undone
+  await page.goto("/#/birthday-party/reports");
+  await page.getByRole("button", { name: "Write a minority report" }).click();
+  await expect(sheet.getByRole("button", { name: /^Decision answered/ })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "File the report" })).toBeDisabled();
+});
+
+test("a member adds their name to a report", async ({ page }) => {
+  await fixture(page, { signers: [{ name: "Ada Signer" }] });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Add my name");
+  const sheet = page.getByRole("dialog", { name: "Add your name to the minority report on #1" });
+  await sheet.getByRole("button", { name: "Add my name" }).click();
+  await expect.poll(() => sent.map((s) => s.body)).toContainEqual(expect.objectContaining({ action: "sign", for: "1" }));
+});
+
+test.describe("the words of a report being written", () => {
+  const WORDS = "The present text works.";
+  const write = async (page: Page, answers: Parameters<typeof mockWrites>[1] = []) => {
+    await fixture(page);
+    const sent = await mockWrites(page, answers);
+    await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+    await page.goto("/#/birthday-party/p/1");
+    await recordAction(page, "Write a minority report");
+    const sheet = page.getByRole("dialog", { name: "Write a minority report" });
+    for (const box of await sheet.locator("textarea").all()) await box.fill(WORDS);
+    return { sent, sheet, first: sheet.locator("textarea").first() };
+  };
+  const focusWindow = async (page: Page) => {
+    const answered = page.waitForResponse("**/api/session");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await answered;
+  };
+
+  test("stay as sent after a lost answer and a refusal, and go again under the same key", async ({ page }) => {
+    const { sent, sheet, first } = await write(page, [
+      { path: "/api/propose", status: 500, json: {}, times: 1 },
+      { path: "/api/propose", status: 403, json: { error: "forbidden" }, times: 1 },
+    ]);
+    const send = sheet.getByRole("button", { name: "File the report" });
+    await send.click();
+    await expect(sheet.getByText("The result could not be confirmed.", { exact: false })).toBeVisible();
+    await sheet.getByRole("button", { name: "Check the record" }).click();
+    await send.click();
+    await expect.poll(() => sent.length).toBe(2);
+    await expect(send).toBeEnabled();
+    await expect(first).not.toBeEditable();
+    await send.click();
+    await expect(sheet).toHaveCount(0);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]!.body).toEqual(sent[0]!.body);
+  });
+
+  test("stay when a session check fails, and go when another person is signed in", async ({ page }) => {
+    const { sheet, first } = await write(page);
+    await page.route("**/api/session", (route) => route.fulfill({ status: 500, json: {} }), { times: 1 });
+    await focusWindow(page);
+    await expect(first).toHaveValue(WORDS);
+    await focusWindow(page);
+    await expect(first).toHaveValue(WORDS);
+    await signIn(page, { name: "Lee Member", roles: { "birthday-party": "member" }, email: "lee@example.org" });
+    await focusWindow(page);
+    await expect(sheet).toHaveCount(0);
+    await recordAction(page, "Write a minority report");
+    await expect(first).toHaveValue("");
+  });
+
+  test("stay when the session ended, and cannot be filed until the same person is back", async ({ page }) => {
+    const { sent, sheet, first } = await write(page, [{ path: "/api/propose", status: 401, json: { error: "signed-out" }, times: 1 }]);
+    const send = sheet.getByRole("button", { name: "File the report" });
+    await send.click();
+    await expect(sheet.getByText("Your session ended.", { exact: false })).toBeVisible();
+    await expect(send).toBeDisabled();
+    await expect(first).toHaveValue(WORDS);
+    await focusWindow(page);
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(sheet).toHaveCount(0);
+    expect(sent).toHaveLength(2);
+  });
+});
+
+test.describe("a report that asks for the proposal itself", () => {
+  /** #2 was cut; `now.open` puts it back before the committee, on a newer record, as the Worker would serve it. */
+  const cut = async (page: Page) => {
+    const now = { open: false };
+    await page.route("**/api/snapshot", async (route) => {
+      const res = await route.fetch({ url: new URL("/data/snapshot.json", route.request().url()).href });
+      const json = await res.json();
+      const p = proposal(json, "2");
+      if (now.open) json.revision += 1;
+      else Object.assign(p, { locked: true, status: "not-recommended", statusHistory: [{ id: "2", status: "not-recommended" }] });
+      await route.fulfill({ json, headers: { etag: `"${json.revision}"` } });
+    });
+    const sent = await mockWrites(page);
+    await signIn(page, { name: "Pat Member", roles: { "birthday-party": "member" } });
+    await page.goto("/#/birthday-party/p/2");
+    await recordAction(page, "Write a minority report");
+    const form = page.getByRole("dialog", { name: "Write a minority report" });
+    await form.getByRole("radio", { name: "Adopt #2" }).check();
+    await form.getByRole("button", { name: "Continue" }).click();
+    const declare = page.getByRole("dialog", { name: "Declare #2 a minority report" });
+    await expect(declare).toBeVisible();
+    return { now, sent, form, declare };
+  };
+
+  test("declares it on its own decision", async ({ page }) => {
+    const { sent, declare } = await cut(page);
+    await declare.getByRole("button", { name: "Declare", exact: true }).click();
+    await expect(declare).toHaveCount(0);
+    expect(sent.map((s) => [s.path, s.body])).toEqual([
+      ["/api/proposal/5/minority-report", expect.objectContaining({ action: "declare", for: "2" })],
+    ]);
+  });
+
+  test("comes back to the form, with the reason, when its decision is reopened meanwhile", async ({ page }) => {
+    const { now, form, declare } = await cut(page);
+    now.open = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(declare).toHaveCount(0);
+    await expect(form.getByText("#2 no longer has a decision to answer.")).toBeVisible();
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+  });
 });

@@ -95,6 +95,17 @@ describe("closeRows", () => {
     expect(open("declined", true)).toEqual(["carry", "close", "close"]);
   });
 
+  it("suggests closing a minority report that asks for no change", () => {
+    const { set, a, c } = fixture();
+    const minorityReport = { for: a.id, declaredAt: "2026-05-02T00:00:00Z", signers: [] };
+    const reports = (edits: SnapProposal["edits"]) =>
+      closeRows({ ...set, proposals: set.proposals.map((p) => (p.id === c.id ? { ...p, minorityReport, edits } : p)) } as SetSnapshot).find(
+        (r) => r.id === c.id,
+      )?.suggested.kind;
+    expect(reports(c.edits)).toBe("carry");
+    expect(reports({})).toBe("close");
+  });
+
   it("uses the cut vote's question when it has no note", () => {
     const { set, b } = fixture();
     const vote = { ...cutVote(`d${b.number}`), note: undefined };

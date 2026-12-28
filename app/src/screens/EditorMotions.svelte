@@ -63,7 +63,7 @@
       .map((c) => ({ ...c, included: !excluded[row.filingKey]?.includes(c.key) }))}
     {@const selection = changes.filter((c) => c.included).map((c) => c.key)}
     <fieldset>
-      <legend>Motion {i + 1}</legend>
+      <legend>Draft {i + 1}</legend>
       {#if row.filed}
         <p role="status">
           Filed as #{row.filed.id}. <a href={hashFor({ kind: "proposal", set: setId, id: row.filed.id })}>Go to #{row.filed.id}</a>
@@ -119,7 +119,7 @@
           }}
         />{/if}
       {#if selection.length > 0 && selection.length < changes.length && !locked}
-        <button type="button" class="btn" onclick={() => split(row, wording, selection)}>Split this motion</button>
+        <button type="button" class="btn" onclick={() => split(row, wording, selection)}>Split this draft</button>
       {/if}
       <section class="result" aria-label="Resulting wording"><p>{wording || "Passage removed."}</p></section>
       {#each row.sections as section, j (j)}
@@ -161,7 +161,7 @@
       {/each}
       {#if row.competing}<p class="meta">Competing version of #{row.competing}.</p>{/if}
       {#if !locked && rows.length > 1}
-        <button type="button" class="btn is-plain" onclick={() => remove(row)}>Remove motion</button>
+        <button type="button" class="btn is-plain" onclick={() => remove(row)}>Remove draft</button>
       {/if}
     </fieldset>
   {/each}

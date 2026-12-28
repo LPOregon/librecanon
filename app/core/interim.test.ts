@@ -543,7 +543,7 @@ it("says what a closing report is, names the time zone and leaves out what is be
   const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
   const report = reportMarkdown(snapshot, set, generatedAt, { closing: true });
   expect(report).toContain("# Closing report — ");
-  expect(report).toContain("What the meeting decided is in handover.md.");
+  expect(report).toContain("What the convention or members' meeting decided is in handover.md.");
   expect(report).toContain("Generated 21 Nov 2026, 12:05 UTC");
   expect(report).not.toContain("## Behind the current text");
 });

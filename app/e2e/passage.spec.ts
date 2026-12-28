@@ -243,7 +243,7 @@ async function noticeSet(page: Page, extra?: (json: any) => void) {
     clone("12", 112, "Email notice", NOTICE("30", "email"));
   });
 }
-const review = (dialog: ReturnType<Page["getByRole"]>) => dialog.getByRole("group", { name: "In this motion" });
+const review = (dialog: ReturnType<Page["getByRole"]>) => dialog.getByRole("group", { name: "In this proposal" });
 
 async function tabTo(control: Locator) {
   for (let step = 0; step < 30; step++) {
@@ -262,7 +262,7 @@ async function prepareMotions(page: Page, keyboard = false) {
   await editor.getByLabel("Title").fill("Timing");
   await editor.getByLabel("Why?").fill("Timing reason.");
   const delivery = review(editor).getByRole("checkbox", { name: /mail.*email/ });
-  const prepare = editor.getByRole("button", { name: "Prepare separate motions" });
+  const prepare = editor.getByRole("button", { name: "Prepare separate proposals" });
   if (keyboard) {
     await delivery.focus();
     await page.keyboard.press("Space");
@@ -287,11 +287,11 @@ test("the tick boxes are labelled with the place they change, and say what untic
   await expect(review(editor).getByText("Sec. 5. Meetings", { exact: true })).toBeVisible();
 });
 
-test("separate motions review survives reload and removal", async ({ page }) => {
+test("separate proposals review survives reload and removal", async ({ page }) => {
   const sent = await mockWrites(page);
   const editor = await prepareMotions(page);
-  const timing = editor.getByRole("group", { name: "Motion 1", exact: true });
-  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
+  const timing = editor.getByRole("group", { name: "Draft 1", exact: true });
+  const delivery = editor.getByRole("group", { name: "Draft 2", exact: true });
   expect((await timing.boundingBox())?.y).toBe((await delivery.boundingBox())?.y);
   await expect(timing.locator("del")).toHaveText("30");
   await expect(timing.locator("ins")).toHaveText("50");
@@ -308,23 +308,23 @@ test("separate motions review survives reload and removal", async ({ page }) => 
   await expect(delivery.getByLabel("Resulting wording")).toContainText(NOTICE("30", "courier"));
   page.once("dialog", (dialog) => dialog.accept());
   await timing.getByLabel("Title").focus();
-  await tabTo(timing.getByRole("button", { name: "Remove motion" }));
+  await tabTo(timing.getByRole("button", { name: "Remove draft" }));
   await page.keyboard.press("Enter");
   await expect(timing.getByLabel("Title")).toHaveValue("Delivery");
   await expect(timing.getByLabel("Title")).toBeFocused();
   expect(sent).toHaveLength(0);
 });
 
-test("separate motions file in one action and retain an individually refused draft", async ({ page }) => {
+test("separate proposals file in one action and retain an individually refused draft", async ({ page }) => {
   const sent = await mockWrites(page, [
     { path: "/api/propose", times: 1, json: { id: "A", number: 99 } },
     { path: "/api/propose", times: 1, status: 409, json: { error: "stale-base" } },
     { path: "/api/propose", times: 1, json: { id: "C", number: 103 } },
   ]);
   const editor = await prepareMotions(page);
-  const timing = editor.getByRole("group", { name: "Motion 1", exact: true });
-  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
-  const file = editor.getByRole("button", { name: "File 2 motions" });
+  const timing = editor.getByRole("group", { name: "Draft 1", exact: true });
+  const delivery = editor.getByRole("group", { name: "Draft 2", exact: true });
+  const file = editor.getByRole("button", { name: "File 2 proposals" });
   await file.click();
   await expect(delivery.getByRole("alert")).toContainText("Enter a title");
   expect(sent).toHaveLength(0);
@@ -348,7 +348,7 @@ test("separate motions file in one action and retain an individually refused dra
   expect(sent[2]!.body).toEqual(sent[1]!.body);
 });
 
-test("separate motions can be reviewed, filed and retried by keyboard at 360px", async ({ page }) => {
+test("separate proposals can be reviewed, filed and retried by keyboard at 360px", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const sent = await mockWrites(page, [
@@ -358,15 +358,15 @@ test("separate motions can be reviewed, filed and retried by keyboard at 360px",
   ]);
   await page.route("**/api/filing?*", (route) => route.fulfill({ json: { filing: null } }));
   const editor = await prepareMotions(page, true);
-  const timing = editor.getByRole("group", { name: "Motion 1", exact: true });
-  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
-  await expect(editor.getByRole("heading", { name: "Review separate motions" })).toBeFocused();
+  const timing = editor.getByRole("group", { name: "Draft 1", exact: true });
+  const delivery = editor.getByRole("group", { name: "Draft 2", exact: true });
+  await expect(editor.getByRole("heading", { name: "Review separate proposals" })).toBeFocused();
   await tabTo(delivery.getByLabel("Title"));
   await page.keyboard.insertText("Delivery");
   await tabTo(delivery.getByLabel("Why?"));
   await page.keyboard.insertText("Delivery reason.");
   expect((await timing.boundingBox())!.y).toBeLessThan((await delivery.boundingBox())!.y);
-  const file = editor.getByRole("button", { name: "File 2 motions" });
+  const file = editor.getByRole("button", { name: "File 2 proposals" });
   await tabTo(file);
   await page.keyboard.press("Enter");
   const check = editor.getByRole("button", { name: "Check the record" });
@@ -404,10 +404,10 @@ test("a proposer's selection of a changed sentence offers Change this", async ({
   await expect(page.getByText("You are typing on the adopted wording.")).toBeVisible();
 });
 
-test("separate motions are still available when an adopted-text revision changes the draft key", async ({ page }) => {
+test("separate proposals are still available when an adopted-text revision changes the draft key", async ({ page }) => {
   const sent = await mockWrites(page);
   const editor = await prepareMotions(page);
-  const delivery = editor.getByRole("group", { name: "Motion 2", exact: true });
+  const delivery = editor.getByRole("group", { name: "Draft 2", exact: true });
   await delivery.getByLabel("Title").fill("Delivery by email");
   await delivery.getByLabel("Why?").fill("Delivery reason.");
   await noticeSet(page, (json) => {
@@ -415,14 +415,14 @@ test("separate motions are still available when an adopted-text revision changes
   });
   await page.reload();
   await page.locator("summary", { hasText: "More" }).click();
-  await page.getByRole("button", { name: "Review saved motions" }).click();
+  await page.getByRole("button", { name: "Review saved separate proposals" }).click();
   await page.getByText("Delivery by email · Draft", { exact: true }).click();
   await expect(page.getByText("Delivery reason.", { exact: true })).toBeVisible();
   await expect(page.getByText(has(NOTICE("30", "email")))).toBeVisible();
   expect(sent).toHaveLength(0);
 });
 
-test("adding a passage cannot overwrite separate motions awaiting a record check", async ({ page }) => {
+test("adding a passage cannot overwrite separate proposals awaiting a record check", async ({ page }) => {
   await signIn(page, CHAIR);
   const editor = await openPropose(page, L245);
   const addBudget = async () => {
@@ -458,7 +458,7 @@ test("adding a passage cannot overwrite separate motions awaiting a record check
   await page.reload();
   await openPropose(page, L245);
   await addBudget();
-  await expect(editor.getByText("This passage has separate motions saved. Open it on its own to continue.")).toBeVisible();
+  await expect(editor.getByText("This passage has separate proposals saved. Open it on its own to continue.")).toBeVisible();
   await expect(editor.getByRole("textbox", { name: /^Your wording/ })).toHaveCount(1);
   expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
 });
@@ -474,7 +474,7 @@ test("a restored motion group with a stale target cannot fall back to ordinary f
   await selectSentence(page, NOTICE("30", "mail"));
   await openFullEditor(page);
   await expect(editor.getByRole("alert")).toContainText("The target changed");
-  await expect(editor.getByRole("button", { name: "File 2 motions" })).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "File 2 proposals" })).toBeDisabled();
   await expect(editor.getByRole("button", { name: "Return to passage" })).toHaveCount(0);
   expect(sent).toHaveLength(0);
 });
@@ -494,7 +494,7 @@ test("50 days’ notice: reword the conflict, file timing alone, then email alon
   await expect(timing).toBeChecked();
   await expect(delivery).toBeChecked();
   await delivery.uncheck();
-  const preview = dialog.getByRole("region", { name: "Preview of this motion" });
+  const preview = dialog.getByRole("region", { name: "Preview of this proposal" });
   await expect(preview).toContainText("50");
   await expect(preview).not.toContainText("email");
   // At the filing boundary the comparison reads the same as the motion: the sources' conflict is settled by the member's wording.
@@ -1389,17 +1389,17 @@ const keyedChanges = async (page: Page) => {
   return editor;
 };
 
-test("an unanswered Propose is settled before separate motions are prepared", async ({ page }) => {
+test("an unanswered Propose is settled before separate proposals are prepared", async ({ page }) => {
   await mockWrites(page);
   await page.route("**/api/filing?**", (route) => route.fulfill({ json: { filing: { id: "4.5", number: 99, bodyHash: "0".repeat(64) } } }));
   const editor = await keyedChanges(page);
   await holdKey(page);
-  const prepare = editor.getByRole("button", { name: "Prepare separate motions" });
+  const prepare = editor.getByRole("button", { name: "Prepare separate proposals" });
   await prepare.click();
-  await expect(editor.getByText("Your earlier try reached the record as #4.5. Press Prepare separate motions again")).toBeVisible();
-  await expect(editor.getByRole("group", { name: "Motion 1", exact: true })).toHaveCount(0);
+  await expect(editor.getByText("Your earlier try reached the record as #4.5. Press Prepare separate proposals again")).toBeVisible();
+  await expect(editor.getByRole("group", { name: "Draft 1", exact: true })).toHaveCount(0);
   await prepare.click();
-  await expect(editor.getByRole("group", { name: "Motion 1", exact: true })).toBeVisible();
+  await expect(editor.getByRole("group", { name: "Draft 1", exact: true })).toBeVisible();
 });
 
 test("a key written by another tab outlives typing, goes with Propose, and not with what is left", async ({ page }) => {

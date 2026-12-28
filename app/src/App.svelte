@@ -480,8 +480,8 @@
       <div class="empty">
         <h1 class="lead" tabindex="-1" aria-describedby="access-ended-why" {@attach (el) => el.focus()}>Your access has ended.</h1>
         <p id="access-ended-why">
-          Your session ended or your access to this committee changed. Wording you typed while signed in is kept on this device, unless you
-          signed out.
+          Your session ended or your access to this committee changed. Proposal drafts and comments you typed while signed in are kept on
+          this device, unless you signed out.
         </p>
         <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
       </div>

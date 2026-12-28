@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The "Make a blank" card (SPEC §9): what is being chosen and the options for the convention. It owns the draft and its refusal;
+  // The "Make a blank" card (SPEC §9): what is being chosen and the options to choose between. It owns the draft and its refusal;
   // the editor owns where the blank goes, and inserts it when this hands over one that passed `checkBlank`.
   import { tick, untrack } from "svelte";
   import { checkBlank } from "../../core/edit/passage";
@@ -35,7 +35,7 @@
     <input id={`${id}-card-label`} bind:value={label} placeholder="For example, the fee" />
   </label>
   <fieldset class="field">
-    <legend>Options for the convention</legend>
+    <legend>Options to choose between</legend>
     {#each options as _, i (i)}
       <span class="editor-actions">
         <input id={`${id}-card-option-${i}`} aria-label={`Option ${i + 1}`} bind:value={options[i]} />

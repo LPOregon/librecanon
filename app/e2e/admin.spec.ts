@@ -781,14 +781,16 @@ test("a chair changes the meeting date and nothing else", async ({ page }) => {
   });
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
-  await expect(page.getByText("You can change the convention date. Only an admin can change the rest.")).toBeVisible();
+  await expect(
+    page.getByText("You can change the date of the convention or members' meeting. Only an admin can change the rest."),
+  ).toBeVisible();
   await expect(page.getByLabel("Cycle", { exact: true })).not.toBeEditable();
-  await expect(page.getByLabel("Convention name")).not.toBeEditable();
-  await page.getByLabel("Convention date").fill("");
+  await expect(page.getByLabel("Convention or members' meeting: name")).not.toBeEditable();
+  await page.getByLabel("Convention or members' meeting: date").fill("");
   await page.getByRole("button", { name: "Save the date" }).click();
-  await expect(page.getByText("Choose the convention's date.")).toBeVisible();
+  await expect(page.getByText("Choose the meeting's date.")).toBeVisible();
   expect(sent).toHaveLength(0);
-  await page.getByLabel("Convention date").fill("2027-05-01");
+  await page.getByLabel("Convention or members' meeting: date").fill("2027-05-01");
   await page.getByRole("button", { name: "Save the date" }).click();
   await expect(page.getByRole("status")).toContainText("Committee settings saved.");
   expect(Object.keys(sent[0]!.body).sort()).toEqual(["convention", "expected", "set"]);
@@ -805,7 +807,7 @@ test("a chair refused over a stale date loads the current settings, and one no l
     { path: "/api/admin/committee-settings", status: 403, json: { error: "forbidden" } },
   ]);
   await page.goto("/#/birthday-party/admin");
-  const date = page.getByLabel("Convention date");
+  const date = page.getByLabel("Convention or members' meeting: date");
   const save = page.getByRole("button", { name: "Save the date" });
   await date.fill("2027-05-01");
   await save.click();
@@ -814,7 +816,7 @@ test("a chair refused over a stale date loads the current settings, and one no l
   await date.fill("2027-05-01");
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "member" } });
   await save.click();
-  await expect(page.getByText("You can no longer change the convention date")).toBeVisible();
+  await expect(page.getByText("You can no longer change the date of the convention or members' meeting")).toBeVisible();
   await expect(save).toHaveCount(0);
 });
 
@@ -826,8 +828,8 @@ test("an admin sees both parts and edits the convention date without uploading a
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Instance", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Convention date")).toHaveValue("2027-04-17");
-  await page.getByLabel("Convention date").fill("2027-05-01");
+  await expect(page.getByLabel("Convention or members' meeting: date")).toHaveValue("2027-04-17");
+  await page.getByLabel("Convention or members' meeting: date").fill("2027-05-01");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("status")).toContainText("Committee settings saved.");
   expect(sent[0]!.path).toBe("/api/admin/committee-settings");
@@ -851,8 +853,8 @@ test("clearing the convention sends null, and a rule without a basis is refused 
     },
   ]);
   await page.goto("/#/birthday-party/admin");
-  await page.getByLabel("Convention name").fill("");
-  await page.getByLabel("Convention date").fill("");
+  await page.getByLabel("Convention or members' meeting: name").fill("");
+  await page.getByLabel("Convention or members' meeting: date").fill("");
   await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("A majority");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByText("committee_rules.quorum.basis is required")).toBeVisible();
@@ -1754,8 +1756,8 @@ test.describe("New term", () => {
     const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }]);
     await closeReady(page);
     await expect(newTerm(page).getByText("Suggested: carry what the committee never decided")).toBeVisible();
-    await newTerm(page).getByRole("button", { name: "Mark every recommended proposal: Adopted at convention" }).click();
-    await expect(newTerm(page).getByLabel("What became of #5", { exact: true })).toHaveValue("Adopted at convention");
+    await newTerm(page).getByRole("button", { name: "Mark every recommended proposal: Adopted as recommended" }).click();
+    await expect(newTerm(page).getByLabel("What became of #5", { exact: true })).toHaveValue("Adopted as recommended");
     await expect(
       newTerm(page)
         .getByRole("status")

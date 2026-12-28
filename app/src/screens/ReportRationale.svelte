@@ -152,6 +152,8 @@
         <div class="argument"><Markdown text={used.text} /></div>
       {:else if !textFor(heading)}
         <p class="meta">Blank in the voted wording.{required(heading) ? " The Report cannot be published while it is blank." : ""}</p>
+      {:else}
+        <p class="meta">As voted: see {heading} above.</p>
       {/if}
       {#if mine.length > 0}
         <ol class="rows no-print" aria-label={`Proposed text for ${heading}`}>

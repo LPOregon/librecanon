@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   clashWords,
   competingChoices,
@@ -13,7 +13,14 @@ import {
   withdrawLine,
   withdrawAsk,
   stateWords,
+  closedWording,
+  closedWith,
+  closeNoteText,
+  carriedFrom,
+  outcomeText,
 } from "./proposalView";
+import { editsOf } from "./merge/difflib";
+import { splitlines } from "./merge/merge";
 import type { SnapProposal } from "./snapshot";
 import type { SetSnapshot, StatusEntry } from "./snapshot";
 
@@ -196,4 +203,128 @@ test('a name is shown as typed, and "ballot" goes before a bare number only', ()
     "Committee meeting 3 Dec",
     "Email ballot 3",
   ]);
+});
+
+describe("a proposal its cycle closed", () => {
+  const OLD = "# Rules\n\n## Quorum\n\nA quorum is ten members.\n\n## Dues\n\nDues are due in May.\n";
+  const edited = (text: string) => editsOf(splitlines(OLD), splitlines(text));
+  const FIFTEEN = OLD.replace("ten", "fifteen");
+  const setOf = (text: string, proposals: SnapProposal[] = []) =>
+    ({
+      id: "s",
+      config: { statuses: [{ id: "open" }, { id: "kept", decided: true }], documents: [{ id: "d", title: "Rules" }] },
+      documents: [{ id: "d", base: { sha: text === OLD ? "old" : "new", text } }],
+      baseTexts: { old: OLD },
+      proposals,
+    }) as unknown as SetSnapshot;
+  const closed = (note: string | undefined, over: Record<string, unknown> = {}) =>
+    ({
+      id: "A",
+      number: 1,
+      cycle: "2027",
+      state: "closed",
+      status: "kept",
+      locked: true,
+      revision: 1,
+      statusHistory: [
+        {
+          id: "1",
+          status: "kept",
+          boundRev: 1,
+          wording: { boundRev: 1, baseShas: { d: "old" }, blanks: {}, edits: { d: { baseSha: "old", edits: edited(FIFTEEN) } } },
+        },
+      ],
+      stateHistory: [{ id: "2", event: "cycle-closed", by: "C", date: "2027-05-01", ...(note && { note }) }],
+      edits: { d: [] },
+      ...over,
+    }) as unknown as SnapProposal;
+  const said = (text: string, p: SnapProposal) => outcomeText(setOf(text), p);
+
+  test("is read by the wording it was decided on, whatever the text says now", () => {
+    const want = [{ docId: "d", base: OLD.trimEnd(), edits: edited(FIFTEEN) }];
+    expect(closedWording(setOf(OLD), closed("Adopted as recommended"))).toEqual(want);
+    expect(closedWording(setOf(FIFTEEN), closed("Adopted as recommended"))).toEqual(want);
+  });
+
+  test("without a decision, or with one that cannot be read, is read by its own wording", () => {
+    const edits = { d: edited(FIFTEEN) };
+    const own = [{ docId: "d", base: OLD, edits: edits.d }];
+    expect(closedWording(setOf(OLD), closed("Failed", { status: "open", locked: false, statusHistory: [], edits }))).toEqual(own);
+    const lost = [{ id: "1", status: "kept", boundRev: 1, wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: null } }];
+    expect(closedWording(setOf(OLD), closed("Failed", { statusHistory: lost, edits }))).toEqual(own);
+    const written = { onto: "adopted", result: "conflict", written: { d: { base: OLD, edits: edits.d } } };
+    expect(closedWording(setOf(FIFTEEN), closed("Failed", { statusHistory: lost, behind: written }))).toEqual(own);
+  });
+
+  test("decided, then brought onto newer adopted text by Update, is read as it was placed there", () => {
+    const newer = OLD.replace("in May", "in June");
+    const placed = newer.replace("ten", "fifteen");
+    const edits = { d: editsOf(splitlines(newer), splitlines(placed)) };
+    const p = closed("Adopted as recommended", { revision: 2, wordingRevision: 1, restatedAt: "2027-02-01", edits });
+    expect(closedWording(setOf(newer), p)).toEqual([{ docId: "d", base: newer, edits: edits.d }]);
+    expect(said(newer, p)).toEqual([]);
+    // Behind again on a later text: the restated wording, where it was kept.
+    const later = newer.replace("ten", "twenty");
+    const written = { d: { base: newer, edits: edits.d } };
+    const behind = closed("Adopted as amended", { ...p, edits: { d: [] }, behind: { onto: "adopted", result: "conflict", written } });
+    expect(closedWording(setOf(later), behind)).toEqual([{ docId: "d", base: newer, edits: edits.d }]);
+    const unkept = closed("Adopted as amended", { ...p, edits: { d: [] }, behind: { onto: "adopted", result: "empty" } });
+    expect(closedWording(setOf(later), unkept)).toEqual([{ docId: "d", base: OLD.trimEnd(), edits: edited(FIFTEEN) }]);
+    expect(said(later, unkept)).toEqual([]); // that wording is on an older text, so no difference can be told from it
+  });
+
+  test("says where the text now differs from what was recommended, only when noted as adopted or already there", () => {
+    const now = OLD.replace("ten", "eighteen");
+    const want = [{ docId: "d", recommended: "A quorum is fifteen members.", now: "A quorum is eighteen members." }];
+    expect(said(now, closed("Adopted as amended"))).toEqual(want);
+    expect(said(now, closed("Already in the published text"))).toEqual(want);
+    for (const note of ["Failed", "Not reached", undefined]) expect(said(now, closed(note))).toEqual([]);
+  });
+
+  test("says nothing where the text is as recommended, has not changed, or no longer has the passage", () => {
+    expect(said(FIFTEEN, closed("Adopted as recommended"))).toEqual([]);
+    expect(said(FIFTEEN.replace("in May", "in June"), closed("Adopted as recommended"))).toEqual([]);
+    expect(said(OLD, closed("Adopted as recommended"))).toEqual([]);
+    expect(said(OLD.replace("A quorum is ten members.\n\n", ""), closed("Adopted as amended"))).toEqual([]);
+  });
+
+  test("compares a new section with what stands at its place", () => {
+    const add = (lines: string) => OLD.replace("## Dues", `${lines}\n\n## Dues`);
+    const wording = {
+      boundRev: 1,
+      baseShas: { d: "old" },
+      blanks: {},
+      edits: { d: { baseSha: "old", edits: edited(add("Proxies count.")) } },
+    };
+    const p = closed("Adopted as amended", { statusHistory: [{ id: "1", status: "kept", boundRev: 1, wording }] });
+    expect(said(add("Proxies count."), p)).toEqual([]);
+    expect(said(add("Proxies never count."), p)).toEqual([{ docId: "d", recommended: "Proxies count.", now: "Proxies never count." }]);
+  });
+
+  test("links what it was carried forward as, and shows the outcome without that clause", () => {
+    expect(closeNoteText("Failed; carried forward as #41")).toBe("Failed");
+    expect(closeNoteText("Carried forward as #41")).toBe("");
+    const next = { id: "Z", number: 41, cycle: "2028", state: "open", stateHistory: [] } as unknown as SnapProposal;
+    const old = closed("Failed; carried forward as #41");
+    expect(closedWith(setOf(OLD, [old, next]), old)).toEqual({ note: "Failed", carried: next });
+    // Not in this set: the stored note stays whole.
+    expect(closedWith(setOf(OLD, [old]), old)).toEqual({ note: "Failed; carried forward as #41", carried: undefined });
+    expect(closedWith(setOf(OLD), next)).toBeNull();
+  });
+
+  test("a carried proposal names the closed one it came from; an origin that only resembles one does not", () => {
+    const old = closed("Failed");
+    const from = (origin: string) => carriedFrom(setOf(OLD, [old]), { id: "Z", number: 41, origin } as unknown as SnapProposal);
+    expect(from("Carried forward from #1 (A), 2027: Failed")).toBe(old);
+    for (const origin of [
+      "Carried forward from #9 (A), 2027",
+      "Carried forward from #1 (B), 2027",
+      "See: Carried forward from #1 (A), 2027",
+      "2024 report",
+    ])
+      expect(from(origin)).toBeUndefined();
+    expect(
+      carriedFrom(setOf(OLD, [{ ...old, state: "open" }]), { origin: "Carried forward from #1 (A), 2027" } as SnapProposal),
+    ).toBeUndefined();
+  });
 });
