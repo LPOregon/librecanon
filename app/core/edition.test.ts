@@ -407,6 +407,14 @@ describe("review fixes", () => {
     expect(editionOutput(e, "report", false)).not.toContain("Wording as decided");
   });
 
+  it("prints a heading line of the wording as its words in plain text, and with its marks in Markdown", () => {
+    const e = published([redecide(proposal("A", 1, ["### Sec. 3. Fund"]), bound(["### Sec. 3. Fund"]))]);
+    const plain = editionOutput(e, "report", false);
+    expect(plain).toContain("Will read:\nSec. 3. Fund\n");
+    expect(plain).not.toMatch(/^#/m);
+    expect(editionOutput(e, "report", true)).toContain("\n### Sec. 3. Fund\n");
+  });
+
   it("prints an earlier decision's wording when the item has since gained another new section", () => {
     const at = (...adds: Array<[number, string]>) => ({
       [doc.id]: { baseSha: doc.base.sha, edits: adds.map(([n, l]): [number, number, string[]] => [n, n, [l, ""]]) },

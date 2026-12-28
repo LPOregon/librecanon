@@ -154,6 +154,10 @@ jobs:
       - run: npm --prefix app run e2e:backend
       # The invariant crawl on the lived-in fixture; its known defects are declared test.fail against #144.
       - run: npm --prefix app run e2e:lived-in
+      # The same crawl on the second database: two documents, a text changed in mid-year, a closed year.
+      - run: npm --prefix app run e2e:lived-in
+        env:
+          CRAWL_STATE: larkspur-closed-2028
       - name: Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

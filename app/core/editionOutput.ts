@@ -384,7 +384,8 @@ const chunkText = (chunk: Chunk, markdown: boolean) =>
     : "changes" in chunk
       ? [chunk.label, ...chunk.changes.flatMap(changeLinesOf)].join("\n")
       : "label" in chunk
-        ? [chunk.label, ...chunk.text].join("\n")
+        ? // In plain text a heading line of the rule text reads as its words, as it does in the redline above it.
+          [chunk.label, ...(markdown ? chunk.text : chunk.text.map(plainLine))].join("\n")
         : chunk.composite.map((line) => compositeLine(line, markdown)).join("\n");
 
 export function editionOutput(e: EditionDoc & EditionExtras, view: EditionView, markdown: boolean, browserUrl?: string): string {

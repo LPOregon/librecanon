@@ -1,34 +1,66 @@
 // The invariant crawl: one pass over every screen as the chair, a member and a nonvoting member on a lived-in instance
-// (fixtures/lived-in.sql, loaded by `node e2e/backend/start.mjs --lived-in`; run with `npm run e2e:lived-in`), then one test per
+// (fixtures/lived-in.sql, or the one CRAWL_STATE names; loaded by `node e2e/backend/start.mjs --lived-in`; run with `npm run e2e:lived-in`), then one test per
 // rule the committee's pages must keep. A rule that fails today is declared with its defect in `rule(...)`: the suite stays green,
 // and the day the defect is fixed the test XPASSes loudly and the declaration comes out. Nothing here fixes the app.
 //
 // A declared rule counts only a `Violation` as its defect: any other error (a selector that moved, a timeout, an empty crawl) is
 // recorded and turns the last test red, so a broken test can't hide behind `test.fail`. The file is serial: the first unexpected
 // result (a red plain test, or an XPASS) skips the rules after it, 2b included, so fix and re-run to see the rest.
+import { readFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { readStoredZip } from "../../test/read-zip";
 import { chooseSection } from "../helpers";
-import { ISSUER } from "./constants.mjs";
+import { ADMIN_EMAIL, ISSUER } from "./constants.mjs";
 
 test.describe.configure({ mode: "serial" });
 
 const BASE = "http://127.0.0.1:8788"; // the app's port in playwright.lived-in.config.ts
-const SET = "#/birthday-party";
-const ROLES = { chair: "peg@sim.example", member: "hal@sim.example", nonvoting: "cleo@sim.example" } as const;
-type Role = keyof typeof ROLES;
+type Role = "chair" | "member" | "nonvoting";
+// The databases the crawl can run on: CRAWL_STATE names one (start.mjs loads fixtures/<name>.sql), and `npm run e2e:lived-in` alone is
+// "lived-in". Larkspur is a co-op with two documents whose adopted text changed in mid-year and whose 2027 year is closed.
+const STATES: Record<string, { set: string; roles: { chair: string } & Partial<Record<Role, string>>; now: string }> = {
+  "lived-in": {
+    set: "birthday-party",
+    roles: { chair: "peg@sim.example", member: "hal@sim.example", nonvoting: "cleo@sim.example" },
+    now: "2026-12-09T20:00:00-08:00", // a Wednesday evening in Los Angeles, which is already 10 Dec in UTC
+  },
+  "larkspur-closed-2028": {
+    set: "larkspur",
+    roles: { chair: "ruth@sim.example", member: "joel@sim.example" },
+    now: "2026-12-28T20:00:00-08:00",
+  },
+};
+const STATE =
+  STATES[process.env.CRAWL_STATE ?? "lived-in"] ??
+  (() => {
+    throw new Error(`CRAWL_STATE=${process.env.CRAWL_STATE}: not one of ${Object.keys(STATES).join(", ")}`);
+  })();
+/** The rules that name the lived-in round's own proposals, and the checks that the database holds a given case, are for that database only. */
+const LIVED = STATE === STATES["lived-in"];
+const SET = `#/${STATE.set}`;
+const ROLES = STATE.roles;
+// People with no role in the set: the instance admin, someone signed in at Access who is on no list, and nobody at all. They are
+// shown no committee screen to list by hand, so they get the link walk only.
+const OUTSIDERS = { admin: ADMIN_EMAIL, stranger: "nobody@sim.example", visitor: undefined } as const;
+type Who = Role | keyof typeof OUTSIDERS;
+const REFUSED = { stranger: 403, visitor: 401 } as const;
 
-/** The fixture's own "today": a Wednesday evening in Los Angeles, which is already 10 Dec in UTC. */
-const FIXTURE_NOW = new Date("2026-12-09T20:00:00-08:00");
+/** The fixture's own "today". */
+const FIXTURE_NOW = new Date(STATE.now);
 const FIXTURE_TZ = "America/Los_Angeles";
-const FIXTURE_DAY = "2026-12-09";
+const FIXTURE_DAY = STATE.now.slice(0, 10);
 
 const tokenFor = async (request: APIRequestContext, email: string) =>
   (await (await request.get(`${ISSUER}/token?email=${encodeURIComponent(email)}`)).text()).trim();
 
-/** Wait for the screen the last `go` asked for: network quiet, then a beat for Svelte to paint. */
+/** Wait for the screen the last `go` asked for: network quiet, a beat for Svelte to paint, and nothing still loading. */
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(150);
+  // "networkidle" stays reached after the first load, so a screen that fetches on a hash change (a published edition) is waited for here.
+  await expect(page.locator('[role="status"][aria-label^="Loading"]'), `${page.url()} stayed on Loading`).toHaveCount(0, {
+    timeout: 15_000,
+  });
 }
 
 /** Move within the already-open app (a hash change, not a reload) and let the screen draw. */
@@ -40,26 +72,53 @@ async function go(page: Page, hash: string) {
 
 /** Click a radio-style choice by its label and wait until that radio is the checked one. */
 async function pick(page: Page, name: string) {
-  await page.locator("label", { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }).click();
+  await page.locator("label", { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }).click({ timeout: 10_000 });
   await expect(page.getByRole("radio", { name, exact: true })).toBeChecked();
 }
 
-/** Run `use` in a fresh signed-in browser context opened on `hash`; the context is always closed. */
+/** What went wrong on a page with no rule looking at it: an uncaught error, a logged one, or a request the server refused. */
+const faults: string[] = [];
+
+/** Run `use` in a fresh browser context, signed in unless the role is the visitor, opened on `hash`; the context is always closed. */
 async function as<T>(
   browser: Browser,
   request: APIRequestContext,
-  role: Role,
+  role: Who,
   use: (page: Page) => Promise<T>,
   { hash = SET, timezoneId = FIXTURE_TZ, pin = true } = {},
 ): Promise<T> {
+  const email = { ...ROLES, ...OUTSIDERS }[role];
   const context = await browser.newContext({
     baseURL: BASE,
     timezoneId,
     viewport: { width: 1366, height: 900 },
-    extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, ROLES[role]) },
+    extraHTTPHeaders: email ? { "cf-access-jwt-assertion": await tokenFor(request, email) } : {},
   });
   try {
     const page = await context.newPage();
+    const at = () => `${role} · ${new URL(page.url()).hash}`;
+    page.on("pageerror", (e) => faults.push(`${at()}: uncaught ${e.message}`));
+    // Chromium logs every refused request as a console error too; the response listener already has those.
+    page.on("console", (m) => {
+      if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) faults.push(`${at()}: logged ${m.text()}`);
+    });
+    page.on("response", (r) => {
+      const path = new URL(r.url()).pathname;
+      // The one refusal that is the design: someone with no role is told so when the app asks who they are and what it may show.
+      if (r.status() === REFUSED[role as keyof typeof REFUSED] && /^\/api\/(snapshot|session)$/.test(path)) return;
+      if (r.status() >= 400) faults.push(`${at()}: ${r.status()} ${r.request().method()} ${path}`);
+    });
+    // A request with no response at all has no line above; one the app cancelled itself is not a fault.
+    page.on("requestfailed", (r) => {
+      const why = r.failure()?.errorText ?? "";
+      if (why !== "net::ERR_ABORTED") faults.push(`${at()}: ${r.method()} ${new URL(r.url()).pathname} failed (${why})`);
+    });
+    // Playwright dismisses a native confirm unseen. Each is kept for rule 19 like the editor's own question; only "Discard…?" is
+    // answered yes, so the sheet closes and nothing else a confirm guards (a withdrawal, a filing) is ever done.
+    page.on("dialog", (d) => {
+      asked.push(`${at()}: ${d.message()}`);
+      void (d.message().startsWith("Discard") ? d.accept() : d.dismiss());
+    });
     // Only Date.now/new Date are fixed (timers still run): a row dated after this day is "in the future" whatever the real date is.
     if (pin) await page.clock.setFixedTime(FIXTURE_NOW);
     await go(page, hash);
@@ -72,8 +131,15 @@ async function as<T>(
 // What one page showed. Everything the rules read is taken in the browser once, so most rules never touch a page.
 type Timeline = { label: string; items: { head: string; metas: string[]; text: string }[] };
 type Seen = {
-  role: Role;
+  role: Who;
   screen: string;
+  /** Every in-app link on the page, and whether the page says that what was asked for is not there. */
+  links: string[];
+  lost: boolean;
+  /** The whole page, header included. */
+  whole: string;
+  /** For a screen the link walk reached: the screen that showed the link. */
+  from?: string;
   text: string;
   blocks: string[];
   timelines: Timeline[];
@@ -84,9 +150,11 @@ type Seen = {
 };
 type DialogSeen = { role: Role; screen: string; title: string; body: string; hasField: boolean; blocks: string[] };
 type FilterSeen = { role: Role; filter: string; header: string; rows: number; recommended: number; conflicted: number };
-type StatusDef = { id: string; decided?: boolean; in_package?: boolean; enables_fold?: boolean };
+type StatusDef = { id: string; label: string; decided?: boolean; in_package?: boolean; enables_fold?: boolean };
 type Proposal = {
   id: string;
+  title: string;
+  author: string;
   status: string;
   state: string;
   locked: boolean;
@@ -95,7 +163,7 @@ type Proposal = {
   statusHistory: { id: string; note?: string; reconsiders?: string }[];
 };
 
-const capture = (page: Page, role: Role, screen: string): Promise<Seen> =>
+const capture = (page: Page, role: Who, screen: string): Promise<Seen> =>
   page.evaluate(
     ([role, screen]) => {
       const main = document.querySelector("main") ?? document.body;
@@ -105,6 +173,13 @@ const capture = (page: Page, role: Role, screen: string): Promise<Seen> =>
       return {
         role,
         screen,
+        links: [...document.querySelectorAll('a[href^="#/"]')].filter(shown).map((a) => a.getAttribute("href")!),
+        lost:
+          /Page not found|off the chart/.test(main.querySelector(".empty h1.lead")?.textContent ?? "") ||
+          [...main.querySelectorAll("p.lead, h1, h2")].some((e) =>
+            /^(No such proposal\.|Passage comment unavailable)$/.test(e.textContent!.trim()),
+          ),
+        whole: document.body.innerText,
         text: (main as HTMLElement).innerText,
         blocks: [...main.querySelectorAll<HTMLElement>("p, li, dd, dt, td, pre, summary, label, h1, h2, h3, h4, h5, h6, blockquote")]
           .filter(shown)
@@ -129,15 +204,28 @@ const capture = (page: Page, role: Role, screen: string): Promise<Seen> =>
 
 const snapshot = async (request: APIRequestContext) =>
   (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ROLES.chair) } })).json())
-    .sets[0] as { proposals: Proposal[]; config: { statuses: StatusDef[] } };
+    .sets[0] as { proposals: Proposal[]; config: { name: string; statuses: StatusDef[]; documents: { id: string; title: string }[] } };
 
-async function closeDialogs(page: Page) {
+/** Sheets that asked "Discard what you typed?" on the way out although the crawl typed nothing in them. */
+const asked: string[] = [];
+/** The documents the Reports screen offered with nothing selected; none on a database with nothing recommended. */
+let reportViews: string[] = [];
+async function closeDialogs(page: Page, at?: string) {
+  const discard = page.getByRole("button", { name: "Discard wording" });
   for (let i = 0; i < 4 && (await page.locator("dialog[open]").count()); i++) {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(150);
+    // Looked for after each Escape: a second one can close the sheet with its question still unanswered, and unrecorded.
+    if (await discard.isVisible()) {
+      if (at) asked.push(at);
+      await discard.click();
+      await page.waitForTimeout(150);
+    }
   }
   if (await page.locator("dialog[open]").count())
     await page.locator("dialog[open]").last().getByRole("button", { name: "Close" }).click({ timeout: 2000 });
+  // A sheet still open would sit over every later click until the whole crawl timed out.
+  await expect(page.locator("dialog[open]"), `a dialog would not close${at ? ` (${at})` : ""}`).toHaveCount(0, { timeout: 3000 });
 }
 
 /** What the topmost open dialog says: its title, its body without header/footer/buttons, whether it has a field, its lines. */
@@ -192,7 +280,7 @@ async function openDialogs(page: Page, role: Role, screen: string, openers: RegE
       continue;
     }
     out.push(await readDialog(page, role, label));
-    await closeDialogs(page);
+    await closeDialogs(page, `${role} · ${label}`);
   }
   return out;
 }
@@ -254,13 +342,17 @@ const seen: Seen[] = [];
 const dialogs: DialogSeen[] = [];
 const filters: FilterSeen[] = [];
 let proposals: Proposal[] = [];
+let record = ""; // the set as the snapshot gives it, for telling a person's own text from the app's
 /** The proposals whose vote is open: locked, and not decided. */
 let voting = new Set<string>();
 let ids: string[] = [];
 
-const SELECTIONS = [["C"], ["C", "B"], ["C", "B", "D"], ["1", "5", "B", "G"], ["4.2", "4.3"], ["5", "5-alt"], ["1", "1c", "2", "5"]];
+/** Combined is crawled for each of these. On another database than the lived-in one: its first selectable proposal, its first two, and all. */
+let SELECTIONS = [["C"], ["C", "B"], ["C", "B", "D"], ["1", "5", "B", "G"], ["4.2", "4.3"], ["5", "5-alt"], ["1", "1c", "2", "5"]];
 
 let statuses: StatusDef[] = [];
+let setName = "";
+let documents: { id: string; title: string }[] = [];
 
 /**
  * Whether a proposal may still count in a selection (SPEC §11): neither it nor anything it amends is withdrawn or decided against, and it is not
@@ -284,19 +376,117 @@ async function combined(page: Page, sel: string[]) {
     .toBe(String(sel.filter(selectable).length));
 }
 
+/** A file a screen let this role download, as paragraphs; Word names its headings by style, a Markdown line by its hashes. */
+type Got = { role: Who; screen: string; name: string; kind: "docx" | "txt" | "md"; paras: { heading: boolean; text: string }[]; on: Seen };
+const downloads: Got[] = [];
+const DOWNLOADS =
+  /^(Markdown|Plain text|Word|Download \((Markdown|Word)\)|Download interim report \(\.docx\)|Download full record \(\.zip\))$/;
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+const docxParas = (xml: string) =>
+  xml.split("</w:p>").map((p) => ({
+    heading: /<w:pStyle w:val="Heading\d"/.test(p),
+    text: [...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)]
+      .map((m) => m[1]!)
+      .join("")
+      .replace(/&(lt|gt|quot|apos|amp);/g, (_, e: string) => ENTITIES[e]!),
+  }));
+
+/**
+ * Download every file the screen offers (in the view it is showing) and keep its text beside what the screen showed.
+ * shortcut: Combined's Markdown (under Export) is not fetched, no rule reads a Markdown file's markup; fetch it when one does.
+ */
+async function fetchDownloads(page: Page, on: Seen) {
+  const buttons = page.getByRole("button", { name: DOWNLOADS });
+  // The adopted text's downloads wait under "More", which closes again when one of them is pressed.
+  const reveal = async () => {
+    const more = page.locator("details.more:not([open])", { has: page.locator("button", { hasText: /^\s*Download \(/ }) });
+    if (!(await buttons.count()) && (await more.count())) await more.first().locator("> summary").click();
+  };
+  await reveal();
+  const names = await buttons.evaluateAll((els) => els.map((e) => e.textContent!.replace(/\s+/g, " ").trim()));
+  for (const name of new Set(names)) {
+    await reveal();
+    const button = page.getByRole("button", { name, exact: true }).first();
+    await expect(button, `${on.screen}: "${name}" is still offered`).toBeVisible();
+    // Off by design when there is nothing to write (a selection in conflict); rule 17 says which files it must have seen.
+    if (await button.isDisabled()) continue;
+    const [file] = await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), button.click()]);
+    const fileName = file.suggestedFilename();
+    const bytes = await readFile(await file.path());
+    const kind = fileName.endsWith(".docx") ? "docx" : fileName.endsWith(".txt") ? "txt" : "md";
+    const text = fileName.endsWith(".zip") ? (readStoredZip(bytes)["report.md"] ?? "") : bytes.toString("utf8");
+    const paras = (
+      kind === "docx"
+        ? docxParas(readStoredZip(bytes)["word/document.xml"] ?? "")
+        : text.split("\n").map((line) => ({ heading: kind === "txt" || /^#{1,6} /.test(line), text: line }))
+    ).filter((para) => para.text.trim());
+    // A file whose shape changed would otherwise parse to nothing and pass every rule.
+    expect(paras.length, `${on.screen} › ${fileName}: paragraphs read`).toBeGreaterThan(0);
+    downloads.push({ role: on.role, screen: on.screen, name: fileName, kind, paras, on });
+  }
+}
+
+/** One visit stands for every link to the same screen that differs only in the line, note, selection or blank it points at. */
+const linkKey = (hash: string) => {
+  const [path, query = ""] = hash.split("?");
+  const params = [...new URLSearchParams(query)].map(([k, v]) => (/^(view|activity|filter)$/.test(k) ? `${k}=${v}` : k.split(".")[0]!));
+  return `${path}?${[...new Set(params)].sort().join("&")}`;
+};
+
+/**
+ * Follow every in-app link this role has been shown, and every link on the screens those lead to, once each: a screen nobody listed
+ * here (People, a published edition, a comparison, a second document) is crawled the day something links to it. `known` are the
+ * screens already crawled by hand; `entry` are addresses to open first that no link led to.
+ */
+async function follow(page: Page, role: Who, known: string[], entry: string[] = []) {
+  const been = new Set(known.map(linkKey));
+  const queue: { hash: string; from?: string }[] = [
+    ...entry.map((hash) => ({ hash })),
+    ...seen.filter((s) => s.role === role).flatMap((s) => s.links.map((hash) => ({ hash, from: s.screen }))),
+  ];
+  for (let next; (next = queue.shift());) {
+    if (been.has(linkKey(next.hash))) continue;
+    been.add(linkKey(next.hash));
+    expect(been.size, `${role}: the link walk is not running away`).toBeLessThan(400);
+    await go(page, next.hash);
+    const got = { ...(await capture(page, role, `Link ${next.hash}`)), ...(next.from && { from: next.from }) };
+    seen.push(got);
+    queue.push(...got.links.map((hash) => ({ hash, from: got.screen })));
+    // A published edition is several documents behind one address: each is read, and downloaded, in turn.
+    const views = await page.locator("fieldset.seg:has(input[name='edition-view']) label").allInnerTexts();
+    for (const view of views) {
+      await pick(page, view.trim());
+      await settle(page);
+      const shown = { ...(await capture(page, role, `${got.screen} · ${view.trim()}`)), ...(next.from && { from: next.from }) };
+      seen.push(shown);
+      queue.push(...shown.links.map((hash) => ({ hash, from: shown.screen })));
+      await fetchDownloads(page, shown);
+    }
+    if (!views.length) await fetchDownloads(page, got);
+  }
+}
+
 test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(900_000);
   const set = await snapshot(request);
+  record = JSON.stringify(set);
   proposals = set.proposals;
   statuses = set.config.statuses;
+  setName = set.config.name;
+  documents = set.config.documents;
   const decided = new Set(set.config.statuses.filter((d) => d.decided).map((d) => d.id));
   voting = new Set(proposals.filter((p) => p.state === "open" && p.locked && !decided.has(p.status)).map((p) => p.id));
   ids = proposals.map((p) => p.id);
+  const open = ids.filter(selectable);
+  if (!LIVED)
+    SELECTIONS = [open.slice(0, 1), open.slice(0, 2), open].filter((sel, i, all) => sel.length && sel.length !== all[i - 1]?.length);
+  const pair = LIVED ? ["1", "5"] : open.slice(0, 2);
   for (const role of Object.keys(ROLES) as Role[]) {
     await as(browser, request, role, async (page) => {
       const take = async (hash: string, screen: string) => {
         await go(page, hash);
         seen.push(await capture(page, role, screen));
+        await fetchDownloads(page, seen.at(-1)!);
       };
       const help = async (screen: string) => {
         await page.getByRole("button", { name: "Help", exact: true }).click();
@@ -320,7 +510,7 @@ test.beforeAll(async ({ browser, request }) => {
           await pick(page, view);
           seen.push(await capture(page, role, `Proposal #${id} · ${view}`));
         }
-        if (["2", "5", "7", "9", "B", "C", "E", "F"].includes(id)) {
+        if (!LIVED || ["2", "5", "7", "9", "B", "C", "E", "F"].includes(id)) {
           await pick(page, "Proposed wording");
           dialogs.push(...(await openDialogs(page, role, `Proposal #${id}`, DIALOG_OPENERS)));
         }
@@ -335,22 +525,39 @@ test.beforeAll(async ({ browser, request }) => {
 
       for (const [hash, suffix] of [
         [`${SET}/reports`, ""],
-        [`${SET}/reports?sel=1,5`, " with #1, #5 selected"],
+        [`${SET}/reports?sel=${pair.join(",")}`, ` with ${pair.map((id) => "#" + id).join(", ")} selected`],
       ] as const) {
         await go(page, hash);
-        for (const view of ["Report", "Notice", "Full text as amended (unofficial)"]) {
+        // With nothing recommended yet the screen has no Report to switch between: it is read once as it stands.
+        const views = await page.locator("fieldset.seg:has(input[name='reports-view']) label").allInnerTexts();
+        if (!suffix) reportViews = views;
+        for (const view of views) {
           await pick(page, view);
           await settle(page);
           seen.push(await capture(page, role, `Reports · ${view}${suffix}`));
+          if (view === "Report" && !suffix) await fetchDownloads(page, seen.at(-1)!);
         }
+        if (!views.length) seen.push(await capture(page, role, `Reports${suffix}`));
       }
       dialogs.push(...(await openDialogs(page, role, "Reports", [/^Publish edition/])));
       await help("Reports");
 
       await take(`${SET}/admin`, "Admin");
       await help("Admin");
+
+      await follow(page, role, [
+        SET,
+        `${SET}/text`,
+        `${SET}/admin`,
+        `${SET}/reports`,
+        `${SET}/reports?sel=`,
+        `${SET}/combine?sel=`,
+        ...ids.map((id) => `${SET}/p/${id}`),
+      ]);
     });
   }
+  for (const who of Object.keys(OUTSIDERS) as (keyof typeof OUTSIDERS)[])
+    await as(browser, request, who, (page) => follow(page, who, [], ["#/", SET, `${SET}/text`, "#/admin"]), { hash: "#/" });
 });
 
 /** The defect a rule names, and nothing else, makes it fail. */
@@ -363,7 +570,12 @@ const none = (bad: string[]) => {
 /** Errors a declared rule threw that were not its defect (a moved selector, a timeout, an empty crawl): the last test fails on any. */
 const broken: string[] = [];
 
+/** With CRAWL_ALL=1 a rule's violations are kept here and the last test lists them all: one run shows what a new database breaks. */
+const found: string[] = [];
+
 type Fixtures = { browser: Browser; request: APIRequestContext };
+/** `test.skip()` inside a body leaves by throwing: that is neither a violation nor a broken rule. */
+const skipped = () => test.info().expectedStatus === "skipped";
 /** A rule that fails today names the defect (one line); give `undefined` once the app is fixed and the declaration goes. */
 const rule = (title: string, defect: string | undefined, body: (fx: Fixtures) => Promise<void> | void) =>
   defect
@@ -371,13 +583,27 @@ const rule = (title: string, defect: string | undefined, body: (fx: Fixtures) =>
         try {
           await body({ browser, request });
         } catch (e) {
-          if (!(e instanceof Violation)) broken.push(`${title}: ${String(e).slice(0, 300)}`);
+          if (!(e instanceof Violation) && !skipped()) broken.push(`${title}: ${String(e).slice(0, 300)}`);
           throw e;
         }
       })
-    : test(title, body);
+    : test(title, async ({ browser, request }) => {
+        try {
+          await body({ browser, request });
+        } catch (e) {
+          if (!process.env.CRAWL_ALL || skipped()) throw e;
+          found.push(`${title}\n${String(e).slice(0, 4000)}`);
+        }
+      });
+/** A rule written for the lived-in round's own proposals and headings: skipped on any other database. */
+const livedIn: typeof rule = (title, defect, body) => (LIVED ? rule(title, defect, body) : test.skip(title, () => {}));
+/** The case a rule judges: the lived-in database must hold it; on another without it the rule is skipped, not passed on nothing. */
+const needs = (has: boolean, what: string) => {
+  if (LIVED) expect(has, `the fixture has ${what}`).toBe(true);
+  else test.skip(!has, `this database has no ${what}`);
+};
 
-const where = (s: { role: Role; screen: string }) => `${s.role} · ${s.screen}`;
+const where = (s: { role: Who; screen: string }) => `${s.role} · ${s.screen}`;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DATE = new RegExp(`\\b(\\d{1,2}) (${MONTHS.join("|")}) (\\d{4})\\b`);
 const dayOf = (text: string) => {
@@ -391,27 +617,41 @@ const proposalPages = () => seen.filter((s) => s.screen.startsWith("Proposal #")
 const plainWording = () => proposalPages().filter((s) => s.screen.endsWith("Proposed wording"));
 const scopeLine = /This notice covers|Selection from Combined|Applied in the full text|Recommended proposals/;
 
-test("the crawl reached every screen as every role", () => {
+rule("the crawl reached every screen as every role", undefined, () => {
+  if (LIVED) expect(reportViews).toEqual(["Report", "Notice", "Full text as amended (unofficial)"]);
   for (const role of Object.keys(ROLES)) {
     const mine = seen.filter((s) => s.role === role).map((s) => s.screen);
-    expect(mine.length, role).toBeGreaterThan(ids.length * 2 + 10);
-    for (const screen of [
-      "Bylaws",
-      "Proposals",
-      "Admin",
-      "Reports · Report",
-      "Reports · Notice",
-      "Reports · Full text as amended (unofficial)",
-    ])
+    const named = mine.filter((screen) => !screen.startsWith("Link "));
+    expect(named.length, role).toBeGreaterThan(ids.length * 2 + (LIVED ? 10 : 3));
+    expect(named.filter((screen) => screen.startsWith("Combined ")).length, `${role}'s Combined selections`).toBeGreaterThanOrEqual(
+      SELECTIONS.length,
+    );
+    expect(mine.length - named.length, `${role}'s link walk`).toBeGreaterThan(0);
+    for (const screen of ["Bylaws", "Proposals", "Admin", ...reportViews.map((view) => `Reports · ${view}`)])
       expect(mine, role).toContain(screen);
     const helps = dialogs.filter((d) => d.role === role && d.screen.endsWith("› Help")).map((d) => d.screen.replace(" › Help", ""));
     expect(helps, `${role}'s Help dialogs`).toEqual(HELP_SCREENS);
   }
   expect(dialogs.length).toBeGreaterThan(30);
+  for (const who of Object.keys(OUTSIDERS)) expect(seen.filter((s) => s.role === who).length, who).toBeGreaterThan(0);
 });
 
 rule("1 · no Markdown markup in any rendered text", undefined, () => {
-  const markup = [/^\s{0,3}#{1,6}\s+\S/m, /\*\*[^*\n]+\*\*/, /^\s*(?:-|•)\s/m];
+  // A bullet a person typed into wording is their text, shown as typed; one the record does not hold came from the app.
+  // shortcut: only the live set is searched, so a typed bullet that survives in a published edition alone is reported as the app's (a
+  // false alarm, never a miss); read the editions too when that first happens.
+  const typed = (b: string) =>
+    b
+      .split("\n")
+      .filter((l) => /^\s*•\s/.test(l))
+      .every((l) => record.includes(JSON.stringify(l.trim()).slice(1, -1)));
+  const markup = [
+    /^\s{0,3}#{1,6}\s+\S/m,
+    /\*\*[^*\n]+\*\*/,
+    /^\s*-\s/m,
+    /\[\[[^\]\n]+\]\]/,
+    { test: (b: string) => /^\s*•\s/m.test(b) && !typed(b) },
+  ];
   const everything = [
     ...seen.map((s) => ({ at: where(s), blocks: s.blocks })),
     ...dialogs.map((d) => ({ at: where(d), blocks: d.blocks })),
@@ -421,6 +661,8 @@ rule("1 · no Markdown markup in any rendered text", undefined, () => {
     everything.flatMap(({ at, blocks }) => blocks.filter((b) => markup.some((re) => re.test(b))).map((b) => `${at}: ${b.slice(0, 70)}`)),
   );
 });
+
+rule("19 · a dialog opened and closed with nothing typed closes without asking", undefined, () => none(asked));
 
 rule("2a · a history list never runs backwards and never reaches past today", undefined, () => {
   const bad: string[] = [];
@@ -440,7 +682,7 @@ rule("2a · a history list never runs backwards and never reaches past today", u
 
 rule("3 · the header counts equal the rows under the current filter", undefined, () => {
   const num = (re: RegExp, header: string) => Number(header.match(re)?.[1] ?? 0);
-  expect(filters.length).toBeGreaterThan(3 * 4);
+  expect(filters.length).toBeGreaterThan(LIVED ? Object.keys(ROLES).length * 4 : 0);
   const bad = filters.flatMap((f) => {
     expect(f.header, `${where({ role: f.role, screen: f.filter })} header`).not.toBe("");
     const got = {
@@ -475,35 +717,37 @@ rule("4 · every id in a scope or summary line appears in the text below it", un
   none(bad);
 });
 
-test("5 · no open dialog has an empty body, and every opener opens one", () => {
+rule("5 · no open dialog has an empty body, and every opener opens one", undefined, () => {
   const empty = dialogs.filter((d) => !d.body && !d.hasField).map((d) => `${where(d)}: "${d.title}"`);
   expect([...empty, ...noDialog.map((o) => `${o}: clicked, no dialog opened`)]).toEqual([]);
 });
 
-test("6 · a citation warning shown for a selection is still shown when #C is paired with any other proposal", async ({
-  browser,
-  request,
-}) => {
-  test.setTimeout(480_000);
-  await as(browser, request, "chair", async (page) => {
-    const warnings = async (sel: string[]) => {
-      await combined(page, sel);
-      return (await page.locator("main section[aria-label='Citations to review'] li").allInnerTexts()).map((t) =>
-        t.replace(/\s+/g, " ").trim(),
-      );
-    };
-    const bad: string[] = [];
-    const first = await warnings(["C"]);
-    expect(first.length, "the fixture's #C is meant to raise a citation warning").toBeGreaterThan(0);
-    for (const id of ids.filter((i) => i !== "C")) {
-      const [alone, together] = [await warnings([id]), await warnings(["C", id])];
-      for (const w of [...first, ...alone]) if (!together.includes(w)) bad.push(`#C + #${id} lost: ${w.slice(0, 80)}`);
-    }
-    expect(bad).toEqual([]);
-  });
-});
+rule(
+  "6 · a citation warning shown for a selection is still shown when #C is paired with any other proposal",
+  undefined,
+  async ({ browser, request }) => {
+    test.skip(!LIVED, "written for the lived-in round's #C");
+    test.setTimeout(480_000);
+    await as(browser, request, "chair", async (page) => {
+      const warnings = async (sel: string[]) => {
+        await combined(page, sel);
+        return (await page.locator("main section[aria-label='Citations to review'] li").allInnerTexts()).map((t) =>
+          t.replace(/\s+/g, " ").trim(),
+        );
+      };
+      const bad: string[] = [];
+      const first = await warnings(["C"]);
+      expect(first.length, "the fixture's #C is meant to raise a citation warning").toBeGreaterThan(0);
+      for (const id of ids.filter((i) => i !== "C")) {
+        const [alone, together] = [await warnings([id]), await warnings(["C", id])];
+        for (const w of [...first, ...alone]) if (!together.includes(w)) bad.push(`#C + #${id} lost: ${w.slice(0, 80)}`);
+      }
+      expect(bad).toEqual([]);
+    });
+  },
+);
 
-rule("6b · a deleted-target citation warning survives a conflict joining the selection", undefined, async ({ browser, request }) => {
+livedIn("6b · a deleted-target citation warning survives a conflict joining the selection", undefined, async ({ browser, request }) => {
   await as(browser, request, "chair", async (page) => {
     const deleted = async (sel: string[]) => {
       await combined(page, sel);
@@ -526,10 +770,17 @@ rule("7a · the status chip says the vote is open, else agrees with the latest h
     checked++;
     if (voting.has(s.screen.match(/^Proposal #(\S+)/)![1]!))
       return s.chip.startsWith("Vote open") ? [] : [`${where(s)}: chip "${s.chip}" but its vote is open`];
-    return s.chip.startsWith(latest.head) ? [] : [`${where(s)}: chip "${s.chip}" but the latest history entry says "${latest.head}"`];
+    // A closed year's chip says whose decision it was ("Committee: Recommended"); the History entry does not.
+    if (!s.chip) return [`${where(s)}: no status chip`];
+    const chip = s.chip.replace(/^Committee: /, "");
+    // A reopened decision stands no longer: the chip shows where the proposal is now (open again, withdrawn), never a decision.
+    const agrees = latest.head.startsWith("Reopened")
+      ? !statuses.some((d) => d.decided && chip.startsWith(d.label))
+      : chip.startsWith(latest.head);
+    return agrees ? [] : [`${where(s)}: chip "${s.chip}" but the latest history entry says "${latest.head}"`];
   });
   expect(checked, "pages with a History list").toBeGreaterThan(5);
-  expect(voting.size, "the fixture has an open vote").toBeGreaterThan(0);
+  if (LIVED) expect(voting.size, "the fixture has an open vote").toBeGreaterThan(0);
   none(bad);
 });
 
@@ -547,18 +798,21 @@ rule("7b · a reconsider row is not labelled as a decision", undefined, () => {
         return /^Reopened/.test(row!.head) ? [] : [`${where(s)}: reconsider row reads "${row!.head}"`];
       });
   });
-  expect(reconsiders, "reconsider rows crawled").toBeGreaterThan(0);
+  if (LIVED) expect(reconsiders, "reconsider rows crawled").toBeGreaterThan(0);
   none(bad);
 });
 
 rule("8a · Notice says truly which competing versions it carries", undefined, () => {
   const notices = seen.filter((s) => s.screen.startsWith("Reports · Notice"));
-  expect(notices.length).toBe(6);
+  if (LIVED) expect(notices.length).toBe(Object.keys(ROLES).length * 2);
+  needs(notices.length > 0, "Notice");
   const listed = { in: 0, "not in": 0 };
   const bad = notices.flatMap((s) => {
     const scopeBlock = s.blocks.find((b) => /^This notice covers/.test(b));
-    expect(scopeBlock, `${where(s)} has a "This notice covers" line`).toBeTruthy();
-    const scope = idsIn(scopeBlock!);
+    // A Notice with nothing recommended in it covers nothing and says so in place of the line.
+    const says = scopeBlock || (!LIVED && s.text.includes("No recommended proposal has verified wording for notice."));
+    expect(says, `${where(s)} has a "This notice covers" line`).toBeTruthy();
+    const scope = idsIn(scopeBlock ?? "");
     // Declared competing versions are named whether or not the Notice carries them: each must stand under the line that is true of it.
     return s.blocks.flatMap((b) => {
       const lead = b.match(/^Competing versions (in|not in) this notice:/)?.[1] as keyof typeof listed | undefined;
@@ -576,14 +830,17 @@ rule("8a · Notice says truly which competing versions it carries", undefined, (
         .map((id) => `${where(s)}: "${b}" lists #${id} (${proposals.find((p) => p.id === id)?.status}), scope is ${scope.join(" ")}`);
     });
   });
-  expect(listed.in, "competing versions listed as in a Notice").toBeGreaterThan(0);
-  expect(listed["not in"], "competing versions listed as not in a Notice").toBeGreaterThan(0);
+  if (LIVED) {
+    expect(listed.in, "competing versions listed as in a Notice").toBeGreaterThan(0);
+    expect(listed["not in"], "competing versions listed as not in a Notice").toBeGreaterThan(0);
+  }
   none(bad);
 });
 
 rule("8b · Notice carries a minority report the Report carries, and the Report carries one for any proposal it covers", undefined, () => {
   const withMinority = proposals.filter((p) => p.minorityReport);
-  expect(withMinority.length, "the fixture has a minority report").toBeGreaterThan(0);
+  needs(withMinority.length > 0, "minority report");
+  test.skip(!reportViews.length, "nothing recommended: no live Report or Notice to hold to this");
   const bad: string[] = [];
   let judged = 0;
   for (const role of Object.keys(ROLES)) {
@@ -599,11 +856,11 @@ rule("8b · Notice carries a minority report the Report carries, and the Report 
         bad.push(`${role}: the Report carries minority report #${p.id}, the Notice does not`);
     }
   }
-  expect(judged, "minority reports whose proposal the Report covers").toBeGreaterThan(0);
+  if (LIVED) expect(judged, "minority reports whose proposal the Report covers").toBeGreaterThan(0);
   none(bad);
 });
 
-rule("10 · the plain Proposed wording view names every section it strikes", undefined, () => {
+livedIn("10 · the plain Proposed wording view names every section it strikes", undefined, () => {
   const struck = plainWording().filter((s) => s.text.includes("Passage removed"));
   expect(struck.length, "pages that strike a passage").toBeGreaterThan(0);
   const named = struck.flatMap((s) =>
@@ -633,10 +890,10 @@ rule("10 · the plain Proposed wording view names every section it strikes", und
 
 // The fixture's #2 is its own minority report: decided against, and asking for adoption.
 rule("12 · no proposal page, Report or Notice lists a minority report under itself", undefined, () => {
-  expect(
+  needs(
     proposals.some((p) => p.minorityReport?.for === p.id),
-    "the fixture has a minority report on its own decision",
-  ).toBe(true);
+    "minority report on its own decision",
+  );
   const bad: string[] = [];
   for (const s of seen) {
     const page = s.screen.match(/^Proposal #(\S+) ·/)?.[1];
@@ -657,14 +914,17 @@ rule("12 · no proposal page, Report or Notice lists a minority report under its
 
 rule("13 · the Report and the Notice list each minority report once", undefined, () => {
   const minority = proposals.filter((p) => p.minorityReport);
+  needs(minority.length > 0, "minority report");
   const inPackage = (id: string) =>
     proposals.some((p) => p.id === id && p.state === "open" && !p.parentId && statuses.find((d) => d.id === p.status)?.in_package);
   // From the record: the Report prints a section for each report that asks adoption or answers an item of the package; the Notice only
   // names, under its item, one that answers it.
   const printed = minority.filter((p) => p.minorityReport!.for === p.id || inPackage(p.minorityReport!.for)).map((p) => p.id);
   const named = minority.filter((p) => p.minorityReport!.for !== p.id && inPackage(p.minorityReport!.for)).map((p) => p.id);
-  expect(printed.length, "minority reports a Report prints").toBeGreaterThan(0);
-  expect(named.length, "minority reports a Notice names").toBeGreaterThan(0);
+  if (LIVED) {
+    expect(printed.length, "minority reports a Report prints").toBeGreaterThan(0);
+    expect(named.length, "minority reports a Notice names").toBeGreaterThan(0);
+  }
   const bad: string[] = [];
   let judged = 0;
   for (const s of seen) {
@@ -682,13 +942,13 @@ rule("13 · the Report and the Notice list each minority report once", undefined
         bad.push(`${where(s)}: minority report #${p.id} is listed ${headings} times and named ${answers} times, not ${due.join(" and ")}`);
     }
   }
-  expect(judged, "Reports and Notices crawled").toBe(12);
+  if (LIVED) expect(judged, "Reports and Notices crawled").toBe(Object.keys(ROLES).length * 4);
   none(bad);
 });
 
 // The Proposals screen drops an unselectable id from its URL before the badge is read here; the badge's own filter is held by src/App.test.ts.
 rule("14 · Combined counts no withdrawn, closed or decided-against proposal", undefined, async ({ browser, request }) => {
-  for (const state of ["withdrawn", "closed"])
+  for (const state of LIVED ? ["withdrawn", "closed"] : [])
     expect(
       proposals.some((p) => p.state === state),
       `the fixture has a ${state} proposal`,
@@ -697,7 +957,7 @@ rule("14 · Combined counts no withdrawn, closed or decided-against proposal", u
   const bad = await as(browser, request, "chair", async (page) => {
     await go(page, `${SET}?sel=${ids.join(",")}`);
     const link = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
-    const badge = (await link.locator(".count").innerText()).trim();
+    const badge = (await link.locator(".count").allInnerTexts())[0]?.trim() ?? "0"; // no badge when nothing is selected
     await link.click();
     await settle(page);
     const counted = (await page.locator("main").innerText()).match(/(?<!NOT )SELECTED\s+(\d+)/i)?.[1];
@@ -709,8 +969,73 @@ rule("14 · Combined counts no withdrawn, closed or decided-against proposal", u
   none(bad);
 });
 
+rule("15 · no link the app shows leads to its Not found screen", undefined, () => {
+  const walked = seen.filter((s) => s.from);
+  expect(walked.length, "screens the link walk reached").toBeGreaterThan(0);
+  // An unknown document id shows the first document instead of saying so: the id is held to the set's own.
+  const noDoc = (s: Seen) => {
+    const doc = s.screen.match(/\/text\/([^?/]+)/)?.[1];
+    return !!doc && !documents.some((d) => d.id === decodeURIComponent(doc));
+  };
+  none(walked.filter((s) => s.lost || noDoc(s)).map((s) => `${s.role} · ${s.from} links to ${s.screen.slice(5)}, which is not found`));
+});
+
+// The fixture is a private instance: the Worker refuses these two the record, and no screen may show them any of it.
+rule("16 · someone with no role is shown nothing from the record", undefined, () => {
+  const outside = seen.filter((s) => s.role === "stranger" || s.role === "visitor");
+  expect(outside.length, "screens crawled with no role").toBeGreaterThan(4);
+  for (const s of outside) expect(s.whole.trim(), `${where(s)} shows something`).not.toBe("");
+  const kept = new Map([
+    [setName, "the set's name"],
+    ...documents.map((d) => [d.title, `the title of document ${d.id}`] as const),
+    ...proposals.flatMap((p) => [[p.title, `the title of #${p.id}`] as const, [p.author, `the name of #${p.id}'s proposer`] as const]),
+  ]);
+  none(outside.flatMap((s) => [...kept].filter(([text]) => text && s.whole.includes(text)).map(([, what]) => `${where(s)} shows ${what}`)));
+});
+
+// A Markdown download is Markdown; the Word and plain-text ones are for reading, and the zip's report.md is checked as the Markdown it is.
+rule("17 · no Markdown markup, front matter or blank code in a downloaded Word or plain-text file", undefined, () => {
+  const markup = [/^\s{0,3}#{1,6}\s+\S/, /\*\*[^*\n]+\*\*/, /^---$/, /\[\[[^\]\n]+\]\]/];
+  const plain = downloads.filter((d) => d.kind !== "md");
+  const edition = (d: Got) => /^Link \S+\/reports\//.test(d.screen);
+  expect(
+    plain.some((d) => d.screen === "Bylaws" && d.kind === "docx"),
+    "the adopted text's Word file was read",
+  ).toBe(true);
+  for (const kind of ["docx", "txt"])
+    expect(
+      plain.some((d) => edition(d) && d.kind === kind),
+      `a published edition's .${kind} was read`,
+    ).toBe(true);
+  none(
+    plain.flatMap((d) =>
+      d.paras.filter((para) => markup.some((re) => re.test(para.text))).map((para) => `${where(d)} › ${d.name}: ${para.text.slice(0, 70)}`),
+    ),
+  );
+});
+
+rule("18 · a downloaded file heads each item as often as the screen it came from", undefined, () => {
+  const idOf = /^(?:#{1,6} )?(?:\d+\. )?(?:Minority report:? )?#(\S+) —/;
+  const idsOf = (heads: string[]) => heads.flatMap((h) => h.match(idOf)?.[1] ?? []);
+  none(
+    downloads.flatMap((d) => {
+      const screen = idsOf(d.on.itemHeadings);
+      const file = idsOf(d.paras.filter((para) => para.heading).map((para) => para.text));
+      // The interim record also lists what the screen's package leaves out (held over, waiting for signers): held one way only.
+      const all = [...new Set(d.name.includes("-interim-") ? screen : [...screen, ...file])];
+      // An edition's Report or Notice with no item on either side was read from nowhere.
+      if (!all.length && /^Link \S+\/reports\/.* · (Report|Notice)$/.test(d.screen))
+        return [`${where(d)} › ${d.name}: no item heading to compare`];
+      return all.flatMap((id) => {
+        const [want, got] = [screen, file].map((list) => list.filter((l) => l === id).length);
+        return got === want ? [] : [`${where(d)} › ${d.name}: #${id} heads ${got} items, ${want} on the screen`];
+      });
+    }),
+  );
+});
+
 // The ones that need a page of their own: 9 leaves a screen and comes back, 11 opens the new-proposal dialog, 2b writes.
-rule("9 · a filter or search that survives leaving the screen is shown and clearable", undefined, async ({ browser, request }) => {
+livedIn("9 · a filter or search that survives leaving the screen is shown and clearable", undefined, async ({ browser, request }) => {
   const silent = await as(browser, request, "chair", async (page) => {
     const total = await page.locator(".rows > li").count();
     const nav = page.getByRole("navigation", { name: "Main" });
@@ -742,7 +1067,7 @@ rule("9 · a filter or search that survives leaving the screen is shown and clea
   none(silent);
 });
 
-rule("11 · a new proposal's default title says the action and the section", undefined, async ({ browser, request }) => {
+livedIn("11 · a new proposal's default title says the action and the section", undefined, async ({ browser, request }) => {
   const titles = await as(browser, request, "chair", async (page) => {
     const out: Record<string, string> = {};
     for (const action of ["Change this section", "Add a new section after it"]) {
@@ -764,7 +1089,7 @@ rule("11 · a new proposal's default title says the action and the section", und
 });
 
 // Last of the rules: it writes, and each run starts from a fresh database (retries are off in the config for this reason).
-rule(
+livedIn(
   "2b · a decision and its reconsideration, recorded where the local day differs from the UTC day, carry the same local day",
   undefined,
   async ({ browser, request }) => {
@@ -800,4 +1125,15 @@ rule(
 
 test("the declared rules failed only for their defects", () => {
   expect(broken).toEqual([]);
+});
+
+// Last, so a fault never hides what the rules found: the spec is serial and stops at its first failure.
+let listed = false;
+test("no page threw, logged an error or was refused by the server", () => {
+  listed = true;
+  expect.soft(faults).toEqual([]);
+  expect(found.join("\n\n"), "rules violated (CRAWL_ALL)").toBe("");
+});
+test.afterAll(() => {
+  if (!listed && found.length) console.log(`rules violated (CRAWL_ALL)\n${found.join("\n\n")}`);
 });

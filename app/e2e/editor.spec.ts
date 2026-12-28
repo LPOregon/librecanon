@@ -1829,6 +1829,65 @@ test("the chair records wording on a proposal that no longer fits the adopted te
   expect(sent[0]!.body["changes"][0].text).toContain("Wording for the new text.");
 });
 
+test("the editor opened on a proposal that no longer fits the adopted text closes unasked while nothing is typed", async ({ page }) => {
+  await patch(page, (json) => {
+    const p = proposal(json, "4.2");
+    p.behind = {
+      onto: "adopted",
+      result: "conflict",
+      written: { bylaws: { base: birthdayParty(json).documents[0].base.text, edits: p.edits.bylaws } },
+    };
+    p.edits = { bylaws: [] };
+  });
+  await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Record as agreed wording");
+  const dialog = page.getByRole("dialog", { name: "Record agreed wording · #4.2" });
+  await expect(dialog.getByLabel("Your wording").first()).not.toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  // A note alone is kept in no draft, so it asks.
+  await recordAction(page, "Record as agreed wording");
+  await dialog.getByLabel("Note (optional)").fill("Agreed at the March meeting.");
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByText("Discard what you typed?")).toBeVisible();
+  await dialog.getByRole("button", { name: "Discard wording" }).click();
+  await expect(dialog).toHaveCount(0);
+  // Typed on, it still asks.
+  await recordAction(page, "Record as agreed wording");
+  await dialog.getByLabel("Your wording").first().fill("Wording for the new text.");
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByText("Discard what you typed?")).toBeVisible();
+});
+
+test("a locked editor on a proposal that no longer fits the adopted text has nothing to put back while nothing is typed", async ({
+  page,
+}) => {
+  let open = false;
+  await patch(page, (json) => {
+    const p = proposal(json, "4.2");
+    p.behind = {
+      onto: "adopted",
+      result: "conflict",
+      written: { bylaws: { base: birthdayParty(json).documents[0].base.text, edits: p.edits.bylaws } },
+    };
+    p.edits = { bylaws: [] };
+    if (open) voteOpenOn(json, "9", "4.2");
+  });
+  await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "amendment-pending" } }]);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Update");
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByLabel("Why?").fill("Why.");
+  open = true;
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect(dialog.getByText("The vote on #9, an amendment to this wording, is open.")).toBeVisible();
+  await expect(dialog.getByLabel("Your wording").first()).toHaveAttribute("readonly", "");
+  await expect(dialog.getByRole("button", { name: "Put the wording back" })).toHaveCount(0);
+});
+
 test("a new proposal's sheet starts in the wording; Tab goes Title, Why, Competing; a new option is focused", async ({ page }) => {
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/proposals");

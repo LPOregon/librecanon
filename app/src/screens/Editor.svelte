@@ -1033,7 +1033,11 @@
     if (motionsInvalid) return true;
     if (accepted || elsewhere || $writeRecovery !== null) return true;
     const metadataChanged = includeMetadata && (title !== initialTitle || JSON.stringify(sections) !== initialSections);
-    if (!metadataChanged && !reverted.length && !passages.some(typedDirtyNow)) return true;
+    // Wording the editor itself opened with (`Seed.text`) is already in the record, not something typed.
+    const typed = passages.some((p) => typedDirtyNow(p) && p.text !== p.seed.text);
+    // A note to the record and a blank's label or options are stored in no draft: closing would lose them.
+    const unsaved = agreeNote.trim() !== "" || JSON.stringify(blanks) !== openedBlanks;
+    if (!metadataChanged && !reverted.length && !typed && !unsaved) return true;
     confirmDiscard = true;
     void tick().then(() => keepBtn?.focus());
     return false;
@@ -2385,7 +2389,8 @@
           before you save anything here.{/if}{/if}
     </p>
     <!-- Wording typed before the vote opened (a restored draft) cannot be typed back out of a locked field. -->
-    {#if frozen && (passages.some(dirty) || reverted.length > 0 || JSON.stringify(blanks) !== openedBlanks)}<p>
+    <!-- Wording the editor itself opened with is not typed: putting it back would only open the same words again. -->
+    {#if frozen && (passages.some((p) => p.text !== p.seed.text && dirty(p)) || reverted.length > 0 || JSON.stringify(blanks) !== openedBlanks)}<p>
         <button type="button" class="btn" disabled={busy} onclick={putWordingBack}>Put the wording back</button>
       </p>{/if}{/if}
   {#each misplaced as m, i (m.draft)}
