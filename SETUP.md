@@ -4,7 +4,7 @@ LibreCanon runs on **your own Cloudflare account**: one Worker, one D1 database 
 
 One command, `npx librecanon@<version> setup`, makes everything from your terminal. The package is the engine only (no committee data); `npx` fetches it from the npm registry, and the Worker's own code then comes from the engine's published release.
 
-**Name the version.** The command runs on your computer holding a token that can make any other token in your account, so run a version you chose: copy the package name from this page (a mistyped name fetches somebody else's package) and take the version from the engine's [releases page](https://github.com/LPOregon/librecanon/releases), without the `v` (release `v0.10.0` is `librecanon@0.10.0`). Before you run it, open that version's page on npmjs.com and look at **Provenance**: it should name the `LPOregon/librecanon` repository, `release.yml` and the same commit as the release's tag; if it is missing or names anything else, do not run it. A published version cannot be changed afterwards; without a version, `npx` runs whatever was published last.
+**Name the version.** The command runs on your computer holding a token that can make any other token in your account, so run a version you chose: copy the package name from this page (a mistyped name fetches somebody else's package) and take the version from the engine's [releases page](https://github.com/LPOregon/librecanon/releases), without the `v` (release `v0.11.0` is `librecanon@0.11.0`). Before you run it, open that version's page on npmjs.com and look at **Provenance**: it should name the `LPOregon/librecanon` repository, `release.yml` and the same commit as the release's tag; if it is missing or names anything else, do not run it. A published version cannot be changed afterwards; without a version, `npx` runs whatever was published last.
 
 ## Before you start
 
@@ -21,7 +21,7 @@ One command, `npx librecanon@<version> setup`, makes everything from your termin
 ## The steps
 
 ```sh
-npx librecanon@0.10.0 setup --org mycommittee --admin-name "Pat Admin"   # the version you chose
+npx librecanon@0.11.0 setup --org mycommittee --admin-name "Pat Admin"   # the version you chose
 ```
 
 It then asks for the first admin's email address (the input is not shown): the address is never given on the command line.
