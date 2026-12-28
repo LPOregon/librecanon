@@ -25,7 +25,7 @@ export type Deployed = { versionId: string; bindings: { name: string; type: stri
 export const FRESH = "none";
 
 export const HOUR = 3_600_000;
-export const WAIT = Object.freeze({ routine: 7 * 24 * HOUR, steps: 14 * 24 * HOUR, security: 48 * HOUR });
+export const WAIT = Object.freeze({ routine: 7 * 24 * HOUR, security: 48 * HOUR });
 
 const FORMS = /^(CREATE\s+(UNIQUE\s+)?INDEX|CREATE\s+TABLE|ALTER\s+TABLE\s+\S+\s+ADD\s+COLUMN|INSERT\s+INTO|UPDATE)\s/i;
 // `;` (the splitter cuts only at a line end), `/*` (hides a word break), OR REPLACE and ON CONFLICT REPLACE (delete the row they replace),
@@ -136,7 +136,7 @@ export function decide(i: {
   const cannot = (!fresh && i.release.reinstall) || i.applied === null || !i.applied.includes(i.release.base);
   const steps = cannot ? [] : i.release.steps.filter((s) => !i.applied!.includes(s.id));
   if (!fresh) {
-    const wait = i.release.security ? WAIT.security : cannot || steps.length ? WAIT.steps : WAIT.routine;
+    const wait = i.release.security ? WAIT.security : WAIT.routine;
     if (!(i.now - i.firstSeen! >= wait)) return none("waiting until " + new Date(i.firstSeen! + wait).toISOString());
   }
   if (cannot) return { action: "reinstall", reason: "this release cannot be applied to this site's database", steps: [] };

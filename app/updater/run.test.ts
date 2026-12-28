@@ -614,7 +614,7 @@ describe("a release that is due", () => {
 describe("database steps", () => {
   it("the steps go in one Step job, each in its own batch with its schema_steps row, before any file is uploaded", async () => {
     const h = harness({ feed: { steps: [step1, step2] } });
-    h.seen(15);
+    h.seen(8);
     expect((await h.run()).outcome).toBe("deployed");
     const insert = "INSERT INTO schema_steps (id, applied_at) VALUES (?, ?)";
     const at = new Date(T0).toISOString();
@@ -645,7 +645,7 @@ describe("database steps", () => {
 
   it("a failing step stops the job: nothing after it is applied", async () => {
     const h = harness({ feed: { steps: [step1, step2] } });
-    h.seen(15);
+    h.seen(8);
     let batches = 0;
     const real = h.db.batch.bind(h.db);
     h.db.batch = async (stmts) => {
@@ -663,7 +663,7 @@ describe("database steps", () => {
     ["database error", ""],
   ])("a failing step records and logs its id and %s, never D1's text, which can quote a row", async (cls, code) => {
     const h = harness({ feed: { steps: [step1] } });
-    h.seen(15);
+    h.seen(8);
     const hex = sha("someone@example.org");
     h.db.batch = async () => {
       throw new Error(`D1_ERROR: UNIQUE constraint failed: members.fingerprint '${hex}'${code}`);
@@ -690,12 +690,12 @@ describe("database steps", () => {
     await expect(h.step({ kind: "steps", steps: [bad] })).rejects.toThrow(/not additive/);
     expect(h.db.batches).toEqual([]);
   });
-  it("runs only the steps the site lacks, and a release with steps waits 14 days", async () => {
+  it("runs only the steps the site lacks, and a release with steps waits 7 days", async () => {
     const h = harness({ feed: { steps: [step1, step2] } });
     h.db.applied = ["base-1", step1.id];
-    h.seen(13);
+    h.seen(6);
     expect((await h.run()).outcome).toBe("none");
-    h.seen(15);
+    h.seen(8);
     expect((await h.run()).outcome).toBe("deployed");
     expect(h.db.batches).toHaveLength(1);
     expect(h.db.batches[0]!.at(-1)!.args[0]).toBe(step2.id);
@@ -703,7 +703,7 @@ describe("database steps", () => {
 
   it("a failing step deploys nothing and is not given up", async () => {
     const h = harness({ feed: { steps: [step1] } });
-    h.seen(15);
+    h.seen(8);
     h.db.failBatch = true;
     const last = await h.run();
     expect(last.outcome).toBe("error");
@@ -719,7 +719,7 @@ describe("database steps", () => {
 
   it("a step that is not additive is an error and touches nothing", async () => {
     const h = harness({ feed: { steps: [{ id: "0001-drop", sql: ["DROP TABLE members"] }] } });
-    h.seen(15);
+    h.seen(8);
     const last = await h.run();
     expect(last).toMatchObject({ outcome: "error", failures: 1, reason: "step 0001-drop is not additive" });
     expect(h.db.batches).toEqual([]);
@@ -729,7 +729,7 @@ describe("database steps", () => {
 
   it("a rolled-back release keeps its steps and writes the notice", async () => {
     const h = harness({ feed: { steps: [step1] } });
-    h.seen(15);
+    h.seen(8);
     h.badAfter();
     expect(await h.run()).toMatchObject({ outcome: "rolled back", failures: 1 });
     expect(h.db.batches).toHaveLength(1);
@@ -739,7 +739,7 @@ describe("database steps", () => {
 
   it("a different base asks for a reinstall and uploads nothing", async () => {
     const h = harness({ feed: { base: "base-2" } });
-    h.seen(15);
+    h.seen(8);
     const last = await h.run();
     expect(last.outcome).toBe("reinstall");
     expect(last.reason).toMatch(/cannot be applied/);
@@ -747,16 +747,16 @@ describe("database steps", () => {
     expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.2.4" });
   });
 
-  it("a reinstall notice waits as long as a step does", async () => {
+  it("a reinstall notice waits the full period first", async () => {
     const h = harness({ feed: { base: "base-2" } });
-    h.seen(8);
+    h.seen(6);
     expect((await h.run()).outcome).toBe("none");
     expect(h.db.row?.notice).toBeNull();
   });
 
   it("a D1 error reading schema_steps is an error, not a reinstall", async () => {
     const h = harness();
-    h.seen(15);
+    h.seen(8);
     h.db.applied = new Error("D1_ERROR: network");
     const last = await h.run();
     expect(last.outcome).toBe("error");
@@ -767,7 +767,7 @@ describe("database steps", () => {
 
   it("a missing schema_steps table gives a reinstall", async () => {
     const h = harness();
-    h.seen(15);
+    h.seen(8);
     h.db.applied = new Error("D1_ERROR: no such table: schema_steps: SQLITE_ERROR");
     expect((await h.run()).outcome).toBe("reinstall");
     expect(h.posts()).toEqual([]);
@@ -1372,8 +1372,8 @@ describe("limits of one run", () => {
 
   it.each([
     ["waiting", {}, 3],
-    ["a reinstall", { base: "base-2" }, 15],
-    ["a step that is not additive", { steps: [{ id: "0001-drop", sql: ["DROP TABLE members"] }] }, 15],
+    ["a reinstall", { base: "base-2" }, 8],
+    ["a step that is not additive", { steps: [{ id: "0001-drop", sql: ["DROP TABLE members"] }] }, 8],
     ["a deployment", {}, 8],
   ])(
     "%s: the first sight is kept as it was and its 90 days start again, so a standing notice does not clear with it",
@@ -1402,7 +1402,7 @@ describe("limits of one run", () => {
 
   it("a release.json that is not UTF-8 is not a valid release list, not a list with a replacement character", async () => {
     const h = harness();
-    h.seen(15);
+    h.seen(8);
     const bytes = new TextEncoder().encode(JSON.stringify(h.f.release).replace("base-1", "base-~"));
     bytes[bytes.indexOf(126)] = 0xff;
     const real = h.deps.fetch;
@@ -1413,7 +1413,7 @@ describe("limits of one run", () => {
   // The arithmetic in the comment above MAX_BUCKET_JOBS, run: a feed fetch is 3 subrequests (GitHub redirects twice).
   it("a deploy that is rolled back, with MAX_BUCKET_JOBS bucket jobs, spends exactly the 50 subrequests of a run", async () => {
     const h = harness({ feed: { steps: [step1], files: 10 * MAX_BUCKET_JOBS } });
-    h.seen(15);
+    h.seen(8);
     h.badAfter();
     expect(await h.run()).toMatchObject({ outcome: "rolled back" });
     expect(h.jobs.filter((j) => j.kind === "bucket")).toHaveLength(MAX_BUCKET_JOBS);
@@ -1422,7 +1422,7 @@ describe("limits of one run", () => {
 
   it("a deploy that brings the updater along after five failed tries stays within the limit too", async () => {
     const h = harness({ feed: { steps: [step1], files: 10 * MAX_BUCKET_JOBS } });
-    h.seen(15);
+    h.seen(8);
     let asked = 0;
     h.w.health = (d) => ({ status: d.id.startsWith("ver-") && ++asked < 6 ? 503 : 200, body: { engine: d.engine } });
     expect(await h.run()).toMatchObject({ outcome: "deployed" });
@@ -1432,7 +1432,7 @@ describe("limits of one run", () => {
 
   it("a release that needs more bucket jobs than one run can do is refused before anything is written", async () => {
     const h = harness({ feed: { steps: [step1], files: 10 * (MAX_BUCKET_JOBS + 1) } });
-    h.seen(15);
+    h.seen(8);
     const last = await h.run();
     expect(last).toMatchObject({ outcome: "error", reason: "this release needs more than one run can do" });
     expect(h.db.batches).toEqual([]);
@@ -1601,7 +1601,7 @@ describe("a fresh site (the placeholder setup installs)", () => {
     const h = harness({ running: "none", feed: { version: "v1.0.0" } });
     placeholder(h);
     expect(await h.run()).toMatchObject({ outcome: "deployed", failures: 0, healthy: true, version: "v1.0.0" });
-    expect(h.kv.get("seen:" + sha(h.w.files.get("release.json")!))).toBe(new Date(T0 - 14 * DAY).toISOString());
+    expect(h.kv.get("seen:" + sha(h.w.files.get("release.json")!))).toBe(new Date(T0 - 7 * DAY).toISOString());
     expect(h.live.app.engine).toBe("v1.0.0");
     expect(JSON.parse(h.kv.get("pending") ?? "null")).toBeNull(); // judged and cleared
   });

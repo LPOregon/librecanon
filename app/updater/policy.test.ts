@@ -132,10 +132,10 @@ describe("decide: skipped, first sight, wait", () => {
     expect(run({ firstSeen: t0 + DAY, now: t0 }).action).toBe("none");
   });
   it("a routine release waits 7 days", () => {
-    const early = run({ now: t0 + WAIT.routine - 1 });
+    const early = run({ now: t0 + 7 * DAY - 1 });
     expect(early.action).toBe("none");
-    expect(early.reason).toBe("waiting until " + new Date(t0 + WAIT.routine).toISOString());
-    expect(run({ now: t0 + WAIT.routine }).action).toBe("deploy");
+    expect(early.reason).toBe("waiting until " + new Date(t0 + 7 * DAY).toISOString());
+    expect(run({ now: t0 + 7 * DAY }).action).toBe("deploy");
   });
   it("a security release waits 48 hours", () => {
     const r = release({ security: true });
@@ -147,11 +147,10 @@ describe("decide: skipped, first sight, wait", () => {
 describe("decide: steps", () => {
   const s1 = step("0001-a", "CREATE TABLE a (x TEXT) STRICT");
   const s2 = step("0002-b", "ALTER TABLE a ADD COLUMN y TEXT");
-  it("an unapplied step waits 14 days and is returned", () => {
+  it("an unapplied step waits 7 days and is returned", () => {
     const r = release({ steps: [s1] });
-    expect(run({ release: r, now: t0 + 14 * DAY - 1 }).action).toBe("none");
-    expect(run({ release: r, now: t0 + 7 * DAY }).action).toBe("none");
-    expect(run({ release: r, now: t0 + 14 * DAY })).toMatchObject({ action: "deploy", steps: [s1] });
+    expect(run({ release: r, now: t0 + 7 * DAY - 1 }).action).toBe("none");
+    expect(run({ release: r, now: t0 + 7 * DAY })).toMatchObject({ action: "deploy", steps: [s1] });
   });
   it("an unapplied step in a security release waits 48 hours", () => {
     const r = release({ steps: [s1], security: true });
@@ -160,23 +159,23 @@ describe("decide: steps", () => {
   });
   it("an applied step is not returned again", () => {
     const r = release({ steps: [s1, s2] });
-    const d = run({ release: r, applied: ["base-1", "0001-a"], now: t0 + 14 * DAY });
+    const d = run({ release: r, applied: ["base-1", "0001-a"], now: t0 + 7 * DAY });
     expect(d).toMatchObject({ action: "deploy", steps: [s2] });
   });
-  it("all steps applied means the 7-day wait", () => {
+  it("all steps applied leaves none to return", () => {
     const r = release({ steps: [s1] });
     expect(run({ release: r, applied: ["base-1", "0001-a"] })).toMatchObject({ action: "deploy", steps: [] });
   });
   it("a non-additive step is an error naming it, but only once the wait has passed", () => {
     const r = release({ steps: [step("0003-bad", "DROP TABLE x")] });
-    expect(run({ release: r, now: t0 + 14 * DAY - 1 })).toMatchObject({ action: "none" });
-    expect(run({ release: r, now: t0 + 14 * DAY - 1 }).reason).toMatch(/^waiting until /);
-    expect(run({ release: r, firstSeen: null, now: t0 + 14 * DAY })).toMatchObject({ action: "remember" });
-    expect(run({ release: r, now: t0 + 14 * DAY })).toMatchObject({ action: "error", reason: "step 0003-bad is not additive", steps: [] });
+    expect(run({ release: r, now: t0 + 7 * DAY - 1 })).toMatchObject({ action: "none" });
+    expect(run({ release: r, now: t0 + 7 * DAY - 1 }).reason).toMatch(/^waiting until /);
+    expect(run({ release: r, firstSeen: null, now: t0 + 7 * DAY })).toMatchObject({ action: "remember" });
+    expect(run({ release: r, now: t0 + 7 * DAY })).toMatchObject({ action: "error", reason: "step 0003-bad is not additive", steps: [] });
   });
   it("one bad statement among good ones in a step is an error", () => {
     const r = release({ steps: [step("0003-bad", "CREATE TABLE a (x TEXT)", "DELETE FROM a")] });
-    expect(run({ release: r, now: t0 + 14 * DAY }).action).toBe("error");
+    expect(run({ release: r, now: t0 + 7 * DAY }).action).toBe("error");
   });
   it("an applied step is not checked again", () => {
     const r = release({ steps: [step("0003-bad", "DROP TABLE x")] });
@@ -191,12 +190,12 @@ describe("decide: reinstall", () => {
     ["reinstall: true", {}, { reinstall: true }],
   ];
   for (const [name, input, rel] of cases) {
-    it(`${name}: reinstall after 14 days, waiting at 13`, () => {
+    it(`${name}: reinstall after 7 days, waiting at 6`, () => {
       const r = release(rel);
-      const early = run({ ...input, release: r, now: t0 + 13 * DAY });
+      const early = run({ ...input, release: r, now: t0 + 6 * DAY });
       expect(early.action).toBe("none");
-      expect(early.reason).toBe("waiting until " + new Date(t0 + 14 * DAY).toISOString());
-      expect(run({ ...input, release: r, now: t0 + 14 * DAY })).toMatchObject({
+      expect(early.reason).toBe("waiting until " + new Date(t0 + 7 * DAY).toISOString());
+      expect(run({ ...input, release: r, now: t0 + 7 * DAY })).toMatchObject({
         action: "reinstall",
         reason: "this release cannot be applied to this site's database",
         steps: [],
@@ -207,10 +206,10 @@ describe("decide: reinstall", () => {
       expect(run({ ...input, release: r, now: t0 + 48 * HOUR - 1 }).action).toBe("none");
       expect(run({ ...input, release: r, now: t0 + 48 * HOUR }).action).toBe("reinstall");
     });
-    it(`${name}: waiting at 14 days minus 1 ms, and a bad step in it is never examined`, () => {
+    it(`${name}: waiting at 7 days minus 1 ms, and a bad step in it is never examined`, () => {
       const r = release({ ...rel, steps: [step("0001-bad", "DROP TABLE x")] });
-      expect(run({ ...input, release: r, now: t0 + 14 * DAY - 1 }).reason).toMatch(/^waiting until /);
-      expect(run({ ...input, release: r, now: t0 + 14 * DAY })).toMatchObject({ action: "reinstall", steps: [] });
+      expect(run({ ...input, release: r, now: t0 + 7 * DAY - 1 }).reason).toMatch(/^waiting until /);
+      expect(run({ ...input, release: r, now: t0 + 7 * DAY })).toMatchObject({ action: "reinstall", steps: [] });
       expect(run({ ...input, release: release({ ...rel, security: true, steps: r.steps }), now: t0 + 48 * HOUR }).action).toBe("reinstall");
     });
     it(`${name}: first sight is remembered, not announced`, () => {

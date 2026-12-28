@@ -4433,10 +4433,10 @@ engine version.
 
   | Release | Wait |
   |---|---|
-  | Routine | 7 days |
-  | Carries a database step the instance lacks, or needs a fresh setup (`reinstall`) | 14 days |
-  | Marked as a security fix, with or without either of those | 48 hours |
+  | Marked as a security fix | 48 hours |
+  | Any other release, including one that carries a database step or needs a fresh setup (`reinstall`) | 7 days |
 
+  A database step waits no longer (decided 2026-12-28), although going back does not undo one.
   A security fix still waits because whoever publishes a release sets that mark: someone who took over publishing would set
   it too, and no wait would leave no control.
 - **No approval in the app.** No person approves an update inside the app, and there is no "upgrade" button: an admin has
@@ -4527,7 +4527,7 @@ only opt-out; `check` then warns that updates have stopped.
   (`app/worker/steps/README.md`).
 
 **Last resort: set up again.** When the instance's base differs from the release's, or the release says `reinstall` (a change
-no additive step can make), the updater deploys nothing. Once the release has waited as one with a step would (14 days, 48 hours
+no additive step can make), the updater deploys nothing. Once the release has waited its period (7 days, 48 hours
 if security), chairs and admins see a notice in Admin: download a backup, set the site up again from the new release, restore
 the backup. So a backup made by one release must restore into the next, or this path loses data (Format versions, below).
 
@@ -6337,13 +6337,13 @@ is deleted when loaded, discarded or swept.
     daily schedule and calls its own entrypoint, which answers only Workers of the same account that bind it,
     and whoever can do that already holds deploy rights.
   - *Publishing authority.* Whoever can publish a release in the engine repository can ship any Worker code to
-    every instance that updates itself; the waiting period is the only control (7 days, 14 with a database
-    step, 48 hours for a release marked as a security fix), so publishing authority is as sensitive as the
-    credential it reaches. That authority belongs to every owner of the engine repository's GitHub
-    organization, not only to the maintainer who releases: an owner sits above the `release` environment's
-    required reviewer and the tag rules, so an owner kept for continuity, who does not maintain the engine,
-    holds it too (accepted 2026-12-12). Every owner account must use two-factor authentication; a signature
-    from a key held off GitHub (#141) would take those accounts out of this trust.
+    every instance that updates itself; the waiting period is the only control (7 days, or 48 hours for a
+    release marked as a security fix), so publishing authority is as sensitive as the credential it reaches.
+    That authority belongs to every owner of the engine repository's GitHub organization, not only to the
+    maintainer who releases: an owner sits above the `release` environment's required reviewer and the tag
+    rules, so an owner kept for continuity, who does not maintain the engine, holds it too (accepted
+    2026-12-12). Every owner account must use two-factor authentication; a signature from a key held off GitHub
+    (#141) would take those accounts out of this trust.
   - *The wait.* During it the publisher can withdraw the release (delete it or mark it a pre-release); after
     it, a bad release is caught only by the health check and the rollback, which see a Worker that fails to
     answer, not one that answers wrongly. The updater never trusts a date in a release; it counts the wait

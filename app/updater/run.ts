@@ -134,7 +134,7 @@ export async function runStep(env: Env, job: Job, deps: Deps): Promise<string> {
   }
   // What is checked: the script is one of this instance's two, the file name is a flat one, and the bytes match the list's SHA-256, so
   // what is uploaded is the file the list names, to a script of this instance. What is not: that the list is the project's, which rests
-  // on RELEASE_URL and the 14-day wait (SPEC §15). Only a Worker that can bind this entrypoint can send a job, and its owner could
+  // on RELEASE_URL and the waiting period (SPEC §15). Only a Worker that can bind this entrypoint can send a job, and its owner could
   // deploy to the account's scripts without it.
   if (job.script !== env.APP_SCRIPT && job.script !== env.UPDATER_SCRIPT) throw new Error("not a script of this instance");
   const module = await feedFile(env, deps, job.upload.file, job.upload.sha256);
@@ -348,7 +348,7 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
     const seenKey = `seen:${await sha256(bytes)}`;
     // A fresh site takes its list at once, so that sight counts as served: a first self-update that fails is retried on the next run.
     // The write below takes the place of this read, so the run spends no more.
-    const seenAt = h.engine === FRESH ? new Date(deps.now() - WAIT.steps).toISOString() : await env.STATE.get(seenKey);
+    const seenAt = h.engine === FRESH ? new Date(deps.now() - WAIT.routine).toISOString() : await env.STATE.get(seenKey);
     const firstSeen = Date.parse(seenAt ?? "");
     // Written again as it was, so its 90 days start again: a list that waits, or a standing notice, must not clear because this expired.
     if (seenAt && !Number.isNaN(firstSeen)) {
