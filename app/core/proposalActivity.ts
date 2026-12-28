@@ -2,7 +2,7 @@ import { atom } from "nanostores";
 import { ACTIVITY_PREFIX } from "./activityKeys";
 import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDraft";
 import { sha256Hex } from "./hash";
-import { session, whoami, type Session } from "./session";
+import { firstSession, session, whoami, type Session } from "./session";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 const ACTIVITY_SECTIONS = ["wording", "comments", "suggestions", "amendments"] as const;
@@ -27,7 +27,7 @@ const owners = new WeakMap<Session, Promise<string | undefined>>();
 export const activityChanged = atom(0);
 
 export function activityOwner(who: Session | null): Promise<string | undefined> {
-  if (!who) return Promise.resolve("public");
+  if (!who) return firstSession.then(() => "public");
   if (who.activityOwner) return Promise.resolve(who.activityOwner);
   let owner = owners.get(who);
   if (!owner) {

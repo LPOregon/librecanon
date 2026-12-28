@@ -10,7 +10,17 @@
   import { copyLink } from "./copyLink";
   import { roleWords } from "../core/members";
   import NotFound from "./screens/NotFound.svelte";
-  import { accessRefused, arrived, lastDoc, refreshSnapshot, remembered, route, snapshot, textRoute } from "../core/state";
+  import {
+    accessRefused,
+    arrived,
+    hasUnsentComment,
+    lastDoc,
+    refreshSnapshot,
+    remembered,
+    route,
+    snapshot,
+    textRoute,
+  } from "../core/state";
   import { init } from "../core/state";
   import { ACTIVITY_PREFIX } from "../core/activityKeys";
   import { activityChanged } from "../core/proposalActivity";
@@ -22,6 +32,7 @@
   import { readSuggestionDrafts } from "../core/edit/suggestionDraft";
   import { ownedDraftPrefix, signoutClears } from "../core/edit/draft";
   import {
+    catchUpSignOut,
     clearBrowserSession,
     ensureWorkerSession,
     SIGNOUT_KEY,
@@ -52,6 +63,7 @@
       // A private record stays dropped ("Your access has ended"); only an open one is read again, anonymously.
       const open = $snapshot?.visibility !== "private";
       clearBrowserSession(null);
+      catchUpSignOut();
       failed = false;
       if (open) void refreshSnapshot().catch(() => {});
     }
@@ -178,10 +190,10 @@
   const canAdmin = $derived($session?.admin === true || (!!set && $session?.roles[set.id] === "chair"));
   // Signed in at Access but not in the tables: the banner replaces the Sign in button, which could only loop back here (SPEC §8).
   const unlisted = $derived($notOnList);
-  /** Sign out discards unsent wording (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
+  /** Sign out discards unsent wording and comments (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
   function leave() {
     const mine = ownedDraftPrefix($session?.activityOwner ?? $notOnListOwner);
-    let drafts = Object.keys(readSuggestionDrafts()).length > 0;
+    let drafts = Object.keys(readSuggestionDrafts()).length > 0 || hasUnsentComment();
     try {
       drafts ||= Object.keys(localStorage).some((k) => signoutClears(k, mine));
     } catch {
@@ -237,6 +249,7 @@
       });
   };
   onMount(() => {
+    catchUpSignOut(); // before the return stash is read: it may be from before that sign-out
     // Restore an Access return before init can choose a default set for the empty fragment.
     const ret = takeReturn();
     if (ret && (!window.location.hash || window.location.hash === "#/")) window.location.hash = ret.hash;
@@ -467,7 +480,8 @@
       <div class="empty">
         <h1 class="lead" tabindex="-1" aria-describedby="access-ended-why" {@attach (el) => el.focus()}>Your access has ended.</h1>
         <p id="access-ended-why">
-          Your session expired or your access to this committee changed. Wording you were typing is kept on this device.
+          Your session ended or your access to this committee changed. Wording you typed while signed in is kept on this device, unless you
+          signed out.
         </p>
         <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
       </div>

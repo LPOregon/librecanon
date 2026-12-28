@@ -256,9 +256,15 @@
   // A draft survives a refused save, a stale tab and a signed-out session. It is kept per passage (set, document, thing edited, mode, lines
   // and the text they were written on), written only from the person's own typing, and cleared on Cancel and on a save the Worker accepted
   // (SPEC §20: the draft is the only thing in browser storage, and it is the person's own words).
+  /** Whose words these are: fixed at opening, so a passage added after the session lapsed is still kept under that person. */
+  const draftOwner = untrack(() => session.get()?.activityOwner);
+  /** Opened with nobody known (a chooser left open as the session lapsed), nothing is read or stored: the next person here would be shown it. */
+  const draftStore = (): Pick<Storage, "getItem" | "setItem" | "removeItem"> =>
+    draftOwner ? localStorage : { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  // With no owner this only tells passages apart in memory.
   const draftKeyOf = (seed: Seed): string =>
     draftKey({
-      owner: session.get()?.activityOwner ?? "",
+      owner: draftOwner ?? "",
       set: set.id,
       doc: seed.docId,
       target: proposal ? `${proposal.id}-r${proposal.revision}` : parent ? `${parent.id}-r${parent.revision}` : "adopted",
@@ -276,7 +282,7 @@
   /** Title and sections a restored draft carried; read once by the initial state of both. */
   let restored: SavedDraft | null = null;
   const hasGroup = (draft: SavedDraft | null) => !!(draft?.motions || draft?.motionsInvalid);
-  const readPassageDraft = (key: string, doc: string) => readDraft(key, splitlines(working(doc)).length, localStorage);
+  const readPassageDraft = (key: string, doc: string) => readDraft(key, splitlines(working(doc)).length, draftStore());
   // Opened from a suggestion, an earlier unsent draft on the same lines does not replace it.
   const storedDraftOf = (seed: Seed) =>
     open.agree?.suggestion || open.suggestionOffer ? null : readPassageDraft(draftKeyOf(seed), seed.docId);
@@ -328,7 +334,7 @@
       const stored = readPassageDraft(p.draft, p.seed.docId);
       // Words from before that could not open here are shown to be copied: only "Discard" clears them.
       if (!ownGroup && (hasGroup(stored) || (stored && !mayOpen(stored, p.seed)))) return;
-      localStorage.removeItem(p.draft);
+      draftStore().removeItem(p.draft);
     } catch {
       /* ignore */
     }
@@ -347,8 +353,8 @@
   };
   const setKey = (p: Passage, filingKey?: string) => {
     try {
-      const stored: unknown = JSON.parse(localStorage.getItem(p.draft) ?? "null");
-      if (stored && typeof stored === "object") localStorage.setItem(p.draft, JSON.stringify({ ...stored, filingKey }));
+      const stored: unknown = JSON.parse(draftStore().getItem(p.draft) ?? "null");
+      if (stored && typeof stored === "object") draftStore().setItem(p.draft, JSON.stringify({ ...stored, filingKey }));
     } catch {
       /* storage is a convenience */
     }
@@ -387,7 +393,7 @@
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
-  /** The first passage this opened on, as stored: read once, since `draftKeyOf` follows the session and that can end in an open sheet. */
+  /** The first passage this opened on, as stored: read once, since `draftKeyOf` follows the proposal's revision and that can change under an open sheet. */
   const openedKey = untrack(() => open.passages[0] && draftKeyOf(open.passages[0]));
   const persist = (p: Passage) => {
     if (accepted || elsewhere || motions || motionsInvalid || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
@@ -396,7 +402,7 @@
       const filingKey = keyIn(p);
       if (!typedDirtyNow(p) && !filingKey) forget(p);
       else
-        localStorage.setItem(
+        draftStore().setItem(
           p.draft,
           JSON.stringify({
             heading: p.heading,
@@ -449,7 +455,7 @@
       return set.documents.flatMap(({ id: docId, base }) =>
         ([true, "article"] as const).flatMap((section) =>
           draftRanges(
-            Object.keys(localStorage),
+            draftOwner ? Object.keys(localStorage) : [],
             draftKeyOf({ docId, start: 0, end: 1e9, ...(section === "article" && { section }) }),
           ).flatMap(([start, end]) => {
             const at: Seed = { docId, start, end, baseSha: base.sha, ...(section === "article" && { section }) };
@@ -519,7 +525,6 @@
   untrack(() => (restored ??= restoredRemovals.map(storedDraftOf).find((d) => d?.title !== undefined) ?? null));
   let motions = $state<Motion[] | null>(untrack(() => (groupRestoreBlocked ? null : (restored?.motions ?? null))));
   const motionsInvalid = groupRestoreBlocked || untrack(() => restored?.motionsInvalid === true);
-  const draftOwner = untrack(() => session.get()?.activityOwner);
   const openedParent = untrack(() => parent);
   const pinnedMotionTarget = JSON.stringify(
     Object.keys(lineagePins)
@@ -569,7 +574,7 @@
   // there: a same-origin channel asks whether another tab has this draft open, and if one answers, this tab is read-only.
   let elsewhere = $state(false);
   $effect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
+    if (!draftOwner || typeof BroadcastChannel === "undefined") return;
     const keys = new Set(untrack(() => [...passages.map((p) => p.draft), ...reverted.map((r) => r.draft)]));
     const channel = new BroadcastChannel("librecanon/editor");
     channel.onmessage = (e: MessageEvent) => {
@@ -623,7 +628,7 @@
   let reverted = $state(untrack(() => restoredRemovals.flatMap(undoOf)));
   const dropRemoval = (draft: string) => {
     try {
-      localStorage.removeItem(draft);
+      draftStore().removeItem(draft);
     } catch {
       /* ignore */
     }
@@ -644,7 +649,7 @@
     const undo = undoOf(gone.seed);
     for (const r of undo) {
       try {
-        localStorage.setItem(
+        draftStore().setItem(
           r.draft,
           JSON.stringify({
             removed: true,
@@ -2394,10 +2399,11 @@
   {#if agreeing && proposal}<p class="meta">
       Revision {openedRevision} · {isDecided(liveSet, proposal) ? "decided" : proposal.locked ? "vote open" : "draft"}
     </p>{/if}
+  {#if !draftOwner}<p>This wording is not saved in this browser. Copy it before you sign in, reload or leave.</p>{/if}
   {#if !$session}<p>
       <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to {agreeing
         ? "record or preview"
-        : "save"}. Your wording is kept.
+        : "save"}.{#if draftOwner}{" Your wording is kept."}{/if}
     </p>
   {:else if agreeing}
     {#if proposal && isDecided(liveSet, proposal)}<p class="help">This item is decided, so this is a preview only.</p>
@@ -2421,8 +2427,8 @@
     </p>
   {/if}
   {#if uncertain && !motions}<p>
-      <button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Check the record</button> to see
-      whether it was saved. Your wording is kept.
+      <button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Check the record</button> to
+      see whether it was saved.{#if draftOwner}{" Your wording is kept."}{/if}
     </p>{/if}
   {#if refreshFailed && !motions}<p>
       <button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Retry refresh</button> to show what

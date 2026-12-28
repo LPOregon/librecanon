@@ -175,6 +175,22 @@ describe("snapshot reads", () => {
     expect(snapshot.get()).toBe(accepted);
   });
 
+  it("a refusal with no record held yet still stops an earlier read from showing one", async () => {
+    const { refreshSnapshot, snapshot } = await import("./state");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    const first = deferred<Snapshot>();
+    const early = refreshSnapshot(() => first.promise);
+    const refused = new SnapshotRefused(403);
+    await expect(
+      refreshSnapshot(async () => {
+        throw refused;
+      }),
+    ).rejects.toBe(refused);
+    first.resolve(fixture(11));
+    await expect(early).rejects.toThrow("access changed");
+    expect(snapshot.get()).toBeNull();
+  });
+
   it("propagates startup failures without changing snapshot or hash", async () => {
     const { init, snapshot } = await import("./state");
     const error = new Error("startup failed");
@@ -229,6 +245,42 @@ describe("comment drafts", () => {
     setCommentDraft("owner-a", "birthday-party", 11, "Maybe sent", false);
     expect(kept.get("librecanon:comment-drafts")).toBe("{}");
     expect(getCommentForm("birthday-party", 11).body).toBe("Maybe sent");
+  });
+  it("stores and restores nothing for nobody known, but keeps the open form", async () => {
+    const kept = fakeSession();
+    const old = JSON.stringify({
+      [JSON.stringify(["", "birthday-party", 12])]: "Someone's",
+      [JSON.stringify(["", "birthday-party", 12, "quote"])]: "Their quote",
+    });
+    kept.set("librecanon:comment-drafts", old);
+    const { setCommentDraft, setCommentQuote, restoreCommentDraft, getCommentForm } = await import("./state");
+    restoreCommentDraft(undefined, "birthday-party", 12);
+    expect(getCommentForm("birthday-party", 12)).toMatchObject({ body: "" });
+    expect(getCommentForm("birthday-party", 12).quote).toBeUndefined();
+    setCommentDraft(undefined, "birthday-party", 13, "Typed");
+    setCommentQuote(undefined, "birthday-party", 13, "About this");
+    expect(kept.get("librecanon:comment-drafts")).toBe(old);
+    expect(getCommentForm("birthday-party", 13)).toMatchObject({ body: "Typed", quote: "About this" });
+  });
+  it("counts as unsent only where words were typed", async () => {
+    const kept = fakeSession();
+    const { getCommentForm, hasUnsentComment, setCommentDraft, setCommentQuote } = await import("./state");
+    const store = (key: unknown[], text: string) => kept.set("librecanon:comment-drafts", JSON.stringify({ [JSON.stringify(key)]: text }));
+    expect(hasUnsentComment()).toBe(false);
+    setCommentQuote("owner-a", "birthday-party", 14, "Only quoted");
+    setCommentDraft("owner-a", "birthday-party", 14, "  ");
+    expect(hasUnsentComment()).toBe(false);
+    store(["owner-a", "birthday-party", "text"], JSON.stringify({ body: "" })); // a box opened on adopted text, nothing typed
+    expect(hasUnsentComment()).toBe(false);
+    store(["owner-a", "birthday-party", "text"], JSON.stringify({ body: "Typed" }));
+    expect(hasUnsentComment()).toBe(true);
+    store(["owner-a", "birthday-party", 14], "Typed"); // stored before a reload, its form not opened since
+    expect(hasUnsentComment()).toBe(true);
+    store(["owner-a", "birthday-party", "text"], "damaged");
+    expect(hasUnsentComment()).toBe(false);
+    kept.clear();
+    getCommentForm("birthday-party", 14).body = "A reply"; // never stored
+    expect(hasUnsentComment()).toBe(true);
   });
 });
 

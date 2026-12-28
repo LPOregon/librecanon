@@ -35,6 +35,9 @@ let lastOwner: string | undefined;
 /** A save that began before sign-out or an account switch must not touch the next session. */
 export const sessionEpoch = (): number => epoch;
 let pendingSession: Promise<void> | undefined;
+let answered!: () => void;
+/** Settles once the first session answer is in (or a sign-out decides it): until then a null session means "not known yet", not "nobody". */
+export const firstSession = new Promise<void>((resolve) => (answered = resolve));
 
 export function loadSession(fetchImpl: typeof fetch = fetch): Promise<void> {
   if (signedOutInBrowser) return Promise.resolve();
@@ -75,6 +78,7 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
   }
   // Both sides are built by lookUp, in one key order (roles sorted), so equal text means nothing changed.
   if (JSON.stringify(found) !== JSON.stringify(session.get())) session.set(found);
+  answered();
   if ((found && resumeRecordAccess()) || reopen) void refreshSnapshot().catch(() => {});
 }
 
@@ -269,6 +273,21 @@ function clearTabSession(tab: TabStorage | undefined = typeof sessionStorage ===
   }
 }
 
+/** The last sign-out (`SIGNOUT_KEY`) this tab has cleared for. */
+const SIGNOUT_SEEN = "librecanon/sign-out-seen";
+
+/** A tab that was not running when another signed out got no storage event: it drops its drafts and return stash when it next starts. */
+export function catchUpSignOut(): void {
+  try {
+    const last = localStorage.getItem(SIGNOUT_KEY);
+    if (last === null || last === sessionStorage.getItem(SIGNOUT_SEEN)) return;
+    clearTabSession();
+    sessionStorage.setItem(SIGNOUT_SEEN, last);
+  } catch {
+    /* storage can be blocked */
+  }
+}
+
 function resetSessionState(): void {
   epoch++;
   pendingResume.set(null);
@@ -312,6 +331,7 @@ export function clearBrowserSession(
   clearTabSession(tab);
   lastOwner = undefined;
   session.set(null);
+  answered();
   notOnList.set(false);
   notOnListOwner.set(undefined);
   resetSessionState();
@@ -325,6 +345,7 @@ export function signOut(local?: DraftStorage, tab?: TabStorage, go: (url: string
   } catch {
     /* Storage can be disabled. Logout still proceeds. */
   }
+  catchUpSignOut(); // this tab is clear already: it need not clear again after signing back in
   go("/cdn-cgi/access/logout");
 }
 

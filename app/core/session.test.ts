@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   RETURN_KEY,
+  SIGNOUT_KEY,
+  catchUpSignOut,
   clearBrowserSession,
   ensureWorkerSession,
   loadSession,
@@ -16,6 +18,7 @@ import {
   takeReturn,
   whoami,
 } from "./session";
+import { SUGGESTION_DRAFTS } from "./edit/suggestionDraft";
 import type { Seen } from "./proposalActivity";
 import type { SetSnapshot } from "./snapshot";
 import { updatedProposals } from "./waiting";
@@ -675,4 +678,61 @@ it("shows a second unlisted account none of the first one's drafts", async () =>
   expect(listed()).toHaveLength(1);
   await loadSession(unlistedAs(other));
   expect([notOnListOwner.get(), listed()]).toEqual([other, []]);
+});
+
+it("a tab that was not running when another signed out drops its drafts when it next starts, once", () => {
+  const local = keyed([]);
+  const tab = keyed([["unrelated", "keep"]]);
+  const type = () => {
+    for (const k of [RETURN_KEY, COMMENT_DRAFTS, SUGGESTION_DRAFTS]) tab.data.set(k, "words");
+  };
+  const held = () => [RETURN_KEY, COMMENT_DRAFTS, SUGGESTION_DRAFTS].filter((k) => tab.data.has(k)).length;
+  vi.stubGlobal("localStorage", local.store);
+  vi.stubGlobal("sessionStorage", tab.store);
+  try {
+    type();
+    catchUpSignOut(); // nobody has signed out in this browser
+    expect(held()).toBe(3);
+    local.data.set(SIGNOUT_KEY, "first");
+    catchUpSignOut();
+    expect(held()).toBe(0);
+    expect(tab.data.get("unrelated")).toBe("keep");
+    type();
+    catchUpSignOut(); // a reload, or back from signing in: that sign-out is already dealt with
+    expect(held()).toBe(3);
+    local.data.set(SIGNOUT_KEY, "second");
+    catchUpSignOut();
+    expect(held()).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("the tab that signs out does not drop what is typed in it after signing back in", () => {
+  const local = keyed([]);
+  const tab = keyed([]);
+  vi.stubGlobal("localStorage", local.store);
+  vi.stubGlobal("sessionStorage", tab.store);
+  try {
+    signOut(undefined, undefined, () => {});
+    expect(local.data.has(SIGNOUT_KEY)).toBe(true);
+    tab.data.set(COMMENT_DRAFTS, "new words");
+    catchUpSignOut();
+    expect(tab.data.get(COMMENT_DRAFTS)).toBe("new words");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("catching up on a sign-out does nothing when storage is blocked", () => {
+  vi.stubGlobal("localStorage", {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+  });
+  try {
+    expect(() => catchUpSignOut()).not.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -220,3 +220,32 @@ test("what changed since the last visit is named in a fixed order, and nothing o
   expect(changesSince(set, { visit: [2, "open", 2, 1] }, { ...p, status: "wait" })).toEqual(["status changed to waiting"]);
   expect(changesSince(set, { visit }, p, { wording: 2, comments: "1 new comment" })).toEqual(["recommended", "comment withdrawn"]);
 });
+
+test("nobody is the public until the first session answer is in", async () => {
+  vi.resetModules();
+  const fresh = await import("./proposalActivity");
+  const { ensureWorkerSession, loadSession, session: current } = await import("./session");
+  let owner: string | undefined;
+  const asked = fresh.activityOwner(null).then((o) => (owner = o));
+  let answer!: (response: Response) => void;
+  const loading = loadSession((() => new Promise<Response>((resolve) => (answer = resolve))) as typeof fetch);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(owner).toBeUndefined();
+  answer(new Response("{}", { status: 401 }));
+  await loading;
+  await asked;
+  expect(owner).toBe("public");
+  expect(current.get()).toBeNull();
+  // Later lapses answer at once: the first answer is in.
+  await ensureWorkerSession((async () => new Response("{}", { status: 401 })) as typeof fetch, () => {});
+  expect(await fresh.activityOwner(null)).toBe("public");
+});
+
+test("signing out before the first session answer still settles who is reading", async () => {
+  vi.resetModules();
+  const fresh = await import("./proposalActivity");
+  const { clearBrowserSession } = await import("./session");
+  const asked = fresh.activityOwner(null);
+  clearBrowserSession(null);
+  expect(await asked).toBe("public");
+});

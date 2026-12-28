@@ -28,7 +28,7 @@ export async function signIn(page: Page, who: Who = {}) {
         admin,
         roles,
         ...(founding !== undefined && { founding }),
-        activityOwner: createHash("sha256").update(email.toLowerCase()).digest("hex"),
+        activityOwner: ownerOf(email),
       },
     }),
   );
@@ -45,10 +45,15 @@ export async function signIn(page: Page, who: Who = {}) {
   await page.route("**/api/admin/review", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
 }
 
-/** Signed in at Access but not on the list: `/api/session` says 403. */
+/** The owner the Worker names for an address: drafts and marks are kept under it. */
+export const ownerOf = (email: string) => createHash("sha256").update(email.toLowerCase()).digest("hex");
+
+/** Signed in at Access but not on the list: `/api/session` says 403, naming only the caller's own storage owner. */
 export async function signInUnlisted(page: Page, email = "stranger@example.org") {
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
-  await page.route("**/api/session", (route) => route.fulfill({ status: 403, json: { error: "not-on-list" } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ status: 403, json: { error: "not-on-list", activityOwner: ownerOf(email) } }),
+  );
 }
 
 /**

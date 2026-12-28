@@ -254,7 +254,10 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = readSnap
   try {
     fresh = await loader();
   } catch (e) {
-    if (started === generation && e instanceof SnapshotRefused && snapshot.get()) revoke();
+    if (started === generation && e instanceof SnapshotRefused) {
+      if (snapshot.get()) revoke();
+      else generation++; // nothing to drop, but an earlier read still out must not show what this session may no longer read
+    }
     throw e;
   }
   if (started !== generation) throw new Error("snapshot read began before access changed");
@@ -428,8 +431,8 @@ function clearCommentRecovery(): void {
 /** The tab's unsent comments, one entry per owner, set and proposal. Held in `sessionStorage`: a reload keeps them, sign-out and closing the tab clear them (SPEC §20). */
 export const COMMENT_DRAFTS = "librecanon:comment-drafts";
 
-const commentDraftKey = (owner: string | undefined, setId: string, number: number, part: "quote"[] = []): string =>
-  JSON.stringify([owner ?? "", setId, number, ...part]);
+const commentDraftKey = (owner: string, setId: string, number: number, part: "quote"[] = []): string =>
+  JSON.stringify([owner, setId, number, ...part]);
 
 export function readCommentDrafts(): Record<string, string> {
   try {
@@ -443,11 +446,12 @@ export function readCommentDrafts(): Record<string, string> {
 /**
  * The comment text the person is typing, kept in memory and, with `store`, in this tab's session so a reload does not lose it.
  * `store` is false for text a reload must not bring back: an unconfirmed send (the record check comes first, SPEC §20) and a reply
- * (the stored text would lose whom it answers). Does not bump `commentRev`: typing must not re-run the field's effect.
+ * (the stored text would lose whom it answers). With no owner nothing is stored or brought back: the next person would be shown it.
+ * Does not bump `commentRev`: typing must not re-run the field's effect.
  */
 export function setCommentDraft(owner: string | undefined, setId: string, number: number, body: string, store = true): void {
   getCommentForm(setId, number).body = body;
-  storeCommentDraft(commentDraftKey(owner, setId, number), store ? body : "");
+  if (owner) storeCommentDraft(commentDraftKey(owner, setId, number), store ? body : "");
 }
 export function storeCommentDraft(key: string, text: string | undefined): void {
   try {
@@ -460,14 +464,30 @@ export function storeCommentDraft(key: string, text: string | undefined): void {
   }
 }
 
+/** Any comment typed and not posted, open or stored before a reload. Quoted words alone, or an opened box, are not one. */
+export function hasUnsentComment(): boolean {
+  if ([...commentForms.values()].some((form) => form.body.trim())) return true;
+  try {
+    return Object.entries(readCommentDrafts()).some(([key, text]) => {
+      if (key.endsWith(',"quote"]')) return false;
+      // The comment on adopted text is stored whole (src/textComment.ts).
+      const body: unknown = key.endsWith(',"text"]') ? (JSON.parse(text) as Partial<TextComment> | null)?.body : text;
+      return typeof body === "string" && body.trim() !== "";
+    });
+  } catch {
+    return false; // not an entry this app wrote
+  }
+}
+
 /** The words the comment is about, kept beside its draft in the same way; undefined takes them off. */
 export function setCommentQuote(owner: string | undefined, setId: string, number: number, quote: string | undefined, store = true): void {
-  storeCommentDraft(commentDraftKey(owner, setId, number, ["quote"]), store ? quote : undefined);
+  if (owner) storeCommentDraft(commentDraftKey(owner, setId, number, ["quote"]), store ? quote : undefined);
   patchCommentForm(setId, number, { quote });
 }
 
 /** After a reload the form is empty: bring back this tab's draft for this owner and proposal. */
 export function restoreCommentDraft(owner: string | undefined, setId: string, number: number): void {
+  if (!owner) return;
   const form = getCommentForm(setId, number);
   const stored = readCommentDrafts()[commentDraftKey(owner, setId, number)];
   if (!form.body && typeof stored === "string") form.body = stored;

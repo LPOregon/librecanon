@@ -1,5 +1,16 @@
-import { expect, test, type Locator } from "@playwright/test";
-import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn, openMore } from "./helpers";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  birthdayParty,
+  chooseSection,
+  mockWrites,
+  openMore,
+  ownerOf,
+  patch,
+  proposal,
+  selectSentence,
+  signIn,
+  signInUnlisted,
+} from "./helpers";
 
 function selectPassage(locator: Locator) {
   return locator.evaluate((el) => {
@@ -239,4 +250,218 @@ test("Combined Amend after Access keeps picked sources, blank and insertion orde
   await expect(page.getByText(/Select the passage again/)).toBeVisible();
   await expect(page.getByRole("group", { name: "Selected passage actions" })).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
+});
+
+/** The session ends without a sign-out: the next check, on a window focus, is refused. */
+async function lapse(page: Page) {
+  await page.route("**/api/session", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+}
+const drafts = (page: Page) =>
+  page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("librecanon/draft/")) as [string, string][]);
+
+test("a passage added after the session lapsed is kept under the person who opened the editor", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "New proposal", exact: true }).click();
+  await chooseSection(page.getByRole("dialog", { name: "New proposal" }), "Sec. 2. Local Chapters");
+  await page.getByRole("button", { name: "Change this section", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  await expect(editor).toBeVisible();
+  await lapse(page);
+  await expect(editor.getByText("Your wording is kept.")).toBeVisible();
+  await editor.getByRole("button", { name: "Add another change" }).click();
+  await chooseSection(editor.getByRole("group", { name: "Add another change" }), "Sec. 5. Meetings");
+  await editor.getByRole("button", { name: "Add a new section after it" }).click();
+  await editor.getByLabel("Section wording").fill("Typed with no session.");
+  await expect.poll(async () => (await drafts(page)).some(([, v]) => v.includes("Typed with no session."))).toBe(true);
+  for (const [key] of await drafts(page)) expect(key.startsWith(`librecanon/draft/${ownerOf("e2e@example.org")}/`)).toBe(true);
+});
+
+for (const from of ["the list", "a proposal"] as const) {
+  test(`an editor opened from ${from}'s chooser after the session lapsed keeps nothing in the browser and does not say it does`, async ({
+    page,
+  }) => {
+    await signIn(page);
+    // Amend asks for a place only when the proposal changes nothing yet.
+    await patch(page, (json) => (proposal(json, "1").edits = {}));
+    await page.goto(from === "the list" ? "/#/birthday-party" : "/#/birthday-party/p/1");
+    const openChooser = () =>
+      page
+        .getByRole("button", { name: from === "the list" ? "New proposal" : "Amend", exact: true })
+        .first()
+        .click();
+    // One dialog at a time: the chooser gives way to the editor.
+    const chooser = page.locator("dialog[open]").last();
+    const editor = chooser;
+    await openChooser();
+    await expect(chooser.getByRole("button", { name: /^Section / })).toBeVisible();
+    const choose = async () => {
+      await chooseSection(chooser, "Sec. 2. Local Chapters");
+      await page.getByRole("button", { name: "Change this section", exact: true }).click();
+    };
+    const wording = editor.getByLabel(/^Your wording/).first();
+    // A draft stored under an empty owner, on the very lines the editor opens: typed signed in, then moved.
+    await choose();
+    const adopted = await wording.inputValue();
+    await wording.fill("Somebody else's words.");
+    await expect.poll(async () => (await drafts(page)).length).toBe(1);
+    const planted = (await drafts(page)).map(([k, v]) => [k.replace(ownerOf("e2e@example.org"), ""), v] as [string, string]);
+    await page.reload();
+    await page.evaluate((entries) => {
+      for (const k of Object.keys(localStorage)) if (k.startsWith("librecanon/draft/")) localStorage.removeItem(k);
+      for (const [k, v] of entries) localStorage.setItem(k, v);
+    }, planted);
+    await openChooser();
+
+    await lapse(page);
+    await choose();
+    await expect(wording).toHaveValue(adopted);
+    await wording.fill("Typed by nobody known.");
+    await expect(editor.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(editor.getByText("Your wording is kept.")).toHaveCount(0);
+    const warning = editor.getByText("This wording is not saved in this browser. Copy it before you sign in, reload or leave.");
+    await expect(warning).toBeVisible();
+    expect(await drafts(page)).toEqual(planted);
+    // Signed in again from another tab: still nobody's draft, so the line stays.
+    await signIn(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(editor.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+    await expect(warning).toBeVisible();
+    await wording.fill("Typed after signing in.");
+    expect(await drafts(page)).toEqual(planted);
+  });
+}
+
+test("Sign out from the not-on-list banner asks first, then clears that person's drafts and nobody else's", async ({ page }) => {
+  await signInUnlisted(page);
+  await page.route("**/cdn-cgi/access/logout", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>out" }));
+  const mine = `librecanon/draft/${ownerOf("stranger@example.org")}/birthday-party/bylaws/adopted/new/1-2/sha`;
+  const theirs = `librecanon/draft/${"d".repeat(64)}/birthday-party/bylaws/adopted/new/1-2/sha`;
+  await page.goto("/#/");
+  await page.evaluate((keys) => keys.forEach((k) => localStorage.setItem(k, JSON.stringify({ text: "words" }))), [mine, theirs]);
+  let asked = "";
+  page.on("dialog", (dialog) => {
+    asked = dialog.message();
+    void dialog.accept();
+  });
+  await page.getByRole("alert").getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL("**/cdn-cgi/access/logout");
+  expect(asked).toBe("Signing out discards your unsaved wording.");
+  expect((await drafts(page)).map(([k]) => k)).toEqual([theirs]);
+});
+
+test("a comment left in a tab that was away while another tab signed out is gone when it comes back, and later words stay", async ({
+  context,
+}) => {
+  const away = await context.newPage();
+  const other = await context.newPage();
+  for (const page of [away, other]) {
+    await signIn(page);
+    await page.route("**/cdn-cgi/access/logout", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>out" }));
+    await page.goto("/#/birthday-party/p/1");
+  }
+  const comment = away.getByLabel("Add a comment");
+  await comment.fill("private words");
+  await away.reload();
+  await expect(comment).toHaveValue("private words"); // nobody signed out: a reload keeps them
+  await away.goto("about:blank");
+  await other.locator("button.avatar").click();
+  await other.locator("#person-menu").getByRole("button", { name: "Sign out" }).click();
+  await other.waitForURL("**/cdn-cgi/access/logout");
+  await away.goto("/#/birthday-party/p/1");
+  await expect(comment).toHaveValue("");
+  expect(await away.evaluate(() => JSON.stringify({ ...sessionStorage }))).not.toContain("private words");
+  await comment.fill("words after signing in again");
+  await away.reload();
+  await expect(comment).toHaveValue("words after signing in again");
+});
+
+const loggedOut = (page: Page) =>
+  page.route("**/cdn-cgi/access/logout", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>out" }));
+const signOutFromMenu = async (page: Page) => {
+  await page.locator("button.avatar").click();
+  await page.locator("#person-menu").getByRole("button", { name: "Sign out" }).click();
+};
+
+test("a comment typed after signing in again, in a tab open through another tab's sign-out, survives a reload", async ({ context }) => {
+  const other = await context.newPage();
+  const open = await context.newPage();
+  for (const page of [other, open]) {
+    await signIn(page);
+    await loggedOut(page);
+    await page.goto("/#/birthday-party/p/1");
+    await expect(page.locator("button.avatar")).toBeVisible();
+  }
+  await signOutFromMenu(other);
+  await other.waitForURL("**/cdn-cgi/access/logout");
+  await open.getByRole("banner").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(open.locator("button.avatar")).toBeVisible();
+  const comment = open.getByLabel("Add a comment");
+  await comment.fill("words after signing in again");
+  await open.reload();
+  await expect(comment).toHaveValue("words after signing in again");
+});
+
+test("Sign out asks first when a comment is typed and unsent, and not when the field was emptied", async ({ page }) => {
+  await signIn(page);
+  await loggedOut(page);
+  await page.goto("/#/birthday-party/p/1");
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  const comment = page.getByLabel("Add a comment");
+  await comment.fill("half a thought");
+  await signOutFromMenu(page);
+  await expect.poll(() => asked).toEqual(["Signing out discards your unsaved wording."]);
+  await expect(comment).toHaveValue("half a thought");
+  await page.keyboard.press("Escape");
+  await comment.fill("");
+  await signOutFromMenu(page);
+  await page.waitForURL("**/cdn-cgi/access/logout");
+  expect(asked).toHaveLength(1);
+});
+
+test("a proposal opened before the session answers is not marked as read by the public", async ({ page }) => {
+  await signIn(page);
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/session", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const asked = page.waitForRequest("**/api/session");
+  await page.goto("/#/birthday-party/p/1");
+  await asked;
+  await expect(page.getByRole("heading", { name: "Discussion" })).toBeVisible();
+  answer();
+  const marks = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon:activity:")));
+  await expect.poll(async () => (await marks()).some((k) => k.includes(ownerOf("e2e@example.org")))).toBe(true);
+  expect((await marks()).filter((k) => k.includes(":public:"))).toEqual([]);
+});
+
+test("a record that arrives after a focus check was refused is not shown", async ({ page }) => {
+  await page.route("**/api/session", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
+  let deliver!: () => void;
+  const held = new Promise<void>((resolve) => (deliver = resolve));
+  let reads = 0;
+  await page.route("**/api/snapshot", async (route) => {
+    if (reads++ > 0) return route.fulfill({ status: 401, json: { error: "missing" } });
+    const record = await page.request.get("/data/snapshot.json");
+    await held;
+    await route.fulfill({ json: await record.json() });
+  });
+  await page.route("**/api/version", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
+  const first = page.waitForRequest("**/api/snapshot");
+  await page.goto("/#/birthday-party/p/1");
+  await first;
+  const refused = page.waitForResponse((r) => r.url().endsWith("/api/snapshot") && r.status() === 401);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await refused;
+  deliver();
+  await expect(page.getByText("Couldn’t read the record.")).toBeVisible();
+  await expect(page.locator(".doc")).toHaveCount(0);
 });
