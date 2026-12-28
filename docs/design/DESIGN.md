@@ -432,8 +432,7 @@ serif italic with a 2 px `--line-strong` left rule. Separate comments with space
 
 Each screen has one job and at most one primary action per active layer. Layouts are in `design.html` for Proposals,
 Combined and Proposal; build the others from the same parts.
-Reading surfaces carry a quiet context label using `.label`: “Adopted text”, “Proposal”,
-“What-if combination”, or “Committee report — [edition]”, as appropriate. Keep navigation names.
+The adopted-text view carries a quiet context label using `.label`: “Adopted text”. Keep navigation names.
 Combined adds a brief persistent `.meta` explanation that selections and blank choices explore
 wording, not votes or adopted changes; a clean text combination is not a ruling on compatibility
 or admissibility. Show this in all its reading views without adding a warning panel.
@@ -489,7 +488,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   room (#118); one in a `.scroll-x` strip scrolls instead.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
-  Print; when conflicts disable the merged-text items, one `.meta` line above them states why and Print stays enabled; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any
+  Print; when conflicts disable the merged-text items, one `.meta` line above them states why and all three are disabled; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any
   conflict remains: there is no merged text to count). With hard conflicts, replace the
   combined-state chip and count with one button, e.g. “Jump to conflict in Article XI” or
   “3 conflicts · Jump to first in Article XI”. Use the document title when no heading applies.
@@ -713,8 +712,8 @@ same set. Keep one title and explanation; review all changed passages grouped un
 headings before saving. Each document has one shared draft, including when a passage is revisited.
 Save produces one coherent text revision; a stale save keeps the entire draft and shows what changed.
 
-**In place (Text)** (SPEC §9, decided 2026-11-29; #25). Over several paragraphs, from “Suggest
-wording” or from “Open in the full editor”, Text
+**In place (Text)** (SPEC §9, decided 2026-11-29; #25). Over several paragraphs, from “Change
+this” or from “Open in the full editor”, Text
 opens the same editor in the document column where the selected paragraphs sat, not in a sheet: a
 `--surface` panel with a `--line-strong` hairline and `--r-2` radius, its title as a `.label` with a
 Close icon button, then the wording field, the preview directly under it, the selected changes, and

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // "Wording changes · revisions A to B": what a proposal's wording gained since the reader last looked (SPEC §12). It owns the read
+  // "Wording changes · revisions A to B": what a proposal's wording gained since the reader last looked (SPEC §9 Proposal activity). It owns the read
   // of both revisions; the screen only asks it to `show` a range and learns nothing back.
   import { tick } from "svelte";
   import { markActivity } from "../../core/proposalActivity";

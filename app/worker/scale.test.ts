@@ -1,4 +1,4 @@
-// Scale check (SPEC §16): a 60-page adopted text (~1,500 sentences) with 200 proposals, a realistic comment and decision
+// Scale check (SPEC §15 Larger bodies): a 60-page adopted text (~1,500 sentences) with 200 proposals, a realistic comment and decision
 // history, assembled from a real local D1, then 30 proposals combined. It prints the figures the release record needs;
 // vitest hides console output, so read them with `npx vitest run worker/scale.test.ts --silent=false`.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

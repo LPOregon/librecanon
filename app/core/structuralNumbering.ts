@@ -98,7 +98,7 @@ const headingNames = (depth: number, structure: DocDef["structure"]): string[] =
 const titleAfter = (text: string, number: Numbered | undefined): string =>
   text.slice(number?.label.length ?? 0).replace(/^\s*[-–—:]?\s*/, "");
 
-/** What of a heading line a rename leaves alone: its marks and its number, which the app keeps in order (SPEC §9 Rename a heading). */
+/** What of a heading line a rename leaves alone: its marks and its number, which the app keeps in order (SPEC §9 Rename this heading). */
 export function headingPrefix(line: string, structure: DocDef["structure"], text = ""): string {
   const m = HEADING.exec(line);
   if (!m) return "";

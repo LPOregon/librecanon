@@ -8,7 +8,7 @@ mode remains available without a separate projector redesign (§8). Visual desig
 LibreCanon is built **once** as an engine and run by **many organizations** (state and local LP affiliates,
 the LP Radical Caucus, others), each in a Cloudflare instance it controls. §15 defines that split; read it
 before §3. The project began with the Libertarian Party of Oregon's bylaws committee (§1). No LPO instance is
-planned, and the only deployed instances are the operator's two test instances (§15 Dev/test instance).
+planned, and the only deployed instance is the operator's sandbox (§15 Dev/test instance).
 
 - **Instance.** A single Cloudflare Worker backed by Cloudflare D1 (SQLite on the Workers Free plan, §7, §10,
   §15). D1 holds the instance's adopted texts, set configuration, member fingerprints and roles, proposals,
@@ -97,7 +97,7 @@ text, preserve meaningful paragraph breaks, and let the member correct the wordi
 it. If tracked-change formatting was lost on the clipboard, the member must supply or verify the
 intended wording. Never silently interpret brackets or strike markers as instructions.
 
-**Release exercise (#39).** On one passage, save a question, add wording, accept a peer suggestion
+**Release exercise.** On one passage, save a question, add wording, accept a peer suggestion
 and compare it live with two proposals. Have a second member share a newer revision while the first
 has unsaved work. Resolve a genuine conflict, record the committee’s agreed wording and reproduce
 that exact revision and manner in its report. Complete this without re-entering the proposal or
@@ -142,7 +142,7 @@ help goes from the landing page to Article XI by the contents list, opens #4.0's
 sent, and the page says the proposal now reads as the committee agreed. A Playwright spec holds
 this (§13).
 
-**Stop rule.** The simulated comparison (#39) is repeated against an actual shared document
+**Stop rule.** The simulated comparison is repeated against an actual shared document
 holding the same proposals, scored by task. If LibreCanon still loses on reading the text with some
 changes made and others not, and on finding what was said about one proposal, narrow the product to a
 chair's tool that takes proposals in from the committee's document (#119).
@@ -2021,13 +2021,15 @@ Rules for every write:
     roll; for a `hold-undone` event, a `held-over` event that no other event has taken back.
   - A `held-over` event has a `held_to` date no earlier than its recorded date, and a note.
   - A minority-report declaration answers another top-level proposal of its set that is not itself one, or its
-    own, where that was decided. It names its declarer by fingerprint and name together or not at all. A
+    own, where that was decided. The declared report is not itself a standing recommendation (§5). It names its declarer by fingerprint and name together or not at all. A
     signature is on a declared report, with a valid fingerprint and name and a reservation the signing
     endpoint would take (§10).
   - A report rationale's proposal is filed and top-level. Its decision is a decision of that proposal and its
     revision is the one voted. Its text and names are valid and its acceptor fields are set together.
     `previous_accepted_id` names an earlier acceptance for the same decision and heading, and no two
     acceptances replace the same one.
+- **Known keys only.** Restored archives keep only the known keys of sections and changes, and reads project
+  them.
 - **How a refusal reads.** A refusal is `400 invalid-archive`. An uploaded chunk lists at most 10 problems and
   a validation step at most 20, each cut to 300 characters. A rule the checks do not look at (an enum or a
   range) is caught by the schema's own constraints, which roll the batch back and give the same `400` without
@@ -2206,11 +2208,12 @@ one not on the list), forgets that selection and the Proposals list's search and
      recommended top-level proposals; §5 Report order).
    - **Starting a proposal.** A visible, quiet **New proposal** action starts drafting without selecting text (§9),
      including when the set has no proposals. Signed-out viewers see **Sign in to propose**; signed-in people
-     without proposing rights do not see a creation action. The selection tray's action ("Read in
+     without proposing rights do not see a creation action; one who may comment sees **Suggest a change**, a link to
+     the document (§9). The selection tray's action ("Read in
      context" for 1 proposal, "Combine N proposals" for 2+) remains the screen's gold primary action.
 2. **Combined** `#/<set>/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10` — the **what-if workspace** (#23): it works
    from the reader's own selection and Export covers only that combination, saying why when conflicts disable
-   merged text. The committee's outputs that ignore the selection (Report, Notice, interim record, editions) live
+   merged text (Markdown, Copy as plain text and Print alike). The committee's outputs that ignore the selection (Report, Notice, interim record, editions) live
    in Reports.
    - **Parts.** Selection rail; document; conflict panel; procedure summary; Share link (the URL); Export;
      **Present** toggle (large type, chrome hidden, `n`/`p` jump between changes).
@@ -2390,14 +2393,14 @@ one not on the list), forgets that selection and the Proposals list's search and
      the next sign-in on this browser never restores them. Every save carries `x-librecanon-owner` (the person the
      browser began the save as); the Worker refuses `409 identity-changed` when Access now names someone else, and
      with no session held the browser sends nothing ("You are not signed in here. Sign in again to save.").
-   - **Restored archives** keep only the known keys of sections and changes, and reads project them.
    - **Verified on the sandbox** (2026-11-20; Access covering the whole hostname, emailed-code sign-in): after Sign
      out, opening the site asks for an address again, so no team-domain logout redirect is needed. Not yet
      verified (#30, #72): a passkey sign-in, and an instance where Access covers only `/api/*` (whether
      `/cdn-cgi/access/logout` is then honoured).
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
-   `#/<set>/reports/latest` the newest of the current year. Reports is the **official-package hub** (#26) and is
+   `#/<set>/reports/latest` the newest of the current year; `#/<set>/reports/compare/<older>/<newer>` compares
+   two (**Compare editions**, chosen from the published editions). Reports is the **official-package hub** (#26) and is
    always in the navigation, including before the first edition. The screen makes no request of its own: it renders
    the snapshot the reader already holds (§20).
    - **Live draft.** Without an edition in the address it shows the live draft preview for the effective
@@ -2496,6 +2499,8 @@ one not on the list), forgets that selection and the Proposals list's search and
    role there (or an admin); a signed-out reader is asked to sign in and a person with no role in the set is told the
    page is for its members, and neither causes a read. While signed in with a role, Help adds a line naming the chair
    from the same read.
+9. **Idea** `#/<set>/idea/<id>`: one passage idea (§9) with its wording and replies, shown under the document
+   in the navigation. Whoever may file it as a proposal does so here.
 
 **Set picker** at `#/` once there is more than one set. Opening a set (from the picker, or `#/` with one set) lands
 on its document, `#/<set>/text`; the navigation lists the document first, then Proposals, Combined, Reports and Admin
@@ -2536,8 +2541,8 @@ it), and browser print has none.
 
 **Committed text only.** Notice and Report (both in Reports) are the published record, so they refuse a package
 containing a proposal that is behind (rebased only in memory) and link each such proposal to its page, where Update
-works (§5). The chair and instance admins can use **Update all recommended proposals** from
-Reports. The Combined view, Present mode and the Markdown / plain-text copies may use
+works (§5). The chair can use **Update all recommended proposals** from Reports, under **Before you publish**;
+the chair and instance admins can update every proposal that is behind from Proposals. The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
 
 ### Easter eggs
@@ -3459,7 +3464,8 @@ There is no second mode and no member path around the Worker.
 - **Sign-in.** A member signs in through Cloudflare Access with a code emailed to them; no
   password and no other account. The Worker validates the Access token on every protected API request
   (signature against the team's published keys, a fixed algorithm, the application's audience
-  tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
+  tag, the issuer, the expiry, the not-before time when the token has one, and a non-empty email) and takes
+  the verified email as the
   member's identity (`app/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
 - **Storage.** D1 is the only storage of the site Worker (the updater Worker keeps its own records in
@@ -3539,7 +3545,8 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
   emails (it must, as the sign-in list). The Worker hashes the verified email with its key (`FINGERPRINT_KEY`:
   HMAC-SHA-256 of the lower-cased email) and looks the entry up; without the key nobody can test a guessed
   address against the tables. Losing the key costs re-entering the members' emails, nothing else. Fingerprints
-  never leave the Worker: the snapshot and exports carry names, never fingerprints. The one place a roster
+  never leave the Worker in a read: the snapshot and text exports carry names, never fingerprints, and only the
+  Admin export (§7) holds them. The one place a roster
   address is returned to someone else is `reveal` (below), read from Access for one row.
 - **Names are assigned, not typed.** The name on a member's records is the `name` the chair or
   admin entered for them, looked up from their verified sign-in. A name is 1 to 100 characters
@@ -3600,8 +3607,9 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
 - **Per-person write limit.** When the binding is configured, target about 20 writes a minute per member,
   counted by Cloudflare's rate-limiting binding keyed on the fingerprint (no storage of the Worker's own), so
   one person or a stuck client cannot spend the instance's write budget (§7). Over the limit is a plain
-  refusal; the app never retries a write by itself. Confirm the binding is on the free plan; if not, accept
-  the risk (only listed people reach the API, and an admin can remove one). Two exceptions:
+  refusal; the app never retries a write by itself. Setup makes the binding and `check` reports it; an instance
+  without it has no such limit, an accepted risk (only listed people reach the API, and an admin can remove
+  one). Two exceptions:
   - The meeting's item (`POST /api/meeting`) is counted apart from the chair's other writes, at the same rate,
     so stepping through an agenda does not use up the decisions' allowance; it is the one write the app
     retries, once (§5).
@@ -3828,12 +3836,13 @@ A signed-in person listed in the D1 members tables acts within their role, and *
 checks `/api/whoami` through Cloudflare Access and returns in place. A person who is signed in but not in the
 tables sees the standing not-on-list banner with **Sign out** (§8, Sign-in), never a Cloudflare error.
 
-Write surfaces display the permanent-record notice inline (acknowledged on the session's first write, or shown
-directly above the submit action): "Your name, proposals and comments are permanent and visible to everyone
-who can read this committee's proposals. Names in the change history stay after you leave the committee's
-list." The wording holds for every `visibility` value. Under the comment box the notice is one short line (who
-can read it, and whether with the writer's name, by the site's visibility; then what withdrawing does, §9);
-the full wording is in Help (`docs/help/proposal.md`, What stays on the record).
+Write surfaces display the permanent-record notice inline, as one short line directly above the submit action.
+In the editor it reads "Your name and this wording become part of the permanent record." Under the comment box
+it says who can read the comment, and whether with the writer's name, by the site's visibility; then what
+withdrawing does (§9). The full wording is in Help (`docs/help/proposals.md`, What stays on the record): "Your
+name, proposals and comments are permanent and visible to everyone who can read this committee's proposals.
+Names in the change history stay after a person leaves the committee's list, and a minority report keeps its
+signatures." That wording holds for every `visibility` value.
 
 A posted comment's text is never deleted: its author can withdraw it (§9), which marks it "Withdrawn by
 author" and, on a public or redacted instance, stops serving its words; the database and backups keep them, so
@@ -3992,7 +4001,10 @@ are fully supported. A proposal whose id already exists in the set is skipped, s
 
 #### The seed file
 
+- A file holds 1 to 200 proposals.
 - Each edit names its document with `doc:` (optional with one document).
+- `alternatives:` is a list of proposal ids of the same file, and each must name the proposal back.
+- `minority_report: { for: <id> }` declares the proposal the minority report for another one.
 - A proposal's `id` is a quoted string. Its `parent:` names an earlier proposal of the same file; one already in
   the instance is refused (add that amendment in the app).
 - Body sections come from the template headings (`justification:` answers to the rationale).
@@ -4125,12 +4137,17 @@ it writes them, and fails a scenario that misses its `expect`.
 - Roll call: tally computed from the roll, a disagreeing stored tally ignored, `absent` uncounted.
 - Minority-report threshold: below, at and above `min_signers`, and the default of 1 when unset; a signer who
   has since left the roster is still counted (§5).
-- Format-version handling: a missing, older or newer `v` is refused, and an unreadable revision is shown as
-  unrecorded without failing the response.
+- Format-version handling: a missing, older or newer `v` is refused.
 - Status-config validation: id charset, unique ids, one default per kind.
 - Attribution: every name comes from the verified members tables; a fingerprint missing from the roster shows
   its stored name flagged.
 - `cycle_slug` derivation and uniqueness within a set.
+- Property tests of the pure logic (`app/core/properties.test.ts`, generators in `app/core/testgen.ts`) and
+  random sequences of committee actions against the real write handlers (`app/worker/sequences.test.ts`), the
+  record checked after each step. A failure shrinks to the shortest case; `PROPERTY_RUNS` raises the number of
+  runs.
+- The setup command (`app/setup/*.test.ts`) and the updater (`app/updater/*.test.ts`), against a faked
+  Cloudflare API.
 
 #### Decisions and amendments
 
@@ -4336,8 +4353,8 @@ it writes them, and fails a scenario that misses its `expect`.
       outcome noted. The documents hold exactly the imported text, with the adoption recorded in its front
       matter (`adopted:`, from the import form's Adopted line).
   12. The chair adds a member by email: the person can sign in and propose within a minute, Admin
-      shows their name and role, no email address is stored anywhere, and removing them refuses
-      their next write.
+      shows their name and role, no email address is stored in D1, backups, Git or logs, and removing
+      them refuses their next write.
   13. Two committees in one instance: a member of one cannot write in the other, and can read it.
   14. A two-convention rule (as LPO Art. XVIII): an item passed in 2027 is absent from the imported text and
       appears as a proposal to ratify in the 2029 cycle, decided and in the package, its first passage
@@ -4381,6 +4398,8 @@ publish. The people in them are the fixture's fictional ones.
 - Simultaneous keystroke sharing and live cursors (local preview and shared revision refresh are in scope, §1).
 - Floor-procedure ordering (secondary before primary, perfecting before substituting) for the convention itself.
 - Docs videos.
+- In the Report: per-proposal (Amend) / (New) / (Delete) section tags and a thresholds header, as the national
+  report has them (§17).
 
 ## 15. Other organizations: engine and instances
 
@@ -4891,16 +4910,13 @@ in that release.
   shows the reload banner and blocks saving until the user reloads. Every write also carries its
   `expectedRev`, so a tab that missed a newer revision gets a `409` that preserves its draft (§7,
   §9).
-- **A backup restores into the next release** (from the first public release; until then formats are edited in place). The
+- **A backup restores into the next release** (from 1.0; until then formats are edited in place). The
   set-up-again path (Engine updates, Last resort) works by downloading a backup, setting the site up from the new release and
   restoring it, so a backup the next release cannot read loses data. A change that would break this is a breaking change of
   the backup format (a `v` bump) and ships with a reader for the old one.
 - **Revisions are append-only.** A writer never rewrites a past revision; a new revision or event
   row supersedes, never edits. A stale `expectedRev` refuses with `409` (for an edit `stale-revision`, shown as "Someone changed
   this since you opened it. Your text is kept: reload, then apply it again."), never by silently dropping the other tab's fields.
-- **One unreadable proposal must not break the site.** A proposal whose latest revision fails
-  validation is shown as "Exact wording not recorded" with the reason, and is excluded from
-  Combined until fixed. The rest of the site works.
 - **Config validation is a save-time check.** A set config failing
   validation (including a `v` that is not the engine's) refuses the Admin save with the
   reason. The previous config stays in force, and the message names the setting or table
@@ -4963,7 +4979,7 @@ prints an email address.
 - whether the setup token is still active (a warning).
 
 **Tokens.** The setup token is the one credential made by hand. It must hold *Account API Tokens Write* (setup mints the worker
-token and the updater token), so it can mint a token with any permission and must expire (one day) and be deleted afterwards
+token and the updater token), so it can mint a token with any permission and must expire (a day or two) and be deleted afterwards
 (§20). A minted token's value goes straight into a Worker secret: never printed, logged or written to disk. A token
 found by name whose secret is missing is deleted and minted again; one whose secret is set is left alone.
 
@@ -5001,12 +5017,9 @@ The steps for an organization:
    - Sign out was verified to end a code session on the sandbox (§8); whether it also ends a passkey session is still unchecked
      (#30).
 4. The admin signs in on the site and, in Admin: imports the document(s) and set config; sets
-   the cycle and meeting date; and sets the minority-report minimum (§5). For that minimum the page searches the
-   imported documents for "minority report" and shows each passage beside the field, so the
-   admin reads the number off the bylaws. If nothing is found (or the instance holds no bylaws,
-   as for a platform-only instance, where the admin enters it by hand), it proposes the
-   parliamentary authority's rule, 1 for RONR. Either way the admin confirms it and its basis
-   is recorded. Every later membership change is made in the app (§10).
+   the cycle and meeting date; and sets the minority-report minimum (§5). The admin reads the number off the
+   bylaws and enters it; the field starts at the parliamentary authority's rule, 1 for RONR, and the admin may
+   record its basis. Every later membership change is made in the app (§10).
 5. The admin assigns the chair; the chair adds the members and shares the site link.
 6. Write the handover page (§11 Succession); give the Cloudflare account a second operator.
 7. After each convention: Admin › New term (§11, §19). Download the cycle archive before clearing roles and keep it private and
@@ -5019,10 +5032,10 @@ shared dev site, which sits behind Cloudflare Access. Its data is test fixtures:
 `seed/birthday-party-2027.yml` and an `lp-national` set from the national fixture. A dev database holds fixture data only, never
 a real committee's proposals.
 
-**Throwaway instance.** A second test instance (slug `throwaway`: Worker `librecanon-throwaway`, its own D1 database and Access
-application, and the updater and a test feed Worker) exists to exercise setup, updates and restore on a live account, which the
-sandbox's deploy does not. It holds no committee data. `tools/throwaway.sh`, run by the operator, sets it up and updates it with
-the same `librecanon` command an organization runs:
+**Throwaway instance.** A throwaway test instance (slug `throwaway`: Worker `librecanon-throwaway`, its own D1 database and Access
+application, and the updater and a test feed Worker) is made when setup, updates or restore need exercising on a live account,
+which the sandbox's deploy does not do. It is not a standing instance and holds no committee data. `tools/throwaway.sh`, run by
+the operator, sets it up and updates it with the same `librecanon` command an organization runs:
 
 - `restore-test` backs it up, deletes it, rebuilds it, restores and compares;
 - `setup-test` deletes it, sets it up from a release package and waits for the updater's first deploy, an upgrade and a rollback
@@ -5071,8 +5084,7 @@ and exports belong to that organization.
   authorized from the D1 members tables (§10). A large body gets real identity and roles without
   anyone needing any other account. The existence of an endpoint is not proof that its complete member workflow is verified.
 - **Scale:** paginate every list API call; the snapshot stores edits, not full texts (§7);
-  Proposals list virtualizes long lists and filters by article; Combined view renders
-  collapsed sections lazily.
+  the Proposals list filters by article.
   - Acceptance includes a synthetic test: a 60-page document with 200 proposals loads and combines 30 of them in under 2 s on a
     mid-range laptop. Include a realistic comment and decision history. Record uncached snapshot assembly time, serialized
     snapshot bytes, and elapsed time from a confirmed write to display of the refreshed snapshot (the last was dropped as a
@@ -5142,7 +5154,7 @@ first committee in). Prepare one committee’s instance and agenda before the me
 - An independent person outside development must complete the §1 exercise unaided: take a real
   overlapping pair, show what passes together, change a phrase, and retrieve the exact agreed wording
   from the report. Use two sessions to check shared updates and a stale suggestion. Record the result
-  on #39 before inviting volunteers.
+  before inviting volunteers.
 - Protect what #25, #45, #46, #47–#49 and #50’s same-sentence merge built. Optional passkeys (#30) follow first use, and #40
   remains post-1.0. Updater follow-ups are #149, #178 and #179.
 
@@ -5170,21 +5182,21 @@ The committee-flexibility assessment’s remaining proposals have these disposit
 - **Citations** (#51). Flag recognizable references whose original target moves or disappears, even if the old number still
   exists. A plural list ("Articles II, III, and V") is one citation per listed number; a "through" range yields its endpoints
   only. Members review conforming citation changes.
-- **Checking numbering and citations.** For #39 and #52, insert a section before §4 while
+- **Checking numbering and citations.** Insert a section before §4 while
   another proposal edits old §4 and a third passage cites it. Toggle the insertion and verify the
   edited provision, displayed number, reference warning and printed wording both ways. Repeat for
   deletion. Use a fixture when the first agenda contains no structural change.
 - **Ranking and ballots.** Member ranking is built (#66). Authorized in-app ballots stay in §17’s v1.1 scope. The chair can
   order items and record an external ballot under the existing rules. Keep existing D1, access, rendering and merge-parity
   guarantees.
-- **Handoffs.** In #52, follow one actual handoff from email or the meeting agenda to the exact motion and back
+- **Handoffs.** Follow one actual handoff from email or the meeting agenda to the exact motion and back
   to the recorded decision. Try the link as its intended reader. Check who supplies the tally and
-  rationale, how the package is ordered and what must be distributed next. On #39, bring forward
-  the open ones of #62–#66 (#62, #64) when that committee’s next task depends on it. An existing
+  rationale, how the package is ordered and what must be distributed next. Bring forward #62 and #64
+  when that committee’s next task depends on them. An existing
   worksheet, external ballot or printable packet can satisfy the rehearsal if it preserves the
   exact wording, attribution, audience and outcome.
 
-**Release checklist for the first public tag** (#140).
+**Release checklist** (#140).
 
 - **The frozen base.** `release.mjs` refuses a `vN.N.N` tag while `app/worker/steps/base.sql` is absent, so
   a pipeline-test tag cannot publish an immutable npm version and a feed with no frozen base. Freezing is
@@ -5349,16 +5361,15 @@ v1:
   answers nothing above it (§5). The editor can declare one and its page shows the signers.
 - Proposal template per instance (`template`, §5; e.g. Problem / Solution / Benefit / Proviso,
   or Justification / Problems / Notes) plus `origin:` (carried over from an earlier report).
-- **Report export** (the Report edition, §18) in the national shape: formatting key, thresholds
-  header, per proposal the computed (Amend)/(New)/(Delete) section tags, template sections, marked
-  text, minority reports, and an **Interactions appendix** listing every pair of proposals that conflict,
+- **Report export** (the Report edition, §18) in the national shape: formatting key, per proposal the
+  template sections and marked text, minority reports, and an **Interactions appendix** listing every pair of proposals that conflict,
   make identical changes, touch the same section, or renumber/delete sections another cites.
   Published as editions (§18): Draft, Final, Supplement; publishing freezes the edition in D1.
 - **Cross-reference warnings:** when a proposal deletes or renumbers an article, section or
   rule, list every citation of it ("Article 8", "Rule 8 Section 2") in the merged documents
   and in other proposals.
-- New term offers **Carry forward** (unconsidered or held proposals move to the next cycle
-  with `origin:` set) as well as close (§19). Carried proposals are rebased onto the new cycle's
+- New term offers carrying forward (the control reads **Carry**: unconsidered or held proposals move to the
+  next cycle with `origin:` set) as well as close (§19). Carried proposals are rebased onto the new cycle's
   adopted documents with Update (§5); one that comes out `empty` is suggested for closing as "already adopted".
 - Identity: real sign-in and roles for every member (§10), which the national committee needs.
 
@@ -5444,8 +5455,8 @@ v2:
 
 In order:
 
-1. **Front matter** (cover letter, committee members, process summary), a formatting key and thresholds.
-   Front matter is edited in the app and frozen into the edition.
+1. **Front matter** (title, date, cover note, organization, committee, cycle and meeting) and a formatting key.
+   The cover note is written when publishing; all of it is frozen into the edition.
 2. **The package**, in report order (§5). When it holds both, the passed-first items (§5, §19) come first
    under their status label (e.g. "To ratify") and the rest under "New proposals", each part in report
    order (decided 2026-11-30). The Notice, the interim download and the Reports screen use the same parts.
@@ -6173,7 +6184,8 @@ Formal consideration and substantive decisions bind `bound_rev` plus blank data 
   suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of
   that text and is sent with it.
 - **The key** is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only
-  whether review is configured, and the host).
+  whether review is configured, and the host). A reply that echoes the key has it redacted before the reply is
+  stored or shown.
 - **The reply** is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool
   call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin
   connection test at most).
@@ -6298,14 +6310,14 @@ is deleted when loaded, discarded or swept.
   - This includes deploying with `wrangler deploy` or through `.github/workflows/deploy.yml`, which CI calls
     for the dev instance after a `main` push passes its checks, using `CLOUDFLARE_API_TOKEN`, a secret of the
     `sandbox` deployment environment that only `main` may use.
-  - Cloudflare's token permissions document no per-Worker scope, so the account holds only this instance.
+  - Cloudflare's token permissions document no per-Worker scope, so the account holds only LibreCanon.
   - Give `CLOUDFLARE_API_TOKEN` an expiry (≤ 1 year), install from the lockfile (`npm ci`), and keep
     Cloudflare and GitHub write access restricted to the operators; committee people never get it.
   - The admin's configuration change cannot alter secrets, and no API operation selects executable code.
 - **The setup token (#140; §15 Instance setup).** The one token made by hand holds *Account API Tokens Write*
   so setup can mint the worker token and the updater token, which means it can mint a token with any
   permission: it is in effect account administration.
-  - It must be made with a one-day expiry and deleted when setup has finished (setup's last line says so, and
+  - It must be made with an expiry of a day or two and deleted when setup has finished (setup's last line says so, and
     `check` warns while an active `librecanon-<org>-setup` token exists).
   - A minted token's value goes straight into a Worker secret and is never printed, logged or written to disk;
     the hand-made token is read from the environment and never put on a command line.
@@ -6637,7 +6649,7 @@ is deleted when loaded, discarded or swept.
   redaction boundary to four reads. The outgoing admin's archive keeps all of it. The help is to say so (#14).
 - **The Worker holds a Cloudflare token for Access policies**, so that a chair can add and remove members. It
   reaches every Access policy in its Cloudflare account. Accepted because the account in use holds nothing but
-  this project (the site and its dev instance); keep the account for LibreCanon alone.
+  this project; keep the account for LibreCanon alone.
 - **The Cloudflare account is personal, single-owner.** The first deployment runs on the operator's own
   Cloudflare account, which breaks the succession rule of §11 for the hosting layer. Accepted until people
   exist to share the burden; then migrate to an organization-controlled account (no one else is added to the
@@ -6649,7 +6661,7 @@ is deleted when loaded, discarded or swept.
   reaches the Worker. Accepted because `CLOUDFLARE_API_TOKEN` is held in a `main`-only Deployment Environment
   and GitHub write access stays restricted to the operators, who can already rewrite D1; committee people
   never get it. `CLOUDFLARE_API_TOKEN` is account-wide (Cloudflare's token permissions document no per-Worker
-  scope), so the account holds only this instance, and it expires within a year. Revisit if anyone who is not
+  scope), so the account holds only LibreCanon, and it expires within a year. Revisit if anyone who is not
   an operator gains write access.
 - **The operator is required to protect the Cloudflare account with a phishing-resistant second factor**
   (passkey or hardware key): it controls everything, so this is the cheapest real protection here.
