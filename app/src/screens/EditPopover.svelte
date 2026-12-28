@@ -186,11 +186,19 @@
     }));
     // On changed text the struck wording is not part of what the person means; paragraph breaks stay blank lines for a Markdown quote.
     let text = selection.toString();
-    if (hunks.length > 0 || [...doc.querySelectorAll(chrome)].some(covers)) {
+    let quoted = text;
+    const altered = hunks.length > 0 || [...doc.querySelectorAll(chrome)].some(covers);
+    const inLabel = (range.commonAncestorContainer.parentElement ?? doc).closest(".blank.is-empty");
+    if (inLabel && range.commonAncestorContainer.nodeType === Node.TEXT_NODE) quoted = `[${text.trim()}]`;
+    else if (altered || hits(".blank.is-empty").length > 0) {
       const frag = range.cloneContents();
       frag.querySelectorAll(`del, ${chrome}`).forEach((el) => el.remove());
       frag.querySelectorAll("p, h2, h3").forEach((el) => el.append("\n\n"));
-      text = (frag.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
+      const read = () => (frag.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
+      if (altered) text = read();
+      // A blank's square brackets are drawn by CSS and are not in the selection: without them its label reads as words of the rule.
+      frag.querySelectorAll(".blank.is-empty").forEach((el) => (el.textContent = `[${el.textContent.trim()}]`));
+      quoted = read();
     }
     const marked = doc.closest<HTMLElement>("[data-doc-id], [data-other-doc]")?.dataset;
     const docId = marked?.["docId"] ?? marked?.["otherDoc"];
@@ -212,7 +220,7 @@
       before.setEnd(range.startContainer, range.startOffset);
       highlight = { text: readable(range.cloneContents()), block: { text: context, start: readable(before.cloneContents()).length } };
     }
-    const pick: SelectionHit = { quote: text, docId, paras, hunks, ...(highlight && { highlight }) };
+    const pick: SelectionHit = { quote: quoted, docId, paras, hunks, ...(highlight && { highlight }) };
     // Comment leads, the wording action is second, and what `more` marks sits under More.
     const offered = text.trim().length >= 3 ? resolve(pick) : [];
     const primary = offered.filter((a) => !("more" in a));
@@ -221,7 +229,7 @@
     restored = undefined;
     notice = "";
     selectionRect = rect;
-    quote = text;
+    quote = quoted;
     intent = undefined;
     const signIn = found.find((a) => "signIn" in a);
     if (signIn && docId) {

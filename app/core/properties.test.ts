@@ -1,0 +1,369 @@
+// Property tests of the pure logic. PROPERTY_RUNS=5000 hunts longer (add --testTimeout=600000).
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { importDocument } from "./admin";
+import { pastedWording } from "./edit/paste";
+import { linesOfWording } from "./edit/split";
+import { inputProblems, mergedProblems } from "./merge/blank-lines";
+import { editsOf } from "./merge/difflib";
+import { merge, mergedLines, mergeEdits, rebase, splitlines, statusOf } from "./merge/merge";
+import { textBlocks } from "./outline";
+import {
+  bodyStart,
+  cleanPieces,
+  diffWithBlanks,
+  editBlocks,
+  gathered,
+  groupHunks,
+  joinedHunks,
+  paragraphsOf,
+  passageBlocks,
+  proposedHunks,
+  sentenceDiff,
+  separated,
+  type DiffPart,
+} from "./redline";
+import { anyLines, anyPaste, text, tinyVariants, variants } from "./testgen";
+
+if (process.env.PROPERTY_RUNS) fc.configureGlobal({ numRuns: Number(process.env.PROPERTY_RUNS) });
+
+/** Sides in selection order, named a, b, c. */
+const named = (sides: string[][]): Array<[string, string[]]> => sides.map((s, i) => [String.fromCharCode(97 + i), s]);
+const oneToThree = fc.integer({ min: 1, max: 3 }).chain(variants);
+/** A text and another: usually a small edit of it, sometimes unrelated. */
+const pair = fc.oneof(
+  { weight: 4, arbitrary: variants(1).map((v) => [v.base, v.sides[0]!] as const) },
+  { weight: 1, arbitrary: fc.tuple(text, text) },
+);
+const anyPair = fc.oneof(pair, fc.tuple(anyLines, anyLines));
+
+/** One side of a diff as a string: `drop` is the other side's change. */
+const sideOf = (parts: DiffPart[], drop: "del" | "ins") =>
+  parts
+    .filter((p) => p.change !== drop)
+    .flatMap((p) => p.tokens)
+    .map((t) => ("blank" in t ? `[[${t.blank}]]` : t.text))
+    .join("");
+const wordsOf = (s: string) => s.split(/\s+/).filter(Boolean);
+const nonBlank = (lines: string[]) => lines.filter((l) => l.trim() !== "");
+const unheaded = (lines: string[]) => nonBlank(lines).map((l) => l.replace(/^#{2,3} /, ""));
+
+describe("generators", () => {
+  it("every generated text and variant passes inputProblems", () => {
+    return fc.assert(
+      fc.property(variants(1), text, ({ base, sides }, other) => {
+        for (const t of [base, ...sides, other]) expect(inputProblems(t)).toEqual([]);
+      }),
+    );
+  });
+});
+
+describe("merge", () => {
+  it("one side merges to that side and never conflicts", () => {
+    return fc.assert(
+      fc.property(pair, fc.boolean(), ([base, side], words) => {
+        const r = merge(base, [["a", side]], words);
+        expect(statusOf(r)).not.toBe("conflict");
+        expect(mergedLines(base, r)).toEqual(side);
+      }),
+    );
+  });
+
+  it("segments tile the base", () => {
+    return fc.assert(
+      fc.property(oneToThree, fc.boolean(), ({ base, sides }, words) => {
+        let end = 0;
+        for (const s of merge(base, named(sides), words).segments) {
+          expect(s.base[0]).toBe(end);
+          // A change may sit at one place (an insertion); an untouched run always covers lines.
+          if (s.kind === "base") expect(s.base[1]).toBeGreaterThan(end);
+          else expect(s.base[1]).toBeGreaterThanOrEqual(end);
+          end = s.base[1];
+        }
+        expect(end).toBe(base.length);
+      }),
+    );
+  });
+
+  it("swapping two sides keeps the conflict verdict, and the lines of a result that needs no order", () => {
+    return fc.assert(
+      fc.property(variants(2), ({ base, sides }) => {
+        const [a, b] = named(sides);
+        const ab = merge(base, [a!, b!]);
+        const ba = merge(base, [b!, a!]);
+        expect(statusOf(ba) === "conflict").toBe(statusOf(ab) === "conflict");
+        if (statusOf(ab) === "clean") expect(mergedLines(base, ba)).toEqual(mergedLines(base, ab));
+      }),
+    );
+  });
+
+  it("a side equal to the base changes nothing", () => {
+    return fc.assert(
+      fc.property(pair, ([base, side]) => {
+        const alone = mergedLines(base, merge(base, [["a", side]]));
+        for (const sides of [
+          [side, base],
+          [base, side],
+        ])
+          expect(mergedLines(base, merge(base, named(sides)))).toEqual(alone);
+      }),
+    );
+  });
+
+  it("two identical sides merge like one", () => {
+    return fc.assert(
+      fc.property(pair, ([base, side]) => {
+        expect(mergedLines(base, merge(base, named([side, side])))).toEqual(mergedLines(base, merge(base, [["a", side]])));
+      }),
+    );
+  });
+
+  const seamed = ({ base, sides }: { base: string[]; sides: string[][] }, words = true) => {
+    const lines = mergedLines(base, merge(base, named(sides), words));
+    if (lines) expect(inputProblems(lines)).toEqual([]);
+    if (sides.length === 2) {
+      const r = rebase(base, sides[0]!, sides[1]!);
+      if (r.result !== "conflict") expect(inputProblems(r.text)).toEqual([]);
+    }
+  };
+
+  // Once merged clean to ["", "D"]: each side strikes one line of a two-line paragraph.
+  it("clean merged text never starts blank or has two blank lines in a row", () => {
+    const once = (base: string[], ...sides: string[][]): [{ base: string[]; sides: string[][] }, boolean] => [{ base, sides }, true];
+    return fc.assert(fc.property(fc.oneof(oneToThree, fc.integer({ min: 2, max: 3 }).chain(tinyVariants)), fc.boolean(), seamed), {
+      examples: [
+        once(["B", "C", "", "D"], ["C", "", "D"], ["B", "", "D"]),
+        // A replacement that brings its own blank line beside another side's strike.
+        once(["A", "", "B", "C", "", "D"], ["A", "", "C", "", "D"], ["A", "", "B", "", "X", "", "D"]),
+        once(["B", "C", "", "D"], ["C", "", "D"], ["B", "", "X", "", "D"]),
+      ],
+    });
+  });
+
+  it("clean merged text loses no paragraph break any input had", () => {
+    // mergedProblems knows lines by their words, so a repeated sentence would read as a lost break: texts with repeats are skipped.
+    const distinct = (t: string[]) => {
+      const lines = nonBlank(t).filter((l) => l !== "---");
+      return new Set(lines).size === lines.length;
+    };
+    return fc.assert(
+      fc.property(oneToThree, ({ base, sides }) => {
+        fc.pre([base, ...sides].every(distinct));
+        const lines = mergedLines(base, merge(base, named(sides)));
+        if (!lines) return;
+        // A pair some input already writes together is that input's own join, not a loss. Doubled and leading blanks are the property above.
+        const joined = new Set([base, ...sides].flatMap((t) => t.slice(1).map((l, i) => `${t[i]}\n${l}`)));
+        const lost = mergedProblems(lines, [base, ...sides]).filter((p) => {
+          const at = Number(/^lost paragraph break after line (\d+)/.exec(p)?.[1] ?? 0);
+          return at > 0 && !joined.has(`${lines[at - 1]}\n${lines[at]}`);
+        });
+        expect(lost).toEqual([]);
+      }),
+    );
+  });
+});
+
+describe("rebase", () => {
+  it("onto the same base returns the proposal, empty exactly when it changes nothing", () => {
+    return fc.assert(
+      fc.property(pair, ([old, proposal]) => {
+        const r = rebase(old, old, proposal);
+        expect(r.text).toEqual(proposal);
+        expect(r.result).toBe(editsOf(old, proposal).length ? "rebased" : "empty");
+      }),
+    );
+  });
+
+  it("of an unchanged proposal is empty and reads as the new base", () => {
+    return fc.assert(
+      fc.property(pair, ([old, next]) => {
+        expect(rebase(old, next, old)).toEqual({ result: "empty", text: next, edits: [] });
+      }),
+    );
+  });
+
+  it("when not a conflict, its edits applied to the new base give its text", () => {
+    return fc.assert(
+      fc.property(variants(2), ({ base, sides: [next, proposal] }) => {
+        const r = rebase(base, next!, proposal!);
+        if (r.result === "conflict") return;
+        expect(mergedLines(next!, mergeEdits(next!, [["p", r.edits]]))).toEqual(r.text);
+        expect(r.result === "empty").toBe(r.text.join("\n") === next!.join("\n") && r.text.length === next!.length);
+      }),
+    );
+  });
+});
+
+describe("drawing", () => {
+  const lossless = ([old, next]: readonly [string[], string[]]) => {
+    for (const diff of [diffWithBlanks, sentenceDiff]) {
+      for (const parts of [diff(old, next), gathered(diff(old, next))]) {
+        expect(sideOf(parts, "ins")).toBe(old.join("\n"));
+        expect(sideOf(parts, "del")).toBe(next.join("\n"));
+      }
+    }
+  };
+
+  // Once drew "\u1EFF-a" as "-\u1EFFa": wordDiff's hyphen stand-in met the same letter in the text.
+  it("a diff, gathered or not, loses nothing and draws nothing twice", () => {
+    return fc.assert(fc.property(anyPair, lossless), { examples: [[[[], ["\u1EFF-a"]]]] });
+  });
+
+  it("separated only puts one space between a struck run and the added run after it", () => {
+    return fc.assert(
+      fc.property(anyPair, ([old, next]) => {
+        const parts = sentenceDiff(old, next);
+        const space = { change: "same", tokens: [{ text: " " }] };
+        const expected = parts.flatMap((p, i) => (p.change === "del" && parts[i + 1]?.change === "ins" ? [p, space] : [p]));
+        expect(separated(parts)).toEqual(expected);
+      }),
+    );
+  });
+
+  it("groupHunks puts every change in exactly one hunk, in order", () => {
+    return fc.assert(
+      fc.property(oneToThree, ({ base, sides }) => {
+        const { segments } = merge(base, named(sides));
+        const grouped = groupHunks(segments).flatMap((h) => h.segments);
+        const changes = segments.filter((s) => s.kind !== "base");
+        expect(grouped.length).toBe(changes.length);
+        grouped.forEach((s, i) => expect(s).toBe(changes[i]));
+      }),
+    );
+  });
+
+  it("joinedHunks and proposedHunks keep every change that shows words, once, in order", () => {
+    return fc.assert(
+      fc.property(oneToThree, ({ base, sides }) => {
+        const { segments } = merge(base, named(sides));
+        const changes = segments.filter((s) => s.kind !== "base");
+        for (const hunks of [joinedHunks(base, segments), proposedHunks(base, segments)]) {
+          const kept = hunks.flatMap((h) => h.segments.map((s) => changes.indexOf(s)));
+          expect(kept).toEqual([...new Set(kept)].sort((a, b) => a - b));
+          expect(kept).not.toContain(-1);
+          // Only a change of blank lines alone may be left out.
+          for (const [i, s] of changes.entries())
+            if (!kept.includes(i))
+              expect([s.kind, ...nonBlank(base.slice(...s.base)), ...nonBlank("lines" in s ? s.lines : [])]).toEqual(["edit"]);
+        }
+      }),
+    );
+  });
+
+  it("passageBlocks keeps the old and new wording, heading marks aside", () => {
+    return fc.assert(
+      fc.property(pair, fc.boolean(), ([old, next], joined) => {
+        const blocks = passageBlocks(old, next, joined);
+        if (!blocks) return;
+        expect(wordsOf(blocks.map((b) => sideOf(b.parts, "ins")).join(" "))).toEqual(wordsOf(unheaded(old).join(" ")));
+        expect(wordsOf(blocks.map((b) => sideOf(b.parts, "del")).join(" "))).toEqual(wordsOf(unheaded(next).join(" ")));
+      }),
+    );
+  });
+
+  it("paragraphsOf cuts a redline without losing or repeating any of it", () => {
+    return fc.assert(
+      fc.property(anyPair, ([old, next]) => {
+        for (const parts of [diffWithBlanks(old, next), sentenceDiff(old, next)]) {
+          const blocks = paragraphsOf(parts);
+          const cut = blocks.flatMap((b) => b.parts);
+          expect(sideOf(cut, "ins")).toBe(sideOf(parts, "ins"));
+          expect(sideOf(cut, "del")).toBe(sideOf(parts, "del"));
+          const lines = blocks.flatMap((b) => b.line ?? []);
+          expect(new Set(lines).size).toBe(lines.length);
+        }
+      }),
+    );
+  });
+
+  it("editBlocks keeps both wordings and gives each new blank its own owners", () => {
+    return fc.assert(
+      fc.property(pair, fc.boolean(), ([old, next], joined) => {
+        const owners = next.map((l, i) => [...l.matchAll(/\[\[[^[\]]+\]\]/g)].map((_, k) => [`${i}.${k}`]));
+        const blocks = editBlocks(old, { kind: "edit", base: [0, old.length], lines: next, from: ["a"], blankOwners: owners }, joined);
+        expect(wordsOf(blocks.map((b) => sideOf(b.parts, "ins")).join(" "))).toEqual(
+          wordsOf((passageBlocks(old, next, joined) ? unheaded(old) : old).join(" ")),
+        );
+        expect(wordsOf(blocks.map((b) => sideOf(b.parts, "del")).join(" "))).toEqual(
+          wordsOf((passageBlocks(old, next, joined) ? unheaded(next) : next).join(" ")),
+        );
+        const drawn = blocks
+          .flatMap((b) => b.parts)
+          .filter((p) => p.change !== "del")
+          .flatMap((p) => p.tokens)
+          .flatMap((t) => ("blank" in t ? [t.owners] : []));
+        expect(drawn).toEqual(owners.flat());
+      }),
+    );
+  });
+
+  it("cleanPieces holds every line of the merged text once, in order", () => {
+    return fc.assert(
+      fc.property(oneToThree, ({ base, sides }) => {
+        const { segments } = merge(base, named(sides));
+        const expected = segments.flatMap<unknown>((s) =>
+          s.kind === "conflict" ? [s] : nonBlank(s.kind === "base" ? base.slice(...s.base) : s.lines),
+        );
+        const drawn = cleanPieces(base, segments).flatMap<unknown>((p) =>
+          p.kind === "conflict" ? [p] : nonBlank(p.kind === "base" ? base.slice(...p.base) : p.lines),
+        );
+        expect(drawn).toEqual(expected);
+      }),
+    );
+  });
+});
+
+describe("outline and import", () => {
+  it("textBlocks are in order and hold each non-blank body line once, the # title aside", () => {
+    return fc.assert(
+      fc.property(fc.oneof(text, anyLines), (lines) => {
+        const held = textBlocks(lines).flatMap((b) => (b.kind === "heading" ? [b.line] : b.lines.map((_, i) => b.start + i)));
+        const body = lines.flatMap((l, i) => (i >= bodyStart(lines) && l.trim() !== "" && !l.startsWith("# ") ? [i] : []));
+        expect(held).toEqual(body);
+      }),
+    );
+  });
+
+  it("importDocument refuses, or returns text that passes inputProblems", () => {
+    const stored = fc.oneof(
+      fc.constant(""),
+      text.map((t) => t.join("\n")),
+      anyPaste,
+    );
+    return fc.assert(
+      fc.property(anyPaste, stored, (source, was) => {
+        const built = importDocument(source, was);
+        if (!built.errors.length) expect(inputProblems(splitlines(built.text))).toEqual([]);
+      }),
+    );
+  });
+
+  it("pasted wording becomes lines that pass inputProblems", () => {
+    return fc.assert(
+      fc.property(anyPaste, (source) => {
+        expect(inputProblems(linesOfWording(pastedWording(source)))).toEqual([]);
+      }),
+    );
+  });
+});
+
+describe("any input", () => {
+  it("no merge, rebase or drawing function throws", () => {
+    return fc.assert(
+      fc.property(anyLines, anyLines, anyLines, fc.boolean(), (base, a, b, words) => {
+        const r = merge(base, named([a, b]), words);
+        statusOf(r);
+        mergedLines(base, r);
+        rebase(base, a, b);
+        for (const diff of [diffWithBlanks, sentenceDiff]) paragraphsOf(separated(gathered(diff(a, b))));
+        groupHunks(r.segments);
+        joinedHunks(base, r.segments);
+        proposedHunks(base, r.segments);
+        cleanPieces(base, r.segments);
+        for (const s of r.segments) if (s.kind === "edit") editBlocks(base.slice(...s.base), s, words);
+        passageBlocks(a, b, words);
+        textBlocks(base);
+      }),
+    );
+  });
+});

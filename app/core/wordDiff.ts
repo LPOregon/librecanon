@@ -7,8 +7,10 @@ const INSIDE = /(?<=[\p{L}\p{N}])-(?=[\p{L}\p{N}])/gu;
 export function wordDiff(before: string, after: string): ChangeObject<string>[];
 export function wordDiff(before: string, after: string, options: { timeout: number }): ChangeObject<string>[] | undefined;
 export function wordDiff(before: string, after: string, options?: { timeout: number }): ChangeObject<string>[] | undefined {
-  let stand = "\u1EFF";
-  while (before.includes(stand) || after.includes(stand)) stand += "\u1EFF";
+  // A letter neither text holds: a repeated one would match across a real one beside the stand-in.
+  let code = 0x1eff;
+  while ((before + after).includes(String.fromCodePoint(code))) code--;
+  const stand = String.fromCodePoint(code);
   const swap = (text: string) => text.replace(INSIDE, stand);
   const [a, b] = [swap(before), swap(after)];
   const parts = options ? diffWordsWithSpace(a, b, options) : diffWordsWithSpace(a, b);

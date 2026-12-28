@@ -1054,11 +1054,13 @@ multi-article replacement or deletion triggers every applicable article's `amend
    exports are disabled whenever any conflict segment remains (`nConflicts > 0`)**, both in button
    state and in handler guards. Merged text is the join of the segments and exists only when there
    is no conflict. (The fixtures hold the segments this produces.)
-**Blank lines (the seam rule).** An inserted block never doubles a blank line: when its first
-line is blank and the line emitted before it is blank (or it starts the document), it drops its
-own leading blank; likewise a trailing blank before a blank line (or the document end). This
+**Blank lines (the seam rule).** A change's new lines never double a blank line: when their first
+line is blank and the line emitted before it is blank (or it starts the document), the change drops
+that leading blank; likewise a trailing blank before a blank line (or the document end). This
 matters because deleting a section leaves its separator behind and the added section brings
-another. Given valid input texts (§4), merged text never has two blank lines in a row, never
+another. Removals that meet do the same with no new lines (two proposals each strike one sentence
+of a two-sentence paragraph, leaving the separators on both sides of it together): the blank line
+after them goes with the removal before it. Given valid input texts (§4), merged text never has two blank lines in a row, never
 starts with a blank line, and loses no paragraph break any input had.
 
 Expected results from the current proposals (in `fixtures/birthday-party-2027/combos.json`):

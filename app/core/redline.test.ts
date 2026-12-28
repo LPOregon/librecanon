@@ -430,6 +430,18 @@ describe("cleanPieces", () => {
   const edit = (from: number, to: number, lines: string[], id = "A"): Segment => ({ kind: "edit", base: [from, to], lines, from: [id] });
   const run = (from: number, to: number): Segment => ({ kind: "base", base: [from, to] });
 
+  it("two removals that empty a paragraph leave the next one unmarked, and the hunk stays that paragraph's", () => {
+    // The later removal carries the blank line after the paragraph (the seam rule, SPEC.md §6).
+    const segments = [run(0, 5), edit(5, 6, []), edit(6, 8, [], "B"), run(8, 9)];
+    expect(cleanPieces(base, segments)).toEqual([
+      { kind: "base", base: [0, 5] },
+      { kind: "changed", base: [5, 6], lines: [], from: ["A"] },
+      { kind: "changed", base: [6, 8], lines: [], from: ["B"] },
+      { kind: "base", base: [8, 9] },
+    ]);
+    expect(continuedParagraph(base, segments, groupHunks(segments)[0]!)).toEqual([5, 7]);
+  });
+
   it("keeps a changed sentence in its paragraph, and two changes to one paragraph in one piece", () => {
     const pieces = cleanPieces(base, [run(0, 2), edit(2, 3, ["Uno."]), run(3, 6), edit(6, 7, ["Quatre."], "B"), run(7, 9)]);
     expect(pieces).toEqual([

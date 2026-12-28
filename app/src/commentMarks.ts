@@ -4,9 +4,13 @@ export type Mark = { key: string; range: Range };
 
 /** The one place `quote` stands in `scopes`, white space aside. Struck words are tried in, then left out, as a selection may have either. */
 export function rangeOf(quote: string, scopes: readonly Element[]): Range | null {
-  const wanted = quote.replace(/\s+/g, "");
-  if (!wanted) return null;
-  for (const skip of [".meta, button", ".meta, button, del"]) {
+  const spaceless = quote.replace(/\s+/g, "");
+  if (!spaceless) return null;
+  // An unfilled blank is quoted in the square brackets the page draws round it, which are not in its text: tried last without them.
+  const skips = [".meta, button", ".meta, button, del"];
+  const tries = [spaceless, spaceless.replace(/[[\]]/g, "")].flatMap((wanted) => skips.map((skip) => [skip, wanted] as const));
+  for (const [skip, wanted] of tries) {
+    if (!wanted) continue;
     let text = "";
     const at: Array<[Text, number]> = [];
     for (const scope of scopes) {

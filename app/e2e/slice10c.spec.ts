@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseSection, mockWrites, patch, selectSentence, signIn, openMore, fullEditor, recordAction } from "./helpers";
+import { chooseSection, mockWrites, patch, proposal, selectSentence, signIn, openMore, fullEditor, recordAction } from "./helpers";
 
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
@@ -138,6 +138,28 @@ test("the popover on a Proposal page comments with the selected changed wording 
   }).toPass();
   await menu(page).getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.locator("#comment-field")).toHaveValue(/^> .+/);
+});
+
+test("a quote over an unfilled blank keeps the blank's square brackets", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party/p/4.1");
+  await expect(async () => {
+    await selectNode(page, ".doc .hunk p:has(.blank.is-empty)");
+    await expect(menu(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await menu(page).getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.locator("#comment-field")).toHaveValue(
+    /^> [^\n]*\S \[Registered members needed to nominate a member not registered with the Party\] \S[^\n]*\n*$/,
+  );
+  // The brackets are drawn by CSS, not text: the posted quote still finds its words.
+  await page.route("**/api/comment", (route) => route.fulfill({ status: 201, json: { ok: true, id: 900, dataVersion: 2 } }));
+  const quote = "no fewer than [Registered members needed to nominate a member not registered with the Party] registered members";
+  await patch(page, (json) => {
+    proposal(json, "4.1").comments.push({ id: 900, by: "Jon Bell", createdAt: "2027-01-02T00:00:00Z", quote, body: "Why this number?" });
+  });
+  await page.goto("/#/birthday-party/text");
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get("commented")?.size ?? 0)).toBe(1);
 });
 
 test("pressing Escape twice on typed wording never deletes the draft", async ({ page }) => {

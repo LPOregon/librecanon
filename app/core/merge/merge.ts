@@ -124,15 +124,26 @@ function applySeams(base: string[], segments: Segment[]): Segment[] {
       last = "?";
       return;
     }
-    if (s.kind === "edit" && s.base[0] === s.base[1] && s.lines.length) {
-      if (s.lines[0] === "" && (last === "" || last === null)) s.lines = s.lines.slice(1);
+    // A replacement too: beside another proposal's removal its own blank edge meets the one that removal left.
+    if (s.kind === "edit" && s.lines.length) {
+      const keep = (from: number, to?: number) => {
+        s.lines = s.lines.slice(from, to);
+        if (s.blankOwners) s.blankOwners = s.blankOwners.slice(from, to);
+      };
+      if (s.lines[0] === "" && (last === "" || last === null)) keep(1);
       const next = s.lines.length && s.lines[s.lines.length - 1] === "" ? firstAfter(k + 1) : "?";
-      if (next === "" || next === null) s.lines = s.lines.slice(0, -1);
+      if (next === "" || next === null) keep(0, -1);
+    }
+    // Removals that meet (two proposals each strike part of one paragraph) leave its two separators together: the later one goes with the removal before it.
+    const prev = segments[k - 1];
+    if (s.kind === "base" && base[s.base[0]] === "" && (last === "" || last === null) && prev?.kind === "edit") {
+      prev.base = [prev.base[0], s.base[0] + 1];
+      s.base = [s.base[0] + 1, s.base[1]];
     }
     const lines = linesOf(s);
     if (lines.length) last = lines[lines.length - 1]!;
   });
-  return segments;
+  return segments.filter((s) => s.kind !== "base" || s.base[0] < s.base[1]);
 }
 
 export const tokens = (line: string): string[] => line.split(/( +)/).filter(Boolean);

@@ -2,7 +2,7 @@
 import { editsOf } from "./merge/difflib";
 import { tokens, type Edit, type Segment } from "./merge/merge";
 import { blocksOf, HEADING, plainLine, startsBlock } from "./outline";
-import { editBlocks, gathered, lineParts, paragraphsOf, type BlankPart, type DiffPart } from "./redline";
+import { editBlocks, gathered, lineParts, paragraphsOf, struckEnd, type BlankPart, type DiffPart } from "./redline";
 
 export type OwnedPart = { change: "same" | "del" | "ins"; tokens: BlankPart[]; owners: string[] };
 
@@ -222,7 +222,7 @@ export function drawnBlocks(
         sentence(n, [base[n]!, ...sides.map((side) => side.line)], parts);
       }
     } else {
-      const old = base.slice(start, end);
+      const old = base.slice(start, struckEnd(base, s));
       if (structural([...old, ...s.lines])) alone(...structuralBlocks(old, s));
       else {
         const starts = [old[0], s.lines[0]].some((l) => l !== undefined && startsBlock(l, base[start - 1]));

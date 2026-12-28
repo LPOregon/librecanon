@@ -191,6 +191,13 @@ export function contentStart(base: string[], h: Hunk): number {
 
 const HEADING_LINE = /^#{2,3} /;
 
+/** Where a removal's words end: it may take the blank line after them along (the seam rule, SPEC.md §6), and that line is no part of the paragraph. */
+export function struckEnd(base: string[], s: Segment): number {
+  let end = s.base[1];
+  if (s.kind === "edit" && !s.lines.length) while (end > s.base[0] + 1 && !base[end - 1]!.trim()) end--;
+  return end;
+}
+
 const hasWords = (lines: string[]): boolean => lines.some((l) => l.trim() !== "");
 
 /** The first heading a change removes (marker stripped), to name a removed passage by. */
@@ -267,6 +274,9 @@ export function cleanPieces(base: string[], segments: Segment[]): CleanPiece[] {
       };
     };
     const edge = (l: string | undefined) => !!l?.trim() && !HEADING_LINE.test(l);
+    // The paragraph after a removal is its own once a later removal at the same place took the blank line between them.
+    const breakAfter = (at: number, s: Applied) =>
+      cuts.some((c) => c.at === at && c.s.base[0] >= s.base[1] && base.slice(...c.s.base).some((l) => !l.trim()));
     const spans: Array<{ a: number; b: number; by: Set<Applied> }> = [];
     const attached = new Set<Applied>();
     for (const block of blocksOf(merged, 0, merged.length)) {
@@ -277,7 +287,8 @@ export function cleanPieces(base: string[], segments: Segment[]): CleanPiece[] {
         if (attached.has(s) && !s.lines.length) continue; // a removal marks one paragraph, not both its neighbours
         if (
           (a < at && at < b) ||
-          (block.kind === "para" && ((at === b && edge(base[s.base[0]])) || (a === at + s.lines.length && edge(base[s.base[1] - 1]))))
+          (block.kind === "para" &&
+            ((at === b && edge(base[s.base[0]])) || (a === at + s.lines.length && edge(base[s.base[1] - 1]) && !breakAfter(at, s))))
         ) {
           by.add(s);
           attached.add(s);
@@ -404,14 +415,14 @@ function addsTo(base: string[], s: Segment): [number, number] | null {
 function paragraphOf(base: string[], s: Segment): [number, number] | null {
   const adds = addsTo(base, s);
   if (adds || s.kind !== "edit" || s.base[0] === s.base[1] || s.lines.some((l) => HEADING_LINE.test(l))) return adds;
-  const [start, end] = s.base;
+  const [start, end] = [s.base[0], struckEnd(base, s)];
   const para = paragraphAt(base, start);
   return para && end <= para[1] && end - start < para[1] - para[0] ? para : null;
 }
 
 /** Whether a change lies inside a paragraph: at either edge, an insertion does only by adding to it. */
 function within(base: string[], s: Segment, [from, to]: [number, number]): boolean {
-  const [start, end] = s.base;
+  const [start, end] = [s.base[0], struckEnd(base, s)];
   if (start < from || end > to) return false;
   return start < end || (start > from && start < to) || addsTo(base, s)?.[0] === from;
 }
