@@ -91,6 +91,20 @@ describe("decide: skipped, first sight, wait", () => {
   it("a given-up release stays given up", () => {
     expect(run({ skipped: "unhealthy after deploy" })).toMatchObject({ action: "none", reason: "given up: unhealthy after deploy" });
   });
+  it.each([
+    ["security", true, 2 * DAY],
+    ["routine", false, 7 * DAY],
+  ])("a give-up of a %s release lapses, not a moment early", (_n, security, lapse) => {
+    const skipped = new Date(t0).toISOString();
+    const at = (now: number) => run({ skipped, release: release({ security }), firstSeen: t0 - 30 * DAY, now });
+    expect(at(t0 + lapse - 1)).toMatchObject({ action: "none", reason: "given up: " + skipped });
+    expect(at(t0 + lapse)).toMatchObject({ action: "deploy", reason: "due" });
+  });
+  it("a give-up whose time cannot be read never lapses", () => {
+    // Date.parse alone reads the last three as dates in 2001
+    for (const skipped of ["", "x", "2026-13-45T00:00:00.000Z", "1", "unhealthy 1", "2001-01-01"])
+      expect(run({ skipped, now: t0 + 1000 * DAY }), skipped).toMatchObject({ action: "none", reason: "given up: " + skipped });
+  });
   it("first sight is remembered", () => {
     expect(run({ firstSeen: null })).toMatchObject({ action: "remember" });
   });
@@ -224,6 +238,8 @@ describe("additive", () => {
       "CREATE TABLE IF NOT EXISTS t (x TEXT)",
       "INSERT INTO t VALUES (1) ON CONFLICT DO UPDATE SET x = 2",
       "  UPDATE t SET y = 1  \n",
+      "UPDATE t -- why\n SET y = 1",
+      "INSERT INTO t VALUES ('x--y')",
     ])
       expect(additive(s), s).toBe(true);
   });
@@ -247,6 +263,14 @@ describe("additive", () => {
       "REPLACE INTO t VALUES (1)",
       "UPDATE OR REPLACE t SET y = 1",
       "INSERT OR\nREPLACE INTO t VALUES (1)",
+      "UPDATE OR -- c\n REPLACE t SET y = 1",
+      "UPDATE t SET y = 'x--y' WHERE 1 DROP",
+      "CREATE TABLE [a'] (k TEXT UNIQUE ON CONFLICT -- '\n REPLACE)",
+      'CREATE TABLE `a"` (k TEXT UNIQUE ON CONFLICT -- "\n REPLACE)',
+      "UPDATE t SET y = 1 -- DROP",
+      "CREATE TABLE t (x TEXT UNIQUE ON CONFLICT REPLACE)",
+      "CREATE TABLE t (x TEXT UNIQUE ON -- c\n CONFLICT\n REPLACE)",
+      "CREATE TABLE t (x TEXT DEFAULT '--', y TEXT UNIQUE ON CONFLICT -- c\n REPLACE)",
       "ATTACH DATABASE 'x' AS y",
       "CREATE TEMP TABLE t (x TEXT)",
       "ALTER TABLE t\n  RENAME COLUMN a TO b",

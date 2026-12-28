@@ -28,13 +28,16 @@ export const HOUR = 3_600_000;
 export const WAIT = Object.freeze({ routine: 7 * 24 * HOUR, steps: 14 * 24 * HOUR, security: 48 * HOUR });
 
 const FORMS = /^(CREATE\s+(UNIQUE\s+)?INDEX|CREATE\s+TABLE|ALTER\s+TABLE\s+\S+\s+ADD\s+COLUMN|INSERT\s+INTO|UPDATE)\s/i;
-// `;` (the splitter cuts only at a line end), `/*` (hides a word break), OR REPLACE (deletes the row it replaces), DROP, RENAME, DELETE FROM.
-// A guard against mistakes, not against a hostile publisher. Plain DELETE passes: `ON DELETE CASCADE`.
-const FORBIDDEN = /;|\/\*|\bOR\s+REPLACE\b|\bDROP\b|\bRENAME\b|\bDELETE\s+FROM\b/i;
+// `;` (the splitter cuts only at a line end), `/*` (hides a word break), OR REPLACE and ON CONFLICT REPLACE (delete the row they replace),
+// DROP, RENAME, DELETE FROM. A guard against mistakes, not against a hostile publisher. Plain DELETE passes: `ON DELETE CASCADE`.
+const FORBIDDEN = /;|\/\*|\b(OR|ON\s+CONFLICT)\s+REPLACE\b|\bDROP\b|\bRENAME\b|\bDELETE\s+FROM\b/i;
+// A `--` comment can split those words; matching a quoted string or name first keeps a `--` inside one.
+const COMMENT = /('[^']*'|"[^"]*"|`[^`]*`|\[[^\]]*\])|--[^\n]*/g;
 
 export function additive(statement: string): boolean {
   const s = statement.trim();
-  return FORMS.test(s) && !FORBIDDEN.test(s);
+  // Raw too, so a quote this misreads cannot hide what follows it.
+  return FORMS.test(s) && !FORBIDDEN.test(s) && !FORBIDDEN.test(s.replace(COMMENT, "$1 "));
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
@@ -94,7 +97,7 @@ export function parseVersion(v: string | null): [number, number, number] | null 
   return n.length === 3 && n.every(Number.isSafeInteger) ? [n[0]!, n[1]!, n[2]!] : null;
 }
 
-const higher = (a: number[], b: number[]) => {
+export const higher = (a: number[], b: number[]) => {
   const i = a.findIndex((n, k) => n !== b[k]);
   return i >= 0 && a[i]! > b[i]!;
 };
@@ -117,7 +120,12 @@ export function decide(i: {
     if (!next || !higher(next, running)) return none("up to date");
   }
   // A fresh site has nothing a bad release could harm (it answers 503 already), and its KV namespace may be an old instance's: no give-up applies.
-  if (i.skipped !== null && !fresh) return none("given up: " + i.skipped);
+  if (i.skipped !== null && !fresh) {
+    const since = Date.parse(i.skipped);
+    const lapsed = i.now >= since + (i.release.security ? WAIT.security : WAIT.routine);
+    // Date.parse reads almost any text with a digit as a date: only the exact form run.ts writes can lapse, anything else stays given up.
+    if (!lapsed || new Date(since).toISOString() !== i.skipped) return none("given up: " + i.skipped);
+  }
   if (!fresh) {
     // A first-seen time that is not a finite number restarts the wait: fail closed.
     if (typeof i.firstSeen !== "number" || !Number.isFinite(i.firstSeen)) return { action: "remember", reason: "first seen", steps: [] };

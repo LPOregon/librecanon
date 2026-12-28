@@ -1,6 +1,19 @@
 import type { D1 } from "../worker/d1";
 import { api, deploy, deployed, startUpload, uploadBucket, uploadVersion, type Api } from "./cloudflare";
-import { additive, decide, flatName, parseRelease, type Release, type SchemaStep, type SiteFile, type Upload } from "./policy";
+import {
+  additive,
+  decide,
+  flatName,
+  FRESH,
+  higher,
+  parseRelease,
+  parseVersion,
+  WAIT,
+  type Release,
+  type SchemaStep,
+  type SiteFile,
+  type Upload,
+} from "./policy";
 
 export type Env = {
   CF_ACCOUNT_ID: string;
@@ -36,7 +49,7 @@ export type Deps = { fetch: typeof fetch; now: () => number; sleep: (ms: number)
 
 const TRIES = 6;
 const TRY_GAP = 5000;
-const GIVE_UP = 3; // rollbacks of one release, and failed runs in a row, before it is given up or the operator is told
+const GIVE_UP = 3; // rollbacks of one release, and failed runs in a row, before it is given up for a time (`decide`) or the operator is told
 const BUCKET_FILES = 10; // site files per Step: each is a feed fetch, and a Step has 50 subrequests
 const MAX_FILE = 8 * 1024 * 1024; // no file of a release is larger: a Worker module is limited to 3 MiB (Free) or 10 MiB, a site file to 25 MiB
 const SEEN_TTL = 90 * 24 * 3600; // seconds a first sight of a list is kept: a list not deployed by then is waited for again
@@ -44,7 +57,7 @@ const SEEN_TTL = 90 * 24 * 3600; // seconds a first sight of a list is kept: a l
 // One run's subrequests in the parent, counted pessimistically (KV and D1 too; the Steps are their own invocations, plan Decision 12).
 // The worst case is a deploy that fails its health check and is rolled back:
 //   KV 12      get last, pending, seen, skip; put seen (its 90 days start again), put pending, put pending again (rollingBack);
-//              get tries, put tries, put skip; delete pending; put last
+//              get tries, put skip, delete tries; delete pending; put last
 //   feed 3     release.json: GitHub redirects a releases/latest/download link twice (to /releases/download/<tag>/ and on to the
 //              asset host), and each hop is a subrequest
 //   health 8   before the release, the six tries, once after the rollback
@@ -102,7 +115,13 @@ export async function runStep(env: Env, job: Job, deps: Deps): Promise<string> {
     // Each step is one batch with its schema_steps row; they run in order and the first failure stops the job, so nothing later is applied.
     for (const s of job.steps) {
       const insert = env.DB.prepare("INSERT INTO schema_steps (id, applied_at) VALUES (?, ?)").bind(s.id, at);
-      await env.DB.batch([...s.sql.map((sql) => env.DB.prepare(sql)), insert]);
+      try {
+        await env.DB.batch([...s.sql.map((sql) => env.DB.prepare(sql)), insert]);
+      } catch (e) {
+        // D1's text can quote row values, and this error is stored and logged: only the result code leaves, never D1's text or a `cause`.
+        const code = message(e).match(/SQLITE_[A-Z_]+/g); // the last one: D1 puts its code after what it quotes
+        throw new Error(`step ${s.id} failed (${code?.at(-1) ?? "database error"})`);
+      }
     }
     return "";
   }
@@ -193,16 +212,25 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
   // `counted` is the second case: the run that asked for the rollback ended as an error and has already counted the failure.
   async function rolledBack(p: Pending, counted = false): Promise<Outcome> {
     const tries = (Number(await env.STATE.get(`tries:${p.version}`)) || 0) + 1;
-    // If the skip or the delete below fails after this write, the next run counts this rollback again: a release is then given up
-    // one rollback sooner, never later. Another subrequest to make it exact is not available, a run's budget is exactly 50 (above).
-    await env.STATE.put(`tries:${p.version}`, String(tries));
     // A site that answered before the release and not after it is the release's fault: give it up at once.
     // A site that was already down is retried, up to GIVE_UP rollbacks.
-    if (p.before || tries >= GIVE_UP) await env.STATE.put(`skip:${p.version}`, at);
+    if (p.before || tries >= GIVE_UP) {
+      // The give-up lapses (`decide`), and the count starts again with it. In this order, so a failed write never loses the count.
+      await env.STATE.put(`skip:${p.version}`, at);
+      await env.STATE.delete(`tries:${p.version}`);
+    } else await env.STATE.put(`tries:${p.version}`, String(tries));
+    // If this delete fails, the next run counts this rollback again: a release is then given up one rollback sooner, never later.
+    // Another subrequest to make it exact is not available, a run's budget is exactly 50 (above).
     await env.STATE.delete("pending");
     await measure(); // the earlier version may not answer either
     return { outcome: "rolled back", reason: `${p.version} failed its health check and was rolled back`, counted };
   }
+
+  // The updater is never replaced backwards; a commit build of it has no order and counts as older.
+  const newer = (version: string) => {
+    const own = parseVersion(deps.self);
+    return !own || higher(parseVersion(version)!, own);
+  };
 
   // The updater is replaced last and only on a healthy site; a failure here leaves the app release as it was.
   async function updateUpdater(a: Api, release: Release): Promise<string | null> {
@@ -265,7 +293,7 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
     if (!(await healthyAt(p.version))) return rollBack(a, p);
     await env.STATE.delete("pending");
     st.healthy = true;
-    const failed = release && deps.self !== release.version ? await updateUpdater(a, release) : null;
+    const failed = release && newer(release.version) ? await updateUpdater(a, release) : null;
     return { outcome: "deployed", reason: `${p.version} is deployed${failed ? `; updating the updater failed: ${failed}` : ""}` };
   }
 
@@ -318,7 +346,9 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
         },
       );
     const seenKey = `seen:${await sha256(bytes)}`;
-    const seenAt = await env.STATE.get(seenKey);
+    // A fresh site takes its list at once, so that sight counts as served: a first self-update that fails is retried on the next run.
+    // The write below takes the place of this read, so the run spends no more.
+    const seenAt = h.engine === FRESH ? new Date(deps.now() - WAIT.steps).toISOString() : await env.STATE.get(seenKey);
     const firstSeen = Date.parse(seenAt ?? "");
     // Written again as it was, so its 90 days start again: a list that waits, or a standing notice, must not clear because this expired.
     if (seenAt && !Number.isNaN(firstSeen)) {
@@ -342,13 +372,23 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
     if (d.action === "reinstall") return { outcome: "reinstall", reason: d.reason };
     if (d.action === "error") return { outcome: "error", reason: d.reason };
     if (d.action === "deploy") return deployRelease(a, release, d.steps, h.ok);
-    if (h.ok && h.engine === release.version && deps.self !== release.version) {
+    if (h.ok && h.engine === release.version && newer(release.version)) {
+      // Unlike the update that follows a deploy, nothing here says this is the list the site took: it waits like a release.
+      if (Number.isNaN(firstSeen)) {
+        await env.STATE.put(seenKey, at, { expirationTtl: SEEN_TTL });
+        return { outcome: "remembered", reason: "first seen" };
+      }
+      const due = firstSeen + (release.security ? WAIT.security : WAIT.routine);
+      if (!(deps.now() >= due)) return { outcome: "none", reason: "waiting until " + new Date(due).toISOString() };
       const failed = await updateUpdater(a, release);
       return failed
         ? { outcome: "error", reason: `updating the updater failed: ${failed}` }
         : { outcome: "deployed", reason: `the updater was brought to ${release.version}` };
     }
-    return { outcome: "none", reason: d.reason, gaveUp: d.reason.startsWith("given up: ") };
+    const gaveUp = d.reason.startsWith("given up: ");
+    // A list first shown while its version is given up starts its wait now, not when the give-up lapses.
+    if (gaveUp && Number.isNaN(firstSeen)) await env.STATE.put(seenKey, at, { expirationTtl: SEEN_TTL });
+    return { outcome: "none", reason: d.reason, gaveUp };
   }
 
   let o: Outcome;

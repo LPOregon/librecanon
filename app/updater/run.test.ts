@@ -507,6 +507,7 @@ describe("a release that is due", () => {
 
   it("an up-to-date app still brings the updater along", async () => {
     const h = harness({ running: "v1.2.4" });
+    h.seen(8);
     const last = await h.run();
     expect(last.outcome).toBe("deployed");
     expect(last.reason).toMatch(/updater/);
@@ -530,6 +531,71 @@ describe("a release that is due", () => {
     const h = harness({ running: "v1.2.4", self: "v1.2.4" });
     expect((await h.run()).outcome).toBe("none");
     expect(h.posts()).toEqual([]);
+    expect(h.keys("seen:")).toEqual([]);
+  });
+
+  it("a list never seen does not replace the updater: it is remembered and waits", async () => {
+    const h = harness({ running: "v1.2.4" });
+    expect(await h.run()).toMatchObject({ outcome: "remembered", reason: "first seen" });
+    const key = "seen:" + sha(h.w.files.get("release.json")!);
+    expect(h.kv.get(key)).toBe(new Date(T0).toISOString());
+    expect(h.ttls.get(key)).toBe(90 * 24 * 3600);
+    expect(h.posts()).toEqual([]);
+  });
+
+  it.each([
+    [false, 6, 1],
+    [true, 1, 1],
+  ])("the updater waits for the list (security %s, seen %i days ago)", async (security, days, left) => {
+    const h = harness({ running: "v1.2.4", feed: { security } });
+    h.seen(days);
+    const reason = "waiting until " + new Date(T0 + left * DAY).toISOString();
+    expect(await h.run()).toMatchObject({ outcome: "none", reason });
+    expect(h.posts()).toEqual([]);
+  });
+
+  it("a security list replaces the updater after 48 hours", async () => {
+    const h = harness({ running: "v1.2.4", feed: { security: true } });
+    h.seen(2);
+    expect((await h.run()).outcome).toBe("deployed");
+    expect(h.live.upd.engine).toBe("v1.2.4");
+  });
+
+  it("an updater that is a commit build counts as older than a release", async () => {
+    const h = harness({ running: "v1.2.4", self: "abc123" });
+    h.seen(8);
+    expect((await h.run()).outcome).toBe("deployed");
+    expect(h.live.upd.engine).toBe("v1.2.4");
+  });
+
+  it("an updater higher than the list is not taken backwards, and nothing is recorded", async () => {
+    const h = harness({ running: "v1.2.4", self: "v1.10.0" });
+    expect(await h.run()).toMatchObject({ outcome: "none", reason: "up to date" });
+    expect(h.posts()).toEqual([]);
+    expect(h.keys("seen:")).toEqual([]);
+  });
+
+  it("an app deploy does not take a higher updater backwards", async () => {
+    const h = harness({ self: "v1.10.0" });
+    h.seen(8);
+    expect((await h.run()).outcome).toBe("deployed");
+    expect(h.posts().some((c) => c.path.startsWith("/scripts/upd/"))).toBe(false);
+  });
+
+  it("after a failed self-update, a different list of that version waits; the one that waited is retried", async () => {
+    const h = harness();
+    h.seen(8);
+    h.w.cf = (c) => (c.method === "POST" && c.path.startsWith("/scripts/upd/versions") ? new Response("no", { status: 500 }) : null);
+    expect((await h.run()).outcome).toBe("deployed");
+    h.w.cf = undefined;
+    h.calls.length = 0;
+    const waited = h.w.files.get("release.json")!;
+    h.w.files.set("release.json", JSON.stringify({ ...h.f.release, note: "another list" }));
+    expect((await h.run()).outcome).toBe("remembered");
+    expect(h.posts()).toEqual([]);
+    h.w.files.set("release.json", waited);
+    expect((await h.run()).outcome).toBe("deployed");
+    expect(h.live.upd.engine).toBe("v1.2.4");
   });
 
   it("a failed updater upload after a good app deploy is recorded as deployed", async () => {
@@ -586,9 +652,36 @@ describe("database steps", () => {
       if (++batches === 1) throw new Error("D1_ERROR: first step failed");
       return real(stmts);
     };
-    expect((await h.run()).reason).toMatch(/first step failed/);
+    expect((await h.run()).reason).toBe("step 0001-add-a failed (database error)");
     expect(batches).toBe(1);
     expect(h.db.batches).toEqual([]);
+  });
+
+  it.each([
+    ["SQLITE_CONSTRAINT", ": SQLITE_CONSTRAINT"],
+    ["SQLITE_TOOBIG", " 'SQLITE_X': SQLITE_TOOBIG"], // a code-like word in a quoted value comes before D1's own
+    ["database error", ""],
+  ])("a failing step records and logs its id and %s, never D1's text, which can quote a row", async (cls, code) => {
+    const h = harness({ feed: { steps: [step1] } });
+    h.seen(15);
+    const hex = sha("someone@example.org");
+    h.db.batch = async () => {
+      throw new Error(`D1_ERROR: UNIQUE constraint failed: members.fingerprint '${hex}'${code}`);
+    };
+    const returned: string[] = [];
+    const entry = {
+      fetch: (async (url: string, init: RequestInit) => {
+        const res = await answerStep(h.env, new Request(url, init), h.deps);
+        returned.push(await res.clone().text());
+        return res;
+      }) as unknown as typeof fetch,
+    };
+    const last = await run(h.env, (job) => callStep(entry, job), h.deps);
+    const reason = `step ${step1.id} failed (${cls})`;
+    expect(last).toMatchObject({ outcome: "error", reason });
+    expect(returned[0]).toBe(reason);
+    for (const text of [returned.join(), JSON.stringify(last), h.kv.get("last")!, ...h.logs]) expect(text).not.toContain(hex);
+    expect(h.logs.some((l) => l.includes(reason))).toBe(true);
   });
 
   it("a Step job with a statement that is not additive applies nothing", async () => {
@@ -614,7 +707,7 @@ describe("database steps", () => {
     h.db.failBatch = true;
     const last = await h.run();
     expect(last.outcome).toBe("error");
-    expect(last.reason).toMatch(/boom/);
+    expect(last.reason).toBe("step 0001-add-a failed (database error)");
     expect(h.cf()).toEqual([
       "GET /scripts/app/deployments",
       "GET /scripts/app/versions/app-old",
@@ -694,8 +787,8 @@ describe("after the deployment", () => {
     expect(back.json!.versions).toEqual([{ version_id: "app-old", percentage: 100 }]);
     expect(back.json!.annotations).toEqual({ "workers/message": "rollback from v1.2.4" });
     expect(h.live.app.id).toBe("app-old");
-    expect(h.kv.get("skip:v1.2.4")).toBeTruthy();
-    expect(h.kv.get("tries:v1.2.4")).toBe("1");
+    expect(h.kv.get("skip:v1.2.4")).toBe(new Date(T0).toISOString());
+    expect(h.keys("tries:")).toEqual([]);
     expect(h.kv.has("pending")).toBe(false);
     expect(h.posts().some((c) => c.path.startsWith("/scripts/upd/"))).toBe(false);
     expect(h.sleeps).toEqual([5000, 5000, 5000, 5000, 5000]); // 6 tries, 5 s apart
@@ -767,7 +860,7 @@ describe("after the deployment", () => {
     expect(h.keys("skip:")).toEqual([]);
     expect(h.kv.get("tries:v1.2.4")).toBe("2");
     expect(await h.run()).toMatchObject({ outcome: "rolled back", failures: 3 });
-    expect(h.kv.get("tries:v1.2.4")).toBe("3");
+    expect(h.keys("tries:")).toEqual([]);
     expect(h.kv.get("skip:v1.2.4")).toBeTruthy();
     expect(h.db.row?.notice).toBe("failing");
     h.calls.length = 0;
@@ -803,6 +896,89 @@ describe("after the deployment", () => {
     expect(next.outcome).toBe("none");
     expect(next.reason).toMatch(/^given up: /);
     expect(h.db.row).toEqual({ notice: "rolled back", version: "v1.2.4" });
+  });
+
+  it.each([
+    ["security", true, 2],
+    ["routine", false, 7],
+  ])("a given-up %s release is tried again after its time, and one that works clears the notice", async (_n, security, days) => {
+    const h = harness({ feed: { security } });
+    h.seen(8);
+    h.badAfter();
+    await h.run();
+    h.w.health = (d) => ({ status: 200, body: { engine: d.engine } });
+    h.deps.now = () => T0 + days * DAY - 1;
+    expect((await h.run()).reason).toMatch(/^given up: /);
+    expect(h.db.row?.notice).toBe("rolled back");
+    h.deps.now = () => T0 + days * DAY;
+    expect(await h.run()).toMatchObject({ outcome: "deployed", version: "v1.2.4" });
+    expect(h.db.row).toEqual({ notice: null, version: "v1.2.4" });
+  });
+
+  it("a list first shown while its version is given up starts its wait then, not when the give-up lapses", async () => {
+    const h = harness();
+    h.seen(8);
+    h.badAfter();
+    await h.run();
+    h.w.health = (d) => ({ status: 200, body: { engine: d.engine } });
+    h.w.files.set("release.json", h.w.files.get("release.json")! + "\n"); // other bytes, the same release
+    h.deps.now = () => T0 + DAY;
+    expect((await h.run()).reason).toMatch(/^given up: /);
+    h.deps.now = () => T0 + 8 * DAY;
+    expect(await h.run()).toMatchObject({ outcome: "deployed", version: "v1.2.4" });
+  });
+
+  it("a lapsed release that fails again on a site that answered is given up again at once, from the new time", async () => {
+    const h = harness();
+    h.seen(8);
+    h.badAfter();
+    await h.run();
+    expect(await h.run()).toMatchObject({ outcome: "none", failures: 0 }); // the runs in between end the count of failures in a row
+    const again = T0 + 7 * DAY;
+    h.deps.now = () => again;
+    expect(await h.run()).toMatchObject({ outcome: "rolled back", failures: 1 });
+    expect(h.live.app.id).toBe("app-old");
+    expect(h.kv.get("skip:v1.2.4")).toBe(new Date(again).toISOString());
+    expect(h.db.row).toEqual({ notice: "rolled back", version: "v1.2.4" });
+    h.deps.now = () => again + 7 * DAY - 1;
+    expect(await h.run()).toMatchObject({ outcome: "none", failures: 0 });
+  });
+
+  it("a lapsed release on a site that is down has its three rollbacks again", async () => {
+    const h = harness();
+    h.seen(8);
+    h.alwaysDown();
+    for (let i = 0; i < 3; i++) await h.run();
+    const first = h.kv.get("skip:v1.2.4");
+    expect(first).toBeTruthy();
+    h.deps.now = () => T0 + 7 * DAY;
+    for (const tries of ["1", "2"]) {
+      expect((await h.run()).outcome).toBe("rolled back");
+      expect(h.kv.get("tries:v1.2.4")).toBe(tries);
+      expect(h.kv.get("skip:v1.2.4")).toBe(first);
+    }
+    expect((await h.run()).outcome).toBe("rolled back");
+    expect(h.keys("tries:")).toEqual([]);
+    expect(h.kv.get("skip:v1.2.4")).toBe(new Date(T0 + 7 * DAY).toISOString());
+    expect((await h.run()).reason).toMatch(/^given up: /);
+  });
+
+  it("a give-up that could not be written does not lose the count of rollbacks", async () => {
+    const h = harness();
+    h.seen(8);
+    h.alwaysDown();
+    await h.run();
+    await h.run();
+    const put = h.env.STATE.put;
+    h.env.STATE.put = async (k, v, o) => {
+      if (k.startsWith("skip:")) throw new Error("KV put failed");
+      return put(k, v, o);
+    };
+    expect((await h.run()).outcome).toBe("error");
+    expect(h.kv.get("tries:v1.2.4")).toBe("2");
+    h.env.STATE.put = put;
+    expect((await h.run()).outcome).toBe("rolled back"); // the pending record finishes it
+    expect(h.kv.get("skip:v1.2.4")).toBeTruthy();
   });
 
   it("a newer release replaces a given-up one and clears its notice", async () => {
@@ -843,7 +1019,7 @@ describe("a run that does not finish", () => {
     expect((await h.run()).outcome).toBe("rolled back");
     expect(h.live.app.id).toBe("app-old");
     expect(h.kv.has("pending")).toBe(false);
-    expect(h.kv.get("tries:v1.2.4")).toBe("1");
+    expect(h.keys("tries:")).toEqual([]);
     expect(h.kv.get("skip:v1.2.4")).toBeTruthy(); // the site answered before the release: given up at once
     expect(h.events).not.toContain("feed:release.json"); // the run ended with the verdict
   });
@@ -924,7 +1100,7 @@ describe("a run that does not finish", () => {
     // the run that was answered 502 already counted this rollback as a failure: it is one failure, not two
     expect(await h.run()).toMatchObject({ outcome: "rolled back", failures: 1, version: "v1.2.4", healthy: true });
     expect(h.posts()).toEqual([]); // nothing is deployed again
-    expect(h.kv.get("tries:v1.2.4")).toBe("1");
+    expect(h.keys("tries:")).toEqual([]);
     expect(h.kv.get("skip:v1.2.4")).toBeTruthy(); // the site answered before the release: given up at once
     expect(h.kv.has("pending")).toBe(false);
     expect(h.db.row).toEqual({ notice: "rolled back", version: "v1.2.4" });
@@ -1391,10 +1567,15 @@ describe("answerStep", () => {
 
   it("answers 500 'unknown error' when what threw was not an Error, and never the thrown value", async () => {
     const h = harness();
-    h.db.batch = async () => {
+    h.deps.fetch = async () => {
       throw `${TOKEN} is not an Error`;
     };
-    const res = await answerStep(h.env, post(JSON.stringify({ kind: "steps", steps: [step1] })), h.deps);
+    const upload = h.f.release.app;
+    const res = await answerStep(
+      h.env,
+      post(JSON.stringify({ kind: "version", script: "app", upload, version: "v1.2.4", inherit: [] })),
+      h.deps,
+    );
     expect(res.status).toBe(500);
     expect(await res.text()).toBe("unknown error");
   });
@@ -1416,13 +1597,23 @@ describe("a fresh site (the placeholder setup installs)", () => {
   // the placeholder answers 503; every deployed release answers 200 with its own engine
   const placeholder = (h: H) => (h.w.health = (d) => ({ status: d.engine === "none" ? 503 : 200, body: { engine: d.engine } }));
 
-  it("deploys at once, with no first sight and no wait, and records that the site was down before", async () => {
+  it("deploys at once, with no wait, and records the list's first sight as already served", async () => {
     const h = harness({ running: "none", feed: { version: "v1.0.0" } });
     placeholder(h);
     expect(await h.run()).toMatchObject({ outcome: "deployed", failures: 0, healthy: true, version: "v1.0.0" });
-    expect(h.keys("seen:")).toEqual([]);
+    expect(h.kv.get("seen:" + sha(h.w.files.get("release.json")!))).toBe(new Date(T0 - 14 * DAY).toISOString());
     expect(h.live.app.engine).toBe("v1.0.0");
     expect(JSON.parse(h.kv.get("pending") ?? "null")).toBeNull(); // judged and cleared
+  });
+
+  it("a first self-update that fails is retried on the next run", async () => {
+    const h = harness({ running: "none" });
+    placeholder(h);
+    h.w.cf = (c) => (c.method === "POST" && c.path.startsWith("/scripts/upd/versions") ? new Response("no", { status: 500 }) : null);
+    expect((await h.run()).reason).toMatch(/updating the updater failed/);
+    h.w.cf = undefined;
+    expect(await h.run()).toMatchObject({ outcome: "deployed", reason: "the updater was brought to v1.2.4" });
+    expect(h.live.upd.engine).toBe("v1.2.4");
   });
 
   it("a release that fails its health check rolls back to the placeholder's version and says so", async () => {
