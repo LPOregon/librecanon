@@ -3,7 +3,7 @@ import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank, subUni
 import { boundWording, isDecided, mannerText, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
-import { toDecide } from "./meeting";
+import { shortOfSigners, toDecide } from "./meeting";
 import { formalStatement, renumberingStatement } from "./notice";
 import { heldNow } from "./proposalView";
 import { decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
@@ -11,7 +11,7 @@ import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
 import { headingContext, paragraphPassages, plainBlanks, type ParagraphPassage } from "./redline";
 import type { CitationWarning } from "./structuralCitations";
-import type { AcceptedRationale, EditionDoc, FrozenPassage, SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import type { AcceptedRationale, EditionDoc, FrozenPassage, SetConfig, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
 import type { EditionExtras } from "./edition";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
@@ -217,7 +217,7 @@ export function publicationFieldProblems(set: SetSnapshot): Array<{ id: string; 
   });
 }
 
-/** The package members that are behind the current text: the Report and Notice refuse while any exist (committed text only, SPEC §8). */
+/** The package members that are on an earlier text: the Report and Notice refuse while any exist (committed text only, SPEC §8). */
 export const behindInPackage = (set: SetSnapshot): SnapProposal[] => packageList(set).filter((p) => p.behind);
 
 /** The title the set's configuration gives a document; its id when it gives none. */
@@ -432,10 +432,13 @@ export function conflictGroups(set: SetSnapshot, report: Pick<ReturnType<typeof 
 }
 
 /** Where the committee's work stands (SPEC §18), what the report holds by status, and what is still to decide, amendments counted apart. */
-export function standingOf(set: SetSnapshot, today?: string) {
+export function standingOf(set: SetSnapshot, today?: string, snap?: Snapshot) {
   const top = packageList(set).filter((p) => !p.parentId);
   const amendments = set.proposals.filter((p) => p.parentId && toDecide(set, p));
-  const open = [...reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p)), ...amendments].filter((p) => !settledByText(p));
+  const unsigned = shortOfSigners(set, snap);
+  const open = [...reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p)), ...amendments].filter(
+    (p) => !settledByText(p) && !unsigned(p),
+  );
   const undecided = open.filter((p) => !heldNow(set, p, today));
   return {
     inReport: set.config.statuses
@@ -463,6 +466,7 @@ export function publishChecklist(
   packaged: ReturnType<typeof illustratedReport>,
   picks: Selection["blanks"],
   chosen?: string[],
+  snap?: Snapshot,
 ) {
   const pkg = packageList(set);
   const inPkg = new Set(pkg.map((p) => p.id));
@@ -477,11 +481,12 @@ export function publishChecklist(
     return isDecided(set, p) && def?.enables_fold === true && def.applies_to.includes("amendment");
   };
   const groups = conflictGroups(set, packaged);
+  const unsigned = shortOfSigners(set, snap);
   const open = [
     ...reportList(set).filter((p) => !inPkg.has(p.id) && !standingDecision(set, p)),
     // One that amends the package is in `unsettled`.
     ...set.proposals.filter((p) => p.parentId && !inPkg.has(topOf(p).id) && toDecide(set, p)),
-  ].filter((p) => !settledByText(p));
+  ].filter((p) => !settledByText(p) && !unsigned(p));
   return {
     wording: entries.flatMap(({ p, wordingProblem }) => (wordingProblem ? [{ p, problem: wordingProblem }] : [])),
     overlaps: groups.overlaps,

@@ -31,13 +31,13 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
   });
   await page.goto("/#/birthday-party");
   const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/birthday-party/p/${id}"]`) }).first();
-  await expect(row("4.2")).toContainText("Conflict"); // was "Conflicts with newer current main"
+  await expect(row("4.2")).toContainText("No longer fits"); // was "Conflicts with newer current main"
   await expect(row("4.2")).not.toContainText(/no changes/i);
   await expect(row("6")).not.toContainText(/no changes/i);
   await expect(row("7")).toContainText("Earlier text"); // was "Shown rebased onto current main"
   await expect(row("7")).toContainText(/Art\. VII §5(?!\.| Meetings)/); // its changes are still listed
   await expect(row("4.0")).not.toContainText("main"); // an ordinary row stays quiet
-  await expect(row("4.2").locator(".chip.is-warn", { hasText: "Conflict" })).toHaveCount(1);
+  await expect(row("4.2").locator(".chip.is-warn", { hasText: "No longer fits" })).toHaveCount(1);
   await expect(row("7").locator(".chip.is-warn")).toHaveCount(0); // it can be updated, so it is no warning
   await expect(row("6").locator(".chip.is-warn")).toHaveCount(0); // already in main needs no attention
   await expect(row("6").locator(".chip", { hasText: "Already in the adopted text" })).toHaveCount(1);
@@ -753,7 +753,7 @@ test("an admin can update a behind proposal hidden by the list filter", async ({
   await page.goto("/#/birthday-party");
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("unmatched search");
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
-  await page.getByRole("button", { name: /^Update all \d+ behind proposals?$/ }).click();
+  await page.getByRole("button", { name: /^Update all \d+ proposals? on an earlier text$/ }).click();
   await expect(page.getByRole("listitem").filter({ hasText: /#2.*Updated/ })).toBeVisible();
   expect(sent.map(({ path }) => path)).toEqual(["/api/proposal/5/rebase"]);
 });
@@ -783,7 +783,10 @@ test("the cycle picker shows the current cycle and, when chosen, an earlier one'
   await expect(page.locator(".head > h1 + .meta")).toHaveText(/^1 proposal\b/);
   await cycle.selectOption("2027");
   await expect(rowOf(page, "Z")).toHaveCount(0);
-  await expect(rowOf(page, "1")).toContainText("closed with the cycle");
+  // A closed row has no tick box, so it is found by its title link.
+  const closed = page.getByRole("listitem").filter({ has: page.locator('a.title[href="#/birthday-party/p/1"]') });
+  await expect(closed).toContainText("closed with the cycle");
+  await expect(closed.getByRole("checkbox")).toHaveCount(0);
   await expect(page.locator(".head > h1 + .meta")).toHaveText(/^18 proposals\b/);
 });
 

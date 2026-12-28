@@ -389,7 +389,7 @@ const idsIn = (line: string) => [...line.matchAll(/#([A-Za-z0-9][\w.-]*)/g)].map
 const mentions = (text: string, id: string) => new RegExp(`#${id.replace(/\./g, "\\.")}(?![\\w-]|\\.\\w)`).test(text);
 const proposalPages = () => seen.filter((s) => s.screen.startsWith("Proposal #"));
 const plainWording = () => proposalPages().filter((s) => s.screen.endsWith("Proposed wording"));
-const scopeLine = /This notice covers|Illustrated selection|Recommended proposals/;
+const scopeLine = /This notice covers|Selection from Combined|Applied in the full text|Recommended proposals/;
 
 test("the crawl reached every screen as every role", () => {
   for (const role of Object.keys(ROLES)) {

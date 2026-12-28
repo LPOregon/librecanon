@@ -173,7 +173,7 @@
           if (out.refusal.error === "forbidden" && !isAdmin && (where === "import" || where === "seed" || where === "committee")) {
             error =
               where === "committee"
-                ? "You can no longer change the date of the convention or members' meeting: your role has changed. Ask an admin."
+                ? "You can no longer change the date of the adopting meeting: your role has changed. Ask an admin."
                 : "You can no longer import or seed this set: an admin may have changed it, or your role. Ask an admin.";
             await loadSession();
             void tick().then(() => {
@@ -837,75 +837,78 @@
                   {@render cannotSignIn(p)}
                 </td>
               {/if}
-              <td data-label="Actions" class="actions">
-                {#if editing?.id === p.id}
-                  <button
-                    class="btn"
-                    disabled={busy || blocked || ((editing.kind === "name" || editing.kind === "address") && !draft.trim())}
-                    onclick={() => void saveEdit(p)}
-                  >
-                    Save
-                  </button>
-                  <button class="btn is-plain" disabled={busy} onclick={() => void closeEdit()}>Cancel</button>
-                {:else if mayAct(p)}
-                  {#if set}<button
-                      class="btn is-plain"
-                      disabled={busy || blocked}
-                      aria-label={`${p.role === null ? "Give a role to" : "Change role of"} ${p.name}`}
-                      data-edit="role"
-                      onclick={() => void edit(p, "role")}
+              <td data-label="Actions">
+                <!-- The row of buttons is a box inside the cell: a flex cell is no table cell, and its line sat off the row's. -->
+                <div class="actions">
+                  {#if editing?.id === p.id}
+                    <button
+                      class="btn"
+                      disabled={busy || blocked || ((editing.kind === "name" || editing.kind === "address") && !draft.trim())}
+                      onclick={() => void saveEdit(p)}
                     >
-                      {p.role === null ? "Give a role" : "Change role"}
-                    </button>{/if}
-                  <!-- Adding an address again re-grants what the row has: a role here, or without a set the admin flag or the founding grant. -->
-                  {#if unmatched?.has(p.id) && (set ? p.role !== null : p.admin || p.founding)}<button
-                      class="btn is-plain"
-                      disabled={busy || blocked}
-                      aria-label={`Add the address of ${p.name} again`}
-                      onclick={() => addAgain(p)}
-                    >
-                      Add address again
-                    </button>{/if}
-                  <details class="more">
-                    <summary class="btn is-plain" aria-label={`More actions for ${p.name}`}>More</summary>
-                    <div class="toolbar">
-                      <button
+                      Save
+                    </button>
+                    <button class="btn is-plain" disabled={busy} onclick={() => void closeEdit()}>Cancel</button>
+                  {:else if mayAct(p)}
+                    {#if set}<button
                         class="btn is-plain"
                         disabled={busy || blocked}
-                        aria-label={`Rename ${p.name}`}
-                        data-edit="name"
-                        onclick={() => void edit(p, "name")}
+                        aria-label={`${p.role === null ? "Give a role to" : "Change role of"} ${p.name}`}
+                        data-edit="role"
+                        onclick={() => void edit(p, "role")}
                       >
-                        Rename
-                      </button>
-                      <button
+                        {p.role === null ? "Give a role" : "Change role"}
+                      </button>{/if}
+                    <!-- Adding an address again re-grants what the row has: a role here, or without a set the admin flag or the founding grant. -->
+                    {#if unmatched?.has(p.id) && (set ? p.role !== null : p.admin || p.founding)}<button
                         class="btn is-plain"
                         disabled={busy || blocked}
-                        aria-label={`Change the address of ${p.name}`}
-                        data-edit="address"
-                        onclick={() => void reveal(p)}
+                        aria-label={`Add the address of ${p.name} again`}
+                        onclick={() => addAgain(p)}
                       >
-                        Change address
-                      </button>
-                      {#if isAdmin}<button
+                        Add address again
+                      </button>{/if}
+                    <details class="more">
+                      <summary class="btn is-plain" aria-label={`More actions for ${p.name}`}>More</summary>
+                      <div class="toolbar">
+                        <button
                           class="btn is-plain"
                           disabled={busy || blocked}
-                          aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`}
-                          onclick={() => askAdmin(p, !p.admin)}
+                          aria-label={`Rename ${p.name}`}
+                          data-edit="name"
+                          onclick={() => void edit(p, "name")}
                         >
-                          {p.admin ? "Remove admin" : "Make admin"}
-                        </button>{/if}
-                      <button
-                        class="btn is-plain is-danger"
-                        disabled={busy || blocked}
-                        aria-label={`Remove ${p.name}`}
-                        onclick={() => askRemove(p)}
-                      >
-                        Remove…
-                      </button>
-                    </div>
-                  </details>
-                {/if}
+                          Rename
+                        </button>
+                        <button
+                          class="btn is-plain"
+                          disabled={busy || blocked}
+                          aria-label={`Change the address of ${p.name}`}
+                          data-edit="address"
+                          onclick={() => void reveal(p)}
+                        >
+                          Change address
+                        </button>
+                        {#if isAdmin}<button
+                            class="btn is-plain"
+                            disabled={busy || blocked}
+                            aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`}
+                            onclick={() => askAdmin(p, !p.admin)}
+                          >
+                            {p.admin ? "Remove admin" : "Make admin"}
+                          </button>{/if}
+                        <button
+                          class="btn is-plain is-danger"
+                          disabled={busy || blocked}
+                          aria-label={`Remove ${p.name}`}
+                          onclick={() => askRemove(p)}
+                        >
+                          Remove…
+                        </button>
+                      </div>
+                    </details>
+                  {/if}
+                </div>
               </td>
             </tr>
           {:else}
@@ -1150,6 +1153,7 @@
                   {busy}
                   blocked={blocked || rosterSet !== setId || rosterFailure !== null}
                   {run}
+                  otherFormOpen={textOpen}
                   exportBackup={async (pack) => (await backupSection?.exportBackup("new-term", pack)) ?? false}
                   {report}
                   backupTaken={backupTaken !== undefined && backupTaken === $snapshot?.revision}
@@ -1265,6 +1269,7 @@
     margin-top: var(--s-6);
   }
   .result {
+    font-size: var(--t-small);
     margin-top: var(--s-3);
     max-width: 40rem;
     scroll-margin-block: var(--s-8);

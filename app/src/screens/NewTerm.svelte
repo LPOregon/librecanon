@@ -21,11 +21,15 @@
   import { refreshSnapshot, snapshot } from "../../core/state";
   import { type EditionDoc, type SetSnapshot } from "../../core/snapshot";
   import { guidanceOf } from "../../core/decision";
+  import { hashFor } from "../../core/route";
   import { unitWords } from "../../core/edit/sections";
   import { isNoChange, ruleFor } from "../../core/minority";
+  import { behindMark } from "../../core/select";
+  import { behindCount } from "../../core/updateAll";
   import { sha256Hex } from "../../core/hash";
   import { editsOf } from "../../core/merge/difflib";
   import { bodyStart } from "../../core/redline";
+  import { fmtDate } from "../../core/format";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
@@ -44,6 +48,7 @@
     backupTaken = false,
     holders = [],
     textOnly = false,
+    otherFormOpen = false,
   }: {
     set: SetSnapshot;
     busy: boolean;
@@ -62,6 +67,8 @@
     holders?: { id: number; name: string; role: string }[];
     /** Only the backup and import steps: the organization adopted new text and the year stays open (SPEC §19). */
     textOnly?: boolean;
+    /** Admin's changed-text form is open: a backup shared with it does not open this term's import boxes unasked. */
+    otherFormOpen?: boolean;
   } = $props();
 
   // Admin mounts this twice (textOnly and the whole term): each says its own results and has its own ids.
@@ -71,6 +78,7 @@
   // Before the cycle closes, a reload starts again from the restore-point backup.
   let ownBackup = $state(false);
   const backedUp = $derived(ownBackup || backupTaken);
+  let asked = $state(false);
   // The step whose action ran last: its result is said there, not under the last step.
   let at = $state("");
   let importing = $state(""); // the document the last import was of
@@ -92,8 +100,21 @@
   };
   const titleOf = (id: string) => set.config.documents.find((d) => d.id === id)?.title ?? id;
   const conv = $derived(set.config["convention"] as { name: string; date: string } | undefined);
+  const meetingName = $derived(conv?.name || "adopting meeting");
   const adoptedOf = (id: string) => adopted[id] ?? (conv && conv.date <= today() ? `${conv.date} (${conv.name})` : ""); // never a meeting still ahead
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  /** What an import left to do (SPEC §5): the open proposals the Proposals list marks, and how many of them Update all brings along. */
+  const behindSaid = $derived.by(() => {
+    const marks = set.proposals.filter((p) => p.state === "open").map((p) => behindMark(set, p)?.result);
+    const earlier = marks.filter((mark) => mark === "rebased").length;
+    const broken = marks.filter((mark) => mark === "conflict").length;
+    const fit = `no longer ${broken === 1 ? "fits" : "fit"}`;
+    if (!earlier) return broken ? `${plural(broken, "open proposal")} ${fit}.` : "";
+    const said = `${plural(earlier, "open proposal")} ${earlier === 1 ? "is" : "are"} now on an earlier text${broken ? ` and ${broken} ${fit}` : ""}.`;
+    const brought = behindCount(set, "all");
+    if (brought >= earlier) return said;
+    return `${said} ${earlier === 1 ? "Update all does not bring it" : `Update all brings ${brought || "none"} of them`} onto the new text.`;
+  });
   // What an import would change, body against body (the front matter always differs by its adopted line).
   const storedLines = (text: string) => {
     const all = text.split("\n");
@@ -228,11 +249,15 @@
   // Where the first passage is recorded (the Worker's rule): the convention in Committee settings unless it is dated after today.
   const passedAt = $derived.by(() => {
     return conv && conv.date <= today()
-      ? `Recorded as passed first at ${conv.name} on ${conv.date}.`
-      : `Recorded as passed first in ${set.config.cycle}, dated today, because Committee settings has no convention or members' meeting dated today or earlier.`;
+      ? `Recorded as passed first at ${conv.name} on ${fmtDate(conv.date)}.`
+      : `Recorded as passed first in ${set.config.cycle}, dated today, because ${conv ? `the ${meetingName} in Committee settings is dated after today` : "Committee settings has no adopting meeting dated today or earlier"}.`;
   });
   const firstPassage = (n: number) => set.proposals.find((p) => p.number === n)?.passedFirst;
-  const BEHIND = { empty: "already in the published text", conflict: "conflicts with the new text", rebased: "will need Update" } as const;
+  const BEHIND = {
+    empty: "already in the published text",
+    conflict: "no longer fits the new text",
+    rebased: "earlier text, will need Update",
+  } as const;
 
   /** The record as it stood when the dialog opened: one that moves under it is refused by the Worker, not closed unread. */
   let confirmVersion: number | undefined;
@@ -409,6 +434,10 @@
     </p>
     {#if closed && !allDone}
       <p>Done: every document is imported or unchanged.</p>
+    {:else if backedUp && otherFormOpen && !ownBackup && !asked}
+      <div class="actions">
+        <button class="btn" onclick={() => (asked = true)}>Import for the new term…</button>
+      </div>
     {:else if backedUp}
       {#each set.documents as doc (doc.id)}
         {@const p = prepared[doc.id]}
@@ -492,7 +521,8 @@
                   aria-label={`Text to import, one sentence per line, ${title}`}
                   value={p.text}></textarea>
               </label>
-              <details>
+              <!-- Open from the start: the box under it says the difference was checked. -->
+              <details open={p.changes.length > 0}>
                 <summary>
                   {p.changes.length === 0 ? "No wording changes" : `${plural(p.changes.length, "passage")} would change`}
                 </summary>
@@ -539,6 +569,8 @@
           {#if at === "import" && importing === doc.id}{@render report(AREA)}{/if}
         </section>
       {/each}
+      {#if Object.values(done).includes("imported") && behindSaid}
+        <p>{behindSaid} <a href={hashFor({ kind: "set", set: setId })}>See them in Proposals</a>.</p>{/if}
       {#if allDone && !textOnly}<p>Done: every document is imported or unchanged.</p>{/if}
     {/if}
   </li>
@@ -553,7 +585,7 @@
           Done: {plural(closed.closed, "proposal")} closed; the cycle is now {receipt?.id === closed.id
             ? set.config.cycle
             : closed.cycle}.{closed.carried.length
-            ? ` Carried forward: ${closed.carried.map((c) => `#${c.from} as #${c.number} (${c.id})`).join(", ")}.`
+            ? ` Carried forward: ${closed.carried.map((c) => `#${set.proposals.find((p) => p.number === c.from)?.id ?? c.from} as #${c.id}`).join(", ")}.`
             : ""}
         </p>
       {:else if allDone}
@@ -572,19 +604,11 @@
               </span>{/if}
           </label>
           <label class="field">
-            Next convention or members' meeting: name <input
-              class="input"
-              value={convName}
-              oninput={(e) => (convName = e.currentTarget.value)}
-            />
+            Next adopting meeting: name <input class="input" value={convName} oninput={(e) => (convName = e.currentTarget.value)} />
           </label>
           <label class="field">
-            Next convention or members' meeting: date <input
-              class="input"
-              type="date"
-              value={convDate}
-              oninput={(e) => (convDate = e.currentTarget.value)}
-            />
+            Next adopting meeting: date
+            <input class="input" type="date" value={convDate} oninput={(e) => (convDate = e.currentTarget.value)} />
           </label>
         </div>
         <p class="help">
@@ -604,6 +628,16 @@
             {#if group === "recommended"}<div class="actions">
                 <button class="btn is-plain" onclick={markAdopted}>Mark every recommended proposal: Adopted as recommended</button>
               </div>
+              {@const differs = list.filter((r) => r.differs)}
+              {#if differs.length}<p class="help">
+                  The adopted text differs from what was recommended: {differs.map((r) => `#${r.id}`).join(", ")}.
+                  {#if differs.some((r) => !choice[r.number]?.note.trim())}Say what became of {differs.length === 1 ? "it" : "each"}, for
+                    example "Adopted with changes".{/if}
+                </p>{/if}
+              {@const unread = list.filter((r) => r.unread)}
+              {#if unread.length}<p class="help">
+                  The recommended wording of {unread.map((r) => `#${r.id}`).join(", ")} cannot be read here; check it against the published text.
+                </p>{/if}
               <p class="help" role="status">{markSaid}</p>{/if}
             <ul class="close-list">
               {#each list as r (r.number)}
@@ -719,7 +753,7 @@
   {@const x = choice[r.number]}
   <li>
     <p>
-      <strong>#{r.number} ({r.id})</strong>
+      <strong>#{r.id}</strong>
       {r.title} · {r.decision}{#if r.behind}
         · {BEHIND[r.behind]}{/if}{#if r.reason}
         · Reason: {r.reason}{/if}
@@ -731,7 +765,7 @@
         <p class="help">A minority report that asks for no change closes with its cycle.</p>
       {:else}
         <Seg
-          label={`Carry or close #${r.number}`}
+          label={`Carry or close #${r.id}`}
           name={`nt-row-${r.number}`}
           options={[
             { value: "carry", label: "Carry" },
@@ -750,7 +784,7 @@
             </p>{/if}
           {#if x.passedFirst}
             <label class="field">
-              Status to carry it in <select class="input" aria-label={`Status to carry #${r.number} in`} bind:value={x.ratify}>
+              Status to carry it in <select class="input" aria-label={`Status to carry #${r.id} in`} bind:value={x.ratify}>
                 {#each ratifiable as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
               </select>
             </label>
@@ -762,7 +796,7 @@
           class="input"
           list="nt-notes"
           maxlength={MAX_NOTE}
-          aria-label={`What became of #${r.number}`}
+          aria-label={`What became of #${r.id}`}
           bind:value={x.note}
         />
       </label>
@@ -816,6 +850,14 @@
     max-width: var(--measure);
   }
   .field {
+    margin-top: var(--s-4);
+  }
+  /* What a step says about itself is set like the help and labels around it, so its lines end where the boxes do. */
+  p {
+    font-size: var(--t-small);
+  }
+  .fields + p,
+  details {
     margin-top: var(--s-4);
   }
   .actions {

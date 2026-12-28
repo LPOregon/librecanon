@@ -6,10 +6,11 @@
   import Seg from "../Seg.svelte";
   import { cycleSlug } from "../../core/admin";
   import { textLabel } from "../../core/docLabel";
+  import { shownCarried } from "../../core/proposalView";
   import { editionHistory, editionYear, yearEditions } from "../../core/edition";
   import { plainLine } from "../../core/outline";
   import { blankWords, plainBlanks, type BlankDef, type BlankPart } from "../../core/redline";
-  import { fmtLocalDate } from "../../core/format";
+  import { fmtDate } from "../../core/format";
   import { copyLink } from "../copyLink";
   import Toast from "../Toast.svelte";
   import LinkField from "../LinkField.svelte";
@@ -44,6 +45,7 @@
     editionWarning,
     type EditionView,
     minorityPointer,
+    NOTHING_REPLACED,
   } from "../../core/editionOutput";
   import { changeLines, diffEditions, type ReportPassage } from "../../core/report";
   import { hashFor } from "../../core/route";
@@ -245,7 +247,7 @@
         {#if item.insertionContext}<h5>Unchanged context</h5>
           <pre class="insertion-context">{item.insertionContext.map(words).join(" ")}</pre>
         {:else}<h5>Current wording</h5>
-          <pre>{item.current.map(words).join("\n") || "(insertion point)"}</pre>{/if}
+          <pre>{item.current.map(words).join("\n") || NOTHING_REPLACED}</pre>{/if}
       </div>
       <div>
         <h5>Will read</h5>
@@ -269,7 +271,7 @@
   <article>
     <h3>{editionItemHeading(doc, p)}</h3>
     {#if editionPlacementLabel(p)}<p class="meta">{editionPlacementLabel(p)}</p>{/if}
-    {#if p.origin}<p>Origin: {p.origin}</p>{/if}
+    {#if p.origin}<p>Origin: {shownCarried(p.origin)}</p>{/if}
     {#if p.locations?.length}<p class="meta">{p.locations.join(" · ")}</p>{/if}
     {#if p.procedure}<p>{[p.procedure.label, p.procedure.detail].filter(Boolean).join(" · ")}</p>{/if}
     {#if p.condition}<p>Condition: {p.condition}</p>{/if}
@@ -361,8 +363,8 @@
   {:else if compare && older && comparison}
     <h1>Compare editions</h1>
     <p>
-      <a href={link(older.slug)}>{editionDesignation(older)} · {fmtLocalDate(older.date)}</a> →
-      <a href={link(current.slug)}>{editionDesignation(current)} · {fmtLocalDate(current.date)}</a>
+      <a href={link(older.slug)}>{editionDesignation(older)} · {fmtDate(older.date)}</a> →
+      <a href={link(current.slug)}>{editionDesignation(current)} · {fmtDate(current.date)}</a>
     </p>
     {@render changelog(comparison)}
     <button
@@ -418,13 +420,14 @@
     {/each}
   {:else}
     <header>
-      <h1>{current.name}</h1>
+      <!-- A title that already carries the year does not repeat it. -->
+      <h1>{current.cycle ? (current.name.includes(current.cycle) ? "Report · " : `Report ${current.cycle} · `) : ""}{current.name}</h1>
       <p>{editionMasthead(current)}</p>
     </header>
     {@render pastYear(current)}
     {#if current.designation === "draft"}<p class="no-print">DRAFT — not for adoption</p>{/if}
-    <p class="no-print">
-      Published by {current.publishedBy} ·
+    <p class="no-print toolbar">
+      <span>Published by {current.publishedBy}</span>
       <button type="button" class="btn is-plain" onclick={() => copyPermanentLink(current!.slug)}>Copy permanent link</button>
     </p>
     {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}

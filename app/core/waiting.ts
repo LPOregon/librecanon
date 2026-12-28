@@ -1,11 +1,12 @@
 // The lines above the text: what someone else put to this person, and what changed since their last visit (SPEC §9, §10). Pure.
+import { changesIn } from "./docLabel";
 import { isDecided } from "./decision";
 import { effectiveText } from "./edit/draft";
 import { drawnProposals, listed } from "./edit/inline";
 import { suggestionStands } from "./edit/suggestionTarget";
 import { namesReader } from "./mentions";
 import type { IdeaSummary, SuggestionWords, WordingSuggestion } from "./passageIdeas";
-import { lastWithdrawal, updatedSince, wentWith, type Seen } from "./proposalActivity";
+import { lastAssignment, lastWithdrawal, updatedSince, wentWith, type Seen } from "./proposalActivity";
 import { foldState, heldOver } from "./proposalView";
 import { ANONYMOUS } from "./redact";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
@@ -145,6 +146,32 @@ export function withdrawnNews(
     );
   });
 }
+
+/** The event by which someone else gave this person the open proposal, until it has been told here (SPEC §10). */
+export function assignmentOf(p: SnapProposal, who: { name: string }, seen: Seen) {
+  const event = lastAssignment(p);
+  return p.state === "open" && p.author === who.name && event && event.by !== who.name && !seen.gone?.includes(event.id)
+    ? event
+    : undefined;
+}
+
+/** Proposals given to this person, on this document's page or, with no wording, on every page. A first visit has seen them. */
+export function assignedNews(
+  set: SetSnapshot,
+  docId: string,
+  who: { name: string },
+  seenOf: (number: number) => Seen,
+  newest: number | undefined,
+): SnapProposal[] {
+  if (newest === undefined) return [];
+  return set.proposals.filter((p) => {
+    const changes = changesIn(p);
+    const here = changes[docId]?.length || !Object.values(changes).some((edits) => edits.length);
+    return !!here && !!assignmentOf(p, who, seenOf(p.number));
+  });
+}
+
+export const assignmentLine = (p: SnapProposal, by: string) => `#${p.id} ${p.title} was assigned to you by ${by}`;
 
 export function withdrawalLine(p: SnapProposal): string {
   const gone = `#${p.id} was withdrawn`;

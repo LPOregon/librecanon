@@ -1,9 +1,14 @@
 <script lang="ts">
-  let { onto, result, short = false }: { onto: string; result: "rebased" | "conflict" | "empty"; short?: boolean } = $props();
+  let {
+    onto,
+    result,
+    short = false,
+    next = "Its author, the chair or an admin can update it.",
+  }: { onto: string; result: "rebased" | "conflict" | "empty"; short?: boolean; next?: string } = $props();
   const where = $derived(onto === "adopted" ? "the adopted text" : `#${onto}`);
   const text = $derived(
     result === "rebased"
-      ? `${where[0]!.toUpperCase()}${where.slice(1)} has changed since. This is how the change reads on it now; Update records that.`
+      ? `${where[0]!.toUpperCase()}${where.slice(1)} has changed since. This is how the change reads on it now. ${next}`
       : "The same passage was changed. It must be edited onto the new text.",
   );
 </script>
@@ -12,11 +17,11 @@
 {#if result === "empty"}
   <span class="chip">{onto === "adopted" ? `Already in ${where}` : `${where} already has this wording`}</span>
 {:else if short}
-  <span class="chip" class:is-warn={result === "conflict"} title={text}>{result === "conflict" ? "Conflict" : "Earlier text"}</span>
+  <span class="chip" class:is-warn={result === "conflict"} title={text}>{result === "conflict" ? "No longer fits" : "Earlier text"}</span>
 {:else}
   <span class="behind">
     <span class="chip" class:is-warn={result === "conflict"}>
-      {result === "conflict" ? `No longer fits ${where}` : "Written on an earlier text"}
+      {result === "conflict" ? `No longer fits ${where}` : "Earlier text"}
     </span>
     <span>{text}</span>
   </span>

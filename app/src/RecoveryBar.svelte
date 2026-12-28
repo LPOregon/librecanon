@@ -2,6 +2,7 @@
   // For screens with no write of their own that can still open the Editor: if a save left a recovery behind (and the sheet was
   // closed), say so and offer the read. Only a read, never a write; the screens that write carry their own copy beside their controls.
   import { checkWriteRecord, writeRecovery } from "../core/state";
+  import Unconfirmed from "./Unconfirmed.svelte";
 
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -21,9 +22,7 @@
 
 {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
   <p class="notice" role="alert">
-    {$writeRecovery === "uncertain"
-      ? "The last change may or may not have been saved."
-      : "The last change was saved, but the page could not refresh."}
+    {#if $writeRecovery === "uncertain"}<Unconfirmed />{:else}The last change was saved, but the page could not refresh.{/if}
     {#if error}{error}{/if}
   </p>
   <p>

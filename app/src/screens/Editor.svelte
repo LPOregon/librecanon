@@ -699,6 +699,8 @@
   // The proposals borrowed from: a local copy, so choosing, ticking and typing here never touch Combined's selection or the route
   // (SPEC §9 Working passage). The target is what the motion is written against; it is always part of the merge.
   const against = $derived(proposal ?? parent);
+  // Behind and still to be decided: the box may hold earlier wording. One already in the adopted text has nothing left to mark.
+  const behind = $derived(proposal?.behind?.result === "empty" ? undefined : proposal?.behind);
   let sources = $state<Sources>(
     untrack(() => ({
       ids: [...(open.sources?.ids ?? [])],
@@ -1370,8 +1372,9 @@
         seeded !== undefined ? seeded !== working(id) : built.length !== base.length || built.some((line, i) => line !== base[i]);
       // Over a strike the preview is drawn against the adopted text, so it shows the place struck and not what now sits beside it.
       const struck = entries.some(struckOf);
-      const shownBase = struck ? adoptedLines(id) : base;
-      const preview = changed || struck ? mergeEdits(shownBase, [["draft", editsOf(shownBase, built)]]) : null;
+      // Behind: the preview marks all of the box against the text a save is written on now.
+      const shownBase = behind ? splitlines(baseTextFor(set, proposal!, id)) : struck ? adoptedLines(id) : base;
+      const preview = changed || struck || behind ? mergeEdits(shownBase, [["draft", editsOf(shownBase, built)]]) : null;
       return { id, base: shownBase, built, changed, seeded, struck, preview };
     }),
   );
@@ -1407,15 +1410,20 @@
       : [],
   );
   const contexts = $derived(
-    docs.map((d) => ({
-      id: d.id,
-      list: ordered
-        .filter((p) => p.seed.docId === d.id)
-        .map((p) => {
-          const range: [number, number] = [p.seed.start, p.seed.end];
-          return editorPreviewContext(d.base, d.struck ? (struckOf(p) ?? adoptedRange(targetEditsOf(d.id), range)) : range);
-        }),
-    })),
+    docs.map((d) => {
+      const typed = behind ? editsOf(d.base, splitlines(working(d.id))) : undefined;
+      return {
+        id: d.id,
+        list: ordered
+          .filter((p) => p.seed.docId === d.id)
+          .map((p) => {
+            const range: [number, number] = [p.seed.start, p.seed.end];
+            // Behind, `d.base` is the text a save is written on, where the adopted text's line numbers (a strike's) do not apply.
+            if (typed) return editorPreviewContext(d.base, adoptedRange(typed, range));
+            return editorPreviewContext(d.base, d.struck ? (struckOf(p) ?? adoptedRange(targetEditsOf(d.id), range)) : range);
+          }),
+      };
+    }),
   );
   const initialScope = (): PreviewScope => (contexts.every((c) => c.list.every((x) => x.initial === "section")) ? "section" : "document");
   let scope: PreviewScope = $state(untrack(initialScope));
@@ -1438,6 +1446,7 @@
       contexts.find((c) => c.id === focusDoc)?.list[0]?.focusLine,
   );
   const anyChange = $derived(docs.some((d) => d.changed));
+  const marked = $derived(docs.some((d) => d.struck || d.preview?.segments.some((s) => s.kind !== "base")));
   let previewPane: HTMLDivElement = $state()!;
   let away = $state(false);
   const checkFocus = () => {
@@ -1880,14 +1889,14 @@
       // Editing an amendment in conflict is how it is brought up to date: it is typed over its parent's current text.
       if (behindTarget?.result === "conflict" && !((mode === "edit" || agreeing) && retypable(proposal!))) {
         throw new Error(
-          `#${behindId} conflicts with ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`,
+          `#${behindId} no longer fits ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`,
         );
       }
       // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
       const behindParent = blockingParent(proposal ? ownParent(set, proposal) : parent);
       if (behindParent)
         throw new Error(
-          `#${behindParent.id} is behind the current text. Its author, the chair or an admin must update it before ${agreeing ? "this can be recorded" : proposal ? "it can be edited" : "it can be amended"}.`,
+          `#${behindParent.id} is on an earlier text. Its author, the chair or an admin must update it before ${agreeing ? "this can be recorded" : proposal ? "it can be edited" : "it can be amended"}.`,
         );
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? sectionParts(first).heading : cutText(first.initial.split("\n")[0]!, 80)) : "";
@@ -2551,7 +2560,7 @@
               visibleRanges={editorPreviewContext(adopted, struckOf(p)!).section}
             />
           </div>
-        {:else if v && against}
+        {:else if v && against && !behind}
           <!-- What the target's wording started from: the adopted text over the lines this passage covers. -->
           <details class="editor-selected editor-adopted">
             <summary>
@@ -2868,6 +2877,14 @@
 
 {#snippet preview()}
   <div class="editor-preview">
+    {#if behind && (behind.result === "conflict" || marked)}
+      <p>
+        {#if behind.result === "conflict"}This is the proposal’s earlier wording.{/if}
+        {#if marked}Everything marked below would change {behind.onto === "adopted"
+            ? "the adopted text"
+            : `the wording of #${behind.onto}`}.{/if}
+      </p>
+    {/if}
     <span class="label">Preview of this {written}</span>
     <div class="editor-scope">
       {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>
@@ -2895,7 +2912,7 @@
       bind:this={previewPane}
       onscroll={checkFocus}
     >
-      {#if !anyChange && !docs.some((d) => d.struck)}<p class="editor-preview-notice">No changes yet.</p>{/if}
+      {#if !marked && (behind || !anyChange)}<p class="editor-preview-notice">No changes yet.</p>{/if}
       {#each docs as d (d.id)}
         {#if docs.length > 1}<h3 class="label editor-doc">{titleOf(d.id)}</h3>{/if}
         <Redline
@@ -3188,10 +3205,13 @@
         {@render passagesBlock()}
         <!-- On a phone nobody scrolled past the preview to find the title. -->
         {#if phoneSheet.current && (!agreeing || canRecord)}{@render titleBox()}{/if}
+        <!-- A proposal that is behind shows what saving would change next to its wording, not past everything else. -->
+        {#if behind}{@render preview()}{/if}
         {@render restA()}
         {@render sourcesBlock()}
-        {@render preview()}
         {@render restB()}
+        <!-- Last, so Title and the reason are not out of sight below it while the button already shows. -->
+        {#if !behind}{@render preview()}{/if}
       {/if}
     </section>
   </Sheet>

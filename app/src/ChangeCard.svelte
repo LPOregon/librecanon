@@ -511,8 +511,8 @@
     </div>
   {:else if closed && !unsettled && !isStale && !busy}<p class="notice">#{d.target?.id} can no longer be changed here.</p>{/if}
   {#if behind && !isStale && !busy && p}<p class="notice" role="status">
-      <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a> is behind the current text. Its author, the chair or an admin
-      must update it before it can be amended. Your words are kept, and are listed above the text to copy afterwards.
+      <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a> is on an earlier text. Its author, the chair or an admin must
+      update it before it can be amended. Your words are kept, and are listed above the text to copy afterwards.
     </p>{/if}
   {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
   {#if unread}<p class="notice" role="alert">

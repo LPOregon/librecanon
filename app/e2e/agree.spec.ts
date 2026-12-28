@@ -13,7 +13,7 @@ const open = async (page: import("@playwright/test").Page) => {
   // The chair's button on an undecided item names the task; everyone else previews.
   const direct = page.getByRole("button", { name: /^(Try out a wording|Record as agreed wording)$/ }).first();
   const more = page.getByRole("button", { name: "More actions" });
-  await expect(direct.or(more)).toBeVisible();
+  await expect(direct.or(more).first()).toBeVisible();
   // The action waits under More, in the sidebar or the bottom bar.
   if (!(await direct.isVisible())) await more.click();
   await direct.click();

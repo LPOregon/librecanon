@@ -506,13 +506,13 @@ it("prints the count first recorded, each correction, and which placement applie
     expect(e.package).toEqual(["2"]);
     const report = editionOutput(e, "report", false);
     expect(report).toMatch(
-      /Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · count corrected, first recorded 7 yes, 2 no, 0 abstain · 2026-03-01/,
+      /Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · count corrected, first recorded 7 yes, 2 no, 0 abstain · 1 Mar 2026/,
     );
     expect(report).toMatch(
       /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes p\. 2 · [^\n]+ · this count stands/,
     );
     expect(report).toMatch(
-      /Placement vote on a reconsidered decision of 2026-03-01 \(6 yes, 3 no, 0 abstain\), no longer applies · Move #2\? · removed from the report · carried · 3 yes, 2 no, 0 abstain/,
+      /Placement vote on a reconsidered decision of 1 Mar 2026 \(6 yes, 3 no, 0 abstain\), no longer applies · Move #2\? · removed from the report · carried · 3 yes, 2 no, 0 abstain/,
     );
     expect(report).toMatch(/Standing decision · Recommended · 8 yes, 1 no, 0 abstain/);
     expect(report).toMatch(/Placement vote in effect · Move #2\? · to the if-time-permits list · carried · 3 yes, 2 no, 0 abstain/);

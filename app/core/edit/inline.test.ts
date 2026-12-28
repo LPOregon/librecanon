@@ -8,6 +8,7 @@ import { autoTitle } from "../autoTitle";
 import {
   competing,
   drawnProposals,
+  unfittedProposals,
   filedOnSince,
   noteOf,
   notedProposals,
@@ -57,6 +58,19 @@ describe("drawnProposals", () => {
     expect(ids(patched("1", { locked: true, status: "not-recommended" }))).not.toContain("1");
     expect(ids(patched("1", { state: "withdrawn" }))).not.toContain("1");
     expect(ids(patched("1", { parentId: "2" }))).not.toContain("1");
+  });
+});
+
+describe("unfittedProposals", () => {
+  it("is what conflicts with the adopted text on this document and so is not drawn", () => {
+    const behind = { onto: "adopted", result: "conflict", written: { [DOC]: { base: "", edits: get(fixture, "1").edits[DOC]! } } } as const;
+    const ids = (patch: Partial<SnapProposal>) =>
+      unfittedProposals(patched("1", { edits: { [DOC]: [] }, behind, ...patch }), DOC).map((p) => p.id);
+    expect(ids({})).toEqual(["1"]);
+    expect(ids({ state: "withdrawn" })).toEqual([]);
+    expect(ids({ parentId: "2" })).toEqual([]);
+    expect(ids({ locked: true, status: "not-recommended" })).toEqual([]);
+    expect(ids({ behind: { ...behind, result: "rebased" } })).toEqual([]);
   });
 });
 

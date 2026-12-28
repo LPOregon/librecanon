@@ -278,13 +278,20 @@ export function closedWording(set: SetSnapshot, p: SnapProposal): ClosedDoc[] {
   const own = decision && placedAnew(p, decision) && (!p.behind || kept);
   const bound = decision && !own ? boundWording(set, p, decision) : undefined;
   if (bound?.kind === "shown") return bound.docs.map((d) => ({ docId: d.docId, base: d.base.join("\n"), edits: d.edits }));
-  return set.documents
+  const docs = set.documents
     .map((d) => ({
       docId: d.id,
       base: kept?.[d.id]?.base ?? d.base.text,
       edits: [...(kept?.[d.id]?.edits ?? p.edits[d.id] ?? [])] as Edit[],
     }))
     .filter((d) => d.edits.length > 0);
+  if (docs.length) return docs;
+  // Nothing of it is left to rebase (withdrawn from a vote, then taken up by the adopted text): the wording last recorded on it.
+  const last = [...p.statusHistory, ...(p.considerationHistory ?? [])]
+    .filter((e) => e.wording)
+    .sort((a, b) => Number(b.id) - Number(a.id))[0];
+  const recorded = last && boundWording(set, p, last);
+  return recorded?.kind === "shown" ? recorded.docs.map((d) => ({ docId: d.docId, base: d.base.join("\n"), edits: [...d.edits] })) : [];
 }
 
 /** `edits` that fall in lines `from` to `to`, applied to those lines. */
@@ -303,6 +310,60 @@ const applied = (base: string[], edits: Edit[], from: number, to: number): strin
 const meets = ([a, b]: Edit, from: number, to: number): boolean =>
   from === to ? a <= from && from <= b : a === b ? from < a && a < to : a < to && b > from;
 
+/** A heading without the number an import gives it: a new section is written without one. */
+const unnumbered = (line: string): string => line.replace(/^(#+\s+)(?:\p{L}+\.?\s+)?(?:\d+(?:\.\d+)*|[IVXLC]+)[.:]?\s+(?=\S)/u, "$1");
+
+/** How often `block` stands in `lines`, blank lines at its ends aside. */
+function standing(lines: string[], block: string[]): number {
+  let n = 0;
+  for (let i = 0; i + block.length <= lines.length; i++) if (block.every((l, k) => unnumbered(lines[i + k]!) === unnumbered(l))) n++;
+  return n;
+}
+
+const trimBlank = (lines: readonly string[]): string[] => {
+  const from = lines.findIndex((l) => l.trim());
+  return from < 0 ? [] : lines.slice(from, lines.findLastIndex((l) => l.trim()) + 1);
+};
+
+/** Whether the adopted text holds this wording: each passage written stands in it, and each one only struck is gone. */
+// shortcut: a sentence the meeting added beside the proposed one still counts as holding it; compare whole paragraphs if that is reported.
+function inText(set: SetSnapshot, { docId, base, edits }: ClosedDoc): boolean {
+  const text = set.documents.find((d) => d.id === docId)?.base.text;
+  if (text === undefined) return false;
+  const old = splitlines(base);
+  const now = splitlines(text);
+  return edits.every(([from, to, lines]) => {
+    const written = trimBlank(lines);
+    if (written.length) return standing(now, written) > standing(old, written);
+    const struck = trimBlank(old.slice(from, to));
+    return !struck.length || standing(now, struck) < standing(old, struck);
+  });
+}
+
+/** Whether the whole of a proposal's wording (as recommended, where it was) is in the adopted text (SPEC §19). Never for wording that cannot be read. */
+export const recommendedInText = (set: SetSnapshot, p: SnapProposal): boolean => {
+  if (p.behind?.result === "empty") return true;
+  const wording = closedWording(set, p);
+  return wording.length > 0 && wording.every((d) => inText(set, d));
+};
+
+/** The wording a restated decision stood on was not kept, so there is nothing to compare. */
+function unkept(set: SetSnapshot, p: SnapProposal): boolean {
+  const decision = standingDecision(set, p);
+  return !!decision && placedAnew(p, decision) && !!p.behind && !(p.behind.written ?? p.behind.included);
+}
+
+/** The recommended wording is not there to compare with the adopted text: its restated text was not kept, or none can be read. */
+export const unreadWording = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.behind?.result !== "empty" && (unkept(set, p) || closedWording(set, p).length === 0);
+
+/** Noted "Adopted as recommended", yet the adopted text reads otherwise: said beside the note, which stays as the admin wrote it. */
+export const differsFromRecommended = (set: SetSnapshot, p: SnapProposal): boolean =>
+  /^adopted as recommended/i.test(closedWith(set, p)?.note ?? "") &&
+  // Wording that cannot be read is not said to differ.
+  !unreadWording(set, p) &&
+  !recommendedInText(set, p);
+
 /**
  * Where the text in force differs from what the committee recommended (SPEC §19), for a proposal noted as adopted or already in the text.
  * It is the text as it is now, which a later year may have changed again. A passage no longer there is left out, and so is a document
@@ -312,9 +373,9 @@ export function outcomeText(set: SetSnapshot, p: SnapProposal): Array<{ docId: s
   if (p.state !== "closed" || !/^(Adopted|Already)/i.test(p.stateHistory.findLast((e) => e.event === "cycle-closed")?.note ?? ""))
     return [];
   // Restated on a text that was not kept: against the wording as decided, later changes beside it would read as differences.
-  const decision = standingDecision(set, p);
-  if (decision && placedAnew(p, decision) && p.behind && !(p.behind.written ?? p.behind.included)) return [];
+  if (unkept(set, p) || p.behind?.result === "empty") return [];
   return closedWording(set, p).flatMap(({ docId, base, edits }) => {
+    if (inText(set, { docId, base, edits })) return [];
     const current = set.documents.find((d) => d.id === docId);
     const old = splitlines(base);
     const since = current ? editsOf(old, splitlines(current.base.text)) : [];
@@ -354,7 +415,8 @@ export function closedWith(set: SetSnapshot, p: SnapProposal): { note: string; c
   if (!e) return null;
   const as = Number(CARRIED_AS.exec(e.note ?? "")?.[1]);
   const carried = set.proposals.find((x) => x.number === as && x.cycle !== p.cycle);
-  return { note: carried ? closeNoteText(e.note!) : (e.note ?? ""), carried };
+  // A carried-to proposal that cannot be found is not named by its number: that is the internal one, not its letters.
+  return { note: carried ? closeNoteText(e.note!) : (e.note ?? "").replace(/(carried forward) as #\d+$/i, "$1"), carried };
 }
 
 /** The closed proposal `p` was carried forward from; undefined for an origin typed by hand that only resembles one. */
@@ -363,9 +425,66 @@ export function carriedFrom(set: SetSnapshot, p: SnapProposal): SnapProposal | u
   return set.proposals.find((x) => x.number === Number(number) && x.id === id && x !== p && !!closing(x));
 }
 
+/**
+ * A stored carried-forward note or origin as a person reads it: letters, never the internal numbers. The stored string keeps them
+ * (`originText`, `closeNote` in core/newTerm.ts; the backup check reads them). `proposals` resolves a note's number; one it
+ * does not hold is left out.
+ */
+export const shownCarried = (text: string, proposals: ReadonlyArray<{ number: number; id: string }> = []): string =>
+  text
+    .replace(/^Carried forward from #\d+ \(([^)]*)\), ([^,:]+)/, "Carried forward from #$1 ($2)")
+    .replace(/((?:^|; )carried forward as #)(\d+)$/i, (_all, head: string, n: string) => {
+      const id = proposals.find((x) => x.number === Number(n))?.id;
+      return id === undefined ? head.slice(0, -" as #".length) : head + id;
+    });
+
+/** Where a closed proposal's passage stands in the text today: its document and a line of it; undefined where it never had a place. */
+export function placeToday(set: SetSnapshot, p: SnapProposal): { doc: string; line: number } | undefined {
+  const [wording] = closedWording(set, p);
+  const text = set.documents.find((d) => d.id === wording?.docId)?.base.text;
+  const at = wording?.edits[0]?.[0];
+  if (!wording || text === undefined || at === undefined) return undefined;
+  const now = splitlines(text);
+  // Moved down by every change wholly above it; an insertion at the very place stays below the line landed on.
+  let line = editsOf(splitlines(wording.base), now).reduce(
+    (to, [from, end, lines]) => (end <= at && from < at ? to + lines.length - (end - from) : to),
+    at,
+  );
+  while (line < now.length - 1 && !now[line]?.trim()) line++;
+  return { doc: wording.docId, line: Math.max(0, Math.min(line, now.length - 1)) };
+}
+
+/** How a proposal its cycle closed ended, in one line (SPEC §19); "" for any other. */
+export function endedWords(set: SetSnapshot, p: SnapProposal): string {
+  if (p.state !== "closed") return "";
+  if (p.folded) {
+    const parent = set.proposals.find((x) => x.id === p.parentId);
+    const into = `Folded into #${p.parentId}`;
+    if (parent?.state === "withdrawn") return `${into}, which was withdrawn.`;
+    const end = parent && closedWith(set, parent);
+    if (!end) return `${into}.`;
+    const outcome = end.note || (end.carried ? `carried forward as #${end.carried.id}` : "");
+    return outcome ? `${into}, which ended: ${outcome.replace(/\.$/, "")}.` : `${into}, which ended with no outcome recorded at the close.`;
+  }
+  const end = closedWith(set, p);
+  const closedWords = `Closed with the ${p.cycle} cycle`;
+  if (end?.note) return `${closedWords}: ${end.note.replace(/\.$/, "")}.`;
+  if (end?.carried) return `${closedWords}.`;
+  const held = p.behind?.onto === "adopted" && p.behind.result === "empty";
+  return `${closedWords}. No outcome was recorded at the close.${held ? " Its wording is already in the adopted text." : ""}`;
+}
+
 /** The proposal a withdrawn one was replaced by, read from the last clause of the withdrawal that stands (SPEC §5): a restore ends it. */
 export function replacedBy(set: SetSnapshot, p: SnapProposal): SnapProposal | undefined {
   const last = p.state === "withdrawn" ? p.stateHistory.findLast((e) => e.event === "withdraw") : undefined;
   const id = /(?:^|; )replaced by #([A-Za-z0-9.-]+)$/i.exec(last?.note ?? "")?.[1];
   return id === undefined ? undefined : set.proposals.find((x) => x.id === id && x !== p);
 }
+
+/** The parent's id when its wording already holds everything this amendment changes, so withdrawing the amendment takes nothing out. */
+export const parentIncludes = (set: SetSnapshot, p: SnapProposal): string | undefined => {
+  const parent = ownParent(set, p);
+  return parent && p.behind?.result !== "conflict" && JSON.stringify([p.edits, p.blanks]) === JSON.stringify([parent.edits, parent.blanks])
+    ? parent.id
+    : undefined;
+};

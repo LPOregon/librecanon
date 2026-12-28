@@ -364,7 +364,7 @@ test("an amendment to a proposal that is behind waits for its update", async ({ 
   await toText(page);
   await note(page, "7").locator(".note-head").click();
   await expect(
-    note(page, "7").getByText("#7 is behind the current text. Its author, the chair or an admin must update it before it can be amended."),
+    note(page, "7").getByText("#7 is on an earlier text. Its author, the chair or an admin must update it before it can be amended."),
   ).toBeVisible();
   await expect(note(page, "7").getByRole("button", { name: "Change the wording" })).toHaveCount(0);
 });

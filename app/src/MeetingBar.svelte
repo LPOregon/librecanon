@@ -44,7 +44,7 @@
   const item = $derived(set.proposals.find((p) => p.id === m.cur));
   const amends = $derived(item?.parentId === undefined ? "" : `, amendment to #${item.parentId}`);
   const at = $derived(m.cur === null ? -1 : m.items.indexOf(m.cur));
-  const left = $derived(leftToDecide(set, m, today()));
+  const left = $derived(leftToDecide(set, m, today(), $snapshot ?? undefined));
   const decided = $derived(decidedSince(set, m));
   const last = $derived(undoable(set, m));
   const heldBack = $derived(
@@ -69,7 +69,7 @@
 
   // What came up since joins the agenda; nothing already on it leaves or moves.
   $effect(() => {
-    const items = joinItems(set, m.items, today());
+    const items = joinItems(set, m.items, today(), $snapshot ?? undefined);
     if (items.length > m.items.length) untrack(() => onKeep({ ...m, items }));
   });
 
@@ -202,7 +202,7 @@
     const kept = { ...m, ...(recorded && { last: Number(recorded.id) }) };
     if (m.cur !== id) return onKeep(kept);
     // An adopted amendment stays until the chair goes on, so Undo still works.
-    onKeep({ ...kept, cur: foldPending(now, id) ? id : after(id, leftToDecide(now, m, today())) });
+    onKeep({ ...kept, cur: foldPending(now, id) ? id : after(id, leftToDecide(now, m, today(), snapshot.get() ?? undefined)) });
     void toHead();
   }
 </script>

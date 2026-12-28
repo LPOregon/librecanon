@@ -63,7 +63,8 @@ test("on a phone a toast lies above the bottom navigation and the meeting bar, i
   const [nav, bar] = [await box(page.locator(".nav")), await box(meeting)];
   expect(apart(at, bar)).toBe(true);
   expect(at.y + at.height).toBeLessThanOrEqual(nav.y);
-  expect(at.y).toBeGreaterThan(422);
+  // At the foot: in the lower half of the screen. Polled: it slides in from just above where it rests.
+  await expect.poll(async () => (await box(page.locator(".toast"))).y).toBeGreaterThan(422);
 });
 
 test("on a phone the longest toast covers neither the action bar nor the comment box", async ({ page, context }) => {
@@ -89,7 +90,7 @@ test("on a phone the longest toast covers neither the action bar nor the comment
 });
 
 for (const width of [1024, 1280, 1440]) {
-  test(`at ${width} a toast sits in the top bar, over no tab and no text`, async ({ page, context }) => {
+  test(`at ${width} a toast sits under the top bar, over no tab and no text`, async ({ page, context }) => {
     await context.grantPermissions(["clipboard-write"]);
     await page.setViewportSize({ width, height: 800 });
     // The long set name leaves the bar the least room.
@@ -100,14 +101,11 @@ for (const width of [1024, 1280, 1440]) {
       .click();
     await page.getByRole("button", { name: "Copy link", exact: true }).click();
     await expect(page.getByRole("status").getByText("Link copied.")).toBeVisible();
-    await expect.poll(async () => (await box(page.locator(".toast"))).y).toBeLessThan(10);
-    const [at, bar] = [await box(page.locator(".toast")), await box(page.locator(".app-bar"))];
-    expect(at.y + at.height).toBeLessThanOrEqual(bar.y + bar.height);
-    const tabs = await page.locator(".nav a").all();
-    expect(tabs.length).toBeGreaterThan(2);
-    // A longer line wraps under the bar: it stays clear of the text column too, where "Back to where you were" also stands.
+    const bar = await box(page.locator(".app-bar"));
+    // Polled: it slides in from just above where it rests.
+    await expect.poll(async () => (await box(page.locator(".toast"))).y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    // At its widest it stays clear of the text column, where "Back to where you were" also stands.
     const widest = await page.locator(".toast").evaluate((e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).maxWidth));
-    for (const tab of tabs) expect(widest).toBeLessThanOrEqual((await box(tab)).x);
     expect(widest).toBeLessThanOrEqual((await box(page.locator(".doc").first())).x);
   });
 }
@@ -241,7 +239,9 @@ test("a More menu is no narrower than the button that opens it", async ({ page }
   const more = page.getByRole("button", { name: "More actions" }).filter({ visible: true });
   await more.click();
   const menu = page.locator("[popover]:popover-open");
-  expect((await box(menu)).width).toBeGreaterThanOrEqual((await box(more)).width - 0.5);
+  // Polled: the menu is placed on its toggle event, which the platform sends a task after it shows.
+  const least = (await box(more)).width - 0.5;
+  await expect.poll(async () => (await box(menu)).width).toBeGreaterThanOrEqual(least);
 });
 
 test("a count in Contents never starts a line with its dot", async ({ page }) => {

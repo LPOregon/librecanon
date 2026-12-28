@@ -11,7 +11,7 @@ The adopted text changes only when the organization adopts amendments; Admin imp
 
 ## Who uses this
 
-- A **chair** manages the people of their own committee and can change the date of its convention or members' meeting in **Committee settings**; the other settings there are an admin's.
+- A **chair** manages the people of their own committee and can change the date of its adopting meeting in **Committee settings**; the other settings there are an admin's.
 - An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups, **Adopted text changed** (the organization adopted new text during the year) and **New term**. An admin does not need a role in a document set to do this.
 - A **founding chair**, invited by an admin, sets up one new document set and chairs it.
 
@@ -95,7 +95,7 @@ Only the published text says what was adopted, so never type the changes in by h
 Text copied from a PDF is put back together: page numbers and cover lines are taken out, broken lines are joined, and articles and sections become headings.
 Before you import, open the list of passages that would change and check it against what was adopted.
 A backup you downloaded from Backup on the same page counts as the new term's restore point, as long as nothing has changed since you took it.
-When the cycle closes, note what became of each proposal (Not reached, Adopted as recommended, Adopted as amended, Already in the published text, Failed, or your own words): its page then shows that note, and a link to the proposal it was carried forward as.
+When the cycle closes, note what became of each proposal (Not reached, Adopted as recommended, Adopted with changes, Already in the published text, Failed, or your own words): its page then shows that note, and a link to the proposal it was carried forward as.
 A carried proposal becomes a new proposal in the new cycle that cites the old one, and is brought up to date with **Update**.
 A closed proposal keeps its decisions, placement and number as recorded.
 The committee's quorum and recommendation rules stay as they are; change them in **Committee settings**.

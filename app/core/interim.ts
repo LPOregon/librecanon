@@ -15,7 +15,8 @@ import { markdownToDocx } from "./docx";
 import { publishableMinority } from "./edition";
 import { sha256Hex } from "./hash";
 import { plainBlanks } from "./redline";
-import { isNoChange, NO_CHANGE_ASK, signerLine } from "./minority";
+import { shownCarried } from "./proposalView";
+import { isNoChange, moreSigners, NO_CHANGE_ASK, signerLine, waitingForSigners } from "./minority";
 import {
   appliedRationales,
   docTitle,
@@ -26,9 +27,9 @@ import {
   standingOf,
   type PackageEntry,
 } from "./report";
-import { minorityPointer, rationaleFor } from "./editionOutput";
-import { fmtDateTime, fmtLocalDate, recordHeader } from "./format";
-import { cycleProposals, isWithdrawn } from "./select";
+import { minorityPointer, NOTHING_REPLACED, rationaleFor } from "./editionOutput";
+import { fmtDate, fmtDateTime, fmtLocalDate, recordHeader } from "./format";
+import { cycleProposals, isWithdrawn, underDecidedAgainst } from "./select";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
 
@@ -43,7 +44,9 @@ export const block = (text: string): string =>
     .split(/\r\n|[\r\n]/)
     .map((line) => `    ${line}`)
     .join("\n");
-const dateText = (date: string): string => inline(fmtLocalDate(date));
+const dateText = (date: string): string => inline(fmtDate(date));
+/** Typed text as a sentence: it gets a full stop only if it does not end one itself. */
+const sentence = (text: string): string => inline(/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 const proposalTitle = (p: SnapProposal): string => `#${inline(p.id)} — ${inline(p.title)}`;
 const status = (set: SetSnapshot, id: string): string => inline(set.config.statuses.find((s) => s.id === id)?.label ?? id);
 const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
@@ -60,7 +63,7 @@ const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
 const corrected = (list: Correction[] | undefined): string[] =>
   (list ?? []).map(
     (c) =>
-      `Count corrected to ${tallyWords(c.tally)} by ${inline(c.by)} on ${dateText(c.date)}. Reason: ${inline(c.reason)}. Source: ${inline(c.source)}.`,
+      `Count corrected to ${tallyWords(c.tally)} by ${inline(c.by)} on ${dateText(c.date)}. Reason: ${sentence(c.reason)} Source: ${sentence(c.source)}`,
   );
 
 export function passageText(lines: string[], empty: string): string {
@@ -74,7 +77,7 @@ const asWords = (lines: string[]) => lines.map((line) => line.replace(/^#{1,6} /
 
 export const BEHIND = {
   rebased: "shown as if updated to the current text",
-  conflict: "conflicts with the current text",
+  conflict: "no longer fits the adopted text",
   empty: "already fully in the current text",
 } as const;
 
@@ -99,7 +102,7 @@ function proposalDetails(
   comments: boolean,
 ): string[] {
   const lines = [`Status: ${proposalStatus(set, p)}`, `Proposed by: ${inline(p.author)}`];
-  if (p.origin) lines.push("Origin:\n\n" + block(p.origin));
+  if (p.origin) lines.push("Origin:\n\n" + block(shownCarried(p.origin)));
   if (p.passedFirst) lines.push(`Passed first: ${inline(p.passedFirst)}; up for ratification as it stands`);
   if (p.condition) lines.push("Condition:\n\n" + block(p.condition));
   if (decision) {
@@ -142,7 +145,7 @@ function proposalDetails(
     );
     if (agreed.authorization) lines.push("Note on agreed wording:\n\n" + block(agreed.authorization));
   }
-  if (p.behind && !isWithdrawn(p)) lines.push(`Behind the current text: ${BEHIND[p.behind.result]}.`);
+  if (p.behind && !isWithdrawn(p)) lines.push(`On an earlier text: ${BEHIND[p.behind.result]}.`);
   for (const message of numberingProblems ?? []) lines.push(`Numbering review required. ${inline(message)}`);
   for (const citation of citations ?? [])
     lines.push(
@@ -154,7 +157,9 @@ function proposalDetails(
     lines.push(
       passage.insertionContext
         ? "Unchanged context:\n\n" + passageText(words(passage.insertionContext), "")
-        : "Current text:\n\n" + passageText(words(passage.current), "(insertion point)"),
+        : passage.current.length
+          ? "Current text:\n\n" + passageText(words(passage.current), "")
+          : NOTHING_REPLACED,
     );
     lines.push("Proposed text:\n\n" + passageText(words(passage.proposed), "(deletion)"));
   }
@@ -201,7 +206,7 @@ export function reportMarkdown(
   const report = [
     `# ${closing ? "Closing" : "Interim"} report — ${inline(set.config.name)}`,
     closing
-      ? "The committee's report as it stood when the cycle closed. What the convention or members' meeting decided is in handover.md."
+      ? "The committee's report as it stood when the cycle closed. What the adopting meeting decided is in handover.md."
       : "This record is interim and unofficial.",
     `Generated ${when(generatedAt.toISOString())} from data as of ${inline(when(snapshot.generatedAt))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
     "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
@@ -212,11 +217,13 @@ export function reportMarkdown(
     report.push(
       "Comments are left out of this report to keep it small enough to store. The archive's proposals.md and backup.json have them.",
     );
-  const behind = set.proposals.filter((p) => p.behind !== undefined && !isWithdrawn(p));
+  const behind = set.proposals.filter((p) => p.behind !== undefined && !isWithdrawn(p) && !underDecidedAgainst(set, p));
   if (!closing)
     report.push(
-      "## Behind the current text",
-      behind.length ? behind.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n") : "No proposals are behind.",
+      "## On an earlier text",
+      behind.length
+        ? behind.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n")
+        : "No proposals are on an earlier text.",
     );
 
   const entries = packageEntries(set);
@@ -241,7 +248,15 @@ export function reportMarkdown(
   if (minority.length) report.push("## Minority reports");
   for (const m of minority)
     report.push(`### Minority report: ${proposalTitle(m)}`, ...proposalDetails(set, proposalEntry(set, m), "####", comments));
-  const { held } = standingOf(set, today);
+  // Short of signers: not printed as minority reports, but what its filer wrote is kept in the record.
+  const waiting = waitingForSigners(snapshot, set).filter(({ p }) => !included.has(p.id));
+  if (waiting.length) report.push("## Minority reports waiting for signers");
+  for (const { p, needs } of waiting) {
+    report.push(`### ${proposalTitle(p)}`, `Not printed as a minority report: it ${moreSigners(needs)}.`);
+    for (const section of p.body) report.push(`#### ${inline(section.heading)}`, block(section.text));
+  }
+  // One waiting for signers is said once, there: standingOf counts it held where its vote is open.
+  const held = standingOf(set, today, snapshot).held.filter(({ p }) => !waiting.some((w) => w.p.id === p.id));
   if (held.length)
     report.push(
       "## Held over",
@@ -252,7 +267,7 @@ export function reportMarkdown(
   // A held-over one is listed under "Held over" above, once.
   const onHold = new Set(held.map(({ p }) => p.id));
   const others = set.proposals
-    .filter((p) => !included.has(p.id) && !onHold.has(p.id) && current.has(p.id))
+    .filter((p) => !included.has(p.id) && !onHold.has(p.id) && current.has(p.id) && !waiting.some((w) => w.p.id === p.id))
     .sort((a, b) => a.number - b.number);
   const turnedDown = new Set(notRecommended(set).map(({ p }) => p.id));
   report.push(

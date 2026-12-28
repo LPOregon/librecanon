@@ -13,20 +13,20 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 
 ## Words used here
 
-- **Report:** the committee's recommendations to the convention or members' meeting, one entry per recommended proposal, with the reasons the chair accepted for each heading.
+- **Report:** the committee's recommendations to the adopting meeting, one entry per recommended proposal, with the reasons the chair accepted for each heading.
 - **Notice:** the advance announcement of the proposed changes, with their wording. Its *This notice covers* line lists the proposals it covers: a change offered later from the floor may not go beyond them.
 - **Recommended proposals:** the list of proposals the committee chose to put in the Report and Notice, in the order it set. The chair sets that order on **Proposals**, with **Set report order**, which appears once two or more proposals are recommended.
-- **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints in its own section after the recommended proposals, and the recommended proposal it answers points to it; one on a proposal decided against asks that it be adopted and has no such pointer.
+- **Minority report:** a counter-statement signed by members who disagree with a recommendation; it prints in its own section after the recommended proposals, and the recommended proposal it answers points to it; one on a proposal decided against asks that it be adopted and has no such pointer. It is printed as a minority report only with at least {minority-signers}; one with fewer is not printed as one.
 - **Edition:** a fixed, dated copy of the Report and Notice, kept as it was when published. Later changes go in a new edition.
 - **Draft, Final and Supplement:** each year's editions are named Draft 1, Draft 2 and so on, then Final (once). After Final, a Supplement is a later edition that adds or corrects something. A new year starts again at Draft 1.
 - **Previous years:** the editions of earlier years, still there to read. They are what the committee reported then, not what was adopted; the text in force is on **Text**.
-- **Items to ratify:** proposals passed first at the last convention or members' meeting that must pass again (they carry the status *To ratify*, or whatever name your instance gave it); they come first in the Report, each part in the committee's order.
+- **Items to ratify:** proposals passed first at the last adopting meeting that must pass again (they carry the status *To ratify*, or whatever name your instance gave it); they come first in the Report, each part in the committee's order.
 - **Full text as amended:** an unofficial reading of the whole text with the recommended changes made, for reading only; it is not adopted text.
 
 ## Where things stand
 
 The top of the page says how many proposals are in the report, how many are still to decide, with undecided amendments counted beside them, and which are held over.
-It then names what stops the report from being published, such as a missing explanation or wording that is behind the current text, and what leaves its text unsettled, such as a blank still to fill or two proposals that change the same words.
+It then names what stops the report from being published, such as a missing explanation or wording that is on an earlier text, and what leaves its text unsettled, such as a blank still to fill or two proposals that change the same words.
 Each proposal it names is a link.
 
 ## The live Report and Notice
@@ -34,7 +34,7 @@ Each proposal it names is a link.
 These are drafts from the current record, not a published edition.
 A printed copy leaves out the lines about what is left to do, and prints each change in the Notice once.
 They use only wording that is up to date with the current text. Each entry shows the voted wording, the reasons accepted for it, and the number of any minority report that answers it; the minority reports follow the entries in their own section.
-The chair or an admin can update all the recommended proposals with **Update all recommended proposals**.
+The chair or an admin can update all the recommended proposals with **Update all recommended proposals** (minority reports, open votes and amendments whose parent cannot be updated are left as they are).
 
 **Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal's **Report explanation**, where anyone with a role on this committee can propose text for the missing heading after the vote. The list is shown to the chair, who publishes; everyone else sees the draft itself.
 

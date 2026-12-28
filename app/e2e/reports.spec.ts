@@ -115,7 +115,7 @@ test("a pure insertion has its unchanged paragraph in Proposed wording, Redline 
   await expect(page.locator(".hunk ins")).toContainText("New procedure.");
   await page.goto("/#/birthday-party/reports");
   await expect(page.locator("#report .insertion-context")).toHaveText(paragraph);
-  await expect(page.locator("#report")).not.toContainText("(insertion point)");
+  await expect(page.locator("#report")).not.toContainText("nothing is replaced");
 });
 
 test("the live report retains a vote with no bound wording and withholds its unrecorded wording", async ({ page }) => {
@@ -334,7 +334,7 @@ test("a chair updates the package and sees both the result and the restored repo
     if (sent.length === 0) p.behind = { onto: "adopted", result: "rebased" };
   });
   await page.goto("/#/birthday-party/reports");
-  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "On an earlier text" })).toBeVisible();
   const checkingSession = Promise.withResolvers<void>();
   const releaseSession = Promise.withResolvers<void>();
   await page.route(
@@ -880,7 +880,7 @@ test("an edition lists each item removed from the report with the recommendation
   ).toBeVisible();
   await expect(
     page.getByText(
-      /Placement vote on a reconsidered decision of 2026-03-01 \(6 yes, 3 no, 0 abstain\), no longer applies · Remove #8 for time\?/,
+      /Placement vote on a reconsidered decision of 1 Mar 2026 \(6 yes, 3 no, 0 abstain\), no longer applies · Remove #8 for time\?/,
     ),
   ).toBeVisible();
   await expect(page.getByText(/Placement vote in effect · Move #8 later\?/)).toBeVisible();
@@ -994,12 +994,12 @@ const stands: Array<[string, (json: any) => void, string]> = [
     "The report cannot be published yet: #2 is missing Justification.",
   ],
   [
-    "wording behind the current text",
+    "wording on an earlier text",
     (json) => {
       pack(json);
       proposal(json, "2").behind = { onto: "adopted", result: "rebased" };
     },
-    "The report cannot be published yet: #2 is behind the current text.",
+    "The report cannot be published yet: #2 is on an earlier text.",
   ],
   [
     "wording that cannot be verified",
@@ -1036,7 +1036,7 @@ const stands: Array<[string, (json: any) => void, string]> = [
       proposal(json, "2").body = [];
       proposal(json, "3").behind = { onto: "adopted", result: "rebased" };
     },
-    "The report cannot be published yet: #2 is missing Justification; #3 is behind the current text.",
+    "The report cannot be published yet: #2 is missing Justification; #3 is on an earlier text.",
   ],
 ];
 for (const [what, change, says] of stands)
@@ -1159,6 +1159,6 @@ test("publishing with an illustration leaves out a link's blank value that the p
   await page.goto("/#/birthday-party/reports?sel=4.1&blank.4.1.X=invented&blank.9.X=1");
   await page.getByRole("button", { name: "Publish edition…" }).click();
   const dialog = page.getByRole("dialog", { name: "Publish edition" });
-  await dialog.getByLabel("Use the current illustrative selection").check();
+  await dialog.getByLabel("Use the selection chosen on Combined").check();
   await expect(dialog.getByRole("button", { name: "Confirm publication" })).toBeEnabled();
 });

@@ -5,10 +5,11 @@ import { subUnitOf } from "./compute";
 import { isNoChange, NO_CHANGE_ASK, signerLine } from "./minority";
 import { formalStatement } from "./notice";
 import { packageParts, reportPassages, type ReportPassage } from "./report";
-import { fmtDate, fmtLocalDate } from "./format";
+import { fmtDate } from "./format";
 import { markdownToDocx, type DocxRun } from "./docx";
 import { withoutRawHtml } from "./markdown";
 import { plainLine } from "./outline";
+import { shownCarried } from "./proposalView";
 import { blankWords, changedSentences, lineParts, plainBlanks, type BlankDef, type DiffPart } from "./redline";
 import type { EditionExtras } from "./edition";
 import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal, SnapProposal } from "./snapshot";
@@ -18,8 +19,7 @@ export const minorityPointer = (ids: readonly string[]): string =>
   `Minority report${ids.length > 1 ? "s" : ""}: ${ids.map((id) => `#${id}`).join(", ")}`;
 
 /** Who accepted a report explanation after the vote, and when (SPEC §5): printed under the heading it fills. */
-const rationaleNote = (r: AcceptedRationale): string =>
-  `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtLocalDate(r.acceptedAt)}.`;
+const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtDate(r.acceptedAt)}.`;
 /** The note for the body section `heading`, if an acceptance filled it. */
 export const rationaleFor = (rationales: AcceptedRationale[] | undefined, heading: string): string | undefined => {
   const r = rationales?.find((x) => x.heading === heading);
@@ -27,6 +27,9 @@ export const rationaleFor = (rationales: AcceptedRationale[] | undefined, headin
 };
 
 export type EditionView = "report" | "notice" | "composite" | "supplement";
+
+/** Stands where the current wording would for an added passage. */
+export const NOTHING_REPLACED = "New: nothing is replaced.";
 
 export const editionDesignation = (e: Pick<EditionDoc, "slug" | "designation">) =>
   e.designation === "final" ? "Final" : `${e.designation === "draft" ? "Draft" : "Supplement"} ${e.slug.split("-").at(-1)}`;
@@ -39,7 +42,7 @@ export const editionIllustrationText = (composite: Extract<EditionDoc["composite
   const picks = Object.entries(composite.blanks ?? {}).flatMap(([id, blanks]) =>
     Object.entries(blanks).map(([key, value]) => `#${id} ${key}: ${value}`),
   );
-  return [`Illustrated selection: ${ids.map((id) => "#" + id).join(", ")}`, ...picks].join(" · ");
+  return [`Applied in the full text as amended: ${ids.map((id) => "#" + id).join(", ")}`, ...picks].join(" · ");
 };
 export const editionMasthead = (e: EditionDoc & EditionExtras) =>
   [
@@ -111,7 +114,7 @@ export const editionDecisionText = (p: DecisionOwner, e: Status, manner = manner
         : "Earlier decision",
     e.status === p.status ? (p.statusLabel ?? p.status) : e.status,
     manner,
-    e.date && fmtLocalDate(e.date),
+    e.date && fmtDate(e.date),
     e.by,
     e.ballot,
   ]
@@ -126,7 +129,7 @@ export const editionPlacementText = (e: PlacementVote, label = "Placement vote",
     PLACEMENT_PHRASE[e.placement],
     e.carried ? "carried" : "did not carry",
     manner,
-    e.date && fmtLocalDate(e.date),
+    e.date && fmtDate(e.date),
     e.by,
     e.ballot,
   ]
@@ -139,7 +142,7 @@ export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, 
     const target = p.statusHistory.find((e) => e.id === vote.decision);
     const kind = p.statusHistory.some((e) => e.reconsiders === vote.decision) ? "a reconsidered" : "an earlier";
     const count = target && countOf(target).tally;
-    const which = [target?.date && `of ${fmtLocalDate(target.date)}`, count && `(${tallyWords(count)})`].filter(Boolean).join(" ");
+    const which = [target?.date && `of ${fmtDate(target.date)}`, count && `(${tallyWords(count)})`].filter(Boolean).join(" ");
     return `Placement vote on ${kind} decision${which ? ` ${which}` : ""}${vote.carried ? ", no longer applies" : ""}`;
   }
   if (!vote.carried) return "Placement vote";
@@ -190,7 +193,7 @@ function voteLines(e: Status | PlacementVote, head: (manner: string) => string):
       tally && same(tally, c.tally)
         ? `Correction kept the count at ${tallyWords(c.tally)}`
         : `Count corrected ${tally ? `from ${tallyWords(tally)} ` : ""}to ${tallyWords(c.tally)}`;
-    lines.push([what, c.reason, `source ${c.source}`, fmtLocalDate(c.date), c.by, last && "this count stands"].filter(Boolean).join(" · "));
+    lines.push([what, c.reason, `source ${c.source}`, fmtDate(c.date), c.by, last && "this count stands"].filter(Boolean).join(" · "));
     if (c.roll && roll) {
       const change = rollChange(roll, c.roll);
       if (change) lines.push(change);
@@ -320,11 +323,13 @@ export function editionRestated(e: EditionDoc, p: FrozenProposal, decision: Stat
 
 /**
  * What an earlier decision prints under its line (SPEC §18): only the passages and blanks that differ from the item's own, so
- * the wording is printed once. Null when there is nothing to print; `passages` is undefined when the bound wording cannot be read.
+ * the wording is printed once. A reconsidered decision is its one-line record only: the standing one prints the wording.
+ * Null when there is nothing to print; `passages` is undefined when the bound wording cannot be read.
  */
 export function editionEarlierWording(e: EditionDoc, p: FrozenProposal, decision: Status) {
   const binding = decision.wording;
   if (!binding || binding.edits === "current" || editionRestated(e, p, decision)) return null;
+  if (p.statusHistory.some((event) => event.reconsiders === decision.id)) return null;
   const bound = editionBoundPassages(e, p, decision);
   const blanks = editionBlankCandidates(binding.blanks);
   if (!bound) return { rev: binding.boundRev, passages: bound, blanks };
@@ -367,6 +372,7 @@ const changeLinesOf = (runs: DocxRun[]): string[] => {
     // Leaving one side out can leave the spaces around it together.
     return text
       .replace(/ {2,}/g, " ")
+      .replace(/ +(?=[.,;:!?](\s|$))/g, "")
       .split("\n")
       .flatMap((line) => (line.trim() ? `${mark} ${line.trim()}` : []));
   };
@@ -431,7 +437,9 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
     lines.push(
       passage.insertionContext
         ? { label: "Unchanged context:", text: passage.insertionContext.map(words) }
-        : { label: "Current wording:", text: passage.current.length ? passage.current.map(words) : ["(insertion point)"] },
+        : passage.current.length
+          ? { label: "Current wording:", text: passage.current.map(words) }
+          : { label: NOTHING_REPLACED, text: [] },
       {
         label: "Proposed amendment:",
         changes: editionAmendment(passage).map((parts) =>
@@ -448,7 +456,7 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
   function addItem(p: FrozenProposal) {
     lines.push(heading(editionItemHeading(e, p), 3));
     if (editionPlacementLabel(p)) lines.push(editionPlacementLabel(p));
-    if (p.origin) lines.push(`Origin: ${p.origin}`);
+    if (p.origin) lines.push(`Origin: ${shownCarried(p.origin)}`);
     if (p.passedFirst) lines.push(`Passed first in ${p.passedFirst}: up for ratification as it stands.`);
     if (p.locations?.length) lines.push(p.locations.join(" · "));
     if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));

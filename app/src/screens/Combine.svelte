@@ -533,7 +533,7 @@
       `${illustrationNotice}\n\n# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`,
     );
   };
-  const staleNote = "Update or drop proposals that conflict with the current text before exporting merged wording.";
+  const staleNote = "Update or drop proposals that no longer fit the adopted text before exporting merged wording.";
   const mergedReason = $derived(
     numberingBlocked
       ? "Review structural numbering before exporting clean wording."
@@ -675,8 +675,8 @@
     <p class="notice">
       {listed(conflictedIds)}
       {conflictedIds.length === 1
-        ? "is behind the current text and conflicts with it. Its author or the chair updates it before it can be combined."
-        : "are behind the current text and conflict with it. Their authors or the chair update them before they can be combined."}
+        ? "no longer fits the adopted text. Its author or the chair updates it before it can be combined."
+        : "no longer fit the adopted text. Their authors or the chair update them before they can be combined."}
     </p>
   {/if}
   {#each altWarnings as w, i (i)}

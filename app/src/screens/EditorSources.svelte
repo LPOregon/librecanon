@@ -120,7 +120,7 @@
           <span class="title" title={p?.title}>{p?.title}</span>
           <span class="meta">
             {#if o.state === "included"}{o.via === o.id ? "The wording you are writing on" : `Included with #${o.via}`}
-            {:else if o.state === "left-out"}Behind the current text and in conflict with it. Update it first.
+            {:else if o.state === "left-out"}No longer fits the adopted text. It has to be fitted to it first.
             {:else}{(p && voteOpen(set, p)) ||
                 (set.config.statuses.find((x) => x.id === p?.status)?.label ?? p?.status)}{#if fresh.includes(o.id)}
                 · New since you opened this{/if}{/if}

@@ -399,6 +399,17 @@ test("not joined: no actions, one way in", async ({ page }) => {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
   await expect(page.getByLabel("Add a comment")).toHaveCount(0);
+  // Reading needs no list: the page's address is still there to copy.
+  await aside(page).getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
+});
+
+test("signed in with no role, on a phone: the page's address is there to copy", async ({ page }) => {
+  await signIn(page, { roles: {} });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/birthday-party/p/4.2");
+  await page.locator(".tray").getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
 });
 
 test("joined actions: one gold button, Comment focuses the field", async ({ page }) => {
@@ -747,7 +758,7 @@ test("a proposal its cycle closed says what became of it, links the one it was c
   await page.goto("/#/birthday-party/p/2");
   const head = page.locator(".head");
   await expect(head).toContainText("Failed. The status above");
-  await expect(head).toContainText("not what the convention or members' meeting did");
+  await expect(head).toContainText("not what the adopting meeting did");
   await expect(head.getByRole("link", { name: "#7", exact: true })).toHaveAttribute("href", "#/birthday-party/p/7");
   await expect(head.locator(".chip", { hasText: /earlier text|No longer fits/ })).toHaveCount(0);
 });
@@ -962,10 +973,10 @@ test("a member is offered Set status once a status names members and the proposa
   await expect(sheet.locator("option")).toHaveText(["Discussing"]); // the one status that names members
   await expect(sheet).not.toContainText("Any member");
   await expect(step(page, "4.2")).toHaveCount(0);
-  // Once it has that status there is nothing for a member to choose: the button goes, and focus lands on the page.
+  // Once it has that status there is nothing for a member to choose: the button goes, and focus lands on More.
   status = "discussing";
   await sheet.getByRole("button", { name: "Set status", exact: true }).click();
-  await expect(page.locator("main")).toBeFocused();
+  await expect(aside(page).getByRole("button", { name: "More actions" })).toBeFocused();
   await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Set status", exact: true, includeHidden: true })).toHaveCount(0);
 });
@@ -1296,6 +1307,20 @@ test("a child behind only because its parent is behind is not offered Update; th
   await expect(aside(page).getByRole("button", { name: "Update to the current text", exact: true, includeHidden: true })).toHaveCount(0);
   await page.goto("/#/birthday-party/p/1");
   await expect(await railAction(page, "Update to the current text")).toBeVisible();
+});
+
+test("an amendment under a withdrawn parent waits for no update and is offered none", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1"), { state: "withdrawn", behind: { onto: "adopted", result: "rebased" } });
+    Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, behind: { onto: "1", result: "rebased" } });
+  });
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/birthday-party/p/1a");
+  await expect(await railAction(page, "Withdraw")).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Update to the current text", exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(page.getByText("#1 has changed since.")).toBeVisible();
+  await expect(page.getByText(/is updated first|can update it/)).toHaveCount(0);
 });
 
 test("after a result that cannot be known every action is off until the record is checked", async ({ page }) => {
@@ -1981,7 +2006,7 @@ test("a decided proposal in conflict says the chair reopens it, and the chair is
   await page.goto("/#/birthday-party/p/1");
   await expect(
     page.getByText(
-      "This was decided on the earlier text. The chair reopens it and closes the vote; then it can be edited onto the new text.",
+      "This was decided on the earlier text. To fit it to the new one: the chair chooses Reopen, then Close the vote, which sets the decision aside; its author chooses Update and fits the wording by hand; the chair then records the committee’s decision on the fitted wording (Record a decision already made).",
     ),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /^Reopen/ }).first()).toBeVisible();
@@ -2152,7 +2177,7 @@ for (const [status, said] of [
         },
       };
       p.state = "closed";
-      p.stateHistory = [{ id: "900", event: "cycle-closed", by: "Admin", date: "2027-06-30", note: "Adopted as amended" }];
+      p.stateHistory = [{ id: "900", event: "cycle-closed", by: "Admin", date: "2027-06-30", note: "Adopted with changes" }];
     });
     await page.goto("/#/birthday-party/p/2");
     const outcome = page.locator("section", { has: page.getByRole("heading", { name: "What became of it" }) }).last();

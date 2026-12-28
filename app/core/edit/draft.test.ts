@@ -224,14 +224,16 @@ describe("a parent that is behind", () => {
   });
   it("says why nothing is offered, naming the one to update and what to do then", () => {
     const who = { name: "Ida", mayPropose: true, redacted: false };
-    const why = (then: string) =>
-      `#A is behind the current text. Its author, the chair or an admin must update it before it can be ${then}.`;
+    const why = (then: string) => `#A is on an earlier text. Its author, the chair or an admin must update it before it can be ${then}.`;
     const open = { ...behind, state: "open" } as SnapProposal;
     const mine = { ...child, state: "open", author: "Ida" } as SnapProposal;
     expect(waitsFor(set([open, mine]), open, who)).toBe(why("amended"));
     expect(waitsFor(set([open, mine]), mine, who)).toBe(why("edited"));
     expect(waitsFor(set([open, mine]), mine, { ...who, name: "Kit" })).toBe(why("amended"));
     expect(waitsFor(set([open]), open, { ...who, mayPropose: false })).toBe("");
+    // Nobody can update a withdrawn parent, so no update is promised.
+    const gone = { ...behind, state: "withdrawn" } as SnapProposal;
+    expect(waitsFor(set([gone, mine]), mine, who)).toBe("#A is on an earlier text and is no longer open, so this cannot be edited.");
     // A second-level amendment takes no amendment, so none is promised.
     const deep = { ...open, depth: 2 } as SnapProposal;
     expect(waitsFor(set([deep]), deep, who)).toBe("");

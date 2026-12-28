@@ -10,6 +10,7 @@
     articleCounts,
     competing,
     drawnProposals,
+    unfittedProposals,
     notedProposals,
     isOwn,
     listed,
@@ -39,7 +40,7 @@
   import { wordingOf } from "../../core/edit/split";
   import { adoptedRange, targetRange } from "../../core/edit/workbench";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
-  import { quoteWithin, type IdeaSummary, type WordingSuggestion } from "../../core/passageIdeas";
+  import { placedOnText, quoteWithin, threadQuote, type IdeaSummary, type WordingSuggestion } from "../../core/passageIdeas";
   import { sha256Hex } from "../../core/hash";
   import { loadPassages, loadSuggestionActivity, SuggestionActivityDenied, type SuggestionActivity } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
@@ -60,7 +61,7 @@
     lastDoc,
   } from "../../core/state";
   import { adoptedDocx } from "../../core/adoptedDocx";
-  import { otherDocument } from "../../core/docLabel";
+  import { changesIn, otherDocument } from "../../core/docLabel";
   import ChangeCard from "../ChangeCard.svelte";
   import ChangeField from "../ChangeField.svelte";
   import AboveText from "../AboveText.svelte";
@@ -73,13 +74,12 @@
     activityChanged,
     activityOwner,
     forgetPrivateActivity,
-    lastWithdrawal,
-    markActivity,
     markNewest,
+    markTold,
     readActivity,
     readNewest,
   } from "../../core/proposalActivity";
-  import { goesWith, ownSuggestions, updatedProposals, withdrawnNews } from "../../core/waiting";
+  import { assignedNews, goesWith, ownSuggestions, updatedProposals, withdrawnNews } from "../../core/waiting";
   import { afterLine, strikeRange, unitWords } from "../../core/edit/sections";
   import { change, forget, isDirty, keyOf, restore, type How } from "../textDraft";
   import Porcupine from "../Porcupine.svelte";
@@ -152,7 +152,10 @@
     return text === undefined ? i : { ...i, changes: [{ docId: cur.id, baseSha: currentSha, text }] };
   };
   const visibleIdeas = $derived(
-    ideas.filter((idea) => showResolved || !idea.resolvedAt).map((i) => (view === "adopted" ? i : withSuggestion(i))),
+    ideas
+      .filter((idea) => showResolved || !idea.resolvedAt)
+      .map((i) => (currentSha ? placedOnText(i, cur.id, currentSha, cur.base.text) : i))
+      .map((i) => (view === "adopted" ? i : withSuggestion(i))),
   );
   /** An unfiled idea whose wording is on the current text. A filed idea is a proposal and stays a link. */
   const drawable = (i: IdeaSummary) => !i.filed && !!i.changes?.some((c) => c.docId === cur.id && c.baseSha === currentSha);
@@ -319,6 +322,7 @@
 
   // The text with every open proposal drawn in place. Units and notes come from all of them, so hiding one moves nothing.
   const drawn = $derived(drawnProposals(set, cur.id));
+  const unfitted = $derived(unfittedProposals(set, cur.id));
   // A proposal decided against keeps its note, where the chair reopens it, and is never drawn: it is left out of the text the way a hidden one is.
   const withNotes = $derived(notedProposals(set, cur.id));
   const offIds = $derived(new Set(withNotes.filter((p) => !drawn.includes(p)).map((p) => p.id)));
@@ -497,8 +501,7 @@
   $effect(() => {
     if (!role || !seenBy || readNewest(seenBy, set.id) !== undefined) return;
     for (const p of set.proposals) {
-      const gone = lastWithdrawal(p);
-      if (gone) markActivity(seenBy, set.id, p.number, "gone", [gone.id]);
+      markTold(seenBy, set.id, p);
     }
     markNewest(seenBy, set.id, Math.max(0, ...set.proposals.map((p) => p.number)));
   });
@@ -517,6 +520,14 @@
     const mine = new Set([...(suggested ?? [])].filter(([, list]) => list.some((s) => s.mine)).map(([number]) => number));
     return withdrawnNews(set, cur.id, $session, seen, readNewest(seenBy, set.id), mine);
   });
+  /** Proposals someone else gave the reader: the new author hears of it under "Since your last visit". */
+  const given = $derived.by(() => {
+    void $activityChanged;
+    if (!role || !seenBy || !$session) return [];
+    const seen = (number: number) => readActivity(seenBy, set.id, number);
+    return assignedNews(set, cur.id, $session, seen, readNewest(seenBy, set.id));
+  });
+  const sinceVisit = $derived([...given, ...updated.filter((p) => !given.some((g) => g.id === p.id)), ...withdrawn]);
   /** Opens a proposal's note (at an amendment's row in it), or a comment's card, when it is on this page. */
   const reach = (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }): boolean => {
     if ("ideaId" in at) {
@@ -918,7 +929,7 @@
     if (unsaved()) return;
     askStart = null;
     const { until: _, ...rest } = m;
-    keep({ ...rest, cur: leftToDecide(set, m, new Date().toLocaleDateString("en-CA"))[0] ?? null });
+    keep({ ...rest, cur: leftToDecide(set, m, new Date().toLocaleDateString("en-CA"), $snapshot ?? undefined)[0] ?? null });
     void toBar();
   };
   let startButton = $state<HTMLButtonElement>();
@@ -1245,6 +1256,8 @@
   /** "Adopted text only" leaves the comments, each without the wording others suggest on it: that is not the text's. */
   const shownInView = (items: IdeaSummary[]) =>
     view === "adopted" ? items.filter((i) => !i.filed && !i.changes?.length && !i.worded) : items;
+  /** Comments whose passage no longer reads anywhere in the text: listed above it, having no section to hang on. */
+  const offText = $derived(shownInView(visibleIdeas.filter((idea) => idea.anchor.sha !== currentSha)));
   const atPassage = (start: number, end: number) =>
     visibleIdeas.filter(
       (idea) => !ideaCards.includes(idea) && idea.anchor.sha === currentSha && start <= idea.anchor.start && idea.anchor.start < end,
@@ -1683,7 +1696,6 @@
         <li>
           <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{idea.title}</a>
           <span class="meta">· {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>
-          {#if idea.earlierExcerpt}<blockquote>{idea.earlierExcerpt}</blockquote>{/if}
         </li>
       {/each}
     </ul>
@@ -1742,32 +1754,31 @@
     />
   {/if}
   <div class="workspace">
+    {#if !edit && set.documents.length >= 2 && set.documents.length <= 4}
+      <div class="scroll-x doc-switch no-print">
+        <div class="seg" role="group" aria-label="Document">
+          {#each set.documents as d (d.id)}
+            <button type="button" aria-pressed={d.id === cur.id} onclick={() => showDoc(d.id)}>{titleOf(d.id)}</button>
+          {/each}
+        </div>
+      </div>
+    {:else if !edit && set.documents.length > 4}
+      <div class="doc-switch no-print">
+        <ChoicePicker
+          label="Document"
+          searchLabel="Find a document"
+          value={cur.id}
+          options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))}
+          nativeForShortList
+          onChoose={showDoc}
+        />
+      </div>
+    {/if}
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
     <div>
       {#if cameFrom !== null && !edit}
         <div class="sticky-tools no-print">
           <button type="button" class="btn is-plain" onclick={goBack}>Back to where you were</button>
-        </div>
-      {/if}
-      {#if !edit && set.documents.length >= 2 && set.documents.length <= 4}
-        <div class="scroll-x doc-switch no-print">
-          <Seg
-            label="Document"
-            name="doc"
-            options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))}
-            bind:value={() => cur.id, showDoc}
-          />
-        </div>
-      {:else if !edit && set.documents.length > 4}
-        <div class="doc-switch no-print">
-          <ChoicePicker
-            label="Document"
-            searchLabel="Find a document"
-            value={cur.id}
-            options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))}
-            nativeForShortList
-            onChoose={showDoc}
-          />
         </div>
       {/if}
       <div class="head">
@@ -1875,6 +1886,15 @@
           <p class="meta no-print">
             {#if showChanges}
               {count} proposed {count === 1 ? "change is" : "changes are"} shown in the text.
+              {#if unfitted.length}
+                {unfitted.length} more {unfitted.length === 1
+                  ? "is not shown because it no longer fits"
+                  : "are not shown because they no longer fit"}
+                the adopted text:
+                {#each unfitted as p, i (p.id)}{i > 0 ? ", " : ""}<a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>
+                    #{p.id}
+                  </a>{/each}.
+              {/if}
               {#if hiddenIds.size}
                 <button type="button" class="btn is-plain show-all" onclick={showAll}>{hiddenIds.size} hidden. Show all</button>
               {/if}
@@ -1884,72 +1904,74 @@
             {/if}
           </p>
         {/if}
-        {#if !edit && role && $session}
-          <AboveText
-            {set}
-            who={{ name: $session.name, role }}
-            {ideas}
-            suggestions={suggested}
-            unchecked={unchecked || ideasFailed}
-            owner={seenBy}
-            {ideasRead}
-            updated={[...updated, ...withdrawn]}
-            {reach}
-            docId={cur.id}
-          >
-            {#if aboveOwn}
-              <div role="group" aria-label="Yours">
-                <span class="meta">Yours</span>
-                <ul class="above-rows">
-                  {#each yours as p (p.id)}
-                    {@const elsewhere = otherDocument(set.config.documents, p.edits, cur.id)}
-                    <li class="waiting-line">
-                      <span>
-                        <a data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>
-                        <span class="meta">
-                          {#if elsewhere}
-                            · {elsewhere}{/if}
-                          {#if missingReason(set, p)}
-                            · no reason yet{/if}
-                          {#if p.state === "withdrawn"}
-                            · withdrawn{/if}
+        <div class="doc-notes no-print">
+          {#if !edit && role && $session}
+            <AboveText
+              {set}
+              who={{ name: $session.name, role }}
+              {ideas}
+              suggestions={suggested}
+              unchecked={unchecked || ideasFailed}
+              owner={seenBy}
+              {ideasRead}
+              updated={sinceVisit}
+              {reach}
+              docId={cur.id}
+            >
+              {#if aboveOwn}
+                <div role="group" aria-label="Yours">
+                  <span class="meta">Yours</span>
+                  <ul class="above-rows">
+                    {#each yours as p (p.id)}
+                      {@const elsewhere = otherDocument(set.config.documents, changesIn(p), cur.id)}
+                      <li class="waiting-line">
+                        <span>
+                          <a data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>
+                          <span class="meta">
+                            {#if elsewhere}<span class="yours-tag">· {elsewhere}</span>{/if}
+                            {#if missingReason(set, p)}<span class="yours-tag">· no reason yet</span>{/if}
+                            {#if p.state === "withdrawn"}<span class="yours-tag">· withdrawn</span>{/if}
+                          </span>
                         </span>
-                      </span>
-                      {#if p.state === "withdrawn" && cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
-                        <button
-                          type="button"
-                          class="btn is-plain"
-                          disabled={!!$writeRecovery}
-                          onclick={() => void setWithdrawn(p, "restore")}
-                        >
-                          Restore
-                        </button>
-                      {/if}
-                    </li>
-                  {/each}
-                  {#each mySuggestions as s (s.key)}
-                    {@const on = "ideaId" in s.to ? undefined : set.proposals.find((p) => "proposal" in s.to && p.id === s.to.proposal)}
-                    {@const elsewhere = on && otherDocument(set.config.documents, on.edits, cur.id)}
-                    <li class="waiting-line">
-                      <span>
-                        <a
-                          href={hashFor(
-                            "ideaId" in s.to
-                              ? { kind: "idea", set: set.id, ideaId: s.to.ideaId }
-                              : { kind: "proposal", set: set.id, id: s.to.proposal, activity: "suggestions" },
-                          )}
-                        >
-                          {s.title}
-                        </a>
-                        <span class="meta">· {s.outcome}{elsewhere ? ` · ${elsewhere}` : ""}</span>
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              </div>
-            {/if}
-          </AboveText>
-        {/if}
+                        {#if p.state === "withdrawn" && cycleSlug(p.cycle ?? "") === cycleSlug(set.config.cycle ?? "")}
+                          <button
+                            type="button"
+                            class="btn is-plain"
+                            disabled={!!$writeRecovery}
+                            onclick={() => void setWithdrawn(p, "restore")}
+                          >
+                            Restore
+                          </button>
+                        {/if}
+                      </li>
+                    {/each}
+                    {#each mySuggestions as s (s.key)}
+                      {@const on = "ideaId" in s.to ? undefined : set.proposals.find((p) => "proposal" in s.to && p.id === s.to.proposal)}
+                      {@const elsewhere = on && otherDocument(set.config.documents, changesIn(on), cur.id)}
+                      <li class="waiting-line">
+                        <span>
+                          <a
+                            href={hashFor(
+                              "ideaId" in s.to
+                                ? { kind: "idea", set: set.id, ideaId: s.to.ideaId }
+                                : { kind: "proposal", set: set.id, id: s.to.proposal, activity: "suggestions" },
+                            )}
+                          >
+                            {s.title}
+                          </a>
+                          <span class="meta">
+                            <span class="yours-tag">· {s.outcome}</span>
+                            {#if elsewhere}<span class="yours-tag">· {elsewhere}</span>{/if}
+                          </span>
+                        </span>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+            </AboveText>
+          {/if}
+        </div>
         {#if problem?.action === "restore"}
           <p class="notice no-print" role="alert">{problem.text}</p>
         {/if}
@@ -1982,7 +2004,26 @@
             {showResolved ? "Hide resolved" : "Show resolved"}
           </button>
         {/if}
-        {@render ideaLinks(shownInView(visibleIdeas.filter((idea) => idea.anchor.sha !== currentSha)))}
+        <div class="doc-notes no-print">
+          {#if offText.length}
+            <div class="above no-print">
+              <div role="group" aria-label="Comments on passages no longer in the text" class="off-text">
+                <span class="meta">Comments on passages no longer in the text</span>
+                <ul class="above-rows">
+                  {#each offText as idea (idea.ideaId)}
+                    <li>
+                      <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{idea.title}</a>
+                      <span class="meta">· {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>
+                      {#if idea.earlierExcerpt}
+                        <blockquote>{threadQuote({ excerpt: idea.earlierExcerpt, quote: idea.quote })}</blockquote>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            </div>
+          {/if}
+        </div>
       </div>
       {#if before.length > 0 || !cut}
         <!-- The keyboard path to a note is its own button; this is the pointer's shortcut from the changed words. -->
@@ -2103,13 +2144,43 @@
       display: flex;
     }
   }
+  /* A tag in "Yours" stays whole: the line breaks between tags. */
+  .yours-tag {
+    white-space: nowrap;
+  }
   .doc-switch {
     margin-bottom: var(--s-5);
   }
+  /* The switch comes before the Contents list in the page, for the keyboard, and stands over the text column beside it. */
+  @media (width >= 48rem) {
+    .workspace:has(> .doc-switch) {
+      grid-template-rows: auto 1fr;
+      row-gap: 0;
+    }
+    .workspace > .doc-switch {
+      grid-area: 1 / 2;
+    }
+    .workspace:has(> .doc-switch) > .rail {
+      grid-area: 1 / 1 / 3 / 2;
+    }
+  }
+  .off-text > * {
+    grid-column: 1 / -1;
+  }
+  .off-text li {
+    display: block;
+    padding-block: var(--s-1);
+  }
+  .off-text blockquote {
+    margin: 0;
+    padding-left: var(--s-3);
+    border-left: 2px solid var(--line-strong);
+    color: var(--ink-2);
+  }
   /* On a phone two long titles side by side would cut one off (DESIGN §8): they share the row and wrap. */
   @media (width < 48rem) {
-    .doc-switch :global(.seg),
-    .doc-switch :global(.seg label) {
+    .doc-switch .seg,
+    .doc-switch .seg button {
       flex: 1 1 auto;
       min-width: 0;
       white-space: normal;

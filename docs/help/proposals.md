@@ -33,6 +33,9 @@ Your role is shown in the account menu at the top right.
 - **#5, #A, #4.1:** the proposal's id. A letter such as #A is a working id: a name to use while the committee works, not a section or report number.
 - **amends #N** and **competing version of #N:** see *Changing a proposal, and commenting on it* on a proposal's help page.
 - **A procedure label**, such as *Exceptional procedure*: marks a proposal that changes an article the bylaws protect with a stricter vote or a delayed start. Its page says the vote needed and where the bylaws say so.
+- **Earlier text:** the text the proposal was written on has changed since, and its change still fits; **Update to the current text** brings it up to date in one press.
+- **No longer fits:** that text has been rewritten where the proposal changes it, so its wording must be fitted by hand. For one already decided, the chair first chooses **Reopen** and **Close the vote**.
+- **Update all:** the chair or an admin can bring every proposal marked **Earlier text** up to date at once; one that no longer fits is skipped, and so are a minority report, a proposal whose vote is open and an amendment whose parent cannot be updated.
 
 ## Finding what concerns you
 

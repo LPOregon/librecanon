@@ -58,7 +58,10 @@
 
 <Sheet bind:open={shown} title={`Assign #${proposal.id}`} {footer}>
   {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
-  <p>The person you choose becomes its author and can edit or withdraw it. Its wording and discussion stay as they are.</p>
+  <p>
+    The person you choose becomes its author and can edit or withdraw it. Its wording and discussion stay as they are, and the first
+    author’s name stays in its history.
+  </p>
   {#if reading}<p class="meta" role="status">Reading the committee’s list…</p>{/if}
   <div class="fields">
     <ChoicePicker

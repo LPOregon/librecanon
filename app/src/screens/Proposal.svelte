@@ -9,6 +9,7 @@
     markVisit,
     readActivity,
     unseenItems,
+    unseenComments,
     updatedSince,
     type ActivitySection,
   } from "../../core/proposalActivity";
@@ -17,6 +18,9 @@
   import CommentForm from "./CommentForm.svelte";
   import { commentOn } from "../commentOn";
   import AssignSheet from "./AssignSheet.svelte";
+  import Unconfirmed from "../Unconfirmed.svelte";
+  import { copyLink } from "../copyLink";
+  import LinkField from "../LinkField.svelte";
   import MinoritySheets from "./MinoritySheets.svelte";
   import WriteMinority from "./WriteMinority.svelte";
   import DecisionSheets from "./DecisionSheets.svelte";
@@ -59,11 +63,14 @@
     answerable,
     declarable,
     isNoChange,
+    minorityNext,
     minorityView,
+    moreSigners,
     NO_CHANGE_ASK,
     reportsAgainst,
     ruleFor,
     signerLine,
+    waitingForSigners,
   } from "../../core/minority";
   import Seg from "../Seg.svelte";
   import { amendable } from "../../core/chairStep";
@@ -80,7 +87,7 @@
   import { editsOf } from "../../core/merge/difflib";
   import Redline from "../Redline.svelte";
   import { plainBlanks } from "../../core/redline";
-  import { competingIds, decidedAgainst, isWithdrawn, selectableIds } from "../../core/select";
+  import { competingIds, decidedAgainst, isWithdrawn, selectableIds, underDecidedAgainst } from "../../core/select";
   import { hashFor } from "../../core/route";
   import {
     clashWords,
@@ -89,6 +96,10 @@
     ballotLabel,
     carriedFrom,
     closedWith,
+    differsFromRecommended,
+    endedWords,
+    placeToday,
+    shownCarried,
     closedWording,
     decidedTitle,
     docTitle,
@@ -118,6 +129,8 @@
   const p = $derived(set.proposals.find((q) => q.id === id));
   // Decided against: it no longer clashes with the rest (conflictMap), so its own page says what it would have done.
   const settled = $derived(!!p && decidedAgainst(set, p));
+  // As `settled`, or an amendment under one: no earlier-text mark and no Update.
+  const lapsed = $derived(!!p && underDecidedAgainst(set, p));
   const conflicts = $derived(p && p.state === "open" ? (conflictMap(set, p.id).get(p.id) ?? []) : []);
   let picks = $state<Record<string, string>>({});
   let wordingView = $state<"proposed" | "redline">("proposed");
@@ -185,6 +198,8 @@
   const uncertain = $derived($writeRecovery === "uncertain");
   // A confirmed save whose snapshot read failed: nothing to write again, only the read to retry.
   const refreshFailed = $derived($writeRecovery === "refresh");
+  // Why the greyed actions are greyed, for their tooltip; the banner says the rest.
+  const stuck = $derived(uncertain ? "Check the record first." : refreshFailed ? "Retry refresh first." : undefined);
   let error = $state<string | null>(null);
   let toaster: { show: (text: string) => void } | undefined = $state();
   $effect(() => {
@@ -203,7 +218,7 @@
   const titleOf = (docId: string): string => docTitle(set, docId);
   const docsOf = (q: SnapProposal) => {
     // One its cycle closed is read as the committee left it, not against a text adopted since (SPEC §19).
-    const closed = q.state === "closed" && !q.folded ? closedWording(set, q) : undefined;
+    const closed = q.state === "closed" ? closedWording(set, q) : undefined;
     return set.documents
       .map((d) => {
         if (closed) {
@@ -227,8 +242,9 @@
   // that a selection maps back to (suggestFromRange) are those of the raw merge.
   const numbered = (d: (typeof docs)[number]) =>
     numberedSegments(d.result.segments, projectNumbering(d.base, set.config.documents.find((c) => c.id === d.def.id)?.structure, d.result));
-  /** Closed with its cycle after a decision: the wording drawn is the decision's own, on the text of that day. */
-  const asDecided = $derived(!!p && p.state === "closed" && !p.folded && standingDecision(set, p) !== null);
+  /** Closed with its cycle (or folded) after a decision: the wording drawn is the decision's own, on the text of that day. One folded
+      without a decision, with no parent wording kept to draw it on, shows its own as last recorded. */
+  const asDecided = $derived(!!p && p.state === "closed" && (standingDecision(set, p) !== null || (!!p.folded && !p.behind?.included)));
   const displayDocs = $derived.by(() => {
     const parent = p && ownParent(set, p);
     if (!p || !parent || comparison === "current" || p.behind?.written || asDecided) return docs;
@@ -270,6 +286,7 @@
   // What became of a proposal its cycle closed (SPEC §19): the outcome the admin noted, and the proposal it was carried forward as.
   const closed = $derived(p ? closedWith(set, p) : null);
   const outcome = $derived(p ? outcomeText(set, p) : []);
+  const closedAt = $derived(p?.state === "closed" ? p.stateHistory.findLast((e) => e.event === "cycle-closed")?.recordedAt : undefined);
   const from = $derived(p ? carriedFrom(set, p) : undefined);
   const replacement = $derived(p ? replacedBy(set, p) : undefined);
   const chip = $derived(p ? statusChipOf(set, p) : null);
@@ -301,6 +318,7 @@
     return () => document.removeEventListener("close", back, true);
   });
   const nextStep = $derived.by(() => {
+    if (p?.minorityReport && minority && p.state === "open") return minorityNext(set, p, minority);
     const conv = upcomingConvention(set.config);
     if (!p || p.state !== "open" || p.parentId || withdrawn || !conv || isDecided(set, p) || p.behind?.result === "empty") return "";
     return `Next: the committee decides, then it can go to ${conv.name} on ${fmtDate(conv.date)}.`;
@@ -313,18 +331,23 @@
   const proposing = $derived(mayPropose($session, set.id));
   const redacted = $derived($snapshot?.visibility === "redacted");
   const isAuthor = $derived(!!p && proposing && (redacted || $session?.name === p.author));
-  const parentBehind = $derived(p ? ownParent(set, p)?.behind !== undefined : false);
+  // A closed parent is never updated, so nothing waits for it, and the Worker updates nothing under it.
+  const parent = $derived(p ? ownParent(set, p) : undefined);
+  const parentClosed = $derived(parent !== undefined && parent.state !== "open");
+  const parentBehind = $derived(!parentClosed && parent?.behind !== undefined);
   /** What is left to do with one that Update cannot bring along (SPEC §5). */
   const behindNote = $derived.by(() => {
-    if (!p?.behind || p.state !== "open" || (p.locked && !isDecided(set, p))) return "";
+    if (!p?.behind || p.state !== "open" || lapsed || (p.locked && !isDecided(set, p))) return "";
     if (p.behind.result === "empty")
       return !p.parentId
         ? "Nothing is left to do. It is closed when the year is closed."
         : p.locked
           ? ""
           : "Nothing is left to decide. Its author or the chair can withdraw it.";
-    return p.behind.result === "conflict" && isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport
-      ? "This was decided on the earlier text. The chair reopens it and closes the vote; then it can be edited onto the new text."
+    if (p.behind.result === "rebased")
+      return isDecided(set, p) ? "The decision stays: the wording is restated on the new text, not changed." : "";
+    return isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport
+      ? "This was decided on the earlier text. To fit it to the new one: the chair chooses Reopen, then Close the vote, which sets the decision aside; its author chooses Update and fits the wording by hand; the chair then records the committee’s decision on the fitted wording (Record a decision already made)."
       : "";
   });
   // What Edit and Amend wait for, in the words Save refuses them with (SPEC §5). A conflict is said by the badge: no update to wait for.
@@ -350,6 +373,7 @@
   );
   const minority = $derived(rule?.allowed ? record : null);
   const answeredBy = $derived(p && rule?.allowed ? reportsAgainst(set, p) : []);
+  const short = $derived(new Map($snapshot ? waitingForSigners($snapshot, set).map((w) => [w.p.id, w.needs]) : []));
   const forChoices = $derived(p ? declarable(set, p) : []);
   // A minority report and the decision it answers are listed apart from competing versions: the committee does not choose between them.
   const reportIds = $derived([
@@ -374,6 +398,8 @@
     primary?: boolean;
     danger?: boolean;
     title?: string;
+    /** Writes nothing, so it stays on while a write is in flight or unconfirmed. */
+    read?: boolean;
   };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const decidedLock = $derived(p !== undefined && p.locked && decided);
@@ -388,6 +414,13 @@
     p?.state === "open" && !p.minorityReport && privateDiscussion !== null && privateDiscussion.proposer === null,
   );
   const UPDATE = "Update to the current text";
+  const COPY_LINK = "Copy link";
+  let manualLink = $state("");
+  async function copyPageLink(id: string) {
+    const url = new URL(hashFor({ kind: "proposal", set: set.id, id }), window.location.href).href;
+    manualLink = (await copyLink(url)) ? "" : url;
+    if (!manualLink) toaster?.show("Link copied.");
+  }
   const actions = $derived.by((): Action[] => {
     if (!p) return [];
     const proposal = p;
@@ -399,20 +432,31 @@
     const frozen = record !== null;
     const update: Action | undefined =
       !frozen &&
+      !lapsed &&
       (isAuthor || isChair || $session?.admin) &&
       open &&
       (!proposal.locked || decidedLock) &&
       proposal.behind?.result === "rebased" &&
-      !parentBehind
+      !parentBehind &&
+      !parentClosed
         ? {
             label: UPDATE,
-            run: () =>
-              void act("Updated.", (post) =>
-                post(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision }),
-              ),
+            run: () => {
+              const before = { title: proposal.title, where: touchedText };
+              const said = () =>
+                [
+                  "Updated.",
+                  p && p.title !== before.title ? `Its title is now “${p.title}”.` : "",
+                  touchedText && touchedText !== before.where ? `It is now at ${touchedText}.` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+              void act(said, (post) => post(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision }));
+            },
           }
         : undefined;
-    if (!inCommittee) return update ? [update] : [];
+    const copy: Action = { label: COPY_LINK, read: true, run: () => void copyPageLink(proposal.id) };
+    if (!inCommittee) return update && $session?.admin ? [update, copy] : [copy];
     // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
     const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined;
     // One in conflict whose earlier wording cannot be read has nothing Save would accept, so neither Update nor Edit is offered.
@@ -426,7 +470,7 @@
     if (proposing && open && minority !== null && maySign)
       list.push({ label: "Add my name", primary: signFirst, run: () => minoritySheets?.openSign() });
     if (proposing && open && minority !== null && !redacted && mySignature !== undefined)
-      list.push({ label: "Change my note", run: () => minoritySheets?.openSign() });
+      list.push({ label: "Change my reservation", run: () => minoritySheets?.openSign() });
     if (mayUnsign)
       list.push({
         label: "Take my name off",
@@ -510,6 +554,7 @@
         run: () => decisionSheets?.openWithdraw("restore"),
       });
     }
+    list.push(copy);
     return list;
   });
   // One gold button per layer (DESIGN §3): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
@@ -532,6 +577,9 @@
   const held = $derived(selectableIds(set, $remembered[set.id]?.ids ?? []));
   const readIn = $derived.by(() => {
     if (!p) return { label: "Read in context", href: "" };
+    // Closed: there is nothing to combine; the passage as the text has it now.
+    if (p.state === "closed")
+      return { label: "See it in the text today", href: hashFor({ kind: "text", set: set.id, ...placeToday(set, p) }) };
     // One that cannot be selected is only looked at: the held selection stays as it is.
     if (!selectableIds(set, [p.id]).length)
       return { label: "Read in context", href: hashFor({ kind: "combine", set: set.id, sel: { ids: [p.id], blanks: {} }, glance: true }) };
@@ -539,15 +587,19 @@
     const sel = { ...($remembered[set.id] ?? { blanks: {} }), ids: adding ? [...held, p.id] : held.includes(p.id) ? held : [p.id] };
     return { label: adding ? "Add to combination" : "Read in context", href: hashFor({ kind: "combine", set: set.id, sel }) };
   });
-  const primary = $derived(actions.find((a) => a.primary) ?? actions[0]);
+  // "Copy link" is never the one button on offer: a reader with nothing else to do gets "Sign in" there.
+  const primary = $derived(actions.find((a) => a.primary) ?? actions.find((a) => a.label !== COPY_LINK));
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
   // The rail keeps taking part in view; the chair's other actions and the rarer ones wait under More. A lone one is shown as itself.
   const rail = $derived.by(() => {
     const keep = actions.filter(
       (a) => a.primary || ["Update", UPDATE, "Comment", "Amend", "Suggest wording", "Competing versions"].includes(a.label),
     );
-    const more = actions.filter((a) => !keep.includes(a));
-    return more.length > 1 ? { keep, more } : { keep: actions, more: [] };
+    const others = actions.filter((a) => !keep.includes(a) && a.label !== COPY_LINK);
+    // "Copy link" always waits under More, and never by itself pushes a lone action in there with it.
+    const copy = actions.filter((a) => a.label === COPY_LINK);
+    const more = others.length > 1 ? [...others, ...copy] : copy;
+    return { keep: actions.filter((a) => !more.includes(a)), more };
   });
 
   const decidedStatus = $derived(new Set(set.config.statuses.filter((d) => d.decided === true).map((d) => d.id)));
@@ -561,7 +613,7 @@
    * says why; a result that cannot be known is never repeated for them. True when the Worker accepted it.
    */
   let lastRefusal: string | null = null; // the code of the last refused write, for an action that answers one refusal itself
-  const act = async (label: string, request: WriteRequest, confirmed?: () => void): Promise<boolean> => {
+  const act = async (label: string | (() => string), request: WriteRequest, confirmed?: () => void): Promise<boolean> => {
     error = null;
     lastRefusal = null;
     busy = true;
@@ -577,15 +629,14 @@
           if (out.refusal.error === "signed-out") session.set(null);
           return false;
         case "uncertain":
-          recoveryNote = true;
-          error = "The result could not be confirmed. Check the record before trying again.";
+          recoveryNote = true; // the banner says it, naming the write
           return false;
         default:
           if (out.kind === "saved-refresh-failed") {
             recoveryNote = true;
             error = "Saved, but the page could not refresh.";
           } else error = null; // a refused second click while this write was in flight left its alert behind
-          toaster?.show(label);
+          toaster?.show(typeof label === "string" ? label : label());
           return true;
       }
     } catch (e) {
@@ -833,7 +884,7 @@
   /** The comments that count: a withdrawn one stays in the record and out of the number. */
   const liveComments = $derived(p?.comments.filter((c) => !c.withdrawnAt) ?? []);
   const commentIds = $derived(liveComments.flatMap((comment) => (comment.id === undefined ? [] : [comment.id])));
-  const newComments = $derived(commentIds.length === liveComments.length ? unseenItems(commentIds, seen.comments) : []);
+  const newComments = $derived(commentIds.length === liveComments.length ? unseenComments(liveComments, seen.comments) : []);
   const newSuggestions = $derived(unseenItems(suggestionIds ?? [], seen.suggestions));
   const newAmendments = $derived(unseenItems(amendmentIds, seen.amendments));
   const wordingNew = $derived(seen.wording !== undefined && seen.wording < wordingRev);
@@ -1041,15 +1092,27 @@
               <a href={hashFor({ kind: "proposal", set: set.id, id: a })}>#{a}</a>{/each}
           </span>
         {/if}
-        {#if proposal.behind && !withdrawn && (proposal.state !== "closed" || proposal.folded)}
-          <span><BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
+        {#if proposal.behind && !withdrawn && !lapsed && (proposal.state !== "closed" || (proposal.folded && proposal.behind.result === "empty"))}
+          <span>
+            <BehindBadge
+              onto={proposal.behind.onto}
+              result={proposal.behind.result}
+              next={record !== null || parentClosed
+                ? ""
+                : proposal.locked && !decidedLock
+                  ? "It can be updated once the vote is closed."
+                  : parentBehind
+                    ? `#${proposal.parentId} is updated first.`
+                    : undefined}
+            />
+          </span>
         {/if}
       </p>
       {#if behindNote}<p class="meta">{behindNote}</p>{/if}
-      {#if closed}
+      {#if proposal.state === "closed"}
         <p class="meta">
-          Closed with the {proposal.cycle} cycle{closed.note ? `: ${closed.note.replace(/\.$/, "")}` : ""}. The status above is where the
-          committee left it, not what the convention or members' meeting did.{#if closed.carried}{" "}Carried forward as
+          {endedWords(set, proposal)}{#if closed}{" "}The status above is where the committee left it, not what the adopting meeting did.{/if}{#if differsFromRecommended(set, proposal)}{" "}The
+            adopted text differs from the recommended wording.{/if}{#if closed?.carried}{" "}Carried forward as
             <a href={hashFor({ kind: "proposal", set: set.id, id: closed.carried.id })}>#{closed.carried.id}</a>.{/if}
         </p>
       {/if}
@@ -1080,7 +1143,7 @@
                 ? "Its comment is there."
                 : `Its ${count} comments are there.`}{/if}
           </p>
-        {:else if proposal.origin}<p class="meta">Origin: {proposal.origin}</p>{/if}
+        {:else if proposal.origin}<p class="meta">Origin: {shownCarried(proposal.origin)}</p>{/if}
         {#if proposal.passedFirst}<p class="meta">
             Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
           </p>{/if}
@@ -1093,7 +1156,9 @@
           {answeredBy.length === 1
             ? "A minority report has been filed:"
             : "Minority reports have been filed:"}{#each answeredBy as r, i (r.id)}{i > 0 ? "," : ""}
-            <a href={hashFor({ kind: "proposal", set: set.id, id: r.id })}>#{r.id}</a>{/each}
+            <a href={hashFor({ kind: "proposal", set: set.id, id: r.id })}>#{r.id}</a>{#if short.has(r.id)}{" "}({moreSigners(
+                short.get(r.id)!,
+              )}){/if}{/each}
         </p>
       {/if}
       {#if proposal.minorityReport && rule && !rule.allowed}<p class="meta">Minority reports are not permitted ({rule.basis})</p>{/if}
@@ -1108,12 +1173,19 @@
       onOpen={(section) => void openActivity(section)}
     />
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
-    {#if uncertain}<p>
+    {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}
+    {#if uncertain}
+      <p class="notice" id="write-recovery" role={recoveryNote ? "alert" : undefined}>
+        <Unconfirmed here={proposal && hashFor({ kind: "proposal", set: set.id, id: proposal.id })} />
+      </p>
+      <p>
         <button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>
           Check the record
-        </button> to see whether it was saved before trying again.
-      </p>{/if}
-    {#if refreshFailed}<p>
+        </button>
+        before trying again.
+      </p>
+    {/if}
+    {#if refreshFailed}<p id="write-recovery">
         <button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Retry refresh</button> to
         show what was saved.
       </p>{/if}
@@ -1350,6 +1422,7 @@
                   <span class="name">{c.by}</span>
                   {#if answered}<a class="meta" href={`#comment-${c.replyTo}`}>replying to {answered.by}</a>{/if}
                   <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
+                  {#if closedAt && c.createdAt > closedAt}<span class="meta">added after the close</span>{/if}
                 </header>
                 <!-- A withdrawn comment keeps its text in the record: folded away on a private site, not served on any other (SPEC §9). -->
                 {#if c.withdrawnAt && !c.body}
@@ -1369,7 +1442,7 @@
                   <Markdown text={c.body} />
                   {#if inCommittee && c.id !== undefined}
                     {@const id = c.id}
-                    <div class="row no-print">
+                    <div class="toolbar no-print">
                       <button type="button" class="btn is-plain" disabled={busy || blocked} onclick={() => commentForm?.replyTo(c)}>
                         Reply
                       </button>
@@ -1497,30 +1570,30 @@
         <section class="zone no-print" aria-label="Take part and read">
           <div class="actions">
             <a class="btn" href={readIn.href}>{readIn.label}</a>
-            {#if inCommittee || $session?.admin}
-              {#each rail.keep as a (a.label)}
-                <button
-                  type="button"
-                  class="btn"
-                  data-action={a.id}
-                  class:is-primary={a.primary && pagePrimary}
-                  class:is-danger={a.danger}
-                  disabled={busy || blocked}
-                  title={a.title}
-                  onclick={a.run}
-                >
-                  {a.label}
-                </button>
-              {/each}
-              {#if rail.more.length > 0}
-                <button type="button" class="btn is-plain" popovertarget="proposal-more" aria-label="More actions">More</button>
-                <Popover id="proposal-more">
-                  {#each rail.more as a (a.label)}
-                    {@render menuItem("proposal-more", a)}
-                  {/each}
-                </Popover>
-              {/if}
-            {:else if !$session}
+            {#each rail.keep as a (a.label)}
+              <button
+                type="button"
+                class="btn"
+                data-action={a.id}
+                class:is-primary={a.primary && pagePrimary}
+                class:is-danger={a.danger}
+                disabled={(busy || blocked) && !a.read}
+                title={(!a.read && stuck) || a.title}
+                aria-describedby={!a.read && stuck ? "write-recovery" : undefined}
+                onclick={a.run}
+              >
+                {a.label}
+              </button>
+            {/each}
+            {#if rail.more.length > 0}
+              <button type="button" class="btn is-plain" popovertarget="proposal-more" aria-label="More actions">More</button>
+              <Popover id="proposal-more">
+                {#each rail.more as a (a.label)}
+                  {@render menuItem("proposal-more", a)}
+                {/each}
+              </Popover>
+            {/if}
+            {#if !$session}
               <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
             {/if}
           </div>
@@ -1714,7 +1787,7 @@
               <li>
                 <strong>{stateWords(proposal, e.event)}{e.to ? ` to ${fmtDate(e.to)}` : ""}</strong><br />
                 <span class="meta">{e.by} · {fmtDate(e.date)}</span>
-                {#if e.note}<br /><span class="meta">{e.note}</span>{/if}
+                {#if e.note}<br /><span class="meta">{shownCarried(e.note, set.proposals)}</span>{/if}
               </li>
             {/each}
           </ol>
@@ -1722,7 +1795,7 @@
       </aside>
     </div>
     <div class="tray action-bar" class:typing={typing || commentSeen}>
-      {#if inCommittee || primary}
+      {#if inCommittee || primary || ($session && rest.length > 0)}
         {#if primary}
           <button
             type="button"
@@ -1730,7 +1803,9 @@
             data-action={primary.id}
             class:is-primary={pagePrimary}
             bind:this={primaryBtn}
-            disabled={busy || blocked}
+            disabled={(busy || blocked) && !primary.read}
+            title={stuck ?? primary.title}
+            aria-describedby={stuck ? "write-recovery" : undefined}
             onclick={primary.run}
           >
             {primary.label}
@@ -1780,9 +1855,14 @@
         class:is-danger={a.danger}
         popovertarget={menu}
         popovertargetaction="hide"
-        disabled={busy || blocked}
-        title={a.title}
-        onclick={a.run}
+        disabled={(busy || blocked) && !a.read}
+        title={(!a.read && stuck) || a.title}
+        aria-describedby={!a.read && stuck ? "write-recovery" : undefined}
+        onclick={(e) => {
+          // Closed here: `run` greys this button before the browser acts on popovertargetaction, which a greyed button does not.
+          e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+          a.run(e);
+        }}
       >
         {a.label}
       </button>
@@ -1892,6 +1972,33 @@
     .head-more > summary {
       display: none;
     }
+  }
+  /* A long title takes the room beside its number and wraps there, not under it. */
+  @media (width >= 48rem) {
+    .proposal-title h1 {
+      flex: 1 1 var(--title-min);
+    }
+  }
+  /* Chips on wrapped lines kept clear of each other; the warning with its sentence has a line of its own and no dot before it. */
+  .facts {
+    line-height: var(--lh-chips);
+  }
+  .facts > span:has(> :global(.behind)) {
+    display: block;
+    margin-top: var(--s-1);
+  }
+  .facts > :has(+ span > :global(.behind))::after {
+    content: none;
+  }
+  /* A plain button's words start where the lines around it do, on a line of its own, not run into the note before it. */
+  .zone > .btn.is-plain,
+  .timeline li > .btn.is-plain {
+    display: flex;
+    margin-inline-start: calc(-1 * var(--btn-inset));
+  }
+  /* "What became of it: <document>" wraps: keep it off the first heading under it. */
+  .argument > h2 + h3 {
+    margin-top: var(--s-4);
   }
   .short {
     color: var(--warn);

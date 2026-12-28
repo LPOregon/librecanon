@@ -254,7 +254,7 @@ test("a lost answer is settled from the record, with no second write", async ({ 
   await page.route("**/api/status", (route) => (posts++, (open = true), route.abort()));
   await openNote(page, "1");
   await button(page, "1", "Open the vote").click();
-  await expect(step(page, "1").getByRole("alert")).toContainText("The last change may or may not have been saved.");
+  await expect(step(page, "1").getByRole("alert")).toContainText("Opening the vote on #1 could not be confirmed");
   await expect(button(page, "1", "Open the vote")).toBeDisabled();
   await button(page, "1", "Check the record").click();
   await expect(button(page, "1", "Recommended")).toBeEnabled();

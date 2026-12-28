@@ -68,6 +68,14 @@ describe("closeRows", () => {
     expect(by.get(e.number)).toMatchObject({ group: "amendment", suggested: { kind: "close" } });
   });
 
+  it("says a recommended wording that cannot be read is unread, not different", () => {
+    const { set, a } = fixture();
+    const proposals = set.proposals.map((p) => (p.number === a.number ? { ...p, edits: {} } : p));
+    const row = closeRows({ ...set, proposals }).find((r) => r.number === a.number)!;
+    expect(row).toMatchObject({ group: "recommended", unread: true });
+    expect(row.differs).toBeUndefined();
+  });
+
   it("never suggests carrying an amendment, even under a carry-forward status", () => {
     const { set, a, e } = fixture();
     const held = {
@@ -148,9 +156,9 @@ describe("handoverMarkdown", () => {
       expect(md).toContain(h);
     expect(md).not.toContain("## If time permits");
     expect(md).toContain(`#${a.number} (${a.id})`);
-    expect(md).toContain("Keep · 7 yes, 2 no, 0 abstain · 2026-05-01 — Outcome: Not reached");
+    expect(md).toContain("Keep · 7 yes, 2 no, 0 abstain · 1 May 2026 — Outcome: Not reached");
     expect(md).toContain("Reason: Out of scope for this convention");
-    expect(md).toContain(`#${c.number} (${c.id}) → #99 (Q)`);
+    expect(md).toContain(`- #${c.id} → #Q`);
     expect(md).toContain("Fix \\*bold\\* \\[link\\](x) \\<b\\>");
   });
 });
@@ -393,5 +401,13 @@ describe("markRecommended", () => {
       said: "Marked 1. Left as they were: 1 set to Carry, 1 with a note already, 2 marked if time permits, 1 removed from the report, 1 held or undecided, 1 in Amendments.",
     });
     expect(markRecommended(rows.slice(0, 1), choice).said).toBe("Marked 1.");
+    expect(markRecommended([{ number: 1, group: "recommended", differs: true }], choice)).toEqual({
+      mark: [],
+      said: "Marked 0. Left as they were: 1 with wording the adopted text differs from.",
+    });
+    expect(markRecommended([{ number: 1, group: "recommended", unread: true }], choice)).toEqual({
+      mark: [],
+      said: "Marked 0. Left as they were: 1 with wording that cannot be read.",
+    });
   });
 });

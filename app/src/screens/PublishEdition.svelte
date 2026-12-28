@@ -1,6 +1,7 @@
 <script lang="ts">
   import { asksAdoption } from "../../core/decision";
   import { keptPicks } from "../../core/edit/passageSources";
+  import { moreSigners, waitingForSigners } from "../../core/minority";
   import { editionDesignation, editionIllustrationText, editionOutput } from "../../core/editionOutput";
   import Sheet from "../Sheet.svelte";
   import { refusalText, saveWrite } from "../../core/client";
@@ -10,6 +11,9 @@
   import type { EditionDoc, SetSnapshot, Snapshot } from "../../core/snapshot";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
 
+  const UNCHANGED = "The record changed, but this edition is as you reviewed it. Press Confirm publication again.";
+  const NEW_DAY = "The day changed, but this edition is as you reviewed it. Press Confirm publication again.";
+  const UNCONFIRMED = "Publication could not be confirmed. Check the permanent link before trying again.";
   let { set, snapshot, illustration }: { set: SetSnapshot; snapshot: Snapshot; illustration?: Selection | undefined } = $props();
   let open = $state(false);
   let pending = $state(false);
@@ -28,6 +32,8 @@
   let opening = $state(false);
   // The record as last reviewed, to say what a later change to it changed here.
   let seen: Snapshot | undefined = $state.raw();
+  // The day it was reviewed on: what is held over, and the meeting ahead, depend on it.
+  let seenDay = $state("");
   // The year the designation and title were chosen for.
   let year: string | undefined;
   const hasFinal = $derived(yearEditions(set).some((e) => e.designation === "final"));
@@ -76,29 +82,57 @@
       ? { ...preview.payload, set: set.id, slug, name: request.title, designation, publishedBy: "", publishedAt: date }
       : undefined,
   );
+  // The designation picked while nothing stood in the way: what `seen` is read with. The fit below can move the select off it.
+  let reviewed = $state<PublishEditionInput["designation"]>("draft");
+  /** The year the record is now in may have gained its Final, or be a new one: a Final or a title meant for one year never passes to the next. */
+  const fitted = (chosen: PublishEditionInput["designation"], cycle: string | undefined): PublishEditionInput["designation"] =>
+    hasFinal ? "supplement" : cycle === set.config.cycle && chosen === "final" ? "final" : "draft";
+  // Null while this edition is as it was reviewed: a record that moved on elsewhere asks for no second look. Otherwise what to say changed.
   const changes = $derived.by(() => {
-    if (!open || !seen || reviewRevision === snapshot.revision) return [];
-    const lines = recordChanges(seen, snapshot, request);
-    return lines.join() === "No report changes" ? ["Nothing in this edition changed."] : lines;
+    if (!open || !seen || (reviewRevision === snapshot.revision && seenDay === today)) return null;
+    const then = seen.sets.find((s) => s.id === set.id)!;
+    const next = fitted(reviewed, then.config.cycle);
+    const nextSlug = nextEditionSlug(set, next) ?? "";
+    const newYear = then.config.cycle === set.config.cycle ? "" : `${set.config.cycle} `;
+    const renamed =
+      nextSlug === nextEditionSlug(then, reviewed)
+        ? []
+        : [`This would now be ${newYear}${editionDesignation({ slug: nextSlug, designation: next })}`];
+    const before = JSON.stringify(freezeEdition(seen, { ...request, today: seenDay }));
+    if (before === JSON.stringify(freezeEdition(snapshot, request)) && !renamed.length) return null;
+    const lines = [...renamed, ...recordChanges(seen, snapshot, request, seenDay).filter((line) => line !== "No report changes")];
+    return lines.length ? lines : ["Something else in what would be published differs."];
   });
+  // Once raised, the block stands until the list is refreshed, even if the record is put back: what was picked since was never reviewed.
+  let latched = $state(false);
+  $effect(() => {
+    if (changes) latched = true;
+  });
+  const blocked = $derived(latched || changes !== null);
   const localDay = () => new Date().toLocaleDateString("en-CA");
-  /** The year the record is now in may have gained its Final, or be a new one: a Final or a title meant for one year never passes to the next. A typed
-   *  cover note stays: it is in view, and clearing it would lose work. */
+  /** A typed cover note stays: it is in view, and clearing it would lose work. */
   function fitDesignation() {
+    designation = fitted(designation, year);
     if (year !== set.config.cycle) {
       year = set.config.cycle;
-      designation = "draft";
       title = "";
     }
-    if (hasFinal) designation = "supplement";
-    else if (designation !== "final") designation = "draft";
+  }
+  /** The warning that an edition may already be stored stays until the next Confirm: without it a second one can be published by mistake. */
+  function forgetRefusal() {
+    if (message !== UNCONFIRMED) message = "";
+    diagnostics = [];
   }
   function review() {
+    latched = false;
     fitDesignation();
+    reviewed = designation;
     // A dialog can stay open for days; the Worker takes only a day next to its own.
     today = localDay();
     reviewRevision = snapshot.revision;
     seen = snapshot;
+    seenDay = today;
+    forgetRefusal();
   }
 
   async function begin() {
@@ -110,26 +144,29 @@
     today = localDay();
     designation = "draft";
     fitDesignation();
+    reviewed = designation;
     if (!date) date = new Date().toLocaleDateString("sv-SE");
     message = "";
     diagnostics = [];
     reviewRevision = snapshot.revision;
     attemptedLink = "";
+    latched = false;
     seen = snapshot;
+    seenDay = today;
     open = true;
   }
 
   async function confirm() {
-    if (pending || $writeRecovery || reviewRevision !== snapshot.revision || !preview?.ok || (!includeComposite && !reason.trim())) return;
+    if (pending || $writeRecovery || blocked || !preview?.ok || (!includeComposite && !reason.trim())) return;
     pending = true;
     message = "";
     diagnostics = [];
-    const reviewed = request;
-    const link = hashFor({ kind: "reports", set: reviewed.set, edition: reviewed.slug });
+    const body = { ...request, expectedRevision: snapshot.revision };
+    const link = hashFor({ kind: "reports", set: body.set, edition: body.slug });
     attemptedLink = link;
     try {
       const result = await saveWrite(
-        (post) => post("/api/editions", reviewed),
+        (post) => post("/api/editions", body),
         () => {
           open = false;
           window.location.hash = link;
@@ -137,22 +174,27 @@
       );
       if (result.kind === "refused") {
         diagnostics = result.refusal.problems ?? [];
-        message =
-          result.refusal.error === "edition-too-large"
-            ? "This edition is too large to store. Ask an admin to review its size."
-            : result.refusal.status === 409
-              ? "The record changed. Review the refreshed recommended proposals before confirming."
-              : result.refusal.error === "publication-problems"
-                ? "Resolve the publication problems below."
-                : refusalText(result.refusal);
-        if (result.refusal.error === "bad-date") today = localDay();
-        if (result.refusal.status === 409) {
-          await refreshSnapshot().catch(() => {
-            message = "Couldn’t refresh the recommended proposals. Reload Reports before confirming.";
-          });
+        // Only these say the record moved on; another 409 (signed in as someone else) has its own words.
+        if (result.refusal.error === "stale-preview" || result.refusal.error === "edition-sequence") {
+          today = localDay();
+          let unread = false;
+          await refreshSnapshot().catch(() => (unread = true));
           fitDesignation();
+          // Said only after the read: before it, nobody knows whether this edition is still what was reviewed.
+          message = unread ? "Couldn’t refresh the recommended proposals. Reload Reports before confirming." : UNCHANGED;
+        } else {
+          // A dialog open past midnight, not a wrong clock: the renewed day is what the next Confirm sends.
+          const newDay = result.refusal.error === "bad-date" && today !== localDay();
+          if (newDay) today = localDay();
+          message = newDay
+            ? NEW_DAY
+            : result.refusal.error === "edition-too-large"
+              ? "This edition is too large to store. Ask an admin to review its size."
+              : result.refusal.error === "publication-problems"
+                ? "Resolve the publication problems above."
+                : refusalText(result.refusal);
         }
-      } else if (result.kind === "uncertain") message = "Publication could not be confirmed. Check the permanent link before trying again.";
+      } else if (result.kind === "uncertain") message = UNCONFIRMED;
       else if (result.kind === "preflight-failed") message = result.message;
     } finally {
       pending = false;
@@ -172,22 +214,37 @@
     }}
   >
     <p class="help">Final is published once in {set.config.cycle}.</p>
-    <label>
+    <label class="field">
       Designation
-      <select bind:value={designation}>
+      <!-- A pick by hand while the block stands leaves it standing: only "Use the refreshed list" clears it. -->
+      <select
+        bind:value={designation}
+        onchange={(event) => {
+          if (!blocked) reviewed = event.currentTarget.value as PublishEditionInput["designation"];
+          forgetRefusal();
+        }}
+      >
         {#if hasFinal}<option value="supplement">Supplement</option>
         {:else}<option value="draft">Draft</option><option value="final">Final</option>{/if}
       </select>
     </label>
-    <label>Title <input bind:value={title} placeholder={suggested} maxlength="250" /></label>
-    <label>Date <input type="date" bind:value={date} required /></label>
-    <label>Cover note (printed at the top of the report) <textarea bind:value={notes} maxlength="12000"></textarea></label>
+    <label class="field">Title <input bind:value={title} placeholder={suggested} maxlength="250" /></label>
+    <label class="field">Date <input type="date" bind:value={date} required /></label>
+    <label class="field">
+      Cover note (printed at the top of the report) <textarea bind:value={notes} maxlength="12000" rows="3"></textarea>
+    </label>
     <p>Included outputs: Committee Report and Notice.</p>
-    <label><input type="checkbox" bind:checked={includeComposite} /> Include the full text as amended (unofficial)</label>
+    <label class="tick-row">
+      <input class="check" type="checkbox" bind:checked={includeComposite} />
+      <span>Include the full text as amended (unofficial)</span>
+    </label>
     {#if includeComposite && illustration}
-      <label><input type="checkbox" bind:checked={useIllustration} /> Use the current illustrative selection</label>
+      <label class="tick-row">
+        <input class="check" type="checkbox" bind:checked={useIllustration} />
+        <span>Use the selection chosen on Combined</span>
+      </label>
     {:else if !includeComposite}
-      <label>Reason for omitting the full text as amended <input bind:value={reason} required maxlength="1000" /></label>
+      <label class="field">Reason for omitting the full text as amended <input bind:value={reason} required maxlength="1000" /></label>
     {/if}
     {#if preview?.ok}
       {#if preview.payload.composite.included}
@@ -197,6 +254,7 @@
       {/if}
       {@const recommended = preview.payload.package}
       {@const reports = preview.payload.proposals.filter((p) => !recommended.includes(p.id))}
+      {@const short = waitingForSigners(snapshot, set).filter(({ p }) => !recommended.includes(p.id))}
       <h3>Recommended proposals in report order</h3>
       <p class="meta">The proposals the committee put in the Report and Notice.</p>
       <ol>
@@ -213,6 +271,9 @@
               </span>
             </li>{/each}
         </ul>
+      {/if}
+      {#if short.length}
+        <p class="help">Not printed as minority reports: {short.map(({ p, needs }) => `#${p.id} ${moreSigners(needs)}`).join(", ")}.</p>
       {/if}
     {:else if preview}
       <ul>
@@ -240,13 +301,6 @@
     {:else}
       <p role="alert">Couldn’t prepare the publication preview.</p>
     {/if}
-    {#if reviewRevision !== snapshot.revision}
-      <p class="notice">The record changed while you were reviewing it.</p>
-      {#if changes.length}<ul>
-          {#each changes as line}<li>{line}</li>{/each}
-        </ul>{/if}
-      <button type="button" class="btn is-plain" onclick={review}> Use the refreshed list </button>
-    {/if}
     {#if previewed}
       <details>
         <summary>Read the report as it will be published</summary>
@@ -254,12 +308,24 @@
       </details>
     {/if}
     <p>The edition gets a permanent link. Later changes require a new edition.</p>
-    {#if message}<p class="notice" role="alert">{message}</p>{/if}
     {#if diagnostics.length}<ul>
         {#each diagnostics as problem}<li>{problem}</li>{/each}
       </ul>{/if}
-    {#if $writeRecovery === "uncertain" && attemptedLink}
-      <a href={attemptedLink}>Check the permanent link</a>
+    {#if message === UNCONFIRMED}
+      <p class="notice" role="alert">{message} <a href={attemptedLink}>Check the permanent link</a></p>
+    {/if}
+    <!-- Last in the form: what stops the Confirm button stands right above it. -->
+    {#if blocked}
+      <p class="notice" role="alert">
+        The {reviewRevision === snapshot.revision ? "day" : "record"} changed while you were reviewing it.
+      </p>
+      {#if changes}<ul>
+          {#each changes as line}<li>{line}</li>{/each}
+        </ul>{/if}
+      <button type="button" class="btn is-plain" onclick={review}> Use the refreshed list </button>
+    {/if}
+    {#if message && message !== UNCONFIRMED && !(blocked && (message === UNCHANGED || message === NEW_DAY))}
+      <p class="notice" role="alert">{message}</p>
     {/if}
   </form>
   {#snippet footer()}
@@ -277,7 +343,7 @@
       type="submit"
       form="publish-edition"
       class="btn"
-      disabled={pending || $writeRecovery !== null || reviewRevision !== snapshot.revision || !preview?.ok || !slug}
+      disabled={pending || $writeRecovery !== null || blocked || !preview?.ok || !slug}
     >
       Confirm publication
     </button>

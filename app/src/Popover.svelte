@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
 
   let { id, children }: { id: string; children: Snippet } = $props();
+  let menu = $state<HTMLElement>();
 
   /** Pin an open native popover under its invoker (DESIGN §7: rect math, no library). Phones use CSS (bottom centre), but a bar's menu stands on the bar, which may be pinned or in the page. */
   function place(node: HTMLElement): void {
@@ -25,9 +26,18 @@
   }
 </script>
 
+<!-- A menu closes when focus moves on; a press outside it is the platform's own dismissal. -->
+<svelte:document
+  onfocusin={(e) => {
+    const to = e.target as Element;
+    if (menu?.matches(":popover-open") && !menu.contains(to) && !to.closest(`[popovertarget="${id}"]`)) menu.hidePopover();
+  }}
+/>
+
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: the links inside are the controls; Enter on one clicks it. -->
 <div
   {id}
+  bind:this={menu}
   class="menu"
   popover
   onclick={(e) => {

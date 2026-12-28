@@ -125,6 +125,7 @@ const state = (e: StateEvent): StateEvent => ({
   event: e.event,
   by: ANONYMOUS,
   date: e.date,
+  ...(e.recordedAt !== undefined && { recordedAt: e.recordedAt }),
   // The app writes both authors' names into this one (SPEC §20).
   ...(e.note !== undefined && e.event !== "assigned" && { note: e.note }),
   ...(e.to !== undefined && { to: e.to }),

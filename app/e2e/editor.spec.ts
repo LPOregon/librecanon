@@ -332,6 +332,24 @@ test("a behind but unlocked edit sends the current adopted base hash", async ({ 
   );
 });
 
+test("the preview of an earlier-text proposal that already reads as the adopted text marks nothing and says so", async ({ page }) => {
+  await patch(page, (snapshot) => {
+    const lines = birthdayParty(snapshot)
+      .documents.find((d: { id: string }) => d.id === "bylaws")
+      .base.text.split("\n");
+    const p = proposal(snapshot, "4.2");
+    p.edits.bylaws = p.edits.bylaws.map(([from, to]: [number, number]) => [from, to, lines.slice(from, to)]);
+    Object.assign(p, { locked: false, behind: { onto: "adopted", result: "rebased" } });
+  });
+  await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/4.2");
+  await recordAction(page, "Edit");
+  const editor = page.getByRole("dialog", { name: "Edit #4.2" });
+  await expect(editor.getByText("No changes yet.")).toBeVisible();
+  await expect(editor.getByText("Everything marked below")).toHaveCount(0);
+});
+
 const insertedArticle = "## Inserted article\n\nInserted rule.";
 
 test("a list that is long only by its pinned choices keeps no empty box", async ({ page }) => {
@@ -999,12 +1017,12 @@ for (const [name, session, then] of [
     await signIn(page, session);
     await page.goto("/#/birthday-party/p/4.2");
     await expect(
-      page.getByText("#4.2 is behind the current text. Its author, the chair or an admin must update it before it can be amended."),
+      page.getByText("#4.2 is on an earlier text. Its author, the chair or an admin must update it before it can be amended."),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Amend", exact: true, includeHidden: true })).toHaveCount(0);
     await page.goto("/#/birthday-party/p/1a");
     await expect(
-      page.getByText(`#1 is behind the current text. Its author, the chair or an admin must update it before it can be ${then}.`),
+      page.getByText(`#1 is on an earlier text. Its author, the chair or an admin must update it before it can be ${then}.`),
     ).toBeVisible();
     for (const button of ["Amend", "Edit", "Update"])
       await expect(page.getByRole("button", { name: button, exact: true, includeHidden: true })).toHaveCount(0);
@@ -1021,7 +1039,7 @@ test("a behind proposal's note on Text says why it offers no Edit or Amend", asy
     page
       .locator('.margin-card[data-proposal-id="4.2"]')
       .first()
-      .getByText("#4.2 is behind the current text. Its author, the chair or an admin must update it before it can be amended."),
+      .getByText("#4.2 is on an earlier text. Its author, the chair or an admin must update it before it can be amended."),
   ).toBeVisible();
 });
 
@@ -1454,9 +1472,7 @@ test("a behind proposal's sentence on Text says why no amendment is offered on i
   await page.goto("/#/birthday-party/text");
   await page.locator(".doc p[data-para] [data-owners~='7']").first().dispatchEvent("click");
   const offer = page.getByRole("group", { name: "This sentence is already changed" });
-  await expect(offer).toContainText(
-    "#7 is behind the current text. Its author, the chair or an admin must update it before it can be amended.",
-  );
+  await expect(offer).toContainText("#7 is on an earlier text. Its author, the chair or an admin must update it before it can be amended.");
   await expect(offer.getByRole("button", { name: /#7$/ })).toHaveCount(0);
 });
 

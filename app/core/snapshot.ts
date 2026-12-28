@@ -207,6 +207,8 @@ export type StateEvent = {
   event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned";
   by: string;
   date: string;
+  /** Cycle-closed only: when it was recorded, so that a comment written after it can be told from one written before. */
+  recordedAt?: string;
   note?: string;
   to?: string;
   /** Hold-undone only: the `id` of the hold-over it takes back. */

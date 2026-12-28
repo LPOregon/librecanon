@@ -8,6 +8,7 @@
     changesSince,
     readActivity,
     unseenItems,
+    unseenComments,
     updatedSince,
   } from "../../core/proposalActivity";
   import { mayComment, mayPropose, session } from "../../core/session";
@@ -46,11 +47,20 @@
     textRoute,
   } from "../../core/state";
   import { blankWords } from "../../core/redline";
-  import { closedWith, heldOver, heldWords, latestRecorded, onForNextCall } from "../../core/proposalView";
+  import {
+    closedWith,
+    closedWording,
+    differsFromRecommended,
+    heldOver,
+    heldWords,
+    latestRecorded,
+    onForNextCall,
+  } from "../../core/proposalView";
   import { isNoChange, NO_CHANGE_ASK, ruleFor } from "../../core/minority";
   import {
     cycleProposals,
     cyclesOf,
+    behindMark,
     selectableIds,
     isWithdrawn,
     NO_PACKAGE,
@@ -75,7 +85,17 @@
 
   function touchedOf(set: SetSnapshot, linesByDoc: Map<string, string[]>, p: SnapProposal): TouchedDoc[] {
     const out: TouchedDoc[] = [];
+    // One its cycle closed stays where it was written for, though the text has since taken its wording in (SPEC §19).
+    const closed = p.state === "closed" ? closedWording(set, p) : undefined;
     for (const doc of set.documents) {
+      if (closed) {
+        const own = closed.find((c) => c.docId === doc.id);
+        const touched = own
+          ? articlesTouched(splitlines(own.base), own.edits, subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure))
+          : [];
+        if (touched.length > 0) out.push({ docId: doc.id, touched });
+        continue;
+      }
       // One in conflict is placed by the text it was written on (SPEC §5).
       const written = p.behind?.written?.[doc.id];
       const edits = written?.edits ?? p.edits[doc.id] ?? [];
@@ -253,7 +273,7 @@
   );
   // What Reports counts as still to decide: nothing held over, nothing under an item already settled.
   const awaiting = $derived.by(() => {
-    const s = standingOf(set);
+    const s = standingOf(set, undefined, $snapshot ?? undefined);
     return new Set([...s.undecided, ...s.amendments]);
   });
   const filtered = (f: string, from = scoped) =>
@@ -510,11 +530,7 @@
     const wording = proposal.wordingRevision ?? proposal.revision;
     return {
       wording: seen.wording !== undefined && seen.wording < wording ? wording : undefined,
-      comments: activityLabel(
-        "comment",
-        live.length,
-        commentIds.length === live.length ? unseenItems(commentIds, seen.comments).length : 0,
-      ),
+      comments: activityLabel("comment", live.length, commentIds.length === live.length ? unseenComments(live, seen.comments).length : 0),
       suggestions:
         suggestionIds && activityLabel("suggested wording", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
       amendments: activityLabel("amendment", children.length, unseenItems(children, seen.amendments).length),
@@ -557,9 +573,8 @@
   {@const { def, entry, placement } = statusChipOf(set, p)}
   {@const withdrawn = isWithdrawn(p)}
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
-  <!-- A proposal its cycle closed is no longer measured against the adopted text (SPEC §19); a withdrawn one needs no update. -->
-  {@const behind = withdrawn || (p.state === "closed" && !p.folded) ? undefined : p.behind}
-  {@const location = touchedText || (isNoChange(p) ? NO_CHANGE_ASK : behind ? "" : "No changes")}
+  {@const behind = behindMark(set, p)}
+  {@const location = touchedText || (isNoChange(p) ? NO_CHANGE_ASK : behind || p.state === "closed" ? "" : "No changes")}
   {@const blanks = Object.keys(p.blanks)}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
   {@const behindWord = !behind
@@ -567,18 +582,22 @@
     : behind.result === "empty"
       ? "already in the adopted text"
       : behind.result === "conflict"
-        ? "behind: conflict"
-        : "behind"}
+        ? "no longer fits"
+        : "earlier text"}
   {@const nConflicts = conflicts.get(p.id)?.length ?? 0}
   {@const conflictWord = nConflicts > 0 ? plural(nConflicts, "conflict") : ""}
   {@const selWord = conflictsWith(conflicts, p.id, ids) ? "conflicts with your selection" : ""}
   {@const words = [blanks.length > 0 ? blankWord : "", behindWord, conflictWord].filter(Boolean).join(", ")}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the links inside are the controls; Enter on one clicks it. -->
   <li class="row" class:is-child={child} class:is-withdrawn={withdrawn} onclick={(e) => leaveBy(e, p.id)}>
-    <label class="check-cell">
-      <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={!selectable.has(p.id)} onchange={() => toggle(p.id)} />
-      <span class="visually-hidden">Select #{p.id}</span>
-    </label>
+    {#if past}
+      <span class="check-cell"></span>
+    {:else}
+      <label class="check-cell">
+        <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={!selectable.has(p.id)} onchange={() => toggle(p.id)} />
+        <span class="visually-hidden">Select #{p.id}</span>
+      </label>
+    {/if}
     <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
     <div class="proposal-row-content">
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
@@ -619,6 +638,7 @@
       {#if p.state === "closed"}
         {@const closed = closedWith(set, p)}
         <span class="item">{p.folded ? "folded" : `closed with the cycle${closed?.note ? `: ${closed.note}` : ""}`}</span>
+        {#if differsFromRecommended(set, p)}<span class="item">The adopted text differs from the recommended wording.</span>{/if}
         {#if closed?.carried}<span class="item">
             Carried forward as <a href={`#/${set.id}/p/${closed.carried.id}`}>#{closed.carried.id}</a>
           </span>{/if}
@@ -667,7 +687,7 @@
       Reading packet: {ids.length > 0 ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its
       wording and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
     </p>
-    <!-- Always one line, so a refresh that names a longer title moves no row. -->
+    <!-- One line where there is room, so a refresh that names a longer title moves no row; a phone wraps it (the style below). -->
     {#if latest}<p class="meta latest no-print">
         <span>Latest recorded ·</span>
         <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })} title={latest.p.title}>#{latest.p.id} {latest.p.title}</a>
@@ -791,7 +811,7 @@
   {#if shown.length > 0 && (filter !== "all" || view.query !== "" || section !== "")}
     <p class="meta no-print toolbar" role="status">
       <span>
-        Showing {shown.length} of {countable.length}
+        Showing {shown.length} of {filter === "withdrawn" ? inView.length : countable.length}
         {rowsWord}, narrowed to {[
           filter !== "all" ? filterName : "",
           view.query !== "" ? `a search for “${view.query}”` : "",
@@ -878,7 +898,13 @@
               literalBlanks
             />
           {:else}
-            <p>No wording is shown for this proposal.</p>
+            <p>
+              {isNoChange(p)
+                ? "Asks that the text stay as it is."
+                : p.behind?.result === "conflict"
+                  ? "No longer fits the adopted text; its wording is on its page."
+                  : "No wording is shown for this proposal."}
+            </p>
           {/each}
           {#each p.body.filter((part) => part.text.trim() !== "") as part (part.heading)}
             <h4>{part.heading}</h4>
@@ -977,6 +1003,8 @@
       max-width: none;
     }
     .article-filter :global(.trigger) {
+      /* The picker caps its button: here it ends level with the search box above. */
+      max-width: 100%;
       padding-block: var(--s-2);
       text-align: start;
       white-space: normal;
@@ -1027,5 +1055,18 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* What changed wraps inside its chip rather than being cut off. */
+  .proposal-row-content > .chip {
+    height: auto;
+    min-height: var(--chip-h);
+    white-space: normal;
+  }
+  /* On a phone one line leaves only dots of the title. */
+  @media (width < 48rem) {
+    .latest {
+      display: block;
+      white-space: normal;
+    }
   }
 </style>

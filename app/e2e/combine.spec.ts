@@ -365,12 +365,12 @@ test("a proposal that conflicts with newer text is left out and flagged", async 
     proposal(json, "7").behind = { onto: "main", result: "conflict" };
   });
   await page.goto("/#/birthday-party/combine?sel=2,7");
-  await expect(page.getByText("#7 is behind the current text and conflicts with it.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("#7 no longer fits the adopted text.").filter({ visible: true })).toBeVisible();
   await expect(page.getByText("Combined, 1 left out").filter({ visible: true })).toBeVisible();
   const row = rail(page)
     .getByRole("listitem")
     .filter({ has: page.getByRole("checkbox", { name: "Select #7", exact: true }) });
-  await expect(row.locator(".chip.is-warn")).toHaveText("Conflict");
+  await expect(row.locator(".chip.is-warn")).toHaveText("No longer fits");
 });
 
 test("one proposal opens in Redline at its first change, and keeps that view as more are added", async ({ page }) => {

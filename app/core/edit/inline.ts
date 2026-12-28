@@ -38,6 +38,19 @@ export function drawnProposals(set: SetSnapshot, docId: string): SnapProposal[] 
   return notedProposals(set, docId).filter((p) => !isDecided(set, p) || placedInPackage(set, p));
 }
 
+/** Those the text would draw here if they still fitted it: in conflict with the adopted text since it moved, so their edits are empty. */
+export function unfittedProposals(set: SetSnapshot, docId: string): SnapProposal[] {
+  return set.proposals.filter(
+    (p) =>
+      p.state === "open" &&
+      p.parentId === undefined &&
+      p.behind?.result === "conflict" &&
+      !p.edits[docId]?.length &&
+      !!p.behind.written?.[docId]?.edits.length &&
+      (!isDecided(set, p) || placedInPackage(set, p)),
+  );
+}
+
 /** Article heading line → proposals still open on it: neither decided nor held over. */
 export function openCounts(set: SetSnapshot, docId: string): Map<number, number> {
   return articleCounts(

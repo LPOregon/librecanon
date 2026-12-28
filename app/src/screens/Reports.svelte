@@ -4,10 +4,10 @@
   import { editionHistory, previousYears, publishableMinority, yearEditions } from "../../core/edition";
   import { plainLine } from "../../core/outline";
   import { blankWords, plainBlanks } from "../../core/redline";
-  import { editionDesignation, editionPlacementText } from "../../core/editionOutput";
+  import { editionDesignation, editionPlacementText, NOTHING_REPLACED } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet, statusChipOf } from "../../core/compute";
-  import { fmtDate, fmtLocalDate, recordHeader } from "../../core/format";
+  import { fmtDate, recordHeader } from "../../core/format";
   import { installPageRules } from "../print";
   import { buildInterimRecord, buildInterimReport } from "../../core/interim";
   import { notedProposals } from "../../core/edit/inline";
@@ -43,7 +43,7 @@
   import Seg from "../Seg.svelte";
   import WriteMinority from "./WriteMinority.svelte";
   import StatusChip from "../StatusChip.svelte";
-  import { answerable, isNoChange, NO_CHANGE_ASK, ruleFor, signerLine } from "../../core/minority";
+  import { answerable, isNoChange, moreSigners, NO_CHANGE_ASK, ruleFor, signerLine, waitingForSigners } from "../../core/minority";
   import { askedSentence, asksAdoption, ASKS_ADOPTION } from "../../core/decision";
   import { BEHIND } from "../../core/interim";
 
@@ -66,6 +66,14 @@
   } = $props();
   const history = $derived(editionHistory(yearEditions(set)));
   const earlierYears = $derived(previousYears(set));
+  const waiting = $derived(waitingForSigners(snapshot, set));
+  // A hash link would be read as a route: move to the section by hand.
+  const toEditions = (event: MouseEvent) => {
+    event.preventDefault();
+    const heading = document.getElementById(history.length ? "published-editions" : "previous-years");
+    heading?.scrollIntoView({ block: "start" });
+    heading?.focus({ preventScroll: true });
+  };
   // The live draft prints with whose record it is and a page count on every page; a published edition does the same in PublishedEdition.
   $effect(() =>
     installPageRules(["draft", "composite"], recordHeader(snapshot.organization?.name, set.config), "Live draft — not a published edition"),
@@ -105,7 +113,7 @@
     mayComment($session, set.id) && headings.every((h) => set.config.template.some((t) => t.heading === h && t.role === "rationale"));
   const behind = $derived(behindInPackage(set));
   const out = $derived(leftOut(set));
-  const todo = $derived(publishChecklist(set, entries, packaged, illustration?.blanks ?? {}, illustration?.ids));
+  const todo = $derived(publishChecklist(set, entries, packaged, illustration?.blanks ?? {}, illustration?.ids, snapshot));
   const blockers = $derived(behind.length + missingFields.length + todo.wording.length);
   const todoCount = $derived(
     behind.length +
@@ -119,7 +127,7 @@
       todo.blanks.length +
       todo.citations.length,
   );
-  const standing = $derived(standingOf(set));
+  const standing = $derived(standingOf(set, undefined, snapshot));
   // A Final's own name already says "Final"; do not print it twice.
   const editionLabel = (e: (typeof history)[number]) =>
     e.name.toLowerCase().includes(editionDesignation(e).toLowerCase()) ? e.name : `${e.name} · ${editionDesignation(e)}`;
@@ -153,8 +161,6 @@
     ),
   );
   const packageLabels = $derived(set.config.statuses.filter((s) => s.in_package).map((s) => s.label));
-  // Dates on screen read as "9 Nov 2026"; editions and the interim record keep date-only values as recorded.
-  const reportDate = (date: string) => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? fmtDate(date) : fmtLocalDate(date));
   const docTitle = (id: string) => docTitleOf(set, id);
   // A passage can start or end on a blank line the merge kept; a blank is not wording, and would print as an empty paragraph after "Current:".
   const shown = (lines: string[], none: string) => {
@@ -231,7 +237,7 @@
           <ul>
             {#each q.minorityReport?.signers ?? [] as x, i (i)}<li>{signerLine(x)}</li>{/each}
           </ul>
-          {#if q.behind}<p class="meta">Behind the current text: {BEHIND[q.behind.result]}.</p>{/if}
+          {#if q.behind}<p class="meta">On an earlier text: {BEHIND[q.behind.result]}.</p>{/if}
           {#each own.numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
           <CitationWarnings {set} warnings={own.citations ?? []} />
           {#if own.decision}
@@ -240,7 +246,7 @@
                 def={statusChipOf(set, q).def}
                 id={q.status}
                 entry={own.decision}
-              />{#if own.decision.date}{` · ${reportDate(own.decision.date)}`}{/if}
+              />{#if own.decision.date}{` · ${fmtDate(own.decision.date)}`}{/if}
             </p>
           {/if}
           {@render changes(q, own.passages)}
@@ -292,7 +298,7 @@
       <h2 id="not-recommended">Not recommended</h2>
       <ul>
         {#each declined as { p, label, date, manner, reason } (p.id)}
-          {@const facts = [label !== "Not recommended" && label, date && reportDate(date), manner, reason && `Reason: ${reason}`]}
+          {@const facts = [label !== "Not recommended" && label, date && fmtDate(date), manner, reason && `Reason: ${reason}`]}
           <li>
             <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
             {#if facts.some(Boolean)}
@@ -308,7 +314,7 @@
         {#each standing.held as { p, to, note } (p.id)}
           <li>
             <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
-            · until {reportDate(to)}{note ? ` · Reason: ${note}` : ""}
+            · until {fmtDate(to)}{note ? ` · Reason: ${note}` : ""}
           </li>{/each}
       </ul>
     </section>
@@ -322,7 +328,7 @@
     <p class="insertion-context">{x.insertionContext.map(words).join(" ")}</p>
   {:else}
     <p>Current:</p>
-    {#each shown(x.current, "(insertion point)") as l, k (k)}<p>{words(l)}</p>{/each}
+    {#each shown(x.current, NOTHING_REPLACED) as l, k (k)}<p>{words(l)}</p>{/each}
   {/if}
   <p>Proposed:</p>
   {#each shown(x.proposed, "(deletion)") as l, k (k)}<p>{words(l)}</p>{/each}
@@ -337,7 +343,7 @@
 {#snippet editionRow(item: (typeof history)[number])}
   <li>
     <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{editionLabel(item).slice(item.name.length)} · published
-    {reportDate(item.date)}
+    {fmtDate(item.date)}
   </li>
 {/snippet}
 <!-- Where a reader who finds nothing in the report yet can go: this year's newest edition, else the newest of an earlier year. -->
@@ -367,15 +373,20 @@
           The published one is the <a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>latest edition</a>.
         </span>{/if}
     </p>
+    {#if history.length || earlierYears.length}
+      <p class="no-print">
+        <a href={hashFor({ kind: "reports", set: set.id })} onclick={toEditions}>Published editions</a>
+      </p>
+    {/if}
     <p class="no-print">
       This page drafts the committee’s Report and Notice from the recommended proposals. {#if !canPublish && (entries.length > 0 || illustration)}It
-        shows the draft itself.{:else if canPublish && entries.length > 0}First comes what to settle before publishing, then the published
-        editions and downloads, then the draft itself.{/if}
+        shows the draft itself.{:else if canPublish && entries.length > 0}First comes what to settle before publishing, then the downloads
+        and published editions, then the draft itself.{/if}
     </p>
     <section class="no-print" aria-label="Where things stand">
       <p>
         <strong>Where things stand:</strong>
-        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length > 3}{`, ${standing.held.length} held over: `}{#each heldByDate(standing.held) as g, j (g.to)}{j
+        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{#if out.adopted.length}{`${out.adopted.length} already in the adopted text, `}{/if}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length > 3}{`, ${standing.held.length} held over: `}{#each heldByDate(standing.held) as g, j (g.to)}{j
               ? "; "
               : ""}{#each g.items as { p }, i (p.id)}{i ? ", " : ""}{@render note(
                 p.id,
@@ -391,7 +402,7 @@
           <p>
             The report cannot be published yet: {#each missingFields as { id, headings }, i (id)}{i ? "; " : ""}{@render note(id)} is missing
               {headings.join(", ")}{/each}{#if behind.length}{missingFields.length ? "; " : ""}{@render noteList(behind.map((p) => p.id))}
-              {behind.length === 1 ? "is" : "are"} behind the current text{/if}{#each todo.wording as { p, problem }, i (p.id)}{i ||
+              {behind.length === 1 ? "is" : "are"} on an earlier text{/if}{#each todo.wording as { p, problem }, i (p.id)}{i ||
               missingFields.length ||
               behind.length
                 ? "; "
@@ -447,11 +458,11 @@
         {#if blockers > 0}
           <h3>Stops publication</h3>
           {#if behind.length > 0}
-            <section aria-label="Behind the current text">
-              <h4>Behind the current text</h4>
+            <section aria-label="On an earlier text">
+              <h4>On an earlier text</h4>
               <p>
-                {behind.length === 1 ? "1 recommended proposal is" : `${behind.length} recommended proposals are`} behind the current text. The
-                Report and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
+                {behind.length === 1 ? "1 recommended proposal is" : `${behind.length} recommended proposals are`} on an earlier text. The Report
+                and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
               </p>
               <ul>
                 {#each behind as p (p.id)}
@@ -576,10 +587,41 @@
         {/if}
       </section>
     {/if}
-    {#if canPublish}<div class="no-print publish"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
+    {#if waiting.length}
+      <section class="no-print group" aria-labelledby="waiting-signers">
+        <h2 id="waiting-signers">Minority reports waiting for signers</h2>
+        <p>Not printed as minority reports until enough members sign.</p>
+        <ul>
+          {#each waiting as { p, needs } (p.id)}
+            <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {moreSigners(needs)}</li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+    <!-- What acts on this year's draft, kept apart from the lists of what was published. -->
+    <div class="no-print group">
+      {#if canPublish}<div class="publish"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
+      <p class="no-print toolbar">
+        {#if !hasFinal}<button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("docx")}>
+            {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
+          </button>{/if}
+        <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("zip")}>
+          Download full record (.zip)
+        </button>
+      </p>
+
+      {#if !hasFinal}<p class="meta no-print">
+          Interim report: {entries.length
+            ? "the recommended wording and an index of the other proposals and amendments"
+            : "an index of proposals and amendments"}, without comments. See
+          <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
+        </p>{/if}
+      <p class="meta no-print">Full record: the report with its comments, everything you can read as data, and a list of the files.</p>
+    </div>
     {#if history.length}
-      <section class="no-print" aria-label="Published editions">
-        <h2>Published editions</h2>
+      <section class="no-print group" aria-label="Published editions">
+        <h2 id="published-editions" tabindex="-1">Published editions</h2>
+        {#if set.config.cycle}<h3>{set.config.cycle}</h3>{/if}
         <p><a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>Latest edition</a></p>
         <ul>
           {#each history as item (item.slug)}{@render editionRow(item)}{/each}
@@ -606,8 +648,8 @@
       </section>
     {/if}
     {#if earlierYears.length}
-      <section class="no-print" aria-label="Previous years">
-        <h2>Previous years</h2>
+      <section class="no-print group" aria-label="Previous years">
+        <h2 id="previous-years" tabindex="-1">Previous years</h2>
         <p>What the committee reported in earlier years. They are not the adopted text.</p>
         {#each earlierYears as { year, label, editions } (year)}
           <h3>{label || "Earlier"}</h3>
@@ -618,22 +660,6 @@
       </section>
     {/if}
 
-    <p class="no-print toolbar">
-      {#if !hasFinal}<button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("docx")}>
-          {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
-        </button>{/if}
-      <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("zip")}>
-        Download full record (.zip)
-      </button>
-    </p>
-
-    {#if !hasFinal}<p class="meta no-print">
-        Interim report: {entries.length
-          ? "the recommended wording and an index of the other proposals and amendments"
-          : "an index of proposals and amendments"}, without comments. See
-        <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
-      </p>{/if}
-    <p class="meta no-print">Full record: the report with its comments, everything you can read as data, and a list of the files.</p>
     {#if view === "report" && (entries.length || declined.length)}<p class="meta no-print">
         Report: the recommended proposals in full. Those decided against or held over are listed at its end.
       </p>{/if}
@@ -668,7 +694,7 @@
             ? "the proposals above are"
             : `the chair or an admin brings ${behind.length === 1 ? "this proposal" : "these proposals"} up to date`}{canPublish
             ? " updated"
-            : ""}.
+            : ""}. The chair first reopens a decided proposal that no longer fits the adopted text.
         </p>
         {#if !canPublish}
           <ul class="no-print">
@@ -682,12 +708,12 @@
           <h2 class="no-print">{TITLES.composite}</h2>
           <p>
             {illustration
-              ? "Each document in full, as it would read under the illustrated selection."
+              ? "Each document in full, as it would read under the selection chosen in Combined."
               : "Each document in full, as it would read if every recommended change is adopted."} For reading only: the Notice is what members
             vote on.
           </p>
           <p class="meta">
-            Unofficial full text as amended — not adopted text · {illustration ? "Illustrated selection" : "Recommended proposals"}
+            Unofficial full text as amended — not adopted text · {illustration ? "Selection from Combined" : "Recommended proposals"}
           </p>
           {#if illustrated.problem}
             <p class="notice" role="status">{illustrated.problem}</p>
@@ -748,10 +774,10 @@
                   id={p.status}
                   entry={decision}
                   placement={placement?.placement}
-                />{#if decision?.date}{` · ${reportDate(decision.date)}`}{/if}
+                />{#if decision?.date}{` · ${fmtDate(decision.date)}`}{/if}
               </p>
               {#if placement?.vote}<p class="meta">
-                  {editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: reportDate(placement.vote.date) }) })}
+                  {editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) })}
                 </p>{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
               {@render changes(p, passages)}
@@ -870,12 +896,21 @@
   .todo h3 {
     margin: var(--s-4) 0 var(--s-2);
   }
+  .group {
+    margin-top: var(--s-7);
+  }
+  .group h2,
+  .group h3 {
+    margin-bottom: var(--s-3);
+  }
+  .group h3 {
+    margin-top: var(--s-5);
+  }
   .views {
     margin: var(--s-5) 0;
   }
-  /* The pickers would otherwise touch the download buttons below them. */
   .compare {
-    margin-bottom: var(--s-4);
+    margin-top: var(--s-4);
   }
   /* Its button would otherwise touch the download buttons below it. */
   .publish {

@@ -135,23 +135,23 @@ test("an admin edits the committee settings in the form: the Worker validates an
 }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/admin");
-  await page.getByLabel("Convention or members' meeting: name").fill("Spring Convention");
-  await page.getByLabel("Convention or members' meeting: date").fill("2027-04-17");
+  await page.getByLabel("Adopting meeting: name").fill("Spring Convention");
+  await page.getByLabel("Adopting meeting: date").fill("2027-04-17");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Committee settings saved." })).toHaveCount(1);
   await page.reload();
-  await expect(page.getByLabel("Convention or members' meeting: date")).toHaveValue("2027-04-17");
+  await expect(page.getByLabel("Adopting meeting: date")).toHaveValue("2027-04-17");
   // A rule needs the bylaws or authority it comes from: the Worker's validator says so, and nothing is stored.
   await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("A majority");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByText(/quorum\.basis is required/)).toBeVisible();
   await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule", { exact: true }).fill("");
-  await page.getByLabel("Convention or members' meeting: name").fill("");
-  await page.getByLabel("Convention or members' meeting: date").fill("");
+  await page.getByLabel("Adopting meeting: name").fill("");
+  await page.getByLabel("Adopting meeting: date").fill("");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Committee settings saved." })).toHaveCount(1);
   await page.reload();
-  await expect(page.getByLabel("Convention or members' meeting: date")).toHaveValue("");
+  await expect(page.getByLabel("Adopting meeting: date")).toHaveValue("");
 });
 
 test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ request }) => {
@@ -350,7 +350,7 @@ test("a member declares a minority report, the chair signs it with a note, and t
   const sign = page.getByRole("dialog", { name: "Add your name to the minority report on #2" });
   await sign.getByLabel(/Any part of this report you do not agree with/).fill("Except the effective date");
   await sign.getByRole("button", { name: "Add my name", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Signers" })).toContainText("Note: Except the effective date");
+  await expect(page.getByRole("region", { name: "Signers" })).toContainText("Reservation: Except the effective date");
   await expect(page.getByRole("button", { name: "Withdraw the declaration", includeHidden: true })).toHaveCount(0); // the chair has no say over it
   await as(page, MEMBER_EMAIL);
   await page.reload();
@@ -1771,7 +1771,7 @@ statuses:
     changes: [{ doc: "bylaws", baseSha, text: TEXT.replace("One.", "Uno.") }],
   });
   expect(filed.status()).toBe(201);
-  const { number } = (await filed.json()) as { number: number };
+  const { number, id: oldId } = (await filed.json()) as { number: number; id: string };
   // The closing year has its Final: the new year must start at Draft 1 all the same.
   const vote = await post(request, ADMIN_EMAIL, "/api/status", {
     set: "nt",
@@ -1810,15 +1810,15 @@ statuses:
 
   await page.getByLabel("New cycle").fill("2029");
   await page
-    .getByRole("group", { name: `Carry or close #${number}`, exact: true })
+    .getByRole("group", { name: `Carry or close #${oldId}`, exact: true })
     .getByText("Carry", { exact: true })
     .click();
   await page.getByLabel("It passed the first of the two votes it needs: carry it to be ratified").check();
   await page.getByRole("button", { name: "Close the cycle…" }).click();
   await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
-  const done = page.getByText(/^Done: 1 proposal closed; the cycle is now 2029\. Carried forward: #\d+ as #\d+ \(\w+\)\.$/);
+  const done = page.getByText(/^Done: 1 proposal closed; the cycle is now 2029\. Carried forward: #\w+ as #\w+\.$/);
   await expect(done).toBeVisible();
-  const id = /\((\w+)\)\.$/.exec((await done.textContent()) ?? "")![1]!;
+  const id = /as #(\w+)\.$/.exec((await done.textContent()) ?? "")![1]!;
 
   await page.goto(`/#/nt/p/${id}`);
   // The old proposal is in the record, so the line links it; that it passed first is the next line's to say.
@@ -1829,9 +1829,9 @@ statuses:
     await expect(page.getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 
   await page.goto("/#/nt/reports");
-  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "On an earlier text" })).toBeVisible();
   await page.getByRole("button", { name: "Update all recommended proposals" }).click();
-  await expect(page.getByRole("heading", { name: "Behind the current text" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "On an earlier text" })).toHaveCount(0);
   const report = page.locator("article", { has: page.getByRole("heading", { name: `#${id} — Spanish one` }) });
   await expect(report).toContainText("Uno.");
   await expect(page.getByRole("button", { name: "Print" })).toBeVisible();
@@ -1881,7 +1881,7 @@ statuses:
     changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(original).digest("hex"), text: original.replace("One.", "Uno.") }],
   });
   expect(filed.status()).toBe(201);
-  const { number } = await filed.json();
+  const { number, id } = await filed.json();
   const recommendation = await post(request, ADMIN_EMAIL, "/api/status", {
     set,
     number,
@@ -1917,10 +1917,10 @@ statuses:
   await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
   await page.getByLabel("New cycle", { exact: true }).fill("2029");
   await page
-    .getByRole("group", { name: `Carry or close #${number}`, exact: true })
+    .getByRole("group", { name: `Carry or close #${id}`, exact: true })
     .getByText("Carry", { exact: true })
     .click();
-  await page.getByLabel(`What became of #${number}`, { exact: true }).fill("Not reached");
+  await page.getByLabel(`What became of #${id}`, { exact: true }).fill("Not reached");
   await page.getByRole("button", { name: "Close the cycle…" }).click();
   await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle", exact: true }).click();
   await expect(page.getByText(/^Done: 1 proposal closed; the cycle is now 2029/)).toBeVisible();

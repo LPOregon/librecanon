@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
-import { closeSelection, cycleProposals, cyclesOf, packageIds, selectableIds, selectionForMerge, undecidedIds } from "./select";
+import {
+  behindMark,
+  closeSelection,
+  cycleProposals,
+  cyclesOf,
+  packageIds,
+  selectableIds,
+  selectionForMerge,
+  undecidedIds,
+  underDecidedAgainst,
+} from "./select";
 import { hashFor, parseHash } from "./route";
 const p = (id: string, parentId?: string) => ({ id, parentId }) as SnapProposal;
 describe("closeSelection", () => {
@@ -170,4 +180,40 @@ it("the Notice names as not in it only the competing versions still to be decide
     ],
   } as unknown as SetSnapshot;
   expect(undecidedIds(set, ["open", "voting", "cut", "carried", "withdrawn", "folded"])).toEqual(["open", "voting"]);
+});
+
+describe("behindMark", () => {
+  it("marks what is still open, one whose vote is open included, and nothing withdrawn or under a decision against", () => {
+    const behind = { onto: "adopted", result: "rebased" } as const;
+    const p = (id: string, over: object = {}) =>
+      ({ id, state: "open", status: "open", statusHistory: [], locked: false, behind, ...over }) as unknown as SnapProposal;
+    const no = { status: "no", statusHistory: [{ id: "1", status: "no" }], locked: true };
+    const proposals = [
+      p("voting", { locked: true }),
+      p("no", no),
+      p("under", { parentId: "no" }),
+      p("gone", { state: "withdrawn" }),
+      p("folded", { state: "closed", folded: true }),
+      p("in", { state: "closed", folded: true, behind: { onto: "adopted", result: "empty" } }),
+    ];
+    const set = {
+      proposals,
+      config: { statuses: [{ id: "no", label: "No", applies_to: ["proposal"], decided: true }] },
+    } as unknown as SetSnapshot;
+    expect(proposals.filter((x) => behindMark(set, x)).map((x) => x.id)).toEqual(["voting", "in"]);
+  });
+});
+
+describe("underDecidedAgainst", () => {
+  it("holds for a proposal decided against and for the amendments under it", () => {
+    const p = (id: string, over: object = {}) =>
+      ({ id, status: "open", statusHistory: [], locked: false, ...over }) as unknown as SnapProposal;
+    const no = { status: "no", statusHistory: [{ id: "1", status: "no" }], locked: true };
+    const proposals = [p("A", no), p("a1", { parentId: "A" }), p("B")];
+    const set = {
+      proposals,
+      config: { statuses: [{ id: "no", label: "No", applies_to: ["proposal"], decided: true }] },
+    } as unknown as SetSnapshot;
+    expect(proposals.map((x) => underDecidedAgainst(set, x))).toEqual([true, true, false]);
+  });
 });

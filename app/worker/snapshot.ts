@@ -155,6 +155,7 @@ function stateEvent(r: Row): StateEvent {
     event: s(r["event_kind"]) as StateEvent["event"],
     by: s(r["recorder_name"]),
     date: when(r),
+    ...(r["event_kind"] === "cycle-closed" && { recordedAt: s(r["created_at"]) }),
     ...(r["note"] != null && { note: s(r["note"]) }),
     ...(r["held_to"] != null && { to: s(r["held_to"]) }),
     ...(r["event_kind"] === "hold-undone" && { undoes: s(r["target_event_id"]) }),

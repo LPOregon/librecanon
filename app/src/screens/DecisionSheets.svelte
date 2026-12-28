@@ -11,7 +11,7 @@
   import { goesWith, withdrawWarning } from "../../core/waiting";
   import { session } from "../../core/session";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
-  import { competingChoices, eligibleStatuses } from "../../core/proposalView";
+  import { competingChoices, eligibleStatuses, parentIncludes } from "../../core/proposalView";
   import { countOk as countOkOf, countReason, noVotes as noVotesOf, voteCount as voteCountOf, dateProblem } from "../../core/voteForm";
   import type { Correction, Placement, SetSnapshot, SnapProposal, StatusEntry } from "../../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
@@ -668,6 +668,8 @@
       wdSuggestions ?? 0,
     )}
     <p>It stays in the record, marked withdrawn. You can restore it later in this cycle.</p>
+    {@const holder = parentIncludes(set, proposal)}
+    {#if holder}<p class="notice">#{holder} already includes this wording; withdrawing does not take it out.</p>{/if}
     {#if warning}<p class="notice">{warning}</p>{/if}
     {#if wdSuggestions === undefined}<p class="meta">Checking for suggested wording…</p>{/if}
     {#if wdSuggestions === null}<p class="meta">Couldn’t check for suggested wording.</p>{/if}

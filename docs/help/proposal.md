@@ -21,6 +21,7 @@ If your committee does not publish how each member voted, record a count instead
 
 The app records exactly the wording that was decided.
 Later edits never carry an earlier decision over to new words, so a changed proposal needs its own decision.
+Updating a proposal marked **Earlier text** only restates the same change on the new text, so its decision stays.
 
 ## The path of a proposal
 
@@ -67,6 +68,7 @@ A proposal the committee decided against can be declared on its own decision: it
 You can declare a proposal someone else wrote; unless names are hidden, the sheet says who wrote it.
 It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
 Other members can then choose **Add my name**, and its wording is frozen once declared: it can no longer be edited, and nobody can suggest changes to it or amend it.
+It needs {minority-signers} to be printed as a minority report; one with fewer is not printed as one, and Reports lists it as waiting for signers.
 If you declared the report, you can **Withdraw the declaration** only while no one else's signature is on it.
 If another member declared your proposal a minority report, you can withdraw that declaration even after others have signed.
 Withdrawal removes all signatures and lifts the freeze on the wording.

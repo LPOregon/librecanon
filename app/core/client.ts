@@ -10,7 +10,7 @@ import { PROPOSAL_ID } from "./ids";
 import { mentionsIn, mentionToast, type Person as Named } from "./mentions";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
-import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
+import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, unconfirmedWrite, writeRecovery } from "./state";
 import { session, sessionEpoch } from "./session";
 import { SnapshotRefused } from "./snapshotRefused";
 
@@ -394,7 +394,7 @@ const WORDS: Record<string, string> = {
   "not-minority-report": "This proposal is not a minority report.",
   "not-permitted": "Minority reports are not permitted here.",
   "stale-report":
-    "This minority report or your note on it changed since you opened it (perhaps in another tab). Reload, read it again, then sign.",
+    "This minority report or your reservation on it changed since you opened it (perhaps in another tab). Reload, read it again, then sign.",
   "bad-substitute": "An amendment cannot be a minority report: its wording follows the proposal it amends.",
   "identity-changed": "You are signed in as someone else now. Nothing was saved; reload and check what you were doing.",
   "in-package": "This proposal is the committee's recommendation. Reopen it before declaring it a minority report.",
@@ -416,12 +416,12 @@ const WORDS: Record<string, string> = {
   "count-unchanged": "That is the count already recorded.",
   "votes-required": "Enter the votes cast: a count with at least one vote, or a roll call with at least one member present.",
   "stale-base": "The text this was written on has changed. Your text is kept: reload and check it.",
-  "parent-behind": "Its parent is behind the adopted text. Its author, the chair or an admin can update it first.",
+  "parent-behind": "Its parent is on an earlier text. Its author, the chair or an admin can update it first.",
   "confirm-required": "Opening the instance needs your explicit confirmation.",
   "needs-wording": "This needs wording that changes the adopted text.",
   "already-filed": "This idea has already been filed.",
   "idea-resolved": "This was resolved or taken back. Reopen it before filing it.",
-  "target-behind": "This proposal is behind the adopted text. It must be updated before wording can be suggested.",
+  "target-behind": "This proposal is on an earlier text. It must be updated before wording can be suggested.",
   "idea-behind":
     "This wording was written on an earlier adopted text, so no change to it can be suggested. Post a reply with your wording instead; its author can write it again on the current text.",
   "stale-suggestion": "The target wording changed. Review the suggestion against the current wording.",
@@ -551,6 +551,43 @@ type SaveOutcome =
 
 export type WriteRequest = (post: typeof send, owner: string) => Promise<Outcome>;
 
+const DOING: Record<string, string> = {
+  assign: "Assigning",
+  rebase: "Updating",
+  edit: "Saving the change to",
+  agree: "Recording the agreed wording on",
+  correction: "Correcting the count on",
+  "hold-over": "Holding over",
+  "hold-over/undo": "Undoing the hold-over of",
+  placement: "Recording the placement vote on",
+  alternatives: "Saving the competing versions of",
+  "minority-report": "Saving the minority report change on",
+  rationale: "Saving the report reason for",
+  "rationale/accept": "Saving the report reason for",
+  fold: "Folding in",
+};
+
+/** A write on one proposal in words, from what was sent: null for every other write. */
+export function writeNamed(path: string, body: unknown): { set: string; number: number; doing: string } | null {
+  const b = body as { set?: unknown; number?: unknown; event?: unknown; action?: unknown };
+  const own = /^\/api\/proposal\/(\d+)\/(.+)$/.exec(path);
+  const number = own ? Number(own[1]) : b?.number;
+  const doing = own
+    ? own[2] === "withdraw"
+      ? b.action === "restore"
+        ? "Restoring"
+        : "Withdrawing"
+      : DOING[own[2]!]
+    : path === "/api/status"
+      ? b.event === "consider"
+        ? "Opening the vote on"
+        : "Recording the status of"
+      : path === "/api/comment"
+        ? "Posting your comment on"
+        : undefined;
+  return doing && typeof b?.set === "string" && typeof number === "number" ? { set: b.set, number, doing } : null;
+}
+
 /**
  * The one write path: version check (no POST if it fails), one POST, then one snapshot read after a confirmed save.
  * `onConfirmed` runs once, before the refresh, so a screen can clear its draft before the snapshot changes under it.
@@ -586,15 +623,18 @@ export async function saveWrite(
   }
   let out: Outcome;
   if (stale()) return { kind: "preflight-failed", message: "You signed out. Sign in again to save." };
+  let sent: ReturnType<typeof writeNamed> = null;
   try {
     out = await request((path, body, fetchImpl) => {
       if (stale()) return Promise.reject(new Error(signedOutMeanwhile.message));
+      sent = writeNamed(path, body);
       return send(path, body, fetchImpl, owner);
     }, owner);
   } catch (e) {
     if (stale()) return signedOutMeanwhile;
     if (e instanceof WriteUncertain) {
       setPrivateRecovery(readPrivate);
+      unconfirmedWrite.set(sent);
       writeRecovery.set("uncertain");
       return { kind: "uncertain" };
     }

@@ -4,8 +4,9 @@ import { mannerText, placementOf, standingDecision } from "./decision";
 import { cycleSlug } from "./admin";
 import { editionOutput, type EditionView } from "./editionOutput";
 import { isNoChange } from "./minority";
-import { STATE_WORDS } from "./proposalView";
+import { recommendedInText, unreadWording, shownCarried, STATE_WORDS } from "./proposalView";
 import { sha256Hex } from "./hash";
+import { fmtDate } from "./format";
 import { block, inline, passageText } from "./interim";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
@@ -24,6 +25,8 @@ export type Row = {
   /** The standing decision in words, or the status and "undecided". */ decision: string;
   behind?: "rebased" | "conflict" | "empty";
   group: Group;
+  /** Recommended, but the adopted text does not hold its wording. */ differs?: true;
+  /** Recommended, but its wording cannot be read here, so nothing was compared. */ unread?: true;
   suggested: Outcome;
   reason?: string;
 };
@@ -33,7 +36,7 @@ export type Chosen = { outcome: Outcome; note: string };
 export const OUTCOME_NOTES = [
   "Not reached",
   "Adopted as recommended",
-  "Adopted as amended",
+  "Adopted with changes",
   "Already in the published text",
   "Failed",
 ] as const;
@@ -42,11 +45,13 @@ export const MAX_NOTE = 500;
 
 const statusOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 
-/** The standing decision in words ("Recommended · 7 yes, 2 no, 0 abstain · 2026-05-01"), or the status and "undecided". */
+/** The standing decision in words ("Recommended · 7 yes, 2 no, 0 abstain · 1 May 2026"), or the status and "undecided". */
 function decisionText(set: SetSnapshot, p: SnapProposal): string {
   const label = statusOf(set, p.status)?.label ?? p.status;
   const d = standingDecision(set, p);
-  return d ? [label, mannerText(d, statusOf(set, d.status)), d.date].filter(Boolean).join(" · ") : `${label} (undecided)`;
+  return d
+    ? [label, mannerText(d, statusOf(set, d.status)), d.date && fmtDate(d.date)].filter(Boolean).join(" · ")
+    : `${label} (undecided)`;
 }
 
 /**
@@ -73,6 +78,8 @@ export function closeRows(set: SetSnapshot): Row[] {
       decision: decisionText(set, p),
       ...(p.behind && { behind: p.behind.result }),
       group,
+      ...(group === "recommended" &&
+        (unreadWording(set, p) ? { unread: true as const } : !recommendedInText(set, p) && { differs: true as const })),
       suggested: carry ? { kind: "carry" } : { kind: "close" },
       ...(reason && { reason }),
     };
@@ -106,13 +113,16 @@ export const GROUPS: Array<[Group, string]> = [
 ];
 
 /**
- * "Mark every recommended proposal": the numbers it marks adopted and the line that says so. A row set to Carry was not adopted as written,
- * and a row with a note keeps it.
+ * "Mark every recommended proposal": the numbers it marks adopted and the line that says so. A row set to Carry, or whose wording the adopted
+ * text does not hold, was not adopted as written, and a row with a note keeps it.
  */
-export function markRecommended(rows: Pick<Row, "number" | "group">[], choice: Record<number, { outcome: string; note: string }>) {
+export function markRecommended(
+  rows: Pick<Row, "number" | "group" | "differs" | "unread">[],
+  choice: Record<number, { outcome: string; note: string }>,
+) {
   const mark: number[] = [];
   const left = new Map<string, number>();
-  for (const { number, group } of rows) {
+  for (const { number, group, differs, unread } of rows) {
     const x = choice[number];
     if (!x) continue;
     let why: string;
@@ -122,6 +132,8 @@ export function markRecommended(rows: Pick<Row, "number" | "group">[], choice: R
     else if (group === "amendment") why = "in Amendments";
     else if (x.outcome === "carry") why = "set to Carry";
     else if (x.note.trim()) why = "with a note already";
+    else if (differs) why = "with wording the adopted text differs from";
+    else if (unread) why = "with wording that cannot be read";
     else {
       mark.push(number);
       continue;
@@ -158,8 +170,7 @@ export function handoverMarkdown(
   }
   if (carried.length) {
     out.push("## Carried forward as", "");
-    for (const c of carried)
-      out.push(`- #${c.from} (${inline(rows.find((r) => r.number === c.from)?.id ?? "")}) → #${c.number} (${inline(c.id)})`);
+    for (const c of carried) out.push(`- #${inline(rows.find((r) => r.number === c.from)?.id ?? String(c.from))} → #${inline(c.id)}`);
     out.push("");
   }
   return out.join("\n");
@@ -236,7 +247,12 @@ const field = (row: BackupRow, key: string) => String(row[key] ?? "");
 const prose = (row: BackupRow, key: string) => inline(field(row, key));
 const sorted = (rows: BackupRow[], key: string) => rows.sort((a, b) => Number(a[key]) - Number(b[key]));
 
-function eventLine(event: BackupRow, labels: Map<string, string>, keptOut: Set<string>): string {
+function eventLine(
+  event: BackupRow,
+  labels: Map<string, string>,
+  keptOut: Set<string>,
+  numbered: Array<{ number: number; id: string }>,
+): string {
   const status = field(event, "status_id");
   const named = event["event_kind"];
   const kind = named === "hold-undone" || named === "assigned" ? STATE_WORDS[named] : prose(event, "event_kind");
@@ -264,7 +280,8 @@ function eventLine(event: BackupRow, labels: Map<string, string>, keptOut: Set<s
     ballot: "Ballot or source",
     note: "Note",
   })) {
-    if (event[key] != null) parts.push(`${label}: ${prose(event, key)}`);
+    const value = key === "note" ? inline(shownCarried(field(event, key), numbered)) : prose(event, key);
+    if (event[key] != null) parts.push(`${label}: ${value}`);
   }
   parts.push(`${prose(event, "recorder_name")} · ${prose(event, event["recorded_date"] ? "recorded_date" : "created_at")}`);
   return `- ${parts.join(" · ")}`;
@@ -283,7 +300,8 @@ function revisionMetadata(out: string[], row: BackupRow, previous?: BackupRow): 
     ["report_number", "Report number"],
   ] as const) {
     if ((previous && row[key] !== previous[key]) || (!previous && row[key])) {
-      out.push(`${label}: ${row[key] ? prose(row, key) : "(cleared)"}`);
+      const value = key === "origin_text" ? inline(shownCarried(field(row, key))) : prose(row, key);
+      out.push(`${label}: ${row[key] ? value : "(cleared)"}`);
     }
   }
   if (!previous || row["alternatives_json"] !== previous["alternatives_json"]) {
@@ -474,6 +492,7 @@ export async function packageCycleArchive(
   };
   const load = async (entry: Entry) => JSON.parse(await entry.data.text()) as BackupRow;
   const loadBase = async (key: string) => await bases.get(key)?.text();
+  const numbered = proposals.map((row) => ({ number: Number(row.number), id: field(row, "id") }));
   append("# Proposals — " + inline(archive.previous));
   for (const proposal of sorted(
     proposals.filter((row) => included.has(Number(row.number))),
@@ -499,7 +518,7 @@ export async function packageCycleArchive(
     const events = entries("statusEvents");
     if (!events.length) append("No recorded events.");
     for (const [index, event] of events.entries()) {
-      chunks.push(new Blob([(index ? "\n" : "\n\n") + eventLine(await load(event), labels, keptOut)]));
+      chunks.push(new Blob([(index ? "\n" : "\n\n") + eventLine(await load(event), labels, keptOut, numbered)]));
     }
     append("### Comments");
     for (const entry of entries("comments")) append(...commentParts(await load(entry)));

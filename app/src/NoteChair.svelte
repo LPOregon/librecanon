@@ -4,7 +4,8 @@
   import { tick, untrack } from "svelte";
   import { amendable, recordLines, reopenedWhy, stepOf } from "../core/chairStep";
   import { refusalText, saveWrite, type WriteRequest } from "../core/client";
-  import { mannerText, otherSide, RECOMMEND_A_REPORT, standingDecision } from "../core/decision";
+  import { isDecided, mannerText, otherSide, RECOMMEND_A_REPORT, standingDecision } from "../core/decision";
+  import { waitingForSigners } from "../core/minority";
   import { ownParent } from "../core/edit/draft";
   import { listed } from "../core/edit/inline";
   import { fmtDate } from "../core/format";
@@ -61,7 +62,11 @@
 
   /** A decision already made is being recorded: the results stand open with no vote opened here, as the meeting's bar has them. */
   let already = $state(false);
-  const step = $derived(stepOf(set, p, role, !!meeting || already));
+  // A minority report short of signers is not yet one, so nothing is put to the committee on it (SPEC §5). One already voted on keeps its steps.
+  const unsigned = $derived(
+    !!p.minorityReport && !p.locked && !isDecided(set, p) && !!$snapshot && waitingForSigners($snapshot, set).some((w) => w.p.id === p.id),
+  );
+  const step = $derived(unsigned ? { kind: "none" as const } : stepOf(set, p, role, !!meeting || already));
   /** Nothing to offer without a result this set records for it. */
   const recordable = $derived.by(() => {
     const open = stepOf(set, p, role, true);

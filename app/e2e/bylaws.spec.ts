@@ -196,12 +196,12 @@ test("document switch: a segmented control for two documents", async ({ page }) 
   await page.goto("/#/lp-national/text");
   const sw = page.getByRole("group", { name: "Document" });
   await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party Bylaws" })).toBeVisible();
-  await expect(sw.getByRole("radio", { name: "Libertarian Party Bylaws" })).toBeChecked();
+  await expect(sw.getByRole("button", { name: "Libertarian Party Bylaws" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("2 proposed changes are shown in the text.")).toBeVisible();
   await sw.getByText("Convention Special Rules of Order", { exact: true }).click();
   await expect(page).toHaveURL(/#\/lp-national\/text\/special-rules$/);
   await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();
-  await expect(sw.getByRole("radio", { name: "Convention Special Rules of Order" })).toBeChecked();
+  await expect(sw.getByRole("button", { name: "Convention Special Rules of Order" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("6 proposed changes are shown in the text.")).toBeVisible();
   await expect(toc(page).getByRole("button", { name: named("Rule 8 – Election of Officers and National Committee") })).toBeVisible();
 });
@@ -209,7 +209,7 @@ test("document switch: a segmented control for two documents", async ({ page }) 
 test("document switch: an unknown document shows the first", async ({ page }) => {
   await page.goto("/#/lp-national/text/nope");
   await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party Bylaws" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Libertarian Party Bylaws" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Libertarian Party Bylaws" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("document switch: a select for five documents", async ({ page }) => {
@@ -565,8 +565,8 @@ test("on a phone both document names stay inside the screen", async ({ page }) =
   });
   await page.setViewportSize({ width: 375, height: 700 });
   await page.goto("/#/birthday-party/text");
-  await expect(page.locator(".doc-switch .seg label")).toHaveCount(2);
-  for (const label of await page.locator(".doc-switch .seg label").all()) {
+  await expect(page.locator(".doc-switch .seg button")).toHaveCount(2);
+  for (const label of await page.locator(".doc-switch .seg button").all()) {
     const b = (await label.boundingBox())!;
     expect(b.x).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width).toBeLessThanOrEqual(375);
@@ -637,16 +637,16 @@ test("Back after a change of document shows the first again, and the nav's link 
     set.documents.push({ ...set.documents[0], id: "rules" });
   });
   await page.goto("/#/birthday-party/text");
-  const second = page.getByRole("radio", { name: "House Rules" });
-  await page.locator(".doc-switch label", { hasText: "House Rules" }).click();
-  await expect(second).toBeChecked();
+  const second = page.locator(".doc-switch").getByRole("button", { name: "House Rules" });
+  await second.click();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
   await page.goBack();
-  await expect(second).not.toBeChecked();
+  await expect(second).toHaveAttribute("aria-pressed", "false");
   await page.goForward();
-  await expect(second).toBeChecked();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Proposals" }).click();
   await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
   await nav.getByRole("link").first().click();
-  await expect(second).toBeChecked();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
 });

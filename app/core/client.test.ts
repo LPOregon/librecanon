@@ -24,6 +24,7 @@ import {
   send,
   submitRationale,
   testReviewConnection,
+  writeNamed,
   WriteUncertain,
   type Outcome,
 } from "./client";
@@ -376,7 +377,7 @@ describe("refusalText", () => {
     expect(refusalText({ status: 409, error: "locked" })).toMatch(/vote is open/);
     expect(refusalText({ status: 409, error: "idea-behind" })).not.toMatch(/proposal|updated/);
     expect(refusalText({ status: 409, error: "target-behind" })).toBe(
-      "This proposal is behind the adopted text. It must be updated before wording can be suggested.",
+      "This proposal is on an earlier text. It must be updated before wording can be suggested.",
     );
     expect(refusalText({ status: 409, error: "sign-in-busy" })).toBe(
       "Another change to the sign-in list is still running. Try again in a minute.",
@@ -517,6 +518,14 @@ describe("saveWrite", () => {
     expect(request).toHaveBeenCalledTimes(1);
     expect(onConfirmed).not.toHaveBeenCalled();
     expect(mocks.refreshSnapshot).not.toHaveBeenCalled();
+  });
+  it("names the proposal and the action of a write with no answer", () => {
+    expect(writeNamed("/api/proposal/6/assign", { set: "s", to: "1" })).toEqual({ set: "s", number: 6, doing: "Assigning" });
+    expect(writeNamed("/api/proposal/6/withdraw", { set: "s", action: "restore" })?.doing).toBe("Restoring");
+    expect(writeNamed("/api/status", { set: "s", number: 6, event: "consider" })?.doing).toBe("Opening the vote on");
+    expect(writeNamed("/api/comment", { set: "s", number: 6 })?.doing).toBe("Posting your comment on");
+    expect(writeNamed("/api/comment/withdraw", { set: "s", id: 3 })).toBeNull();
+    expect(writeNamed("/api/proposals", { set: "s" })).toBeNull();
   });
   it("lets a preparation error reach the caller, with no read and no confirmation", async () => {
     const onConfirmed = vi.fn();

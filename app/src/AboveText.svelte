@@ -6,12 +6,12 @@
   import { fmtDate } from "../core/format";
   import type { SuggestionActivity } from "../core/passageClient";
   import type { IdeaSummary } from "../core/passageIdeas";
-  import { otherDocument } from "../core/docLabel";
+  import { changesIn, otherDocument } from "../core/docLabel";
   import { activityChanged, markActivity, markIdeaMention, markVisit, readActivity, readIdeaMentions } from "../core/proposalActivity";
   import { heldOver } from "../core/proposalView";
   import { hashFor } from "../core/route";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
-  import { waitingFor, withdrawalLine, type Waiting } from "../core/waiting";
+  import { assignmentLine, assignmentOf, waitingFor, withdrawalLine, type Waiting } from "../core/waiting";
 
   let {
     set,
@@ -89,7 +89,7 @@
     (w.kind === "suggestion-gone" && w.proposal === p.id) || (w.kind === "amendment-gone" && (w.proposal === p.id || w.parent === p.id));
   const news = $derived(updated.filter((p) => !waiting?.some((w) => covers(w, p))));
   const proposalOf = (id: string) => set.proposals.find((p) => p.id === id)!;
-  const elsewhere = (id: string) => otherDocument(set.config.documents, proposalOf(id).edits, docId);
+  const elsewhere = (id: string) => otherDocument(set.config.documents, changesIn(proposalOf(id)), docId);
   const label = (w: Waiting): string => {
     if (w.kind === "mention") return `${w.by} named you in a comment on #${w.proposal}`;
     if (w.kind === "idea-mention") return `${w.by} named you in a comment on “${w.title}”`;
@@ -231,10 +231,13 @@
       <ul class="above-rows">
         {#each news as p, i (p.id)}
           {#if i === 4 && news.length > 5}{@render fold(news.length - 4, "updated")}{/if}
+          {@const given = assignmentOf(p, who, readActivity(owner, set.id, p.number))}
           <li class="waiting-line" hidden={folded(news, "updated", i)}>
             <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })} onclick={(e) => follow(e, { proposal: p.id })}>
               {#if p.state === "withdrawn"}
                 {withdrawalLine(p)}
+              {:else if given}
+                {assignmentLine(p, given.by)}
               {:else}
                 #{p.id}
                 {p.title}

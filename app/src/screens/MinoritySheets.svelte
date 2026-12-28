@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Minority reports (SPEC §5; RONR 51:64-71): declare this proposal for a decided one, or sign it with an optional note of what you do
+  // Minority reports (SPEC §5; RONR 51:64-71): declare this proposal for a decided one, or sign it with an optional reservation: what you do
   // not agree with. The screen opens a sheet by name and reads `isOpen()` for its one-gold-button rule (DESIGN §3).
   import type { WriteRequest } from "../../core/client";
   import { asksAdoption, standingDecision } from "../../core/decision";
@@ -89,7 +89,7 @@
     const typed = { owner: mrOwner, number: seen.number, action, note: mrNote };
     declareOpen = signOpen = false;
     const declared = target === seen.id ? "Minority report declared." : `Minority report for #${target} declared.`;
-    void act(action === "declare" ? declared : mySignature !== undefined ? "Note saved." : "Your name is added.", (post) =>
+    void act(action === "declare" ? declared : mySignature !== undefined ? "Reservation saved." : "Your name is added.", (post) =>
       post(`/api/proposal/${seen.number}/minority-report`, {
         set: set.id,
         action,
@@ -153,7 +153,7 @@
 <Sheet
   bind:open={signOpen}
   title={mySignature !== undefined
-    ? "Change my note"
+    ? "Change my reservation"
     : mrSeen && asksAdoption(mrSeen)
       ? "Add your name to the minority report"
       : `Add your name to the minority report on #${mrSeen?.minorityReport?.for ?? ""}`}
@@ -162,8 +162,8 @@
   {#if mrChanged}<p class="notice" role="status">The report changed. Close this form and read it again.</p>{/if}
   <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with.</p>
   {#if redacted}<p class="help">
-      Names are hidden on this site, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note
-      with what you write below, or removes it if you leave this empty.
+      Names are hidden on this site, so your earlier reservation cannot be shown here. If you have signed already, signing again replaces
+      your reservation with what you write below, or removes it if you leave this empty.
     </p>{/if}
   <label class="field">
     Any part of this report you do not agree with (optional) <input

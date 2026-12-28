@@ -97,15 +97,15 @@ describe("the live Report", () => {
     expect(text(html)).toContain("Minority reports: #1, #3");
   });
 
-  it("says when a minority report is behind the current text", () => {
+  it("says when a minority report is on an earlier text", () => {
     const { html } = report(undefined, { behind: { onto: "adopted", result: "conflict" } });
-    expect(text(region(html, 'aria-label="Minority report #1"'))).toContain("Behind the current text: conflicts with the current text");
+    expect(text(region(html, 'aria-label="Minority report #1"'))).toContain("On an earlier text: no longer fits the adopted text");
   });
 
   it("lists each signer on a line of their own, a note beside its author", () => {
     const lines = [...report().html.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map((m) => text(m[1]!).trim());
     expect(lines).toContain("Ada Signer");
-    expect(lines).toContain("Bea Signer · Note: the last clause only");
+    expect(lines).toContain("Bea Signer · Reservation: the last clause only");
   });
 
   it("keeps the stand-in name beside a note on a redacted record, still one per line", () => {
@@ -113,7 +113,7 @@ describe("the live Report", () => {
       text(m[1]!).trim(),
     );
     expect(lines).toContain("Committee member");
-    expect(lines).toContain("Committee member · Note: the last clause only");
+    expect(lines).toContain("Committee member · Reservation: the last clause only");
   });
 
   it("gives a Not recommended item its count and reason", () => {

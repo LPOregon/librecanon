@@ -333,6 +333,8 @@ function rereadRecord(): void {
  * while it is set; `saveWrite` clears `pending`, and only an accepted snapshot read clears the other two.
  */
 export const writeRecovery = atom<null | "pending" | "uncertain" | "refresh">(null);
+/** What the write with no answer was, for the banner; null when it was not one proposal's. Read only while `writeRecovery` is "uncertain". */
+export const unconfirmedWrite = atom<{ set: string; number: number; doing: string } | null>(null);
 let privateRecovery: (() => Promise<unknown>) | undefined;
 
 export function setPrivateRecovery(read?: () => Promise<unknown>): void {

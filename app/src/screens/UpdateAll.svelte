@@ -70,16 +70,17 @@
         <button type="button" class="btn" disabled={busy || refreshing || $writeRecovery !== null} onclick={run}>
           {scope === "package"
             ? "Update all recommended proposals"
-            : `Update all ${count} behind ${count === 1 ? "proposal" : "proposals"}`}
+            : `Update all ${count} ${count === 1 ? "proposal" : "proposals"} on an earlier text`}
         </button>
         <p class="meta">
           {#if scope === "package"}
             The recommended proposals are the ones the committee put in the Report and Notice. Updating brings the wording of each proposal
-            that is behind the current text up to date.
+            on an earlier text up to date. One that no longer fits is fitted by hand.
           {:else}
-            Brings the wording of every proposal that is behind the current text up to date, whoever wrote it and whatever the list is
-            narrowed to.
+            Brings the wording of every proposal on an earlier text up to date, whoever wrote it and whatever the list is narrowed to. One
+            that no longer fits is fitted by hand.
           {/if}
+          Left as they are: a minority report, a proposal whose vote is open, and an amendment whose parent cannot be updated.
         </p>
       </div>
     {/if}

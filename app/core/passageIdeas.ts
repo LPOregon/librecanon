@@ -33,12 +33,22 @@ export const quoteWithin = (quote: string, excerpt: string): boolean => {
   const words = readable(quote);
   return words !== "" && readable(excerpt).includes(words);
 };
-/** Whether the passage a comment was made on still reads the same: at its old line, or once elsewhere (an import moves lines). */
-export function passageStands(current: string, start: number, excerpt: string): boolean {
+/** Where the passage a comment was made on reads now: its old line, or the one other place (an import moves lines); else nowhere. */
+function passageLines(current: string, start: number, excerpt: string): [number, number] | null {
   const words = excerpt.replace(/^\n+|\s+$/g, "").split("\n");
   const lines = current.split("\n");
   const at = lines.flatMap((_, i) => (words.every((line, j) => lines[i + j] === line) ? [i] : []));
-  return words[0] !== "" && (at.includes(start) || at.length === 1);
+  const line = at.includes(start) ? start : at.length === 1 ? at[0]! : null;
+  return words[0] === "" || line === null ? null : [line, line + words.length];
+}
+/** Whether the passage a comment was made on still reads the same. */
+export const passageStands = (current: string, start: number, excerpt: string): boolean => passageLines(current, start, excerpt) !== null;
+/** A comment made on an earlier text whose passage still reads the same is one on the current text, at the lines it has now (SPEC §9). */
+export function placedOnText(idea: IdeaSummary, docId: string, sha: string, current: string): IdeaSummary {
+  const { anchor, earlierExcerpt, ...rest } = idea;
+  if (anchor.sha === sha || anchor.docId !== docId || earlierExcerpt === undefined) return idea;
+  const at = passageLines(current, anchor.start, earlierExcerpt);
+  return at ? { ...rest, anchor: { docId, sha, start: at[0], end: at[1] } } : idea;
 }
 type PassageDraft = {
   title: string;

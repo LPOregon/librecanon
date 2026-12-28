@@ -663,7 +663,7 @@ describe("published packets", () => {
     expect(e.package).toEqual(["4", "2"]);
     for (const value of ["#2", "#4", "The limit is [Days] days.", "Days: 20, 30", "If time permits"]) expect(notice).toContain(value);
     const composite = editionOutput(e, "composite", true);
-    expect(composite).toContain("Illustrated selection: #2");
+    expect(composite).toContain("Applied in the full text as amended: #2");
     expect(composite).toContain("The limit is 30 days.");
     expect(composite).not.toContain("The limit is [[DAYS]] days.");
   });
@@ -685,7 +685,7 @@ describe("published packets", () => {
     const b = recommended("4", 4, "", { edits: { [doc(s)]: [[11, 11, ["Second wording."]]] } });
     const edition = published(withProposals(s, [a, b]), { composite: { included: true, ids: ["2", "4"], order: ["2", "4"] } });
     const output = editionOutput(edition, "composite", false);
-    expect(output).toContain("Illustrated selection: #4, #2");
+    expect(output).toContain("Applied in the full text as amended: #4, #2");
     expect(output.indexOf("Second wording.")).toBeLessThan(output.indexOf("First wording."));
     expect(edition.compositeBadges?.[doc(s)]?.flatMap((badge) => badge.ids)).toEqual(expect.arrayContaining(["2", "4"]));
   });
@@ -791,13 +791,14 @@ describe("publishChecklist", () => {
   const pkgStatus = s.config.statuses.find((x) => x.in_package)!.id;
   const inPkg = (id: string, number: number, text = id.toUpperCase(), extra: Partial<SnapProposal> = {}) =>
     mk(s, id, number, text, { status: pkgStatus, ...extra });
-  const run = (set: SetSnapshot, picks: Record<string, Record<string, string>> = {}, chosen?: string[]) =>
+  const run = (set: SetSnapshot, picks: Record<string, Record<string, string>> = {}, chosen?: string[], snap?: Snapshot) =>
     publishChecklist(
       set,
       packageEntries(set),
       illustratedReport(set, { ids: packageList(set).map((p) => p.id), blanks: {} }),
       picks,
       chosen,
+      snap,
     );
   const sorted = (groups: string[][]) => groups.map((g) => [...g].sort());
 
@@ -837,6 +838,19 @@ describe("publishChecklist", () => {
     expect(run(set).blanks.map((b) => [b.p.id, b.names])).toEqual([["a", ["n (Amount)"]]]);
     expect(run(set, { a: { n: "1" } }).blanks).toEqual([]);
     expect(run(set, { a: { n: "invented" } }).blanks.map((b) => b.names)).toEqual([["n (Amount)"]]);
+  });
+  it("counts a minority report as still to decide once it has its signers, or where the set bars them", () => {
+    const snap = { minorityReport: { allowed: true, minSigners: 1 } } as unknown as Snapshot;
+    const report = (signers: { name: string }[]) => mk(s, "m", 3, "M", { minorityReport: { for: "a", declaredAt: "2026-11-20", signers } });
+    const undecided = (set: SetSnapshot) => [
+      run(set, {}, undefined, snap).undecided.map((p) => p.id),
+      standingOf(set, undefined, snap).undecided.map((p) => p.id),
+    ];
+    const filed = (signers: { name: string }[]) => withProposals(s, [inPkg("a", 1), report(signers)]);
+    expect(undecided(filed([]))).toEqual([[], []]);
+    expect(undecided(filed([{ name: "Ada" }]))).toEqual([["m"], ["m"]]);
+    const barred = filed([]);
+    expect(undecided({ ...barred, config: { ...barred.config, minority_report: { allowed: false } } })).toEqual([["m"], ["m"]]);
   });
   it("lists open amendments and top-level proposals the package leaves undecided, and no decided package item", () => {
     const set = withProposals(s, [

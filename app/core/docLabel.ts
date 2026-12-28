@@ -9,15 +9,32 @@ function shortTitles(titles: readonly string[]): string[] {
   return words.map((w) => w.slice(n).join(" "));
 }
 
-/** The short titles of the documents `edits` changes, when none of them is the one shown; else undefined. */
+/** A proposal's changes by document. Where it no longer applies its merged edits are empty, so what it was written as stands in. */
+export function changesIn(p: {
+  edits: Readonly<Record<string, readonly unknown[]>>;
+  behind?:
+    | {
+        written?: Readonly<Record<string, { edits: readonly unknown[] }>>;
+        included?: Readonly<Record<string, { edits: readonly unknown[] }>>;
+      }
+    | undefined;
+}): Record<string, readonly unknown[]> {
+  const read = Object.entries({ ...p.behind?.included, ...p.behind?.written }).filter(([d]) => !p.edits[d]?.length);
+  return { ...p.edits, ...Object.fromEntries(read.map(([d, r]) => [d, r.edits])) };
+}
+
+/** The short titles of the documents `edits` changes, when none of them is the one shown; else undefined.
+ *  One that changes nothing any more (the adopted text moved under it) is still about the documents it was written on. */
 export function otherDocument(
   documents: readonly { id: string; title: string }[],
   edits: Readonly<Record<string, readonly unknown[] | undefined>>,
   shown: string,
 ): string | undefined {
-  if (documents.length < 2 || edits[shown]?.length) return undefined;
+  const changes = documents.some((d) => edits[d.id]?.length);
+  const about = (id: string) => (changes ? !!edits[id]?.length : edits[id] !== undefined);
+  if (documents.length < 2 || about(shown)) return undefined;
   const short = shortTitles(documents.map((d) => d.title));
-  return documents.flatMap((d, i) => (edits[d.id]?.length ? [short[i]!] : [])).join(", ") || undefined;
+  return documents.flatMap((d, i) => (about(d.id) ? [short[i]!] : [])).join(", ") || undefined;
 }
 
 /** What the reader's text is called in the menu and wherever a page links to it (SPEC §8): the only document's own kind, else "Text". */

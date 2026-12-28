@@ -1,7 +1,17 @@
 import { expect, test } from "vitest";
 import type { IdeaSummary } from "./passageIdeas";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
-import { goesWith, ownSuggestions, updatedProposals, waitingFor, withdrawalLine, withdrawnNews, withdrawWarning } from "./waiting";
+import {
+  assignedNews,
+  assignmentLine,
+  goesWith,
+  ownSuggestions,
+  updatedProposals,
+  waitingFor,
+  withdrawalLine,
+  withdrawnNews,
+  withdrawWarning,
+} from "./waiting";
 
 const make = (over: Partial<SnapProposal>) =>
   ({
@@ -354,4 +364,19 @@ test("Yours lists a non-voting member's own suggestions, each with what became o
     ["filed-then-gone", "closed with #2"],
   ]);
   expect(ownSuggestions(set, [row("open")], [])[0]).toEqual({ key: "open", to: { proposal: "1" }, title: "#1 Dues", outcome: "open" });
+});
+
+test("the new author of an assigned proposal is told until it is marked seen", () => {
+  const event = { id: "a1", event: "assigned" as const, by: "Chi", date: "2027-01-01" };
+  const taken = make({ id: "8", number: 8, author: "Nat", edits: { d: [[0, 1, []]] }, stateHistory: [event] });
+  const set = setOf(taken);
+  const news = (seen: { gone?: string[] } = {}, who = nat) => assignedNews(set, "d", who, () => seen, 8).map((p) => p.number);
+  expect(news()).toEqual([8]);
+  expect(news({ gone: ["a1"] })).toEqual([]);
+  // A first visit has seen everything; nobody else is the author; one who took it themselves needs no news.
+  expect(assignedNews(set, "d", nat, () => ({}), undefined)).toEqual([]);
+  expect(news({}, { name: "Wren", role: "member" })).toEqual([]);
+  taken.stateHistory = [{ ...event, by: "Nat" }];
+  expect(news()).toEqual([]);
+  expect(assignmentLine(taken, "Chi")).toBe(`#8 ${taken.title} was assigned to you by Chi`);
 });

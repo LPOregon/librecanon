@@ -436,3 +436,13 @@ test("a hold lifted by opening the vote later in the meeting is not listed", () 
   });
   expect(minutesOf(set, at())).toEqual([]);
 });
+
+test("a minority report short of signers is not put to the meeting, unless its vote is open", () => {
+  const snap = { minorityReport: { allowed: true, minSigners: 2, basis: "RONR" } } as unknown as Snapshot;
+  const minorityReport = { for: "1", signers: [{ name: "A" }] } as unknown as SnapProposal["minorityReport"];
+  expect(agendaOf(only({ "2": { minorityReport } }), TODAY, snap)).toEqual([]);
+  expect(agendaOf(only({ "2": { minorityReport, locked: true } }), TODAY, snap)).toEqual(["2"]);
+  // The bar's count leaves it out too.
+  expect(leftToDecide(only({ "2": { minorityReport } }), { items: ["2"], since: 0 }, TODAY, snap)).toEqual([]);
+  expect(leftToDecide(only({ "2": { minorityReport, locked: true } }), { items: ["2"], since: 0 }, TODAY, snap)).toEqual(["2"]);
+});

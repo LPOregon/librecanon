@@ -1,6 +1,6 @@
 // Pure helpers for minority reports on the Proposal page (SPEC §5; RONR 51:64-71). No Svelte, no app state.
 import { standingDecision, countOf, asksAdoption } from "./decision";
-import { conflictMap } from "./report";
+import { conflictMap, packageList } from "./report";
 import type { SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 
 export type Rule = { allowed: boolean; minSigners: number; basis: string };
@@ -57,14 +57,42 @@ export const NO_CHANGE_ASK = "The signers ask that the text stay as it is.";
 
 const byNumber = (a: SnapProposal, b: SnapProposal) => a.number - b.number;
 
-/** The minority reports that answer `p`. */
-export const reportsAgainst = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
+/** Every report declared against `p`, withdrawn ones too: the Worker counts them, since a withdrawal can be undone. */
+export const declaredAgainst = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
   set.proposals.filter((x) => x.minorityReport?.for === p.id && x.id !== p.id).sort(byNumber);
 
-/** The decided proposals a minority report may answer, as the Worker checks. */
+/** The minority reports that answer `p`: a withdrawn one answers nothing. */
+export const reportsAgainst = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
+  declaredAgainst(set, p).filter((x) => x.state !== "withdrawn");
+
+export const moreSigners = (needs: number): string => `needs ${needs} more signer${needs === 1 ? "" : "s"}`;
+
+/** Open minority reports short of signers: filed, but no edition prints them as one (SPEC §5, §18). */
+export const waitingForSigners = (snap: Snapshot, set: SetSnapshot): Array<{ p: SnapProposal; needs: number }> =>
+  ruleFor(snap, set).allowed
+    ? set.proposals
+        .flatMap((p) => {
+          const needs = p.state === "open" ? (minorityView(snap, set, p)?.needs ?? 0) : 0;
+          return needs ? [{ p, needs }] : [];
+        })
+        .sort((a, b) => byNumber(a.p, b.p))
+    : [];
+
+/** What happens next to a minority report: its page says when it is printed (SPEC §5, §18). */
+export function minorityNext(set: SetSnapshot, p: SnapProposal, view: MinorityView): string {
+  if (view.needs) return `It ${moreSigners(view.needs)} before it can be printed as a minority report.`;
+  if (view.reconsidered) return "The decision it answered was reopened: it is not printed until a new one is recorded.";
+  const printed = asksAdoption(p) || packageList(set).some((x) => x.id === p.minorityReport?.for);
+  return printed
+    ? "Next: it is printed with the minority reports, after the recommended proposals."
+    : `It is printed with the minority reports only if #${p.minorityReport?.for} is among the recommended proposals.`;
+}
+
+/** The decided proposals a minority report is offered on: as the Worker checks, less one already in the adopted text. */
 export const answerable = (set: SetSnapshot): SnapProposal[] =>
   set.proposals
     .filter((x) => x.state === "open" && x.parentId === undefined && x.minorityReport === undefined && standingDecision(set, x) !== null)
+    .filter((x) => !(x.behind?.onto === "adopted" && x.behind.result === "empty"))
     .sort(byNumber);
 
 /**
@@ -84,4 +112,4 @@ export function declarablePick(set: SetSnapshot, p: SnapProposal): string {
 
 /** A signer as every surface prints them; on a redacted record the name is already the stand-in (core/redact.ts). */
 export const signerLine = ({ name, note }: { name: string; note?: string }): string =>
-  [name, note && `Note: ${note}`].filter(Boolean).join(" · ");
+  [name, note && `Reservation: ${note}`].filter(Boolean).join(" · ");

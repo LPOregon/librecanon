@@ -1,6 +1,7 @@
 import { refusalText, saveWrite } from "./client";
 import { isDecided } from "./decision";
 import { packageList } from "./report";
+import { underDecidedAgainst } from "./select";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 type Scope = "package" | "all";
@@ -15,15 +16,35 @@ type Options = {
   save?: typeof saveWrite;
 };
 
-const members = (set: SetSnapshot, scope: Scope) =>
-  scope === "package" ? packageList(set) : set.proposals.filter((p) => p.state === "open");
+// Nothing decided against is measured against the adopted text (SPEC §19), and neither are its amendments, so no run takes them up.
+// A declared minority report keeps the words its signers signed (SPEC §5).
+const members = (set: SetSnapshot, scope: Scope) => {
+  const inScope = scope === "package" ? packageList(set) : set.proposals.filter((p) => p.state === "open" && !underDecidedAgainst(set, p));
+  return inScope.filter((p) => !p.minorityReport);
+};
 
 /** A run leaves this one alone. A decided one is updated like a draft and keeps its decision (SPEC §5). */
 const votedOn = (set: SetSnapshot, p: SnapProposal) => p.locked && !isDecided(set, p);
 
-/** How many proposals a run over `scope` would try to update: what the button says. */
-export const behindCount = (set: SetSnapshot, scope: Scope): number =>
-  members(set, scope).filter((p) => p.behind && !votedOn(set, p)).length;
+/**
+ * What the button says: the rows marked "Earlier text" that a run will update. Not one whose vote is open, and not an amendment
+ * under a parent that is closed, or behind and not itself updated.
+ */
+// shortcut: a child that is behind only because its parent is counts, though the run may find it already up to date; an exact count needs the merge in the browser.
+export function behindCount(set: SetSnapshot, scope: Scope): number {
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const targets = new Set(members(set, scope).map((p) => p.id));
+  const counted = (p: SnapProposal): boolean => {
+    if (!targets.has(p.id) || p.behind?.result !== "rebased" || votedOn(set, p)) return false;
+    for (let id = p.parentId; id;) {
+      const parent = byId.get(id);
+      if (!parent || parent.state !== "open" || (parent.behind && !counted(parent))) return false;
+      id = parent.parentId;
+    }
+    return true;
+  };
+  return set.proposals.filter(counted).length;
+}
 
 class NoPost extends Error {
   constructor(
@@ -69,10 +90,13 @@ export async function updateAll(
       throw new NoPost(wasBehind ? "This proposal is no longer in scope." : "");
     }
     if (!p.behind) throw new NoPost(wasBehind ? "It is already up to date." : "");
+    if (p.minorityReport) throw new NoPost("Its wording is frozen while it is a minority report.");
     if (scope === "package" && !packageList(set).some((member) => member.id === p.id)) {
       throw new NoPost("This proposal is no longer recommended.");
     }
+    if (underDecidedAgainst(set, p)) throw new NoPost("It, or a proposal it amends, has been decided against.");
     if (votedOn(set, p)) throw new NoPost("The vote on this proposal is open.");
+    if (p.behind.result === "conflict") throw new NoPost("No longer fits: it must be fitted by hand.");
     for (let id = p.parentId; id;) {
       const parent = proposals.get(id);
       if (!parent || parent.state !== "open") throw new NoPost(`Parent #${id} is unavailable or closed.`);

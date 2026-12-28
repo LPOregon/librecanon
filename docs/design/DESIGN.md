@@ -271,7 +271,7 @@ phone (< 48rem)
 - **Freshness:** a write is followed by reading the snapshot again, which the Worker answers
   read-after-write, so there is no "awaiting update" state. A save that was accepted but whose
   re-read failed says “Saved, but the page could not refresh. Reload to see it.”, never another
-  submission. A write with unknown outcome says it could not be confirmed, turns every action off,
+  submission. A write with unknown outcome says what could not be confirmed and where (with a link there from another proposal), turns every action off with that as their reason,
   and offers “Check the record”; only after the record has been read again are actions offered
   once more. A refused save keeps the draft and explains the refusal. A failed version check
   keeps the draft and sends nothing. Initial load and refresh keep the newest displayed
@@ -353,7 +353,7 @@ no chip means it is in the starting status. Withdrawn and “Vote open” always
 - Selected: `--gold-wash` ground and a 3 px gold bar on the left edge. Hover: `--surface`.
 - Amendments nest one level, indented by the id column's width with a hairline elbow; deeper
   levels do not indent further.
-- Indicators (right, icon + count or word): comments, blanks, “behind”, “conflicts with your
+- Indicators (right, icon + count or word): comments, blanks, “Earlier text” or “No longer fits”, “conflicts with your
   selection” (the conflict icon in `--danger`, with text at ≥ 40rem).
 - Withdrawn rows: title struck through, `--ink-3`, checkbox disabled.
 - Group header (article / plank): `.label` text, sticky under the app bar, `--paper` ground,
@@ -419,7 +419,7 @@ browser's own copy bar; if they collide, restore bottom-centre on phones.
 Phone here is < 48rem, the same breakpoint as the sheet. (A chip’s vote hides at 40rem, §3:
 that one is about room, not the phone layout, and is deliberately different.)
 
-**Toast `.toast`**: from 64rem in the top bar at its start, at most 20rem wide, over the wordmark and set name and never a navigation tab or the text column (a long one wraps below the bar beside the text); no pointer events, `--ink` ground, `--paper` text, `--r-2`, short enough to read in 6 s, which is how long it stays, `role="status"`. Copy confirmations say what was copied (“Link copied.”). Every toast is a sentence and ends with a full stop. Below 64rem it stands at the foot, above the bottom navigation and the meeting bar where those are there; on a page that keeps an action bar or a comment box at its foot (the proposal page, the text with a comment box open) it is at the top of the screen, so that it never covers either, and from 48rem at the start there, at most 11rem wide, so that it never covers a tab. Raised inside a sheet or the editor it takes `.is-top`, the top centre of that window at every width, because the bottom edge there is the footer: “Filed as #4.”.
+**Toast `.toast`**: it never covers the top bar, which holds the name and the header controls. From 64rem it stands just under the bar at its start, at most 20rem wide, beside the text column and never on it; no pointer events, `--ink` ground, `--paper` text, `--r-2`, short enough to read in 6 s, which is how long it stays, `role="status"`. Copy confirmations say what was copied (“Link copied.”). Every toast is a sentence and ends with a full stop. Below 64rem it stands at the foot, above the bottom navigation and the meeting bar where those are there, and above the floating Contents button and change arrows; on a page that keeps an action bar or a comment box at its foot (the proposal page, the text with a comment box open) it is at the top, centred under the top bar, so that it never covers either. Raised inside a sheet or the editor it takes `.is-top`, centred under the top bar at every width, because the bottom edge there is the footer: “Filed as #4.”.
 
 **Empty `.empty`**: a serif sentence in `--t-title` `--ink-2`, one sans line, optionally one
 button. Left-aligned at the top of the content area, not centred on the screen, no illustration.
@@ -448,7 +448,7 @@ field filtering title, id, proposer and wording as you type (it selects its text
 picker; below 48rem its value wraps rather than being cut off), then the actions as one group of plain buttons (`.btn.is-plain`, all alike) that wraps whole and never interleaves with the filters; the search takes the free width, so when the group fits beside it the group ends at the right edge:
 “Select recommended” (the chair's or an admin's, as “Set report order”; disabled with a reason when `0` open proposals are in the package), “Committee ranking”, “Set report order”, “Print”, and
 “New proposal” (kept compact on `< 48rem` so rows stay visible above `.tray`) for people allowed to propose.
-While a proposal is behind the current text, the chair's and an admin's “Update all behind proposals” (outlined, with one `.meta` sentence of explanation beside it, below it when narrow) is the toolbar's last row, never among the actions; Reports shows its “Update all recommended proposals” the same way. Signed-out viewers instead see “Sign in to
+While a proposal is on an earlier text, the chair's and an admin's “Update all N proposals on an earlier text” (outlined, with one `.meta` sentence of explanation beside it, below it when narrow) is the toolbar's last row, never among the actions; Reports shows its “Update all recommended proposals” the same way. Signed-out viewers instead see “Sign in to
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
@@ -701,8 +701,8 @@ route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a late
 
 **Editor** (sheet/dialog) — job: change words safely. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it.
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
-(people are writing rule text); the selected changes and the change review, then a live redline
-preview of the motion (in a pane that scrolls on its own); then title, justification (sans fields). On a phone (below 48rem) the Title box stands above the preview, so nobody scrolls past the preview to find it; footer: Cancel (plain) and “Propose” (primary),
+(people are writing rule text); the selected changes and the change review; title and
+justification (sans fields); then a live redline preview of the motion (in a pane that scrolls on its own), so neither field sits out of sight below it. On a phone (below 48rem) the Title box stands right under the wording. Editing a proposal that is behind or no longer fits, the preview moves up under the wording, is drawn against the adopted text, and is headed by one line saying everything marked would change that text; footer: Cancel (plain) and “Propose” (primary),
 with the permanent-record line in `--ink-2` above them. Validation errors appear at the field
 and are summarized at the top with links. They appear on Save, not on first open; required fields
 are marked quietly from the start. A new section is entered as a heading field and a wording field,
@@ -730,7 +730,7 @@ validation opens sections with errors. Collapsing a section never discards its c
 Every configured section remains available; working ids stay automatic, with no Id field.
 Cancel, Close and Escape on typed wording ask “Discard what you typed?” (Discard wording / Keep editing) before closing.
 **Working passage** (#43; SPEC §9). Below the passages (the field to type in comes first: 2026-12-25, two people on a phone never reached it) a **Proposed changes to this passage** fieldset lists the proposals that change
-it as compact rows (checkbox, `#id`, title, status; “The wording you are writing on” for the target and “Included with #x” for its ancestors; “Behind the current text and in conflict with it. Update it first.” on a disabled row), with **Select all** and **Clear** (Clear unticks and keeps blank picks and order); with none it says “No
+it as compact rows (checkbox, `#id`, title, status; “The wording you are writing on” for the target and “Included with #x” for its ancestors; “No longer fits the adopted text. It has to be fitted to it first.” on a disabled row), with **Select all** and **Clear** (Clear unticks and keeps blank picks and order); with none it says “No
 other proposal changes this passage.”. When a ticked proposal contributes, the passage gains a **Selected changes** `details`
 holding Redline with Combined's conflict block, whose heading says what is left (“Choose a version or reword it”, “Reconciled here:
 …”, “Reconciled in your wording”) and a **Wording for this passage** radio group (one radio per side, plus “Keep the current wording”
@@ -756,8 +756,8 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
   the rarer actions (rename, change address, admin, remove behind a confirmation) under a “More” disclosure named for the person (an email is typed only to add a person), synchronized with the Cloudflare Access sign-in list;
   at < 40rem the table becomes stacked rows.
   A row whose address is not on the sign-in list says "Cannot sign in" in `--danger` text beside the name, with **Add address again** as the row's repair.
-- **Committee settings:** cycle, the convention or members' meeting name and date, and the quorum and recommendation rules (rule, detail, and the basis it comes from), in a
-  fieldset per rule; an admin edits and saves; a chair sees the same fields read-only, except the date of the convention or members' meeting where one is set, which they edit and save with **Save the date**; the statuses follow as a
+- **Committee settings:** cycle, the adopting meeting name and date, and the quorum and recommendation rules (rule, detail, and the basis it comes from), in a
+  fieldset per rule; an admin edits and saves; a chair sees the same fields read-only, except the date of the adopting meeting where one is set, which they edit and save with **Save the date**; the statuses follow as a
   read-only list with each one's meaning in words.
 - **Visibility:** three radios under “Who can read”, each with a line saying what it does; `redacted` states what is hidden and what remains.
 - **Adopted document & config import:** upload or update the set's `config.yml` and canonical
@@ -805,7 +805,7 @@ formally first** (RONR 57:14), then current and proposed text, the redline with 
 In print each change appears once: the statement and the redline, with no current and proposed text and no rows counting unchanged sections.
 Headings carry no margin of their own, so “Before you publish”, its subheadings and the view tabs are given space above and below.
 With nothing in the package an `.empty` block says why and offers Go to proposals; with a behind package member a
-section “Behind the current text” links each one (no button: Update is on the proposal’s page). Identify each frozen edition by
+section “On an earlier text” links each one (no button: Update is on the proposal’s page). Identify each frozen edition by
 designation and date. Readers can open the Report and Notice, compare editions, and open
 the optional Composite. Label the Composite as an illustration and show its choices.
 When omitted, show the recorded reason in place of its download. The Notice shows committed
@@ -861,7 +861,7 @@ Motion explains a change of state; it never entertains. All durations and curves
 ## 10. Writing
 
 - Plain words for committee members, not Git or internal config words: “proposal”, “amendment”,
-  “behind the current text — update it”, never “PR”, “branch”, “rebase”, “merge conflict”,
+  “on an earlier text — update it”, never “PR”, “branch”, “rebase”, “merge conflict”,
   “soft conflict” or a raw document `id` (say “these change the same text”, or name the
   document's `title`).
 - Say what happened and what to do next: “Couldn’t reach the server. Your comment is still

@@ -39,7 +39,7 @@ it("reads a decided proposal alone in context under its status, without calling 
 it("lists an amendment left out for a conflict only there, and still combines its proposal (B14)", () => {
   const html = page((at) => Object.assign(at("4.4"), { parentId: "2", behind: { onto: "2", result: "conflict" } }), ["2", "4.4"]);
   expect(html).toMatch(/Combining 1 of 2: #2\s*</);
-  expect(html).toMatch(/#4\.4\s+is behind the current text and conflicts with it\./);
+  expect(html).toMatch(/#4\.4\s+no longer fits the adopted text\./);
   expect(html).toContain("send draft minutes of each meeting");
 });
 
@@ -60,7 +60,7 @@ it("counts in Not selected only what this cycle could still select (B21)", () =>
 it("says how many were left out, never that the text combined cleanly (B9)", () => {
   const html = page((at) => Object.assign(at("4.4"), { parentId: "2", behind: { onto: "2", result: "conflict" } }), ["2", "4.4"]);
   expect(chip(html)).toBe("Combined, 1 left out");
-  expect(html).toMatch(/#4\.4\s+is behind the current text and conflicts with it\./);
+  expect(html).toMatch(/#4\.4\s+no longer fits the adopted text\./);
   expect(html).toMatch(/Combining 1 of 2: #2\s*</);
 });
 

@@ -10,6 +10,7 @@ import {
   markVisit,
   readActivity,
   readIdeaMentions,
+  unseenComments,
   unseenItems,
   updatedSince,
   type Seen,
@@ -248,4 +249,21 @@ test("signing out before the first session answer still settles who is reading",
   const asked = fresh.activityOwner(null);
   clearBrowserSession(null);
   expect(await asked).toBe("public");
+});
+
+test("a person's own comment written elsewhere is never news to them", () => {
+  const before = session.get();
+  session.set({ name: "Reader", admin: false, roles: {}, activityOwner: "me" });
+  try {
+    const p = { revision: 1, status: "discussing", comments: [{ id: 1, by: "Other" }] as SnapProposal["comments"] };
+    const seen = { visit: [1, "discussing", 1, 0] as [number, string, number, number], counted: [[1], []] as [number[], number[]] };
+    const own = { ...p, comments: [...p.comments, { id: 2, by: "Reader", withdrawnAt: "x" }] as SnapProposal["comments"] };
+    expect(updatedSince(seen, own)).toBe(false);
+    expect(unseenComments(own.comments, [1])).toEqual([]);
+    const others = { ...own, comments: [...own.comments, { id: 3, by: "Other" }] as SnapProposal["comments"] };
+    expect(updatedSince(seen, others)).toBe(true);
+    expect(unseenComments(others.comments, [1])).toEqual([3]);
+  } finally {
+    session.set(before);
+  }
 });

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { otherDocument, textLabel } from "./docLabel";
+import { changesIn, otherDocument, textLabel } from "./docLabel";
 
 const docs = [
   { id: "bylaws", title: "Larkspur Court Bylaws" },
@@ -22,6 +22,15 @@ it("names the other document by its short title, and nothing for the one shown o
       "a",
     ),
   ).toBe("Rules of Order");
+});
+
+it("still names the document of a proposal that no longer applies", () => {
+  const conflicted = { edits: { bylaws: [] }, behind: { written: { bylaws: { edits: [1] } } } };
+  expect(otherDocument(docs, changesIn(conflicted), "rules")).toBe("Bylaws");
+  expect(changesIn({ edits: { bylaws: [1] } })).toEqual({ bylaws: [1] });
+  // Nothing left to change (the adopted text moved under it): the document it was written on.
+  expect(otherDocument(docs, { bylaws: [] }, "rules")).toBe("Bylaws");
+  expect(otherDocument(docs, { bylaws: [] }, "bylaws")).toBeUndefined();
 });
 
 it("keeps whole names whose shared words end in a joining word", () => {

@@ -131,6 +131,10 @@
   --bar-h: var(--bar-min-h); /* App.svelte sets the real height, which grows when the bar wraps */
   --tools-h: 10rem; /* sticky toolbar + summary line: where a jump lands a hunk below them */
   --control-h: 2.25rem;
+  --chip-h: 1.375rem; /* a chip on one line; the least height of one that wraps */
+  --title-min: 16rem; /* a page title with less room than this takes a line of its own */
+  --lh-chips: 1.8; /* lines that carry chips, kept clear of each other */
+  --btn-inset: calc(var(--s-3) + 1px); /* from a button's edge to its words: padding and border */
 }
 
 /* An explicit theme (a future toggle, or a host page) beats the system setting. */

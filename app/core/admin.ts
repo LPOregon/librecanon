@@ -390,7 +390,7 @@ export function compareWarning(stored: string, next: string): string | null {
   return notes.length
     ? `Check before importing: this text has ${notes.join("; ")}. ${
         notes.length === 1 && now.headings !== was.headings
-          ? `That is right if the convention or members' meeting added or removed ${Math.abs(now.headings - was.headings) === 1 ? "one" : "some"}.`
+          ? `That is right if the adopting meeting added or removed ${Math.abs(now.headings - was.headings) === 1 ? "one" : "some"}.`
           : "Check that the whole document was pasted and that nothing was lost."
       }`
     : null;

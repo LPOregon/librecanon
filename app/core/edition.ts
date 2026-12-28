@@ -319,7 +319,7 @@ export function freezeEdition(
       );
       for (const warning of merged.citations)
         combinedCitations.push(
-          `Illustrated selection: ${docTitle(set, warning.sourceDoc)}, line ${warning.sourceLine + 1}: ${warning.from} ${warning.to ? `now refers to ${warning.to}` : "needs review"}.`,
+          `Selection from Combined: ${docTitle(set, warning.sourceDoc)}, line ${warning.sourceLine + 1}: ${warning.from} ${warning.to ? `now refers to ${warning.to}` : "needs review"}.`,
         );
       const filled = Object.fromEntries(Object.entries(picks).filter(([, values]) => Object.keys(values).length > 0));
       composite = { included: true, ids: illustrated, ...(Object.keys(filled).length > 0 && { blanks: filled }) };
@@ -393,7 +393,7 @@ export function freezeEdition(
   const declined: ClosingItem[] = notRecommended(set)
     .filter(({ p }) => !printed.has(p.id))
     .map(({ p, label, date }) => ({ id: p.id, title: p.title, statusLabel: label, ...(date && { date }) }));
-  const held: ClosingItem[] = standingOf(set, request.today)
+  const held: ClosingItem[] = standingOf(set, request.today, snapshot)
     .held.filter(({ p }) => !printed.has(p.id))
     .map(({ p, to }) => ({
       id: p.id,
@@ -426,11 +426,16 @@ export function freezeEdition(
   };
 }
 
-/** What the record changed in the preview since `seen`: both frozen from the same form, so the publisher's own typing is no change. */
-export function recordChanges(seen: Snapshot, current: Snapshot, request: PublishEditionInput): string[] {
+/** What changed in the preview since `seen` was read on `seenDay`: both frozen from the same form, so the publisher's own typing is no change. */
+export function recordChanges(seen: Snapshot, current: Snapshot, request: PublishEditionInput, seenDay = request.today): string[] {
   const { set, slug, title: name, designation, date } = request;
-  const [older, newer] = [seen, current].map((snapshot): EditionDoc | undefined => {
-    const frozen = freezeEdition(snapshot, request);
+  const [older, newer] = (
+    [
+      [seen, seenDay],
+      [current, request.today],
+    ] as const
+  ).map(([snapshot, today]): EditionDoc | undefined => {
+    const frozen = freezeEdition(snapshot, { ...request, ...(today && { today }) });
     return frozen.ok ? { ...frozen.payload, set, slug, name, designation, publishedBy: "", publishedAt: date } : undefined;
   });
   return older && newer ? changeLines(diffEditions(older, newer)) : [];

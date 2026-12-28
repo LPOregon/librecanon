@@ -18,6 +18,11 @@ import {
   closeNoteText,
   carriedFrom,
   outcomeText,
+  placeToday,
+  differsFromRecommended,
+  endedWords,
+  recommendedInText,
+  shownCarried,
 } from "./proposalView";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
@@ -307,8 +312,8 @@ describe("a proposal its cycle closed", () => {
     const next = { id: "Z", number: 41, cycle: "2028", state: "open", stateHistory: [] } as unknown as SnapProposal;
     const old = closed("Failed; carried forward as #41");
     expect(closedWith(setOf(OLD, [old, next]), old)).toEqual({ note: "Failed", carried: next });
-    // Not in this set: the stored note stays whole.
-    expect(closedWith(setOf(OLD, [old]), old)).toEqual({ note: "Failed; carried forward as #41", carried: undefined });
+    // Not in this set: it is not named by its number.
+    expect(closedWith(setOf(OLD, [old]), old)).toEqual({ note: "Failed; carried forward", carried: undefined });
     expect(closedWith(setOf(OLD), next)).toBeNull();
   });
 
@@ -326,5 +331,62 @@ describe("a proposal its cycle closed", () => {
     expect(
       carriedFrom(setOf(OLD, [{ ...old, state: "open" }]), { origin: "Carried forward from #1 (A), 2027" } as SnapProposal),
     ).toBeUndefined();
+  });
+  test("wording stands in the adopted text whatever changed beside it, and whatever number a new section was given", () => {
+    const decided = (edits: unknown) =>
+      closed("Adopted as recommended", {
+        statusHistory: [
+          {
+            id: "1",
+            status: "kept",
+            boundRev: 1,
+            wording: { boundRev: 1, baseShas: { d: "old" }, blanks: {}, edits: { d: { baseSha: "old", edits } } },
+          },
+        ],
+      });
+    const end = splitlines(OLD).length;
+    const p = decided([[end, end, ["", "### Proxies", "", "Proxies count."]]]);
+    const held = (text: string) => recommendedInText(setOf(text, [p]), p);
+    expect(held(OLD)).toBe(false);
+    expect(held(`${OLD}\n### Sec. 3. Proxies\n\nProxies count.\n\nA line added beside it.\n`)).toBe(true);
+    expect(differsFromRecommended(setOf(OLD, [p]), p)).toBe(true);
+    expect(differsFromRecommended(setOf(`${OLD}\n### 2.5 Proxies\n\nProxies count.\n`, [p]), p)).toBe(false);
+    // Wording that cannot be read is neither held nor said to differ.
+    const unread = closed("Adopted as recommended", { statusHistory: [], edits: {} });
+    expect(recommendedInText(setOf(OLD, [unread]), unread)).toBe(false);
+    expect(differsFromRecommended(setOf(OLD, [unread]), unread)).toBe(false);
+    const struck = decided([[end - 1, end, []]]);
+    expect(recommendedInText(setOf(OLD, [struck]), struck)).toBe(false);
+    expect(recommendedInText(setOf(splitlines(OLD).slice(0, -1).join("\n"), [struck]), struck)).toBe(true);
+  });
+
+  test("says in one line how it ended", () => {
+    const set = (...ps: SnapProposal[]) => setOf(OLD, ps);
+    const one = (p: SnapProposal) => endedWords(set(p), p);
+    expect(one(closed("Failed."))).toBe("Closed with the 2027 cycle: Failed.");
+    expect(one(closed(undefined))).toBe("Closed with the 2027 cycle. No outcome was recorded at the close.");
+    expect(one(closed(undefined, { behind: { onto: "adopted", result: "empty" } }))).toContain("already in the adopted text");
+    const parent = closed("Adopted as recommended", { id: "G" });
+    const child = closed(undefined, { id: "G.a1", number: 2, parentId: "G", folded: true });
+    expect(endedWords(set(parent, child), child)).toBe("Folded into #G, which ended: Adopted as recommended.");
+    // A carried-to proposal that is not in the record is not named by its internal number.
+    expect(one(closed("Carried forward as #41"))).toBe("Closed with the 2027 cycle: Carried forward.");
+    expect(one(closed("Failed; carried forward as #41"))).toBe("Closed with the 2027 cycle: Failed; carried forward.");
+  });
+
+  test("shows letters where the stored note or origin holds numbers", () => {
+    const next = [{ number: 41, id: "AA" }];
+    expect(shownCarried("Failed; carried forward as #41", next)).toBe("Failed; carried forward as #AA");
+    // One that cannot be found is not named by the stored number.
+    expect(shownCarried("Carried forward as #7", next)).toBe("Carried forward");
+    expect(shownCarried("Failed; carried forward as #7", next)).toBe("Failed; carried forward");
+    expect(shownCarried("Carried forward from #28 (Y), 2027: Failed")).toBe("Carried forward from #Y (2027): Failed");
+    expect(shownCarried("Carried forward from #28 (Y), 2027, report 2")).toBe("Carried forward from #Y (2027), report 2");
+  });
+
+  test("finds the passage in the text as it stands today", () => {
+    const now = `## New opening\n\nA line.\n\n${OLD}`;
+    const at = placeToday(setOf(now), closed("Failed"))!;
+    expect(splitlines(now)[at.line]).toBe("A quorum is ten members.");
   });
 });

@@ -781,16 +781,14 @@ test("a chair changes the meeting date and nothing else", async ({ page }) => {
   });
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
-  await expect(
-    page.getByText("You can change the date of the convention or members' meeting. Only an admin can change the rest."),
-  ).toBeVisible();
+  await expect(page.getByText("You can change the date of the adopting meeting. Only an admin can change the rest.")).toBeVisible();
   await expect(page.getByLabel("Cycle", { exact: true })).not.toBeEditable();
-  await expect(page.getByLabel("Convention or members' meeting: name")).not.toBeEditable();
-  await page.getByLabel("Convention or members' meeting: date").fill("");
+  await expect(page.getByLabel("Adopting meeting: name")).not.toBeEditable();
+  await page.getByLabel("Adopting meeting: date").fill("");
   await page.getByRole("button", { name: "Save the date" }).click();
   await expect(page.getByText("Choose the meeting's date.")).toBeVisible();
   expect(sent).toHaveLength(0);
-  await page.getByLabel("Convention or members' meeting: date").fill("2027-05-01");
+  await page.getByLabel("Adopting meeting: date").fill("2027-05-01");
   await page.getByRole("button", { name: "Save the date" }).click();
   await expect(page.getByRole("status")).toContainText("Committee settings saved.");
   expect(Object.keys(sent[0]!.body).sort()).toEqual(["convention", "expected", "set"]);
@@ -807,7 +805,7 @@ test("a chair refused over a stale date loads the current settings, and one no l
     { path: "/api/admin/committee-settings", status: 403, json: { error: "forbidden" } },
   ]);
   await page.goto("/#/birthday-party/admin");
-  const date = page.getByLabel("Convention or members' meeting: date");
+  const date = page.getByLabel("Adopting meeting: date");
   const save = page.getByRole("button", { name: "Save the date" });
   await date.fill("2027-05-01");
   await save.click();
@@ -816,7 +814,7 @@ test("a chair refused over a stale date loads the current settings, and one no l
   await date.fill("2027-05-01");
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "member" } });
   await save.click();
-  await expect(page.getByText("You can no longer change the date of the convention or members' meeting")).toBeVisible();
+  await expect(page.getByText("You can no longer change the date of the adopting meeting")).toBeVisible();
   await expect(save).toHaveCount(0);
 });
 
@@ -828,8 +826,8 @@ test("an admin sees both parts and edits the convention date without uploading a
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Instance", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Convention or members' meeting: date")).toHaveValue("2027-04-17");
-  await page.getByLabel("Convention or members' meeting: date").fill("2027-05-01");
+  await expect(page.getByLabel("Adopting meeting: date")).toHaveValue("2027-04-17");
+  await page.getByLabel("Adopting meeting: date").fill("2027-05-01");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("status")).toContainText("Committee settings saved.");
   expect(sent[0]!.path).toBe("/api/admin/committee-settings");
@@ -853,8 +851,8 @@ test("clearing the convention sends null, and a rule without a basis is refused 
     },
   ]);
   await page.goto("/#/birthday-party/admin");
-  await page.getByLabel("Convention or members' meeting: name").fill("");
-  await page.getByLabel("Convention or members' meeting: date").fill("");
+  await page.getByLabel("Adopting meeting: name").fill("");
+  await page.getByLabel("Adopting meeting: date").fill("");
   await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("A majority");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByText("committee_rules.quorum.basis is required")).toBeVisible();
@@ -1377,7 +1375,13 @@ test("a change refused because another is still running says to try again", asyn
 
 test.describe("New term", () => {
   const DOC = "The Birthday Party Bylaws";
-  const setUp = async (page: import("@playwright/test").Page, answers: Parameters<typeof mockWrites>[1] = [], moveAfter = Infinity) => {
+  const setUp = async (
+    page: import("@playwright/test").Page,
+    answers: Parameters<typeof mockWrites>[1] = [],
+    moveAfter = Infinity,
+    inText = false,
+    earlier: boolean | "voting" = false,
+  ) => {
     await signIn(page, admin);
     let reads = 0;
     await patch(page, (snapshot) => {
@@ -1399,6 +1403,10 @@ test.describe("New term", () => {
           },
         ],
       });
+      // The meeting adopted it as recommended: the adopted text holds its wording.
+      if (inText) two.behind = { onto: "adopted", result: "empty" };
+      const three = birthdayPartySet.proposals.find((p: { id: string }) => p.id === "3");
+      if (earlier) Object.assign(three, { behind: { onto: "adopted", result: "rebased" }, locked: earlier === "voting" });
       // From the read after `moveAfter`, the stored text is another one (an import by someone else).
       if (++reads > moveAfter) birthdayPartySet.documents[0].base.sha = "f".repeat(64);
     });
@@ -1418,7 +1426,7 @@ test.describe("New term", () => {
   const PDF = "ARTICLE I – NAME\nThe chair shall\n12\n\npreside.\n";
 
   test("rebuilds a PDF copy, compares it with the stored text, and imports it after the shorter-text confirmation", async ({ page }) => {
-    const sent = await setUp(page);
+    const sent = await setUp(page, [], Infinity, false, true);
     await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
     await expect(newTerm(page).getByText("Pasted 7 words; the text to import has 7.")).toBeVisible();
     await expect(newTerm(page).getByText("Taken out: 12 (line 3).")).toBeVisible();
@@ -1428,7 +1436,6 @@ test.describe("New term", () => {
     await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2026-04-17 (2027 Convention)");
     // What the import would change is listed before it is sent: the stored wording struck, the pasted wording added.
     const changes = newTerm(page).locator("details", { hasText: /passages? would change/ });
-    await changes.locator("summary").click();
     await expect(changes.locator("ins")).toContainText(["The chair shall preside."]);
     await expect(changes.locator("del").first()).toBeVisible();
     const importButton = page.getByRole("button", { name: `Import ${DOC}` });
@@ -1436,6 +1443,7 @@ test.describe("New term", () => {
     await page.getByLabel("I checked the difference; import this text.").check();
     await importButton.click();
     await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
+    await expect(newTerm(page).getByText("1 open proposal is now on an earlier text. See them in Proposals.")).toBeVisible();
     await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
     const req = sent.find((s) => s.path === "/api/admin/import-document")!;
     expect(req.body).toMatchObject({ set: "birthday-party", doc: "bylaws" });
@@ -1443,6 +1451,18 @@ test.describe("New term", () => {
     expect(req.body["text"]).toMatch(
       /^---\ntitle: The Birthday Party Bylaws\nsource: https:\/\/\S+\nadopted: "2026-04-17 \(2027 Convention\)"\n---\n\n# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/,
     );
+  });
+
+  test("counts a proposal on an earlier text whose vote is open, and says Update all does not bring it", async ({ page }) => {
+    await setUp(page, [], Infinity, false, "voting");
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
+    await page.getByLabel("I checked the difference; import this text.").check();
+    await page.getByRole("button", { name: `Import ${DOC}` }).click();
+    await expect(
+      newTerm(page).getByText(
+        "1 open proposal is now on an earlier text. Update all does not bring it onto the new text. See them in Proposals.",
+      ),
+    ).toBeVisible();
   });
 
   test("text that was not read as UTF-8 marks the field and keeps Import off; Nothing changed sends nothing", async ({ page }) => {
@@ -1511,7 +1531,7 @@ test.describe("New term", () => {
     await expect(close).toBeDisabled();
     await expect(newTerm(page).getByText("Name the new cycle above to close this one.")).toBeVisible();
     await expect(newTerm(page).getByRole("heading", { name: "Recommended" })).toBeVisible();
-    await expect(newTerm(page).getByText("Recommended · 5 yes, 1 no, 0 abstain · 2027-03-01")).toBeVisible();
+    await expect(newTerm(page).getByText("Recommended · 5 yes, 1 no, 0 abstain · 1 Mar 2027")).toBeVisible();
     // A cycle name the set has used is refused before anything is sent.
     await newTerm(page).getByLabel("New cycle").fill("2027");
     await expect(newTerm(page).getByText("This set has used that cycle name before.")).toBeVisible();
@@ -1523,16 +1543,14 @@ test.describe("New term", () => {
     await newTerm(page).getByRole("group", { name: "Carry or close #1", exact: true }).getByText("Carry", { exact: true }).click();
     await newTerm(page).getByLabel("It passed the first of the two votes it needs: carry it to be ratified").check();
     await expect(newTerm(page).getByLabel("Status to carry #1 in", { exact: true })).toHaveValue("ratify");
-    await newTerm(page).getByLabel("What became of #5", { exact: true }).fill("Not reached");
+    await newTerm(page).getByLabel("What became of #2", { exact: true }).fill("Not reached");
     await close.click();
     const dialog = page.getByRole("dialog", { name: "Close the cycle?" });
     await expect(dialog).toContainText(
       "18 open proposals will close with cycle 2027, and 1 proposal will be carried into 2029 as new ones.",
     );
     await dialog.getByRole("button", { name: "Close the cycle" }).click();
-    await expect(
-      newTerm(page).getByText("Done: 18 proposals closed; the cycle is now 2029. Carried forward: #1 as #19 (Z)."),
-    ).toBeVisible();
+    await expect(newTerm(page).getByText("Done: 18 proposals closed; the cycle is now 2029. Carried forward: #1 as #Z.")).toBeVisible();
     const req = sent.find((x) => x.path === "/api/admin/new-term")!;
     expect(req.body).toMatchObject({
       set: "birthday-party",
@@ -1725,7 +1743,6 @@ test.describe("New term", () => {
     const go = page.getByRole("button", { name: `Import ${DOC}` });
     await expect(go).toBeDisabled();
     const changes = newTerm(page).locator("details", { hasText: /passages? would change/ });
-    await changes.locator("summary").click();
     await expect(changes.locator("del").nth(1)).toBeVisible();
     await expect(newTerm(page).locator("p.notice.is-info", { hasText: "Check before importing: this text has" })).toBeVisible();
     await page.getByLabel(`Adopted (when and by whom), ${DOC}`).fill("2026-12-01 (Special meeting)");
@@ -1753,11 +1770,11 @@ test.describe("New term", () => {
   });
 
   test("every recommended row without an outcome is marked adopted at once, and the close carries the local day", async ({ page }) => {
-    const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }]);
+    const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }], Infinity, true);
     await closeReady(page);
     await expect(newTerm(page).getByText("Suggested: carry what the committee never decided")).toBeVisible();
     await newTerm(page).getByRole("button", { name: "Mark every recommended proposal: Adopted as recommended" }).click();
-    await expect(newTerm(page).getByLabel("What became of #5", { exact: true })).toHaveValue("Adopted as recommended");
+    await expect(newTerm(page).getByLabel("What became of #2", { exact: true })).toHaveValue("Adopted as recommended");
     await expect(
       newTerm(page)
         .getByRole("status")

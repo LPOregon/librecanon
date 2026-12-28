@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { passageStands, quoteWithin, threadQuote, savedAsSent } from "./passageIdeas";
+import { passageStands, placedOnText, quoteWithin, threadQuote, savedAsSent, type IdeaSummary } from "./passageIdeas";
 
 it("quotes the words selected, else the passage's first line cut at a word near 200 characters", () => {
   expect(threadQuote({ quote: "30 days before", excerpt: "A long paragraph." })).toBe("30 days before");
@@ -45,4 +45,30 @@ it("says a passage stands when its words are the same after an import elsewhere,
   // Two copies and neither at the old line: which one is meant is unknown.
   expect(passageStands("x\nSame.\ny\nSame.", 0, "Same.")).toBe(false);
   expect(passageStands("", 0, "")).toBe(false);
+});
+
+describe("placedOnText", () => {
+  const idea: IdeaSummary = {
+    ideaId: "i",
+    anchor: { docId: "bylaws", sha: "old", start: 1, end: 2 },
+    title: "Video",
+    author: "Theo",
+    resolvedAt: null,
+    filed: null,
+    earlierExcerpt: "Members may attend by video.\n",
+  };
+
+  it("moves a comment to where its passage reads now", () => {
+    expect(placedOnText(idea, "bylaws", "new", "# Title\n\nMore.\nMembers may attend by video.\n")).toEqual({
+      ...idea,
+      anchor: { docId: "bylaws", sha: "new", start: 3, end: 4 },
+      earlierExcerpt: undefined,
+    });
+  });
+
+  it("leaves a comment whose passage changed, or now reads twice elsewhere, on the earlier text", () => {
+    expect(placedOnText(idea, "bylaws", "new", "Members may attend by phone.\n")).toBe(idea);
+    const twice = "Members may attend by video.\nOther.\nMembers may attend by video.\n";
+    expect(placedOnText(idea, "bylaws", "new", twice)).toBe(idea);
+  });
 });

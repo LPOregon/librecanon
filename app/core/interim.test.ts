@@ -81,12 +81,12 @@ it("records the package in report order, rebases, proceedings, and every remaini
   expect(report).toContain("5 minutes");
   expect(report).toContain("verified sign-ins");
   expect(report).toMatch(/#1[^\n]*shown as if updated/);
-  expect(report).toMatch(/#2[^\n]*conflict/);
+  expect(report).toMatch(/#2[^\n]*no longer fits/);
   expect(report).toContain(snapshot.sets.find((s) => s.id === "birthday-party")!.documents[0]!.base.text.split("\n")[0]);
   for (const text of [
     "New first line.",
     "Recorder Hidden",
-    "2026-11-20",
+    "20 Nov 2026",
     "Voter Hidden",
     "Absent Hidden",
     "1 yes, 0 no, 0 abstain",
@@ -103,7 +103,7 @@ it("records the package in report order, rebases, proceedings, and every remaini
     expect(report).toContain(text);
   // The minority report has its own section after the package; the item it answers only points to it.
   expect(report).toMatch(
-    /### #1 [^\n]*First by number[\s\S]*\nMinority report: #3\n\n## Minority reports\n\n### Minority report: #3 [\s\S]*Signers:\n\n- Signer Hidden · Note: Lee Public also raised this concern\.\n[\s\S]*## Other proposals and amendments/,
+    /### #1 [^\n]*First by number[\s\S]*\nMinority report: #3\n\n## Minority reports\n\n### Minority report: #3 [\s\S]*Signers:\n\n- Signer Hidden · Reservation: Lee Public also raised this concern\.\n[\s\S]*## Other proposals and amendments/,
   );
   const other = report.split("## Other proposals and amendments\n")[1]!;
   expect(other).toMatch(/#3 .*Draft/i);
@@ -150,8 +150,31 @@ it.each([
   if (how.rule) set.proposals.push({ ...own, id: "4", number: 4, minorityReport: { ...own.minorityReport!, for: "1" } });
   if (how.rule) set.config["minority_report"] = how.rule;
   const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
-  expect(report).not.toContain("## Minority reports");
+  expect(report).not.toContain("## Minority reports\n");
   expect(report).not.toContain("Minority report: #");
+  expect(report.includes("## Minority reports waiting for signers")).toBe(_why === "it is short of signers");
+});
+
+it("prints why, under its own heading, for a minority report short of signers", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.config["minority_report"] = { min_signers: 2 };
+  const own = set.proposals.find((p) => p.id === "3")!;
+  Object.assign(own, {
+    status: "discussing",
+    body: [{ heading: "Why", text: "The signers disagree." }],
+    minorityReport: { ...own.minorityReport!, for: "2" },
+    // Held over as well: said once, with those waiting for signers. Locked, as after a closed vote.
+    locked: true,
+    stateHistory: [{ id: "h", event: "held-over", by: "Chair", date: "2026-11-20", to: "2999-01-14" }],
+  });
+  const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
+  expect(report).not.toContain("## Held over");
+  const section = report.split("\n## Minority reports waiting for signers\n")[1]!.split("\n## ")[0]!;
+  expect(section).toContain("### #3 ");
+  expect(section).toContain("it needs 1 more signer.");
+  expect(section).toContain("#### Why\n\n    The signers disagree.");
+  expect(report.split("\n## Other proposals and amendments\n")[1]).not.toMatch(/^- #3 /m);
 });
 
 it("says nothing of a withdrawn proposal being behind, and nothing of a conflict's wording", async () => {
@@ -162,9 +185,26 @@ it("says nothing of a withdrawn proposal being behind, and nothing of a conflict
     { state: "withdrawn" },
   );
   const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
-  const behind = report.split("## Behind the current text")[1]!.split("\n## ")[0]!;
+  const behind = report.split("## On an earlier text")[1]!.split("\n## ")[0]!;
   expect(behind).not.toMatch(/#1\b[^\n]*shown as if updated/);
-  expect(behind).toMatch(/#2[^\n]*conflicts with the current text$/m);
+  expect(behind).toMatch(/#2[^\n]*no longer fits the adopted text$/m);
+});
+
+it("does not list as on an earlier text what is decided against, or the amendments under it", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.config.statuses.push({ id: "no", label: "No", applies_to: ["proposal"], decided: true });
+  const behind = { onto: "adopted", result: "rebased" } as const;
+  Object.assign(
+    set.proposals.find((p) => p.id === "3")!,
+    { status: "no", statusHistory: [{ id: "n", status: "no" }], locked: true, behind },
+  );
+  Object.assign(
+    set.proposals.find((p) => p.id === "3.a1")!,
+    { behind },
+  );
+  const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
+  expect(report.split("## On an earlier text")[1]!.split("\n## ")[0]).not.toMatch(/^- #3\b/m);
 });
 
 it("lists an automatically titled amendment without repeating its parent", async () => {
@@ -277,12 +317,12 @@ it("prints a decision by consensus and each agreed wording with who recorded it,
   const files = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt));
   expect(files["report.md"]).toContain("Manner: by consensus");
   expect(files["report.md"]).not.toContain("Vote: without objection");
-  expect(files["report.md"]).toContain("Wording agreed: revision 4 to 5, recorded by Consideration Hidden on 2026-11-19.");
+  expect(files["report.md"]).toContain("Wording agreed: revision 4 to 5, recorded by Consideration Hidden on 19 Nov 2026.");
   expect(files["report.md"]).toContain("Agreed after a short discussion.");
   expect(JSON.parse(files["manifest.json"]!).sets[0].proposals[0].boundRevs).toEqual([4, 5, 6]);
   snapshot.visibility = "redacted";
   const redacted = extract(await buildInterimRecord(redactSnapshot(snapshot), "birthday-party", origin, generatedAt));
-  expect(redacted["report.md"]).toContain("recorded by Committee member on 2026-11-19");
+  expect(redacted["report.md"]).toContain("recorded by Committee member on 19 Nov 2026");
   expect(redacted["report.md"]).not.toContain("Consideration Hidden");
 });
 
@@ -299,7 +339,7 @@ it("shows an inserted and a removed blank line as changes against the current te
   };
   const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
   expect(report).toContain("Current text:\n\n(blank line)\n\nProposed text:\n\n(deletion)");
-  expect(report).toContain("Current text:\n\n(insertion point)\n\nProposed text:\n\n(blank line)");
+  expect(report).toContain("New: nothing is replaced.\n\nProposed text:\n\n(blank line)");
 });
 
 it("prints an unfilled blank as its label, and rule text with a < as it stands in Word", async () => {
@@ -323,7 +363,7 @@ it("renders punctuation and carriage returns in names as literal text", async ()
   expect(fromMarkdown(report).children).toContainEqual(
     expect.objectContaining({
       type: "paragraph",
-      children: [expect.objectContaining({ type: "text", value: "Comment by # Chair ## Second &copy; — 2026-11-20" })],
+      children: [expect.objectContaining({ type: "text", value: "Comment by # Chair ## Second &copy; — 20 Nov 2026" })],
     }),
   );
 });
@@ -367,8 +407,8 @@ it("the Word report names the organization and convention on every page, numbers
   expect(doc.match(/w:fldCharType="(begin|end)"/g)).toEqual(['w:fldCharType="begin"', 'w:fldCharType="end"']);
   // The field is filled with the headings it lists, in order, and sits before the first of them.
   const listed = [...doc.matchAll(/<w:pStyle w:val="TOC[12]"\/>.*?<w:t xml:space="preserve">([^<]*)<\/w:t>/g)].map((m) => m[1]);
-  expect(listed.slice(0, 2)).toEqual(["Behind the current text", "Recommended proposals"]);
-  expect(doc.indexOf("TOCHeading")).toBeLessThan(doc.indexOf(">Behind the current text<", doc.indexOf('fldCharType="end"')));
+  expect(listed.slice(0, 2)).toEqual(["On an earlier text", "Recommended proposals"]);
+  expect(doc.indexOf("TOCHeading")).toBeLessThan(doc.indexOf(">On an earlier text<", doc.indexOf('fldCharType="end"')));
   expect(files["word/styles.xml"]).toContain('w:styleId="TOC1"');
   expect(files["[Content_Types].xml"]).toContain("/word/footer1.xml");
 });
@@ -458,15 +498,15 @@ it("keeps a recommendation removed from the report under other proposals, marks 
   const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
   const [pkg, other] = report.split("## Other proposals and amendments\n");
   expect(pkg).not.toContain("### #2");
-  expect(other).toMatch(/#2 .*Recommended — removed from report by vote of 2026-11-21/);
+  expect(other).toMatch(/#2 .*Recommended — removed from report by vote of 21 Nov 2026/);
   expect(pkg).toContain("Status: Recommended (if time permits)");
   expect(pkg).toContain("Tally: 2 yes, 1 no, 0 abstain");
   expect(pkg).toContain(
-    "Count corrected to 2 yes, 1 no, 0 abstain by Recorder Hidden on 2026-11-21. Reason: Miscopied. Source: Minutes p. 2.",
+    "Count corrected to 2 yes, 1 no, 0 abstain by Recorder Hidden on 21 Nov 2026. Reason: Miscopied. Source: Minutes p. 2.",
   );
   expect(pkg).toContain("- Placement Voter — yes");
   expect(pkg).toContain(
-    "Placement vote: Move \\#1 to the reserve list? — to the if-time-permits list, carried (3 yes, 1 no, 0 abstain), 2026-11-21, recorded by Recorder Hidden.",
+    "Placement vote: Move \\#1 to the reserve list? — to the if-time-permits list, carried (3 yes, 1 no, 0 abstain), 21 Nov 2026, recorded by Recorder Hidden.",
   );
 });
 
@@ -496,7 +536,7 @@ it("lists held-over items with their date and reason", async () => {
     stateHistory: [{ id: "h", event: "held-over", by: "Chair", date: "2026-11-20", to: "2999-01-14", note: "Being redrafted." }],
   });
   const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
-  expect(report).toMatch(/## Held over\n\n- #3\.a1 — .+ — until 2999-01-14\. Reason: Being redrafted\./);
+  expect(report).toMatch(/## Held over\n\n- #3\.a1 — .+ — until 14 Jan 2999\. Reason: Being redrafted\./);
   // Once, under "Held over": not again among the other proposals.
   expect(report.split("#3.a1 ")).toHaveLength(2);
 });
@@ -541,9 +581,10 @@ it("says what became of the amendments of a proposal turned down, under a status
 it("says what a closing report is, names the time zone and leaves out what is behind", () => {
   const snapshot = fixture();
   const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.config.convention = { name: "Spring Convention", date: "2999-03-12" }; // after a close this is the next meeting, so it is not named
   const report = reportMarkdown(snapshot, set, generatedAt, { closing: true });
   expect(report).toContain("# Closing report — ");
-  expect(report).toContain("What the convention or members' meeting decided is in handover.md.");
+  expect(report).toContain("What the adopting meeting decided is in handover.md.");
   expect(report).toContain("Generated 21 Nov 2026, 12:05 UTC");
-  expect(report).not.toContain("## Behind the current text");
+  expect(report).not.toContain("## On an earlier text");
 });

@@ -23,7 +23,7 @@ Trying a combination here is preparation for that discussion, not part of the de
 
 When two selected proposals change the same words in different ways, there is no single text that shows both.
 Combined marks the conflict at the affected words and will not export it as a clean result.
-Deciding between them is for the committee, or the convention or members' meeting, by their own procedures; the app does not choose a winner.
+Deciding between them is for the committee, or the adopting meeting, by their own procedures; the app does not choose a winner.
 
 ## Exporting
 

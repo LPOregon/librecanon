@@ -41,6 +41,11 @@ ins::before {
   white-space: nowrap;
 }
 
+/* A browser draws list numbers in figures of one width, which parts "1" from its full stop. */
+::marker {
+  font-variant-numeric: normal;
+}
+
 /* ---- Shell ---- */
 
 .skip {
@@ -52,8 +57,9 @@ ins::before {
   background: var(--gold);
   color: var(--on-gold);
 }
+/* Under the bar, not over the site's name. */
 .skip:focus {
-  top: var(--s-2);
+  top: calc(var(--bar-h) + var(--s-2));
 }
 
 .app-bar {
@@ -169,6 +175,7 @@ a.meta:focus-visible {
   margin-inline: auto 0;
 }
 .nav a {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
@@ -179,8 +186,16 @@ a.meta:focus-visible {
   border-block: 2px solid transparent;
   transition: color var(--d-1) var(--ease);
 }
+/* The links are as tall as the bar, so their own ring would run off the window: it is drawn round the words. */
 .nav a:focus-visible {
-  outline-offset: -2px;
+  outline: none;
+}
+.nav a:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: var(--s-3) calc(-1 * var(--s-2));
+  border: 2px solid var(--focus);
+  border-radius: var(--r-1);
 }
 .nav a:hover {
   color: var(--ink);
@@ -253,8 +268,8 @@ a.meta:focus-visible {
   .nav svg {
     display: block;
   }
-  .nav a {
-    position: relative;
+  .nav a:focus-visible::after {
+    inset: var(--s-1);
   }
   .nav .count {
     position: absolute;
@@ -384,7 +399,7 @@ a.meta:focus-visible {
   align-items: center;
   gap: var(--s-1);
   max-width: 100%;
-  height: 1.375rem;
+  height: var(--chip-h);
   padding: 0 var(--s-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-1);
@@ -468,6 +483,15 @@ label.chip:has(:checked) {
     resize: vertical;
   }
 }
+/* A tick box is not a text box: it stands on the line of its words. */
+.field input[type="checkbox"] {
+  min-height: 0;
+  margin: 0 var(--s-1) 0 0;
+  padding: 0;
+}
+.field:has(> input[type="checkbox"]) {
+  display: block;
+}
 .field input::placeholder,
 .input::placeholder {
   color: var(--ink-3);
@@ -532,12 +556,15 @@ label.chip:has(:checked) {
   border-radius: var(--r-1);
   background: var(--sunken);
 }
-.seg label {
+.seg label,
+.seg button {
   display: inline-flex;
   align-items: center;
   min-height: calc(var(--control-h) - 4px);
   padding: 0 var(--s-3);
+  border: 0;
   border-radius: 2px;
+  background: transparent;
   color: var(--ink-2);
   font: 500 var(--t-small) / 1 var(--sans);
   cursor: pointer;
@@ -557,7 +584,8 @@ label.chip:has(:checked) {
   pointer-events: none;
 }
 /* In dark, paper on the sunken track was barely a change: the chosen side is inverted there, as a chosen filter chip is. */
-.seg label:has(:checked) {
+.seg label:has(:checked),
+.seg button[aria-pressed="true"] {
   background: light-dark(var(--paper), var(--ink));
   color: light-dark(var(--ink), var(--paper));
   box-shadow: 0 1px 2px oklch(0 0 0 / 0.15);
@@ -649,7 +677,9 @@ label.chip:has(:checked) {
   z-index: 5;
   display: flex;
   justify-content: space-between;
-  padding: var(--s-5) 0 var(--s-2);
+  /* The margin keeps this opaque head off the focus ring of the control above it. */
+  margin-top: var(--s-1);
+  padding: calc(var(--s-5) - var(--s-1)) 0 var(--s-2);
   background: var(--paper);
   border-bottom: 1px solid var(--line);
 }
@@ -781,6 +811,18 @@ label.chip:has(:checked) {
   display: block;
   overflow-wrap: anywhere;
 }
+/* In the narrow list a status and its chip stand apart, and a long chip wraps instead of being cut off. */
+.row.is-compact > .meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+}
+.row.is-compact > .meta > .chip {
+  height: auto;
+  min-height: var(--chip-h);
+  white-space: normal;
+}
 @media (pointer: coarse) {
   .row.is-compact {
     grid-template-columns: 2.75rem 2.75rem minmax(0, 1fr);
@@ -825,7 +867,7 @@ label.chip:has(:checked) {
   .row .chip:has(> .vote) {
     flex-wrap: wrap;
     height: auto;
-    min-height: 1.375rem;
+    min-height: var(--chip-h);
     padding-block: var(--s-1);
     line-height: 1.3;
     white-space: normal;
@@ -902,7 +944,7 @@ html:has(.tray:not(.is-empty, .action-bar)) {
   .head .chip:has(> .vote) {
     flex-wrap: wrap;
     height: auto;
-    min-height: 1.375rem;
+    min-height: var(--chip-h);
     padding-block: var(--s-1);
     line-height: 1.3;
     white-space: normal;
@@ -1085,7 +1127,8 @@ html:has(.tray:not(.is-empty, .action-bar)) {
 .doc-notes {
   max-width: var(--measure);
 }
-.doc-notes > .notice {
+.doc-notes > .notice,
+.doc-notes > .above {
   font: 400 var(--t-small) / 1.5 var(--sans);
 }
 .doc h2 {
@@ -1353,6 +1396,10 @@ dialog.sheet[open] {
   display: flex;
   flex-direction: column;
 }
+/* Focus lands here only so reading starts in the text: a ring would read as a rule under the title. */
+dialog.sheet > .body[tabindex="-1"]:focus-visible {
+  outline: none;
+}
 dialog.sheet > .body {
   min-height: 0;
   overscroll-behavior: contain;
@@ -1475,8 +1522,8 @@ html:has(dialog.sheet[open]) {
 .toast {
   position: fixed;
   left: 50%;
-  /* In the top bar, which holds no text to read. */
-  inset-block: var(--s-2) auto;
+  /* Under the top bar, clear of its name and controls. */
+  inset-block: calc(var(--bar-h) + var(--s-2)) auto;
   z-index: 40;
   translate: -50% 0;
   pointer-events: none;
@@ -1499,8 +1546,7 @@ html:has(dialog.sheet[open]) {
     translate: -50% -0.5rem;
   }
 }
-/* The tabs sit toward the bar's end and the text column starts further in than this: at the start it covers only the names of the
-   site and the set, and a line long enough to wrap under the bar still lies beside the text, not on it. */
+/* The text column starts further in than this: at the start a toast lies beside the text, not on it. */
 @media (width >= 64rem) {
   .toast:not(.is-top) {
     left: var(--s-4);
@@ -1513,32 +1559,19 @@ html:has(dialog.sheet[open]) {
     }
   }
 }
-/* Raised inside a sheet or the editor, whose foot holds its buttons: at the top centre of that window. */
-.toast.is-top {
-  inset-block: var(--s-5) auto;
-}
-/* Below 64rem the top bar has no room that is not a tab: the toast stands above the bottom navigation and the meeting bar (both only
-   where they are fixed there). A page with an action bar, a selection tray or a comment box keeps them at its foot, so there the toast
-   is at the top. */
+/* Below 64rem the toast stands above the bottom navigation and the meeting bar (both only where they are fixed there). A page with an
+   action bar, a selection tray or a comment box keeps them at its foot, so there the toast stays under the top bar. A toast raised
+   inside a sheet or the editor (`.is-top`, their feet hold buttons) stays there too. */
 @media (width < 64rem) {
   .toast:not(.is-top) {
     inset-block: auto calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--s-2));
   }
-  html:has(.action-bar, .tray:not(.is-empty), #comment-field) .toast:not(.is-top) {
-    inset-block: var(--s-2) auto;
+  /* Over the floating Contents button and change arrows, which stand just above those. */
+  html:has(.jumper, .sel-btn) .toast:not(.is-top) {
+    inset-block: auto calc(var(--nav-h, 0px) + var(--meeting-h, 0px) + var(--control-h) + var(--s-6));
   }
-}
-/* On a tablet that top is the bar, and centred it would lie on the tabs: at the start, narrow enough to stop short of them. */
-@media (48rem <= width < 64rem) {
   html:has(.action-bar, .tray:not(.is-empty), #comment-field) .toast:not(.is-top) {
-    left: var(--s-4);
-    translate: none;
-    max-width: calc(2 * var(--s-8) + var(--s-7));
-  }
-  @starting-style {
-    html:has(.action-bar, .tray:not(.is-empty), #comment-field) .toast:not(.is-top) {
-      translate: 0 -0.5rem;
-    }
+    inset-block: calc(var(--bar-h) + var(--s-2)) auto;
   }
 }
 
@@ -1727,6 +1760,8 @@ html:has(dialog.sheet[open]) {
 /* The words after a row's link, on its line. */
 .above-rows > li > span > .meta {
   margin: 0;
+  /* Clear of the link's focus ring. */
+  margin-inline-start: var(--s-1);
 }
 /* A link alone on its row takes the whole height of it, for a finger; so does one with a few words after it. */
 .above-rows > li > a,
@@ -2034,6 +2069,8 @@ html:has(dialog.sheet[open]) {
 .toc details[open] > summary::after {
   rotate: 45deg;
 }
+/* The list's scrolling edge would cut an outer ring off the first entry. */
+.toc button:focus-visible,
 .toc summary:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;

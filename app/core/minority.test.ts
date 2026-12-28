@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { ANONYMOUS } from "./redact";
-import { answerable, declarable, declarablePick, isNoChange, minorityView, reportsAgainst, ruleFor, signerLine } from "./minority";
+import {
+  answerable,
+  declarable,
+  declarablePick,
+  declaredAgainst,
+  isNoChange,
+  minorityNext,
+  minorityView,
+  reportsAgainst,
+  ruleFor,
+  signerLine,
+  waitingForSigners,
+} from "./minority";
 import type { SetSnapshot, Snapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 const statuses = [
@@ -182,6 +194,23 @@ describe("reportsAgainst and declarable", () => {
     const rival = decided("B", 8, undefined, { alternatives: ["A"] });
     expect(declarablePick(set([own, rival]), own)).toBe("B");
   });
+  it("drops a withdrawn report from what answers a proposal, but still counts it as declared", () => {
+    const dropped = prop("D", 9, { state: "withdrawn", minorityReport: report([]) });
+    expect(reportsAgainst(set([a, dropped]), a)).toEqual([]);
+    expect(declaredAgainst(set([a, dropped]), a).map((p) => p.id)).toEqual(["D"]);
+  });
+  it("lists the open reports short of signers and says when each kind is printed", () => {
+    const short = prop("S", 9, { minorityReport: report([{ name: "Ada" }]) });
+    const all = set([a, short]);
+    const two = snap({ allowed: true, minSigners: 2 });
+    expect(waitingForSigners(two, all).map((w) => [w.p.id, w.needs])).toEqual([["S", 1]]);
+    expect(waitingForSigners(snap(), all)).toEqual([]);
+    expect(waitingForSigners(snap({ allowed: false, minSigners: 1, basis: "No" }), all)).toEqual([]);
+    expect(minorityNext(all, short, minorityView(two, all, short)!)).toBe(
+      "It needs 1 more signer before it can be printed as a minority report.",
+    );
+    expect(minorityNext(all, short, minorityView(snap(), all, short)!)).toContain("only if #A is among the recommended proposals");
+  });
   it("never lists a proposal as a report against itself", () => {
     const self = decided("S", 1, undefined, { minorityReport: report([], { for: "S" }) });
     expect(reportsAgainst(set([self]), self)).toEqual([]);
@@ -201,10 +230,10 @@ describe("reportsAgainst and declarable", () => {
   });
 });
 
-it("prints a signer's note beside their name, and keeps the stand-in name on a redacted record", () => {
-  expect(signerLine({ name: "Ada", note: "the last clause only" })).toBe("Ada · Note: the last clause only");
+it("prints a signer's reservation beside their name, and keeps the stand-in name on a redacted record", () => {
+  expect(signerLine({ name: "Ada", note: "the last clause only" })).toBe("Ada · Reservation: the last clause only");
   expect(signerLine({ name: "Ada" })).toBe("Ada");
-  expect(signerLine({ name: ANONYMOUS, note: "the last clause only" })).toBe("Committee member · Note: the last clause only");
+  expect(signerLine({ name: ANONYMOUS, note: "the last clause only" })).toBe("Committee member · Reservation: the last clause only");
   expect(signerLine({ name: ANONYMOUS })).toBe(ANONYMOUS);
 });
 
@@ -225,6 +254,7 @@ describe("a report that asks for no change", () => {
     const a = decided("A", 1);
     expect(answerable(set([a, prop("C", 3), report()])).map((p) => p.id)).toEqual(["A"]);
     expect(answerable(set([{ ...a, state: "closed" }]))).toEqual([]);
+    expect(answerable(set([{ ...a, behind: { onto: "adopted", result: "empty" } }]))).toEqual([]);
     expect(answerable(set([{ ...a, parentId: "C" }]))).toEqual([]);
   });
 });

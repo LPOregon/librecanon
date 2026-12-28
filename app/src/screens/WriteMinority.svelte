@@ -3,10 +3,11 @@
   // through the editor, and asking for the proposal itself through the declare sheet.
   import { untrack } from "svelte";
   import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
+  import { standingDecision } from "../../core/decision";
   import { PROPOSAL_LIMITS } from "../../core/edit/draft";
   import { reasonLabel } from "../../core/edit/inline";
   import { refiledSeeds } from "../../core/edit/selection";
-  import { answerable, reportsAgainst } from "../../core/minority";
+  import { answerable, declaredAgainst } from "../../core/minority";
   import { missingRequiredHeadings } from "../../core/report";
   import { hashFor } from "../../core/route";
   import { session, sessionEpoch } from "../../core/session";
@@ -16,6 +17,7 @@
   import RecoveryBar from "../RecoveryBar.svelte";
   import Sheet from "../Sheet.svelte";
   import Chooser from "./Chooser.svelte";
+  import DecidedWording from "./DecidedWording.svelte";
   import Editor, { justFiled, type EditOpen } from "./Editor.svelte";
   import MinoritySheets from "./MinoritySheets.svelte";
 
@@ -42,7 +44,8 @@
 
   const choices = $derived(answerable(set));
   const about = $derived(choices.find((p) => p.id === chosen));
-  const answered = $derived(about ? reportsAgainst(set, about) : []);
+  const answered = $derived(about ? declaredAgainst(set, about) : []);
+  const decision = $derived(about ? standingDecision(set, about) : null);
   const notRecommended = $derived(!!about && set.config.statuses.find((s) => s.id === about.status)?.in_package !== true);
   const mayAdopt = $derived(notRecommended && answered.length === 0);
   const title = $derived(typedTitle ?? (chosen ? `Minority report on #${chosen}` : ""));
@@ -186,6 +189,13 @@
           if (!busy && !unsure) chosen = id;
         }}
       />
+    {/if}
+    <p class="help">Once filed, the wording cannot be changed; to change it, withdraw the report and file again.</p>
+    {#if about && decision}
+      <details>
+        <summary>The wording decided</summary>
+        <DecidedWording {set} proposal={about} entry={decision} />
+      </details>
     {/if}
     <fieldset class="editor-choice" disabled={busy || unsure}>
       <legend>What do the signers ask for?</legend>

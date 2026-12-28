@@ -101,6 +101,17 @@ describe("what an edition prints", () => {
     return published([{ ...p, statusHistory: [first, ...p.statusHistory], decisionId: "1" } as SnapProposal]);
   };
 
+  it("prints a reconsidered decision's record line only, without its earlier wording", () => {
+    const p = proposal("A", 1, ["Settled words."]);
+    const first: StatusEntry = { id: "0", status, boundRev: 1, wording: bound(["Older words."]) };
+    const reopen: StatusEntry = { id: "r", status: "discussing", reconsiders: "0" };
+    const history = [first, reopen, ...p.statusHistory];
+    const out = editionOutput(published([{ ...p, statusHistory: history, decisionId: "1" } as SnapProposal]), "report", false);
+    expect(out).toContain("Reconsidered decision · Recommended");
+    expect(out).not.toContain("Wording as decided");
+    expect(out).not.toContain("Older words.");
+  });
+
   it("prints a re-decided item's wording once, and an earlier wording only where it differed", () => {
     const same = editionOutput(redecided(["Settled words."]), "report", false);
     expect(count(same, "Will read:")).toBe(1);
@@ -159,6 +170,20 @@ describe("what an edition prints", () => {
     const report = editionOutput(e, "report", false);
     expect(report).toMatch(/Not recommended\n\n- #D — Item D · [^\n]+\n\nHeld over\n\n- #H — Item H · until 1 Jan 2099/);
     expect(editionOutput(e, "notice", false)).not.toContain("Held over");
+  });
+
+  it("does not list as held over a minority report short of its signers", () => {
+    const report = proposal("R", 2, ["Other."], {
+      status: "draft",
+      statusHistory: [],
+      locked: false,
+      minorityReport: { for: "A", declaredAt: "2026-12-01", signers: [{ name: "Ann" }] },
+      stateHistory: [{ id: "2", event: "held-over", by: "Chair", date: "2026-12-01", to: "2099-01-01" }],
+    } as unknown as Partial<SnapProposal>);
+    const config = { ...s.config, minority_report: { min_signers: 2 }, template: [], report_order: ["A", "R"] };
+    const held = (r: SnapProposal) => published([proposal("A", 1, ["Kept."]), r], {}, { config }).held?.map((i) => i.id);
+    expect(held({ ...report, minorityReport: undefined })).toEqual(["R"]);
+    expect(held(report)).toBeUndefined();
   });
 
   it("prints no decision note, the cover note under its heading, numbered items and the meeting", () => {
@@ -252,6 +277,14 @@ describe("a paragraph with several edits", () => {
     for (const view of ["report", "notice"] as const) expect(editionOutput(e, view, true)).not.toMatch(/\[\[|DAYS/);
   });
 
+  it("leaves no space before the full stop when a sentence's last words are struck", () => {
+    const shorter = base[at]!.replace(/(\s+\S+){2}\.$/, ".");
+    expect(shorter).not.toBe(base[at]);
+    const out = editionOutput(published([item({ edits: { [doc.id]: [[at, at + 1, [shorter]]] } })]), "report", false);
+    const amendment = out.slice(out.indexOf("Proposed amendment:"), out.indexOf("Will read:"));
+    expect(amendment).toContain(`− ${base[at]}\n+ ${shorter}`);
+  });
+
   it("is struck and underlined word by word in the Word file", () => {
     const three = [[at, at + 1, [base[at]!.replace(/^\S+/, "Every & <all>")]]] as [number, number, string[]][];
     const xml = new TextDecoder().decode(editionDocx(published([item({ edits: { [doc.id]: three } })]), "report"));
@@ -285,7 +318,7 @@ describe("a paragraph with several edits", () => {
     const out = editionOutput(e, "notice", true);
     expect(count(out, "Will read:")).toBe(3);
     // The insertions no longer pair with the grouped paragraph, so their place reads as the marker.
-    expect(count(out, "(insertion point)")).toBe(2);
+    expect(count(out, "New: nothing is replaced.")).toBe(2);
     for (const words of [base[at]!, "Within [Number of days] days", "An added sentence.", "A new paragraph."]) expect(out).toContain(words);
     expect(() => editionDocx(e, "report")).not.toThrow();
   });
@@ -423,6 +456,28 @@ describe("review fixes", () => {
     const typed = { ...request, title: "Typed since", notes: "A new cover note", date: "2027-01-01" };
     expect(recordChanges(snap("Old"), snap("Old"), typed)).toEqual(["No report changes"]);
     expect(recordChanges(snap("Old"), snap("New"), typed)).toEqual(["#A report details changed"]);
+  });
+
+  it("reads the reviewed record on the day it was reviewed, so a hold that ends in between is named", () => {
+    const held = proposal("H", 2, ["Later."], {
+      status: "draft",
+      statusHistory: [],
+      locked: false,
+      stateHistory: [{ id: "2", event: "held-over", by: "Chair", date: "2026-12-01", to: "2026-12-27" }],
+    } as unknown as Partial<SnapProposal>);
+    const snap: Snapshot = {
+      v: 2,
+      generatedAt: "2026-12-26",
+      visibility: "public",
+      revision: 1,
+      minorityReport: { allowed: true, minSigners: 1 },
+      organization: { name: "Org" },
+      easterEggs: false,
+      sets: [{ ...s, proposals: [proposal("A", 1, ["Kept."]), held], config: { ...s.config, template: [], report_order: ["A"] } }],
+    };
+    const later = { ...request, today: "2026-12-28" };
+    expect(recordChanges(snap, snap, later, "2026-12-26")).toContain("#H no longer held over");
+    expect(recordChanges(snap, snap, later)).toEqual(["No report changes"]);
   });
 
   it("does not say an item moved from a number to the same number", () => {

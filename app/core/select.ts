@@ -12,6 +12,12 @@ export function isWithdrawn(p: SnapProposal): boolean {
   return p.state === "withdrawn";
 }
 
+/** What a proposal is still measured against: nothing once withdrawn, decided against or closed (SPEC §19). A folded one may still say its parent has the wording. */
+export function behindMark(set: SetSnapshot, p: SnapProposal): SnapProposal["behind"] {
+  const done = isWithdrawn(p) || underDecidedAgainst(set, p) || (p.state === "closed" && !(p.folded && p.behind?.result === "empty"));
+  return done ? undefined : p.behind;
+}
+
 /** Labels of cycles New term closed: those with a proposal closed with its cycle (state "closed" and not folded). The current label never is. */
 const pastLabels = (set: SetSnapshot): Set<string> =>
   new Set(set.proposals.filter((p) => p.state === "closed" && !p.folded && p.cycle !== set.config.cycle).map((p) => p.cycle));
@@ -43,6 +49,7 @@ export function visibleProposals(proposals: SnapProposal[], filter: string): Sna
   return proposals.filter((p) => p.status === filter && !isWithdrawn(p));
 }
 
+/** Whether `test` holds for the proposal or anything it amends. */
 function inLineage(byId: Map<string, SnapProposal>, id: string, test: (p: SnapProposal) => boolean): boolean {
   const seen = new Set<string>();
   let cur: string | undefined = id;
@@ -68,6 +75,10 @@ export const decidedAgainst = (set: SetSnapshot, p: SnapProposal): boolean => {
   const def = set.config.statuses.find((x) => x.id === p.status);
   return isDecided(set, p) && (p.parentId === undefined ? def?.in_package !== true : def?.enables_fold !== true);
 };
+
+/** Decided against, or an amendment under one that was: nothing of it is measured against the adopted text (SPEC §19). */
+export const underDecidedAgainst = (set: SetSnapshot, p: SnapProposal): boolean =>
+  inLineage(new Map(set.proposals.map((x) => [x.id, x])), p.id, (x) => decidedAgainst(set, x));
 
 /**
  * The ids that can be selected (SPEC §8): not withdrawn or decided against anywhere up the lineage, and not itself closed (folded into its

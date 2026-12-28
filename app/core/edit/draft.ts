@@ -126,7 +126,10 @@ export function waitsFor(set: SetSnapshot, p: SnapProposal, who: { name?: string
   const edits = !!parent?.behind && (who.redacted || who.name === p.author);
   // Where depth forbids an amendment there is none to wait for.
   if (!edits && thirdDegreeWarning(p.depth)) return "";
-  return `#${under.id} is behind the current text. Its author, the chair or an admin must update it before it can be ${edits ? "edited" : "amended"}.`;
+  // Nobody can update a proposal that is no longer open (the Worker answers `parent-closed`), so no update is promised.
+  if (under.state !== "open")
+    return `#${under.id} is on an earlier text and is no longer open, so this cannot be ${edits ? "edited" : "amended"}.`;
+  return `#${under.id} is on an earlier text. Its author, the chair or an admin must update it before it can be ${edits ? "edited" : "amended"}.`;
 }
 
 /** Every unsent-wording key starts here; sign-out clears them by this prefix (SPEC §20). */

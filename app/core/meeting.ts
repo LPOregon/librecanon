@@ -2,11 +2,12 @@
 import { boundWording, isDecided, mannerText, placedInPackage, standingDecision, tallyWords } from "./decision";
 import { applyEdits, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
+import { waitingForSigners } from "./minority";
 import { plainLine } from "./outline";
 import { wentWith } from "./proposalActivity";
 import { heldOver, latestRecorded, standingState } from "./proposalView";
 import { plainBlanks } from "./redline";
-import type { ConsiderationEntry, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import type { ConsiderationEntry, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
 
 /** `since`: the last event before it began; `day`: the date it was started; `last`: the decision Undo reaches; `until`: the last event when it ended. */
 export type Meeting = { since: number; items: string[]; cur: string | null; day?: string; last?: number; until?: number };
@@ -34,6 +35,12 @@ export const toDecide = (set: SetSnapshot, p: SnapProposal): boolean =>
   (p.locked || p.behind?.result !== "empty") &&
   !ancestors(set, p).some((a) => a.state !== "open" || against(set, a));
 
+/** A minority report short of signers is not yet one, so it is not put to a decision (SPEC §5); one already being voted on stays. */
+export function shortOfSigners(set: SetSnapshot, snap?: Snapshot): (p: SnapProposal) => boolean {
+  const unsigned = new Set(snap ? waitingForSigners(snap, set).map((w) => w.p.id) : []);
+  return (p) => !p.locked && unsigned.has(p.id);
+}
+
 /** Where a proposal first changes the documents, in the set's order; one with no place comes last. */
 function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
   const doc = set.config.documents.findIndex((d) => p.edits[d.id]?.length);
@@ -41,10 +48,11 @@ function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
 }
 
 /** What a meeting has to decide: the top-level items the chair put in report order first, the rest in document order, amendments before what they amend. */
-export function agendaOf(set: SetSnapshot, today: string): string[] {
+export function agendaOf(set: SetSnapshot, today: string, snap?: Snapshot): string[] {
+  const unsigned = shortOfSigners(set, snap);
   const wanted = new Set<string>();
   for (const p of set.proposals) {
-    if (!toDecide(set, p)) continue;
+    if (!toDecide(set, p) || unsigned(p)) continue;
     const above = ancestors(set, p);
     const held = heldOver(set, p);
     // One with its vote open, or under another amendment, blocks what is above it even while held over.
@@ -72,9 +80,9 @@ export function agendaOf(set: SetSnapshot, today: string): string[] {
 }
 
 /** `items` with what came up since: each before the nearest thing it amends, else at the end. Nothing leaves or moves. */
-export function joinItems(set: SetSnapshot, items: string[], today: string): string[] {
+export function joinItems(set: SetSnapshot, items: string[], today: string, snap?: Snapshot): string[] {
   const out = [...items];
-  for (const id of agendaOf(set, today)) {
+  for (const id of agendaOf(set, today, snap)) {
     if (out.includes(id)) continue;
     const above = ancestors(set, find(set, id)!).find((a) => out.includes(a.id));
     out.splice(above ? out.indexOf(above.id) : out.length, 0, id);
@@ -83,8 +91,8 @@ export function joinItems(set: SetSnapshot, items: string[], today: string): str
 }
 
 /** Which of its items the meeting still has to settle: not decided, not gone, and not put off past today in this meeting. */
-export function leftToDecide(set: SetSnapshot, m: Pick<Meeting, "items" | "since">, today: string): string[] {
-  const agenda = new Set(agendaOf(set, today));
+export function leftToDecide(set: SetSnapshot, m: Pick<Meeting, "items" | "since">, today: string, snap?: Snapshot): string[] {
+  const agenda = new Set(agendaOf(set, today, snap));
   return m.items.filter((id) => {
     const p = find(set, id);
     if (!p || !agenda.has(id) || isDecided(set, p)) return false;

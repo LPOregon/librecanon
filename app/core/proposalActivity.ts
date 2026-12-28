@@ -17,7 +17,7 @@ export type Seen = {
   amendments?: Item[];
   /** Comment ids naming the reader that they pressed Done on, in "Waiting for you". */ mentions?: Item[];
   /** Declined suggestions their suggester chose to leave; other "Waiting for you" lines pressed Done. */ left?: Item[];
-  /** Withdrawal events read, by id, so "Since your last visit" says each once. */ gone?: Item[];
+  /** Withdrawal and assignment events read, by id, so "Since your last visit" says each once. */ gone?: Item[];
   visit?: Visit;
   /** The comment ids, and the withdrawn ones, that `visit` counts. */
   counted?: [number[], number[]];
@@ -106,6 +106,15 @@ export function unseenItems<T extends Item>(current: T[], seen: readonly Item[] 
   return current.filter((item) => !read.has(item));
 }
 
+/** Ids of the comments that can be news to the reader: their own never are, whichever browser wrote them. */
+export function unseenComments(comments: SnapProposal["comments"], seen: readonly Item[] | undefined): number[] {
+  const me = session.get()?.name;
+  return unseenItems(
+    comments.flatMap((c) => (c.id === undefined || c.by === me ? [] : [c.id])),
+    seen,
+  );
+}
+
 export function markActivity(
   owner: string | undefined,
   set: string,
@@ -138,9 +147,24 @@ const visitOf = (p: Pick<SnapProposal, "revision" | "status" | "comments">): Vis
   p.comments.filter((c) => c.withdrawnAt !== undefined).length,
 ];
 
+/** `visitOf` without what the reader wrote or withdrew elsewhere since the last visit: their own comments are never news to them. */
+function visitByOthers(seen: Seen, p: Pick<SnapProposal, "revision" | "status" | "comments">): Visit {
+  const me = session.get()?.name;
+  const [comments, withdrawn] = seen.counted ?? [];
+  const mine = (c: SnapProposal["comments"][number], counted: number[] | undefined) =>
+    c.by === me && c.id !== undefined && counted !== undefined && !counted.includes(c.id);
+  const [revision, status, all] = visitOf(p);
+  return [
+    revision,
+    status,
+    all - p.comments.filter((c) => mine(c, comments)).length,
+    p.comments.filter((c) => c.withdrawnAt !== undefined && !mine(c, withdrawn)).length,
+  ];
+}
+
 /** True when this browser opened the proposal before and its revision, status or comments (added or withdrawn) changed since; never on a first visit. */
 export function updatedSince(seen: Seen, p: Pick<SnapProposal, "revision" | "status" | "comments">): boolean {
-  return seen.visit !== undefined && JSON.stringify(seen.visit) !== JSON.stringify(visitOf(p));
+  return seen.visit !== undefined && JSON.stringify(seen.visit) !== JSON.stringify(visitByOthers(seen, p));
 }
 /**
  * What changed since the last visit, in words and in a fixed order; empty on a first visit.
@@ -154,7 +178,7 @@ export function changesSince(
 ): string[] {
   if (seen.visit === undefined) return [];
   const [revision, status, comments, withdrawn] = seen.visit;
-  const [nowRevision, nowStatus, nowComments, nowWithdrawn] = visitOf(p);
+  const [nowRevision, nowStatus, nowComments, nowWithdrawn] = visitByOthers(seen, p);
   const def = set.config.statuses.find((s) => s.id === nowStatus);
   const label = (def?.label ?? nowStatus).toLowerCase();
   const added = nowComments - comments;
@@ -170,6 +194,19 @@ export function changesSince(
 export const lastWithdrawal = (p: Partial<Pick<SnapProposal, "state" | "stateHistory">>) =>
   p.state === "withdrawn" ? p.stateHistory?.findLast((e) => e.event === "withdraw") : undefined;
 
+/** The event that last gave a proposal to another person (worker/assign.ts). */
+export const lastAssignment = (p: Partial<Pick<SnapProposal, "stateHistory">>) => p.stateHistory?.findLast((e) => e.event === "assigned");
+
+/** Marks the events "Since your last visit" says once, a withdrawal and an assignment, as told. */
+export function markTold(
+  owner: string | undefined,
+  set: string,
+  p: Pick<SnapProposal, "number"> & Partial<Pick<SnapProposal, "state" | "stateHistory">>,
+) {
+  const ids = [lastWithdrawal(p), lastAssignment(p)].flatMap((e) => (e ? [e.id] : []));
+  if (ids.length) markActivity(owner, set, p.number, "gone", ids);
+}
+
 /** The proposal whose withdrawal took this one with it, from the cascade's note (worker/lifecycle.ts): not always its parent. */
 export const wentWith = (e: { note?: string } | undefined): string | undefined =>
   // A chair's own note that starts with these words reads as the cascade's; accepted.
@@ -182,8 +219,7 @@ export function markVisit(
   p: Pick<SnapProposal, "number" | "revision" | "status" | "comments"> & Partial<Pick<SnapProposal, "state" | "stateHistory">>,
 ) {
   if (!owner) return;
-  const gone = lastWithdrawal(p);
-  if (gone) markActivity(owner, set, p.number, "gone", [gone.id]);
+  markTold(owner, set, p);
   const seen = readActivity(owner, set, p.number);
   if (seen.visit && !updatedSince(seen, p)) return;
   const counted: Seen["counted"] = [
