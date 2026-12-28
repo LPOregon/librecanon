@@ -3,9 +3,16 @@
 
   let { id, children }: { id: string; children: Snippet } = $props();
 
-  /** Pin an open native popover under its invoker (DESIGN §7: rect math, no library). Phones use CSS (bottom centre). */
+  /** Pin an open native popover under its invoker (DESIGN §7: rect math, no library). Phones use CSS (bottom centre), but a bar's menu stands on the bar, which may be pinned or in the page. */
   function place(node: HTMLElement): void {
-    if (matchMedia("(width < 48rem)").matches) return;
+    node.removeAttribute("style"); // what an earlier opening set, perhaps at another width
+    if (matchMedia("(width < 48rem)").matches) {
+      const bar = node.closest(".tray")?.getBoundingClientRect();
+      if (!bar) return;
+      node.style.bottom = `${window.innerHeight - bar.top + 8}px`;
+      node.style.maxHeight = `${bar.top - 16}px`; // on a short screen it scrolls
+      return;
+    }
     const btn = document.querySelector(`[popovertarget="${node.id}"]`);
     const r = (btn as HTMLElement | null)?.getBoundingClientRect();
     if (!r) return;

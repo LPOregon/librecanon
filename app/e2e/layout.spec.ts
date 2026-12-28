@@ -359,15 +359,51 @@ for (const [width, height] of [
   });
 }
 
-test("on a phone the action bar's menu opens above its button", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+for (const bar of ["pinned", "standing in the page"] as const)
+  test(`on a phone the action bar's menu opens above its button, the bar ${bar}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page, AUTHOR);
+    await open(page, "/p/1");
+    await expect(page.getByText("No comments yet.")).toBeAttached(); // the page has its full length: the bar no longer moves by itself
+    const actions = page.locator(".action-bar");
+    // The bar lets go while the comment box is on screen.
+    if (bar !== "pinned") await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    await expect(actions).toHaveCSS("position", bar === "pinned" ? "sticky" : "static");
+    const more = actions.getByRole("button", { name: "More actions" });
+    await more.click();
+    await expect(async () => {
+      const [button, menu] = [await box(more), await box(actions.locator("> [popover].menu"))];
+      expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThanOrEqual(24);
+      expect(menu.y + menu.height).toBeLessThanOrEqual(button.y);
+    }).toPass({ timeout: 5000 });
+  });
+
+test("the action bar's menu is placed afresh after the phone is turned, and fits a short screen", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
   await signIn(page, AUTHOR);
   await open(page, "/p/1");
-  const more = page.locator(".action-bar").getByRole("button", { name: "More actions" });
-  await more.click();
-  const [button, menu] = [await box(more), await box(page.locator(".action-bar > [popover].menu"))];
-  expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThanOrEqual(24);
-  expect(menu.y + menu.height).toBeLessThanOrEqual(button.y);
+  await expect(page.getByText("No comments yet.")).toBeAttached();
+  const actions = page.locator(".action-bar");
+  const more = actions.getByRole("button", { name: "More actions" });
+  const menu = actions.locator("> [popover].menu");
+  for (const [width, height] of [
+    [844, 390],
+    [390, 844],
+    [667, 300],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    await more.click();
+    await expect(async () => {
+      const [button, at] = [await box(more), await box(menu)];
+      expect(at.y).toBeGreaterThanOrEqual(0);
+      expect(at.x).toBeGreaterThanOrEqual(0);
+      expect(at.x + at.width).toBeLessThanOrEqual(width);
+      expect(at.y + at.height <= button.y || at.y >= button.y + button.height).toBe(true);
+    }).toPass({ timeout: 5000 });
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  }
 });
 
 /** The lines of text under `root` that a bar's lower edge (or a scrolling pane's top) cuts through. */

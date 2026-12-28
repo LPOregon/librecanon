@@ -409,7 +409,7 @@ button, Esc closes, focus returns to the opener. A sheet opened to be read (Help
 
 **Popover**: native `popover` attribute, `--paper`, hairline, `--r-2`, `--shadow`. Used for
 the person menu, Export menu and the highlight-to-edit bubble. A menu is never narrower than its button. Anchor positioning is
-progressive enhancement; without it the popover centres at the bottom on phones and sits
+progressive enhancement; without it the popover centres at the bottom on phones (one opened from a bottom bar stands on that bar, pinned or not) and sits
 under its button on desktop (position it in JS from the button's rect, 10 lines, no library).
 The highlight-to-edit bubble sits below the selection with a mouse and above it on touch (the other
 side when there is no room), so it never covers the continuation of the sentence being read.

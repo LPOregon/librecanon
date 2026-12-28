@@ -1376,7 +1376,7 @@ html:has(dialog.sheet[open]) {
     inset: auto auto calc(var(--nav-h, 0px) + var(--s-5)) 50%;
     translate: -50% 0;
   }
-  /* Opened from the bar above the tabs: it stands on the bar, not over its buttons. */
+  /* Opened from the bar above the tabs: it stands on the bar, not over its buttons. This is the pinned bar's place; Popover.svelte sets the real one. */
   .tray > [popover].menu {
     bottom: calc(var(--nav-h, 0px) + var(--control-h) + var(--s-6) + var(--s-3));
   }
