@@ -6,6 +6,8 @@ on:
   pull_request:
   push:
     branches: [main]
+    # A push of only root documents or docs/ changes nothing a job builds or tests. Not texts/**/*.md: those are fixtures.
+    paths-ignore: ["*.md", "docs/**"]
   workflow_call: # release.yml runs the same checks before publishing a tag
 
 concurrency:
@@ -152,6 +154,34 @@ jobs:
       - run: npm --prefix app run build
       - run: npm --prefix app exec -- playwright install --with-deps chromium
       - run: npm --prefix app run e2e:backend
+      - name: Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-e2e-backend
+          path: app/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Its own job: the two crawls take longer than the backend tests they shared a runner with.
+  e2e-crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm --prefix app ci
+      - run: npm --prefix app run snapshot
+      - run: npm --prefix app run build
+      - run: npm --prefix app exec -- playwright install --with-deps chromium
       # The invariant crawl on the lived-in fixture; its known defects are declared test.fail against #144.
       - run: npm --prefix app run e2e:lived-in
       # The same crawl on the second database: two documents, a text changed in mid-year, a closed year.
@@ -162,13 +192,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces-e2e-backend
+          name: playwright-traces-e2e-crawl
           path: app/test-results
           retention-days: 7
           if-no-files-found: ignore
 
   deploy:
-    needs: [static, unit, unit-workerd, e2e, e2e-backend]
+    needs: [static, unit, unit-workerd, e2e, e2e-backend, e2e-crawl]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.static.outputs.sandbox_unchanged != 'true'
     uses: ./.github/workflows/deploy.yml
     permissions:
@@ -180,7 +210,7 @@ jobs:
   # Dependabot's pull requests merge once every test job has passed. GitHub rejects the merge if the PR head moved.
   # GITHUB_TOKEN merges do not trigger push CI; the sandbox picks up the update on the next main push that passes CI.
   automerge:
-    needs: [static, unit, unit-workerd, e2e, e2e-backend]
+    needs: [static, unit, unit-workerd, e2e, e2e-backend, e2e-crawl]
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
