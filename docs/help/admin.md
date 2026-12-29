@@ -5,14 +5,14 @@ The list of sections beside the page (on a phone, the **Sections** button) jumps
 
 ## What happens here, and what happens elsewhere
 
-Who serves on the committee, who chairs it and when a term begins are decided by the organization under its own rules.
+Who serves on the committee, who chairs it, and when a term begins are decided by the organization under its own rules.
 Admin records those decisions so the app lets each person do what their role allows; it does not appoint anyone.
 The adopted text changes only when the organization adopts amendments; Admin imports the officially published result.
 
 ## Who uses this
 
 - A **chair** manages the people of their own committee and can change the date of its adopting meeting in **Committee settings**; the other settings there are an admin's.
-- An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups, **Adopted text changed** (the organization adopted new text during the year) and **New term**. An admin does not need a role in a document set to do this.
+- An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups, **Adopted text changed** (the organization adopted new text during the year), and **New term**. An admin does not need a role in a document set to do this.
 - A **founding chair**, invited by an admin, sets up one new document set and chairs it.
 
 ## People
@@ -25,7 +25,7 @@ Removing a person ends their role on this committee at once.
 Their open proposals stay, and the chair can assign each to another member, except a declared minority report.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
 Renaming someone changes only later records: earlier records keep the name they were written with.
-Printed pages, downloaded copies and published editions keep what they held.
+Printed pages, downloaded copies, and published editions keep what they held.
 If the sign-in list falls out of step with the committee's list, Admin says so until **Check sign-in list** finds that they match.
 
 ### Inviting an admin or a founding chair
@@ -33,8 +33,8 @@ If the sign-in list falls out of step with the committee's list, Admin says so u
 On the instance's own Admin page, outside any set, **People** invites someone as one of two things.
 An **instance admin** can do everything.
 A **founding chair** can import one new document set and becomes its chair; while it has no proposals they can import it again to correct it, or seed its starting proposals.
-That ends when an admin changes the set (an import, committee settings or a new term) or they stop being its chair.
-A founding chair gets no site settings, backups or restore.
+That ends when an admin changes the set (an import, committee settings, or a new term) or they stop being its chair.
+A founding chair gets no site settings, backups, or restore.
 Roles in a set that already exists are given on that set's Admin page.
 
 ### Changing an address
@@ -52,9 +52,9 @@ Removing a person and adding them again gives a new person with no history, so u
 
 **Private** lets only people on the committee's list read the record.
 **Public** lets anyone read it, names included.
-**Redacted** lets anyone read it but hides the names in authors, commenters, voters, signers and recorders; a name or email address typed into proposal text, comments or documents stays visible.
+**Redacted** lets anyone read it but hides the names in authors, commenters, voters, signers, and recorders; a name or email address typed into proposal text, comments, or documents stays visible.
 
-On every setting, committee working material, such as passage comments, suggested wording not yet filed, earlier drafts and committee-only replies, stays readable only by people with a current role on that committee.
+On every setting, committee working material, such as passage comments, suggested wording not yet filed, earlier drafts, and committee-only replies, stays readable only by people with a current role on that committee.
 
 ## Backups
 
@@ -73,7 +73,7 @@ Until its `id` is replaced the import refuses it, and it refuses a document whos
 The file sets:
 
 - **id, name, short, cycle:** the set's address on the site (it cannot be changed later), its full and short names, and the committee's current cycle.
-- **documents:** each document's file, title and `kind`. When a set has one document, the site's first tab carries its kind, such as Bylaws or Platform; otherwise the tab reads Text.
+- **documents:** each document's file, title, and `kind`. When a set has one document, the site's first tab carries its kind, such as Bylaws or Platform; otherwise the tab reads Text.
 - **structure:** what the document calls its parts and how it numbers them, such as Articles holding Sections or Sections holding Planks.
 - **default_rule and amendment_rules:** the vote or notice an amendment needs, shown on each proposal that touches the parts named.
 - **statuses:** the words the committee uses for where a proposal or an amendment stands, which of them are decisions, which put a proposal in the Report and Notice, and who may record each.
@@ -85,7 +85,7 @@ A founding chair can import their set again to correct it while it has no propos
 
 ## Deleting a set
 
-Deleting a set removes its proposals, comments, decisions, editions and adopted texts.
+Deleting a set removes its proposals, comments, decisions, editions, and adopted texts.
 Anyone who still holds a role in the set is removed from it first.
 
 ## Starting a new term
@@ -97,7 +97,7 @@ Before you import, open the list of passages that would change and check it agai
 A backup you downloaded from Backup on the same page counts as the new term's restore point, as long as nothing has changed since you took it.
 When the cycle closes, note what became of each proposal (Not reached, Adopted as recommended, Adopted with changes, Already in the published text, Failed, or your own words): its page then shows that note, and a link to the proposal it was carried forward as.
 A carried proposal becomes a new proposal in the new cycle that cites the old one, and is brought up to date with **Update**.
-A closed proposal keeps its decisions, placement and number as recorded.
+A closed proposal keeps its decisions, placement, and number as recorded.
 The committee's quorum and recommendation rules stay as they are; change them in **Committee settings**.
 Published editions start again at Draft 1, and the closed year's move to **Previous years** on Reports.
 After a new term, everyone with a current role can read the earlier committee's working record, so the next committee can pick up its work.

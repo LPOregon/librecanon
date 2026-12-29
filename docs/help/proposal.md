@@ -1,17 +1,17 @@
 # A proposal
 
-This page holds one proposal: its wording, its explanation, its discussion, its amendments and its history.
+This page holds one proposal: its wording, its explanation, its discussion, its amendments, and its history.
 
 ## What happens here, and what happens in meetings
 
-Debate, motions, votes and rulings happen in the committee's meetings or by its authorized procedures.
+Debate, motions, votes, and rulings happen in the committee's meetings or by its authorized procedures.
 The chair, or a member where the committee's settings allow, records here what was decided, with the date and how it was decided:
 
 - by **consensus**: the committee agreed with no count;
 - **without objection**: nobody objected;
-- by a **count**: yes, no and abstain totals.
+- by a **count**: yes, no, and abstain totals.
 
-Recording a count does not show who attended, who was eligible to vote or that a quorum was present; those remain the committee's own determinations.
+Recording a count does not show who attended, who was eligible to vote, or that a quorum was present; those remain the committee's own determinations.
 
 A **placement vote** is a vote on where a decided recommendation sits in the committee's report: the main report, the if-time-permits list, or out. It moves the item without changing the decision.
 It can be recorded as a count or as a **roll call**, which names how each member voted.
@@ -44,7 +44,7 @@ When something needs putting right:
 
 Each of these, and **Close the vote**, asks for a reason, which stays in the history. **Correct the record** also asks where the right count is written down.
 
-Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote** (below), **Record as agreed wording**, **Edit**, **Declare as minority report**, **Withdraw** and **Restore**; if there is only one, it is a button of its own. On a phone or a narrow window, these and **Amend** are behind the **⋯** button.
+Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote** (below), **Record as agreed wording**, **Edit**, **Declare as minority report**, **Withdraw**, and **Restore**; if there is only one, it is a button of its own. On a phone or a narrow window, these and **Amend** are behind the **⋯** button.
 
 **Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow. It appears only when there is another status to choose.
 
@@ -58,7 +58,7 @@ The chair also has a **Competing versions** button when another open proposal ch
 - **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If no one on the committee is its author (the author has left, or it was imported), the chair answers instead. If it is declined, a voting member or the chair can still ask the committee to decide, which files it as an amendment.
 - **An amendment** has its own wording and its own decision. It shows *amends #N* and joins the proposal's wording only if it is adopted and folded in. **Amend** here files one in the full editor.
 - **A competing version of #N** is a separate proposal for the same place in the text. To file one, start a new proposal in the full editor and pick **Competing version of**. To change a proposal's wording, amend it.
-- **A comment** is a remark in the discussion: it shows support or concern, is not a proposal and can't be voted on. It is part of the permanent record.
+- **A comment** is a remark in the discussion: it shows support or concern, is not a proposal, and can't be voted on. It is part of the permanent record.
 
 ## Minority reports and held-over items
 
@@ -87,11 +87,11 @@ Your comment stays on the record, and everyone who can read this committee's pro
 Your name is shown with it, unless the site hides names.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
 You can withdraw your own comment: it is marked "Withdrawn by author". On a private site its text stays readable, folded away; on a public or redacted site the text is no longer shown. The committee's backup keeps it.
-Printed pages, downloaded copies and published editions keep what they held.
+Printed pages, downloaded copies, and published editions keep what they held.
 
 ## Who can read what
 
-Passage comments, suggested wording not yet filed, earlier drafts, committee-only replies and explanation texts waiting for the chair are read only by people with a current role on this committee.
+Passage comments, suggested wording not yet filed, earlier drafts, committee-only replies, and explanation texts waiting for the chair are read only by people with a current role on this committee.
 They are the committee's working record, not one person's private notes: after a new term, the next committee reads them too.
-Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included) or **Redacted** (anyone, with the names of authors, commenters, voters, signers and recorders hidden).
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone, with the names of authors, commenters, voters, signers, and recorders hidden).
 On a redacted site, a name or email address typed into wording or a comment is not hidden: it stays visible as written.

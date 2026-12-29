@@ -6,7 +6,7 @@ The editor is where you write the words a proposal or amendment would put into t
 
 Saving a new proposal or amendment files it with the committee; it does not adopt it.
 The committee debates and decides in its meetings or by its authorized procedures, and the outcome is recorded here afterwards.
-The organization's own rules decide whether a change can be adopted, by what vote and with what notice.
+The organization's own rules decide whether a change can be adopted, by what vote, and with what notice.
 
 ## Writing wording
 

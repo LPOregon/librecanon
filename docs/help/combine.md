@@ -5,8 +5,8 @@ Combined shows how the text would read with your selected proposals together.
 ## What this view is
 
 Combined is a what-if workspace.
-Your selection, its order and your choices for blanks are your own; they change nothing for anyone else and record no decision.
-A combined text is an illustration, not adopted text and not a committee decision.
+Your selection, its order, and your choices for blanks are your own; they change nothing for anyone else and record no decision.
+A combined text is an illustration, not adopted text, and not a committee decision.
 
 The committee's Report and Notice ignore your selection and are under **Reports**.
 
@@ -32,5 +32,5 @@ A downloaded or printed copy is outside the app: it cannot be recalled or update
 
 ## Who can read what
 
-Passage comments, suggested wording not yet filed, earlier drafts and committee-only replies are read only by people with a current role on this committee, including later committees.
-Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included) or **Redacted** (anyone, with the names of authors, commenters, voters, signers and recorders hidden).
+Passage comments, suggested wording not yet filed, earlier drafts, and committee-only replies are read only by people with a current role on this committee, including later committees.
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone, with the names of authors, commenters, voters, signers, and recorders hidden).
