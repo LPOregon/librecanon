@@ -240,6 +240,19 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await prime();
   });
 
+  it("drops `wordingFrom` from the body when new wording follows competing versions related", async () => {
+    const { id, number } = (await ok(await propose({ rules: say("Beta.", "Bravo.") }))) as { id: string; number: number };
+    const alternatives = [(await proposal(1)).id];
+    const related = await call(`/api/proposal/${number}/alternatives`, { set: SET, expectedRev: 1, alternatives }, CHAIR);
+    expect(related.status, await related.clone().text()).toBe(201);
+    await read();
+    const stored = async () => (await expectCurrent()).sets.find((x) => x.id === SET)!.proposals.find((p) => p.id === id);
+    expect(await stored()).toMatchObject({ revision: 2, wordingFrom: 1 });
+    await patched(() => edit(number, { rules: say("Bravo.", "Beth.") }));
+    expect((await stored())?.revision).toBe(3);
+    expect(await stored()).not.toHaveProperty("wordingFrom");
+  });
+
   it("comments, quoted or not, in the order the assembler gives them", async () => {
     await addComment(t.db, { proposal: "A", body: "From later", at: "2027-01-01T00:00:00Z" });
     await prime();

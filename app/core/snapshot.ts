@@ -253,6 +253,8 @@ export type SnapProposal = {
   minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };
   /** `current_rev`: the revision readers see. */
   revision: number;
+  /** The oldest revision `revision` reads the same as: only competing versions were related since (SPEC §5). Absent when it is `revision` itself. */
+  wordingFrom?: number;
   /** When the wording last changed by an edit or a fold (not a rebase); absent if never revised. */
   revisedAt?: string;
   wordingRevision?: number;

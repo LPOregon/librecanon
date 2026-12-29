@@ -102,6 +102,10 @@ export function validateSetConfig(raw: unknown): ConfigResult {
       bad(`${where}: applies_to must list proposal and/or amendment`);
     // Explicit booleans: the string "false" is true to most readers and must never be taken for either.
     for (const f of FLAGS) if (s[f] !== undefined && typeof s[f] !== "boolean") bad(`${where}: ${f} must be true or false`);
+    // An item starts there, and a reopened decision goes back there with its vote open (SPEC §5): the committee has settled neither.
+    if (s["default"] === true)
+      for (const f of ["decided", "in_package", "enables_fold"])
+        if (s[f] === true) bad(`${where}: the default status cannot be ${f}: true`);
     if (s["roles"] !== undefined) {
       if (!Array.isArray(s["roles"]) || s["roles"].length < 1) bad(`${where}: roles must be a non-empty list`);
       else

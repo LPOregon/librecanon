@@ -392,6 +392,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     RESTATED_AT: 1,
     REVISED_AT: 1,
     SERVED: 2,
+    WORDING_FROM: 1,
     WORDING_REV: 2,
     "prepare(q)": 1,
   },

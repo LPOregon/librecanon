@@ -1,7 +1,7 @@
 <script lang="ts">
   import { loadRankings, refusalText, saveWrite, type RankingsView } from "../../core/client";
-  import { rankingDraft, rankGrid } from "../../core/ranking";
-  import { packageList } from "../../core/report";
+  import { rankingDraft, rankingList, rankingVote, rankGrid } from "../../core/ranking";
+  import { packageItems } from "../../core/report";
   import { session, mayPropose, mayComment } from "../../core/session";
   import { writeRecovery } from "../../core/state";
   import type { SetSnapshot } from "../../core/snapshot";
@@ -10,7 +10,7 @@
   import Toast from "../Toast.svelte";
   import IdChip from "../IdChip.svelte";
   let { set }: { set: SetSnapshot } = $props();
-  const current = $derived(packageList(set).filter((p) => !p.parentId));
+  const current = $derived(packageItems(set));
   const titles = $derived(new Map(current.map((p) => [p.id, p.title])));
   const voter = $derived(mayPropose($session, set.id));
   let open = $state(false);
@@ -41,7 +41,7 @@
     const data = await loadRankings(id);
     if (!data) throw new Error("Couldn’t load committee rankings.");
     view = data;
-    draft = loaded = [...(data.mine?.order ?? []), "", ...(data.mine?.out ?? [])];
+    draft = loaded = rankingList(data.mine);
     error = "";
   }
   async function save() {
@@ -49,10 +49,9 @@
     error = "";
     const id = set.id;
     const submitted = order;
-    const cut = submitted.indexOf("");
     try {
       const result = await saveWrite(
-        (post) => post("/api/rankings", { set: id, order: submitted.slice(0, cut), out: submitted.slice(cut + 1) }),
+        (post) => post("/api/rankings", { set: id, ...rankingVote(submitted) }),
         undefined,
         () => reload(id),
       );

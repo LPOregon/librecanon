@@ -23,7 +23,8 @@ const ALT = "alt@example.org";
 const BASE = "# Bylaws\n\nOne.\nTwo.\nThree.\n";
 const RULES = "# Rules\n\nAlpha.\nBeta.\n";
 const STATUSES = [
-  { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true, in_package: true },
+  { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+  { id: "listed", label: "Listed", applies_to: ["proposal"], in_package: true },
   { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
 ];
 
@@ -225,7 +226,7 @@ describe("POST /api/proposal/<n>/rebase", () => {
     await behindProposal();
     expect((await rebase(1, { scope: "all", expectedId: "A" }, PAT)).status).toBe(403);
     expect(await json(await rebase(1, { scope: "package", expectedId: "B" }, CHAIR))).toEqual({ error: "stale-revision" });
-    await setState("A", "status_id", "pending");
+    // Not in the package: it has the status it was filed with.
     expect(await json(await rebase(1, { scope: "package", expectedId: "A" }, CHAIR))).toEqual({ error: "out-of-package" });
     expect(await count("proposal_revisions")).toBe(1);
     expect((await rebase(1, { scope: "all", expectedId: "A" }, CHAIR)).status).toBe(201);
@@ -233,12 +234,13 @@ describe("POST /api/proposal/<n>/rebase", () => {
 
   it.each(["status", "configuration"])("checks package %s again in the commit", async (part) => {
     await behindProposal();
+    await setState("A", "status_id", "listed");
     const racing = afterRead("FROM base_texts", async () => {
-      if (part === "status") await setState("A", "status_id", "pending");
+      if (part === "status") await setState("A", "status_id", "discussing");
       else
         await t.db
           .prepare(
-            "UPDATE sets SET config_json = json_set(config_json, '$.statuses[0].in_package', json('false')) WHERE id = 'birthday-party'",
+            "UPDATE sets SET config_json = json_set(config_json, '$.statuses[1].in_package', json('false')) WHERE id = 'birthday-party'",
           )
           .run();
     });

@@ -2,7 +2,7 @@
   // Suggested wording inside a proposal's note on the Text screen (SPEC §9): its reviewer answers, its suggester sees the answer.
   import { tick, untrack } from "svelte";
   import { autoTitle } from "../core/autoTitle";
-  import { amendable, outdatedBy } from "../core/chairStep";
+  import { askable, outdatedBy } from "../core/chairStep";
   import { loadCommittee, refusalText, saveWrite, type CommitteePerson } from "../core/client";
   import { isDecided } from "../core/decision";
   import { effectiveText, newChanges } from "../core/edit/draft";
@@ -159,7 +159,7 @@
     };
     return separated(sentenceDiff(linesOfWording(before), linesOfWording(after)));
   };
-  const canAsk = (s: WordingSuggestion) => !isDecided(set, p) && amendable(set, p) && fits(s);
+  const canAsk = (s: WordingSuggestion) => askable(set, p) && fits(s);
 
   const keepFocus = () => section?.focus({ preventScroll: true });
 

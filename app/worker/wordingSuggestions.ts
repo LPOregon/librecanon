@@ -126,7 +126,8 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
   if (target.state !== "open" || target.lock_state === "decided") return refuse(409, "locked");
   if (target.passed_first !== null) return refuse(409, "passed-first");
   if (target.declared) return refuse(409, "minority-report");
-  if (target.rev !== sourceRev) return stale();
+  // Competing versions related since leave the wording as it was (SPEC §5), here and for each answer below.
+  if (!(await sameWording(db, set, target.id, sourceRev, target.rev))) return stale();
   // Written on a text that has since changed: its page's lines are not the ones a suggestion would replace (SPEC §5).
   const { expected, behind } = await chainBases(db, set, target.parent_id, true);
   if (behind || storedDraft(target).changes.some((c) => expected.get(c.docId) !== c.baseSha))
@@ -231,7 +232,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (!reviewsSuggestions(target, member.fingerprint, member.roles[set])) return refuse(403, "forbidden");
   if (target.lock_state !== "draft" || target.state !== "open") return refuse(409, "locked");
   if (suggestion.reviewed_at !== null || suggestion.offered_id !== null) return refuse(409, "suggestion-reviewed");
-  if (target.rev !== expectedRev) return stale();
+  if (!(await sameWording(db, set, target.id, expectedRev, target.rev))) return stale();
   const unreviewed = guard(
     db,
     "EXISTS (SELECT 1 FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ? AND reviewed_at IS NULL AND offered_id IS NULL)",
@@ -264,7 +265,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
       : done;
   if (action === "dismiss")
     return asReviewer(
-      await finishWrite(ctx, set, "propose", [...sameTarget, unreviewed, resolve(null)], { suggestionId, revision: expectedRev }),
+      await finishWrite(ctx, set, "propose", [...sameTarget, unreviewed, resolve(null)], { suggestionId, revision: target.rev }),
     );
   // Accepting changes the wording, which a passed-first proposal keeps as the convention passed it (SPEC §5, R13); dismissing does not.
   if (target.passed_first !== null) return refuse(409, "passed-first");
@@ -273,7 +274,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   // Relating alternatives leaves the wording as it was (SPEC §5): a suggestion written before it still applies.
   if (
     (reviewedRange && reviewedRange.docId !== suggestion.doc_id) ||
-    (!reviewedRange && !(await sameWording(db, set, target.id, suggestion.source_rev, expectedRev)))
+    (!reviewedRange && !(await sameWording(db, set, target.id, suggestion.source_rev, target.rev)))
   )
     return stale();
   const range = reviewedRange ?? suggestionRangeOf(suggestion);
@@ -293,7 +294,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (long) return long;
   if (draft.changes.length === 0 && (target.number !== null || target.question === "")) return refuse(409, "needs-wording");
   await retitle(db, set, draft, target, bases);
-  const revision = expectedRev + 1;
+  const revision = target.rev + 1;
   const saved = await finishWrite(
     ctx,
     set,
@@ -352,7 +353,8 @@ export async function prepareSuggestionOffer(
   }
   // Open or dismissed may still go to the committee; used and withdrawn may not.
   if (suggestion.applied_rev !== null || suggestion.withdrawn) return refuse(409, "suggestion-reviewed");
-  if (target.state !== "open" || target.lock_state === "decided" || target.rev !== expectedRev) return stale();
+  if (target.state !== "open" || target.lock_state === "decided" || !(await sameWording(db, set, target.id, expectedRev, target.rev)))
+    return stale();
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);
   if (source instanceof Response) return source;
   const submitted = draft.changes[0];

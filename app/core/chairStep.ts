@@ -59,6 +59,9 @@ export const reopenedWhy = (p: SnapProposal): string => {
 export const amendable = (set: SetSnapshot, p: SnapProposal): boolean =>
   p.state === "open" && openAbove(set, p) && p.passedFirst === undefined && !p.minorityReport && !p.behind && !thirdDegreeWarning(p.depth);
 
+/** Whether a suggestion on `p` may be put to the committee as an amendment to it (SPEC §9). */
+export const askable = (set: SetSnapshot, p: SnapProposal): boolean => !isDecided(set, p) && amendable(set, p);
+
 /** What is left to do with a decided amendment or proposal whose earlier text moved under it (SPEC §5). */
 export const refitDecided = (p: SnapProposal): string =>
   retypable(p)

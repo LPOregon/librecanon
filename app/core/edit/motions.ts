@@ -3,7 +3,7 @@ import { FILING_KEY, PROPOSAL_ID } from "../ids";
 import { inputProblems } from "../merge/blank-lines";
 import { splitlines } from "../merge/merge";
 import { applyChanges, filedBy, wordChanges } from "./changes";
-import { buildFileText, newChanges, PROPOSAL_LIMITS } from "./draft";
+import { buildFileText, newChanges, PROPOSAL_LIMITS, wordedAt } from "./draft";
 import { spliceRange } from "./split";
 import type { Filed } from "./passage";
 
@@ -107,7 +107,7 @@ export async function motionBody(
   return {
     set: set.id,
     filingKey: motion.filingKey,
-    ...(parent && { parent: parent.number, parentRev: parent.revision }),
+    ...(parent && { parent: parent.number, parentRev: wordedAt(parent) }),
     title,
     sections,
     ...(Object.keys(blanks).length > 0 && { blanks }),

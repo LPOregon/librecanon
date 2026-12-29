@@ -188,6 +188,14 @@ export function withdrawalLine(p: SnapProposal): string {
 export const goesWith = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
   set.proposals.filter((c) => c.parentId === p.id).flatMap((c) => [...(c.state === "open" && !c.locked ? [c] : []), ...goesWith(set, c)]);
 
+/** What may be named as the replacement when `p` is withdrawn (SPEC §5): open proposals, and an amendment's siblings, that do not go with it. */
+export function replacements(set: SetSnapshot, p: SnapProposal): SnapProposal[] {
+  const going = new Set(goesWith(set, p).map((c) => c.id));
+  return set.proposals.filter(
+    (q) => q.state === "open" && q.id !== p.id && (q.parentId === undefined || q.parentId === p.parentId) && !going.has(q.id),
+  );
+}
+
 /** The withdraw sheet's line naming that; null when nothing goes with it. */
 export function withdrawWarning(id: string, amendments: readonly string[], suggestions: number): string | null {
   const parts: string[] = [];

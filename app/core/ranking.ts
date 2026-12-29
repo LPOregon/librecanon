@@ -24,6 +24,13 @@ export function rankGrid(items: string[], rankings: Ranking[]): RankRow[] {
     .sort((a, b) => a.median - b.median || a.mean - b.mean);
 }
 
+/** A member's ranking as one list, and back: the empty string divides ranked items from explicit omissions. */
+export const rankingList = (mine: Omit<Ranking, "name"> | null | undefined): string[] => [...(mine?.order ?? []), "", ...(mine?.out ?? [])];
+export const rankingVote = (list: string[]): Omit<Ranking, "name"> => ({
+  order: list.slice(0, list.indexOf("")),
+  out: list.slice(list.indexOf("") + 1),
+});
+
 /** The empty string divides ranked items from explicit omissions. */
 export function rankingDraft(items: string[], draft: string[]) {
   const live = new Set(items);

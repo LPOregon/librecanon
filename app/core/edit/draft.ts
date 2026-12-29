@@ -59,6 +59,16 @@ export const editedOn = (set: SetSnapshot, p: SnapProposal, doc: string): SnapPr
 export const retypable = (p: SnapProposal): boolean =>
   !!p.behind?.written && Object.entries(p.edits).every(([doc, edits]) => edits.length > 0 || !!p.behind!.written![doc]);
 
+/** The revision a draft typed on `p` is kept and sent under: the oldest that reads as it does now, so relating competing versions leaves it be (SPEC §5). */
+export const wordedAt = (p: Pick<SnapProposal, "revision" | "wordingFrom">): number => p.wordingFrom ?? p.revision;
+/** `p` reads as it did at `rev`: nothing but competing versions were related since. */
+export const stillWorded = (p: Pick<SnapProposal, "revision" | "wordingFrom"> | undefined, rev: number): boolean =>
+  p !== undefined && rev >= wordedAt(p) && rev <= p.revision;
+
+/** Said when a save was refused only for that: it goes through once more. */
+export const relatedMeanwhile = (id: string): string =>
+  `Competing versions of #${id} were changed meanwhile. Your words are kept: send them again.`;
+
 /** The text the editor works on: the edited proposal's own text, else the amended proposal's, else the adopted text. */
 export const workingText = (set: SetSnapshot, parent: SnapProposal | undefined, proposal: SnapProposal | undefined, doc: string): string =>
   proposal ? effectiveText(set, editedOn(set, proposal, doc), doc) : newBaseText(set, parent, doc);
@@ -218,7 +228,7 @@ export function unsentDraftAt(
   return found.sort((a, b) => order(a.doc) - order(b.doc) || a.line - b.line)[0] ?? null;
 }
 
-/** This person's stored drafts of this set that nothing reopens (the text or proposal revision changed, or the proposal closed to them), so their words are shown to copy. */
+/** This person's stored drafts of this set that nothing reopens (the text or the proposal's wording changed, or the proposal closed to them), so their words are shown to copy. */
 export function staleDrafts(
   set: Pick<SetSnapshot, "id" | "documents" | "proposals">,
   keys: Iterable<string>,
@@ -241,7 +251,7 @@ export function staleDrafts(
       (p.passedFirst === undefined ? mode !== "edit" || (!p.locked && !p.minorityReport) : mode !== "edit" && mode !== "agree");
     const current =
       set.documents.find((d) => d.id === doc)?.base.sha === sha &&
-      (on === null || set.proposals.some((p) => p.state === "open" && `${p.id}-r${p.revision}` === target && takes(p)));
+      (on === null || set.proposals.some((p) => p.state === "open" && `${p.id}-r${wordedAt(p)}` === target && takes(p)));
     return current ? [] : [{ key, doc, target: on }];
   });
 }

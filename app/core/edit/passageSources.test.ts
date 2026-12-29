@@ -49,7 +49,7 @@ describe("pinning", () => {
   });
   it("only the merge inputs are pinned: everything else a reader may see is the live record's", () => {
     const pins = pinSources(setOf([{ ...B2, comments: [{ by: "Old", body: "x" }] } as unknown as SnapProposal]), {}, ["B"]);
-    expect(Object.keys(pins["B"]!).sort()).toEqual(["blanks", "edits", "revision"]);
+    expect(Object.keys(pins["B"]!).sort()).toEqual(["blanks", "edits", "revision", "wordingFrom"]);
     const live = setOf([
       {
         ...prop("B", 3, [[1, 2, ["b3"]]]),
@@ -146,6 +146,9 @@ describe("accepting a revision", () => {
     expect(got.accepted).toBe(false);
     expect(got.pins).toBe(pins);
     expect(acceptSource(r4, pins, "B", inputsKey(r4.proposals[0]!)).pins["B"]!.revision).toBe(4);
+    // Competing versions related between the review and the acceptance leave what was reviewed as it was.
+    const related = setOf([{ ...r3.proposals[0]!, revision: 4, wordingFrom: 3 }]);
+    expect(acceptSource(related, pins, "B", reviewed).accepted).toBe(true);
   });
   it("cannot accept a source that is gone or withdrawn", () => {
     expect(acceptSource(setOf([]), pins, "B", "x").accepted).toBe(false);

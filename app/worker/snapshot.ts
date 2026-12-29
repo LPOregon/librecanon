@@ -35,6 +35,9 @@ const json = (v: unknown): unknown => JSON.parse(s(v));
 /** (`readRevisions` in worker/read.ts lists these revisions and, on purpose, each Update as well.) Subqueries over `proposals p`: the revision whose wording readers see, and when it last changed (SPEC §7). A patch of the stored snapshot asks them again. */
 export const WORDING_REV =
   "(SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json))))";
+/** The newest revision that did more than relate competing versions: every one after it reads the same (SPEC §5). */
+const WORDING_FROM =
+  "(SELECT MAX(r4.rev) FROM proposal_revisions r4 WHERE r4.set_id = p.set_id AND r4.proposal_id = p.id AND r4.rev <= p.current_rev AND r4.reason <> 'relate')";
 export const REVISED_AT =
   "(SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree'))";
 
@@ -48,7 +51,7 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
-  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
+  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${WORDING_FROM} AS wording_from, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
   `SELECT id, set_id, proposal_id, author_name, CASE WHEN ${SERVED} THEN quote END AS quote, CASE WHEN ${SERVED} THEN body ELSE '' END AS body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id`,
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
@@ -359,6 +362,7 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
     ...opt(p["passed_first"], (passedFirst) => ({ passedFirst })),
     ...(parts.minority && { minorityReport: parts.minority }),
     revision: Number(p["current_rev"]),
+    ...(Number(p["wording_from"] ?? p["current_rev"]) < Number(p["current_rev"]) && { wordingFrom: Number(p["wording_from"]) }),
     wordingRevision: Number(p["wording_rev"] ?? p["current_rev"]),
     ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
     ...opt(p["restated_at"], (restatedAt) => ({ restatedAt })),

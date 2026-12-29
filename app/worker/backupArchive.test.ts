@@ -140,16 +140,15 @@ describe("restore", { timeout: 60_000 }, () => {
         /proposals\[2\] state, status or lock does not match its history/,
       );
     });
+    /** The archive says the committee recommended #D, a declared minority report, after everything else. */
+    const recommend = (c: Archive) => {
+      const events = rowsOf(c, "statusEvents");
+      const decision = events.find((e) => e["event_kind"] === "status" && e["bound_rev"] !== null)!;
+      events.push({ ...decision, id: Math.max(...events.map((e) => Number(e["id"]))) + 1, proposal_id: "D", status_id: "recommended" });
+      Object.assign(find(c, "proposals", { id: "D" }), { status_id: "recommended", lock_state: "decided" });
+    };
     it("must not archive a proposal with a package status as a minority report", async () => {
-      await refused(
-        tampered(a, (c) => {
-          const set = find(c, "sets", { id: "mini" });
-          const config = JSON.parse(String(set["config_json"])) as { statuses: { id: string; in_package?: boolean }[] };
-          config.statuses.find((x) => x.id === "discussing")!.in_package = true;
-          set["config_json"] = JSON.stringify(config);
-        }),
-        /minorityReports\[1\] is a standing recommendation, so it cannot be a minority report/,
-      );
+      await refused(tampered(a, recommend), /minorityReports\[1\] is a standing recommendation, so it cannot be a minority report/);
     });
     it("takes a minority report on its own decision, reconsidered or not, and refuses one that was never decided or is recommended", async () => {
       const own = (b: Archive) => tampered(b, (c) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "D"));
@@ -174,13 +173,7 @@ describe("restore", { timeout: 60_000 }, () => {
       );
       // Recommended is a package status: it is the committee's own report.
       await refused(
-        tampered(own(reopened), (c) => {
-          const config = JSON.parse(String(find(c, "sets", { id: "mini" })["config_json"])) as {
-            statuses: { id: string; in_package?: boolean }[];
-          };
-          config.statuses.find((x) => x.id === "discussing")!.in_package = true;
-          find(c, "sets", { id: "mini" })["config_json"] = JSON.stringify(config);
-        }),
+        tampered(own(reopened), recommend),
         /minorityReports\[1\] is a standing recommendation, so it cannot be a minority report/,
       );
     });

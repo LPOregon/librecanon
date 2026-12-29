@@ -123,7 +123,7 @@
     void $activityChanged;
     return new Set("number" in target && target.number !== undefined ? readActivity(owner, set.id, target.number).left : []);
   });
-  const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
+  const stale = $derived(!!form && (restoredStale || !onWording(record, { sourceRev: form.revision }) || source !== textOf(form.docId)));
   const showSubmit = $derived(!!selected && !choosing && !updating && !stale);
   /** Accepting can wait (`acceptWaits`); offering, previewing and declining do not. */
   const held = $derived(!!acceptWaits(record) && !!form?.suggestion && !form.offer && !form.preview);
@@ -332,7 +332,7 @@
       return;
     }
     origin = highlight.origin;
-    const exact = highlight.revision === record.revision && highlight.source === textOf(highlight.docId);
+    const exact = onWording(record, { sourceRev: highlight.revision }) && highlight.source === textOf(highlight.docId);
     void open(undefined, false, false, highlight.docId, exact ? highlight.bounds : undefined).then(() => {
       if (!exact || !highlight.bounds) {
         query = highlight.query ?? "";
@@ -490,7 +490,7 @@
     const range = selected;
     if (!submission || !range || !canSave) return;
     if (submission.suggestion && (submission.preview || submission.offer)) {
-      const success = (submission.preview ? onPreview : onOffer)?.(submission.suggestion, range, submission.revision);
+      const success = (submission.preview ? onPreview : onOffer)?.(submission.suggestion, range, record.revision);
       if (success) opened = false;
       else await refreshTarget();
     } else if (submission.suggestion) {
@@ -805,12 +805,12 @@
       <h3>Previous target · revision {previousRevision || form.revision}</h3>
       <blockquote>{earlier}</blockquote>
     {/if}
-    {#if held}{@render heldReason()}{:else if form && !form.suggestion && !record.canSuggest}{@render closedReason()}{/if}
+    {#if held}{@render heldReason()}{:else if !form.suggestion && !record.canSuggest}{@render closedReason()}{/if}
     {#if updating || stale}
       <p class="notice" role="status">
         {updating
           ? "Loading the current proposal wording."
-          : form.revision === record.revision
+          : onWording(record, { sourceRev: form.revision })
             ? "The text of this document has changed since you started."
             : `The wording moved from revision ${form.revision} to ${record.revision}.`} Your replacement is still here.
       </p>
@@ -839,8 +839,9 @@
       <p class="meta">
         {set.config.documents.find((doc) => doc.id === selected?.docId)?.title}{location ? ` · ${location}` : ""} · Revision {form.revision}
       </p>
-      <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
-
+      {#if form.suggestion || record.canSuggest}
+        <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
+      {/if}
       {#if form.suggestion && !form.offer && !form.preview}{@render outdated(selected, form.suggestion.replacement)}{/if}
       <form
         id={formId}

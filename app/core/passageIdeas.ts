@@ -112,6 +112,8 @@ export type WordingSuggestion = {
   reviewedAt: string | null;
   appliedRev: number | null;
   offeredId: string | null;
+  /** Written on a document its target does not change, whose text has changed since; absent otherwise. */
+  moved?: true;
 };
 export type PassageRecord = {
   dataVersion: number;
@@ -141,8 +143,10 @@ export type PassageRecord = {
   suggestions: WordingSuggestion[];
 };
 /** Whether a suggestion was written on the wording that stands: only related alternatives (`relate` revisions) may have come since (SPEC §5). */
-export const onWording = (record: Pick<PassageRecord, "wordingFrom" | "revision">, s: Pick<WordingSuggestion, "sourceRev">): boolean =>
-  s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
+export const onWording = (
+  record: Pick<PassageRecord, "wordingFrom" | "revision">,
+  s: Pick<WordingSuggestion, "sourceRev" | "moved">,
+): boolean => !s.moved && s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
 /** Why whoever may accept suggestions can accept none now (SPEC §9); "" when they can. */
 export const acceptWaits = (record: Pick<PassageRecord, "amendmentPending" | "behind">): string =>
   record.behind
@@ -150,14 +154,20 @@ export const acceptWaits = (record: Pick<PassageRecord, "amendmentPending" | "be
     : record.amendmentPending
       ? "This can be accepted once the amendment under consideration is decided."
       : "";
+/** Whether the reader may accept a suggestion now, placed on the wording as it reads (SPEC §9). */
+export const placeable = (record: Pick<PassageRecord, "canEdit" | "amendmentPending" | "behind">): boolean =>
+  record.canEdit && !acceptWaits(record);
 /** Whether the reader is offered to accept `s` as it was written; one on earlier wording is placed on this one first (SPEC §9). */
 export const acceptable = (
   record: Pick<PassageRecord, "canEdit" | "amendmentPending" | "behind" | "wordingFrom" | "revision">,
-  s: Pick<WordingSuggestion, "sourceRev">,
-): boolean => record.canEdit && !acceptWaits(record) && onWording(record, s);
+  s: Pick<WordingSuggestion, "sourceRev" | "moved">,
+): boolean => placeable(record) && onWording(record, s);
 /** Some of an unfiled idea's wording was written on an adopted text that has changed since; `shaOf` gives a document's current hash. */
 export const outdatedIdea = (idea: Pick<IdeaDetail, "draft">, shaOf: (docId: string) => string | undefined): boolean =>
   idea.draft.changes.some((c) => shaOf(c.docId) !== c.baseSha);
+/** A document as the idea's wording leaves it; `adopted` is its adopted text. */
+export const ideaText = (record: Pick<PassageRecord, "idea" | "pendingDraft">, docId: string, adopted: string): string =>
+  (record.pendingDraft ?? record.idea?.draft)?.changes.find((change) => change.docId === docId)?.text ?? adopted;
 /** Whether the reader is offered to file the idea as a proposal (SPEC §9). */
 export const fileable = (
   record: Pick<PassageRecord, "canFile">,

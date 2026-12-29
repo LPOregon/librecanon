@@ -1,6 +1,6 @@
 <script lang="ts">
   import { loadRankings, refusalText, saveWrite } from "../../core/client";
-  import { packageList, reportList } from "../../core/report";
+  import { orderToStore, packageItems, ratifyFirst } from "../../core/report";
   import { session } from "../../core/session";
   import { writeRecovery } from "../../core/state";
   import type { SetSnapshot } from "../../core/snapshot";
@@ -13,7 +13,7 @@
   let { set }: { set: SetSnapshot } = $props();
   const may = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
   // The package only: what is not recommended has no place in the order (SPEC §5).
-  const current = $derived(packageList(set).filter((p) => !p.parentId));
+  const current = $derived(packageItems(set));
   const titles = $derived(new Map(current.map((p) => [p.id, p.title])));
 
   let open = $state(false);
@@ -28,8 +28,10 @@
   let votes = $state<Promise<Ranking[]>>(Promise.resolve([]));
   function sortByRank(rankings: Ranking[]) {
     // Ties keep the chair's draft order, not the saved one.
-    const ids = rankGrid(order, rankings).map((row) => row.id);
-    order = [...ids.filter((id) => toRatify.has(id)), ...ids.filter((id) => !toRatify.has(id))];
+    order = ratifyFirst(
+      current,
+      rankGrid(order, rankings).map((row) => row.id),
+    );
   }
   // Seeded when the sheet opens, not on every snapshot refresh: the chair's reordering is not overwritten under them.
   const show = () => {
@@ -41,7 +43,6 @@
   };
   // Items to ratify always come first (SPEC §5): each part is ordered on its own, so no move crosses from one part to the other.
   const toRatify = $derived(new Set(current.filter((p) => p.passedFirst !== undefined).map((p) => p.id)));
-  const stillOpen = $derived(new Set(reportList(set).map((p) => p.id))); // a closed or withdrawn proposal's place is not kept
   const save = async () => {
     error = null;
     busy = true;
@@ -50,8 +51,7 @@
         post("/api/report-order", {
           set: set.id,
           expected: seenOrder,
-          // What is not in the package keeps its stored place, so the lists that follow it do not lose their order.
-          order: [...order, ...(seenOrder ?? []).filter((id) => !order.includes(id) && stillOpen.has(id))],
+          order: orderToStore(set, order, seenOrder),
         }),
       );
       if (out.kind === "preflight-failed") error = out.message;

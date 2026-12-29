@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { autoTitle } from "../core/autoTitle";
 import { sha256Hex as setSha } from "../core/hash";
 import { buildInterimRecord } from "../core/interim";
+import { acceptable, type PassageRecord } from "../core/passageIdeas";
 import type { Snapshot } from "../core/snapshot";
 import { readStoredZip } from "../test/read-zip";
 import { fingerprint } from "../core/members";
@@ -531,6 +532,81 @@ it("keeps a suggestion on the wording when only alternatives were related since,
   expect(list.ideas[0]).toMatchObject({ suggestion: { replacement: "Allow 50 days." } });
   const accepted = await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 2, action: "accept" });
   expect(accepted.status, await accepted.clone().text()).toBe(201);
+});
+
+it("says a suggestion written straight on the adopted text no longer stands on it once that text has changed", async () => {
+  expect((await capture()).status).toBe(201); // a question: it has no wording of its own, so its page shows the adopted text
+  const body = { target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range: anchor(), replacement: "Allow 50 days." };
+  expect((await call("/api/wording-suggestions", { set: "birthday-party", ...body }, alex)).status).toBe(201);
+  const read = async () => {
+    const record = (await detail()) as unknown as PassageRecord;
+    return { record, suggestion: record.suggestions[0]! };
+  };
+  const before = await read();
+  expect(before.suggestion).not.toHaveProperty("moved");
+  expect(acceptable(before.record, before.suggestion)).toBe(true);
+  const changed = BASE.replace("30 days.", "31 days.");
+  await setDocument(t.db, "birthday-party", "bylaws", changed);
+  const { record, suggestion } = await read();
+  expect(suggestion).toMatchObject({ moved: true });
+  expect(acceptable(record, suggestion)).toBe(false);
+  const accept = (more = {}) =>
+    call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 1, action: "accept", ...more });
+  expect((await accept()).status).toBe(409);
+  // Placed on the text as it now reads, it is taken.
+  expect((await accept({ reviewedRange: { ...anchor(), sha: await setSha(changed) } })).status).toBe(201);
+});
+
+it("says so of an amendment, whose parent changed a document it does not, and never of a document the target changes itself", async () => {
+  const RULES = "# Rules\n\nAlpha.\nBeta.\n";
+  await setDocument(t.db, "birthday-party", "rules", RULES);
+  const file = async (body: Record<string, unknown>) => {
+    const res = await call("/api/propose", { set: "birthday-party", sections: [], ...body }, pat);
+    expect(res.status, await res.clone().text()).toBe(201);
+    return (await json(res)) as { id: string; number: number };
+  };
+  const text = BASE.replace("30 days.", "31 days.");
+  const parent = await file({ title: "Parent", changes: [{ doc: "bylaws", baseSha: await setSha(BASE), text }] });
+  const child = await file({
+    title: "Child",
+    parent: parent.number,
+    changes: [{ doc: "rules", baseSha: await setSha(RULES), text: RULES.replace("Alpha", "Omega") }],
+  });
+  const suggest = (suggestionId: string, docId: string, sha: string, start: number) =>
+    call(
+      "/api/wording-suggestions",
+      {
+        set: "birthday-party",
+        target: { number: child.number },
+        suggestionId,
+        sourceRev: 1,
+        range: { docId, sha, start, end: start + 1 },
+        replacement: "Gamma.",
+      },
+      alex,
+    );
+  const line = text.split("\n").findIndex((l) => l.includes("31 days."));
+  expect((await suggest(FIRST, "bylaws", await setSha(text), line)).status).toBe(201);
+  expect((await suggest(SECOND, "rules", await setSha(RULES.replace("Alpha", "Omega")), 3)).status).toBe(201);
+  const moved = async () => {
+    const record = (await json(await get(`number=${child.number}`, pat))) as unknown as PassageRecord;
+    return Object.fromEntries(record.suggestions.map((s) => [s.range.docId, s.moved ?? false]));
+  };
+  expect(await moved()).toEqual({ bylaws: false, rules: false });
+  const edited = await call(
+    `/api/proposal/${parent.number}/edit`,
+    {
+      set: "birthday-party",
+      expectedRev: 1,
+      title: "Parent",
+      sections: [],
+      alternatives: [],
+      changes: [{ doc: "bylaws", baseSha: await setSha(BASE), text: BASE.replace("30 days.", "32 days.") }],
+    },
+    pat,
+  );
+  expect(edited.status, await edited.clone().text()).toBe(201);
+  expect(await moved()).toEqual({ bylaws: true, rules: false });
 });
 
 it("keeps and re-reviews two suggestions against one revision", async () => {

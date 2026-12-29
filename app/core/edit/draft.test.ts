@@ -19,6 +19,8 @@ import {
   retypable,
   signoutClears,
   staleDrafts,
+  stillWorded,
+  wordedAt,
   unsentDraftAt,
   unsentDrafts,
   workingText,
@@ -358,6 +360,14 @@ describe("staleDrafts", () => {
       [old[3], "bylaws", "9"],
     ]);
     expect(staleDrafts(set([open]), old, undefined)).toEqual([]);
+  });
+  it("reopens a draft typed before competing versions were related, and nothing older", () => {
+    const related = { ...open, revision: 4, wordingFrom: 2 } as SnapProposal;
+    const at = (rev: number) => key(`7-r${rev}`, "x");
+    expect(staleDrafts(set([related]), [at(wordedAt(related)), at(1)], me).map((d) => d.key)).toEqual([at(1)]);
+    expect([1, 2, 3, 4, 5].filter((rev) => stillWorded(related, rev))).toEqual([2, 3, 4]);
+    expect([1, 2, 3].filter((rev) => stillWorded(open, rev))).toEqual([2]);
+    expect(stillWorded(undefined, 1)).toBe(false);
   });
   it("lists a draft of an edit once the proposal is closed to edits, and never a comment's wording", () => {
     const edit = draftKey({

@@ -8,7 +8,7 @@
   import { countOf, otherSide, rollTally, standingDecision, tallyWords } from "../../core/decision";
   import { loadSuggestionActivity } from "../../core/passageClient";
   import { markOwnActivity } from "../../core/proposalActivity";
-  import { goesWith, withdrawWarning } from "../../core/waiting";
+  import { goesWith, replacements, withdrawWarning } from "../../core/waiting";
   import { session } from "../../core/session";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
   import { competingChoices, eligibleStatuses, parentIncludes } from "../../core/proposalView";
@@ -234,16 +234,7 @@
   let wdNote = $state(""); // why someone other than the author acts on their draft
   const wdTakes = $derived(withdrawOpen && wdAction === "withdraw" ? goesWith(set, proposal) : []);
   let wdReplacedBy = $state(""); // kept with the reason
-  /** What may be named as the replacement: open proposals, and an amendment's siblings, that do not go with this one. */
-  const wdReplacements = $derived(
-    set.proposals.filter(
-      (q) =>
-        q.state === "open" &&
-        q.id !== proposal.id &&
-        (q.parentId === undefined || q.parentId === proposal.parentId) &&
-        !wdTakes.some((c) => c.id === q.id),
-    ),
-  );
+  const wdReplacements = $derived(withdrawOpen && wdAction === "withdraw" ? replacements(set, proposal) : []);
   /** The one chosen, while it can still be named. */
   const wdReplacement = $derived(wdReplacements.some((q) => q.id === wdReplacedBy) ? wdReplacedBy : "");
   /** Open suggestions that go too; undefined while they are being read, null when they could not be. */

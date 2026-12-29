@@ -195,6 +195,7 @@ function proposal(p: SnapProposal): SnapProposal {
     ...(p.passedFirst !== undefined && { passedFirst: p.passedFirst }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
     revision: p.revision,
+    ...(p.wordingFrom !== undefined && { wordingFrom: p.wordingFrom }),
     ...(p.wordingRevision !== undefined && { wordingRevision: p.wordingRevision }),
     ...(p.revisedAt !== undefined && { revisedAt: p.revisedAt }),
     ...(p.restatedAt !== undefined && { restatedAt: p.restatedAt }),

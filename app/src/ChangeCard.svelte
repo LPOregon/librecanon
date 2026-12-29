@@ -4,7 +4,7 @@
   import { readFiling, refusalText, saveWrite } from "../core/client";
   import { filedOnSince, listed, reasonHeading, rivalsOf, titleIsOurs, typedText } from "../core/edit/inline";
   import { noBreak, typedTitle } from "./titleBox";
-  import { PROPOSAL_LIMITS } from "../core/edit/draft";
+  import { PROPOSAL_LIMITS, relatedMeanwhile, stillWorded } from "../core/edit/draft";
   import { touchesHunk } from "../core/edit/selection";
   import { cutText } from "../core/format";
   import { linesOfWording, wordingOf } from "../core/edit/split";
@@ -73,6 +73,8 @@
   let checking = $state(false);
   let error = $state<string | null>(null);
   let refusedStale = $state(false);
+  /** The last save was refused only because competing versions were related; `stale` takes over once the wording itself moves. */
+  let related = $state(false);
   let unconfirmed = $state(false);
   let retitling = $state(false);
   const title = $derived(draftTitle(set, d, p));
@@ -191,7 +193,9 @@
   $effect(() => {
     if ($writeRecovery === null) unconfirmed = false;
   });
-  const problem = $derived(unconfirmed ? "The result could not be confirmed. Check the record before trying again." : error);
+  const problem = $derived(
+    unconfirmed ? "The result could not be confirmed. Check the record before trying again." : related && stale ? null : error,
+  );
   const off = $derived(
     busy ||
       signedOut ||
@@ -311,8 +315,10 @@
     notThere = undefined;
     busy = true;
     error = null;
+    related = false;
     unconfirmed = false;
     const sentOn = draft.target?.id;
+    const sentRev = p?.revision;
     let id = how === "idea" ? draft.filingKey! : (p?.id ?? "");
     const epoch = sessionEpoch();
     try {
@@ -332,10 +338,19 @@
         // sign-in changed on the way: that send may have landed.
         if (fresh && sessionEpoch() === epoch) patch({ filingKey: undefined });
       } else {
-        refusedStale = ["stale-base", "stale-revision", "stale-suggestion"].includes(out.refusal.error);
+        const why = out.refusal.error;
+        if (why === "stale-revision") await refreshSnapshot().catch(() => {});
+        const now = snapshot
+          .get()
+          ?.sets.find((s) => s.id === set.id)
+          ?.proposals.find((x) => x.id === sentOn);
+        // Only competing versions were related since this page last read: the words still fit, and go once more (SPEC §5).
+        related = why === "stale-revision" && !!now && now.revision !== sentRev && stillWorded(now, draft.target!.revision);
+        refusedStale = !related && ["stale-base", "stale-revision", "stale-suggestion"].includes(why);
         // Signed out has its own line below, with the way back in.
         if (out.refusal.error === "signed-out") session.set(null);
         else if (out.refusal.error === "stale-suggestion") error = `#${sentOn} changed while you were typing. Your words are kept.`;
+        else if (related) error = relatedMeanwhile(sentOn!);
         else if (how === "idea" && out.refusal.error === "conflict") {
           patch({ filingKey: undefined });
           error = "An earlier wording of this already reached the chair. Press Suggest only to send these words as well.";

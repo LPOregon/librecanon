@@ -21,6 +21,29 @@ planned, and the only deployed instance is the operator's sandbox (§15 Dev/test
   test fixtures.
 - **License.** **0BSD**, for the engine code only; texts and seed data belong to their organizations.
 
+## Objective
+
+A committee amending its bylaws or platform does the whole job in LibreCanon, from a member's
+question about a passage to the wording the committee recorded, and prefers it to the shared
+document it uses now.
+
+- **For whom.** A small committee working informally, between meetings and during them: members
+  and a chair who sign in with an emailed code, and an organization that runs its own instance
+  on Cloudflare's free plan without a repository or a developer.
+- **What it must win on.** Two things a shared document cannot do: every comment is filed under
+  the proposal it is about, and a reader can see how the text would read with any combination of
+  proposals they choose (§1 Document first).
+- **What it must not lose on.** A newcomer's first minute: land on the text, see every change
+  where it applies, click and type (§1 First-minute test).
+- **Not the objective.** Conflict handling as the pitch, enforcing parliamentary procedure, or
+  live co-typing.
+
+Where a section is silent or ambiguous, this decides.
+A section that works against it is a defect in the spec, to be raised and changed, not built
+around.
+It does not override §20 or the merge rules of §6.
+If the stop rule (§1) is met, the objective narrows as that rule says.
+
 ## 1. Problem
 
 The Oregon committee works in a Google Doc. Each proposal restates whole sections with inline
@@ -472,7 +495,8 @@ statuses:
 ```
 
 - `applies_to`: a proposal has `parent_id IS NULL`, an amendment has `parent_id IS NOT NULL`.
-- Flags, each optional: `default` (the status a new item starts in; one per kind), `in_package` (initial
+- Flags, each optional: `default` (the status a new item starts in, and a reopened decision goes back to; one
+  per kind, and never `decided`, `in_package` or `enables_fold`: nothing is settled there), `in_package` (initial
   package placement for Select recommended and the Notice, subject to a later placement vote, below),
   `carry_forward` (New term offers to carry these into the next cycle, §19) and `enables_fold` (an amendment
   in it can be folded into its proposal, below).
@@ -1182,7 +1206,11 @@ note?, was?}`:
   - **Not a wording revision.** The chair's change appends a revision, reason `relate`, that copies the
     current one with only `alternatives_json` changed. An open wording suggestion, a decision or consideration
     sheet, or an agreed-wording sheet opened on the revision before it is still current, since only `relate`
-    revisions lie between. Sending the alternatives already recorded writes nothing.
+    revisions lie between. So is wording being typed on it as a suggestion, an amendment or the author's own
+    edit, and an answer to a suggestion (accept, decline, put to the committee). An edit writes the alternatives
+    back, so it names the revision they were read at, and one from a browser that has not read the change is
+    refused `409 stale-revision`. The snapshot's `wordingFrom` is the oldest revision that reads the same: a
+    draft is kept under it. Sending the alternatives already recorded writes nothing.
   - **On the page.** A proposal page's **Competing versions** section, under its wording, shows those declared
     on either side, each with its own wording; a minority report answering it and, on a minority report, the
     proposal it answers are listed apart under **Minority report**. A hard conflict is said under the page's
@@ -1609,6 +1637,7 @@ type Snapshot = {
       passedFirst?: string;            // §5, §19: carried to be ratified; its wording is locked
       minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };  // declared the minority report for proposal `for` (§5); declaredBy absent for an import
       revision: number;                // current_rev: the revision readers see (§5)
+      wordingFrom?: number;            // the oldest revision reading the same, when only `relate` revisions came since (§5)
       revisedAt?: string;              // created_at of the newest revision whose reason is edit, fold or agree (never rebase); absent if never revised
       wordingRevision?: number;        // the newest revision whose wording changed
       restatedAt?: string;             // created_at of the newest rebase revision since the wording last changed (§5); absent if none
@@ -1942,7 +1971,8 @@ Rules for every write:
     again.
 - **Filing keys.** Each motion uses the ordinary `POST /api/propose` transaction. An optional lowercase UUID
   v4 `filingKey` identifies that request within its set and author.
-  - Keyed amendments include the pinned `parentRev` and check it alongside the base and ancestor guards.
+  - Keyed amendments include the pinned `parentRev` and check it alongside the base and ancestor guards; only
+    `relate` revisions of the parent may lie after it (§5).
   - The proposal and hashes of the filing key and request JSON commit together. A matching retry returns the
     original ID, number and filing revision without writing or scheduling review again. Different content
     under a used key returns `409 filing-key-used`.
@@ -3224,7 +3254,9 @@ characters outside the target.
   Words typed before then stay within reach, to copy or discard, with the reason they cannot be sent.
 - **When the source moves.** Concurrent suggestions retain their individual source wording. When the source
   changes during composition or review, retain unsent replacement wording, identify the earlier target and
-  require a fresh comparison and explicit review against the current target.
+  require a fresh comparison and explicit review against the current target. A suggestion on a document its
+  target does not itself change (an idea with no wording yet, say) is marked `moved` in the private record once
+  that document's text changes, and is likewise placed on the current text before it can be accepted.
 - **Other ways to use one.** Pending suggestions can open an amendment preview and retain their provenance
   when offered. The chair can open a suggestion in the wording preview and record the agreed wording (§5,
   Record as agreed wording); opening the preview does not record agreement. A used suggestion reads “Used in
@@ -4644,7 +4676,7 @@ There is no template repository: `SETUP.md` plus the npm package give an organiz
 
 There is no configuration file. Instance settings live in the `instance_settings` row and the
 `sets` table, edited by an admin in the Admin screen and validated before saving (sentence and
-blank-line invariants, id charsets, one default status per kind); a refused save names the
+blank-line invariants, id charsets, one default status per kind, which carries no result, §5); a refused save names the
 reason and keeps the previous state. An admin's change never touches secrets or engine code.
 The snapshot carries the instance's `revision` (`data_version`); the app never hardcodes instance values.
 

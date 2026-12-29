@@ -1244,6 +1244,132 @@ test("exact wording suggestion and proposal activity across two sessions", async
   }
 });
 
+test("words typed on a proposal are still taken after the chair relates a competing version meanwhile", async ({
+  browser,
+  request,
+}, info) => {
+  test.setTimeout(90_000);
+  const [AUTHOR, PEER, CHAIR] = ["author", "peer", "chair"].map((who) => `relate-${who}-${info.repeatEachIndex}@e2e.example`) as [
+    string,
+    string,
+    string,
+  ];
+  // A set of its own: in the shared one other tests' proposals change the same lines, and the Text screen then draws neither in line.
+  const set = `relate-national-${info.repeatEachIndex}`;
+  const config = read("texts/lp-national/config.yml").replace(/^id: .*$/m, `id: ${set}`);
+  const files = {
+    "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"),
+    "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md"),
+  };
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
+  for (const [email, name, role] of [
+    [AUTHOR, "Relate Author", "member"],
+    [PEER, "Relate Peer", "member"],
+    [CHAIR, "Relate Chair", "chair"],
+  ] as const) {
+    sql(
+      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email)}', '${name}', 0, '2026-11-22T00:00:00Z')`,
+    );
+    sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email)}', '${set}', '${role}')`);
+  }
+  const headers = { "cf-access-jwt-assertion": await tokenFor(request, AUTHOR) };
+  const snap = await (await request.get("/api/snapshot", { headers })).json();
+  const doc = snap.sets.find((s: { id: string }) => s.id === set).documents.find((d: { id: string }) => d.id === "bylaws");
+  // Two places, so that the Text screen shows both changes in line; the chair may relate any two.
+  const filed = async (word: string, at: number) => {
+    const text = doc.base.text
+      .split("\n")
+      .map((line: string, i: number) => (i === at ? `Meet within ${word} days.` : line))
+      .join("\n");
+    const changes = [{ doc: doc.id, baseSha: doc.base.sha, text }];
+    const res = await post(request, AUTHOR, "/api/propose", { set, title: `Within ${word}`, sections: [], changes });
+    expect(res.status(), await res.text()).toBe(201);
+    return (await res.json()) as { id: string; number: number };
+  };
+  const [first, second] = [await filed("thirty", 6), await filed("sixty", 10)];
+  const onPage = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+  const onText = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+  const onFull = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+  const [ownText, ownFull] = [
+    await browser.newPage({ baseURL: "http://127.0.0.1:8788" }),
+    await browser.newPage({ baseURL: "http://127.0.0.1:8788" }),
+  ];
+  try {
+    await as(onPage, PEER);
+    await onPage.goto(`/#/${set}/p/${first.id}`);
+    await onPage.getByRole("button", { name: "Suggest wording", exact: true }).first().click();
+    const sheet = onPage.getByRole("dialog", { name: "Suggest wording" });
+    await sheet.getByLabel("Replacement wording").fill("Meet within forty days.");
+
+    // The author's own edits: in the full editor, and on the Text screen, once on a page that will not have read the chair's change.
+    await as(ownFull, AUTHOR);
+    await ownFull.goto(`/#/${set}/p/${second.id}`);
+    await recordAction(ownFull, "Edit");
+    const editor = ownFull.getByRole("dialog", { name: `Edit #${second.id}` });
+    await editor.getByLabel("Your wording").first().fill("Meet within seventy days.");
+
+    for (const page of [onText, onFull, ownText]) {
+      await as(page, page === onText ? PEER : AUTHOR);
+      await page.goto(`/#/${set}/text`);
+      await page.locator(`.doc ins[data-owners="${first.id}"]`).first().click();
+      await page.getByRole("textbox", { name: "Wording of this paragraph" }).fill("Meet within fifty days.");
+    }
+
+    // Each page has read the new revision before its words are sent; listened for first, or a read made at once would be missed.
+    const rereads = [onPage, onText, onFull, ownFull].map((page) =>
+      page.waitForResponse(async (r) => {
+        if (!r.url().includes("/api/snapshot") || r.status() !== 200) return false;
+        const fresh = (await r.json()).sets.find((s: { id: string }) => s.id === set);
+        return fresh.proposals.find((p: { id: string }) => p.id === first.id).revision === 2;
+      }),
+    );
+    for (const [of, to] of [
+      [second, first],
+      [first, second],
+    ] as const) {
+      const related = await post(request, CHAIR, `/api/proposal/${of.number}/alternatives`, { set, expectedRev: 1, alternatives: [to.id] });
+      expect(related.status(), await related.text()).toBe(201);
+    }
+    // A read that is not yet due is skipped, so the focus comes again until one is made.
+    const nudge = setInterval(() => {
+      for (const page of [onPage, onText, onFull, ownFull])
+        void page.evaluate(() => window.dispatchEvent(new Event("focus"))).catch(() => {});
+    }, 500);
+    await Promise.all(rereads).finally(() => clearInterval(nudge));
+
+    await sheet.getByRole("button", { name: "Save suggested wording" }).click();
+    await expect(onPage.getByText("Suggested wording saved. Only people on the committee can see it.")).toBeVisible();
+    const card = onText.getByRole("region", { name: "Your change" });
+    await expect(card.getByText("changed while you were typing")).toHaveCount(0);
+    // Without the author's name where an earlier test left the instance redacted.
+    await card.getByRole("button", { name: /^Suggest( to .+)?$/ }).click();
+    await expect(onText.getByText(/^Sent( to .+)?\.$/)).toBeVisible();
+    // The full editor carries the same words on.
+    await onFull.getByRole("region", { name: "Your change" }).getByRole("button", { name: "Open in the full editor" }).click();
+    await expect(onFull.getByRole("textbox", { name: /^Your wording/ }).first()).toHaveValue("Meet within fifty days.");
+
+    // An author's save writes the competing versions back: the chair's stay.
+    await editor.getByRole("button", { name: "Save edit" }).click();
+    await expect(editor).toHaveCount(0);
+    const own = ownText.getByRole("region", { name: "Your change" });
+    await own.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(own.getByRole("alert")).toContainText(`Competing versions of #${first.id} were changed meanwhile.`);
+    await own.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(own).toHaveCount(0);
+    const after = (await (await request.get("/api/snapshot", { headers })).json()).sets.find((s: { id: string }) => s.id === set);
+    const now = (id: string) => after.proposals.find((p: { id: string }) => p.id === id);
+    expect(now(first.id)).toMatchObject({ revision: 3, alternatives: [second.id] });
+    expect(now(second.id)).toMatchObject({ revision: 3, alternatives: [first.id] });
+    expect(JSON.stringify([now(first.id).edits, now(second.id).edits])).toMatch(/fifty.*seventy/);
+  } finally {
+    await onPage.close();
+    await onText.close();
+    await onFull.close();
+    await ownText.close();
+    await ownFull.close();
+  }
+});
+
 test("publishes and compares a Draft, Final and Supplement on the real Worker", async ({ page, browser, request }, testInfo) => {
   test.setTimeout(90_000);
   const set = "publication";

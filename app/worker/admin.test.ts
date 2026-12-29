@@ -251,10 +251,7 @@ describe("import-set", () => {
     const before = await version();
     const dropped = await importSet(
       mini({
-        config: MINI.replace("  - { id: pending, label: Pending, applies_to: [amendment], default: true }\n", "").replace(
-          "[amendment], decided",
-          "[amendment], default: true, decided",
-        ),
+        config: MINI.replace("{ id: pending, label: Pending,", "{ id: filed, label: Filed,"),
       }),
     );
     expect(dropped.status).toBe(400);
@@ -380,9 +377,10 @@ describe("import-set", () => {
       await seed(SEED);
       const moved = MINI.replace(
         "{ id: pending, label: Pending, applies_to: [amendment], default: true }",
-        "{ id: pending, label: Pending, applies_to: [amendment] }",
-      ).replace("applies_to: [amendment], decided: true", "applies_to: [amendment], default: true, decided: true");
-      expect((await importSet(mini({ config: moved }))).status).toBe(400);
+        "{ id: pending, label: Pending, applies_to: [amendment] }\n  - { id: filed, label: Filed, applies_to: [amendment], default: true }",
+      );
+      const res = await importSet(mini({ config: moved }));
+      expect([res.status, await listed(res)]).toEqual([400, expect.stringMatching(/pending\/draft would read as filed\/draft/)]);
     });
     it("takes a change of wording, and a document replaced, as they are", async () => {
       await decide();
@@ -817,18 +815,6 @@ describe("seed", () => {
   it("refuses a minority_report on an amendment, and writes nothing", async () => {
     await importSet(mini());
     const res = await seed(SEED + '    minority_report: { for: "A" }\n');
-    expect(res.status).toBe(400);
-    expect(JSON.stringify(await json(res))).toContain("minority_report");
-    expect(await count("proposals")).toBe(0);
-  });
-
-  it("refuses a minority_report seeded in a package status, and writes nothing", async () => {
-    const packed = MINI.replace(
-      "{ id: discussing, label: Discussing, applies_to: [proposal], default: true }",
-      "{ id: discussing, label: Discussing, applies_to: [proposal], default: true, in_package: true }",
-    );
-    await importSet({ config: packed, files: { "bylaws.md": TEXT } });
-    const res = await seed(SEED + B + '    minority_report: { for: "A" }\n');
     expect(res.status).toBe(400);
     expect(JSON.stringify(await json(res))).toContain("minority_report");
     expect(await count("proposals")).toBe(0);

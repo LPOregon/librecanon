@@ -124,6 +124,21 @@ export function packageList(set: SetSnapshot): SnapProposal[] {
   return [...tops.flatMap((t) => [t, ...under(t)]), ...kids.filter((k) => !placed.has(k.id))];
 }
 
+/** What the committee puts in order and ranks (SPEC §5): the package's top-level items. */
+export const packageItems = (set: SetSnapshot): SnapProposal[] => packageList(set).filter((p) => !p.parentId);
+
+/** `ids` with the items to ratify first (SPEC §5); each part keeps its own order. */
+export function ratifyFirst(items: readonly SnapProposal[], ids: string[]): string[] {
+  const first = new Set(items.filter((p) => p.passedFirst !== undefined).map((p) => p.id));
+  return [...ids.filter((id) => first.has(id)), ...ids.filter((id) => !first.has(id))];
+}
+
+/** The report order to store for the package as `order`: what is not in it keeps its place in `stored`, while it is still open. */
+export function orderToStore(set: SetSnapshot, order: string[], stored: string[] | null): string[] {
+  const open = new Set(reportList(set).map((p) => p.id));
+  return [...order, ...(stored ?? []).filter((id) => !order.includes(id) && open.has(id))];
+}
+
 /** Open top-level proposals the committee decided and left out of the package (not recommended), in report order: the Report closes with them, title, result, count and reason. */
 export function notRecommended(
   set: SetSnapshot,

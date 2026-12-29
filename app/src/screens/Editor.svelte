@@ -105,7 +105,10 @@
     retypable,
     newChanges,
     ownParent,
+    relatedMeanwhile,
+    stillWorded,
     thirdDegreeWarning,
+    wordedAt,
     workingText,
   } from "../../core/edit/draft";
   import { editorPreviewContext, type PreviewScope } from "../../core/edit/context";
@@ -266,7 +269,7 @@
       owner: draftOwner ?? "",
       set: set.id,
       doc: seed.docId,
-      target: proposal ? `${proposal.id}-r${proposal.revision}` : parent ? `${parent.id}-r${parent.revision}` : "adopted",
+      target: proposal ? `${proposal.id}-r${wordedAt(proposal)}` : parent ? `${parent.id}-r${wordedAt(parent)}` : "adopted",
       mode,
       start: seed.start,
       end: seed.end,
@@ -392,7 +395,7 @@
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
-  /** The first passage this opened on, as stored: read once, since `draftKeyOf` follows the proposal's revision and that can change under an open sheet. */
+  /** The first passage this opened on, as stored: read once, since `draftKeyOf` follows the revision of the wording and that can change under an open sheet. */
   const openedKey = untrack(() => open.passages[0] && draftKeyOf(open.passages[0]));
   const persist = (p: Passage) => {
     if (accepted || elsewhere || motions || motionsInvalid || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
@@ -530,7 +533,7 @@
   const pinnedMotionTarget = JSON.stringify(
     Object.keys(lineagePins)
       .sort()
-      .map((id) => [id, lineagePins[id]!.revision]),
+      .map((id) => [id, wordedAt(lineagePins[id]!)]),
   );
   let motionsTarget = $state(untrack(() => restored?.motionTarget ?? (openedParent ? undefined : pinnedMotionTarget)));
   let editorAlive = true;
@@ -931,14 +934,14 @@
     if (!p) return undefined;
     if (open.idea) return p;
     const live = liveSet.proposals.find((x) => x.id === p.id);
-    if (open.suggestionOffer && p === parent) return live && undecided(live) && live.revision === p.revision ? p : undefined;
+    if (open.suggestionOffer && p === parent) return undecided(live) && stillWorded(live, p.revision) ? p : undefined;
     return live;
   };
   const stale = $derived(
     passages.some(
       (p) => p.seed.baseSha !== undefined && liveSet.documents.find((d) => d.id === p.seed.docId)?.base.sha !== p.seed.baseSha,
     ) ||
-      (proposal !== undefined && liveTarget(proposal)?.revision !== openedRevision) ||
+      (proposal !== undefined && !stillWorded(liveTarget(proposal), openedRevision!)) ||
       (agreeing && openedUndecided && !undecided(liveTarget(proposal))) ||
       (open.idea !== undefined && open.idea.currentRevision() !== openedRevision) ||
       (parent !== undefined && liveTarget(parent) === undefined) ||
@@ -1182,8 +1185,14 @@
   const motionStale = $derived(
     stale ||
       motionsTarget !== pinnedMotionTarget ||
-      (openedParent !== undefined && liveTarget(openedParent)?.revision !== openedParent.revision) ||
-      Object.entries(lineagePins).some(([id, pin]) => liveSet.proposals.find((p) => p.id === id)?.revision !== pin.revision),
+      (openedParent !== undefined && !stillWorded(liveTarget(openedParent), openedParent.revision)) ||
+      Object.entries(lineagePins).some(
+        ([id, pin]) =>
+          !stillWorded(
+            liveSet.proposals.find((p) => p.id === id),
+            pin.revision,
+          ),
+      ),
   );
   const motionParentBehind = $derived(blockingParent(openedParent && liveTarget(openedParent)));
   const remainingMotions = $derived(motions?.filter((row) => !row.filed).length ?? 0);
@@ -1919,6 +1928,11 @@
         (proposal ? proposal.title : parent ? amendmentTitleFor(parent.id, firstFiled ?? first) : fallback || "Proposed change");
       // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
       if (proposal) {
+        // The save writes back the competing versions this browser holds, so it names the revision they are of. Taken before anything is
+        // awaited: a read landing meanwhile may bring wording nobody here has seen, which must be refused and not written over.
+        const now = liveTarget(proposal);
+        const held = now && stillWorded(now, openedRevision!) ? now : { revision: openedRevision, alternatives: proposal.alternatives };
+        const { revision: expectedRev, alternatives } = held;
         const changes = await editChanges(set, proposal, edited);
         if (agreeing) {
           // The chair's record of what the committee agreed: wording, blanks and a title they changed; the explanation and the rest carry over (SPEC §5).
@@ -1949,11 +1963,11 @@
         }
         return post(open.idea ? `/api/passage-ideas/${open.idea.ideaId}/edit` : `/api/proposal/${proposal.number}/edit`, {
           set: set.id,
-          expectedRev: openedRevision,
+          expectedRev,
           title: name,
           sections: written,
           ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
-          alternatives: proposal.alternatives,
+          alternatives,
           ...(proposal.condition !== undefined && { condition: proposal.condition }),
           changes,
         });
@@ -2024,6 +2038,7 @@
       return true;
     };
     const epoch = sessionEpoch();
+    const sentRev = liveTarget(proposal)?.revision;
     try {
       const out = await saveWrite(
         request,
@@ -2071,11 +2086,14 @@
           // The record moved under the editor: read it before Save is live again, so the fields lock and the notice says why.
           if (["locked", "amendment-pending"].includes(out.refusal.error))
             await refreshSnapshot().catch(() => (refusedLocked = out.refusal.error === "locked"));
+          else if (out.refusal.error === "stale-revision") await refreshSnapshot().catch(() => {});
           // The lock notice says the same sentence: one copy.
           error =
             locked && out.refusal.error === "locked"
               ? null
-              : `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
+              : out.refusal.error === "stale-revision" && proposal && !stale && liveTarget(proposal)?.revision !== sentRev
+                ? relatedMeanwhile(proposal.id)
+                : `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
           break;
         case "uncertain":
           recoveryNote = true;

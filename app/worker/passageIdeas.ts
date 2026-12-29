@@ -278,16 +278,21 @@ function dispositionOf(
   return row.reviewed_at !== null ? "dismissed" : "open";
 }
 
-/** Whether wording, or wording it amends, was written on a text that has changed since (SPEC §5). An open page asks every few seconds, so
- *  only an amendment reads and hashes the texts it is written on. */
-async function isBehind(db: D1, set: string, parentId: string | null, changes: Draft["changes"]): Promise<boolean> {
+/** The text each document would be written on now, by hash, and whether wording, or wording it amends, was written on another (SPEC §5).
+ *  An open page asks every few seconds, so only an amendment reads and hashes the texts it is written on. */
+async function basesNow(
+  db: D1,
+  set: string,
+  parentId: string | null,
+  changes: Draft["changes"],
+): Promise<{ behind: boolean; shas: Map<string, string> }> {
   if (parentId !== null) {
-    const bases = await chainBases(db, set, parentId);
-    return bases.behind || changes.some((c) => bases.expected.get(c.docId) !== c.baseSha);
+    const { behind, expected } = await chainBases(db, set, parentId);
+    return { behind: behind || changes.some((c) => expected.get(c.docId) !== c.baseSha), shas: expected };
   }
   const { results } = await db.prepare("SELECT id, sha FROM documents WHERE set_id = ?").bind(set).all<{ id: string; sha: string }>();
   const shas = new Map(results.map((d) => [d.id, d.sha]));
-  return changes.some((c) => shas.get(c.docId) !== c.baseSha);
+  return { behind: changes.some((c) => shas.get(c.docId) !== c.baseSha), shas };
 }
 
 export async function readPassageIdeas(request: Request, deps: ReadDeps): Promise<Response> {
@@ -418,7 +423,11 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     const canSuggest = row.state === "open" && row.lock_state !== "decided" && row.passed_first === null && row.declared === 0;
     const draft = storedDraft(row);
     // What the writes check too (worker/wordingSuggestions.ts), so none is offered that they would refuse.
-    const behind = (canSuggest || canEdit) && (await isBehind(db, set, row.parent_id, draft.changes));
+    const now = canSuggest || canEdit ? await basesNow(db, set, row.parent_id, draft.changes) : undefined;
+    const behind = now?.behind === true;
+    // Written on a document this wording leaves alone, so no revision says that its text has changed.
+    const moved = (s: SuggestionRow) =>
+      now !== undefined && !draft.changes.some((c) => c.docId === s.doc_id) && now.shas.get(s.doc_id) !== s.source_sha;
     const result: PassageRecord = {
       dataVersion: auth.dataVersion,
       idea: ideaDetail,
@@ -446,7 +455,10 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       ...(row.idea_id !== null && row.proposer_fingerprint === print && { mine: true as const }),
       canSuggest: canSuggest && !behind,
       replies: internalReplies?.results as unknown as IdeaReply[],
-      suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
+      suggestions: (suggestions?.results as unknown as SuggestionRow[]).map((s) => ({
+        ...viewSuggestion(s),
+        ...(moved(s) && { moved: true as const }),
+      })),
     };
     return json(result);
   } catch {

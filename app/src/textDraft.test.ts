@@ -93,6 +93,13 @@ test("the revision sent is the one the field was opened on, not the newest", asy
   expect((await sent(draft({ mode: "amend" }), "amend", newer))[1]["parentRev"]).toBe(3);
 });
 
+test("an author's save names the revision its competing versions are of, while that reads as it did, else the one it was opened on", async () => {
+  const save = async (p: Partial<SnapProposal>) => (await sent(draft({ mode: "edit" }), "save", { ...parent, ...p }))[1];
+  const related = { revision: 4, alternatives: ["9"] };
+  expect(await save({ ...related, wordingFrom: 3 })).toMatchObject({ expectedRev: 4, alternatives: ["9"] });
+  expect(await save(related)).toMatchObject({ expectedRev: 3 });
+});
+
 test("agreed wording is dated on the chair's own day, never left to the Worker's UTC one", async () => {
   const [path, body] = await sent(draft({ mode: "agree" }), "agree", parent);
   expect(path).toBe("/api/proposal/7/agree");

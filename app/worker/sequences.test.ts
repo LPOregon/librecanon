@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { amendable, stepOf, votedBelow } from "../core/chairStep";
+import { amendable, askable, stepOf, votedBelow } from "../core/chairStep";
 import { isDecided, placementOf, standingDecision } from "../core/decision";
 import { freezeEdition, nextEditionSlug, publishableMinority } from "../core/edition";
 import { buildFileText, effectiveText, newBaseText, retypable } from "../core/edit/draft";
@@ -15,19 +15,34 @@ import { spliceRange } from "../core/edit/split";
 import { applySuggestion } from "../core/edit/suggestionTarget";
 import { sha256Hex } from "../core/hash";
 import { splitlines } from "../core/merge/merge";
+import { rankGrid, rankingDraft, rankingList, rankingVote } from "../core/ranking";
 import { redactSnapshot } from "../core/redact";
 import { fingerprint } from "../core/members";
 import { declarable, isNoChange } from "../core/minority";
-import { undoable } from "../core/meeting";
+import { agendaOf, undoable } from "../core/meeting";
 import { closeRows, ratifyStatuses } from "../core/newTerm";
-import { acceptable, acceptWaits, fileable, onWording, type IdeaSummary, type PassageList, type PassageRecord } from "../core/passageIdeas";
+import {
+  acceptable,
+  placeable,
+  fileable,
+  ideaText,
+  onWording,
+  type IdeaSummary,
+  type PassageList,
+  type PassageRecord,
+} from "../core/passageIdeas";
 import { offersOn, type Offered } from "../core/proposalActions";
-import { competingChoices, eligibleStatuses, reopensAbove } from "../core/proposalView";
-import { leftOut, notRecommended, packageList, proposalEntry, reportList } from "../core/report";
+import { competingChoices, eligibleStatuses, reopensAbove, replacedBy } from "../core/proposalView";
+import { leftOut, notRecommended, orderToStore, packageItems, packageList, proposalEntry, ratifyFirst, reportList } from "../core/report";
 import { isWithdrawn } from "../core/select";
 import { mayComment, mayPropose, type Session } from "../core/session";
 import type { RationaleView, SetSnapshot, Snapshot, SnapProposal } from "../core/snapshot";
 import { text } from "../core/testgen";
+import { behindCount, updateAll } from "../core/updateAll";
+import { replacements } from "../core/waiting";
+import type { Ranking } from "../core/ranking";
+import type { RankingsView } from "../core/client";
+import type { ReviewConfig, ReviewView } from "../core/review";
 // @ts-expect-error: a plain script, shared with start.mjs
 import { ADMIN_EMAIL, KEY as SERVER_KEY } from "../e2e/backend/constants.mjs";
 import type { AccessClient } from "./access";
@@ -89,7 +104,19 @@ const access: AccessClient = {
 };
 const kit = writeKit(() => t.db);
 // Named, so writes patch the stored snapshot (worker/stored.ts) as they do once deployed.
-const deps = () => kit.deps({ access: () => access, engine: "sequences" });
+const deps = () => kit.deps({ access: () => access, engine: "sequences", ...reviewer, background: (work) => void later.push(work) });
+
+/** The machine review's model endpoint: whether it answers, and the reviews an automatic run left to finish. */
+let answers = true;
+const later: Promise<unknown>[] = [];
+const REVIEWS = { baseUrl: "https://llm.example.com/v1", key: "a-key" };
+const reviewer = {
+  review: REVIEWS,
+  outbound: async () =>
+    answers
+      ? Response.json({ choices: [{ message: { role: "assistant", content: "No problems found." } }] })
+      : new Response("no", { status: 500 }),
+};
 
 async function addPerson(p: Person) {
   await addMember(t.db, { fingerprint: await fingerprint(p.email, KEY), name: p.name, admin: !!p.admin, roles: { [SET]: p.role } });
@@ -349,6 +376,7 @@ async function send(model: Model, kind: string, offers: Offer[], pick: number): 
   const folding = before?.proposals.find((p) => p.id === o.on);
   const res = await kit.call(o.path, o.body, o.as, deps());
   const answer = await res.text();
+  await Promise.all(later.splice(0));
   // SPEC §5: Fold in may answer `409 fold-conflict` when the adopted text moved under both, the proposal still behind.
   const conflict =
     !!before?.proposals.find((p) => p.id === folding?.parentId)?.behind && res.status === 409 && answer.includes('"fold-conflict"');
@@ -394,6 +422,13 @@ const adopt = (at: number, replace: boolean) =>
     await send(m, "adopt", [{ as: chairEmail, label: "import a changed text", path: "/api/admin/import-document", body }], 0);
   });
 
+/** The committee settings a form was filled from, sent back so that a save over newer ones is refused. */
+const committeeRead = ({ cycle, convention, committee_rules }: SetSnapshot["config"]) => ({
+  cycle,
+  ...(convention !== undefined && { convention }),
+  ...(committee_rules !== undefined && { committee_rules }),
+});
+
 /** NewTerm.svelte offers one of two things: close the cycle, or, once closed, clear its roles. */
 const newTerm = (flip: number) =>
   new Command("newTerm", [flip], async (m) => {
@@ -409,14 +444,15 @@ const newTerm = (flip: number) =>
     const body = {
       set: SET,
       expectedDataVersion: snap.revision,
-      expected: { cycle: c.cycle },
+      expected: committeeRead(c),
       cycle: String(Number(c.cycle) + 1),
       convention: null,
       rows: rows.map((r) => {
         const passed = set.proposals.find((p) => p.number === r.number)?.passedFirst !== undefined;
         // "It passed the first of the two votes it needs" (NewTerm.svelte): ticked for some carried rows, kept once ticked.
         const ratify = r.outcome === "carry" && (passed || !!((flip >> ((r.number % 15) + 15)) & 1));
-        return ratify ? { ...r, ratifyStatus: ratifyStatuses(set)[0]!.id } : r;
+        const status = ratifyStatuses(set)[0]?.id;
+        return ratify && status ? { ...r, ratifyStatus: status } : r;
       }),
       date: DAY,
     };
@@ -424,20 +460,30 @@ const newTerm = (flip: number) =>
     m.uncleared = (done!["receipt"] as { id: string }).id;
   });
 
-/** Clears the roles and seats the same committee again, as one step: a committee with no roles has nothing to offer. */
-async function clearRoles(m: Model, transition: string) {
-  const call = async (body: Record<string, unknown>) => {
-    const res = await kit.call("/api/members", { set: SET, ...body }, chairEmail, deps());
-    expect(res.ok, `${String(body["action"])} refused ${res.status} ${await res.text()}\n${m.log.join("\n")}`).toBe(true);
-  };
-  m.log.push("chair: clear the roles and seat the committee again");
-  await call({ action: "clear-set", expectedDataVersion: (await snapshot()).revision, transition });
+/** A request of the admin's that must be taken. */
+async function must(m: Model, path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = await kit.call(path, { set: SET, ...body }, chairEmail, deps());
+  const said = await res.text();
+  expect(res.ok, `${path} ${String(body["action"] ?? "")} refused ${res.status} ${said}\n${m.log.join("\n")}`).toBe(true);
+  return JSON.parse(said) as Record<string, unknown>;
+}
+/** The same committee, once its roles are cleared: one with no roles has nothing to offer. */
+async function seat(m: Model) {
   for (const p of m.people)
-    await call(
+    await must(
+      m,
+      "/api/members",
       p.email === chairEmail
         ? { action: "set-role", email: p.email, role: p.role }
         : { action: "add", email: p.email, name: p.name, role: p.role },
     );
+}
+
+/** Clears the roles and seats the same committee again, as one step. */
+async function clearRoles(m: Model, transition: string) {
+  m.log.push("chair: clear the roles and seat the committee again");
+  await must(m, "/api/members", { action: "clear-set", expectedDataVersion: (await snapshot()).revision, transition });
+  await seat(m);
   m.uncleared = undefined;
   count("clearRoles");
   await checkRecord(m);
@@ -595,28 +641,50 @@ const ideaStep = (pick: number, at: number, replace: boolean) =>
     );
   });
 
-/** A replacement for one sentence of a proposal's wording. */
+/** Where wording can be suggested, with the document as that page shows it: a proposal's page, and an idea's, filed or not. */
+type Target = { of: { number: number } | { ideaId: string }; name: string; p?: SnapProposal; wording: (rec: PassageRecord) => string };
+async function targetsOf(m: Model, set: SetSnapshot): Promise<Target[]> {
+  const adopted = set.documents[0]!.base.text;
+  return [
+    ...set.proposals.map((p) => ({
+      of: { number: p.number },
+      name: `#${p.id}`,
+      p,
+      wording: (rec: PassageRecord) => suggestionText(set, p, DOC, rec.pendingDraft),
+    })),
+    ...(await ideasOf(m, chairOf(m))).map(({ ideaId, filed }) => ({
+      of: { ideaId },
+      name: `${filed ? "a filed" : "an unfiled"} idea`,
+      wording: (rec: PassageRecord) => ideaText(rec, DOC, adopted),
+    })),
+  ];
+}
+
+/** The revision a screen left open may have read: the one that stands, or one before it that only related competing versions since. */
+const readAt = (rec: PassageRecord, pick: number): number => ((pick >> 5) % 2 ? rec.wordingFrom : rec.revision);
+
+/** A replacement for one sentence of the wording of a proposal or an idea. */
 const suggest = (pick: number, at: number) =>
   new Command("suggest", [pick, at], async (m) => {
-    const set = await read();
     const who = by(m, pick);
-    const among = set.proposals.filter((p) => p.state === "open");
+    const among = (await targetsOf(m, await read())).filter(({ p }) => !p || p.state === "open");
     if (!among.length) return count("suggest: nothing to do");
-    const p = among[(pick >> 4) % among.length]!;
-    const rec = await passage(m, who, { number: p.number });
-    const wording = suggestionText(set, p, DOC, rec.pendingDraft);
+    const target = among[(pick >> 4) % among.length]!;
+    const rec = await passage(m, who, target.of);
+    const wording = target.wording(rec);
     const lines = sentencesOf(wording);
     if (!rec.canSuggest || !lines.length) return count("suggest: nothing to do");
     const start = lines[at % lines.length]!;
     const body = {
       set: SET,
-      target: { number: p.number },
+      target: target.of,
       suggestionId: uuid(),
-      sourceRev: rec.revision,
+      sourceRev: readAt(rec, pick),
       range: { docId: DOC, sha: await sha256Hex(wording), start, end: start + 1 },
       replacement: `The board votes ${made}.`,
     };
-    await send(m, "suggest", [{ as: who.email, label: `suggest on #${p.id}`, path: "/api/wording-suggestions", body, on: p.id }], 0);
+    const kind = target.p ? "suggest" : `suggest on ${target.name}`;
+    await send(m, kind, [{ as: who.email, label: `suggest on ${target.name}`, path: "/api/wording-suggestions", body }], 0);
   });
 
 /** Accept, dismiss, take back or offer as an amendment a suggestion, or record it as agreed: as the Worker and the page's rules say this person may. */
@@ -625,16 +693,18 @@ const suggestionStep = (pick: number) =>
     const snap = await snapshot();
     const set = snap.sets[0]!;
     const offers: Offer[] = [];
-    for (const p of set.proposals)
+    for (const { of, name, p, wording: wordingFor } of await targetsOf(m, set))
       for (const who of m.people) {
-        const rec = await passage(m, who, { number: p.number });
-        const wording = suggestionText(set, p, DOC, rec.pendingDraft);
+        const rec = await passage(m, who, of);
+        const wording = wordingFor(rec);
         // NoteSuggestions.svelte and "Open in preview": an unanswered one, or one that was declined, on the wording that stands.
+        // Neither is on an idea's page.
         for (const s of rec.suggestions.filter((s) => !s.offeredId && (s.disposition === "open" || s.disposition === "dismissed"))) {
+          if (!p) break;
           const next = onWording(rec, s) ? applySuggestion(wording, s.range, s.replacement)?.nextText : undefined;
           if (next === undefined || next === wording) continue;
           const body = { set: SET, title: `Suggested ${s.suggestionId.slice(-2)}`, sections: [] };
-          if (mayPropose(whoIs(who), SET) && !isDecided(set, p) && amendable(set, p))
+          if (mayPropose(whoIs(who), SET) && askable(set, p))
             offers.push({
               as: who.email,
               label: `offer a suggestion on #${p.id} as an amendment`,
@@ -643,7 +713,7 @@ const suggestionStep = (pick: number) =>
                 ...body,
                 parent: p.number,
                 changes: [{ doc: DOC, baseSha: await sha256Hex(wording), text: next }],
-                suggestionOffer: { suggestionId: s.suggestionId, expectedRev: rec.revision, range: s.range },
+                suggestionOffer: { suggestionId: s.suggestionId, expectedRev: readAt(rec, pick), range: s.range },
               },
               on: p.id,
             });
@@ -651,7 +721,7 @@ const suggestionStep = (pick: number) =>
             const baseSha = await sha256Hex(newBaseText(set, set.proposals.find((q) => q.id === p.parentId), DOC)); // prettier-ignore
             const agreed = {
               changes: [{ doc: DOC, baseSha, text: next }],
-              expectedRev: p.revision,
+              expectedRev: readAt(rec, pick),
               suggestionId: s.suggestionId,
               date: DAY,
             };
@@ -662,25 +732,33 @@ const suggestionStep = (pick: number) =>
           const offer = (label: string, action: string, body: Record<string, unknown>) =>
             offers.push({
               as: who.email,
-              label: `${label} a suggestion on #${p.id}`,
+              label: `${label} a suggestion on ${name}`,
               path: `/api/wording-suggestions/${s.suggestionId}/${action}`,
               body: { set: SET, ...body },
-              on: p.id,
             });
           if (s.mine) offer("withdraw", "withdraw", {});
-          if (rec.canDismiss) offer("dismiss", "review", { action: "dismiss", expectedRev: rec.revision });
-          if (acceptable(rec, s)) offer("accept", "review", { action: "accept", expectedRev: rec.revision });
+          if (rec.canDismiss) offer("dismiss", "review", { action: "dismiss", expectedRev: readAt(rec, pick) });
+          if (acceptable(rec, s)) offer("accept", "review", { action: "accept", expectedRev: readAt(rec, pick) });
           // "Review": the reader places it on a passage of the wording as it now reads.
           const lines = sentencesOf(wording);
-          if (rec.canEdit && !acceptWaits(rec) && lines.length) {
+          if (placeable(rec) && lines.length) {
             const start = lines[pick % lines.length]!;
             const reviewedRange = { docId: DOC, sha: await sha256Hex(wording), start, end: start + 1 };
-            offer("place and accept", "review", { action: "accept", expectedRev: rec.revision, reviewedRange });
+            offer("place and accept", "review", { action: "accept", expectedRev: readAt(rec, pick), reviewedRange });
           }
         }
       }
     const at0 = m.log.length;
-    await send(m, "suggestionStep", offers, pick);
+    // The kind of answer first, or the ones everybody may give would crowd out Accept.
+    const kindOf = (o: Offer) => o.label.replace(/#.*/, "");
+    const kinds = [...new Set(offers.map(kindOf))];
+    const kind = kinds[pick % kinds.length];
+    await send(
+      m,
+      "suggestionStep",
+      offers.filter((o) => kindOf(o) === kind),
+      pick >> 3,
+    );
     if (m.log.length > at0) count(`suggestion: ${m.log[at0]!.replace(/^.*?: | ?#[\w.-]+/g, "").trim()}`);
   });
 
@@ -815,7 +893,14 @@ async function requestsOf(
       const alternatives = p.alternatives.includes(id) ? p.alternatives.filter((x) => x !== id) : [...p.alternatives, id];
       return post(`relate #${id} to`, "alternatives", { expectedRev: p.revision, alternatives });
     },
-    withdraw: () => post("withdraw", "withdraw", { expectedRev: p.revision, action: "withdraw", note: "Not now.", date: DAY }),
+    withdraw: () => {
+      const among = [undefined, ...replacements(set, p)];
+      const other = among[at % among.length];
+      const body = { expectedRev: p.revision, action: "withdraw", note: "Not now.", date: DAY };
+      return other
+        ? post(`withdraw, for #${other.id},`, "withdraw", { ...body, replacedBy: other.id })
+        : post("withdraw", "withdraw", body);
+    },
     restore: () => post("restore", "withdraw", { expectedRev: p.revision, action: "restore", note: "Again.", date: DAY }),
   };
   // Whose proposal or signature it is cannot be told there, so the page offers these to everyone (`isAuthor`, `signatureOf`).
@@ -835,7 +920,14 @@ const page = (pick: number, at: number, replace: boolean) =>
     const offers: Offer[] = [];
     for (const p of snap.sets[0]!.proposals) offers.push(...(await requestsOf(m, snap, p, who, pick >> 4, at, replace)));
     const at0 = m.log.length;
-    await send(m, "page", offers, pick >> 8);
+    const done = await send(m, "page", offers, pick >> 8);
+    // A replacement named is the one the page then shows.
+    const [, other, id] = /: withdraw, for #(\S+), #(\S+)$/.exec(m.log.at(-1)!) ?? [];
+    if (done && m.log.length > at0 && other) {
+      const set = await read();
+      const withdrawn = set.proposals.find((p) => p.id === id)!;
+      expect(replacedBy(set, withdrawn)?.id, `the replacement of #${id} is not shown\n${m.log.join("\n")}`).toBe(other);
+    }
     if (m.log.length > at0) count(`page: ${m.log[at0]!.replace(/^.*?: | ?#[\w.-]+/g, "").trim()}`);
   });
 
@@ -933,6 +1025,262 @@ const settings = (pick: number) =>
     await send(m, "settings", [{ as: chairEmail, label: "change the settings", path: "/api/admin/settings", body }], 0);
   });
 
+/** A list in an order `pick` chooses. */
+const shuffled = <T>(list: T[], pick: number): T[] =>
+  list
+    .map((x, i) => ({ x, key: ((pick >> (i % 20)) * 31 + i * 17) % 101 }))
+    .sort((a, b) => a.key - b.key)
+    .map(({ x }) => x);
+
+/** A voter's own ranking of the package (Ranking.svelte), some of it left out, read back as the committee sees it. */
+const rank = (pick: number) =>
+  new Command("rank", [pick], async (m) => {
+    const items = packageItems(await read()).map((p) => p.id);
+    const voters = m.people.filter((p) => mayPropose(whoIs(p), SET));
+    if (!items.length) return count("rank: nothing to do");
+    const who = voters[pick % voters.length]!;
+    const view = () => ask<RankingsView>(m, who, `/api/rankings?set=${SET}`);
+    const { mine } = await view();
+    const vote = rankingVote(shuffled(rankingDraft(items, rankingList(mine)), pick >> 4));
+    await send(m, "rank", [{ as: who.email, label: "rank the package", path: "/api/rankings", body: { set: SET, ...vote } }], 0);
+    const after = await view();
+    expect(after.mine, `the ranking is not what was sent\n${m.log.join("\n")}`).toEqual(vote);
+    const column = after.rankings.findIndex((r) => r.name === who.name);
+    const places = new Map(rankGrid(items, after.rankings).map((r) => [r.id, r.ranks[column]]));
+    expect(
+      vote.order.map((id) => places.get(id)),
+      `the grid does not place the package as ranked\n${m.log.join("\n")}`,
+    ).toEqual(vote.order.map((_, i) => i + 1));
+  });
+
+/** "Set report order" (ReportOrder.svelte), by hand or by the committee's ranking: the package then reads in that order. */
+const reportOrder = (pick: number) =>
+  new Command("reportOrder", [pick], async (m) => {
+    const set = await read();
+    const items = packageItems(set);
+    if (!items.length) return count("reportOrder: nothing to do");
+    const chair = chairOf(m);
+    const { rankings } = await ask<{ rankings: Ranking[] }>(m, chair, `/api/rankings?set=${SET}`);
+    const ids =
+      pick % 3
+        ? shuffled(items, pick >> 2).map((p) => p.id)
+        : rankGrid(
+            items.map((p) => p.id),
+            rankings,
+          ).map((r) => r.id);
+    const order = ratifyFirst(items, ids);
+    const stored = Array.isArray(set.config.report_order) ? (set.config.report_order as string[]) : null;
+    const body = { set: SET, expected: stored, order: orderToStore(set, order, stored) };
+    await send(m, "reportOrder", [{ as: chair.email, label: "set the report order", path: "/api/report-order", body }], 0);
+    expect(
+      packageItems(await read()).map((p) => p.id),
+      `the package is not in the order set\n${m.log.join("\n")}`,
+    ).toEqual(order);
+  });
+
+/** The chair's meeting tells the Worker which item is before the committee, or that it ended; everyone on it reads that. */
+const meeting = (pick: number) =>
+  new Command("meeting", [pick], async (m) => {
+    const snap = await snapshot();
+    const items = [null, ...agendaOf(snap.sets[0]!, DAY, snap)];
+    const item = items[pick % items.length]!;
+    const label = item === null ? "end the meeting" : `take up #${item} in the meeting`;
+    await send(m, "meeting", [{ as: chairOf(m).email, label, path: "/api/meeting", body: { set: SET, item } }], 0);
+    const seen = await ask<{ item?: string }>(m, by(m, pick >> 4), `/api/meeting?set=${SET}`);
+    expect(seen.item ?? null, `the meeting is on another item\n${m.log.join("\n")}`).toBe(item);
+  });
+
+/** Admin's Committee settings: the convention and the two rules; the cycle's name only while nothing is filed, as the Worker refuses it after (`cycle-used`). */
+const committee = (pick: number) =>
+  new Command("committee", [pick], async (m) => {
+    const set = await read();
+    const { cycle } = set.config;
+    const body = {
+      set: SET,
+      expected: committeeRead(set.config),
+      cycle: !set.proposals.length && pick % 2 ? String(Number(cycle) + 1) : cycle,
+      convention: (pick >> 1) % 3 ? { name: "Annual Convention", date: `2027-06-${String((pick % 28) + 1).padStart(2, "0")}` } : null,
+      committee_rules: (pick >> 3) % 2 ? { quorum: { label: "A majority", basis: "Art. V" } } : null,
+    };
+    await send(
+      m,
+      "committee",
+      [{ as: chairEmail, label: "change the committee settings", path: "/api/admin/committee-settings", body }],
+      0,
+    );
+  });
+
+/** The set's stored configuration, as the admin's own config.yml holds it (JSON is YAML). */
+const configOf = async (): Promise<Record<string, unknown> & { statuses: Array<Record<string, unknown>> }> =>
+  JSON.parse((await t.db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(SET).first<{ config_json: string }>())!.config_json);
+
+/** The set is imported again (Admin): its configuration alone, or with its document, the same or changed. */
+const importSet = (pick: number, at: number, replace: boolean) =>
+  new Command("importSet", [pick, at, +replace], async (m) => {
+    const { text: adopted } = (await read()).documents[0]!.base;
+    const { report_order, ...config } = await configOf(); // the file never holds the order the chair set
+    const files = [{}, { "bylaws.md": adopted }, { "bylaws.md": reword(adopted, at, replace) }][pick % 3]!;
+    const body = { config: JSON.stringify({ ...config, short: `Party ${at}` }), files };
+    const label = ["import the configuration", "import the set again", "import the set with a changed text"][pick % 3]!;
+    await send(m, "importSet", [{ as: chairEmail, label, path: "/api/admin/import-set", body }], 0);
+    expect((await configOf())["report_order"], `the import lost the report order\n${m.log.join("\n")}`).toEqual(report_order);
+  });
+
+/** A configuration with one status changed or dropped: refused where the record would read otherwise, and harmless where it is not. */
+const reconfigure = (pick: number) =>
+  new Command("reconfigure", [pick], async (m) => {
+    const config = await configOf();
+    const i = pick % config.statuses.length;
+    const flag = (["decided", "in_package", "enables_fold", "carry_forward", null] as const)[(pick >> 4) % 5]!;
+    const statuses = flag
+      ? config.statuses.map((s, j) => (j === i ? { ...s, [flag]: !s[flag] } : s))
+      : config.statuses.filter((_, j) => j !== i);
+    m.log.push(`chair: try a configuration with ${String(config.statuses[i]!["id"])} ${flag ? `${flag} flipped` : "dropped"}`);
+    const res = await kit.call("/api/admin/import-set", { config: JSON.stringify({ ...config, statuses }), files: {} }, chairEmail, deps());
+    const said = res.ok ? "" : await res.text();
+    expect(res.status, `reconfigure failed ${said}\n${m.log.join("\n")}`).toBeLessThan(500);
+    count(res.ok ? "reconfigure" : "reconfigure refused");
+    await checkRecord(m);
+  });
+
+/** The set is deleted as Admin does it, its people first; nothing of it is left. It is imported again and the committee seated, so the run goes on. */
+const deleteSet = () =>
+  new Command("deleteSet", [], async (m) => {
+    const { text: adopted } = (await read()).documents[0]!.base;
+    const { report_order: _, ...config } = await configOf();
+    m.log.push("chair: delete the set, and import it again");
+    const { revision } = await snapshot();
+    const refused = await kit.call("/api/admin/delete-set", { set: SET, expectedDataVersion: revision }, chairEmail, deps());
+    expect([refused.status, await refused.text()]).toEqual([409, '{"error":"has-people"}']);
+    const cleared = await must(m, "/api/members", { action: "clear-set", expectedDataVersion: revision });
+    await must(m, "/api/admin/delete-set", { expectedDataVersion: cleared["dataVersion"] });
+    const { results: tables } = await t.db
+      .prepare(
+        "SELECT m.name FROM sqlite_master m WHERE m.type = 'table' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'set_id')",
+      )
+      .all<{ name: string }>();
+    expect(tables.length).toBeGreaterThan(10);
+    for (const { name } of tables)
+      expect(
+        await t.db.prepare(`SELECT COUNT(*) AS n FROM "${name}" WHERE set_id = ?`).bind(SET).first(),
+        `${name} keeps rows of a deleted set\n${m.log.join("\n")}`,
+      ).toEqual({ n: 0 });
+    expect((await snapshot()).sets).toEqual([]);
+    const again = await kit.call(
+      "/api/admin/import-set",
+      { config: JSON.stringify(config), files: { "bylaws.md": adopted } },
+      chairEmail,
+      deps(),
+    );
+    expect(again.status, `the set is not taken again ${await again.text()}\n${m.log.join("\n")}`).toBe(201);
+    await seat(m);
+    m.uncleared = undefined;
+    count("deleteSet");
+    await checkRecord(m);
+  });
+
+/** A seed file (Admin): a proposal nobody here filed, some with an amendment, a competing version or a minority report against it. */
+const seed = (pick: number, at: number) =>
+  new Command("seed", [pick, at], async (m) => {
+    const doc = (await read()).documents[0]!.base.text;
+    const lines = doc.split("\n");
+    // A seed names wording that occurs once.
+    const once = sentencesOf(doc)
+      .map((i) => lines[i]!)
+      .filter((line) => doc.split(line).length === 2);
+    if (!once.length) return count("seed: nothing to do");
+    const find = once[at % once.length]!;
+    const id = `S${++made}`;
+    const one = (own: string, words: string, more: Record<string, unknown> = {}) => ({
+      id: own,
+      title: `Seeded ${own}`,
+      justification: "It reads better.",
+      edits: [{ find, replace: words }],
+      ...more,
+    });
+    const words = `The board votes ${made}.`;
+    const proposals = [
+      [one(id, words)],
+      [one(id, words), { ...one(`${id}.a1`, ""), parent: id, edits: [{ find: words, replace: `The board votes ${made} times.` }] }],
+      [one(id, words, { alternatives: [`${id}B`] }), one(`${id}B`, `The chair votes ${made}.`, { alternatives: [id] })],
+      [one(id, words), one(`${id}M`, `The clerk votes ${made}.`, { minority_report: { for: id } })],
+    ][pick % 4]!;
+    const label = `seed #${proposals.map((p) => p.id).join(" #")}`;
+    const body = { seed: JSON.stringify({ set: SET, proposals }) };
+    await send(m, "seed", [{ as: chairEmail, label, path: "/api/admin/seed", body }], 0);
+  });
+
+/** "Review wording" (MachineReview.svelte), where the Worker says one can start; an admin turns reviews on first. The endpoint fails one time in four. */
+const review = (pick: number) =>
+  new Command("review", [pick], async (m) => {
+    const snap = await snapshot();
+    answers = pick % 4 > 0;
+    const { config } = await ask<{ config: ReviewConfig }>(m, chairOf(m), "/api/admin/review");
+    if (!config.enabled) {
+      const consent = { confirmThirdParty: true, confirmHost: config.endpointHost, confirmVisibility: snap.visibility };
+      const body = {
+        enabled: true,
+        model: "a-model",
+        mode: (pick >> 2) % 2 ? "auto" : "button",
+        hourlyLimit: 500,
+        personHourlyLimit: 100,
+        ...consent,
+      };
+      return send(m, "review settings", [{ as: chairEmail, label: "turn machine review on", path: "/api/admin/review-settings", body }], 0);
+    }
+    const open = snap.sets[0]!.proposals.filter((p) => p.state === "open");
+    const voters = m.people.filter((p) => mayPropose(whoIs(p), SET));
+    if (!open.length) return count("review: nothing to do");
+    const [p, who] = [open[(pick >> 4) % open.length]!, voters[(pick >> 8) % voters.length]!];
+    type Read = { runnable: boolean; review: ReviewView | null; stale: boolean };
+    const view = () => ask<Read>(m, who, `/api/review?set=${SET}&number=${p.number}`);
+    expect((await view()).runnable, "reviews are on and the endpoint is the one allowed").toBe(true);
+    await send(
+      m,
+      "review",
+      [{ as: who.email, label: `review #${p.id}`, path: "/api/review", body: { set: SET, number: p.number, expectedRev: p.revision } }],
+      0,
+    );
+    expect(await view(), `the review is not on the record\n${m.log.join("\n")}`).toMatchObject({
+      stale: false,
+      review: { state: answers ? "done" : "failed", revs: { [p.number]: p.revision } },
+    });
+  });
+
+/** "Update all" (UpdateAll.svelte), by the run the button starts: it brings every proposal it counts up to date. */
+const updateEach = (pick: number) =>
+  new Command("updateAll", [pick], async (m) => {
+    const scope = pick % 2 ? "all" : "package";
+    let set = await read();
+    const behind = behindCount(set, scope);
+    if (!behind) return count("updateAll: nothing to do");
+    m.log.push(`chair: update all (${scope})`);
+    const { items, message } = await updateAll(set, scope, {
+      current: () => set,
+      stop: () => undefined,
+      save: async (request) => {
+        const out = await request(async (path, body) => {
+          const res = await kit.call(path, body as Record<string, unknown>, chairEmail, deps());
+          const data = (await res.json()) as Record<string, unknown>;
+          return res.ok
+            ? { ok: true, status: res.status, data }
+            : { ok: false, refusal: { status: res.status, error: String(data["error"]) } };
+        }, "");
+        set = await read();
+        return out.ok ? { kind: "saved", data: out.data } : { kind: "refused", refusal: out.refusal };
+      },
+    });
+    const said = `${JSON.stringify(items)}\n${m.log.join("\n")}`;
+    expect(message, said).toBeUndefined();
+    expect(
+      items.filter((x) => x.outcome === "Failed"),
+      `an update failed ${said}`,
+    ).toEqual([]);
+    expect(behindCount(set, scope), `still behind after the run ${said}`).toBe(0);
+    count("updateAll");
+    await checkRecord(m);
+  });
+
 const n = fc.nat();
 const at = fc.nat(40);
 const commands = [
@@ -956,10 +1304,9 @@ const commands = [
   fc.constant(null).map(restore),
   fc.tuple(n, at, fc.boolean()).map((a) => idea(...a)),
   fc.tuple(n, at, fc.boolean()).map((a) => ideaStep(...a)),
-  fc.tuple(n, at).map((a) => suggest(...a)),
-  fc.tuple(n, at).map((a) => suggest(...a)),
-  n.map(suggestionStep),
-  n.map(suggestionStep),
+  // An answer needs a suggestion still open on wording that still stands.
+  ...Array.from({ length: 4 }, () => fc.tuple(n, at).map((a) => suggest(...a))),
+  ...Array.from({ length: 5 }, () => n.map(suggestionStep)),
   n.map(publish),
   fc.tuple(n, at, fc.boolean()).map((a) => page(...a)),
   fc.tuple(n, at, fc.boolean()).map((a) => page(...a)),
@@ -968,6 +1315,18 @@ const commands = [
   n.map(rationale),
   n.map(takeBackComment),
   fc.tuple(n, at, fc.boolean()).map((a) => agreed(...a)),
+  n.map(rank),
+  n.map(reportOrder),
+  n.map(meeting),
+  n.map(committee),
+  fc.tuple(n, at, fc.boolean()).map((a) => importSet(...a)),
+  n.map(reconfigure),
+  // Deleting the set ends all there was to act on, so it comes up least.
+  fc.oneof({ weight: 3, arbitrary: n.map(step) }, { weight: 1, arbitrary: fc.constant(null).map(deleteSet) }),
+  fc.tuple(n, at).map((a) => seed(...a)),
+  n.map(review),
+  n.map(review),
+  n.map(updateEach),
 ];
 
 /** What a committee has done before the run: filed, amended and decided, so the rarer commands find something to act on. */
@@ -985,6 +1344,7 @@ async function begin(lines: string[], barred = false): Promise<Model> {
   await t.reset();
   made = 0;
   lastRead = 0;
+  answers = true;
   await addSet(t.db, SET, {
     cycle: "2027",
     template: [{ heading: "Justification", role: "rationale" }],

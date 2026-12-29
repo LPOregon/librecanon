@@ -7,7 +7,15 @@
   import type { Seed } from "../../core/edit/selection";
   import { loadPassages, savePassage } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
-  import { fileable, outdatedIdea, passageStands, threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
+  import {
+    fileable,
+    ideaText,
+    outdatedIdea,
+    passageStands,
+    threadQuote,
+    type IdeaDetail,
+    type PassageRecord,
+  } from "../../core/passageIdeas";
   import { missingRequiredHeadings } from "../../core/report";
   import { titleOf } from "../textComment";
   import { hashFor } from "../../core/route";
@@ -124,8 +132,10 @@
   });
   const wording = $derived(!!idea?.draft.changes.length && !idea.filed);
 
-  const textOf = (docId: string) =>
-    (record?.pendingDraft ?? idea?.draft)?.changes.find((change) => change.docId === docId)?.text ?? documents.get(docId)?.base.text ?? "";
+  const textOf = (docId: string) => {
+    const adopted = documents.get(docId)?.base.text ?? "";
+    return record ? ideaText(record, docId, adopted) : adopted;
+  };
   const rangeFor = (docId: string, start: number, end: number): [number, number] =>
     targetRange(editsOf(splitlines(documents.get(docId)?.base.text ?? ""), splitlines(textOf(docId))), [start, end]);
   const defaultSpan = $derived.by(() => {

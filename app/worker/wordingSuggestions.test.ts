@@ -1,3 +1,4 @@
+import { assembleSnapshot } from "./snapshot";
 import { autoTitle } from "../core/autoTitle";
 import { reviewsSuggestions } from "./passageIdeas";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -367,6 +368,84 @@ it("is not accepted while an amendment to the proposal is under consideration, a
   const refused = await accept();
   expect([refused.status, await json(refused)]).toEqual([409, { error: "amendment-pending" }]);
   expect(await t.db.prepare("SELECT current_rev FROM proposals WHERE number = 1").first()).toEqual({ current_rev: 1 });
+});
+
+describe("once the chair has only related competing versions since", () => {
+  const chair = "chris@example.org";
+  const SECOND = "92468298-f890-4fd7-9b51-52c97dab8abc";
+  const suggest = () =>
+    call(
+      "/api/wording-suggestions",
+      { set: SET, target: { number: 1 }, suggestionId: SECOND, sourceRev: 1, range, replacement: "Allow 60 days." },
+      lee,
+    );
+  const amend = () =>
+    call(
+      "/api/propose",
+      {
+        set: SET,
+        parent: 1,
+        parentRev: 1,
+        filingKey: SECOND,
+        title: "Sixty",
+        sections: [],
+        changes: [{ doc: "bylaws", baseSha: range.sha, text: PROPOSED.replace("45 days.", "60 days.") }],
+      },
+      lee,
+    );
+  const sends = [
+    ["a suggestion", suggest],
+    ["an accept", () => review("accept")],
+    ["a decline", () => review("dismiss")],
+    ["an offer", () => offer()],
+    ["an amendment", amend],
+  ] as const;
+  const current = async () => (await t.db.prepare("SELECT current_rev FROM proposals WHERE id = 'A'").first())?.["current_rev"];
+
+  beforeEach(async () => {
+    await addMember(t.db, { fingerprint: await fingerprint(chair, KEY), name: "Chris Chair", roles: { [SET]: "chair" }, admin: false });
+    const other = { set: SET, title: "Other", sections: [], changes: [{ doc: "bylaws", baseSha: base, text: BASE.replace("30", "90") }] };
+    expect((await call("/api/propose", other, sam)).status).toBe(201);
+    const related = await call("/api/proposal/1/alternatives", { set: SET, expectedRev: 1, alternatives: ["B"] }, chair);
+    expect(related.status, await related.clone().text()).toBe(201);
+    expect(await current()).toBe(2);
+  });
+
+  it("says in the snapshot since which revision the wording reads the same, until an edit", async () => {
+    const seen = async () => (await assembleSnapshot(t.db)).sets[0]!.proposals.find((p) => p.id === "A")!;
+    expect(await seen()).toMatchObject({ revision: 2, wordingFrom: 1 });
+    expect((await review("accept")).status).toBe(201);
+    expect((await seen()).revision).toBe(3);
+    expect(await seen()).not.toHaveProperty("wordingFrom");
+  });
+
+  it.each(sends)("takes %s opened before that", async (_, send) => {
+    const res = await send();
+    expect(res.status, await res.clone().text()).toBe(201);
+  });
+
+  it("writes the accepted wording as the next revision, keeping the competing versions", async () => {
+    expect(await json(await review("accept"))).toMatchObject({ revision: 3 });
+    expect(await current()).toBe(3);
+    const { results } = await t.db
+      .prepare("SELECT alternatives_json AS a FROM proposal_revisions WHERE proposal_id = 'A' ORDER BY rev")
+      .all();
+    expect(results.map((r) => r["a"])).toEqual(["[]", '["B"]', '["B"]']);
+  });
+
+  it.each(sends)("still refuses %s once the wording itself has changed", async (_, send) => {
+    const changes = [{ doc: "bylaws", baseSha: base, text: BASE.replace("30 days.", "40 days.") }];
+    const edited = await call("/api/proposal/1/edit", {
+      set: SET,
+      title: "Timing",
+      sections: [],
+      changes,
+      alternatives: ["B"],
+      expectedRev: 2,
+    });
+    expect(edited.status, await edited.clone().text()).toBe(201);
+    expect((await send()).status).toBe(409);
+  });
 });
 
 it("writes an automatic title again when an accepted suggestion changes the wording", async () => {

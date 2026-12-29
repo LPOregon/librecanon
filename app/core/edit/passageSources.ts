@@ -5,22 +5,23 @@ import { dropWithdrawn } from "../select";
 import { splitlines, type Edit } from "../merge/merge";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { wordingOf } from "./split";
-import { applyEdits } from "./draft";
+import { applyEdits, wordedAt } from "./draft";
 import { targetRange, touchesRange, type Offer } from "./workbench";
 
 /** What a ticked proposal contributes to a merge, as it was when ticked. Everything else about it (title, status, who wrote it, whether it is left out) stays live. */
-export type Pin = Pick<SnapProposal, "revision" | "edits" | "blanks" | "parentId">;
+export type Pin = Pick<SnapProposal, "revision" | "wordingFrom" | "edits" | "blanks" | "parentId">;
 export type Pins = Readonly<Record<string, Pin>>;
 
 const pinOf = (p: SnapProposal): Pin => ({
   revision: p.revision,
+  wordingFrom: wordedAt(p), // always there, or the live one would show through (`pinnedSet`)
   edits: p.edits,
   blanks: p.blanks,
   ...(p.parentId !== undefined && { parentId: p.parentId }),
 });
 
 /** The merge inputs of a proposal: what accepting a revision takes, and what makes two revisions the same. */
-export const inputsKey = (p: Pin): string => JSON.stringify([p.revision, p.edits, p.blanks, p.parentId ?? null]);
+export const inputsKey = (p: Pin): string => JSON.stringify([wordedAt(p), p.edits, p.blanks, p.parentId ?? null]);
 
 type Ranges = ReadonlyArray<{ docId: string; range: readonly [number, number] }>;
 /** The part of a proposal that bears on these passages: its edits that touch them, its blanks and its parent. A title change or an edit elsewhere is not a change here. */

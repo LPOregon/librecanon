@@ -71,7 +71,7 @@
   import Seg from "../Seg.svelte";
   import { amendable, refitDecided, votedBelow } from "../../core/chairStep";
   import { authorless, isAuthor as isAuthorOf, offersOn, signatureOf, type Offered } from "../../core/proposalActions";
-  import { effectiveText, newBaseText, openAbove, ownParent, retypable, waitsFor, workingText } from "../../core/edit/draft";
+  import { effectiveText, newBaseText, openAbove, ownParent, retypable, waitsFor, wordedAt, workingText } from "../../core/edit/draft";
   import { acceptSeeds, changedSeeds, openingSeeds, refiledSeeds, refiledTitle } from "../../core/edit/selection";
   import { changedPhrase, suggestionSpan, suggestionText } from "../../core/edit/proposalSuggestion";
   import { AMEND_HINT, SUGGEST_HINT, selectionActions } from "../popoverActions";
@@ -342,7 +342,8 @@
       return isDecided(set, p) ? "The decision stays: the wording is restated on the new text, not changed." : "";
     if (p.passedFirst !== undefined || p.minorityReport) return "";
     if (isDecided(set, p)) return refitDecided(p);
-    const voting = votedBelow(set, p);
+    // Said only where that vote is all that keeps Edit away (`offersOn`).
+    const voting = retypable(p) && !parentBehind && !closedAbove && votedBelow(set, p);
     return voting ? `It can be edited once the vote on #${voting.id}, an amendment to it, is decided or closed.` : "";
   });
   // What Edit and Amend wait for, in the words Save refuses them with (SPEC §5). A conflict is said by the badge: no update to wait for.
@@ -541,9 +542,8 @@
 
   const decidedStatus = $derived(new Set(set.config.statuses.filter((d) => d.decided === true).map((d) => d.id)));
   // The wording the vote was opened or agreed on, while it is still the one being voted on: a fold since then changed it (SPEC §5),
-  // and the page then shows the wording voted on itself. Competing versions related since leave the words as they were, which only the
-  // private record says.
-  const wordingFrom = $derived(privateDiscussion?.revision === p?.revision ? privateDiscussion?.wordingFrom : p?.revision);
+  // and the page then shows the wording voted on itself. Competing versions related since leave the words as they were.
+  const wordingFrom = $derived(p && wordedAt(p));
   const considered = $derived(
     p && stage?.kind === "considering"
       ? p.considerationHistory.findLast(

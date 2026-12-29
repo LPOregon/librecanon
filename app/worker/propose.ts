@@ -34,6 +34,7 @@ import {
   readVersion,
   roleGuard,
   roleStill,
+  sameWording,
   SET_ID,
   type Ctx,
 } from "./writeKit";
@@ -411,7 +412,10 @@ export async function propose(ctx: Ctx): Promise<Response> {
       (bases.chain.length > MAX_AMENDMENT_DEPTH ? refuse(400, "third-degree") : null) ??
       (bases.chain.length >= MAX_CHAIN ? refuse(400, "too-deep") : null) ??
       (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ??
-      (parentRev !== undefined && bases.chain[0]?.rev !== parentRev ? refuse(409, "stale-revision") : null) ??
+      // Competing versions related to the parent since leave its wording as it was (SPEC §5).
+      (parent && parentRev !== undefined && !(await sameWording(db, set, parent.id, parentRev as number, bases.chain[0]?.rev ?? 0))
+        ? refuse(409, "stale-revision")
+        : null) ??
       (parentRev !== undefined && bases.behind ? refuse(409, "stale-base") : null) ??
       (offer ? lengthRefusal(draft.changes, bases) : baseRefusal(draft.changes, bases)) ??
       (await alternativesRefusal(db, set, draft.alternatives));

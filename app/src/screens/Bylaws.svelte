@@ -33,7 +33,7 @@
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
   import { restorable, withdrawable } from "../../core/proposalActions";
-  import { effectiveText, staleDrafts, unsentDraftAt, unsentDrafts, waitsFor } from "../../core/edit/draft";
+  import { effectiveText, staleDrafts, stillWorded, unsentDraftAt, unsentDrafts, waitsFor, wordedAt } from "../../core/edit/draft";
   import { readDraft } from "../../core/edit/passage";
   import { selectionActions } from "../popoverActions";
   import { changedSeeds, highlightIn, touchesHunk, type Seed } from "../../core/edit/selection";
@@ -191,7 +191,7 @@
   const stale = $derived(
     !!typing &&
       (typing.adopted !== cur.base.text ||
-        (typing.target !== null && (typingOn?.state !== "open" || typingOn.revision !== typing.target.revision))),
+        (typing.target !== null && (typingOn?.state !== "open" || !stillWorded(typingOn, typing.target.revision)))),
   );
   /** The block the field takes the place of; -1 when the adopted text has changed under it, and then it sits above the text. */
   const typingBlock = $derived(
@@ -663,7 +663,7 @@
       doc: cur.id,
       start: from,
       end: to,
-      target: target ? { id: target.id, revision: target.revision } : null,
+      target: target ? { id: target.id, revision: wordedAt(target) } : null,
       // Until the record is read, wording still being drafted is taken as a suggestion.
       mode: !target
         ? typist.mayPropose

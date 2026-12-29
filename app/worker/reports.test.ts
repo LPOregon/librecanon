@@ -513,21 +513,24 @@ describe("declaring and withdrawing a minority report", () => {
   });
 
   it("checks package statuses even without a deciding event and during config replacement", async () => {
-    const packagedDraft = config("mini").replace("default: true", "default: true, in_package: true");
-    const replace = (config: string) => call("/api/admin/import-set", { config, files: {} }, ROOT);
+    // An ordinary status, not a decision, which one configuration puts in the report.
+    const listing = (packaged: boolean) =>
+      config("mini", `  - { id: listed, label: Listed, applies_to: [proposal], in_package: ${packaged}, roles: [chair] }\n`);
+    const replace = (packaged: boolean) => call("/api/admin/import-set", { config: listing(packaged), files: {} }, ROOT);
 
     await decide("P", "draft");
     await decide("P.a1", "draft");
-    expect((await replace(packagedDraft)).status).toBe(201);
+    expect((await replace(true)).status).toBe(201);
+    expect((await call("/api/status", { set: "mini", number: 3, event: "status", status: "listed" }, CHAIR)).status).toBe(201);
     await decide("P");
     expect(await code(await declare())).toEqual([409, "in-package"]);
 
     await decide("P", "draft");
-    expect((await replace(config("mini"))).status).toBe(201);
+    expect((await replace(false)).status).toBe(201);
     await decide("P");
     expect((await declare()).status).toBe(201);
     await decide("P", "draft");
-    const refused = await replace(packagedDraft);
+    const refused = await replace(true);
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("a declared minority report cannot be among the recommended proposals");
   });

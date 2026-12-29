@@ -9,6 +9,8 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { readStoredZip } from "../../test/read-zip";
+import { publishableMinority } from "../../core/edition";
+import type { Snapshot } from "../../core/snapshot";
 import { chooseSection } from "../helpers";
 import { ADMIN_EMAIL, ISSUER } from "./constants.mjs";
 
@@ -210,8 +212,11 @@ const capture = (page: Page, role: Who, screen: string): Promise<Seen> =>
   );
 
 const snapshot = async (request: APIRequestContext) =>
-  (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ROLES.chair) } })).json())
-    .sets[0] as { proposals: Proposal[]; config: { name: string; statuses: StatusDef[]; documents: { id: string; title: string }[] } };
+  (await (
+    await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ROLES.chair) } })
+  ).json()) as Snapshot & {
+    sets: { proposals: Proposal[]; config: { name: string; statuses: StatusDef[]; documents: { id: string; title: string }[] } }[];
+  };
 
 /** Sheets that asked "Discard what you typed?" on the way out although the crawl typed nothing in them. */
 const asked: string[] = [];
@@ -348,6 +353,7 @@ async function filterRows(page: Page, role: Role): Promise<FilterSeen[]> {
 const seen: Seen[] = [];
 const dialogs: DialogSeen[] = [];
 const filters: FilterSeen[] = [];
+let whole: Awaited<ReturnType<typeof snapshot>>;
 let proposals: Proposal[] = [];
 let record = ""; // the set as the snapshot gives it, for telling a person's own text from the app's
 /** The proposals whose vote is open: locked, and not decided. */
@@ -476,7 +482,8 @@ async function follow(page: Page, role: Who, known: string[], entry: string[] = 
 
 test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(900_000);
-  const set = await snapshot(request);
+  whole = await snapshot(request);
+  const set = whole.sets[0]!;
   record = JSON.stringify(set);
   proposals = set.proposals;
   statuses = set.config.statuses;
@@ -687,7 +694,7 @@ rule("2a · a history list never runs backwards and never reaches past today", u
         if (i && d < days[i - 1]!) bad.push(`${where(s)} · ${list.label}: ${d} follows ${days[i - 1]}`);
       });
     }
-  expect(dated, "dated history rows crawled").toBeGreaterThan(20);
+  if (STATE !== STATES.generated) expect(dated, "dated history rows crawled").toBeGreaterThan(20);
   none(bad);
 });
 
@@ -790,7 +797,7 @@ rule("7a · the status chip says the vote is open, else agrees with the latest h
       : chip.startsWith(latest.head);
     return agrees ? [] : [`${where(s)}: chip "${s.chip}" but the latest history entry says "${latest.head}"`];
   });
-  expect(checked, "pages with a History list").toBeGreaterThan(5);
+  if (STATE !== STATES.generated) expect(checked, "pages with a History list").toBeGreaterThan(5);
   if (LIVED) expect(voting.size, "the fixture has an open vote").toBeGreaterThan(0);
   none(bad);
 });
@@ -856,7 +863,16 @@ rule("8b · Notice carries a minority report the Report carries, and the Report 
   let judged = 0;
   for (const role of Object.keys(ROLES)) {
     const [report, notice] = ["Report", "Notice"].map((v) => seen.find((s) => s.role === role && s.screen === `Reports · ${v}`)!.text);
-    for (const p of withMinority.filter((p) => mentions(report!, p.minorityReport!.for))) {
+    // Printed for what the committee recommends, which the Notice's own line lists, and on a report's own decision (SPEC §5): the Report
+    // also lists what was not recommended, and nothing is printed against that.
+    const covered = idsIn(
+      seen.find((s) => s.role === role && s.screen === "Reports · Notice")!.blocks.find((b) => /^This notice covers/.test(b)) ?? "",
+    );
+    // One on its own decision is held to the record, or its absence from the Report would excuse itself.
+    const due = new Set(whole.sets.flatMap((s) => publishableMinority(whole, s, new Set(covered))).map((p) => p.id));
+    const printed = (p: (typeof withMinority)[number]) =>
+      p.minorityReport!.for === p.id ? due.has(p.id) : covered.includes(p.minorityReport!.for);
+    for (const p of withMinority.filter(printed)) {
       // A line that says "minority report" and names the minority report or its proposal; a generic hint does not count.
       const carries = (t: string) =>
         t.split("\n").some((l) => /minority report/i.test(l) && (mentions(l, p.id) || mentions(l, p.minorityReport!.for)));

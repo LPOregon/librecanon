@@ -648,6 +648,7 @@ export const wordingPatch =
       condition: draft.condition,
     }))
       own.set(`${path}.${key}`, value);
+    own.set(`${path}.wordingFrom`, undefined); // this revision is the first that reads as it does
     // New wording ends "restated" (`RESTATED_AT`), by the test WORDING_REV makes.
     if (moved || JSON.stringify(draft.blanks) !== String(self["blanks_json"])) own.set(`${path}.restatedAt`, undefined);
     const out = [

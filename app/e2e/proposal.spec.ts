@@ -1590,7 +1590,7 @@ for (const [since, wordingFrom, count] of [
   }) => {
     await patch(page, (json) => {
       const considerationHistory = [{ id: "90", action: "begin", boundRev: 1, by: "Chair", date: "2026-11-10" }];
-      Object.assign(proposal(json, "4.2"), { locked: true, revision: 2, considerationHistory });
+      Object.assign(proposal(json, "4.2"), { locked: true, revision: 2, ...(wordingFrom < 2 && { wordingFrom }), considerationHistory });
     });
     const record = { dataVersion: 1, idea: null, revision: 2, wordingFrom, lock: "considering", canEdit: false, canDismiss: false, canResolve: false, canSuggest: false, proposer: "other", replies: [], suggestions: [] }; // prettier-ignore
     await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: record }));
