@@ -1110,6 +1110,32 @@ const committee = (pick: number) =>
     );
   });
 
+/** A chair who is no admin moves the adopting meeting's date, and nothing else (AdminCommittee.svelte `mayDate`). */
+const meetingDate = (pick: number) =>
+  new Command("meetingDate", [pick], async (m) => {
+    const others = m.people.filter((p) => p.email !== chairEmail);
+    if (!others.length) return count("meetingDate: nothing to do");
+    const who = others[pick % others.length]!;
+    let set = await read();
+    // The date can be changed only once an admin has set the meeting.
+    if (!set.config.convention) {
+      const convention = { name: "Annual Convention", date: "2027-06-01" };
+      m.log.push("chair: set the adopting meeting");
+      await must(m, "/api/admin/committee-settings", { expected: committeeRead(set.config), convention });
+      set = await read();
+    }
+    m.log.push(`chair: make ${who.name} chair while they move the meeting`);
+    await must(m, "/api/members", { action: "set-role", email: who.email, role: "chair" });
+    const convention = { ...(set.config.convention as object), date: `2027-07-${String((pick % 28) + 1).padStart(2, "0")}` };
+    const body = { set: SET, expected: committeeRead(set.config), convention };
+    await send(m, "meetingDate", [{ as: who.email, label: "move the meeting", path: "/api/admin/committee-settings", body }], 0);
+    expect((await read()).config, m.log.join("\n")).toEqual({ ...set.config, convention });
+    // A chair who stops being one takes the set's meeting line down with them, whoever put it up.
+    m.log.push(`chair: make ${who.name} ${who.role} again`);
+    await must(m, "/api/members", { action: "set-role", email: who.email, role: who.role });
+    await checkRecord(m);
+  });
+
 /** The set's stored configuration, as the admin's own config.yml holds it (JSON is YAML). */
 const configOf = async (): Promise<Record<string, unknown> & { statuses: Array<Record<string, unknown>> }> =>
   JSON.parse((await t.db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(SET).first<{ config_json: string }>())!.config_json);
@@ -1319,6 +1345,7 @@ const commands = [
   n.map(reportOrder),
   n.map(meeting),
   n.map(committee),
+  n.map(meetingDate),
   fc.tuple(n, at, fc.boolean()).map((a) => importSet(...a)),
   n.map(reconfigure),
   // Deleting the set ends all there was to act on, so it comes up least.

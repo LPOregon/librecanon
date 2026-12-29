@@ -1321,6 +1321,36 @@ test("an amendment under a withdrawn parent waits for no update and is offered n
   await expect(page.getByText(/is updated first|can update it/)).toHaveCount(0);
 });
 
+// The note promises an edit once a vote ends, so it is said only where that vote is all that keeps Edit away.
+for (const [state, above, retypable, voting] of [
+  ["a vote is open below it", {}, true, true],
+  ["no vote is open below it", {}, true, false],
+  ["a vote is open below it and it cannot be retyped", {}, false, true],
+  ["a vote is open below it and its parent is behind too", { behind: { onto: "adopted", result: "rebased" } }, true, true],
+  ["a vote is open below it and its parent is withdrawn", { state: "withdrawn" }, true, true],
+] as const) {
+  test(`an amendment in conflict, where ${state}`, async ({ page }) => {
+    await patch(page, (json) => {
+      const written = { bylaws: { base: birthdayParty(json).documents[0].base.text, edits: proposal(json, "1").edits.bylaws } };
+      Object.assign(proposal(json, "1"), above);
+      const behind = { onto: "1", result: "conflict", ...(retypable && { written }) };
+      Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, behind });
+      Object.assign(proposal(json, "4.2"), { parentId: "1a", depth: 2, locked: voting });
+    });
+    await signIn(page, { name: AUTHOR });
+    await page.goto("/#/birthday-party/p/1a");
+    await expect(page.locator(".chip", { hasText: "No longer fits" }).first()).toBeVisible();
+    // The edit ("Update" here) is offered only with no vote open, everything else being ready; the note names the vote only where that is so.
+    const ready = retypable && !("state" in above) && !("behind" in above);
+    await expect(aside(page).getByRole("button", { name: "Update", exact: true, includeHidden: true })).toHaveCount(
+      ready && !voting ? 1 : 0,
+    );
+    await expect(page.getByText("It can be edited once the vote on #4.2, an amendment to it, is decided or closed.")).toHaveCount(
+      ready && voting ? 1 : 0,
+    );
+  });
+}
+
 test("after a result that cannot be known every action is off until the record is checked", async ({ page }) => {
   await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
