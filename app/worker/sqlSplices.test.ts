@@ -341,7 +341,6 @@ const REVIEWED: Record<string, Record<string, number>> = {
   "worker/passageIdeas.ts": {
     "prepare(CONSIDERING_BELOW)": 1,
     MAX_OPEN_IDEAS: 1,
-    PENDING_EVENT: 2,
     PROPOSER_VOTES: 2,
     SUGGESTIONS: 1,
     TARGET_ROWS: 2,

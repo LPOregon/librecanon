@@ -2,7 +2,7 @@
 // (the revision it saw, the text it was written on) is re-checked INSIDE that transaction by guards, so a write that lost a
 // race fails whole and changes nothing; the checks made beforehand only choose which refusal to explain it with.
 import { tooDeep } from "../core/markdown";
-import { MAX_AMENDMENT_DEPTH, PROPOSAL_LIMITS } from "../core/edit/draft";
+import { ended, MAX_AMENDMENT_DEPTH, PROPOSAL_LIMITS } from "../core/edit/draft";
 import { deriveState, type StatusConfig } from "../core/deriveState";
 import { FILING_KEY, PROPOSAL_ID, nextAmendment, nextLetter } from "../core/ids";
 import { inputProblems } from "../core/merge/blank-lines";
@@ -112,7 +112,7 @@ export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false
     if (!isObj(c) || Object.keys(c).length !== 3) return undefined;
     const docId = c["doc"];
     const baseSha = c["baseSha"];
-    const text = c["text"];
+    const text = typeof c["text"] === "string" && c["text"].trim() ? ended(c["text"]) : c["text"];
     if (
       typeof docId !== "string" ||
       !SET_ID.test(docId) ||

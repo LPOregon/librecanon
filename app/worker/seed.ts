@@ -1,5 +1,6 @@
 // The plan for importing a seed file (SPEC.md §12): `seed/<set>-<year>.yml` in, the revisions to write out, or every problem found.
 // Pure but for hashing: it reads nothing and writes nothing, so a seed that fails any check is refused before D1 is touched.
+import { ended } from "../core/edit/draft";
 import { deriveState, type StatusConfig } from "../core/deriveState";
 import { isSafeName } from "../core/members";
 import { inputProblems } from "../core/merge/blank-lines";
@@ -157,7 +158,8 @@ export async function planSeed(
     const changes: Draft["changes"] = [];
     let size = 0;
     for (const doc of docIds) {
-      const text = work.get(doc) ?? "";
+      const text = ended(work.get(doc) ?? "");
+      work.set(doc, text);
       if (!touched.has(doc) || text === base.get(doc)) continue;
       const problems = [
         ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),

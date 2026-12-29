@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { birthdayParty, mockWrites, patch, proposal, signIn, railAction } from "./helpers";
+import { birthdayParty, mockWrites, patch, proposal, signIn, railAction, voteOpenOn } from "./helpers";
 
 // Try out a wording and record it as agreed (SPEC §9). Writes are mocked; the real Worker and D1 are covered by backend.spec.ts.
 const CHAIR = { name: "Chris Chair", roles: { "birthday-party": "chair" } };
@@ -171,6 +171,33 @@ test("a refusal because someone decided meanwhile keeps the dialog and the wordi
   await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect(dialog.getByRole("alert").first()).toContainText("It has been decided, so that cannot change.");
   await expect(wording).toHaveValue("Typed wording that must survive.");
+});
+
+test("a vote opened on an amendment below turns the chair's open sheet into a preview, says why and keeps the wording", async ({
+  page,
+}) => {
+  let voting = false;
+  await patch(page, (json) => {
+    if (voting) voteOpenOn(json, "9", ID);
+  });
+  await mockWrites(page, [{ path: /\/agree$/, status: 409, json: { error: "amendment-pending" } }]);
+  await signIn(page, CHAIR);
+  await open(page);
+  const dialog = dialogOf(page);
+  const wording = dialog.getByLabel("Your wording").first();
+  await wording.fill("Typed wording that must survive.");
+  const note = dialog.getByLabel(/^Note \(optional\)/);
+  await note.fill("Agreed aloud.");
+  await dialog.getByLabel("Title").fill("The agreed title");
+  voting = true;
+  await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
+  await expect(dialog.getByText("Preview only: #9, an amendment to this wording, has its vote open.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Record as agreed wording" })).toHaveCount(0);
+  await expect(wording).toHaveValue("Typed wording that must survive.");
+  await expect(note).toHaveValue("Agreed aloud.");
+  await expect(note).toHaveAttribute("readonly", "");
+  await expect(dialog.getByLabel("Title")).toHaveValue("The agreed title");
+  await expect(dialog.getByLabel("Title")).toHaveAttribute("readonly", "");
 });
 
 test("a decided item opens as a preview only", async ({ page }) => {

@@ -482,12 +482,12 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
   it("a restated decision reopened: members suggest on the wording the page shows, also after competing versions are ticked", async () => {
     await restate();
     await reopen();
-    expect(await privateRecord()).toMatchObject({ revision: 2, currentRevision: 2, canSuggest: true });
+    expect(await privateRecord()).toMatchObject({ revision: 2, canSuggest: true });
     await ok(await suggest(1, uuid(7), "Un."));
     await ok(await propose({ bylaws: say("Two.", "Dos.") }));
     await ok(await call("/api/proposal/1/alternatives", { set: SET, expectedRev: 2, alternatives: ["B"] }, CHAIR));
     expect((await proposal(1)).current_rev).toBe(3);
-    expect(await privateRecord()).toMatchObject({ revision: 3, currentRevision: 3, canSuggest: true });
+    expect(await privateRecord()).toMatchObject({ revision: 3, canSuggest: true });
     await ok(await suggest(1, uuid(8), "Eins."));
     await ok(await release(1));
     expect(await lastBound()).toBe(3); // the wording put back is the one that was before the committee

@@ -592,12 +592,12 @@ describe("POST /api/status: formal consideration", () => {
     });
   });
 
-  it("names the pending revision on release even after the proposal gained a later one (a fold)", async () => {
+  it("names the wording being voted on at the release, also when a fold wrote it since the vote opened", async () => {
     await seed();
     await consider();
     await prop("A", 1, { rev: 2 });
     await release();
-    expect(await lastEvent()).toMatchObject({ bound_rev: 1 });
+    expect(await lastEvent()).toMatchObject({ bound_rev: 2 });
   });
 
   it("refuses a release with no authorization, when nothing is pending, and after a decision", async () => {

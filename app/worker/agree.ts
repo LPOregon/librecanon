@@ -127,7 +127,12 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     const refusal = baseRefusal(draft.changes, bases);
     if (refusal) return refusal;
     if (title === undefined) await retitle(db, set, draft, row, bases);
-    if (wordingKey(draft.changes, draft.blanks) === wordingKey(JSON.parse(row.changes_json), JSON.parse(row.blanks_json)))
+    // The same words on a text that has changed since are the committee's answer to that change, not nothing.
+    const held = JSON.parse(row.changes_json) as Draft["changes"];
+    if (
+      wordingKey(draft.changes, draft.blanks) === wordingKey(held, JSON.parse(row.blanks_json)) &&
+      draft.changes.every((c) => held.some((h) => h.docId === c.docId && h.baseSha === c.baseSha))
+    )
       return refuse(409, "text-unchanged");
     if (suggestionId !== undefined) {
       const found = await db

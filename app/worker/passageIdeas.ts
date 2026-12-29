@@ -121,7 +121,6 @@ export type PassageTarget = RevisionRow & {
   current_rev: number;
   /** The oldest revision with this one's wording: only `relate` revisions (alternatives) follow it. */
   wording_from: number;
-  pending_event: number | null;
   filed_rev: number | null;
   parent_id: string | null;
   proposer_name: string;
@@ -176,16 +175,13 @@ type SummaryRow = Pick<
   reply_count?: number;
   suggestion_json?: string | null;
 };
-const PENDING_EVENT =
-  "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
 /** With `proposals p`: its proposer is a member or the chair of the set. */
 export const PROPOSER_VOTES =
   "EXISTS (SELECT 1 FROM member_roles h WHERE h.set_id = p.set_id AND h.fingerprint = p.proposer_fingerprint AND h.role IN ('member', 'chair'))";
-const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, ${PROPOSER_VOTES} AS proposer_votes, pe.id AS pending_event, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
+// With its vote open the current revision is still the wording being voted on: only the committee's own acts write one then (SPEC §5).
+const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, ${PROPOSER_VOTES} AS proposer_votes, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason <> 'relate') AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
   FROM proposals p
-  LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
-  JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id
-    AND r.rev = COALESCE(pe.bound_rev, p.current_rev)
+  JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
   LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id`;
 
 const SUGGESTIONS =
@@ -280,6 +276,18 @@ function dispositionOf(
   if (row.withdrawn) return "withdrawn";
   if (row.applied_rev !== null) return row.applied_reason === "agree" ? "recorded" : "accepted";
   return row.reviewed_at !== null ? "dismissed" : "open";
+}
+
+/** Whether wording, or wording it amends, was written on a text that has changed since (SPEC §5). An open page asks every few seconds, so
+ *  only an amendment reads and hashes the texts it is written on. */
+async function isBehind(db: D1, set: string, parentId: string | null, changes: Draft["changes"]): Promise<boolean> {
+  if (parentId !== null) {
+    const bases = await chainBases(db, set, parentId);
+    return bases.behind || changes.some((c) => bases.expected.get(c.docId) !== c.baseSha);
+  }
+  const { results } = await db.prepare("SELECT id, sha FROM documents WHERE set_id = ?").bind(set).all<{ id: string; sha: string }>();
+  const shas = new Map(results.map((d) => [d.id, d.sha]));
+  return changes.some((c) => shas.get(c.docId) !== c.baseSha);
 }
 
 export async function readPassageIdeas(request: Request, deps: ReadDeps): Promise<Response> {
@@ -407,18 +415,22 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     }
     const canDismiss = canDraft && reviewsSuggestions(row, print, auth.role) && row.lock_state === "draft" && row.state === "open";
     const canEdit = canDismiss && row.passed_first === null && row.declared === 0;
+    const canSuggest = row.state === "open" && row.lock_state !== "decided" && row.passed_first === null && row.declared === 0;
+    const draft = storedDraft(row);
+    // What the writes check too (worker/wordingSuggestions.ts), so none is offered that they would refuse.
+    const behind = (canSuggest || canEdit) && (await isBehind(db, set, row.parent_id, draft.changes));
     const result: PassageRecord = {
       dataVersion: auth.dataVersion,
       idea: ideaDetail,
       revision: row.rev,
       wordingFrom: row.wording_from,
-      currentRevision: row.current_rev,
       lock: row.lock_state,
-      ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
+      ...(row.lock_state === "considering" && { pendingDraft: draft }),
       proposer: chairAnswers(row) ? null : row.proposer_fingerprint === print ? "self" : "other",
       // A passed-first item's wording stays as the convention passed it, and a declared minority report's as its signers signed it (SPEC §5): no edit and no suggestion to accept.
       canEdit,
       ...(canEdit && (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first()) && { amendmentPending: true as const }),
+      ...(behind && { behind: true as const }),
       canDismiss,
       // Filing is the author's or the set's chair's (SPEC §9), not the chair-only-when-authorless rule of editing.
       canFile:
@@ -432,7 +444,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
         (row.proposer_fingerprint === print || auth.role === "chair"),
       canResolve: row.idea_id !== null && (row.proposer_fingerprint === print || auth.role === "chair"),
       ...(row.idea_id !== null && row.proposer_fingerprint === print && { mine: true as const }),
-      canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null && row.declared === 0,
+      canSuggest: canSuggest && !behind,
       replies: internalReplies?.results as unknown as IdeaReply[],
       suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
     };
@@ -463,7 +475,7 @@ const docGuard = (db: D1, set: string, range: PassageRange) =>
 export const targetGuard = (db: D1, set: string, row: PassageTarget) =>
   guard(
     db,
-    `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.current_rev = ? AND p.state = ? AND p.lock_state = ? AND p.proposer_fingerprint IS ? AND p.passed_first IS ? AND (p.lock_state <> 'considering' OR ${PENDING_EVENT} = ?))`,
+    `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.current_rev = ? AND p.state = ? AND p.lock_state = ? AND p.proposer_fingerprint IS ? AND p.passed_first IS ?)`,
     set,
     row.id,
     row.current_rev,
@@ -471,7 +483,6 @@ export const targetGuard = (db: D1, set: string, row: PassageTarget) =>
     row.lock_state,
     row.proposer_fingerprint,
     row.passed_first,
-    row.pending_event,
   );
 
 /** A committee-only write: unless `patch` says otherwise, it changes nothing the snapshot shows. */

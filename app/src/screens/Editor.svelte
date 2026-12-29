@@ -56,6 +56,7 @@
     type Pins,
   } from "../../core/edit/passageSources";
   import { votedBelow } from "../../core/chairStep";
+  import { recordable, recordWaitsWords } from "../../core/proposalActions";
   import { articlesTouched, combineSet, isSwappable, shortCite, softText, subUnitOf } from "../../core/compute";
   import { docTitle, missingRequiredHeadings } from "../../core/report";
   import {
@@ -198,12 +199,10 @@
   const agreeing = $derived(open.agree !== undefined && proposal !== undefined);
   const undecided = (p: SnapProposal | undefined): boolean => p !== undefined && p.state === "open" && !isDecided(liveSet, p);
   const openedUndecided = untrack(() => undecided(proposal));
-  const canRecord = $derived(
-    agreeing &&
-      $session?.roles[set.id] === "chair" &&
-      openedUndecided &&
-      !liveSet.proposals.find((p) => p.id === proposal?.id)?.minorityReport,
-  );
+  const live = $derived(liveSet.proposals.find((p) => p.id === proposal?.id));
+  const isChair = $derived($session?.roles[set.id] === "chair");
+  const canRecord = $derived(agreeing && isChair && openedUndecided && (!live || recordable(liveSet, live)));
+  const recordHeld = $derived(agreeing && isChair && live ? recordWaitsWords(liveSet, live) : "");
   const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
   const pendingBelow = $derived(proposal && votedBelow(liveSet, proposal));
   const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
@@ -1018,6 +1017,8 @@
   let error = $state<string | null>(null);
   // The chair's agreement (SPEC §9): an optional note, and the day the committee agreed.
   let agreeNote = $state("");
+  /** In the preview: the chair's, and one typed before recording had to wait stays in view. */
+  const titleShown = $derived(canRecord || (isChair && titleTyped));
   let agreeDate = $state(new Date().toLocaleDateString("en-CA"));
   let sheetOpen = $state(true);
   let confirmDiscard = $state(false);
@@ -2431,6 +2432,8 @@
     </p>
   {:else if agreeing}
     {#if proposal && isDecided(liveSet, proposal)}<p class="help">This item is decided, so this is a preview only.</p>
+    {:else if recordHeld}<p class="help" role="status">Preview only: {recordHeld}</p>
+    {:else if !canRecord && isChair}<p class="help">Preview only: agreed wording cannot be recorded on #{proposal?.id}.</p>
     {:else if !canRecord}<p class="help">Preview only: the committee's chair records agreed wording.</p>{/if}
   {:else if !mayWrite}<p bind:this={heldReason}>Your role on this committee can comment but not propose.</p>{/if}
   {#if confirmDiscard}
@@ -2952,7 +2955,7 @@
       class="is-title"
       rows="2"
       maxlength={120}
-      readonly={elsewhere || busy || locked}
+      readonly={elsewhere || busy || locked || (agreeing && !canRecord)}
       aria-invalid={problemFor(`${uid}-title-input`) ? true : undefined}
       aria-describedby={problemFor(`${uid}-title-input`) ? `${uid}-title-error` : undefined}
       value={title}
@@ -2979,24 +2982,30 @@
   {#if open.suggestionOffer ?? open.agree?.suggestion}<p class="meta">
       Suggested by {(open.suggestionOffer ?? open.agree?.suggestion)?.suggestedBy}.
     </p>{/if}
-  {#if canRecord}
+  <!-- A note typed before recording had to wait stays in view: closing asks about it. -->
+  {#if canRecord || (agreeing && agreeNote.trim())}
     <fieldset class="field">
       <legend>Committee agreement</legend>
       <label class="field">
-        Note (optional)<input maxlength="500" readonly={busy} value={agreeNote} oninput={(e) => (agreeNote = e.currentTarget.value)} />
+        Note (optional)<input
+          maxlength="500"
+          readonly={busy || !canRecord}
+          value={agreeNote}
+          oninput={(e) => (agreeNote = e.currentTarget.value)}
+        />
       </label>
       <label class="field">
         Date agreed<input
           type="date"
           max={new Date().toLocaleDateString("en-CA")}
           value={agreeDate}
-          readonly={busy}
+          readonly={busy || !canRecord}
           oninput={(e) => (agreeDate = e.currentTarget.value)}
         />
       </label>
     </fieldset>
   {/if}
-  {#if canRecord && !phoneSheet.current}{@render titleBox()}{/if}
+  {#if agreeing && titleShown && !phoneSheet.current}{@render titleBox()}{/if}
   {#if !agreeing}
     {#if !phoneSheet.current}{@render titleBox()}{/if}
     {#if missingFields.length && proposal}<p class="help">
@@ -3197,7 +3206,7 @@
           {@render motionCards()}
         {:else}
           {@render passagesBlock()}
-          {#if phoneSheet.current && (!agreeing || canRecord)}{@render titleBox()}{/if}
+          {#if phoneSheet.current && (!agreeing || titleShown)}{@render titleBox()}{/if}
           {@render preview()}
           {@render sourcesBlock()}
           {@render restA()}
@@ -3217,7 +3226,7 @@
       {:else}
         {@render passagesBlock()}
         <!-- On a phone nobody scrolled past the preview to find the title. -->
-        {#if phoneSheet.current && (!agreeing || canRecord)}{@render titleBox()}{/if}
+        {#if phoneSheet.current && (!agreeing || titleShown)}{@render titleBox()}{/if}
         <!-- A proposal that is behind shows what saving would change next to its wording, not past everything else. -->
         {#if behind}{@render preview()}{/if}
         {@render restA()}

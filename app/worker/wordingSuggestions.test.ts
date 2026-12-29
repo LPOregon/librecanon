@@ -230,7 +230,7 @@ describe("the amendment that carries a suggestion", () => {
     await setRole(pat, "nonvoting");
     for (const action of ["accept", "dismiss"] as const) {
       // Back after the check has read the author's role, so only the batch guard can stop the chair.
-      const back = deps({ db: afterRead("AS proposer_votes, pe.id", () => setRole(pat, "member")) });
+      const back = deps({ db: afterRead("AS proposer_votes, r.*", () => setRole(pat, "member")) });
       const res = await review(action, back, sam);
       expect(await answer(res)).toEqual([403, "forbidden"]);
       await setRole(pat, "nonvoting");
@@ -416,6 +416,28 @@ describe("the line limit", () => {
   it("refuses a suggestion on a proposal behind the adopted text, and says so", async () => {
     await setDocument(t.db, SET, "bylaws", `${BASE}\nAdded since.\n`);
     expect(await answer(await suggest({ replacement: "Allow 60 days." }))).toEqual([409, "target-behind"]);
+  });
+
+  it("tells the page so, for what it offers: neither a new suggestion nor an acceptance, on it or on an amendment below", async () => {
+    const amend = { set: SET, parent: 1, title: "Fifty", sections: [], changes: [{ doc: "bylaws", baseSha: range.sha, text: PROPOSED.replace("45", "50") }] }; // prettier-ignore
+    expect((await call("/api/propose", amend, pat)).status).toBe(201);
+    const record = async (number: number) => {
+      const read = new Request(`${ORIGIN}/api/passage-ideas?set=${SET}&number=${number}`, { headers: { "x-email": pat } });
+      return json((await handleRead(read, deps()))!);
+    };
+    for (const number of [1, 2]) {
+      expect(await record(number)).toMatchObject({ canSuggest: true, canEdit: true });
+      expect(await record(number)).not.toHaveProperty("behind");
+    }
+    const at = { ...range, sha: await sha256Hex(PROPOSED.replace("45", "50")) };
+    const below = (suggestionId: string) => suggest({ target: { number: 2 }, suggestionId, range: at, replacement: "Allow 60 days." });
+    expect((await below(other)).status).toBe(201);
+    await setDocument(t.db, SET, "bylaws", `${BASE}\nAdded since.\n`);
+    for (const number of [1, 2]) expect(await record(number)).toMatchObject({ canSuggest: false, behind: true, canDismiss: true });
+    expect(await answer(await review("accept", deps(), pat))).toEqual([409, "stale-base"]);
+    expect(await answer(await below("92468298-f890-4fd7-9b51-52c97dab8acf"))).toEqual([409, "target-behind"]);
+    const accept = { set: SET, expectedRev: 1, action: "accept" };
+    expect(await answer(await call(`/api/wording-suggestions/${other}/review`, accept, pat))).toEqual([409, "stale-base"]);
   });
 
   it("refuses a suggestion, an offer and an acceptance whose wording would pass it", async () => {

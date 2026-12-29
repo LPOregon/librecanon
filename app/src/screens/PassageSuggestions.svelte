@@ -9,7 +9,15 @@
   import { readSuggestionDrafts, storeSuggestionDraft } from "../../core/edit/suggestionDraft";
   import { placesOf, unitWords } from "../../core/edit/sections";
   import { refusalText, saveWrite } from "../../core/client";
-  import type { IdeaSelector, PassageRecord, SuggestionRange, WordingSuggestion } from "../../core/passageIdeas";
+  import {
+    acceptable,
+    acceptWaits,
+    onWording,
+    type IdeaSelector,
+    type PassageRecord,
+    type SuggestionRange,
+    type WordingSuggestion,
+  } from "../../core/passageIdeas";
   import { activityChanged, activityOwner, markActivity, markOwnActivity, readActivity } from "../../core/proposalActivity";
   import { session } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
@@ -103,11 +111,8 @@
           .at(-1)?.text
       : undefined,
   );
-  // Written on the wording that stands: only related alternatives (`relate` revisions) may have come since (SPEC §5).
-  const onWording = (s: WordingSuggestion) => s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
   // One condition shows the confirmation and puts the other answers away: a reread that ends it gives them back.
-  const confirming = (s: WordingSuggestion) =>
-    confirmAccept === s.suggestionId && !!record.canEdit && !record.amendmentPending && onWording(s);
+  const confirming = (s: WordingSuggestion) => confirmAccept === s.suggestionId && acceptable(record, s);
   /** Declined, then typed into the text by hand: taken after all (SPEC §9, Answering a suggestion). */
   const stands = (s: WordingSuggestion) =>
     s.disposition === "dismissed" && !s.offeredId && suggestionStands(textOf(s.range.docId), s.range, s.excerpt, s.replacement);
@@ -120,15 +125,15 @@
   });
   const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
   const showSubmit = $derived(!!selected && !choosing && !updating && !stale);
-  /** Accepting waits while an amendment is under consideration; offering, previewing and declining do not. */
-  const held = $derived(!!record.amendmentPending && !!form?.suggestion && !form.offer && !form.preview);
+  /** Accepting can wait (`acceptWaits`); offering, previewing and declining do not. */
+  const held = $derived(!!acceptWaits(record) && !!form?.suggestion && !form.offer && !form.preview);
   const canSave = $derived(
     showSubmit &&
       !held &&
       !!excerpt.trim() &&
       !needsReview &&
       !$writeRecovery &&
-      (!!form?.suggestion || (replacement !== excerpt && (replacement !== "" || removal))),
+      (!!form?.suggestion || (record.canSuggest && replacement !== excerpt && (replacement !== "" || removal))),
   );
   const draft = $derived(
     !!form && !form.suggestion && (removal || needsReview || restoredStale || replacement !== (selected ? excerpt : earlier)),
@@ -259,7 +264,7 @@
       .filter((place) => place.line <= start)
       .at(-1)?.text;
     const doc = set.config.documents.find((entry) => entry.id === suggestion.range.docId);
-    const current = onWording(suggestion) && (await sha256Hex(wording)) === suggestion.range.sha;
+    const current = onWording(record, suggestion) && (await sha256Hex(wording)) === suggestion.range.sha;
     shownPassage = {
       heading: [doc?.title, current ? heading : undefined].filter(Boolean).join(" · "),
       ...inContext(wording, suggestion.range, suggestion.excerpt, suggestion.replacement, current),
@@ -307,10 +312,12 @@
 
   /** The Suggest wording button, here and in the proposal's actions; focus goes back to `from`. */
   export function suggest(from: HTMLElement) {
-    if (!record.canSuggest || !ready()) return;
+    if ((!record.canSuggest && !draft) || !ready()) return;
     if (!draft || !origin?.isConnected) origin = from;
     // Suggesting again starts from the person's own open suggestion on this revision, not the original words (a new one is saved).
-    const own = draft ? undefined : record.suggestions.findLast((s) => s.mine && s.disposition === "open" && !s.offeredId && onWording(s));
+    const own = draft
+      ? undefined
+      : record.suggestions.findLast((s) => s.mine && s.disposition === "open" && !s.offeredId && onWording(record, s));
     if (!own) return void open();
     void open(undefined, false, false, own.range.docId, own.range).then(() => {
       if (form && !form.suggestion && selected) replacement = own.replacement;
@@ -368,7 +375,7 @@
     opened = true;
     if (bounds ?? (!suggestion && !document ? defaultSpan : undefined)) {
       await choose((bounds ?? defaultSpan)!, false);
-    } else if (suggestion && onWording(suggestion) && (await sha256Hex(source)) === suggestion.range.sha) {
+    } else if (suggestion && onWording(record, suggestion) && (await sha256Hex(source)) === suggestion.range.sha) {
       await choose(suggestion.range, false);
     }
   }
@@ -542,17 +549,19 @@
   </h2>
   {#if success}<p role="status">{success}</p>{/if}
   <!-- Decided, with nothing suggested and nothing to press: the heading alone says so. -->
-  {#if !record.canSuggest && record.suggestions.length === 0}<p class="meta">None.</p>{/if}
+  {#if !record.canSuggest && !draft && record.suggestions.length === 0}<p class="meta">None.</p>{/if}
   <div class="toolbar head-actions">
     {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
       <button type="button" class="btn is-plain" onclick={showSaved}> View saved wording </button>
     {/if}
-    {#if record.canSuggest}
+    <!-- Words already typed stay reachable, to copy or discard, when none can be sent. -->
+    {#if record.canSuggest || draft}
       <button type="button" class="btn" disabled={!ready()} onclick={(event) => suggest(event.currentTarget)}>
         {draft ? "Resume your draft" : "Suggest wording"}
       </button>
     {/if}
   </div>
+  {#if draft && !record.canSuggest}{@render closedReason()}{/if}
   {#if message && !opened}<p class="notice" role="status">{message}</p>{/if}
   {#each record.suggestions as suggestion (suggestion.suggestionId)}
     <article class="comment" id={`wording-${suggestion.suggestionId}`} tabindex="-1">
@@ -611,10 +620,10 @@
         {/if}
       {/if}
       {#if suggestion.disposition === "open" && !suggestion.offeredId}
-        {#if record.canEdit && record.amendmentPending}
+        {#if record.canEdit && acceptWaits(record)}
           {@render heldReason()}
         {:else if record.canEdit}
-          {#if onWording(suggestion)}
+          {#if onWording(record, suggestion)}
             {#if confirming(suggestion)}
               <!-- There is no undo: a later revision is the way back, so the change is confirmed first. -->
               <div role="alert">
@@ -654,7 +663,7 @@
                 void open(suggestion);
               }}
             >
-              {onWording(suggestion) ? "Review" : "Review against current wording"}
+              {onWording(record, suggestion) ? "Review" : "Review against current wording"}
             </button>
           {/if}
         {:else if onOffer && record.canSuggest && record.lock === "considering"}
@@ -706,8 +715,16 @@
   {/each}
 </section>
 
+{#snippet closedReason()}
+  <p class="meta">
+    {record.behind
+      ? refusalText({ status: 409, error: "number" in target ? "target-behind" : "idea-behind" })
+      : "Wording can no longer be suggested here. Copy your words or discard the draft."}
+  </p>
+{/snippet}
+
 {#snippet heldReason()}
-  <p class="meta">This can be accepted once the amendment under consideration is decided.</p>
+  <p class="meta">{acceptWaits(record)}</p>
 {/snippet}
 
 {#snippet offerButton(suggestion: WordingSuggestion)}
@@ -788,6 +805,7 @@
       <h3>Previous target · revision {previousRevision || form.revision}</h3>
       <blockquote>{earlier}</blockquote>
     {/if}
+    {#if held}{@render heldReason()}{:else if form && !form.suggestion && !record.canSuggest}{@render closedReason()}{/if}
     {#if updating || stale}
       <p class="notice" role="status">
         {updating
@@ -822,7 +840,7 @@
         {set.config.documents.find((doc) => doc.id === selected?.docId)?.title}{location ? ` · ${location}` : ""} · Revision {form.revision}
       </p>
       <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
-      {#if held}{@render heldReason()}{/if}
+
       {#if form.suggestion && !form.offer && !form.preview}{@render outdated(selected, form.suggestion.replacement)}{/if}
       <form
         id={formId}

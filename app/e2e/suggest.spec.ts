@@ -100,7 +100,6 @@ async function suggestions(page: Page, me: string, answers: How[] = [], reviewAn
         idea: null,
         revision: state.rev,
         wordingFrom: state.rev,
-        currentRevision: state.rev,
         lock: "draft",
         proposer: state.proposer,
         canEdit: reviews(),
@@ -928,7 +927,6 @@ test("wording left on a proposal since withdrawn says so, and a restore offers w
       idea: null,
       revision: 1,
       wordingFrom: 1,
-      currentRevision: 1,
       lock: "draft",
       proposer: "self",
       canEdit: restored,
@@ -979,7 +977,7 @@ test("after Save edit on the proposal's page, Suggest wording is live again at o
   });
   await page.route("**/api/passage-ideas?*", async (route) => {
     if (new URL(route.request().url()).searchParams.has("doc")) return route.fallback();
-    const json = { dataVersion: 1000 + rev(), idea: null, revision: rev(), wordingFrom: rev(), currentRevision: rev(), lock: "draft" };
+    const json = { dataVersion: 1000 + rev(), idea: null, revision: rev(), wordingFrom: rev(), lock: "draft" };
     return route.fulfill({
       json: { ...json, proposer: "self", canEdit: true, canDismiss: true, canSuggest: true, replies: [], suggestions: [] },
     });
@@ -1220,7 +1218,6 @@ test("searching for words a proposal strikes finds them, and starts the suggesti
         idea: null,
         revision: 1,
         wordingFrom: 1,
-        currentRevision: 1,
         lock: "draft",
         canEdit: false,
         canDismiss: false,

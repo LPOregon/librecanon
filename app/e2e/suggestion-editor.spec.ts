@@ -7,7 +7,6 @@ const discussion = {
   idea: null,
   revision: 1,
   wordingFrom: 1,
-  currentRevision: 1,
   lock: "draft",
   canEdit: false,
   canDismiss: false,
@@ -151,6 +150,48 @@ test("a suggestion cannot be accepted or reviewed while an amendment is under co
   await expect(saved.getByRole("button", { name: /^(Accept|Review)/ })).toHaveCount(0);
   await expect(saved.getByRole("button", { name: /^(Decline|Dismiss)/ })).toBeVisible();
 });
+
+test("a suggestion on a proposal behind its text can be declined, not accepted or reviewed, and says why", async ({ page }) => {
+  await signIn(page);
+  const range = { docId: "bylaws", sha: "0".repeat(64), start: 0, end: 1 };
+  const suggestion = { suggestionId: "s1", sourceRev: 1, range, replacement: "New.", excerpt: "Old.", author: "Ines", disposition: "open" };
+  const record = { ...discussion, canEdit: true, canDismiss: true, canSuggest: false, behind: true, suggestions: [suggestion] };
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: record }));
+  await page.goto(proposalPath);
+  const saved = page.locator("article[id^='wording-']");
+  await expect(saved.getByText("This can’t be accepted: the text it was written on has changed.")).toBeVisible();
+  await expect(saved.getByRole("button", { name: /^(Accept|Review)/ })).toHaveCount(0);
+  await expect(saved.getByRole("button", { name: "Decline" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Suggest wording", exact: true })).toHaveCount(0);
+});
+
+for (const [when, over, why] of [
+  ["falls behind its text", { behind: true }, "This proposal is on an earlier text. It must be updated before wording can be suggested."],
+  ["is decided", { lock: "decided" }, "Wording can no longer be suggested here. Copy your words or discard the draft."],
+] as const)
+  test(`an unsent suggestion stays within reach once the proposal ${when}, with why it cannot be sent`, async ({ page }) => {
+    await signIn(page);
+    let closed = false;
+    await page.route("**/api/passage-ideas?*", (route) =>
+      route.fulfill({ json: { ...discussion, suggestions: [], ...(closed && { canSuggest: false, ...over }) } }),
+    );
+    await page.goto(proposalPath);
+    await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+    const field = sheet.getByLabel("Replacement wording");
+    await field.fill("My unsent words.");
+    await sheet.getByRole("button", { name: "Return to passage" }).click();
+    closed = true;
+    await page.reload();
+    const panel = page.getByRole("region", { name: "Suggested wording (committee only)" });
+    await expect(panel.getByText(why)).toBeVisible();
+    await panel.getByRole("button", { name: "Resume your draft" }).click();
+    await expect(sheet.getByText(why)).toBeVisible();
+    await expect(field).toHaveValue("My unsent words.");
+    await expect(sheet.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
+    await sheet.getByRole("button", { name: "Discard draft" }).click();
+    await expect(page.getByRole("button", { name: "Resume your draft" })).toHaveCount(0);
+  });
 
 /** Selects `phrase` inside the first paragraph that contains `inside`, as a mouse selection would. */
 async function selectIn(page: Page, inside: string, phrase: string) {

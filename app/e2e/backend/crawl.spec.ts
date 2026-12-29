@@ -29,6 +29,12 @@ const STATES: Record<string, { set: string; roles: { chair: string } & Partial<R
     roles: { chair: "ruth@sim.example", member: "joel@sim.example" },
     now: "2026-12-28T20:00:00-08:00",
   },
+  // What a random run of worker/sequences.test.ts left (CRAWL_OUT writes it, CRAWL_SQL names the file).
+  generated: {
+    set: "birthday-party",
+    roles: { chair: "chair@example.org", member: "ann@example.org", nonvoting: "nia@example.org" },
+    now: "2026-11-17T20:00:00-08:00",
+  },
 };
 const STATE =
   STATES[process.env.CRAWL_STATE ?? "lived-in"] ??
@@ -159,6 +165,7 @@ type Proposal = {
   state: string;
   locked: boolean;
   minorityReport?: { for: string };
+  edits: Record<string, unknown[]>;
   parentId?: string;
   statusHistory: { id: string; note?: string; reconsiders?: string }[];
 };
@@ -356,11 +363,12 @@ let documents: { id: string; title: string }[] = [];
 
 /**
  * Whether a proposal may still count in a selection (SPEC §11): neither it nor anything it amends is withdrawn or decided against, and it is not
- * closed. Written from the record, not from the app's own select.ts, so the two can disagree.
+ * closed; nor is it a minority report that asks for no change. Written from the record, not from the app's own select.ts, so the two can disagree.
  */
 function selectable(id: string): boolean {
   const p = proposals.find((x) => x.id === id)!;
   if (p.state === "closed") return false;
+  if (p.minorityReport && p.minorityReport.for !== p.id && Object.values(p.edits).every((e) => !e.length)) return false;
   for (let at: Proposal | undefined = p; at; at = proposals.find((x) => x.id === at!.parentId)) {
     const def = statuses.find((d) => d.id === at!.status);
     if (at.state === "withdrawn" || (def?.decided && !(at.parentId ? def.enables_fold : def.in_package))) return false;
@@ -506,12 +514,15 @@ test.beforeAll(async ({ browser, request }) => {
       for (const id of ids) {
         await go(page, `${SET}/p/${id}`);
         await expect(page.locator(".proposal-title .id", { hasText: new RegExp(`^#${id.replace(/\./g, "\\.")}$`) })).toBeVisible();
-        for (const view of ["Proposed wording", "Redline"]) {
-          await pick(page, view);
+        // A report that asks for no change has no wording to switch between (SPEC §5): it is read once.
+        const worded = (await page.locator("input[name='wording-view']").count()) > 0;
+        if (!worded) await expect(page.locator("main")).toContainText("The signers ask that the text stay as it is.");
+        for (const view of worded ? ["Proposed wording", "Redline"] : ["Proposed wording"]) {
+          if (worded) await pick(page, view);
           seen.push(await capture(page, role, `Proposal #${id} · ${view}`));
         }
         if (!LIVED || ["2", "5", "7", "9", "B", "C", "E", "F"].includes(id)) {
-          await pick(page, "Proposed wording");
+          if (worded) await pick(page, "Proposed wording");
           dialogs.push(...(await openDialogs(page, role, `Proposal #${id}`, DIALOG_OPENERS)));
         }
       }
@@ -622,7 +633,7 @@ rule("the crawl reached every screen as every role", undefined, () => {
   for (const role of Object.keys(ROLES)) {
     const mine = seen.filter((s) => s.role === role).map((s) => s.screen);
     const named = mine.filter((screen) => !screen.startsWith("Link "));
-    expect(named.length, role).toBeGreaterThan(ids.length * 2 + (LIVED ? 10 : 3));
+    expect(named.length, role).toBeGreaterThan(ids.length * (STATE === STATES["generated"] ? 1 : 2) + (LIVED ? 10 : 3));
     expect(named.filter((screen) => screen.startsWith("Combined ")).length, `${role}'s Combined selections`).toBeGreaterThanOrEqual(
       SELECTIONS.length,
     );

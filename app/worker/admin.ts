@@ -1,6 +1,7 @@
 // The admin endpoints of the Worker (SPEC.md §7, §10, §12, §15): import a set, seed it, delete it. Admin (`members.admin = 1`), or the holder of a
 // founding-chair grant within it (§10); asserted again INSIDE the write transaction (as the role is for the other writes), so a demotion takes effect at once.
 // Each is one db.batch, guards first; a request refused by a check made beforehand changes nothing, and a lost race fails whole.
+import { ended } from "../core/edit/draft";
 import { tooDeep } from "../core/markdown";
 import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
 import { deriveState, type EventKind, type StatusConfig } from "../core/deriveState";
@@ -191,11 +192,12 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   } else {
     for (const name of Object.keys(files)) if (!docs.some((d) => d.file === name)) list.push(`${name}: uploaded but no document lists it`);
     for (const d of docs) {
-      const text = Object.hasOwn(files, d.file) ? files[d.file] : undefined;
-      if (typeof text !== "string") {
+      const sent = Object.hasOwn(files, d.file) ? files[d.file] : undefined;
+      if (typeof sent !== "string") {
         list.push(`${d.id}: no file uploaded as ${d.file}`);
         continue;
       }
+      const text = ended(sent);
       const bad = documentProblems(text);
       const front = frontMatter(text);
       for (const m of bad) list.push(`${d.id}: ${m}`);
@@ -410,7 +412,7 @@ export async function seed(ctx: Ctx): Promise<Response> {
  * POST /api/admin/import-document {set, doc, expectedSha, text}: replace one adopted text with the organization's published one (SPEC §11, §19). `expectedSha` is the text the admin saw; a text imported meanwhile is a conflict. The same text again writes nothing.
  */
 export async function importDocument({ db, member, body, now }: Ctx): Promise<Response> {
-  const { set, doc, expectedSha, text } = body;
+  const { set, doc, expectedSha, text: sent } = body;
   if (
     typeof set !== "string" ||
     !SET_ID.test(set) ||
@@ -418,9 +420,10 @@ export async function importDocument({ db, member, body, now }: Ctx): Promise<Re
     doc.length > 200 ||
     typeof expectedSha !== "string" ||
     !/^[0-9a-f]{64}$/.test(expectedSha) ||
-    typeof text !== "string"
+    typeof sent !== "string"
   )
     return refuse(400, "bad-request");
+  const text = ended(sent);
   const [row] = (await db.batch([db.prepare("SELECT sha FROM documents WHERE set_id = ? AND id = ?").bind(set, doc)])) as Array<{
     results: Array<{ sha: string }>;
   }>;

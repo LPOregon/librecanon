@@ -119,7 +119,6 @@ export type PassageRecord = {
   revision: number;
   /** The oldest revision with `revision`'s wording: a suggestion from any revision in between is on the current wording (SPEC §5). */
   wordingFrom: number;
-  currentRevision: number;
   pendingDraft?: PassageDraft;
   lock: Lock;
   /** Who filed it, to this reader; null when the chair answers for it: no signed-in person filed it, or whoever did, the reader
@@ -129,6 +128,8 @@ export type PassageRecord = {
   canEdit: boolean;
   /** Set while an amendment below is under consideration: no suggestion can be accepted until it is decided (SPEC §9). */
   amendmentPending?: true;
+  /** The text this wording, or wording it amends, was written on has changed: none can be suggested or accepted until it is updated (SPEC §5). */
+  behind?: true;
   canDismiss: boolean;
   /** May file this idea as a proposal: its author, or the set's chair (SPEC §9). */
   canFile: boolean;
@@ -139,6 +140,30 @@ export type PassageRecord = {
   replies: IdeaReply[];
   suggestions: WordingSuggestion[];
 };
+/** Whether a suggestion was written on the wording that stands: only related alternatives (`relate` revisions) may have come since (SPEC §5). */
+export const onWording = (record: Pick<PassageRecord, "wordingFrom" | "revision">, s: Pick<WordingSuggestion, "sourceRev">): boolean =>
+  s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
+/** Why whoever may accept suggestions can accept none now (SPEC §9); "" when they can. */
+export const acceptWaits = (record: Pick<PassageRecord, "amendmentPending" | "behind">): string =>
+  record.behind
+    ? "This can’t be accepted: the text it was written on has changed."
+    : record.amendmentPending
+      ? "This can be accepted once the amendment under consideration is decided."
+      : "";
+/** Whether the reader is offered to accept `s` as it was written; one on earlier wording is placed on this one first (SPEC §9). */
+export const acceptable = (
+  record: Pick<PassageRecord, "canEdit" | "amendmentPending" | "behind" | "wordingFrom" | "revision">,
+  s: Pick<WordingSuggestion, "sourceRev">,
+): boolean => record.canEdit && !acceptWaits(record) && onWording(record, s);
+/** Some of an unfiled idea's wording was written on an adopted text that has changed since; `shaOf` gives a document's current hash. */
+export const outdatedIdea = (idea: Pick<IdeaDetail, "draft">, shaOf: (docId: string) => string | undefined): boolean =>
+  idea.draft.changes.some((c) => shaOf(c.docId) !== c.baseSha);
+/** Whether the reader is offered to file the idea as a proposal (SPEC §9). */
+export const fileable = (
+  record: Pick<PassageRecord, "canFile">,
+  idea: Pick<IdeaDetail, "draft" | "resolvedAt" | "filed">,
+  shaOf: (docId: string) => string | undefined,
+): boolean => record.canFile && !idea.filed && !idea.resolvedAt && idea.draft.changes.length > 0 && !outdatedIdea(idea, shaOf);
 export type PassageList = { dataVersion: number; ideas: IdeaSummary[] };
 
 /** Whether an idea's stored draft is the one sent as `sent` (its JSON), for a save whose answer was lost. */

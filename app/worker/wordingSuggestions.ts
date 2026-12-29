@@ -128,8 +128,8 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
   if (target.declared) return refuse(409, "minority-report");
   if (target.rev !== sourceRev) return stale();
   // Written on a text that has since changed: its page's lines are not the ones a suggestion would replace (SPEC §5).
-  const { expected } = await chainBases(db, set, target.parent_id, true);
-  if (storedDraft(target).changes.some((c) => expected.get(c.docId) !== c.baseSha))
+  const { expected, behind } = await chainBases(db, set, target.parent_id, true);
+  if (behind || storedDraft(target).changes.some((c) => expected.get(c.docId) !== c.baseSha))
     return refuse(409, target.number === null ? "idea-behind" : "target-behind");
   const source = await wordingAt(ctx, set, target, range, replacement);
   if (source instanceof Response) return source;
@@ -281,7 +281,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (source instanceof Response) return source;
   const { draft, wording, nextText, bases, base } = source;
   // The length is checked on the result alone: a suggestion may shorten wording that is over the limit.
-  const refusal = staleRefusal(draft.changes, bases);
+  const refusal = staleRefusal(draft.changes, bases) ?? (bases.behind ? refuse(409, "stale-base") : null);
   if (refusal) return refusal;
   if (nextText === wording || !nextText.trim()) return refuse(409, "text-unchanged");
   if (inputProblems(splitlines(nextText)).length) return bad();

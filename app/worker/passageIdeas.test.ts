@@ -908,15 +908,17 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
     ),
     t.db.prepare("UPDATE proposals SET current_rev = 4, lock_state = 'considering' WHERE set_id = 'birthday-party' AND id = 'A'"),
   ]);
-  expect(await detail()).toMatchObject({ revision: 3, currentRevision: 4, lock: "considering" });
-  const range = { ...anchor(), sha: await setSha(saved), startColumn: 17, endColumn: 24 };
+  // A fold wrote revision 4 while the vote is open: that is the wording being voted on (SPEC §5).
+  const folded = saved.replace("45 days.", "55 days.");
+  expect(await detail()).toMatchObject({ revision: 4, lock: "considering" });
+  const range = { ...anchor(), sha: await setSha(folded), startColumn: 17, endColumn: 24 };
   const suggested = await call(
     "/api/wording-suggestions",
     {
       set: "birthday-party",
       target: { number: 1 },
       suggestionId: FIRST,
-      sourceRev: 3,
+      sourceRev: 4,
       range,
       replacement: "50 days",
     },
@@ -929,8 +931,8 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
     title: "Change timing",
     sections: [],
     condition: "If notice is mailed",
-    changes: [{ doc: "bylaws", baseSha: range.sha, text: saved.replace("45 days.", "50 days.") }],
-    suggestionOffer: { suggestionId: FIRST, expectedRev: 3, range },
+    changes: [{ doc: "bylaws", baseSha: range.sha, text: folded.replace("55 days.", "50 days.") }],
+    suggestionOffer: { suggestionId: FIRST, expectedRev: 4, range },
   };
   const changedRange = await call(
     "/api/wording-suggestions",
@@ -938,7 +940,7 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
       set: "birthday-party",
       target: { number: 1 },
       suggestionId: FIRST,
-      sourceRev: 3,
+      sourceRev: 4,
       range: { ...range, startColumn: 6, endColumn: 13 },
       replacement: "50 days",
     },
@@ -949,7 +951,7 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
     "/api/propose",
     {
       ...args,
-      changes: [{ ...args.changes[0], text: saved.replace("Allow 45 days", "Allow 50 days") }],
+      changes: [{ ...args.changes[0], text: folded.replace("Allow 45 days", "Allow 50 days") }],
     },
     lee,
   );
@@ -959,9 +961,9 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
   expect(await json(offered)).toMatchObject({ id: "A.a1", number: 2, revision: 1 });
   expect(await json(await call("/api/propose", args, lee))).toMatchObject({ id: "A.a1", number: 2, revision: 1 });
   expect(await detail()).toMatchObject({
-    revision: 3,
+    revision: 4,
     lock: "considering",
-    suggestions: [{ suggestionId: FIRST, author: "Lee Peer", sourceRev: 3, offeredId: "A.a1" }],
+    suggestions: [{ suggestionId: FIRST, author: "Lee Peer", sourceRev: 4, offeredId: "A.a1" }],
   });
 });
 
@@ -998,7 +1000,6 @@ it("follows agreed wording: the pending wording is the agreed revision, an offer
   // The wording under consideration is now revision 4; the suggestion used is recorded, and the other, made on revision 3, stays open.
   expect(await json(await get("number=1", chair))).toMatchObject({
     revision: 4,
-    currentRevision: 4,
     lock: "considering",
     suggestions: [
       { suggestionId: FIRST, disposition: "recorded", reviewedBy: "Chris Chair", appliedRev: 4 },

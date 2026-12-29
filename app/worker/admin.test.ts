@@ -6,6 +6,8 @@ import type { Edit } from "../core/merge/difflib";
 import { fingerprint } from "../core/members";
 import { sha256Hex as sha } from "../core/hash";
 import { assembleSnapshot } from "./snapshot";
+import { buildFileText, effectiveText, newBaseText } from "../core/edit/draft";
+import { splitlines } from "../core/merge/merge";
 import { addMember, addSet } from "./seedD1";
 import { KEY, ORIGIN, afterBatch, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
@@ -107,7 +109,7 @@ describe("import-set", () => {
       .prepare("UPDATE members SET founding = '' WHERE fingerprint = ?")
       .bind(await fingerprint(CHAIR, KEY))
       .run();
-    const revision = (i: number) => TEXT + "x".repeat(950_000) + i;
+    const revision = (i: number) => `${TEXT}${"x".repeat(950_000)}${i}\n`;
     const replace = (i: number) => importSet(mini({ files: { "bylaws.md": revision(i) } }), CHAIR);
     for (let i = 0; i < 10; i++) expect((await replace(i)).status).toBe(201);
     expect((await seed(SEED, CHAIR)).status).toBe(201);
@@ -454,6 +456,62 @@ describe("import-set", () => {
     expect((await importSet(mini({ config }))).status).toBe(201);
     expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).template).toEqual([]);
   });
+});
+
+it("ends an imported text in a newline, so what the page writes on it matches what is stored", async () => {
+  expect((await importSet(mini({ files: { "bylaws.md": TEXT.trimEnd() } }))).status).toBe(201);
+  await makeChair();
+  const page = async () => (await assembleSnapshot(t.db)).sets[0]!;
+  // As the editor builds and hashes them (core/edit/draft.ts).
+  const file = async (parent: number | undefined, from: string, to: string) => {
+    const set = await page();
+    const base = newBaseText(set, set.proposals.find((p) => p.number === parent), "bylaws"); // prettier-ignore
+    const text = buildFileText(base, splitlines(base.replace(from, to)));
+    const changes = [{ doc: "bylaws", baseSha: await sha(base), text }];
+    return call("/api/propose", { set: "mini", title: to, sections: [], changes, ...(parent && { parent }) }, CHAIR);
+  };
+  expect((await file(undefined, "One.", "Uno.")).status).toBe(201);
+  const amended = await file(1, "Two.", "Dos.");
+  expect(amended.status, await amended.clone().text()).toBe(201);
+  const set = await page();
+  expect(
+    effectiveText(
+      set,
+      set.proposals.find((p) => p.number === 2)!,
+      "bylaws",
+    ),
+  ).toBe("# Mini Bylaws\n\nUno.\nDos.\nThree.\n");
+  const again = { set: "mini", doc: "bylaws", expectedSha: await sha(TEXT), text: TEXT.trimEnd() };
+  expect(await json(await call("/api/admin/import-document", again, ROOT))).toMatchObject({ changed: false });
+});
+
+it("ends a seeded or sent wording in a newline too, so it can be amended", async () => {
+  expect((await importSet(mini({ files: { "bylaws.md": "# Mini Bylaws\n\nOne.\nTwo.\n" } }))).status).toBe(201);
+  await makeChair();
+  const cut = `set: mini
+proposals:
+  - id: "A"
+    title: Change two
+    justification: Because.
+    edits:
+      - find: |
+          Two.
+        replace: Dos.
+`;
+  const seeded = await seed(cut);
+  expect(seeded.status, await seeded.clone().text()).toBe(201);
+  const send = async (parent: number | undefined, from: string, to: string, end = "") => {
+    const set = (await assembleSnapshot(t.db)).sets[0]!;
+    const under = set.proposals.find((p) => p.number === parent);
+    const base = newBaseText(set, under, "bylaws");
+    const changes = [{ doc: "bylaws", baseSha: await sha(base), text: base.replace(from, to).trimEnd() + end }];
+    return call("/api/propose", { set: "mini", title: to, sections: [], changes, ...(parent && { parent }) }, CHAIR);
+  };
+  const amended = await send(1, "One.", "Uno.");
+  expect(amended.status, await amended.clone().text()).toBe(201);
+  // That amendment was sent without its last newline; one to it is still taken.
+  const again = await send(2, "Uno.", "Eins.", "\n");
+  expect(again.status, await again.clone().text()).toBe(201);
 });
 
 describe("import-document", () => {

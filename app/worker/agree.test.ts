@@ -632,6 +632,17 @@ describe("POST /api/proposal/<n>/agree", () => {
       expect(await json(await agree(1, await wording()))).toEqual({ error: "amendment-adopted" });
       expect(await count("proposal_revisions")).toBe(2);
     });
+    it("records the wording already there once the text under it has changed: the committee keeps it over the new one", async () => {
+      await pending();
+      const adopted = BASE.replace("Two.", "Deux.");
+      await setDocument(t.db, "birthday-party", "bylaws", adopted);
+      const res = await agree(1, { changes: [await change(TWO, adopted)] });
+      expect(res.status, await res.clone().text()).toBe(201);
+      expect(await rev("A", 2)).toMatchObject({
+        changes_json: JSON.stringify([{ docId: "bylaws", baseSha: await sha(adopted), text: TWO }]),
+      });
+      expect(await json(await agree(1, { changes: [await change(TWO, adopted)], expectedRev: 2 }))).toEqual({ error: "text-unchanged" });
+    });
     it("refuses wording that is the wording already there (409 text-unchanged)", async () => {
       await pending();
       expect(await json(await agree(1, await wording(TWO)))).toEqual({ error: "text-unchanged" });

@@ -286,6 +286,8 @@ The Chair or any three members of the Executive Committee may call ...
 - Body: **one sentence per line**; blank line between paragraphs and between list items.
   Markdown renders consecutive lines as one paragraph, so display is unaffected, but merges
   and diffs work per sentence.
+- Every stored text ends in a newline: an import, a seed and a save add a missing one, since wording written on a
+  text is compared with it by hash.
 - **Blank lines:** never two in a row, and none at the start of a document. Save normalizes
   them (§9); the seed import and the set import reject a base or proposal text that breaks the rule, so a
   merge is only ever given valid texts.
@@ -720,8 +722,11 @@ exclusively by the Worker after verifying the caller's Cloudflare Access JWT and
     lost. Once the proposal is on the new text, the app says which amendment no longer fits and does not offer
     to adopt or fold it (**The chair's step**, below).
   - An adopted amendment may be folded through the committee-authorized `/api/proposal/<n>/fold` path,
-    preserving the earlier wording at its `bound_rev` and appending the resulting parent revision; ordinary
-    author edits and base updates cannot silently replace the wording under consideration.
+    preserving the earlier wording at its `bound_rev` and appending the resulting parent revision. While the
+    parent's vote is open, the folded wording is the one being voted on from then on: suggestions and **Close
+    the vote** bind it. Only a fold, agreed wording and competing versions write a revision then, so the
+    wording being voted on is always the current revision; ordinary author edits and base updates cannot
+    silently replace it.
 - **Record as agreed wording** (`POST /api/proposal/<number>/agree`, `event_kind = 'agree'`) is what
   committees actually do. The chair previews wording against an item (typed, pasted, or a saved suggestion,
   §9) and, when the committee agrees, records it in one action: `{set, expectedRev, changes, blanks?, title?,
@@ -741,8 +746,9 @@ exclusively by the Worker after verifying the caller's Cloudflare Access JWT and
     not-found`; `409` `closed`, `decided`, `stale-revision` (the revision confirmed is not the current one:
     another edit, agreement or a duplicate submission), `amendment-pending` (above), `amendment-adopted` (an
     adopted amendment waits to be folded in; fold it first), `text-unchanged` (also a title without new
-    wording), `conflict` (a release or another change landed between the check and the commit and left the
-    item eligible); and, for wording written on a base that has moved, `stale-base`, `parent-closed` or `400
+    wording; the same words on a text that has changed since are recorded: the committee keeps them over the
+    change), `conflict` (a release or another change landed between the check and the commit and left the item
+    eligible); and, for wording written on a base that has moved, `stale-base`, `parent-closed` or `400
     unknown-document`.
   - **Guards.** One batch re-checks the chair role, the proposal's state, lock and revision, that no status
     event has landed since, that no amendment at any level below is under consideration and no child amendment
@@ -758,11 +764,12 @@ exclusively by the Worker after verifying the caller's Cloudflare Access JWT and
 - **Close the vote** (`event_kind = 'return_to_drafting'`) is a chair action before a substantive decision,
   not a unilateral procedural override. The chair records that the committee agreed to reopen the wording
   (`lock_state` returns from `'considering'` to `'draft'`) for revision or withdrawal, and how it agreed. The
-  record identifies the pending `bound_rev`, who released it, when, and the non-empty authorization. Author
-  editing is available again; placing revised wording before the committee freezes a new `bound_rev`. The
-  earlier pending wording and release stay in `considerationHistory`, and the action never discards child
-  amendments or decisions. Straight after a **Reopen**, its reason starts as the reopening's reason, to edit;
-  once the vote has been closed or a result recorded since, or the reopening was an Undo, it starts empty.
+  record identifies the wording being voted on (`bound_rev`, the current revision), who released it, when, and
+  the non-empty authorization. Author editing is available again; placing revised wording before the committee
+  freezes a new `bound_rev`. The earlier pending wording and release stay in `considerationHistory`, and the
+  action never discards child amendments or decisions. Straight after a **Reopen**, its reason starts as the
+  reopening's reason, to edit; once the vote has been closed or a result recorded since, or the reopening was
+  an Undo, it starts empty.
 - **After a decision** (`lock_state = 'decided'`), the text remains locked against ordinary author Edit,
   Rebase and Withdraw (`409`), except that Update may restate the same change on a newer adopted text as a
   rebase revision (**Keeping proposals current**, below). Its vote cannot simply be closed: a change requires
@@ -1013,9 +1020,9 @@ note?, was?}`:
   (51:71). A minority report never answers, and is never answered by, another.
   - Refused `409` `already-declared`, `not-open`, `bad-substitute` (an amendment), `stale-report` (a different
     revision), `bad-target` (an amendment, withdrawn or closed, itself a minority report, or not in the set),
-    `already-answered` (a minority report already answers this proposal), `not-decided`, `in-package` (the
-    proposal has a package status, checked in the batch guard), or `not-permitted` (the effective rule, the
-    set's over the instance's, bars them).
+    `already-answered` (a minority report already answers this proposal, withdrawn ones included),
+    `not-decided`, `in-package` (the proposal has a package status, checked in the batch guard), or
+    `not-permitted` (the effective rule, the set's over the instance's, bars them).
   - The reverse is refused too: recording a package status on a declared minority report is `409
     minority-report` (undeclare first), and a config import or restore cannot put a declared proposal in a
     package status.
@@ -1063,10 +1070,12 @@ note?, was?}`:
     refused: 51:64 asks whether a member concurs with the report, not how they voted.
 - **Undeclare:** a member or chair who declared the report may withdraw it once no one else's name is on it
   (`409 has-signers` otherwise), even if they wrote the proposal. If someone else declared it, the proposal's
-  author may withdraw the declaration whoever has signed. Withdrawal removes every signature, and the page
-  warns the author before removing others'. Like unsign, this works even where the rule bars minority reports.
-  A missing report gives `409 not-minority-report`. Other callers and declarations imported without a declarer
-  give `403 forbidden`. A proposal without an author gives only the declarer withdrawal rights.
+  author may withdraw the declaration whoever has signed. The page tells the two apart by name, so an author
+  whose namesake declared it is not offered this once others have signed. Withdrawal removes every signature,
+  and the page warns the author before removing others'. Like unsign, this works even where the rule bars
+  minority reports. A missing report gives `409 not-minority-report`. Other callers and declarations imported
+  without a declarer give `403 forbidden`. A proposal without an author gives only the declarer withdrawal
+  rights.
 - **No one else's say:** only the signer can withdraw an individual signature (background: RONR 51:64–71 gives
   the chair no power over the minority's report). The author exception above prevents others from freezing the
   author's wording indefinitely; dissenters can file the same text as their own proposal and declare that
@@ -2290,9 +2299,11 @@ one not on the list), forgets that selection and the Proposals list's search and
    - **Set status** (statuses that decide nothing). Its sheet says it only marks where the proposal stands and that
      the decision records the outcome;
    - the chair's **Record a placement vote** on a recommendation in the package;
-   - **Record as agreed wording** (the chair, on an undecided item; everyone else who may propose gets **Try out a
-     wording**, the same preview, §9);
-   - for the author, Edit, only on an unlocked draft;
+   - **Record as agreed wording** (the chair, on an undecided item with no amendment below whose vote is open and no
+     adopted one still to fold in; everyone else who may propose, and the chair while recording has to wait, gets
+     **Try out a wording**, the same preview, which tells the chair what it waits for, §9);
+   - for the author, Edit, only on an unlocked draft, and not while it is behind its text with a vote open on an
+     amendment below (nothing could be saved until that vote ends; Update still works);
    - for the author or the chair, Withdraw, only on an unlocked draft, and Restore after a withdrawal (§5);
    - the minority-report and re-file actions.
 
@@ -3207,7 +3218,10 @@ characters outside the target.
   cannot (#112, #181). An author who gets the role back answers again.
 - **Acceptance** appends a revision and records the suggestion disposition together. It is refused with
   `409 amendment-pending` while an amendment to the proposal, at any level below, is under consideration, as
-  agreed wording is (§5; #187); the screens then say so in place of Accept, and declining stays.
+  agreed wording is (§5; #187), and with `409 stale-base` while the proposal, or one it amends, is behind its text (§5). The
+  private record says both (`amendmentPending`, `behind`), so the screens say so in place of Accept; declining
+  stays. While it is behind, **Suggest wording** is not offered either (`409 target-behind`).
+  Words typed before then stay within reach, to copy or discard, with the reason they cannot be sent.
 - **When the source moves.** Concurrent suggestions retain their individual source wording. When the source
   changes during composition or review, retain unsent replacement wording, identify the earlier target and
   require a fresh comparison and explicit review against the current target.
@@ -3342,15 +3356,17 @@ nothing depends on one having run.
 
 **Try out a wording.** Any member or the chair can open the wording of an open item in the preview: the editor
 in `agree` mode, typed from the item's own wording, where selected changes feed only the comparison. The
-page's button reads **Record as agreed wording** for the chair on an undecided item and **Try out a wording**
-otherwise (#109).
+page's button reads **Record as agreed wording** for the chair where that can be recorded now and **Try out a
+wording** otherwise (#109).
 
 - **The chair, on an undecided item,** also sees a **Committee agreement** fieldset (note, date) and **Record
   as agreed wording**, the only gold button, and can correct the title. An automatic title is shown as it will
   be written again: the title shown is the one recorded. The chair can also give each blank the value the
   committee chose: it is written into every use, and the blank is gone, with Undo until the wording or the
   blanks change.
-- **Everyone else, and anyone on a decided item,** sees “preview only”.
+- **Everyone else, and anyone on a decided item,** sees “preview only”. So does the chair while recording has to
+  wait (§5), with what it waits for: an amendment below whose vote is open or that is not folded in, or a parent
+  behind its text. A note or title already typed stays in view.
 - **The page's button** is under **More** in Take part and read, or a button of its own when it is the only
   extra action.
 - **The record.** The proposal page's **Wording** timeline lists each consideration, agreed wording (“Wording
@@ -3428,12 +3444,14 @@ the chair.
 - Both append a consideration event validated against the current D1 state; neither changes the set's outcome
   vocabulary. Both events stay in `considerationHistory`.
 - Opening the vote preserves the exact revision and base confirmed by the chair, as `bound_rev` (§5).
-- A release names that pending wording and requires a non-empty note of how the committee agreed to reopen it.
-  The Worker checks current state, not a stale browser's controls, and refuses a release after a substantive
-  decision. Pending wording remains available from the history (§5).
-- Agreed wording (§5, Record as agreed wording) is the one change to the pending wording: it appends an
-  `agree` entry that names the revision it replaced and the one agreed, and from then on the agreed revision
-  is the wording under consideration (a decision or a release binds it).
+- A release names the wording being voted on (the current revision, §5) and requires a non-empty note of how
+  the committee agreed to reopen it. The Worker checks current state, not a stale browser's controls, and
+  refuses a release after a substantive decision. Pending wording remains available from the history (§5).
+- Two acts of the committee change the pending wording, and from then on the new revision is the wording under
+  consideration (a decision or a release binds it): agreed wording (§5, Record as agreed wording), which
+  appends an `agree` entry that names the revision it replaced and the one agreed, and folding in an adopted
+  amendment (§5), whose own record says what changed. The page links the wording the vote was opened on as the
+  one being voted on only until then; it stays in the history.
 
 ## 10. Access and security
 
@@ -4085,6 +4103,9 @@ notice sentence. Every name, rule and argument in it is invented.
     Rules written for the lived-in round's own proposals are skipped there, and so is a rule the database holds
     no case for (it has no minority report).
   - `CRAWL_ALL=1` lists the violations of every rule in one run instead of stopping at the first.
+  - `CRAWL_STATE=generated` crawls the database `CRAWL_SQL` names, by hand: one that the random sequences of
+    `worker/sequences.test.ts` left. `CRAWL_OUT=<folder>` makes that test write them, `CRAWL_COUNT` of them
+    (three unless given) from the seed `CRAWL_SEED` on, each with the steps that made it beside it.
 
 #### Merge and rebase fixtures
 
@@ -6023,9 +6044,9 @@ Formal consideration and substantive decisions bind `bound_rev` plus blank data 
 
 - Author edits, restoration, ordinary status changes, rebases and folds must preserve those locks and earlier
   decisions.
-- The chair's agreed wording (`/api/proposal/<n>/agree`) is the one path that replaces the wording under
-  consideration by the chair's choice (folding an adopted amendment also moves the current revision), and it
-  keeps the earlier revision and its history.
+- Two paths replace the wording under consideration, both the chair's to take for the committee: agreed wording
+  (`/api/proposal/<n>/agree`) and folding in an adopted amendment. Each keeps the earlier revision and its
+  history.
 - A vote never silently transfers to different wording.
 - Publishing freezes the actual inputs and illustrative choices (§18), not whatever live proposals contain
   later.

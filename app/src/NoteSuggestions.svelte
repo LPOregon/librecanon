@@ -2,7 +2,7 @@
   // Suggested wording inside a proposal's note on the Text screen (SPEC §9): its reviewer answers, its suggester sees the answer.
   import { tick, untrack } from "svelte";
   import { autoTitle } from "../core/autoTitle";
-  import { outdatedBy } from "../core/chairStep";
+  import { amendable, outdatedBy } from "../core/chairStep";
   import { loadCommittee, refusalText, saveWrite, type CommitteePerson } from "../core/client";
   import { isDecided } from "../core/decision";
   import { effectiveText, newChanges } from "../core/edit/draft";
@@ -10,7 +10,7 @@
   import { linesOfWording } from "../core/edit/split";
   import { applySuggestion, suggestionLines, suggestionStands } from "../core/edit/suggestionTarget";
   import { loadPassages, type SuggestionActivity } from "../core/passageClient";
-  import type { PassageRecord, WordingSuggestion } from "../core/passageIdeas";
+  import { acceptWaits, onWording, type PassageRecord, type WordingSuggestion } from "../core/passageIdeas";
   import { activityChanged, markActivity, markOwnActivity, readActivity } from "../core/proposalActivity";
   import { blankWords, separated, sentenceDiff, type BlankPart } from "../core/redline";
   import { hashFor } from "../core/route";
@@ -135,10 +135,8 @@
     s.disposition === "dismissed" &&
     !s.offeredId &&
     !suggestionStands(effectiveText(set, p, s.range.docId), s.range, s.excerpt, s.replacement);
-  // Only related alternatives may have come since (SPEC §5).
-  const onWording = (s: WordingSuggestion) => !!record && s.sourceRev >= record.wordingFrom && s.sourceRev <= record.revision;
   /** The words it was written on still stand where it was written. */
-  const fits = (s: WordingSuggestion) => onWording(s) && (!!p.behind || applied(s)?.excerpt === s.excerpt);
+  const fits = (s: WordingSuggestion) => !!record && onWording(record, s) && (!!p.behind || applied(s)?.excerpt === s.excerpt);
   /** Someone who may not propose cannot ask the committee, so whoever may can do it for them. */
   const forOther = (s: WordingSuggestion) =>
     proposes && !s.mine && loaded!.people.some((x) => x.name === s.author && (x.role === "nonvoting" || x.role === "alternate"));
@@ -161,8 +159,7 @@
     };
     return separated(sentenceDiff(linesOfWording(before), linesOfWording(after)));
   };
-  const canAsk = (s: WordingSuggestion) =>
-    p.state === "open" && !isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport && !p.behind && fits(s);
+  const canAsk = (s: WordingSuggestion) => !isDecided(set, p) && amendable(set, p) && fits(s);
 
   const keepFocus = () => section?.focus({ preventScroll: true });
 
@@ -299,8 +296,8 @@
       {#if !s.offeredId}
         {#if !fits(s)}
           <p class="meta">#{p.id} changed since this was suggested. <a href={full}>Open it to compare</a></p>
-        {:else if record?.canEdit && isOpen(s) && record.amendmentPending}
-          <p class="meta">This can be accepted once the amendment under consideration is decided.</p>
+        {:else if record?.canEdit && isOpen(s) && acceptWaits(record)}
+          <p class="meta">{acceptWaits(record)}</p>
         {:else if record?.canEdit && isOpen(s)}
           <p class="meta">Accepting makes this the wording of {record.proposer === "self" ? "your " : ""}#{p.id}.</p>
         {/if}
@@ -325,7 +322,7 @@
               Cancel
             </button>
           </div>
-        {:else if accepting === s.suggestionId && record?.canEdit && !record.amendmentPending && fits(s) && outdates(s).length}
+        {:else if accepting === s.suggestionId && record?.canEdit && !acceptWaits(record) && fits(s) && outdates(s).length}
           {#each outdates(s) as c (c.id)}<p class="notice" role="alert">
               This puts amendment #{c.id} out of date. It will need to be updated.
             </p>{/each}
@@ -345,7 +342,7 @@
         {:else}
           <div class="toolbar">
             {#if isOpen(s) && record?.canDismiss}
-              {#if record.canEdit && !record.amendmentPending && fits(s)}
+              {#if record.canEdit && !acceptWaits(record) && fits(s)}
                 <button
                   type="button"
                   class="btn"

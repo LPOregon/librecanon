@@ -7,7 +7,7 @@
   import type { Seed } from "../../core/edit/selection";
   import { loadPassages, savePassage } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
-  import { passageStands, threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
+  import { fileable, outdatedIdea, passageStands, threadQuote, type IdeaDetail, type PassageRecord } from "../../core/passageIdeas";
   import { missingRequiredHeadings } from "../../core/report";
   import { titleOf } from "../textComment";
   import { hashFor } from "../../core/route";
@@ -61,7 +61,8 @@
   );
   // A comment with no wording is named by its own first line (textComment.ts), which as a page title is the comment again, huge.
   const ownWords = $derived(!!idea && idea.title === titleOf(idea.question));
-  const outdatedDraft = $derived(idea?.draft.changes.some((change) => documents.get(change.docId)?.base.sha !== change.baseSha) ?? false);
+  const shaOf = (docId: string) => documents.get(docId)?.base.sha;
+  const outdatedDraft = $derived(!!idea && outdatedIdea(idea, shaOf));
 
   function clear() {
     record = null;
@@ -176,7 +177,7 @@
     const [start, end] = seed.section ? [seed.start, seed.end] : targetRange(edits[seed.docId] ?? [], [seed.start, seed.end]);
     editor = {
       proposal,
-      open: { passages: [{ ...seed, start, end }], idea: { ideaId, read: getRecord, currentRevision: () => record?.currentRevision } },
+      open: { passages: [{ ...seed, start, end }], idea: { ideaId, read: getRecord, currentRevision: () => record?.revision } },
     };
   }
 
@@ -306,7 +307,7 @@
         {#if record.canEdit}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={startWriting}>
             {currentAnchor && !outdatedDraft ? "Write the wording" : "Select a current passage"}
           </button>{/if}
-        {#if record.canFile && !idea.resolvedAt && idea.draft.changes.length && !outdatedDraft}
+        {#if fileable(record, idea, shaOf)}
           <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(idea!)}>File proposal</button>
         {/if}
         {#if !record.canFile && !record.canEdit}<p class="help">Not filed. A member or the chair can file this as a proposal.</p>{/if}

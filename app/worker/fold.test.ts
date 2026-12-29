@@ -3,6 +3,7 @@ import { autoTitle } from "../core/autoTitle";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import { sha256Hex as sha } from "../core/hash";
+import { handleRead } from "./read";
 import { addMember, addSet, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
@@ -153,13 +154,48 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect((await rev("A", 2))["title"]).toBe(folded);
   });
 
-  it("keeps the parent's pending wording and lock: the earlier bound revision stays, readable, and the parent stays under consideration", async () => {
+  it("keeps the parent's vote open, and the wording it opened on readable", async () => {
     await stack();
     expect((await call("/api/status", { set: "birthday-party", number: 1, event: "consider", expectedRev: 1 }, CHAIR)).status).toBe(201);
     expect((await fold(2)).status).toBe(201);
     expect(await prop("A")).toMatchObject({ current_rev: 2, lock_state: "considering" });
     expect((await one<{ b: number }>("SELECT bound_rev AS b FROM status_events WHERE event_kind = 'consider'")).b).toBe(1);
     expect((await changesOf("A", 1))[0]!.text).toBe(PARENT);
+  });
+
+  it("makes the folded wording the one being voted on, for a suggestion and for closing the vote", async () => {
+    await stack();
+    const vote = (over: Record<string, unknown>) => call("/api/status", { set: "birthday-party", number: 1, ...over }, CHAIR);
+    expect((await vote({ event: "consider", expectedRev: 1 })).status).toBe(201);
+    expect((await fold(2)).status).toBe(201);
+    const url = "https://example.org/api/passage-ideas?set=birthday-party&number=1";
+    const seen = (await handleRead(new Request(url, { headers: { "x-email": LEE } }), deps()))!;
+    expect(await json(seen)).toMatchObject({
+      revision: 2,
+      lock: "considering",
+      pendingDraft: { changes: [{ text: CHILD }] },
+    });
+    const suggest = (sourceRev: number, text: string) => {
+      const start = text.split("\n").indexOf("Three.");
+      return sha(text).then((s) =>
+        call(
+          "/api/wording-suggestions",
+          {
+            set: "birthday-party",
+            target: { number: 1 },
+            suggestionId: `00000000-0000-4000-8000-00000000000${sourceRev}`,
+            sourceRev,
+            range: { docId: "bylaws", sha: s, start, end: start + 1 },
+            replacement: "Third.",
+          },
+          LEE,
+        ),
+      );
+    };
+    expect(await json(await suggest(1, PARENT))).toEqual({ error: "stale-suggestion" });
+    expect((await suggest(2, CHILD)).status).toBe(201);
+    expect((await vote({ event: "return_to_drafting", note: "Not yet" })).status).toBe(201);
+    expect((await one<{ b: number }>("SELECT bound_rev AS b FROM status_events WHERE event_kind = 'return_to_drafting'")).b).toBe(2);
   });
 
   it("refuses with 409 parent-decided: a decided parent's wording changes only by reconsideration", async () => {

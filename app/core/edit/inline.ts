@@ -1,6 +1,7 @@
 // The Text screen's rules for changing a sentence in place: what is drawn and counted, what competes, the title a typed
 // change gets, the one-line reason, and who may type on whose wording. Pure; no Svelte.
 import { votedBelow } from "../chairStep";
+import { recordable } from "../proposalActions";
 import { retitled, autoTitle, type Titled } from "../autoTitle";
 import { isDecided, placedInPackage } from "../decision";
 import { mergeEdits, splitlines, type Edit } from "../merge/merge";
@@ -189,7 +190,8 @@ export function typeOn(
   // Under a parent that is behind Save refuses every send, and on a proposal behind itself an amendment.
   const stuck = !!ownParent(set, p)?.behind;
   const save = own && !p.locked && !waits && !stuck && (!conflict || retypable(p));
-  const agree = who.chair && !decided && !waits && !stuck && !conflict;
+  // One in conflict is recorded from its page, where the earlier wording is shown.
+  const agree = who.chair && !decided && !conflict && recordable(set, p);
   const amend = who.mayPropose && !save && !p.behind && (own || voting || !!standing?.reviews);
   const others = !own && !voting && who.mayComment;
   const suggest = others && !!standing?.canSuggest && !standing.reviews;

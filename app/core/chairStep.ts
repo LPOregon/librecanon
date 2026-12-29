@@ -86,6 +86,10 @@ const below = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
 export const votedBelow = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined =>
   below(set, p).find((c) => c.state === "open" && c.locked && !isDecided(set, c));
 
+/** An amendment to settle before agreed wording can be recorded on `p`: one below with its vote open, or an adopted one not yet folded in (SPEC §5). */
+export const recordWaits = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined =>
+  votedBelow(set, p) ?? foldState(set, openAmendments(set, p)).unfolded[0];
+
 /** `meeting`: the bar records in one step, so an item with nothing above it to reopen needs no open vote first (SPEC §5). */
 export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefined, meeting = false): Step => {
   const chair = role === "chair";

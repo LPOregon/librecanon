@@ -568,7 +568,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
   and blank data, not the current revision. A decision with no bound revision (history imported or restored without it, SPEC §5) says “Exact wording not recorded”.
   As built (#10 slice 2): the button sits on each history entry that has a binding and on the stage card
-  (the standing decision; “View wording being voted on” while the vote is open). It opens a wide
+  (the standing decision; “View wording being voted on” while the vote is open and the page can tell that wording is still the one before the committee: not after a fold). It opens a wide
   sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
   bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
   not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.

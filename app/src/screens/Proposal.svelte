@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { cycleSlug } from "../../core/admin";
   import {
     activityChanged,
     activityLabel,
@@ -50,7 +49,6 @@
     mannerText,
     keepsOut,
     PLACEMENT_PHRASE,
-    placementOf,
     restated,
     restatedWords,
     stageOf,
@@ -60,8 +58,6 @@
     ASKS_ADOPTION,
   } from "../../core/decision";
   import {
-    answerable,
-    declarable,
     isNoChange,
     minorityNext,
     minorityView,
@@ -74,6 +70,7 @@
   } from "../../core/minority";
   import Seg from "../Seg.svelte";
   import { amendable, refitDecided, votedBelow } from "../../core/chairStep";
+  import { authorless, isAuthor as isAuthorOf, offersOn, signatureOf, type Offered } from "../../core/proposalActions";
   import { effectiveText, newBaseText, openAbove, ownParent, retypable, waitsFor, workingText } from "../../core/edit/draft";
   import { acceptSeeds, changedSeeds, openingSeeds, refiledSeeds, refiledTitle } from "../../core/edit/selection";
   import { changedPhrase, suggestionSpan, suggestionText } from "../../core/edit/proposalSuggestion";
@@ -91,7 +88,6 @@
   import { hashFor } from "../../core/route";
   import {
     clashWords,
-    competingChoices,
     againstParent as againstParentOf,
     ballotLabel,
     carriedFrom,
@@ -277,7 +273,6 @@
   $effect(() => (meetKey === null ? undefined : followMeeting(meetKey)));
   const kept = $derived(meetKey === null ? null : readMeeting($keptMeetings[meetKey] ?? null, set, role));
   const meetingOn = $derived(kept !== null && kept.until === undefined);
-  const eligible = $derived(eligibleStatuses(set, p, role).eligible);
   const standing = $derived(p ? standingDecision(set, p) : null);
   // The decisions a later reconsideration took back, so the history says which rows no longer stand.
   const takenBack = $derived(new Set((p?.statusHistory ?? []).flatMap((e) => (e.reconsiders === undefined ? [] : [e.reconsiders]))));
@@ -323,14 +318,12 @@
     if (!p || p.state !== "open" || p.parentId || withdrawn || !conv || isDecided(set, p) || p.behind?.result === "empty") return "";
     return `Next: the committee decides, then it can go to ${conv.name} on ${fmtDate(conv.date)}.`;
   });
-  // What this person may do here comes from the Worker's `/api/session`; the Worker refuses the rest regardless (SPEC §10).
+  // What this person may do here comes from the Worker's `/api/session` (core/proposalActions.ts); the Worker refuses the rest regardless (SPEC §10).
   const inCommittee = $derived(role !== undefined);
   const isChair = $derived(role === "chair");
-  // Names are not unique, and a redacted instance shows every author as "Committee member": this only decides what to offer. The Worker
-  // checks authorship by fingerprint and refuses the rest, so on a redacted instance anyone who may propose is offered it.
   const proposing = $derived(mayPropose($session, set.id));
   const redacted = $derived($snapshot?.visibility === "redacted");
-  const isAuthor = $derived(!!p && proposing && (redacted || $session?.name === p.author));
+  const isAuthor = $derived(!!p && isAuthorOf($snapshot, set, p, $session));
   // A closed parent is never updated, so nothing waits for it, and the Worker updates nothing under it.
   const parent = $derived(p ? ownParent(set, p) : undefined);
   const parentClosed = $derived(parent !== undefined && parent.state !== "open");
@@ -347,7 +340,10 @@
           : "Nothing is left to decide. Its author or the chair can withdraw it.";
     if (p.behind.result === "rebased")
       return isDecided(set, p) ? "The decision stays: the wording is restated on the new text, not changed." : "";
-    return isDecided(set, p) && p.passedFirst === undefined && !p.minorityReport ? refitDecided(p) : "";
+    if (p.passedFirst !== undefined || p.minorityReport) return "";
+    if (isDecided(set, p)) return refitDecided(p);
+    const voting = votedBelow(set, p);
+    return voting ? `It can be edited once the vote on #${voting.id}, an amendment to it, is decided or closed.` : "";
   });
   // What Edit and Amend wait for, in the words Save refuses them with (SPEC §5). A conflict is said by the badge: no update to wait for.
   const waits = $derived(p ? waitsFor(set, p, { name: $session?.name, mayPropose: proposing, redacted }) : "");
@@ -360,36 +356,16 @@
   // A set that bars minority reports shows a declared one as an ordinary proposal, with the note (SPEC §5).
   // The declaration as recorded, whatever the rule: withdrawing a signature or the declaration still works where the rule bars them (SPEC §5).
   const record = $derived(p && $snapshot ? minorityView($snapshot, set, p) : null);
-  const canEdit = $derived(
-    !!p &&
-      isAuthor &&
-      p.state === "open" &&
-      !p.locked &&
-      p.passedFirst === undefined &&
-      record === null &&
-      p.behind?.result !== "conflict" &&
-      !parentBehind,
-  );
   const minority = $derived(rule?.allowed ? record : null);
   const answeredBy = $derived(p && rule?.allowed ? reportsAgainst(set, p) : []);
   const short = $derived(new Map($snapshot ? waitingForSigners($snapshot, set).map((w) => [w.p.id, w.needs]) : []));
-  const forChoices = $derived(p ? declarable(set, p) : []);
   // A minority report and the decision it answers are listed apart from competing versions: the committee does not choose between them.
   const reportIds = $derived([
     ...new Set([...answeredBy.map((x) => x.id), ...(p && minority?.for && minority.for.id !== p.id ? [minority.for.id] : [])]),
   ]);
   const competing = $derived(p ? competingIds(set.proposals, p).filter((x) => !reportIds.includes(x)) : []);
   // shortcut: matches the signed-in name, so a namesake sees the wrong button (the Worker still acts on the real caller); upgrade by serving the caller's own signatures from /api/session.
-  const mySignature = $derived(redacted ? undefined : record?.signers.find((s) => s.name === $session?.name));
-  const mayUnsign = $derived(!!record && (redacted || mySignature !== undefined));
-  const maySign = $derived(!!minority && (redacted || mySignature === undefined));
-  // A namesake may have declared the author's proposal. Only the Worker can distinguish that from a self-declaration.
-  const mayUndeclare = $derived(
-    proposing &&
-      !!record?.declaredBy &&
-      !(p && isNoChange(p)) && // it has no wording to be an ordinary proposal with: its author withdraws it
-      (isAuthor || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))),
-  );
+  const mySignature = $derived(p ? signatureOf($snapshot, p, $session) : undefined);
   type Action = {
     id?: "status";
     label: string;
@@ -402,16 +378,13 @@
   };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const decidedLock = $derived(p !== undefined && p.locked && decided);
-  const canAmend = $derived(!!p && inCommittee && proposing && amendable(set, p));
-  // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item that is not a minority report, can record it.
-  const records = $derived(isChair && !decidedLock && record === null);
   let privateDiscussion = $state.raw<PassageRecord | null>(null);
   // "The author decides" is not said to the author, nor where the chair answers for one who has left.
   const suggestHint = $derived(privateDiscussion?.proposer === "other" ? SUGGEST_HINT : undefined);
-  // Nobody on the committee is its author (left, or imported without one): only the private record says so. A declared report is never assigned.
-  const authorGone = $derived(
-    p?.state === "open" && !p.minorityReport && privateDiscussion !== null && privateDiscussion.proposer === null,
-  );
+  const authorGone = $derived(!!p && authorless(p, privateDiscussion));
+  const offers = $derived(p && $snapshot ? offersOn($snapshot, set, p, $session, privateDiscussion) : new Set<Offered>());
+  // One in conflict is retyped (Update), not edited.
+  const canEdit = $derived(offers.has("edit") && p?.behind?.result !== "conflict");
   const UPDATE = "Update to the current text";
   const COPY_LINK = "Copy link";
   let manualLink = $state("");
@@ -423,54 +396,36 @@
   const actions = $derived.by((): Action[] => {
     if (!p) return [];
     const proposal = p;
-    const open = proposal.state === "open";
-    // Wording one convention passed is ratified as it stands (SPEC §5): no edit, amendment or agreed wording; it can be re-filed as a new proposal.
-    const passedFirst = proposal.passedFirst !== undefined;
-    // A child cannot be updated while its parent is behind (SPEC §5).
-    // A declared minority report keeps the words its signers signed (SPEC §5): no update, edit or recorded wording.
-    const frozen = record !== null;
-    const update: Action | undefined =
-      !frozen &&
-      !lapsed &&
-      (isAuthor || isChair || $session?.admin) &&
-      open &&
-      (!proposal.locked || decidedLock) &&
-      proposal.behind?.result === "rebased" &&
-      !parentBehind &&
-      !closedAbove
-        ? {
-            label: UPDATE,
-            run: () => {
-              const before = { title: proposal.title, where: touchedText };
-              const said = () =>
-                [
-                  "Updated.",
-                  p && p.title !== before.title ? `Its title is now “${p.title}”.` : "",
-                  touchedText && touchedText !== before.where ? `It is now at ${touchedText}.` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ");
-              void act(said, (post) => post(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision }));
-            },
-          }
-        : undefined;
+    const update: Action | undefined = offers.has("update")
+      ? {
+          label: UPDATE,
+          run: () => {
+            const before = { title: proposal.title, where: touchedText };
+            const said = () =>
+              [
+                "Updated.",
+                p && p.title !== before.title ? `Its title is now “${p.title}”.` : "",
+                touchedText && touchedText !== before.where ? `It is now at ${touchedText}.` : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+            void act(said, (post) => post(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision }));
+          },
+        }
+      : undefined;
     const copy: Action = { label: COPY_LINK, read: true, run: () => void copyPageLink(proposal.id) };
-    if (!inCommittee) return update && $session?.admin ? [update, copy] : [copy];
+    if (!inCommittee) return update ? [update, copy] : [copy];
     // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
-    const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined;
-    // One in conflict whose earlier wording cannot be read has nothing Save would accept, so neither Update nor Edit is offered.
+    const signFirst = offers.has("sign") && !redacted;
     const updatable = retypable(proposal);
-    const stuck = proposal.behind?.result === "conflict" && !updatable;
     const list: Action[] = [{ label: "Comment", primary: !signFirst, run: () => commentForm?.reveal() }];
     if (update) list.unshift(update);
     // SPEC §8: someone who cannot propose has it among the actions; the panel that holds it sits down the page.
     if (!proposing && privateDiscussion?.canSuggest)
       list.push({ label: "Suggest wording", title: suggestHint, run: (event) => suggestionPanel?.suggest(event.currentTarget) });
-    if (proposing && open && minority !== null && maySign)
-      list.push({ label: "Add my name", primary: signFirst, run: () => minoritySheets?.openSign() });
-    if (proposing && open && minority !== null && !redacted && mySignature !== undefined)
-      list.push({ label: "Change my reservation", run: () => minoritySheets?.openSign() });
-    if (mayUnsign)
+    if (offers.has("sign")) list.push({ label: "Add my name", primary: signFirst, run: () => minoritySheets?.openSign() });
+    if (offers.has("change-reservation")) list.push({ label: "Change my reservation", run: () => minoritySheets?.openSign() });
+    if (offers.has("unsign"))
       list.push({
         label: "Take my name off",
         run: () =>
@@ -478,7 +433,7 @@
             post(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" }),
           ),
       });
-    if (mayUndeclare)
+    if (offers.has("undeclare"))
       list.push({
         label: "Withdraw the declaration",
         run: () => {
@@ -488,22 +443,12 @@
           );
         },
       });
-    if (
-      proposing &&
-      open &&
-      rule?.allowed &&
-      !proposal.minorityReport &&
-      statusDef(proposal.status)?.in_package !== true &&
-      proposal.parentId === undefined &&
-      answeredBy.length === 0 &&
-      forChoices.length > 0
-    )
-      list.push({ label: "Declare as minority report", run: () => minoritySheets?.openDeclare() });
-    if (proposing && rule?.allowed && answerable(set).some((x) => x.id === proposal.id))
-      list.push({ label: "Write a minority report", run: () => (writing = proposal) });
-    if (isChair && authorGone) list.push({ label: "Assign to…", run: () => void assignSheet?.open() });
-    if (canAmend) list.push({ label: "Amend", title: AMEND_HINT, run: () => startEdit("amend") });
-    if (proposing && open && passedFirst)
+    if (offers.has("declare")) list.push({ label: "Declare as minority report", run: () => minoritySheets?.openDeclare() });
+    if (offers.has("answer")) list.push({ label: "Write a minority report", run: () => (writing = proposal) });
+    if (offers.has("assign")) list.push({ label: "Assign to…", run: () => void assignSheet?.open() });
+    if (offers.has("amend")) list.push({ label: "Amend", title: AMEND_HINT, run: () => startEdit("amend") });
+    // Wording one convention passed is ratified as it stands (SPEC §5): no edit, amendment or agreed wording; it can be re-filed as a new proposal.
+    if (offers.has("refile"))
       list.push({
         label: "Re-file as a new first-passage proposal",
         run: () => {
@@ -515,39 +460,32 @@
         },
       });
     // The chair's button is named for what it does.
-    // Recording saves, which a conflict with nothing to type over or a behind parent refuses; a preview saves nothing.
-    if (proposing && open && !passedFirst && !(records && (stuck || parentBehind)))
-      list.push({ label: records ? "Record as agreed wording" : "Try out a wording", run: () => startEdit("agree") });
-    // An amendment withdrawn with its parent can go on by itself while the parent stays out (SPEC §5).
-    const parent = ownParent(set, proposal);
-    const current = (q: SnapProposal) => cycleSlug(q.cycle ?? "") === cycleSlug(set.config.cycle ?? "");
-    if (isAuthor && withdrawn && parent && parent.state !== "open" && current(proposal) && current(parent)) {
+    if (offers.has("record") || offers.has("try"))
+      list.push({ label: offers.has("record") ? "Record as agreed wording" : "Try out a wording", run: () => startEdit("agree") });
+    if (offers.has("file-alone") && parent) {
+      const above = parent;
       const passages = proposal.behind?.result === "conflict" ? [] : set.documents.flatMap((d) => refiledSeeds(set, proposal, d.id));
       if (passages.length)
         list.push({
           label: "File as a new proposal",
           run: () => {
             const kept = passages.map((s) => s.text).join("\n");
-            const blanks = Object.entries({ ...parent.blanks, ...proposal.blanks }).filter(([name]) => kept.includes(`[[${name}]]`));
+            const blanks = Object.entries({ ...above.blanks, ...proposal.blanks }).filter(([name]) => kept.includes(`[[${name}]]`));
             fresh = { passages, prefill: { title: refiledTitle(set, proposal), body: proposal.body, blanks: Object.fromEntries(blanks) } };
           },
         });
     }
-    if (isAuthor && open && !proposal.locked && !passedFirst && !frozen && !stuck && !parentBehind)
-      list[updatable ? "unshift" : "push"]({ label: updatable ? "Update" : "Edit", run: () => startEdit("edit") });
-    if (proposing && open && !decidedLock && eligible.some((s) => s.id !== p?.status))
-      list.push({ id: "status", label: "Set status", run: () => decisionSheets?.openStatus() });
-    if (isChair && open && placementOf(set, proposal) !== null)
-      list.push({ label: "Record a placement vote", run: () => decisionSheets?.openPlacement() });
-    if (isChair && open && !decidedLock && !proposal.minorityReport && competingChoices(set, proposal, proposal.alternatives).length > 0)
-      list.push({ label: "Competing versions", run: () => decisionSheets?.openAlternatives() });
-    if ((isAuthor || isChair) && open && !proposal.locked && !votedBelow(set, proposal))
+    if (offers.has("edit")) list[updatable ? "unshift" : "push"]({ label: updatable ? "Update" : "Edit", run: () => startEdit("edit") });
+    if (offers.has("status")) list.push({ id: "status", label: "Set status", run: () => decisionSheets?.openStatus() });
+    if (offers.has("place")) list.push({ label: "Record a placement vote", run: () => decisionSheets?.openPlacement() });
+    if (offers.has("relate")) list.push({ label: "Competing versions", run: () => decisionSheets?.openAlternatives() });
+    if (offers.has("withdraw"))
       list.push({
         label: "Withdraw",
         danger: true,
         run: () => decisionSheets?.openWithdraw("withdraw"),
       });
-    if ((isAuthor || isChair) && proposal.state === "withdrawn" && current(proposal) && openAbove(set, proposal)) {
+    if (offers.has("restore")) {
       list.push({
         label: "Restore",
         run: () => decisionSheets?.openWithdraw("restore"),
@@ -602,9 +540,16 @@
   });
 
   const decidedStatus = $derived(new Set(set.config.statuses.filter((d) => d.decided === true).map((d) => d.id)));
-  // The wording the committee froze, while the proposal is under consideration (closing the vote frees it).
+  // The wording the vote was opened or agreed on, while it is still the one being voted on: a fold since then changed it (SPEC §5),
+  // and the page then shows the wording voted on itself. Competing versions related since leave the words as they were, which only the
+  // private record says.
+  const wordingFrom = $derived(privateDiscussion?.revision === p?.revision ? privateDiscussion?.wordingFrom : p?.revision);
   const considered = $derived(
-    p && stage?.kind === "considering" ? p.considerationHistory.findLast((e) => e.action === "begin" || e.action === "agree") : undefined,
+    p && stage?.kind === "considering"
+      ? p.considerationHistory.findLast(
+          (e) => (e.action === "begin" || e.action === "agree") && (e.boundRev ?? 0) >= (wordingFrom ?? Infinity),
+        )
+      : undefined,
   );
 
   /**
@@ -751,7 +696,7 @@
   });
 
   function suggestFromRange(proposal: SnapProposal, docId: string, selection: Range) {
-    if (!privateDiscussion?.canSuggest || privateDiscussion.currentRevision !== proposal.revision || !suggestionPanel?.ready()) return;
+    if (!privateDiscussion?.canSuggest || privateDiscussion.revision !== proposal.revision || !suggestionPanel?.ready()) return;
     if (onEarlierText) return; // the lines on screen are an earlier text's, not the ones a suggestion would name
     const revision = privateDiscussion.revision;
     const source = suggestionText(set, proposal, docId, privateDiscussion?.pendingDraft);
@@ -819,13 +764,7 @@
   // The chair opens a saved suggestion in the preview (SPEC §9): the same guards as offering it, and the wording is the chair's to record or not.
   function previewSuggestion(suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) {
     // The review sheet's line numbers are those of the wording under consideration, and the preview opens on the current wording: they must be the same revision.
-    if (
-      !p ||
-      privateDiscussion?.revision !== expectedRev ||
-      privateDiscussion.currentRevision !== p.revision ||
-      privateDiscussion.revision !== p.revision
-    )
-      return false;
+    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.revision !== p.revision) return false;
     const baseSha = set.documents.find((d) => d.id === range.docId)?.base.sha;
     edit = {
       mode: "agree",
@@ -844,7 +783,7 @@
   }
 
   function offerWording(suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) {
-    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision) return false;
+    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.revision !== p.revision) return false;
     const baseSha = set.documents.find((d) => d.id === range.docId)?.base.sha;
     const { pendingDraft } = privateDiscussion;
     const parent: SnapProposal = {
@@ -1323,7 +1262,7 @@
                   <span class="status">
                     <StatusChip def={cc.def} id={c.status} entry={cc.entry} withdrawn={isWithdrawn(c)} placement={cc.placement} />
                   </span>
-                  {#if canEdit && c.state === "open" && !isDecided(set, c) && !c.behind}
+                  {#if canEdit && !votedBelow(set, proposal) && c.state === "open" && !isDecided(set, c) && !c.behind}
                     <span class="marks">
                       <button type="button" class="btn is-plain no-print" onclick={() => acceptInto(c)}>Accept into #{proposal.id}</button>
                     </span>
@@ -1393,9 +1332,9 @@
               place.focus();
               return true;
             }}
-            updating={privateDiscussion.currentRevision !== proposal.revision}
+            updating={privateDiscussion.revision !== proposal.revision}
             textOf={(docId) => suggestionText(set, proposal, docId, privateDiscussion?.pendingDraft)}
-            onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined}
+            onOffer={mayPropose($session, set.id) && amendable(set, proposal) ? offerWording : undefined}
             onPreview={isChair && proposal.state === "open" && !decided && privateDiscussion.revision === proposal.revision
               ? previewSuggestion
               : undefined}
@@ -1717,7 +1656,7 @@
                       wordingSheet?.open(
                         c.action === "agree"
                           ? `Wording agreed · revision ${c.boundRev}`
-                          : `Wording being voted on · revision ${c.boundRev}`,
+                          : `Wording when the vote opened · revision ${c.boundRev}`,
                         c,
                       )}
                   >
@@ -1914,7 +1853,7 @@
         title={choosing === "edit"
           ? `Edit #${proposal.id}`
           : choosing === "agree"
-            ? `${records ? "Record agreed wording" : "Try out a wording"} · #${proposal.id}`
+            ? `${offers.has("record") ? "Record agreed wording" : "Try out a wording"} · #${proposal.id}`
             : `Amend #${proposal.id}`}
         {set}
         textOf={(d) => workingText(set, undefined, proposal, d)}

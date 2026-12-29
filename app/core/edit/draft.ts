@@ -18,6 +18,9 @@ export const MAX_AMENDMENT_DEPTH = 2;
 /** True when amending a proposal at `parentDepth` would exceed the allowed depth. */
 export const thirdDegreeWarning = (parentDepth: number, maxDepth: number = MAX_AMENDMENT_DEPTH): boolean => parentDepth + 1 > maxDepth;
 
+/** Every stored text ends in a newline, as `applyEdits` ends the ones the page works out: the two are compared by hash (SPEC §4). */
+export const ended = (text: string): string => (text.endsWith("\n") ? text : `${text}\n`);
+
 /** `edits` (line edits against `base`) applied: the proposal's own text of the document, as `proposal_revisions.changes_json` holds it. */
 export function applyEdits(base: string, edits: readonly Edit[]): string {
   const lines = splitlines(base);

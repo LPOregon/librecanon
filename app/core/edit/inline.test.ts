@@ -288,6 +288,13 @@ describe("typeOn", () => {
     expect(below(decided)).toEqual([true, false]);
     expect(below({ ...locked, state: "withdrawn" })).toEqual([true, false]);
   });
+  it("offers no agreed wording while an adopted amendment waits to be folded in", () => {
+    const at = (over: Partial<SnapProposal>) => {
+      const set = patched("1", { parentId: "4.0", locked: true, status: "adopted", ...over });
+      return typeOn(set, get(set, "4.0"), DOC, range, { ...author, chair: true })!.agree;
+    };
+    expect([at({ state: "open" }), at({ state: "closed", folded: true })]).toEqual([false, true]);
+  });
   it("offers no agreed wording while the vote on an amendment below is open", () => {
     const set = patched("1", { parentId: "4.0", ...locked });
     const how = (who: Typist, standing?: Standing) => {

@@ -283,10 +283,10 @@ export async function status(ctx: Ctx): Promise<Response> {
     const events = (
       await db
         .prepare(
-          "SELECT id, event_kind, status_id, bound_rev, reconsiders_event_id FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id",
+          "SELECT id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id",
         )
         .bind(set, row.id)
-        .all<{ id: number; event_kind: string; status_id: string; bound_rev: number | null; reconsiders_event_id: number | null }>()
+        .all<{ id: number; event_kind: string; status_id: string; reconsiders_event_id: number | null }>()
     ).results;
     const history: StateEvent[] = events.map((e) => ({
       id: e.id,
@@ -323,16 +323,9 @@ export async function status(ctx: Ctx): Promise<Response> {
       def?.decided === true && req.reconsiders === undefined ? await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first() : null;
     if (req.event === "return_to_drafting") {
       if (derived.lock !== "considering") return refuse(409, "not-considering");
-      // The wording the release concerns is the one the committee has pending, whatever the proposal's newest revision is: the one it was
-      // put before the committee on. A reconsideration binds none: it reopens the wording as it stands, which an Update may have placed on a
-      // newer text since the decision, the same reading as TARGET_ROWS in worker/passageIdeas.ts.
-      // Agreed wording replaces what is pending: it is the wording under consideration from then on.
-      const pending = [...events]
-        .reverse()
-        .find(
-          (e) => e.event_kind === "consider" || e.event_kind === "agree" || (e.event_kind === "status" && e.reconsiders_event_id !== null),
-        );
-      return plan({ boundRev: pending?.bound_rev ?? row.current_rev });
+      // The wording the release concerns is the one being voted on: only a fold, agreed wording or related alternatives, each the
+      // committee's own act, write a revision while the vote is open (SPEC §5), so it is the current one.
+      return plan({ boundRev: row.current_rev });
     }
     // The proposal and amendments this one amends, nearest first, with the reconsideration each decided one would take.
     const ancestors = async (): Promise<Above[]> => {

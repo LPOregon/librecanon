@@ -45,7 +45,6 @@ test("suggest wording opens the affected proposal passage", async ({ page }) => 
         idea: null,
         revision: 1,
         wordingFrom: 1,
-        currentRevision: 1,
         lock: "draft",
         canEdit: false,
         canDismiss: false,
@@ -907,7 +906,6 @@ test("a member's open proposal follows the record through its one private poll, 
         idea: null,
         revision: 1,
         wordingFrom: 1,
-        currentRevision: 1,
         lock: "draft",
         canEdit: false,
         canDismiss: false,
@@ -1582,6 +1580,26 @@ test("a proposal whose vote is open links the wording that was frozen", async ({
   await aside(page).getByRole("button", { name: "View wording being voted on" }).click();
   await expect(page.getByRole("dialog", { name: "Wording being voted on" })).toContainText(BOUND);
 });
+
+for (const [since, wordingFrom, count] of [
+  ["competing versions were related", 1, 1],
+  ["an amendment was folded in", 2, 0],
+] as const)
+  test(`the wording a vote was opened on is ${count ? "still" : "no longer"} linked as the one voted on after ${since}`, async ({
+    page,
+  }) => {
+    await patch(page, (json) => {
+      const considerationHistory = [{ id: "90", action: "begin", boundRev: 1, by: "Chair", date: "2026-11-10" }];
+      Object.assign(proposal(json, "4.2"), { locked: true, revision: 2, considerationHistory });
+    });
+    const record = { dataVersion: 1, idea: null, revision: 2, wordingFrom, lock: "considering", canEdit: false, canDismiss: false, canResolve: false, canSuggest: false, proposer: "other", replies: [], suggestions: [] }; // prettier-ignore
+    await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: record }));
+    await signIn(page);
+    await page.goto("/#/birthday-party/p/4.2");
+    // The private record has been read once its section is there.
+    await expect(page.getByRole("region", { name: "Suggested wording (committee only)" })).toBeVisible();
+    await expect(aside(page).getByRole("button", { name: "View wording being voted on" })).toHaveCount(count);
+  });
 
 test("a signed-out reader of a redacted instance can open the wording", async ({ page }) => {
   await patch(page, (json) => {
@@ -2262,7 +2280,6 @@ test("a committee list that arrives late does not replace the one the Assign she
             idea: null,
             revision: 1,
             wordingFrom: 1,
-            currentRevision: 1,
             lock: "draft",
             proposer: null,
             canEdit: true,

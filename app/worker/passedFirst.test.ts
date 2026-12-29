@@ -180,7 +180,7 @@ describe("a passed-first proposal's wording cannot change", () => {
     it("accepting one on a proposal marked passed-first after the checks is still refused", async () => {
       expect((await suggest(SECOND, 2, B_TEXT)).status).toBe(201);
       const before = await revisions();
-      const raced = afterRead("LEFT JOIN status_events pe", () => markPassedFirst("B"));
+      const raced = afterRead("AS proposer_votes, r.*", () => markPassedFirst("B"));
       // A suggestion review that lost a race says only that something changed (its shared finish); the next try gives the reason.
       expect((await review(SECOND, "accept", deps({ db: raced }))).status).toBe(409);
       expect(await refusal(await review(SECOND, "accept"))).toEqual([409, "passed-first"]);
