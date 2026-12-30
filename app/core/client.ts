@@ -394,7 +394,7 @@ const WORDS: Record<string, string> = {
   "not-minority-report": "This proposal is not a minority report.",
   "not-permitted": "Minority reports are not permitted here.",
   "stale-report":
-    "This minority report or your reservation on it changed since you opened it (perhaps in another tab). Reload, read it again, then sign.",
+    "This minority report or your note on it changed since you opened it (perhaps in another tab). Reload, read it again, then sign.",
   "bad-substitute": "An amendment cannot be a minority report: its wording follows the proposal it amends.",
   "identity-changed": "You are signed in as someone else now. Nothing was saved; reload and check what you were doing.",
   "in-package": "This proposal is the committee's recommendation. Reopen it before declaring it a minority report.",
@@ -472,6 +472,9 @@ const WORDS: Record<string, string> = {
   locked: "Its vote is open or it is decided, so its wording cannot change.",
   closed: "This proposal is closed.",
   "parent-closed": "A proposal it amends is closed.",
+  "suggestion-elsewhere":
+    "That is not the passage this wording was suggested for. Choose the same words it was made on, or propose your own amendment.",
+  "related-alternative": "A proposal and its amendments cannot be competing versions of each other.",
   "amendment-locked": "The vote on an amendment of it is open.",
   "not-withdrawn": "It is not withdrawn.",
   "cycle-over": "Its cycle has closed, so it can’t be restored. Propose it again in this cycle.",

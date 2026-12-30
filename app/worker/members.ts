@@ -11,7 +11,7 @@
 // one batch moves the tables, then the old address comes off. `reveal` returns the address on the policy that is that person's, to whoever may
 // re-address them, read from the policy for that one request and never from D1 (SPEC §10, §20).
 import { isCycleTermId } from "../core/newTerm";
-import { ROLES, isSafeName } from "../core/members";
+import { ROLES, foldAddress, isSafeName } from "../core/members";
 import { adminGuard } from "./admin";
 import { AccessError, type AccessClient } from "./access";
 import type { D1, D1Statement } from "./d1";
@@ -88,7 +88,7 @@ function parse(b: Record<string, unknown>): Req | undefined {
     Object.keys(b).some((k) => k !== "action" && !FIELDS[action]!.includes(k))
   )
     return undefined;
-  const email = typeof b["email"] === "string" ? b["email"].trim().toLowerCase() : undefined;
+  const email = typeof b["email"] === "string" ? foldAddress(b["email"]) : undefined;
   const id = b["id"];
   if (b["email"] !== undefined && (email === undefined || email.length > 254 || !EMAIL.test(email))) return undefined;
   if (id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)) return undefined;
@@ -146,7 +146,7 @@ async function assertTables(db: D1): Promise<void> {
     .first<{ n: number; admins: number }>();
   if (!count || count.n < 1 || count.admins < 1) throw new TablesInvalid();
 }
-const has = (emails: string[], email: string) => emails.some((e) => e.trim().toLowerCase() === email);
+const has = (emails: string[], email: string) => emails.some((e) => foldAddress(e) === email);
 
 /** Puts `email` on the policy if it is not there (safe to repeat). Used before an add writes the tables. */
 async function addAddress(access: AccessClient, email: string): Promise<boolean> {
@@ -588,6 +588,10 @@ export async function members(ctx: Ctx): Promise<Response> {
     const result = await commit(db, [
       actorGuard(undefined, true),
       guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND founding IS ?)", print, target["founding"]),
+      // The `no-roles` refusal above, asked again as the flag is cleared: a role removed meanwhile may have been their last.
+      ...(req.admin === false && target["founding"] !== ""
+        ? [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?)", print)]
+        : []),
       ...sameId(),
       db.prepare("UPDATE members SET admin = ? WHERE fingerprint = ?").bind(req.admin ? 1 : 0, print),
       bump(db, now),

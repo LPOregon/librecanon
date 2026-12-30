@@ -486,6 +486,99 @@ describe("the nesting limit", () => {
   });
 });
 
+describe("a suggestion placed on the wording as it now reads", () => {
+  const NOW = "# Bylaws\n\nNew first.\nAllow 45 days.\n\nKeep quorum.\n";
+  const editTo = async (text: string) => {
+    const body = { set: SET, expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: base, text }] };
+    const res = await call("/api/proposal/1/edit", body, pat);
+    expect(res.status, await res.clone().text()).toBe(201);
+  };
+  const at = async (text: string, words: string, more: object = {}) => {
+    const start = text.split("\n").findIndex((l) => l.includes(words));
+    return { docId: "bylaws", sha: await sha256Hex(text), start, end: start + 1, ...more };
+  };
+  const accept = (reviewedRange: object, expectedRev = 2) =>
+    call(`/api/wording-suggestions/${ID}/review`, { set: SET, action: "accept", expectedRev, reviewedRange }, pat);
+  const put = async (from: string, to: string, over: object, expectedRev = 2) =>
+    call(
+      "/api/propose",
+      {
+        set: SET,
+        parent: 1,
+        title: "Fifty",
+        sections: [],
+        changes: [{ doc: "bylaws", baseSha: await sha256Hex(from), text: to }],
+        suggestionOffer: { suggestionId: ID, expectedRev, range: over },
+      },
+      sam,
+    );
+  const text = async (id: string, rev: number) =>
+    JSON.parse(
+      (await t.db
+        .prepare("SELECT changes_json AS c FROM proposal_revisions WHERE proposal_id = ? AND rev = ?")
+        .bind(id, rev)
+        .first<{ c: string }>())!.c,
+    )[0].text as string;
+
+  it("is offered, with its credit, where its passage is after the text moved", async () => {
+    await editTo(NOW);
+    const offered = await put(NOW, NOW.replace("45", "50"), await at(NOW, "Allow 45"));
+    expect(offered.status, await offered.clone().text()).toBe(201);
+    expect(await t.db.prepare("SELECT origin_text FROM proposal_revisions WHERE proposal_id = 'A.a1'").first()).toEqual({
+      origin_text: "Suggested by Lee Peer",
+    });
+  });
+
+  it("is accepted where its passage is after the text moved", async () => {
+    await editTo(NOW);
+    const accepted = await accept(await at(NOW, "Allow 45"));
+    expect(accepted.status, await accepted.clone().text()).toBe(201);
+    expect(await text("A", 3)).toBe(NOW.replace("45", "50"));
+  });
+
+  it("is accepted where its passage was itself rewritten since", async () => {
+    const rewritten = NOW.replace("Allow 45 days.", "The board allows 40 days.");
+    await editTo(rewritten);
+    expect((await accept(await at(rewritten, "allows 40"))).status).toBe(201);
+    expect(await text("A", 3)).toBe(NOW.replace("45", "50"));
+  });
+
+  it("is refused at another passage, offered or accepted, and nothing is written", async () => {
+    await editTo(NOW);
+    const elsewhere = await at(NOW, "Keep quorum");
+    const wide = { ...(await at(NOW, "Allow 45")), end: 6 };
+    expect(await answer(await put(NOW, NOW.replace("Keep quorum.", "Allow 50 days."), elsewhere))).toEqual([409, "suggestion-elsewhere"]);
+    expect(await answer(await put(NOW, "# Bylaws\n\nNew first.\nAllow 50 days.\n", wide))).toEqual([409, "suggestion-elsewhere"]);
+    for (const range of [elsewhere, wide]) expect(await answer(await accept(range))).toEqual([409, "suggestion-elsewhere"]);
+    expect(await amendments()).toBe(0);
+    expect(await row()).toMatchObject({ offered_id: null, applied_rev: null, reviewed_by: null });
+  });
+
+  it("is refused at another passage of the very wording it was written on", async () => {
+    expect(await answer(await accept(await at(PROPOSED, "# Bylaws"), 1))).toEqual([409, "suggestion-elsewhere"]);
+    expect((await accept(range, 1)).status).toBe(201);
+  });
+
+  it("follows the wording of the proposal it amends, where the amendment does not change that document itself", async () => {
+    await setDocument(t.db, SET, "rules", "# Rules\n\nAlpha.\n");
+    const rules = { doc: "rules", baseSha: await sha256Hex("# Rules\n\nAlpha.\n"), text: "# Rules\n\nOmega.\n" };
+    expect((await call("/api/propose", { set: SET, parent: 1, title: "Below", sections: [], changes: [rules] }, pat)).status).toBe(201);
+    const other = "82468298-f890-4fd7-9b51-52c97dab8acf";
+    const made = { set: SET, target: { number: 2 }, suggestionId: other, sourceRev: 1, range, replacement: "Allow 50 days." };
+    expect((await call("/api/wording-suggestions", made, lee)).status).toBe(201);
+    await editTo(NOW);
+    const review = async (words: string) =>
+      call(
+        `/api/wording-suggestions/${other}/review`,
+        { set: SET, action: "accept", expectedRev: 1, reviewedRange: await at(NOW, words) },
+        pat,
+      );
+    expect(await answer(await review("Keep quorum"))).toEqual([409, "suggestion-elsewhere"]);
+    const accepted = await review("Allow 45");
+    expect(accepted.status, await accepted.clone().text()).toBe(201);
+  });
+});
+
 describe("the line limit", () => {
   const LONG = "Line.\n".repeat(300);
   const other = "82468298-f890-4fd7-9b51-52c97dab8acf";

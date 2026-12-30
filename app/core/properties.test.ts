@@ -214,8 +214,18 @@ describe("drawing", () => {
       fc.property(anyPair, ([old, next]) => {
         const parts = sentenceDiff(old, next);
         const space = { change: "same", tokens: [{ text: " " }] };
+        // Added punctuation stands against the word before it.
+        const punctuated = parts.some(
+          (p, i) =>
+            p.change === "ins" &&
+            parts[i - 1]?.change === "del" &&
+            /^[.,;:!?)”’]/.test(JSON.stringify(p.tokens[0] ?? "").replace(/^\{"text":"/, "")),
+        );
         const expected = parts.flatMap((p, i) => (p.change === "del" && parts[i + 1]?.change === "ins" ? [p, space] : [p]));
-        expect(separated(parts)).toEqual(expected);
+        if (!punctuated) expect(separated(parts)).toEqual(expected);
+        // Either way no words are lost and none change sides.
+        const words = (list: typeof parts, side: string) => JSON.stringify(list.filter((p) => p.change === side).map((p) => p.tokens));
+        for (const side of ["del", "ins"]) expect(words(separated(parts), side)).toBe(words(parts, side));
       }),
     );
   });

@@ -225,6 +225,14 @@ export async function planSeed(
         errors.push(`#${p.id}: alternative ${alt} does not name #${p.id} back (or is not in this seed)`);
     }
   }
+  const parentOf = new Map(plan.map((p) => [p.id, p.parent]));
+  const above = (id: string): string[] => {
+    const parent = parentOf.get(id);
+    return parent ? [parent, ...above(parent)] : [];
+  };
+  for (const p of plan)
+    for (const alt of p.draft.alternatives)
+      if (above(p.id).includes(alt)) errors.push(`#${p.id}: alternative ${alt} is a proposal it amends`);
   // A declaration answers a top-level proposal of this seed (SPEC §5): the set's existing ids say nothing about their parents.
   // A minority report never answers, and is never answered by, another minority report.
   const topLevel = new Set(plan.filter((p) => p.parent === null).map((p) => p.id));

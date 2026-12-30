@@ -26,7 +26,7 @@ export async function memberSql(m: NewMember): Promise<{ fingerprint: string; sq
   if (!/^[^\s@]+@[^\s@]+$/.test(m.email.trim())) throw new Error("the email address is not valid");
   if (!isSafeName(m.name))
     throw new Error(
-      "the name must be 1 to 100 characters with no leading or trailing space, no < or >, and no control or line-break characters",
+      "the name must be 1 to 100 characters with no leading or trailing space, no < or >, no control or line-break characters, and not an email address",
     );
   const roles = Object.entries(m.roles ?? {});
   for (const [set, role] of roles) {

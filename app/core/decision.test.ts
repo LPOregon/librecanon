@@ -9,6 +9,8 @@ import {
   mannerText,
   placedInPackage,
   placementOf,
+  printedDecisions,
+  recordedBy,
   rollTally,
   stageOf,
   standingDecision,
@@ -375,4 +377,40 @@ describe("restated: the decided wording, since placed on a newer text (SPEC §5)
     expect(restated(prop({ revision: 3, wordingRevision: 1 }), { boundRev: 1 })).toBe(false);
     expect(restated({ ...p, behind: { onto: "adopted", result: "rebased" } }, { boundRev: 1 })).toBe(false);
   });
+});
+
+describe("printedDecisions", () => {
+  const vote = (id: string, over: Partial<StatusEntry> = {}) =>
+    entry({ id, date: "2026-12-30", tally: { yes: 8, no: 0, abstain: 0 }, ...over });
+  const reopen = (id: string, of: string) => entry({ id, status: "discussing", reconsiders: of, date: "2026-12-30" });
+  const ids = (history: StatusEntry[], standing?: string) => printedDecisions(history, standing).map((e) => e.id);
+
+  it("prints a decision recorded again with the same result, count and date once, as the one that stands", () => {
+    expect(ids([vote("1"), reopen("2", "1"), vote("3", { note: "Refitted." })], "3")).toEqual(["3"]);
+    expect(ids([vote("1"), reopen("2", "1"), vote("3"), reopen("4", "3"), vote("5")], "5")).toEqual(["5"]);
+  });
+  it("keeps both when anything a reader would count differs", () => {
+    for (const other of [
+      { tally: { yes: 7, no: 1, abstain: 0 } },
+      { date: "2026-12-18" },
+      { status: "noted" },
+      { asAmended: true },
+      { tally: undefined, withoutObjection: true },
+    ] as Partial<StatusEntry>[])
+      expect(ids([vote("1", other), reopen("2", "1"), vote("3")], "3")).toEqual(["1", "2", "3"]);
+  });
+  it("compares the count that stands, so a corrected first count can match", () => {
+    const corrections = [{ tally: { yes: 8, no: 0, abstain: 0 } } as Correction];
+    expect(ids([vote("1", { tally: { yes: 0, no: 8, abstain: 0 }, corrections }), reopen("2", "1"), vote("3")], "3")).toEqual(["3"]);
+  });
+  it("stops at a decision in between, and leaves a history with no standing decision alone", () => {
+    expect(ids([vote("1"), reopen("2", "1"), vote("3", { status: "noted" }), reopen("4", "3"), vote("5")], "5")).toHaveLength(5);
+    expect(ids([vote("1"), reopen("2", "1")])).toEqual(["1", "2"]);
+  });
+});
+
+it("names a recorder as one, and says nothing where names are hidden", () => {
+  expect(recordedBy("Dev Anand")).toBe("recorded by Dev Anand");
+  expect(recordedBy(undefined)).toBeUndefined();
+  expect(recordedBy("Committee member")).toBeUndefined();
 });

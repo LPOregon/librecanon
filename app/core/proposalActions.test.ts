@@ -61,6 +61,16 @@ describe("offersOn", () => {
     expect(offered(as("member", "Lee"), { minorityReport: report })).toContain("sign");
   });
 
+  it("offers neither on a report of a closed cycle, whatever became of it, and both on one withdrawn or folded this cycle", () => {
+    const signer = (patch: Partial<SnapProposal>, more?: (set: SetSnapshot, snap: Snapshot) => void) =>
+      offered(as("member", "Dee"), { minorityReport: report, ...patch }, more).filter((x) => x === "unsign" || x === "undeclare");
+    expect(signer({ state: "withdrawn" })).toEqual(["unsign", "undeclare"]);
+    expect(signer({ state: "closed", folded: true })).toEqual(["unsign", "undeclare"]);
+    expect(signer({ state: "closed" })).toEqual([]);
+    expect(signer({ state: "withdrawn", cycle: "an earlier one" })).toEqual([]);
+    expect(signer({ state: "closed" }, (_, snap) => void (snap.visibility = "redacted"))).toEqual([]);
+  });
+
   it("offers no Edit on a proposal behind its text while a vote is open below: only Update can save", () => {
     const behind = { onto: "adopted", result: "rebased" } as SnapProposal["behind"];
     const now = offered(as("member"), { behind }, (set) => void (get(set, "1a").locked = true));

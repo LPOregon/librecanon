@@ -281,9 +281,11 @@ function placesOf(set: SetSnapshot, p: SnapProposal): string[] {
 export function competingChoices(set: SetSnapshot, p: SnapProposal, ticked: readonly string[]): SnapProposal[] {
   const mine = new Set(placesOf(set, p));
   const clashing = new Set(conflictMap(set, p.id).get(p.id));
+  let top = p; // what p amends, at any depth, is not a version competing with it
+  for (let up: SnapProposal | undefined; (up = set.proposals.find((q) => q.id === top.parentId));) top = up;
   return set.proposals.filter(
     (x) =>
-      x.id !== p.id &&
+      x.id !== top.id &&
       !x.parentId &&
       (ticked.includes(x.id) || (x.state === "open" && (clashing.has(x.id) || placesOf(set, x).some((place) => mine.has(place))))),
   );

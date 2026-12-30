@@ -6,8 +6,9 @@
 // takes a reconsideration first). An amendment with an amendment of its own still to decide or to fold is refused: folded, it would
 // strand it. One decided against does not block and stays as recorded. One transaction, as for every write.
 import type { StatusConfig } from "../core/deriveState";
+import { splitlines } from "../core/merge/merge";
 import { restage, retitle } from "./rebase";
-import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
+import { baseGuards, chainBases, lengthRefusal, revisionRow, type Bases, type Change, type Draft } from "./propose";
 import { refuse } from "./read";
 import { badDate, decisionDate } from "./status";
 import { bump, commit, created, guard, isDeclared, NOT_DECLARED, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
@@ -118,6 +119,14 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     for (const [docId, text] of folded)
       if (!had.some((c) => c.docId === docId) && text !== bases.text.get(docId))
         merged.push({ docId, baseSha: parentBases.expected.get(docId)!, text });
+    // Each amendment is within the limit on the text it was written on; together they may not be. One that adds no line is not refused for lines that were there before.
+    const long = lengthRefusal(
+      merged.filter(
+        (c) => folded.has(c.docId) && splitlines(c.text).length > splitlines(had.find((h) => h.docId === c.docId)?.text ?? "").length,
+      ),
+      parentBases,
+    );
+    if (long) return long;
     return { row, parent, bases, parentBases, own, merged, configJson: cfg!.config_json, adopting };
   };
 

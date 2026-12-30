@@ -231,9 +231,9 @@ describe("reportsAgainst and declarable", () => {
 });
 
 it("prints a signer's reservation beside their name, and keeps the stand-in name on a redacted record", () => {
-  expect(signerLine({ name: "Ada", note: "the last clause only" })).toBe("Ada · Reservation: the last clause only");
+  expect(signerLine({ name: "Ada", note: "the last clause only" })).toBe("Ada · the last clause only");
   expect(signerLine({ name: "Ada" })).toBe("Ada");
-  expect(signerLine({ name: ANONYMOUS, note: "the last clause only" })).toBe("Committee member · Reservation: the last clause only");
+  expect(signerLine({ name: ANONYMOUS, note: "the last clause only" })).toBe("Committee member · the last clause only");
   expect(signerLine({ name: ANONYMOUS })).toBe(ANONYMOUS);
 });
 

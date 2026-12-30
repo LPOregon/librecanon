@@ -25,7 +25,7 @@ import {
   type Visibility,
   type Wording,
 } from "../core/snapshot";
-import type { D1 } from "./d1";
+import type { D1, D1Statement } from "./d1";
 import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { readRationales } from "./rationale";
 import { readReview } from "./review";
@@ -130,7 +130,9 @@ const matches = (header: string | null, etag: string): boolean =>
   (header ?? "").split(",").some((v) => v.trim() === "*" || v.trim().replace(/^W\//, "") === etag.replace(/^W\//, ""));
 
 /** A built body, with the visibility and `data_version` it was actually built from (not the ones read a moment earlier). */
-type Built = { body: string; revision: number; visibility: Visibility } | Response;
+type Built = Answer | Response;
+/** `body` is null where the record holds no such thing: that answer (404) is kept in the edge cache like any other. */
+type Answer = { body: string | null; revision: number; visibility: Visibility };
 
 const FROZEN_PROPOSAL_FIELDS = {
   id: true,
@@ -156,6 +158,7 @@ const FROZEN_PROPOSAL_FIELDS = {
   passages: true,
   procedure: true,
   locations: true,
+  also: true,
   placementHistory: true,
   placement: true,
   rationales: true,
@@ -534,9 +537,12 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
             PROPOSAL_ID.test(i["id"]) &&
             typeof i["title"] === "string" &&
             typeof i["statusLabel"] === "string" &&
-            (isDate(i[day]) || (day === "date" && i[day] === undefined)),
+            (isDate(i[day]) || (day === "date" && i[day] === undefined)) &&
+            (i["manner"] === undefined || typeof i["manner"] === "string") &&
+            (i["reason"] === undefined || typeof i["reason"] === "string") &&
+            (i["competes"] === undefined || (strings(i["competes"]) && i["competes"].every((id) => PROPOSAL_ID.test(id)))),
         ),
-      (items) => items.map((i) => pick(i, ["id", "title", "statusLabel", day])),
+      (items) => items.map((i) => pick(i, ["id", "title", "statusLabel", day, "manner", "reason", "competes"])),
     );
   const declined = closingList(f["declined"], "date");
   const held = closingList(f["held"], "to");
@@ -544,6 +550,11 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     f["meeting"],
     isObj(f["meeting"]) && typeof f["meeting"]["name"] === "string" && isDate(f["meeting"]["date"]),
     (m) => pick(m, ["name", "date"]),
+  );
+  const statusLabels = shaped<Record<string, string>>(
+    f["statusLabels"],
+    isObj(f["statusLabels"]) && strings(Object.values(f["statusLabels"])),
+    (labels) => ({ ...labels }),
   );
   return {
     ...common,
@@ -569,6 +580,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     ...(declined && { declined }),
     ...(held && { held }),
     ...(meeting && { meeting }),
+    ...(statusLabels && { statusLabels }),
     ...(supplement !== undefined && {
       supplement: {
         final: supplement["final"] as string,
@@ -581,10 +593,10 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
 }
 
 /**
- * A snapshot or edition for a reader the gate let through. Private responses are never stored; an unchanged snapshot can
+ * A snapshot, an edition or a proposal's filed wording for a reader the gate let through. Private responses are never stored; an unchanged snapshot can
  * answer 304 after authorization. The edge cache keys open responses by the hostname, engine and format versions,
  * visibility and `data_version` (plus which
- * edition), so a deploy, a visibility change or any write starts a new entry; the key is built here, never from the
+ * edition or wording), so a deploy, a visibility change or any write starts a new entry; the key is built here, never from the
  * request's path, query or headers. Browsers get `no-cache` and an ETag so they revalidate; only the edge's own copy lives
  * long. A cache that fails is skipped. While the engine version is the unset placeholder nothing is stored or validated,
  * because a deploy would not change the key.
@@ -615,11 +627,11 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
       return new Response(null, { status: 304, headers: { ...PRIVATE, etag: known } });
     }
     const built = await attempt();
-    return built instanceof Response
-      ? built
-      : new Response(built.body, {
-          headers: { ...PRIVATE, ...(conditional && { etag: tagOf(built.visibility, built.revision) }) },
-        });
+    if (built instanceof Response) return built;
+    if (built.body === null) return refuse(404, "not-found");
+    return new Response(built.body, {
+      headers: { ...PRIVATE, ...(conditional && { etag: tagOf(built.visibility, built.revision) }) },
+    });
   }
 
   const keyOf = (visibility: Visibility, revision: number) => `${new URL(request.url).origin}/__reads/${stamp(visibility, revision)}`;
@@ -631,7 +643,7 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
       return new Response(null, { status: 304, headers: { "cache-control": "no-cache", etag: known } });
     try {
       const hit = await deps.cache?.match(keyOf(allowed.visibility, allowed.dataVersion));
-      if (hit) return reply(await hit.text(), known);
+      if (hit) return hit.status === 404 ? refuse(404, "not-found") : reply(await hit.text(), known);
     } catch {
       /* a failing cache is a miss */
     }
@@ -644,13 +656,16 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
     try {
       await deps.cache?.put(
         keyOf(built.visibility, built.revision),
-        new Response(built.body, { headers: { ...JSON_HEADERS, "cache-control": "public, s-maxage=31536000", etag: tag } }),
+        new Response(built.body, {
+          status: built.body === null ? 404 : 200,
+          headers: { ...JSON_HEADERS, "cache-control": "public, s-maxage=31536000", etag: tag },
+        }),
       );
     } catch {
       /* the read is already built; the next one will try again */
     }
   }
-  return reply(built.body, stable ? tag : undefined);
+  return built.body === null ? refuse(404, "not-found") : reply(built.body, stable ? tag : undefined);
 }
 
 /**
@@ -777,43 +792,51 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   }
 }
 
+/** The rows a read of filed wording asks for, with the settings they were read under: one transaction. No rows is an answer too (`body` null). */
+async function readFiled<T>(deps: ReadDeps, rows: D1Statement, bodyOf: (rows: T[], visibility: Visibility) => unknown): Promise<Answer> {
+  const [settings, found] = (await deps.db.batch([
+    deps.db.prepare("SELECT visibility, data_version FROM instance_settings WHERE id = 1"),
+    rows,
+  ])) as Array<{ results: unknown[] }>;
+  const s = settings?.results[0] as { visibility: Visibility; data_version: number } | undefined;
+  if (!s) throw new Error("settings missing");
+  const body = bodyOf((found?.results ?? []) as T[], s.visibility);
+  return { body: body === null ? null : JSON.stringify(body), revision: Number(s.data_version), visibility: s.visibility };
+}
+
 async function readWordingComparison(request: Request, deps: ReadDeps): Promise<Response> {
   const allowed = await gate(request, deps, ["public", "redacted"]);
   if (allowed instanceof Response) return allowed;
   const params = new URL(request.url).searchParams;
-  if (params.has("revisions")) return readRevisions(params, deps, allowed);
+  if (params.has("revisions")) return readRevisions(request, params, deps, allowed);
   const set = params.get("set") ?? "";
   const number = Number(params.get("number"));
   const from = Number(params.get("from"));
   const to = Number(params.get("to"));
   if (!SET_ID.test(set) || ![number, from, to].every((value) => Number.isSafeInteger(value) && value > 0) || from >= to)
     return refuse(400, "bad-request");
-  try {
-    const rows = await deps.db
-      .prepare(
-        `SELECT r.rev, r.changes_json, r.blanks_json FROM proposal_revisions r
+  return serve(request, deps, allowed, `wording/${set}/${number}/${from}-${to}`, () =>
+    readFiled<{ rev: number; changes_json: string; blanks_json: string }>(
+      deps,
+      deps.db
+        .prepare(
+          `SELECT r.rev, r.changes_json, r.blanks_json FROM proposal_revisions r
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
-      WHERE p.set_id = ? AND p.number = ? AND r.rev IN (?, ?) AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
-      AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`,
-      )
-      .bind(set, number, from, to, allowed.dataVersion)
-      .all<{ rev: number; changes_json: string; blanks_json: string }>();
-    if (rows.results?.length !== 2) return refuse(404, "not-found");
-    return new Response(
-      JSON.stringify(
-        rows.results.map((row) => ({
-          revision: row.rev,
-          changes: (JSON.parse(row.changes_json) as Array<{ docId: string; baseSha: string; text: string }>).map(
-            ({ docId, baseSha, text }) => ({ docId, baseSha, text }),
-          ),
-          blanks: JSON.parse(row.blanks_json),
-        })),
-      ),
-      { headers: PRIVATE },
-    );
-  } catch {
-    return unavailable("wording");
-  }
+      WHERE p.set_id = ? AND p.number = ? AND r.rev IN (?, ?) AND r.rev >= p.filed_rev AND r.rev <= p.current_rev ORDER BY r.rev`,
+        )
+        .bind(set, number, from, to),
+      (rows) =>
+        rows.length !== 2
+          ? null
+          : rows.map((row) => ({
+              revision: row.rev,
+              changes: (JSON.parse(row.changes_json) as Array<{ docId: string; baseSha: string; text: string }>).map(
+                ({ docId, baseSha, text }) => ({ docId, baseSha, text }),
+              ),
+              blanks: JSON.parse(row.blanks_json),
+            })),
+    ),
+  );
 }
 
 /**
@@ -822,34 +845,34 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
  * `rev >= filed_rev` boundary as the wording read above; a revision before filing is the committee's working record (§20). On a redacted
  * instance no one is named.
  */
-async function readRevisions(params: URLSearchParams, deps: ReadDeps, allowed: Allowed): Promise<Response> {
+async function readRevisions(request: Request, params: URLSearchParams, deps: ReadDeps, allowed: Allowed): Promise<Response> {
   const set = params.get("set") ?? "";
   const number = Number(params.get("number"));
   if (!SET_ID.test(set) || !Number.isSafeInteger(number) || number <= 0) return refuse(400, "bad-request");
-  try {
-    const rows = await deps.db
-      .prepare(
-        `SELECT r.rev, r.editor_name, r.created_at, r.reason FROM proposal_revisions r
+  return serve(request, deps, allowed, `revisions/${set}/${number}`, () =>
+    readFiled<{ rev: number; editor_name: string; created_at: string; reason: string }>(
+      deps,
+      deps.db
+        .prepare(
+          `SELECT r.rev, r.editor_name, r.created_at, r.reason FROM proposal_revisions r
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
       LEFT JOIN proposal_revisions prior ON prior.set_id = r.set_id AND prior.proposal_id = r.proposal_id AND prior.rev = r.rev - 1
       WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
-      AND (r.rev = p.filed_rev OR (r.reason IN ('edit', 'fold', 'agree', 'rebase') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json)))
-      AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`,
-      )
-      .bind(set, number, allowed.dataVersion)
-      .all<{ rev: number; editor_name: string; created_at: string; reason: string }>();
-    if (!rows.results?.length) return refuse(404, "not-found");
-    // Members are anonymised too on a redacted instance, as the snapshot does (§20).
-    const hidden = allowed.visibility === "redacted";
-    return new Response(
-      JSON.stringify(
-        rows.results.map((row) => ({ rev: row.rev, by: hidden ? ANONYMOUS : row.editor_name, date: row.created_at, reason: row.reason })),
-      ),
-      { headers: PRIVATE },
-    );
-  } catch {
-    return unavailable("revisions");
-  }
+      AND (r.rev = p.filed_rev OR (r.reason IN ('edit', 'fold', 'agree', 'rebase') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json))) ORDER BY r.rev`,
+        )
+        .bind(set, number),
+      // Members are anonymised too on a redacted instance, as the snapshot does (§20).
+      (rows, visibility) =>
+        rows.length === 0
+          ? null
+          : rows.map((row) => ({
+              rev: row.rev,
+              by: visibility === "redacted" ? ANONYMOUS : row.editor_name,
+              date: row.created_at,
+              reason: row.reason,
+            })),
+    ),
+  );
 }
 
 async function filing(request: Request, deps: ReadDeps): Promise<Response> {
@@ -920,8 +943,8 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
       const s = settings?.results[0];
       if (!s) throw new Error("settings missing");
       const row = edition?.results[0];
-      if (!row) return refuse(404, "not-found");
       const visibility = String(s["visibility"]) as Visibility;
+      if (!row) return { body: null, revision: Number(s["data_version"]), visibility };
       const doc = editionDoc(row, set, slug);
       return {
         body: JSON.stringify(visibility === "redacted" ? redactEdition(doc) : doc),

@@ -14,6 +14,11 @@ it("keeps an item's further lines in it, and table rows, quotes and lettered ite
   expect(adoptedMarkdown("T", "# T\nA. one\nii. two\n| a | b |\n> said")).toBe("# T\n\nA. one\n\nii. two\n\n| a | b |\n\n> said");
 });
 
+it("prints the adopted date under the title as well as in the page header", () => {
+  const file = new TextDecoder().decode(adoptedDocx("T", "Text.", "2024-03-16"));
+  expect(file.split("Adopted 2024-03-16")).toHaveLength(3);
+});
+
 it("escapes the text in the Word file and drops what XML cannot hold", () => {
   const file = new TextDecoder().decode(adoptedDocx("Pay & Dues", "Fees < 5 & \u0001 dues.")); // the archive is stored, not compressed
   expect(file).toContain("Pay &amp; Dues");

@@ -406,7 +406,7 @@ function cycleEditions(setId: string, editions: EditionDoc[]): Record<string, st
     if (e.composite.included && e.compositeTexts) views.push("composite");
     if (e.supplement) views.push("supplement");
     for (const view of views) {
-      let output = editionOutput(e, view, true);
+      let output = editionOutput(e, view, true, undefined, { pastYear: true });
       if (view === "supplement" && e.supplement) {
         if (editionSlugs.has(e.supplement.final)) output += `\n[Final report](./${e.supplement.final}-report.md)\n`;
         output += `\n[Complete report](./${e.slug}-report.md)\n`;

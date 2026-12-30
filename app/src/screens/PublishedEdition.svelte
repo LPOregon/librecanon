@@ -2,13 +2,15 @@
   import { tick } from "svelte";
   import { diffLines } from "diff";
   import { wordDiff } from "../../core/wordDiff";
+  import Contents from "../Contents.svelte";
   import Markdown from "../Markdown.svelte";
   import Seg from "../Seg.svelte";
   import { cycleSlug } from "../../core/admin";
   import { textLabel } from "../../core/docLabel";
   import { shownCarried } from "../../core/proposalView";
-  import { editionHistory, editionYear, yearEditions } from "../../core/edition";
-  import { plainLine } from "../../core/outline";
+  import { editionHistory, editionYear, yearEditions, type EditionExtras } from "../../core/edition";
+  import { unitWords } from "../../core/edit/sections";
+  import { plainLine, textBlocks, tocOf, type TocEntry } from "../../core/outline";
   import { blankWords, plainBlanks, type BlankDef, type BlankPart } from "../../core/redline";
   import { fmtDate } from "../../core/format";
   import { copyLink } from "../copyLink";
@@ -19,9 +21,10 @@
   import {
     rationaleFor,
     editionAmendment,
+    editionAnswersLine,
     editionBlankCandidates,
     editionClosingLists,
-    editionCompositeLines,
+    editionComposite,
     editionEarlierWording,
     editionRestated,
     editionItemHeading,
@@ -37,6 +40,7 @@
     editionDocumentTitle,
     editionIllustrationText,
     editionItems,
+    editionKey,
     editionLinks,
     editionMasthead,
     editionDocx,
@@ -44,14 +48,16 @@
     editionPassages,
     editionWarning,
     type EditionView,
-    minorityPointer,
+    idParts,
     NOTHING_REPLACED,
+    pastYearLine,
   } from "../../core/editionOutput";
   import { changeLines, diffEditions, type ReportPassage } from "../../core/report";
   import { hashFor } from "../../core/route";
   import { publicRead } from "../../core/sample";
-  import type { EditionDoc, FrozenProposal, SetSnapshot, Visibility } from "../../core/snapshot";
+  import type { EditionDoc, FrozenProposal, SetConfig, SetSnapshot, Visibility } from "../../core/snapshot";
 
+  type Edition = EditionDoc & EditionExtras;
   let {
     set,
     edition,
@@ -75,8 +81,8 @@
     const index = history.findIndex((e) => e.slug === selected);
     return index >= 0 ? history[index + 1]?.slug : undefined;
   });
-  let current = $state<EditionDoc>();
-  let older = $state<EditionDoc>();
+  let current = $state<Edition>();
+  let older = $state<Edition>();
   let view = $state<EditionView>("report");
   let error = $state("");
   let refresh = $state(0);
@@ -102,10 +108,49 @@
       : undefined,
   );
 
+  /** The full text shows one document or, with "", all of them; so do its files and its print. */
+  let picked = $state("");
+  const only = $derived(current?.documents.some((d) => d.id === picked) ? picked : "");
+  const shownDocs = $derived(current?.documents.filter((d) => !only || d.id === only) ?? []);
+  const known = $derived(new Set(set.proposals.map((p) => p.id)));
+
+  // A contents entry's `line` numbers the headings of the view it is in; each heading carries the same number.
+  const sectionLine = (heading: string) =>
+    ["Minority reports", "Interactions", "Removed from the report", "Not recommended", "Held over"].indexOf(heading);
+  const SECTIONS = 1000;
+  const reportToc = $derived.by((): TocEntry[] => {
+    if (!current) return [];
+    const [own, minority] = [items.filter((p) => !p.minorityReport), items.filter((p) => p.minorityReport)];
+    const entry = (p: FrozenProposal): TocEntry => ({
+      line: items.indexOf(p),
+      text: [editionItemHeading(current!, p), editionPlacementLabel(p) && `(${editionPlacementLabel(p).toLowerCase()})`]
+        .filter(Boolean)
+        .join(" "),
+      sections: [],
+    });
+    const section = (text: string, sections: TocEntry["sections"] = []): TocEntry => ({
+      line: SECTIONS + sectionLine(text),
+      text,
+      sections,
+    });
+    return [
+      ...own.map(entry),
+      ...(view !== "notice" && minority.length ? [section("Minority reports", minority.map(entry))] : []),
+      ...(view !== "notice" && current.interactions?.length ? [section("Interactions")] : []),
+      ...(view !== "notice" && cutItems.length ? [section("Removed from the report")] : []),
+      ...(view === "report" ? editionClosingLists(current).map((list) => section(list.heading)) : []),
+    ];
+  });
+  async function goTo(key: string) {
+    const heading = main?.querySelector<HTMLElement>(`[data-contents="${key}"]`);
+    heading?.scrollIntoView();
+    heading?.focus({ preventScroll: true });
+  }
+
   const link = (slug: string) => hashFor({ kind: "reports", set: set.id, edition: slug });
   const compareLink = (a: string, b: string) => hashFor({ kind: "reports", set: set.id, compare: [a, b] });
 
-  async function readEdition(setId: string, slug: string, signal: AbortSignal): Promise<EditionDoc> {
+  async function readEdition(setId: string, slug: string, signal: AbortSignal): Promise<Edition> {
     const response = await fetch(publicRead(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`), {
       cache: "no-cache",
       redirect: "manual",
@@ -116,7 +161,7 @@
       throw new Error("Sign in with access to this edition.");
     if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
       throw new Error("Couldn’t load the edition. Try again.");
-    const doc: EditionDoc = await response.json();
+    const doc: Edition = await response.json();
     if (doc.v !== 2 || doc.set !== setId || doc.slug !== slug) throw new Error("This edition could not be read.");
     return doc;
   }
@@ -203,12 +248,14 @@
         ].join("\n\n")
       : "";
 
+  const closedSince = (doc: Edition) => editionYear(doc.slug) !== cycleSlug(set.config.cycle ?? "");
+  const options = (e: Edition) => ({ pastYear: closedSince(e), doc: only || undefined });
   const FORMATS = {
-    md: { type: "text/markdown", build: (e: EditionDoc) => editionOutput(e, view, true, window.location.href) },
-    txt: { type: "text/plain", build: (e: EditionDoc) => editionOutput(e, view, false, window.location.href) },
+    md: { type: "text/markdown", build: (e: Edition) => editionOutput(e, view, true, window.location.href, options(e)) },
+    txt: { type: "text/plain", build: (e: Edition) => editionOutput(e, view, false, window.location.href, options(e)) },
     docx: {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      build: (e: EditionDoc) => editionDocx(e, view, window.location.href),
+      build: (e: Edition) => editionDocx(e, view, window.location.href, options(e)),
     },
   };
   let toaster: Toast | undefined = $state();
@@ -225,11 +272,21 @@
     const url = URL.createObjectURL(data);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${current.set}-${current.slug}-${view}.${ext}`;
+    const doc = view === "composite" && only ? `-${only}` : "";
+    a.download = `${current.set}-${current.slug}-${view}${doc}.${ext}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 </script>
+
+<!-- Every proposal's id leads to its page; an id no longer in the set stays text. -->
+{#snippet linked(text: string)}{#each idParts(text, known) as part, i (i)}{#if "id" in part}<a
+        href={hashFor({ kind: "proposal", set: set.id, id: part.id })}
+      >
+        #{part.id}
+      </a>{:else}{part.text}{/if}{/each}{/snippet}
+
+{#snippet ids(list: string[])}{@render linked(list.map((id) => "#" + id).join(" "))}{/snippet}
 
 {#snippet wording(tokens: BlankPart[], blanks: Record<string, BlankDef>)}{#each tokens as t, i (i)}{#if "blank" in t}<span
         class="blank is-empty"
@@ -237,7 +294,7 @@
         {blankWords(t.blank, Object.hasOwn(blanks, t.blank) ? blanks[t.blank] : undefined)}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
-{#snippet passage(doc: EditionDoc, item: ReportPassage, notice: boolean, blanks: Record<string, BlankDef>)}
+{#snippet passage(doc: Edition, item: ReportPassage, notice: boolean, blanks: Record<string, BlankDef>)}
   {@const words = (l: string) => plainBlanks(plainLine(l), () => undefined, blanks)}
   <div class="edition-passage">
     <h4>{editionDocumentTitle(doc, item.doc)}</h4>
@@ -266,22 +323,23 @@
   </div>
 {/snippet}
 
-{#snippet proposal(doc: EditionDoc, p: FrozenProposal, notice: boolean)}
-  {@const answers = doc.proposals.filter((report) => report.minorityReport?.for === p.id && report.id !== p.id)}
+{#snippet proposal(doc: Edition, p: FrozenProposal, notice: boolean)}
+  {@const answers = editionAnswersLine(doc, p)}
   <article>
-    <h3>{editionItemHeading(doc, p)}</h3>
+    <h3 tabindex="-1" data-contents={items.indexOf(p)}>{@render linked(editionItemHeading(doc, p))}</h3>
     {#if editionPlacementLabel(p)}<p class="meta">{editionPlacementLabel(p)}</p>{/if}
     {#if p.origin}<p>Origin: {shownCarried(p.origin)}</p>{/if}
     {#if p.locations?.length}<p class="meta">{p.locations.join(" · ")}</p>{/if}
     {#if p.procedure}<p>{[p.procedure.label, p.procedure.detail].filter(Boolean).join(" · ")}</p>{/if}
     {#if p.condition}<p>Condition: {p.condition}</p>{/if}
-    {#if p.alternatives?.length}<p>Competing versions: {p.alternatives.map((id) => "#" + id).join(", ")}</p>{/if}
+    {#if p.alternatives?.length}<p>{@render linked(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`)}</p>{/if}
+    {#if p.also}<p>{@render linked(p.also)}</p>{/if}
     {#if p.minorityReport}
       {#if asksAdoption(p)}
         <p>{ASKS_ADOPTION}</p>
-        <p>{askedSentence(p.id)}</p>
+        <p>{@render linked(askedSentence(p.id))}</p>
       {:else}
-        <p>The undersigned, a minority of the committee, present their views on #{p.minorityReport.for}.</p>
+        <p>{@render linked(`The undersigned, a minority of the committee, present their views on #${p.minorityReport.for}.`)}</p>
       {/if}
       {#if isNoChange(p)}<p>{NO_CHANGE_ASK}</p>{/if}
       <ul>
@@ -289,7 +347,7 @@
       </ul>
     {/if}
     {#if !notice}
-      {#if answers.length}<p>{minorityPointer(answers.map((report) => report.id))}</p>{/if}
+      {#if answers}<p>{@render linked(answers)}</p>{/if}
       {#each p.body as part}
         {@const note = rationaleFor(p.rationales, part.heading)}
         <h4>{part.heading}</h4>
@@ -297,7 +355,7 @@
         {#if note}<p class="meta">{note}</p>{/if}
       {/each}
       {#each editionDecisions(p) as decision}
-        {#each editionDecisionLines(p, decision) as line}<p>{line}</p>{/each}
+        {#each editionDecisionLines(p, decision, doc.statusLabels) as line}<p>{line}</p>{/each}
         {#if editionRestated(doc, p, decision)}<p>{restatedWords(decision.wording!.boundRev)}</p>{/if}
         {@const earlier = editionEarlierWording(doc, p, decision)}
         {#if earlier}
@@ -316,26 +374,29 @@
   </article>
 {/snippet}
 
-<!-- Said on the page from the live record, never in the frozen edition or a download of it. -->
-{#snippet pastYear(doc: EditionDoc)}
-  {@const year = editionYear(doc.slug)}
-  {#if year !== cycleSlug(set.config.cycle ?? "")}
+<!-- Said on the page and in a file made from it, from the live record: never in the frozen edition. -->
+{#snippet pastYear(doc: Edition)}
+  {#if closedSince(doc)}
     <p class="notice is-info">
       <span class="past-year">
-        This is an edition of the committee’s {doc.cycle} report. It does not say what was adopted. The text in force is on
+        {pastYearLine(doc)} The text in force is on
         <a href={hashFor({ kind: "text", set: set.id })}>{textLabel(set.config.documents)}</a>.
       </span>
     </p>
   {/if}
 {/snippet}
 
-{#snippet coverNote(doc: EditionDoc)}
+{#snippet section(heading: string)}
+  <h2 tabindex="-1" data-contents={SECTIONS + sectionLine(heading)}>{heading}</h2>
+{/snippet}
+
+{#snippet coverNote(doc: Edition)}
   {#if doc.notes}<div class="edition-prose"><Markdown text={doc.notes} /></div>{/if}
 {/snippet}
 
 {#snippet changelog(diff: ReturnType<typeof diffEditions>)}
   <ul>
-    {#each changeLines(diff) as line}<li>{line}</li>{/each}
+    {#each changeLines(diff) as line}<li>{@render linked(line)}</li>{/each}
   </ul>
 {/snippet}
 
@@ -402,7 +463,7 @@
       {@const after = current.proposals.find((p) => p.id === id)}
       {@const changes = wordDiff(proposalText(before), proposalText(after), { timeout: 100 })}
       <section class="edition-compare-item">
-        <h2>#{id} — {after?.title ?? before?.title}</h2>
+        <h2>{@render linked(`#${id} — ${after?.title ?? before?.title}`)}</h2>
         {#if changes?.some((part) => part.added || part.removed)}
           <h3>Changes to wording and report sections</h3>
           <pre>{#each changes as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins
@@ -421,7 +482,7 @@
   {:else}
     <header>
       <!-- A title that already carries the year does not repeat it. -->
-      <h1>{current.cycle ? (current.name.includes(current.cycle) ? "Report · " : `Report ${current.cycle} · `) : ""}{current.name}</h1>
+      <h1>{current.cycle ? (current.name.includes(current.cycle) ? "Report: " : `Report ${current.cycle}: `) : ""}{current.name}</h1>
       <p>{editionMasthead(current)}</p>
     </header>
     {@render pastYear(current)}
@@ -453,21 +514,39 @@
     {#if view === "composite" && current.composite.included && current.compositeTexts}
       {@render coverNote(current)}
       <h2>Unofficial full text as amended — not adopted text</h2>
-      <p>{editionIllustrationText(current.composite)}</p>
-      {#each current.documents as d (d.id)}
-        {@const badges = new Map(current.compositeBadges?.[d.id]?.map((badge) => [badge.line, badge.ids]))}
-        <h3>{d.title}</h3>
+      {#if current.documents.length > 1}
+        <div class="no-print">
+          <Seg
+            label="Document"
+            name="edition-document"
+            options={[{ value: "", label: "All documents" }, ...current.documents.map((d) => ({ value: d.id, label: d.title }))]}
+            bind:value={picked}
+          />
+        </div>
+      {/if}
+      <p>{@render linked(editionIllustrationText(current.composite))}</p>
+      <details class="no-print">
+        <summary>Contents</summary>
+        {#each shownDocs as d (d.id)}
+          {#if shownDocs.length > 1}<p class="label">{d.title}</p>{/if}
+          <Contents
+            toc={tocOf(textBlocks((current.compositeTexts[d.id] ?? "").split("\n")))}
+            word={unitWords(d.structure as SetConfig["documents"][number]["structure"]).sub}
+            go={(line) => goTo(`${d.id}-${line}`)}
+          />
+        {/each}
+      </details>
+      {#each shownDocs as d (d.id)}
+        {@const text = editionComposite(current, d.id)}
+        <h3>
+          {d.title}{#if text.titleIds.length}{" "}<span class="meta">{@render ids(text.titleIds)}</span>{/if}
+        </h3>
         <div class="edition-composite">
-          {#each editionCompositeLines(current.compositeTexts[d.id] ?? "") as line (line.at)}
+          {#each text.blocks as b (b.at)}
             <div>
-              {#if line.level}<svelte:element this={`h${Math.min(line.level + 2, 6)}`}>{line.text}</svelte:element>{:else}<span>
-                  {line.text}
-                </span>{/if}<span class="meta">
-                {badges
-                  .get(line.at)
-                  ?.map((id) => "#" + id)
-                  .join(" ")}
-              </span>
+              {#if b.level}<svelte:element this={`h${b.level + 2}`} tabindex="-1" data-contents={`${d.id}-${b.at}`}>
+                  {b.text}
+                </svelte:element>{:else}<p class:item={b.item}>{b.text}</p>{/if}<span class="meta">{@render ids(b.ids)}</span>
             </div>
           {/each}
         </div>
@@ -477,37 +556,44 @@
       {@render coverNote(current)}
       {#if view === "notice"}<p>This notice covers: the committee’s proposed amendments and competing versions listed below.</p>
       {:else}<p>Each proposal is shown against the current text at publication.</p>{/if}
-      <p>Strikethrough marks deletions. Underlining marks insertions.</p>
+      <p>{editionKey(current, view)}</p>
+      {#if reportToc.length > 1}
+        <details class="no-print">
+          <summary>Contents</summary>
+          <Contents toc={reportToc} word="report" go={(line) => goTo(String(line))} />
+        </details>
+      {/if}
       {#each items.filter((p) => !p.minorityReport) as p (p.id)}{@render proposal(current, p, view === "notice")}{/each}
       {#if view !== "notice"}
         {#if items.some((p) => p.minorityReport)}
-          <h2>Minority reports</h2>
-          <p>Strikethrough marks deletions. Underlining marks insertions.</p>
+          {@render section("Minority reports")}
           {#each items.filter((p) => p.minorityReport) as p (p.id)}{@render proposal(current, p, false)}{/each}
         {/if}
         {#if view === "supplement" && supplement}
           {@const removed = supplement.removed.filter((id) => !explained.has(id))}
-          {#if removed.length}<p>Removed from the recommended proposals: {removed.map((id) => "#" + id).join(", ")}</p>{/if}
+          {#if removed.length}<p>
+              {@render linked(`Removed from the recommended proposals: ${removed.map((id) => "#" + id).join(", ")}`)}
+            </p>{/if}
           {#if !supplement.changed.length}<p>No recommendations changed since the preceding edition.</p>{/if}
         {/if}
         {#if current.interactions?.length}
-          <h2>Interactions</h2>
+          {@render section("Interactions")}
           <ul>
-            {#each current.interactions as text}<li>{text}</li>{/each}
+            {#each current.interactions as text}<li>{@render linked(text)}</li>{/each}
           </ul>
         {/if}
         {#if cutItems.length}
-          <h2>Removed from the report</h2>
+          {@render section("Removed from the report")}
           {#each cutItems as item (item.id)}
-            <h3>#{item.id} — {item.title}</h3>
-            {#each editionCutLines(item) as line}<p>{line}</p>{/each}
+            <h3>{@render linked(`#${item.id} — ${item.title}`)}</h3>
+            {#each editionCutLines(item) as line}<p>{@render linked(line)}</p>{/each}
           {/each}
         {/if}
         {#if view === "report"}
           {#each editionClosingLists(current) as list (list.heading)}
-            <h2>{list.heading}</h2>
+            {@render section(list.heading)}
             <ul>
-              {#each list.lines as line}<li>{line}</li>{/each}
+              {#each list.lines as line}<li>{@render linked(line)}</li>{/each}
             </ul>
           {/each}
         {/if}
@@ -526,5 +612,29 @@
   }
   .past-year {
     min-width: 0;
+  }
+  article + article {
+    margin-block-start: var(--s-6);
+    border-block-start: 1px solid var(--line);
+    padding-block-start: var(--s-4);
+  }
+  /* The full text is drawn as paragraphs, not as the stored lines. */
+  .edition-composite {
+    white-space: normal;
+  }
+  .edition-composite p {
+    margin-block: 0 var(--s-3);
+  }
+  .edition-composite :is(h4, h5) {
+    margin-block: var(--s-3) var(--s-2);
+  }
+  .edition-composite .item {
+    padding-inline-start: var(--s-5);
+    text-indent: calc(-1 * var(--s-5));
+  }
+  @media print {
+    article > h3 ~ .meta {
+      break-after: avoid;
+    }
   }
 </style>

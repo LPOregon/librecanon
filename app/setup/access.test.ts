@@ -94,6 +94,31 @@ describe("ensureAccess", () => {
     expect(writes(w)).toEqual([]);
   });
 
+  it("adopts a sign-in policy only when it allows a named list", async () => {
+    for (const extra of [{ decision: "bypass" }, { decision: "non_identity" }, { include: [{ everyone: {} }] }]) {
+      const w = world();
+      w.state.policies.push({ ...POLICY, ...extra });
+      await refused(ensureAccess(w.c, "acme", { email }), "lets in everyone or skips sign-in");
+      expect(writes(w)).toEqual([]);
+    }
+    const w = world();
+    w.state.policies.push({ ...POLICY, include: [{ email: { email: SENTINEL } }] });
+    await ensureAccess(w.c, "acme");
+    expect(w.app("librecanon-acme").policies).toEqual([{ id: "p", name: POLICY.name }]);
+  });
+
+  // The open-reads application of "acme" and the site application of "acme-open-reads" have the same name.
+  it.each(["private", "public"] as const)("leaves another instance's application of the same name as it is (%s)", async (visibility) => {
+    const w = world();
+    await ensureAccess(w.c, "acme-open-reads", { email });
+    const theirs = structuredClone(w.app("librecanon-acme-open-reads"));
+    const before = writes(w).length;
+    await refused(ensureAccess(w.c, "acme", { email, visibility }), "librecanon-acme-open-reads has other policies");
+    await refused(ensureAccess(w.c, "acme", { email }), "librecanon-acme-open-reads has other policies");
+    expect(writes(w).length).toBe(before);
+    expect(w.app("librecanon-acme-open-reads")).toEqual(theirs);
+  });
+
   it("public_then_private", async () => {
     const w = world();
     await ensureAccess(w.c, "acme", { visibility: "public", email });

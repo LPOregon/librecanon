@@ -49,7 +49,7 @@ test("a member declares a proposal the minority report for a decided one, with a
   const picker = page.getByRole("dialog", { name: "Decision answered" });
   await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#1 /]);
   await picker.getByRole("button", { name: /^#1 / }).click();
-  await sheet.getByRole("textbox", { name: /Any part of this report you do not agree with/ }).fill("Except the proviso");
+  await sheet.getByRole("textbox", { name: /Anything you want to add, or do not agree with/ }).fill("Except the proviso");
   await sheet.getByRole("button", { name: "Declare" }).click();
   await expect
     .poll(() => sent.map((s) => [s.path, s.body]))
@@ -105,7 +105,7 @@ test("find a minority report's decision by number or title among similar proposa
   await page.goto("/#/birthday-party/p/2");
   await (await railAction(page, "Declare as minority report")).press("Enter");
   const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
-  const note = sheet.getByRole("textbox", { name: /Any part of this report you do not agree with/ });
+  const note = sheet.getByRole("textbox", { name: /Anything you want to add, or do not agree with/ });
   await note.fill("Keep this draft note.");
   const trigger = sheet.getByRole("button", { name: /^Decision answered/ });
   await trigger.press("Enter");
@@ -140,14 +140,14 @@ test("a declared report shows its signers with reservations, how many more it ne
   await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head").getByText("Minority report on #1")).toBeVisible();
   await expect(signers(page)).toContainText("Dee Declarer");
-  await expect(signers(page)).toContainText("Dee Declarer · Reservation: Except section 2");
+  await expect(signers(page)).toContainText("Dee Declarer · Except section 2");
   await expect(signers(page)).toContainText("Needs 2 more signers");
   const sign = aside(page).getByRole("button", { name: "Add my name", exact: true });
   await expect(sign).toHaveClass(/is-primary/);
   await sign.click();
   await page
     .getByRole("dialog")
-    .getByRole("textbox", { name: /Any part of this report you do not agree with/ })
+    .getByRole("textbox", { name: /Anything you want to add, or do not agree with/ })
     .fill("The date");
   await page.getByRole("dialog").getByRole("button", { name: "Add my name" }).click();
   await expect
@@ -172,13 +172,13 @@ test("a signer sees Take my name off and Change my reservation, not Add my name,
   await expect(signers(page)).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Add my name", exact: true, includeHidden: true })).toHaveCount(0);
   await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0);
-  await recordAction(page, "Change my reservation");
-  const note = page.getByRole("dialog").getByRole("textbox", { name: /Any part of this report you do not agree with/ });
+  await recordAction(page, "Change my note");
+  const note = page.getByRole("dialog").getByRole("textbox", { name: /Anything you want to add, or do not agree with/ });
   await expect(note).toHaveValue("Old");
   await note.fill("New");
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  await recordAction(page, "Change my reservation"); // refused: the words typed are still there
+  await recordAction(page, "Change my note"); // refused: the words typed are still there
   await expect(note).toHaveValue("New");
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect.poll(() => sent.length).toBe(2);
@@ -269,7 +269,7 @@ test("a redacted instance shows Committee member signers, their reservations, an
   });
   await page.goto("/#/birthday-party/p/2");
   await expect(signers(page)).toContainText("Committee member");
-  await expect(signers(page)).toContainText("Committee member · Reservation: Except 3");
+  await expect(signers(page)).toContainText("Committee member · Except 3");
   await expect(signers(page)).not.toContainText("Recorded as");
 });
 
@@ -301,7 +301,7 @@ test("on a redacted instance, signing warns that it replaces any earlier note, a
   await expect(signers(page)).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Withdraw the declaration", exact: true, includeHidden: true })).toHaveCount(0); // no declarer: an import
   await recordAction(page, "Add my name");
-  await expect(page.getByRole("dialog")).toContainText("signing again replaces your reservation");
+  await expect(page.getByRole("dialog")).toContainText("signing again replaces your note");
 });
 
 test("a declared minority report offers no amendment", async ({ page }) => {

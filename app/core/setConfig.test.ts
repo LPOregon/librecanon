@@ -17,3 +17,9 @@ it("refuses a default status that carries a result: a new item, and a reopened o
   }
   expect(said({ carry_forward: true }).join()).not.toContain("default");
 });
+
+it("refuses a set id that is a reserved word", () => {
+  const said = (id: string) => validateSetConfig({ v: 2, id }).errors.join("\n");
+  for (const id of ["admin", "constructor"]) expect(said(id)).toContain(`id ${id} is a reserved word`);
+  for (const id of ["admins", "constructors", "bylaws"]) expect(said(id)).not.toContain("reserved");
+});

@@ -1,6 +1,7 @@
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { tooDeep } from "../core/markdown";
 import { applySuggestion } from "../core/edit/suggestionTarget";
+import { inPlace } from "../core/edit/suggestionPlace";
 import { linesOfWording } from "../core/edit/split";
 import { sha256Hex } from "../core/hash";
 import { inputProblems } from "../core/merge/blank-lines";
@@ -23,7 +24,7 @@ import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
 import { wordingPatch } from "./stored";
-import { retitle } from "./rebase";
+import { retitle, textAt } from "./rebase";
 import {
   HIDDEN,
   LINE_BREAKS,
@@ -55,6 +56,7 @@ type StoredSuggestion = {
   end_line: number;
   start_column: number | null;
   end_column: number | null;
+  excerpt: string;
   replacement: string;
   author_fingerprint: string;
   author_name: string;
@@ -84,6 +86,32 @@ async function wordingAt(ctx: Ctx, set: string, target: PassageTarget, range: Su
     base,
     guards: own ? [] : baseGuards(ctx.db, set, [{ docId: range.docId, baseSha: base, text: wording }], bases),
   };
+}
+
+/**
+ * The refusal for a suggestion put somewhere other than where it was made, or null. Its words and its author's name belong to that passage,
+ * which is followed from the wording it was written on to `source`, the wording as it is now (SPEC §9, When the source moves).
+ */
+async function placeRefusal(
+  ctx: Ctx,
+  set: string,
+  target: PassageTarget,
+  suggestion: StoredSuggestion,
+  range: SuggestionRange,
+  source: { wording: string; excerpt: string; bases: Awaited<ReturnType<typeof chainBases>> },
+): Promise<Response | null> {
+  const made = suggestionRangeOf(suggestion);
+  if (JSON.stringify(made) === JSON.stringify(range)) return null;
+  const own = await ctx.db
+    .prepare(
+      "SELECT json_extract(j.value, '$.text') AS text FROM proposal_revisions r, json_each(r.changes_json) j WHERE r.set_id = ? AND r.proposal_id = ? AND r.rev = ? AND json_extract(j.value, '$.docId') = ?",
+    )
+    .bind(set, target.id, suggestion.source_rev, made.docId)
+    .first<{ text: string }>();
+  const written = own?.text ?? (await textAt(ctx.db, set, made.docId, made.sha, source.bases));
+  // Where that wording is no longer kept, only the very words it was written on say where it belongs.
+  const there = written === undefined ? source.excerpt === suggestion.excerpt : inPlace(written, source.wording, made, range);
+  return there ? null : refuse(409, "suggestion-elsewhere");
 }
 
 export async function suggestWording(ctx: Ctx): Promise<Response> {
@@ -280,6 +308,8 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   const range = reviewedRange ?? suggestionRangeOf(suggestion);
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);
   if (source instanceof Response) return source;
+  const elsewhere = await placeRefusal(ctx, set, target, suggestion, range, source);
+  if (elsewhere) return elsewhere;
   const { draft, wording, nextText, bases, base } = source;
   // The length is checked on the result alone: a suggestion may shorten wording that is over the limit.
   const refusal = staleRefusal(draft.changes, bases) ?? (bases.behind ? refuse(409, "stale-base") : null);
@@ -357,6 +387,8 @@ export async function prepareSuggestionOffer(
     return stale();
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);
   if (source instanceof Response) return source;
+  const elsewhere = await placeRefusal(ctx, set, target, suggestion, range, source);
+  if (elsewhere) return elsewhere;
   const submitted = draft.changes[0];
   const replacement = source.nextText;
   if (

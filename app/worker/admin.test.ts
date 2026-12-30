@@ -668,7 +668,7 @@ describe("config-only import", () => {
   it("whose id is `admin` is refused (400 invalid-config): that route is the instance page", async () => {
     const res = await importSet({ config: MINI.replace(/^id: .*$/m, "id: admin"), files: {} });
     expect([res.status, (await json(res.clone()))["error"]]).toEqual([400, "invalid-config"]);
-    expect(await listed(res)).toMatch(/id admin is reserved/);
+    expect(await listed(res)).toMatch(/id admin is a reserved word/);
   });
 
   it("that adds or drops a document, or changes a file name, is refused (400 invalid-set) naming it, and nothing is written", async () => {
@@ -907,6 +907,14 @@ describe("seed", () => {
     ["a key it does not know", SEED.replace("title: Change one", "title: Change one\n    color: red"), /unknown key "color"/],
     ["an id that is not quoted text", SEED.replace('id: "A"\n', "id: 4.0\n"), /id must be a quoted string/],
     ["an id used twice", SEED.replace('id: "A.a1"', 'id: "A"').replace('    parent: "A"\n', ""), /id is used twice/],
+    [
+      "a proposal and its amendment as competing versions",
+      SEED.replace("title: Change one\n", 'title: Change one\n    alternatives: ["A.a1"]\n').replace(
+        '    parent: "A"\n',
+        '    parent: "A"\n    alternatives: ["A"]\n',
+      ),
+      /#A\.a1: alternative A is a proposal it amends/,
+    ],
     [
       "alternatives that name each other one way only",
       SEED.replace("title: Change one\n", 'title: Change one\n    alternatives: ["A.a1"]\n'),

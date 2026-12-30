@@ -1,5 +1,6 @@
 // Pure helpers for the Proposal page's decision stage (SPEC §5, §8 item 3). No Svelte, no app state.
 import { splitlines } from "./merge/merge";
+import { ANONYMOUS } from "./redact";
 import type { Placement, PlacementEntry, Recorded, SetSnapshot, SnapProposal, StatusDef, StatusEntry, Wording } from "./snapshot";
 
 export type Stage = { kind: "draft" | "considering" | "decided" | "withdrawn" | "closed"; text: string; entry: StatusEntry | null };
@@ -213,4 +214,42 @@ export function boundWording(set: SetSnapshot, p: SnapProposal, e: { boundRev?: 
     if (b.edits.length > 0) docs.push({ docId, base: splitlines(text), edits: b.edits });
   }
   return { kind: "shown", blanks: w.blanks, docs };
+}
+
+/** Who recorded a decision, named as its recorder: a bare name at the end of the line read as the proposer's (SPEC §5). Undefined where no name is served. */
+export const recordedBy = (by: string | undefined): string | undefined => (by && by !== ANONYMOUS ? `recorded by ${by}` : undefined);
+
+type Printable = Counted & Pick<StatusEntry, "id" | "status" | "date" | "consensus" | "withoutObjection" | "asAmended" | "reconsiders">;
+const sameDecision = (a: Printable, b: Printable): boolean => {
+  const count = (e: Printable) => {
+    const { tally } = countOf(e);
+    return tally && tallyWords(tally);
+  };
+  return (
+    a.status === b.status &&
+    a.date === b.date &&
+    count(a) === count(b) &&
+    !a.consensus === !b.consensus &&
+    !a.withoutObjection === !b.withoutObjection &&
+    !a.asAmended === !b.asAmended
+  );
+};
+/**
+ * The entries a report prints from a status history, in its order: a decision that was reopened and then recorded again with the same result,
+ * count, manner and date is one decision, printed once as the one that stands (SPEC §18). `standing` is that one's id. History and the full
+ * record keep every event. Reopenings stay in the answer: a caller that prints decisions only leaves them out itself.
+ */
+export function printedDecisions<E extends Printable>(history: readonly E[], standing: string | undefined): E[] {
+  const at = history.findIndex((e) => e.id === standing);
+  if (at < 0) return [...history];
+  const reopened = new Set(history.flatMap((e) => e.reconsiders ?? []));
+  const drop = new Set<string>();
+  for (let i = at - 1; i >= 0; i--) {
+    const e = history[i]!;
+    if (e.reconsiders !== undefined) continue;
+    if (!reopened.has(e.id) || !sameDecision(e, history[at]!)) break;
+    drop.add(e.id);
+  }
+  // A reopening goes with the decision it reopened.
+  return history.filter((e) => !drop.has(e.id) && !(e.reconsiders !== undefined && drop.has(e.reconsiders)));
 }

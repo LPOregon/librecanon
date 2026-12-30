@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
-    sentenceDiff,
+    markedDiff,
+    besideOf,
     editBlocks,
     paragraphsOf,
     mapEditBlanks,
@@ -131,9 +132,11 @@
 
   /** Editing in place keeps each change apart: the editor's slot sits between the adopted paragraphs. */
   const inPlace = $derived(!!(editor || coverage));
-  /** The paragraph a change is drawn inside. Proposed wording needs it only for an insertion: any other change it prints whole, saying what it strikes. */
+  /** The paragraph a change is drawn inside. Proposed wording needs it only for added words: any other change it prints whole, saying what it strikes. */
   const joinedTo = (h: Hunk): [number, number] | null =>
-    inPlace || (proposed && h.baseStart < h.baseEnd) ? null : continuedParagraph(base, segments, h);
+    inPlace || (proposed && (h.baseStart < h.baseEnd || h.segments.every((s) => s.kind === "edit" && !s.lines.some((l) => l.trim()))))
+      ? null
+      : continuedParagraph(base, segments, h);
   /** Changed runs (via tested `joinedHunks`) with the base runs between them. */
   const pieces = $derived.by(() => {
     const hunks = proposed ? proposedHunks(base, segments) : inPlace ? groupHunks(segments) : joinedHunks(base, segments);
@@ -415,7 +418,7 @@
 {/snippet}
 
 {#snippet editPara(s: Extract<Changed, { kind: "edit" }>)}
-  {#each editBlocks(base.slice(...s.base), s, true).flatMap((b) => (b.level ? [b] : paragraphsOf(b.parts))) as b, i (i)}
+  {#each editBlocks(base.slice(...s.base), s, true, besideOf(base, s.base)).flatMap( (b) => (b.level ? [b] : paragraphsOf(b.parts)) ) as b, i (i)}
     {#if b.level === 2}<h2>{@render diffParts(b.parts, s.from)}</h2>
     {:else if b.level === 3}<h3>{@render diffParts(b.parts, s.from)}</h3>
     {:else}<p>{@render diffParts(b.parts, s.from)}</p>{/if}
@@ -453,7 +456,9 @@
             {:else if b.level === 3}<h3>{@render diffParts(b.parts, [side.id])}</h3>
             {:else}<p class="text">{@render diffParts(b.parts, [side.id])}</p>{/if}
           {/each}
-        {:else}<p class="text">{@render diffParts(sentenceDiff(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
+        {:else}<p class="text">
+            {@render diffParts(markedDiff(base.slice(...s.base), side.lines, besideOf(base, s.base)), [side.id])}
+          </p>{/if}
         {#if onDrop && named?.[side.id] === undefined}<button
             type="button"
             class="btn no-print"

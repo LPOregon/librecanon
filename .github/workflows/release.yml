@@ -1,6 +1,7 @@
 name: Release
 
-# A version tag publishes the setup command to npm (`npx librecanon`, SETUP.md) and the feed the instances' updaters read to the GitHub release.
+# A version tag stages the setup command on npm (`npx librecanon`, SETUP.md) and drafts the GitHub release that holds the feed the instances' updaters
+# read. The operator approves the npm stage, then publishes the draft.
 # Nothing else in the repository is needed by an instance, and no instance depends on this repository's settings.
 on:
   push:
@@ -60,17 +61,49 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: false # no uv.lock or requirements: the tools carry PEP 723 metadata, so there is nothing to key a cache on
-      - run: npm --prefix app ci
+      # For the operator's approval of the `release` environment: what changed in the packages since the release instances run now.
+      # Written before any package is installed or run.
+      - name: List the changed npm packages
+        run: |
+          last="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          if [ -z "$last" ]; then
+            echo "First release: there is no earlier release to compare the npm packages with." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/app/package-lock.json?ref=$last" > "$RUNNER_TEMP/last-lock.json"
+          node - "$RUNNER_TEMP/last-lock.json" app/package-lock.json "$last" >> "$GITHUB_STEP_SUMMARY" <<'JS'
+          const [before, after, last] = process.argv.slice(2);
+          const versions = (file) => {
+            const found = new Map();
+            for (const [path, { version }] of Object.entries(JSON.parse(require("node:fs").readFileSync(file, "utf8")).packages)) {
+              if (!path.includes("node_modules/")) continue;
+              const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+              found.set(name, (found.get(name) ?? new Set()).add(version));
+            }
+            return found;
+          };
+          const old = versions(before);
+          const now = versions(after);
+          const list = (set) => (set ? [...set].sort().join(", ") : "none");
+          const rows = [...new Set([...old.keys(), ...now.keys()])]
+            .sort()
+            .filter((name) => list(old.get(name)) !== list(now.get(name)))
+            .map((name) => `| ${name} | ${list(old.get(name))} | ${list(now.get(name))} |`);
+          console.log(`## npm packages changed since ${last}\n`);
+          console.log(rows.length ? ["| Package | Old | New |", "| --- | --- | --- |", ...rows].join("\n") : "No package versions changed.");
+          JS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - run: npm --prefix app ci --ignore-scripts
       - run: npm --prefix app run typecheck # `release` builds the site itself, without it
       - run: npm --prefix app run release -- "$RUNNER_TEMP/release" "librecanon-$GITHUB_REF_NAME"
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           # Where an instance's updater reads release.json and the files it lists (the feed/ folder of the latest release).
           RELEASE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
-      - run: uv run tools/check_release.py "$RUNNER_TEMP/release"
+      # Standard library only, so the runner's Python runs it: nothing is downloaded for this check.
+      - run: python3 tools/check_release.py "$RUNNER_TEMP/release"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -94,14 +127,21 @@ jobs:
         with:
           name: release
           path: release
+      - name: Say how long instances will wait
+        run: |
+          echo "Security release (48-hour wait): $(node -p 'require("./release/feed/release.json").security')" >> "$GITHUB_STEP_SUMMARY"
       # Signed build provenance for the feed (verifiable with the GitHub CLI attestation command). The updater verifies each feed file
       # against release.json's SHA-256; the npm package carries its own provenance.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: release/feed/*
-      - name: Publish the release
+      - name: Draft the release
+        # A draft, which no updater sees: the operator publishes it after approving the npm stage.
         # Named file by file: `release/feed` would be a folder, and release assets are flat.
-        run: gh release create "$GITHUB_REF_NAME" release/feed/* --title "$GITHUB_REF_NAME" --generate-notes
+        # A rerun after a failed npm stage finds the draft it made.
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" release/feed/* --draft --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -113,4 +153,4 @@ jobs:
       # operator approves it with `npm stage approve <id>` and 2FA (OIDC cannot approve). The docs list `npm stage` in npm 12; the runner's own npm is older.
       - name: Stage the npm package
         working-directory: release/npm
-        run: npx --yes npm@12.2.3 stage publish --access public
+        run: npx --yes --ignore-scripts npm@12.2.3 stage publish --access public --ignore-scripts

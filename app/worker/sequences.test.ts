@@ -366,7 +366,7 @@ const ran = new Map<string, number>();
 const count = (kind: string) => ran.set(kind, (ran.get(kind) ?? 0) + 1);
 
 /** What the Worker answers someone who turns out not to be the author, the declarer or a signer. */
-const UNSURE = /"(forbidden|has-signers|stale-report)"/;
+const UNSURE = /"(forbidden|has-signers|stale-report|suggestion-elsewhere)"/;
 
 async function send(model: Model, kind: string, offers: Offer[], pick: number): Promise<Record<string, unknown> | undefined> {
   if (!offers.length) return void count(`${kind}: nothing to do`);
@@ -745,6 +745,7 @@ const suggestionStep = (pick: number) =>
             const start = lines[pick % lines.length]!;
             const reviewedRange = { docId: DOC, sha: await sha256Hex(wording), start, end: start + 1 };
             offer("place and accept", "review", { action: "accept", expectedRev: readAt(rec, pick), reviewedRange });
+            offers.at(-1)!.unsure = true; // only where it was made (core/edit/suggestionPlace.ts)
           }
         }
       }

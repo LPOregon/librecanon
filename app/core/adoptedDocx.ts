@@ -23,5 +23,9 @@ export function adoptedMarkdown(title: string, text: string): string {
   return body.startsWith("# ") ? body : `# ${title}\n\n${body}`;
 }
 
-export const adoptedDocx = (title: string, text: string, adopted?: string) =>
-  markdownToDocx(adoptedMarkdown(title, text), { header: adopted ? `Adopted ${adopted}` : "" });
+/** The date is in the text under the title as well as in the page header: a reader that shows only the text has it too. */
+export const adoptedDocx = (title: string, text: string, adopted?: string) => {
+  const line = adopted ? `Adopted ${adopted}` : "";
+  const markdown = adoptedMarkdown(title, text);
+  return markdownToDocx(line ? markdown.replace(/^(# .*)/, (heading) => `${heading}\n\n${line}`) : markdown, { header: line });
+};

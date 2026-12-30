@@ -9,7 +9,9 @@
   import { combineSet, statusChipOf } from "../../core/compute";
   import { fmtDate, recordHeader } from "../../core/format";
   import { installPageRules } from "../print";
-  import { buildInterimRecord, buildInterimReport } from "../../core/interim";
+  import { buildInterimRecord, buildInterimReport, recordToDownload } from "../../core/interim";
+  import { watchPassage } from "../../core/passageUpdates";
+  import { readPassively, snapshot as record } from "../../core/state";
   import { notedProposals } from "../../core/edit/inline";
   import { hashFor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
@@ -23,7 +25,9 @@
     docTitle as docTitleOf,
     notRecommended,
     packageEntries,
+    alsoLine,
     proposalEntry,
+    reserveLine,
     packageList,
     packageParts,
     publicationFieldProblems,
@@ -34,7 +38,7 @@
     leftOut,
     type ReportPassage,
   } from "../../core/report";
-  import type { SetSnapshot, SnapProposal, Snapshot } from "../../core/snapshot";
+  import { isWorkerSnapshot, type SetSnapshot, type SnapProposal, type Snapshot } from "../../core/snapshot";
   import { splitlines } from "../../core/merge/merge";
   import { numberedSegments } from "../../core/structuralNumbering";
   import { competingIds, undecidedIds, type Selection } from "../../core/select";
@@ -45,7 +49,7 @@
   import WriteMinority from "./WriteMinority.svelte";
   import StatusChip from "../StatusChip.svelte";
   import { answerable, isNoChange, moreSigners, NO_CHANGE_ASK, ruleFor, signerLine, waitingForSigners } from "../../core/minority";
-  import { askedSentence, asksAdoption, ASKS_ADOPTION } from "../../core/decision";
+  import { askedSentence, asksAdoption, ASKS_ADOPTION, recordedBy } from "../../core/decision";
   import { BEHIND } from "../../core/interim";
 
   let {
@@ -94,8 +98,21 @@
   const withheld = $derived(conflictGroups(set, illustrated));
   const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel: shownSel }));
   const choices = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.blanks])));
-  let downloading = $state(false);
-  let downloadError = $state(false);
+  let downloading = $state<"zip" | "docx" | null>(null);
+  let downloadError = $state<"read" | "build" | null>(null);
+  const liveRecord = $derived(isWorkerSnapshot(snapshot));
+  // A page left open follows the record, as the Proposals list does.
+  $effect(() => {
+    if (!liveRecord) return;
+    let mounted = true;
+    const read = (alive = () => mounted) => readPassively(undefined, () => mounted && alive());
+    void read().catch(() => {});
+    const stop = watchPassage(read);
+    return () => {
+      mounted = false;
+      stop();
+    };
+  });
   const TITLES = { report: "Committee Report", notice: "Notice of proposed amendments", composite: "Full text as amended (unofficial)" };
   const views = $derived([
     { value: "report" as const, label: "Report" },
@@ -163,6 +180,13 @@
   );
   const packageLabels = $derived(set.config.statuses.filter((s) => s.in_package).map((s) => s.label));
   const docTitle = (id: string) => docTitleOf(set, id);
+  /** What follows the status chip on a decision line. */
+  const also = $derived(new Map(entries.map(({ p }) => [p.id, alsoLine(set, p)])));
+  const decisionFacts = (e: { date?: string; by?: string } | null) =>
+    [e?.date && fmtDate(e.date), recordedBy(e?.by)]
+      .filter(Boolean)
+      .map((fact) => ` · ${fact}`)
+      .join("");
   // A passage can start or end on a blank line the merge kept; a blank is not wording, and would print as an empty paragraph after "Current:".
   const shown = (lines: string[], none: string) => {
     const text = lines.filter((l) => l.trim());
@@ -171,15 +195,25 @@
   const docsOf = (passages: { doc: string }[]) => [...new Set(passages.map((x) => x.doc))];
 
   async function downloadInterim(kind: "zip" | "docx") {
-    downloading = true;
-    downloadError = false;
-    const generatedAt = new Date();
+    if (downloading) return;
+    downloading = kind;
+    downloadError = null;
     const setId = set.id;
     try {
+      const current = await recordToDownload(
+        liveRecord,
+        () => readPassively(),
+        () => record.get() ?? (liveRecord ? null : snapshot),
+      );
+      if (!current) {
+        downloadError = "read";
+        return;
+      }
+      const generatedAt = new Date();
       const blob =
         kind === "zip"
-          ? new Blob([await buildInterimRecord(snapshot, setId, window.location.origin, generatedAt)], { type: "application/zip" })
-          : new Blob([buildInterimReport(snapshot, setId, generatedAt)], {
+          ? new Blob([await buildInterimRecord(current, setId, window.location.origin, generatedAt)], { type: "application/zip" })
+          : new Blob([buildInterimReport(current, setId, generatedAt)], {
               type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             });
       const url = URL.createObjectURL(blob);
@@ -194,9 +228,9 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch {
-      downloadError = true;
+      downloadError = "build";
     } finally {
-      downloading = false;
+      downloading = null;
     }
   }
 </script>
@@ -217,7 +251,7 @@
 {#snippet minorityReports()}
   {@const answers = publishableMinority(snapshot, set, new Set(entries.map(({ p }) => p.id)))}
   {#if answers.length || mayWriteMinority}
-    <section aria-labelledby="minority-reports" class:no-print={!answers.length}>
+    <section class="part" aria-labelledby="minority-reports" class:no-print={!answers.length}>
       <h2 id="minority-reports">Minority reports</h2>
       {#if mayWriteMinority}<p class="no-print">
           <button type="button" class="btn" onclick={() => (writing = true)}>Write a minority report</button>
@@ -244,11 +278,7 @@
           <CitationWarnings {set} warnings={own.citations ?? []} />
           {#if own.decision}
             <p>
-              <StatusChip
-                def={statusChipOf(set, q).def}
-                id={q.status}
-                entry={own.decision}
-              />{#if own.decision.date}{` · ${fmtDate(own.decision.date)}`}{/if}
+              <StatusChip def={statusChipOf(set, q).def} id={q.status} entry={own.decision} />{decisionFacts(own.decision)}
             </p>
           {/if}
           {@render changes(q, own.passages)}
@@ -296,11 +326,12 @@
 
 {#snippet closingList()}
   {#if declined.length > 0}
-    <section aria-labelledby="not-recommended">
+    <section class="part" aria-labelledby="not-recommended">
       <h2 id="not-recommended">Not recommended</h2>
       <ul>
-        {#each declined as { p, label, date, manner, reason } (p.id)}
-          {@const facts = [label !== "Not recommended" && label, date && fmtDate(date), manner, reason && `Reason: ${reason}`]}
+        {#each declined as { p, label, date, manner, reason, competes } (p.id)}
+          {@const rival = competes && `competing version of ${competes.map((id) => `#${id}`).join(", ")}`}
+          {@const facts = [label !== "Not recommended" && label, date && fmtDate(date), manner, rival, reason && `Reason: ${reason}`]}
           <li>
             <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
             {#if facts.some(Boolean)}
@@ -310,7 +341,7 @@
     </section>
   {/if}
   {#if standing.held.length > 0}
-    <section aria-labelledby="held-over">
+    <section class="part" aria-labelledby="held-over">
       <h2 id="held-over">Held over</h2>
       <ul>
         {#each standing.held as { p, to, note } (p.id)}
@@ -366,7 +397,7 @@
   <PublishedEdition {set} {edition} {complete} {compare} visibility={snapshot.visibility} revision={snapshot.revision} />
 {:else}
   <main class:print-composite={view === "composite" && !illustrated.problem && behind.length === 0}>
-    <h1 class="no-print">Reports</h1>
+    <h1 class="no-print">{set.config.name}: Reports</h1>
     <!-- Paper is headed by what is printed, not by the screen it came from. -->
     <h1 class="print-only">{set.config.name}: {TITLES[view]}</h1>
     <p class="meta">
@@ -385,7 +416,7 @@
         shows the draft itself.{:else if canPublish && entries.length > 0}First comes what to settle before publishing, then the downloads
         and published editions, then the draft itself.{/if}
     </p>
-    <section class="no-print" aria-label="Where things stand">
+    <section class="no-print standing" aria-label="Where things stand">
       <p>
         <strong>Where things stand:</strong>
         {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{#if out.adopted.length}{`${out.adopted.length} already in the adopted text, `}{/if}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length > 3}{`, ${standing.held.length} held over: `}{#each heldByDate(standing.held) as g, j (g.to)}{j
@@ -394,7 +425,9 @@
                 p.id,
               )}{/each}{` until ${fmtDate(g.to)}`}{/each}{:else if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
               ? ", "
-              : ""}{@render note(p.id)}{` until ${fmtDate(to)}`}{/each}){/if}.
+              : ""}{@render note(
+              p.id,
+            )}{` until ${fmtDate(to)}`}{/each}){/if}.{#if standing.minority.length}{` ${standing.minority.length} minority ${standing.minority.length === 1 ? "report" : "reports"}, signed.`}{/if}{#if waiting.length}{` ${waiting.length === 1 ? `1 minority report ${moreSigners(waiting[0]!.needs)}` : `${waiting.length} minority reports need more signers`}.`}{/if}
       </p>
       {#if entries.length === 0}
         {#if illustration}<p>Nothing is in the report yet. It fills in as the chair records decisions.</p>
@@ -403,7 +436,7 @@
         {#if blockers > 0}
           <p>
             The report cannot be published yet: {#each missingFields as { id, headings }, i (id)}{i ? "; " : ""}{@render note(id)} is missing
-              {headings.join(", ")}{/each}{#if behind.length}{missingFields.length ? "; " : ""}{@render noteList(behind.map((p) => p.id))}
+              {headings.join(", ")}{/each}{#if behind.length}{missingFields.length ? "; " : ""}{@render ids(behind.map((p) => p.id))}
               {behind.length === 1 ? "is" : "are"} on an earlier text{/if}{#each todo.wording as { p, problem }, i (p.id)}{i ||
               missingFields.length ||
               behind.length
@@ -504,6 +537,16 @@
             </section>
           {/if}
         {/if}
+        {#if todo.unsigned.length}
+          <section aria-label="Minority reports short of signers">
+            <h3>Will be left out</h3>
+            <ul>
+              {#each todo.unsigned as { p, needs } (p.id)}
+                <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {moreSigners(needs)}</li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
         {#if todoCount > blockers}
           <h3>Can publish, but the full text is not settled</h3>
           {#if todo.overlaps.length}
@@ -603,14 +646,34 @@
     <!-- What acts on this year's draft, kept apart from the lists of what was published. -->
     <div class="no-print group">
       {#if canPublish}<div class="publish"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
+      <!-- The one reading is marked busy, not disabled: a disabled button drops focus. A second press makes no second file. -->
       <p class="no-print toolbar">
-        {#if !hasFinal}<button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("docx")}>
-            {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
+        {#if !hasFinal}<button
+            type="button"
+            class="btn is-wrap"
+            aria-busy={downloading === "docx"}
+            disabled={downloading === "zip"}
+            onclick={() => downloadInterim("docx")}
+          >
+            Download interim report (.docx)
           </button>{/if}
-        <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("zip")}>
+        <button
+          type="button"
+          class="btn is-wrap"
+          aria-busy={downloading === "zip"}
+          disabled={downloading === "docx"}
+          onclick={() => downloadInterim("zip")}
+        >
           Download full record (.zip)
         </button>
       </p>
+      {#if downloadError}
+        <p class="notice no-print" role="alert">
+          {downloadError === "read"
+            ? "Couldn’t read the current record, so no file was made. Try again when you are connected."
+            : "Couldn’t prepare the interim record. Try downloading it again."}
+        </p>
+      {/if}
 
       {#if !hasFinal}<p class="meta no-print">
           Interim report: {entries.length
@@ -665,10 +728,6 @@
     {#if view === "report" && (entries.length || declined.length)}<p class="meta no-print">
         Report: the recommended proposals in full. Those decided against or held over are listed at its end.
       </p>{/if}
-    {#if downloadError}
-      <p class="notice no-print" role="alert">Couldn’t prepare the interim record. Try downloading it again.</p>
-    {/if}
-
     {#if entries.length === 0 && !illustration}
       {#if view === "report"}
         {@render minorityReports()}
@@ -766,24 +825,24 @@
             <article>
               <h3>#{p.id} — {p.title}</h3>
               {#if p.condition}<p><DependsLine {set} line={p.condition} label="Condition" /></p>{/if}
-              {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
+              {#if placement?.placement === "reserve" && !placement.vote}<p class="meta">If time permits</p>{/if}
               {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
               {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
               <CitationWarnings {set} warnings={citations ?? []} />
               <p>
                 Report item {position + 1} ·
-                <StatusChip
-                  def={statusChipOf(set, p).def}
-                  id={p.status}
-                  entry={decision}
-                  placement={placement?.placement}
-                />{#if decision?.date}{` · ${fmtDate(decision.date)}`}{/if}
+                <StatusChip def={statusChipOf(set, p).def} id={p.status} entry={decision} placement={placement?.placement} />{decisionFacts(
+                  decision,
+                )}
               </p>
               {#if placement?.vote}<p class="meta">
-                  {editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) })}
+                  {placement.placement === "reserve"
+                    ? `${reserveLine(placement.vote)} · Motion: ${placement.vote.question}`
+                    : editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) })}
                 </p>{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
               {@render changes(p, passages)}
+              {#if also.get(p.id)}<p>{also.get(p.id)}</p>{/if}
               {@render reasons(p)}
             </article>
           {/each}
@@ -878,6 +937,20 @@
   }
   .insertion-context {
     color: var(--ink-2);
+  }
+  /* A proposal's letter alone is too small a target: at least 24px each way. */
+  .standing a {
+    display: inline-block;
+    min-inline-size: var(--s-5);
+    min-block-size: var(--s-5);
+    text-align: center;
+  }
+  /* The lists after the items are parts of their own, apart from the text above. */
+  .part {
+    margin-top: var(--s-6);
+  }
+  .part h2 {
+    margin-bottom: var(--s-3);
   }
   /* A part's heading ("Problem") and a document's context headings sit under the item's h3, so they are never larger than it. */
   #report h4,

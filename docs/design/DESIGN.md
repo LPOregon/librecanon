@@ -783,11 +783,11 @@ Chairs and admins see one `.meta` line with the software version (the first 12 c
 to quote when asking for help.
 
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
-An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too); once an edition is published this year the line links to the latest edition (the link does not print).
+An `h1` “<set>: Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too); once an edition is published this year the line links to the latest edition (the link does not print).
 **Where things stand** comes next, for everyone, on screen only (#182): plain sentences, no heading, box or colour.
 Print drops it and every other working line, and the print-only `h1` names what is printed (“<set>: Committee Report”) in place of that view’s `h2`.
 The first counts what is in the report by status, what is still to decide, amendments counted apart (and how many with the vote open) and what is held over until when.
-The second says what stops publication, the third what leaves the text unsettled; each number links to its note in the text.
+The second says what stops publication, the third what leaves the text unsettled; each number links to its note in the text (one on an earlier text, to its page).
 With nothing recommended, the `.empty` block stands here instead: “No proposal is recommended yet.”, that the report fills
 in as the chair records decisions and which statuses recommend, and “Go to proposals”. The publish and download buttons follow it. With an illustrative selection shown, the one line
 “Nothing is in the report yet. It fills in as the chair records decisions.” stays instead.

@@ -2,6 +2,7 @@ import { atom } from "nanostores";
 import { ACTIVITY_PREFIX } from "./activityKeys";
 import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDraft";
 import { sha256Hex } from "./hash";
+import { foldAddress } from "./members";
 import { firstSession, session, whoami, type Session } from "./session";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
@@ -32,7 +33,7 @@ export function activityOwner(who: Session | null): Promise<string | undefined> 
   let owner = owners.get(who);
   if (!owner) {
     owner = whoami()
-      .then((email) => (email ? sha256Hex(email.toLowerCase()) : undefined))
+      .then((email) => (email ? sha256Hex(foldAddress(email)) : undefined))
       .catch(() => undefined)
       .then((identity) => {
         if (!identity) owners.delete(who);

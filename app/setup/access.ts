@@ -92,6 +92,17 @@ export async function ensureAccess(
     throw new SetupError(
       `application ${appName} has other policies (${others.join(", ")}), which this step would remove: detach them, or rename its sign-in policy to ${policyName}`,
     );
+  // The policy of that name is adopted as the sign-in list, so it must be one.
+  if (policy && (policy.decision !== "allow" || (policy.include ?? []).some((r: object) => "everyone" in r)))
+    throw new SetupError(`policy ${policyName} lets in everyone or skips sign-in: fix or delete it in the dashboard, then run this again`);
+  // This step replaces or deletes the open-reads application. The site application of an instance named <org>-open-reads has the same name.
+  const foreign = ((bypassApp?.policies ?? []) as { id?: string; name?: string }[])
+    .filter((p) => !bypass || p.id !== bypass.id)
+    .map((p) => String(p.name));
+  if (foreign.length)
+    throw new SetupError(
+      `application ${bypassName} has other policies (${foreign.join(", ")}), so it is not this instance's open-reads application: give this instance or that one another name, or detach them, then run this again`,
+    );
   // Hosts the application covers that this run would drop: they would be left outside Access.
   const dropped = new Set(((main?.destinations ?? []) as { uri?: string }[]).map((d) => String(d.uri ?? "").split("/")[0]!));
   dropped.delete(host);

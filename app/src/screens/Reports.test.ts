@@ -105,7 +105,7 @@ describe("the live Report", () => {
   it("lists each signer on a line of their own, a note beside its author", () => {
     const lines = [...report().html.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map((m) => text(m[1]!).trim());
     expect(lines).toContain("Ada Signer");
-    expect(lines).toContain("Bea Signer · Reservation: the last clause only");
+    expect(lines).toContain("Bea Signer · the last clause only");
   });
 
   it("keeps the stand-in name beside a note on a redacted record, still one per line", () => {
@@ -113,7 +113,7 @@ describe("the live Report", () => {
       text(m[1]!).trim(),
     );
     expect(lines).toContain("Committee member");
-    expect(lines).toContain("Committee member · Reservation: the last clause only");
+    expect(lines).toContain("Committee member · the last clause only");
   });
 
   it("gives a Not recommended item its count and reason", () => {
@@ -144,5 +144,60 @@ describe("the live Report", () => {
     } finally {
       session.set(null);
     }
+  });
+});
+
+describe("the live Report's own lines", () => {
+  it("is headed with the set's title", () => {
+    expect(report().html).toMatch(/<h1[^>]*>[^<]*Birthday Party[^<]*: Reports<\/h1>/);
+  });
+
+  it("names the recorder of a decision as its recorder", () => {
+    expect(text(report().html)).toContain("3 Mar 2026 · recorded by Chair");
+  });
+
+  it("counts a signed minority report apart from what is still to decide", () => {
+    const standing = text(region(report().html, 'aria-label="Where things stand"'));
+    expect(standing).toContain("1 minority report, signed.");
+  });
+
+  it("names the other recommended proposal in the same provision, and the one a declined proposal competed with", () => {
+    const { html } = report(undefined, {}, (of) => {
+      of("3").edits = of("2").edits;
+      of("3").alternatives = ["2"];
+      of("4.0").edits = of("2").edits;
+      of("4.0").status = "recommended";
+      of("4.0").locked = true;
+      of("4.0").statusHistory = [decided(of("4.0"), "recommended", 5, 0)];
+    });
+    expect(text(html)).toMatch(/Also changes this \w+: #4\.0\./);
+    expect(text(region(html, 'aria-labelledby="not-recommended"'))).toContain("competing version of #2");
+  });
+
+  it("puts the vote to hear an item only if there is time on a line of its own", () => {
+    const { html } = report(undefined, {}, (of) => {
+      const p = of("2");
+      p.placementHistory = [
+        {
+          id: "p",
+          decision: "2-d",
+          question: "Hear it last?",
+          placement: "reserve",
+          carried: true,
+          boundRev: p.revision,
+          date: "2026-03-03",
+          by: "Chair",
+          tally: { yes: 6, no: 3, abstain: 0 },
+        },
+      ];
+    });
+    expect(text(html)).toContain("Only if there is time · carried, 6 yes, 3 no, 0 abstain · 3 Mar 2026");
+    expect(html).not.toContain("If time permits</p>");
+  });
+
+  it("links a proposal on an earlier text to its own page, where Update is", () => {
+    const { html } = report(undefined, {}, (of) => (of("2").behind = { onto: "adopted", result: "rebased" }));
+    const standing = region(html, 'aria-label="Where things stand"');
+    expect(standing).toMatch(/cannot be published yet:[\s\S]*?href="#\/birthday-party\/p\/2"/);
   });
 });

@@ -57,7 +57,7 @@ test("the interim report links to pending proposals and live prints keep the edi
     page.getByText("Report: the recommended proposals in full. Those decided against or held over are listed at its end."),
   ).toBeVisible();
   await page.emulateMedia({ media: "print" });
-  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeHidden();
+  await expect(page.getByRole("heading", { name: /: Reports$/ })).toBeHidden();
   // Paper is headed by the document, without the screen's working lines.
   await expect(page.getByRole("heading", { name: /: Committee Report$/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Committee Report", exact: true })).toBeHidden();
@@ -687,7 +687,7 @@ test("an ordinary member can open an edition but cannot publish", async ({ page 
   await page.goto("/#/birthday-party/reports/missing");
   await expect(page.getByRole("alert")).toContainText("Edition not found.");
   await page.getByRole("link", { name: "Reports and edition history" }).click();
-  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /: Reports$/ })).toBeVisible();
 });
 
 test("an Access redirect on an edition gives sign-in feedback", async ({ page }) => {
@@ -863,9 +863,7 @@ test("an edition lists each item removed from the report with the recommendation
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
   await expect(page.getByText(/Standing decision · Recommended · 9 yes, 3 no, 1 abstain/)).toBeVisible();
   await expect(
-    page.getByText(
-      /Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1 yes, 2 no, 0 abstain · count corrected, first recorded 2 yes, 1 no, 0 abstain/,
-    ),
+    page.getByText(/Removed from the report · carried, 1 yes, 2 no, 0 abstain · count corrected, first recorded 2 yes, 1 no, 0 abstain/),
   ).toBeVisible();
   await expect(page.getByText("Roll call as first recorded: Ann: yes, Bo: yes, Cy: no")).toBeVisible();
   await expect(page.getByText("Roll call corrected: Bo: yes → no")).toBeVisible();
@@ -875,15 +873,15 @@ test("an edition lists each item removed from the report with the recommendation
   ).toBeVisible();
   await expect(
     page.getByText(
-      /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes · [^·]+ · Chair · this count stands/,
+      /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes · [^·]+ · recorded by Chair · this count stands/,
     ),
   ).toBeVisible();
   await expect(
     page.getByText(
-      /Placement vote on a reconsidered decision of 1 Mar 2026 \(6 yes, 3 no, 0 abstain\), no longer applies · Remove #8 for time\?/,
+      /Placement vote on a reconsidered decision of 1 Mar 2026 \(6 yes, 3 no, 0 abstain\), no longer applies · Removed from the report · carried, 3 yes/,
     ),
   ).toBeVisible();
-  await expect(page.getByText(/Placement vote in effect · Move #8 later\?/)).toBeVisible();
+  await expect(page.getByText(/^Only if there is time · carried, 4 yes, 1 no, 0 abstain/)).toBeVisible();
   await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();
 });
 

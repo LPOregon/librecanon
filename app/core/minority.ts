@@ -110,6 +110,5 @@ export function declarablePick(set: SetSnapshot, p: SnapProposal): string {
   return declarable(set, p).some((c) => c.id === p.id) ? p.id : "";
 }
 
-/** A signer as every surface prints them; on a redacted record the name is already the stand-in (core/redact.ts). */
-export const signerLine = ({ name, note }: { name: string; note?: string }): string =>
-  [name, note && `Reservation: ${note}`].filter(Boolean).join(" · ");
+/** A signer as every surface prints them, with their own line beside the name; on a redacted record the name is already the stand-in (core/redact.ts). */
+export const signerLine = ({ name, note }: { name: string; note?: string }): string => [name, note].filter(Boolean).join(" · ");

@@ -86,6 +86,24 @@ it("draws a paragraph once where one change adds a sentence to it and another a 
   ]);
 });
 
+describe("a paragraph break", () => {
+  it("is drawn as a sign, added or struck, where sentences that stay are parted or joined", () => {
+    const parted = html({ base, segments: [add(2, [""])] });
+    expect(all(parted, "ins")).toEqual(["¶"]);
+    expect(all(parted, "p")).toEqual(["One. ¶", "Two. Three.", "Four."]);
+    const withWords = html({ base, segments: [add(2, ["Added.", ""])], mode: "changes-only", proposalView: true });
+    expect(all(withWords, "p")).toEqual(["One. Added. ¶", "Two. Three."]);
+    const joined = html({ base, segments: [{ kind: "edit", base: [4, 5], lines: [], from: ["1"] }] });
+    expect(all(joined, "del")).toEqual(["¶"]);
+  });
+
+  it("is not drawn around a new paragraph, nor in the proposed wording", () => {
+    expect(html({ base, segments: [add(4, ["", "New paragraph."])] })).not.toContain("¶");
+    expect(html({ base, segments: [add(2, [""])], proposed: true, proposalView: true })).not.toContain("¶");
+    expect(html({ base, segments: [add(2, [""])], mode: "clean" })).not.toContain("¶");
+  });
+});
+
 describe("an unfilled blank", () => {
   const blanks = { B1: { label: "the number of days", candidates: ["five", "seven"] } };
   const segments = [add(4, ["Wait [[B1]] days."])];

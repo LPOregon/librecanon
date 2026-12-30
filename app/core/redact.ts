@@ -238,6 +238,7 @@ function frozen(p: FrozenProposal): FrozenProposal {
     ...(p.statusLabel !== undefined && { statusLabel: p.statusLabel }),
     ...(p.decisionId !== undefined && { decisionId: p.decisionId }),
     ...(p.locations !== undefined && { locations: [...p.locations] }),
+    ...(p.also !== undefined && { also: p.also }),
     ...(p.placement === "reserve" && { placement: p.placement }),
     ...(p.procedure !== undefined && {
       procedure: { label: p.procedure.label, ...(p.procedure.detail !== undefined && { detail: p.procedure.detail }) },
@@ -304,12 +305,16 @@ export function redactSnapshot(s: Snapshot): Snapshot {
   };
 }
 
-const closingItem = ({ id, title, statusLabel, date, to }: ClosingItem): ClosingItem => ({
+// The reason is the decision's or the hold's note: free prose, kept as those are.
+const closingItem = ({ id, title, statusLabel, date, to, manner, reason, competes }: ClosingItem): ClosingItem => ({
   id,
   title,
   statusLabel,
   ...(date !== undefined && { date }),
   ...(to !== undefined && { to }),
+  ...(manner !== undefined && { manner }),
+  ...(reason !== undefined && { reason }),
+  ...(competes !== undefined && { competes: [...competes] }),
 });
 
 export function redactEdition(e: EditionDoc & EditionExtras): EditionDoc & EditionExtras {
@@ -377,6 +382,7 @@ export function redactEdition(e: EditionDoc & EditionExtras): EditionDoc & Editi
     ...(e.declined !== undefined && { declined: e.declined.map(closingItem) }),
     ...(e.held !== undefined && { held: e.held.map(closingItem) }),
     ...(e.meeting !== undefined && { meeting: { name: e.meeting.name, date: e.meeting.date } }),
+    ...(e.statusLabels !== undefined && { statusLabels: { ...e.statusLabels } }),
     ...(e.supplement !== undefined && {
       supplement: {
         final: e.supplement.final,

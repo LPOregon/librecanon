@@ -117,6 +117,27 @@ describe("add", () => {
     expect(await json(res)).toMatchObject({ ok: true, signIn: { added: true } });
   });
 
+  it("lower-cases A to Z only: an address with another letter is another person, on the list and at sign-in", async () => {
+    const KIM = "kim@example.org";
+    const OTHER = "\u212Aim@example.org";
+    expect((await act({ action: "add", email: "KIM@Example.org", name: "Kim One", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+    expect((await act({ action: "tidy" }, "", withAccess({ verify: async () => ({ email: OTHER }) }))).status).toBe(403);
+    const res = await act({ action: "add", email: OTHER, name: "Kim Two", set: "mini", role: "alternate" }, CHAIR);
+    expect([res.status, (await json(res))["signIn"]]).toMatchObject([201, { added: true }]);
+    expect([await memberOf(KIM), await memberOf(OTHER)]).toEqual([
+      { name: "Kim One", admin: 0 },
+      { name: "Kim Two", admin: 0 },
+    ]);
+    expect(access.emails.slice(-2)).toEqual([KIM, OTHER]);
+  });
+
+  it("refuses an email address as the name (400), and writes nothing", async () => {
+    const before = await dump();
+    expect((await act({ action: "add", email: NEW, name: NEW, set: "mini", role: "member" }, CHAIR)).status).toBe(400);
+    expect(await dump()).toEqual(before);
+    expect(access.log).toEqual([]);
+  });
+
   it("stores a fingerprint and never the address, and never returns one", async () => {
     const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR);
     expect(await res.clone().text()).not.toContain("example.org");
@@ -683,6 +704,64 @@ describe("set-role and set-admin", () => {
     const res = await act({ action: "set-admin", email: "second@example.org", admin: false });
     expect([res.status, await json(res)]).toEqual([409, { error: "no-roles" }]);
     expect((await memberOf("second@example.org"))!.admin).toBe(1);
+  });
+
+  describe("clearing the admin flag while the person's roles change", () => {
+    const SECOND = "second@example.org";
+    const clear = async (meanwhile: () => Promise<unknown>) =>
+      act({ action: "set-admin", email: SECOND, admin: false }, ROOT, withAccess({ db: afterBatch(t.db, 2, meanwhile) }));
+    const loseRole = async (set = "mini") => {
+      expect((await act({ action: "remove", email: SECOND, set })).status).toBe(201);
+    };
+    beforeEach(async () => {
+      await addMember(t.db, { fingerprint: await fp(SECOND), name: "Sam Second", admin: true, roles: { mini: "member" } });
+      access.emails.push(SECOND);
+    });
+
+    it("is a conflict (409) when their last role went, and they stay an admin until someone decides again", async () => {
+      const res = await clear(loseRole);
+      expect([res.status, await json(res)]).toEqual([409, { error: "conflict" }]);
+      expect((await memberOf(SECOND))!.admin).toBe(1);
+      const again = await act({ action: "set-admin", email: SECOND, admin: false });
+      expect([again.status, await json(again)]).toEqual([409, { error: "no-roles" }]);
+    });
+
+    it("is a conflict (409) when the set's roles were cleared", async () => {
+      const res = await clear(async () => expect((await act({ action: "clear-set", set: "mini" })).status).toBe(201));
+      expect(res.status).toBe(409);
+      expect((await memberOf(SECOND))!.admin).toBe(1);
+    });
+
+    it("goes ahead when they still hold a role in another set", async () => {
+      expect((await act({ action: "set-role", email: SECOND, set: "other", role: "member" })).status).toBe(201);
+      expect((await clear(loseRole)).status).toBe(201);
+      expect((await memberOf(SECOND))!.admin).toBe(0);
+      expect(await rolesOf(SECOND)).toEqual({ other: "member" });
+    });
+
+    it("goes ahead when their last role went and they hold a pending founding grant", async () => {
+      await t.db
+        .prepare("UPDATE members SET founding = '' WHERE fingerprint = ?")
+        .bind(await fp(SECOND))
+        .run();
+      expect((await clear(loseRole)).status).toBe(201);
+      expect((await memberOf(SECOND))!.admin).toBe(0);
+    });
+
+    it("is a conflict (409) when they were removed, and puts no one back", async () => {
+      const res = await clear(async () => expect((await act({ action: "remove", email: SECOND })).status).toBe(201));
+      expect(res.status).toBe(409);
+      expect(await memberOf(SECOND)).toBeNull();
+    });
+
+    it("another admin clearing it first leaves the same result, and one whose own flag went is refused (403)", async () => {
+      expect((await clear(() => act({ action: "set-admin", email: SECOND, admin: false }))).status).toBe(201);
+      expect((await memberOf(SECOND))!.admin).toBe(0);
+      expect((await act({ action: "set-admin", email: SECOND, admin: true })).status).toBe(201);
+      expect((await act({ action: "set-role", email: ROOT, set: "other", role: "member" })).status).toBe(201);
+      expect((await clear(() => act({ action: "set-admin", email: ROOT, admin: false }, SECOND))).status).toBe(403);
+      expect((await memberOf(SECOND))!.admin).toBe(1);
+    });
   });
 
   it("writes nothing when the flag is already as asked", async () => {

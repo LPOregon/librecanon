@@ -18,6 +18,77 @@ it("escapes each < so downloaded Markdown carries no raw HTML, and changes nothi
   expect(withoutRawHtml("## Sec. 1\n- one & two > three")).toBe("## Sec. 1\n- one & two > three");
 });
 
+it("keeps in a download only the links the site itself would draw, and no image", () => {
+  expect(withoutRawHtml("[a](javascript:alert(1))")).toBe("[a]\\(javascript:alert(1))");
+  expect(withoutRawHtml("![a](https://example.org/a.png)")).toBe("!\\[a](https://example.org/a.png)");
+  expect(withoutRawHtml("[a]\n\n[a]: javascript:x")).toBe("[a]\n\n[a\\]: javascript:x");
+  for (const same of [
+    "[a](https://example.org) and [b](/x)",
+    "[a](https://example.org/?q=1&r=2)",
+    "[a]\n\n[a]: https://example.org",
+    "[[days]]: the number of days",
+    "Note [1]: see below",
+  ])
+    expect(withoutRawHtml(same), same).toBe(same);
+});
+
+it("draws a downloaded text with no image and no link the site would refuse, however it was written", () => {
+  for (const text of [
+    "[a](javascript:x)",
+    "[a](\n> javascript:x)",
+    "> [a](\n> javascript:x)",
+    "[a](&#106;avascript:x)",
+    "[a](java\\script:x)",
+    "[a](<javascript:x>)",
+    "[a]( //example.org/x)",
+    "<div>\n[a](javascript:x)\n</div>",
+    "![[a](javascript:x)](https://example.org/a.png)",
+    "\\![a](https://example.org/a.png)",
+    "\\\\![a](https://example.org/a.png)",
+    "![a][b]\n\n[b]: https://example.org/a.png",
+    "[a][b]\n\n> [b]:\n> javascript:x",
+    "[a\\]][b]\n\n[b]: javascript:x",
+    "[a]\n\n[a\\\\]: javascript:x",
+    "[a\\]: javascript:x](javascript:y)",
+    "[a](x](javascript:y)",
+    "[a](/cdn-cgi/access/logout)",
+  ]) {
+    const left: Nodes[] = [fromMarkdown(withoutRawHtml(text))];
+    for (let n = left.pop(); n; n = left.pop()) {
+      expect(["image", "imageReference", "html"], text).not.toContain(n.type);
+      if (n.type === "link" || n.type === "definition") expect(isSafeHref(n.url), `${text} → ${n.url}`).toBe(true);
+      if ("children" in n) left.push(...n.children);
+    }
+  }
+});
+
+it("prepares a very long download in one pass", () => {
+  const started = performance.now();
+  for (const text of ["\\", "](", "![", "]:", "[a](x", "> ", "](\n"]) withoutRawHtml(text.repeat(100_000));
+  expect(performance.now() - started).toBeLessThan(4_000);
+});
+
+it("makes no link to the paths Access keeps on the site's own host", () => {
+  for (const href of [
+    "/cdn-cgi/access/logout",
+    "cdn-cgi/access/logout",
+    "../cdn-cgi/x",
+    "/%63dn-cgi/access/logout",
+    "/%63dn-cgi/access/logout/%zz",
+    "/./CDN-CGI",
+    "https://example.org/cdn-cgi/access/logout",
+  ])
+    expect(isSafeHref(href), href).toBe(false);
+  for (const href of [
+    "/docs/cdn-cgi-notes",
+    "/cdn-cgi-notes",
+    "https://example.org/a",
+    "#/birthday-party",
+    "https://example.org/?q=/cdn-cgi/",
+  ])
+    expect(isSafeHref(href), href).toBe(true);
+});
+
 it("reads pasted typographic bullets as list items, and leaves a bullet inside a line alone", () => {
   expect(typedBullets("I see:\n• Venue: $1,500\n  ◦ Printing\n- Insurance\na • b")).toBe(
     "I see:\n- Venue: $1,500\n  - Printing\n- Insurance\na • b",
@@ -151,6 +222,13 @@ it("counts the lines and container markers of a text", () => {
     expect(tooCostly(many), JSON.stringify(many.slice(0, 12))).toBe(true);
   for (const few of ["a\n".repeat(1999), "- - - - a\n".repeat(399)]) expect(tooCostly(few), JSON.stringify(few.slice(0, 12))).toBe(false);
   expect(tooCostly("[a][".repeat(1001))).toBe(true);
+});
+
+it("counts opening angle brackets in one paragraph with the other marks", () => {
+  for (const many of ["x <!-- a ".repeat(1001), "x <? a\n".repeat(1001), "x <!A *a ".repeat(501)])
+    expect(tooCostly(many), JSON.stringify(many.slice(0, 20))).toBe(true);
+  for (const few of ["x <!-- a ".repeat(1000), "x < y\n\n".repeat(900)])
+    expect(tooCostly(few), JSON.stringify(few.slice(0, 20))).toBe(false);
 });
 
 it("counts emphasis marks in one paragraph, rule lines aside", () => {

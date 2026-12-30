@@ -10,6 +10,7 @@ import {
   tallyWords,
   restated,
   restatedWords,
+  recordedBy,
 } from "./decision";
 import { markdownToDocx } from "./docx";
 import { publishableMinority } from "./edition";
@@ -18,18 +19,21 @@ import { plainBlanks } from "./redline";
 import { shownCarried } from "./proposalView";
 import { isNoChange, moreSigners, NO_CHANGE_ASK, signerLine, waitingForSigners } from "./minority";
 import {
+  alsoLine,
   appliedRationales,
   docTitle,
   notRecommended,
   packageEntries,
   packageParts,
   proposalEntry,
+  reserveLine,
   standingOf,
   type PackageEntry,
 } from "./report";
 import { minorityPointer, NOTHING_REPLACED, rationaleFor } from "./editionOutput";
 import { fmtDate, fmtDateTime, fmtLocalDate, recordHeader } from "./format";
 import { cycleProposals, isWithdrawn, underDecidedAgainst } from "./select";
+import { ANONYMOUS } from "./redact";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
 
@@ -63,7 +67,7 @@ const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
 const corrected = (list: Correction[] | undefined): string[] =>
   (list ?? []).map(
     (c) =>
-      `Count corrected to ${tallyWords(c.tally)} by ${inline(c.by)} on ${dateText(c.date)}. Reason: ${sentence(c.reason)} Source: ${sentence(c.source)}`,
+      `Count corrected to ${tallyWords(c.tally)}${recordedBy(c.by) ? `, ${inline(recordedBy(c.by)!)}` : ""} on ${dateText(c.date)}. Reason: ${sentence(c.reason)} Source: ${sentence(c.source)}`,
   );
 
 export function passageText(lines: string[], empty: string): string {
@@ -80,6 +84,23 @@ export const BEHIND = {
   conflict: "no longer fits the adopted text",
   empty: "already fully in the current text",
 } as const;
+
+/** The proposal an amendment's wording is already in: nothing about it waits on the adopted text. */
+const heldByParent = (behind: SnapProposal["behind"]): string | undefined =>
+  behind?.result === "empty" && behind.onto !== "adopted" ? behind.onto : undefined;
+
+/**
+ * The record a download is made from: a deployed instance's (`live`) is read again first, so the file is as new as the press. Null when that
+ * read fails or is refused, and then no file is made from what the page held. A static copy has nothing newer to read.
+ */
+export async function recordToDownload(live: boolean, read: () => Promise<unknown>, held: () => Snapshot | null): Promise<Snapshot | null> {
+  try {
+    if (live) await read();
+  } catch {
+    return null;
+  }
+  return held();
+}
 
 function age(generatedAt: Date, snapshotAt: string): string {
   const seconds = Math.floor((generatedAt.getTime() - Date.parse(snapshotAt)) / 1000);
@@ -101,7 +122,8 @@ function proposalDetails(
   heading: string,
   comments: boolean,
 ): string[] {
-  const lines = [`Status: ${proposalStatus(set, p)}`, `Proposed by: ${inline(p.author)}`];
+  // A minority report nobody is to decide has no status to report: its section says what it is.
+  const lines = [...(p.minorityReport && !decision ? [] : [`Status: ${proposalStatus(set, p)}`]), `Proposed by: ${inline(p.author)}`];
   if (p.origin) lines.push("Origin:\n\n" + block(shownCarried(p.origin)));
   if (p.passedFirst) lines.push(`Passed first: ${inline(p.passedFirst)}; up for ratification as it stands`);
   if (p.condition) lines.push("Condition:\n\n" + block(p.condition));
@@ -116,7 +138,7 @@ function proposalDetails(
     if (tally) lines.push(`Tally: ${tallyWords(tally)}`);
     if (counted.roll?.length) lines.push("Roll call:\n\n" + counted.roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
     lines.push(...corrected(decision.corrections));
-    if (decision.by) lines.push(`Recorded by: ${inline(decision.by)}`);
+    if (recordedBy(decision.by)) lines.push(`Recorded by: ${inline(decision.by!)}`);
     if (decision.date) lines.push(`Recorded on: ${dateText(decision.date)}`);
     if (decision.boundRev !== undefined)
       lines.push(
@@ -126,13 +148,18 @@ function proposalDetails(
       );
     if (decision.ballot) lines.push("Ballot:\n\n" + block(decision.ballot));
     if (decision.note) lines.push("Decision note:\n\n" + block(decision.note));
-  } else if (!wordingProblem) {
+  } else if (!wordingProblem && !p.minorityReport) {
     lines.push("No standing decision is recorded.");
   }
   for (const v of p.placementHistory ?? []) {
     const manner = mannerText(v);
     lines.push(
-      `Placement vote: ${inline(v.question)} — ${PLACEMENT_PHRASE[v.placement]}, ${v.carried ? "carried" : "did not carry"}${manner ? ` (${manner})` : ""}${v.date ? `, ${dateText(v.date)}` : ""}, recorded by ${inline(v.by)}.`,
+      v.placement === "reserve"
+        ? `${[reserveLine(v), recordedBy(v.by)]
+            .filter((x) => x !== undefined)
+            .map(inline)
+            .join(" · ")} · motion: ${inline(v.question)}`
+        : `Placement vote: ${inline(v.question)} — ${PLACEMENT_PHRASE[v.placement]}, ${v.carried ? "carried" : "did not carry"}${manner ? ` (${manner})` : ""}${v.date ? `, ${dateText(v.date)}` : ""}${recordedBy(v.by) ? `, ${inline(recordedBy(v.by)!)}` : ""}.`,
     );
     const roll = countOf(v).roll;
     if (roll?.length) lines.push("Roll call:\n\n" + roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
@@ -141,11 +168,13 @@ function proposalDetails(
 
   for (const agreed of p.considerationHistory.filter((e) => e.action === "agree")) {
     lines.push(
-      `Wording agreed: revision ${agreed.fromRev} to ${agreed.boundRev}, recorded by ${inline(agreed.by)} on ${dateText(agreed.date)}.`,
+      `Wording agreed: revision ${agreed.fromRev} to ${agreed.boundRev}${recordedBy(agreed.by) ? `, ${inline(recordedBy(agreed.by)!)}` : ""} on ${dateText(agreed.date)}.`,
     );
     if (agreed.authorization) lines.push("Note on agreed wording:\n\n" + block(agreed.authorization));
   }
-  if (p.behind && !isWithdrawn(p)) lines.push(`On an earlier text: ${BEHIND[p.behind.result]}.`);
+  const inParent = heldByParent(p.behind);
+  if (p.behind && !isWithdrawn(p))
+    lines.push(inParent ? `${inline(`#${inParent}`)} already has this wording.` : `On an earlier text: ${BEHIND[p.behind.result]}.`);
   for (const message of numberingProblems ?? []) lines.push(`Numbering review required. ${inline(message)}`);
   for (const citation of citations ?? [])
     lines.push(
@@ -218,13 +247,21 @@ export function reportMarkdown(
       "Comments are left out of this report to keep it small enough to store. The archive's proposals.md and backup.json have them.",
     );
   const behind = set.proposals.filter((p) => p.behind !== undefined && !isWithdrawn(p) && !underDecidedAgainst(set, p));
-  if (!closing)
+  if (!closing) {
+    const earlier = behind.filter((p) => !heldByParent(p.behind));
     report.push(
       "## On an earlier text",
-      behind.length
-        ? behind.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n")
+      earlier.length
+        ? earlier.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n")
         : "No proposals are on an earlier text.",
     );
+    const inParent = behind.filter((p) => heldByParent(p.behind));
+    if (inParent.length)
+      report.push(
+        "## Already in the proposal it amends",
+        inParent.map((p) => `- ${proposalTitle(p)} — ${inline(`#${p.behind!.onto}`)} already has this wording`).join("\n"),
+      );
+  }
 
   const entries = packageEntries(set);
   const included = new Set(entries.map(({ p }) => p.id));
@@ -239,7 +276,10 @@ export function reportMarkdown(
   for (const [i, entry] of entries.entries()) {
     const part = parts.get(i);
     if (part) report.push(`## ${part}`);
-    report.push(`### ${proposalTitle(entry.p)}`, ...proposalDetails(set, entry, "####", comments));
+    const reserve = entry.placement?.placement === "reserve" ? " (if time permits)" : "";
+    report.push(`### ${proposalTitle(entry.p)}${reserve}`, ...proposalDetails(set, entry, "####", comments));
+    const also = alsoLine(set, entry.p);
+    if (also) report.push(inline(also));
     const answers = published.filter((m) => m.minorityReport!.for === entry.p.id && m.id !== entry.p.id);
     if (answers.length) report.push(minorityPointer(answers.map((m) => inline(m.id))));
   }
@@ -253,10 +293,12 @@ export function reportMarkdown(
   if (waiting.length) report.push("## Minority reports waiting for signers");
   for (const { p, needs } of waiting) {
     report.push(`### ${proposalTitle(p)}`, `Not printed as a minority report: it ${moreSigners(needs)}.`);
+    if (p.author !== ANONYMOUS) report.push(`Filed by ${inline(p.author)}.`);
     for (const section of p.body) report.push(`#### ${inline(section.heading)}`, block(section.text));
   }
   // One waiting for signers is said once, there: standingOf counts it held where its vote is open.
-  const held = standingOf(set, today, snapshot).held.filter(({ p }) => !waiting.some((w) => w.p.id === p.id));
+  const standing = standingOf(set, today, snapshot);
+  const held = standing.held.filter(({ p }) => !waiting.some((w) => w.p.id === p.id));
   if (held.length)
     report.push(
       "## Held over",
@@ -269,7 +311,9 @@ export function reportMarkdown(
   const others = set.proposals
     .filter((p) => !included.has(p.id) && !onHold.has(p.id) && current.has(p.id) && !waiting.some((w) => w.p.id === p.id))
     .sort((a, b) => a.number - b.number);
-  const turnedDown = new Set(notRecommended(set).map(({ p }) => p.id));
+  const turnedDown = new Map(notRecommended(set).map((item) => [item.p.id, item]));
+  // A signed minority report on another decision is not a proposal waiting for one.
+  const reports = new Set(standing.minority.filter((p) => p.minorityReport!.for !== p.id && !p.locked).map((p) => p.id));
   report.push(
     "## Other proposals and amendments",
     others.length
@@ -286,7 +330,10 @@ export function reportMarkdown(
               : "";
             const result = manner ? `, ${manner}` : "";
             const reason = decision?.note ? `. Reason: ${inline(decision.note)}` : "";
-            return `- ${proposalTitle(p)}${parent} — ${proposalStatus(set, p)}${result}${reason}`;
+            const rival = turnedDown.get(p.id)?.competes;
+            const competes = rival ? `, competing version of ${inline(rival.map((id) => `#${id}`).join(", "))}` : "";
+            const stands = reports.has(p.id) ? `Minority report on ${inline(`#${p.minorityReport!.for}`)}` : proposalStatus(set, p);
+            return `- ${proposalTitle(p)}${parent} — ${stands}${result}${competes}${reason}`;
           })
           .join("\n")
       : "None.",

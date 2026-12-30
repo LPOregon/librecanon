@@ -2,7 +2,7 @@
 import { boundWording, isDecided, mannerText, placedInPackage, standingDecision, tallyWords } from "./decision";
 import { applyEdits, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
-import { waitingForSigners } from "./minority";
+import { ruleFor, waitingForSigners } from "./minority";
 import { plainLine } from "./outline";
 import { wentWith } from "./proposalActivity";
 import { foldBlock, heldOver, latestRecorded, standingState } from "./proposalView";
@@ -41,6 +41,18 @@ export function shortOfSigners(set: SetSnapshot, snap?: Snapshot): (p: SnapPropo
   return (p) => !p.locked && unsigned.has(p.id);
 }
 
+/** Whether the set lets minority reports stand; without the instance's rule to hand, it does. */
+export const reportsAllowed = (set: SetSnapshot, snap?: Snapshot): boolean => !snap || ruleFor(snap, set).allowed;
+
+/**
+ * A minority report on another decision is its signers' and not for the committee to decide, unless its vote is already open. In a set that
+ * bars minority reports it is an ordinary proposal.
+ */
+export const notForDecision = (set: SetSnapshot, snap?: Snapshot) => {
+  const allowed = reportsAllowed(set, snap);
+  return (p: SnapProposal) => allowed && !p.parentId && !p.locked && p.minorityReport !== undefined && p.minorityReport.for !== p.id;
+};
+
 /** Where a proposal first changes the documents, in the set's order; one with no place comes last. */
 function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
   const doc = set.config.documents.findIndex((d) => p.edits[d.id]?.length);
@@ -50,9 +62,10 @@ function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
 /** What a meeting has to decide: the top-level items the chair put in report order first, the rest in document order, amendments before what they amend. */
 export function agendaOf(set: SetSnapshot, today: string, snap?: Snapshot): string[] {
   const unsigned = shortOfSigners(set, snap);
+  const signers = notForDecision(set, snap);
   const wanted = new Set<string>();
   for (const p of set.proposals) {
-    if (!toDecide(set, p) || unsigned(p)) continue;
+    if (!toDecide(set, p) || unsigned(p) || signers(p)) continue;
     const above = ancestors(set, p);
     const held = heldOver(set, p);
     // One with its vote open, or under another amendment, blocks what is above it even while held over.

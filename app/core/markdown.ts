@@ -10,15 +10,40 @@ export function isExternalHref(href: string | undefined): boolean {
   return networkPath(value) || http.test(value);
 }
 
+/** Access answers under /cdn-cgi/ on the site's own host, sign-out among it: no link in a member's text leads there. */
+function reserved(value: string): boolean {
+  try {
+    const { pathname } = new URL(value, "https://site.invalid/");
+    return /^\/+cdn-cgi(\/|$)/i.test(pathname.replace(/%([0-9a-f]{2})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16))));
+  } catch {
+    return false;
+  }
+}
+
 export function isSafeHref(href: string | undefined): boolean {
   const value = normalize(href);
-  if (networkPath(value)) return false;
+  if (networkPath(value) || reserved(value)) return false;
   if (http.test(value)) return true;
   return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value);
 }
 
-/** Markdown that is downloaded and may be opened elsewhere: each `<` is escaped, so member prose cannot introduce raw HTML. Backslashes before it are doubled, so `\<` cannot turn the escape into a literal backslash. */
-export const withoutRawHtml = (text: string): string => text.replace(/(\\*)</g, "$1$1\\<");
+/** A written link's address, read from the text and not parsed: where a character reference or a backslash hides what it is, it is not kept. */
+const keepsLink = (address: string): boolean => isSafeHref(address) && (http.test(address) || !/[&\\]/.test(address));
+
+/**
+ * Markdown that is downloaded and may be opened elsewhere: each `<` is escaped, so member prose cannot introduce raw HTML, and so is what
+ * opens an image or a link `isSafeHref` refuses; the words and the address stay readable. Backslashes before `<` are doubled, so `\<` cannot
+ * turn the escape into a literal backslash. Not parsed: a download is longer than the parser takes quickly (`tooCostly`), and what sits in
+ * raw HTML or in an image's words is a link only once those are escaped.
+ */
+export const withoutRawHtml = (text: string): string =>
+  text
+    .replace(/(?<!\\)(\\*)</g, "$1$1\\<")
+    .replace(/!\[/g, "!\\[")
+    .replace(/\]\((?=[\s>]*([^\s)]{0,100}))/g, (open, address: string) => (keepsLink(address) ? open : "]\\("))
+    .replace(/(?<!\\)(\\*)\](?=:[\s>]*(\S{0,100}))/g, (close, before: string, address: string) =>
+      before.length % 2 || keepsLink(address) ? close : `${before}\\]`,
+    );
 
 /** Lines a member pasted with typographic bullets (•, ◦, ▪, ‣) read as Markdown list items, one per line, as "- " lines do. */
 export const typedBullets = (text: string): string => text.replace(/^([ \t]*)[•◦▪‣][ \t]*/gmu, "$1- ");
@@ -87,7 +112,7 @@ export const tooDeep = (s: string): boolean =>
   });
 
 /**
- * Whether the parser would take too long: it is quadratic in `*`, `_` and `[` within a paragraph (limit 1,000) and in the number of
+ * Whether the parser would take too long: it is quadratic in `*`, `_`, `[` and `<` within a paragraph (limit 1,000) and in the number of
  * lines and container markers in a text (limit 2,000). For rendering; no save refuses it.
  */
 export function tooCostly(s: string): boolean {
@@ -98,7 +123,7 @@ export function tooCostly(s: string): boolean {
     if (/^[ \t]*$/.test(line)) marks = 0;
     else if (!RULE.test(line)) {
       blocks += prefixOf(line).marks;
-      marks += line.split(/[*_[]/).length - 1;
+      marks += line.split(/[*_[<]/).length - 1;
       if (marks > 1000) return true;
     }
   }

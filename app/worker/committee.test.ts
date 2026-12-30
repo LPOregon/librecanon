@@ -290,7 +290,7 @@ describe("a chair and the meeting date", () => {
       ["nv@example.org", { mini: "nonvoting" }],
       ["far@example.org", { other: "chair" }],
     ] as const) {
-      await addMember(t.db, { fingerprint: await fingerprint(who, KEY), name: who, roles });
+      await addMember(t.db, { fingerprint: await fingerprint(who, KEY), name: who.split("@")[0]!, roles });
       await refused(403, {}, who);
     }
   });

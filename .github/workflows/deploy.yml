@@ -30,15 +30,16 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: false # no uv.lock or requirements: the tools carry PEP 723 metadata, so there is nothing to key a cache on
-      - run: npm --prefix app ci
+      - run: npm --prefix app ci --ignore-scripts
       - run: npm --prefix app run typecheck # `release` builds the site itself, without it
       - run: npm --prefix app run release -- "$RUNNER_TEMP/release"
-      - run: uv run tools/check_release.py "$RUNNER_TEMP/release"
+      # Standard library only, so the runner's Python runs it: nothing is downloaded for this check.
+      - run: python3 tools/check_release.py "$RUNNER_TEMP/release"
       - name: Deploy the release to the sandbox instance
         run: |
+          # The token is for the deploy command alone: git, gh and the comparison run without it.
+          token="$CLOUDFLARE_API_TOKEN"
+          unset CLOUDFLARE_API_TOKEN
           # A later push confined to Pages or CI skips deployment, so it must not strand this release.
           git -c credential.helper='!gh auth git-credential' fetch --no-tags --depth=1 origin refs/heads/main
           bash tools/sandbox-unchanged.sh "$GITHUB_SHA" FETCH_HEAD || {
@@ -48,7 +49,7 @@ jobs:
             exit 0
           }
           cd "$RUNNER_TEMP/release"
-          node npm/setup.js deploy --org sandbox --feed feed
+          CLOUDFLARE_API_TOKEN="$token" node npm/setup.js deploy --org sandbox --feed feed
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

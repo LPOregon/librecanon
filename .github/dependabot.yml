@@ -8,6 +8,9 @@ updates:
     directory: /app
     schedule:
       interval: weekly
+    # Version updates merge on their own (ci.yml) and go into releases: they wait five days. Security updates do not wait.
+    cooldown:
+      default-days: 5
     groups:
       # The checker only runs on some TypeScript versions, so they must move together.
       typecheck:

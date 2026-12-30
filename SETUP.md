@@ -64,6 +64,10 @@ Zero Trust › Integrations › Identity providers › Add › Passkeys (auto-pr
 
 For an OpenAI-compatible reviewer, in the dashboard (Workers & Pages › `librecanon-<org>` › Settings › Variables and Secrets) add the secret `REVIEW_BASE_URL` (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`) and the secret `REVIEW_API_KEY`; an admin then turns it on in Admin. Add them as secrets, not plain text, so a deploy keeps them.
 
+### A site anyone can read (optional)
+
+Cloudflare's DDoS protection runs in front of every Worker with nothing to set. If your site has its own domain, you can also add one rate limiting rule on the Free plan (the domain › Security › Security rules), for example for paths that start with `/api/`. The default `workers.dev` address has no such rule.
+
 ## After the command: in the app
 
 Everything else is in Admin.

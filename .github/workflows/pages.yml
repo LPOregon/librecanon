@@ -13,17 +13,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Building runs the dependencies' code, so it can only read the repository; the job that may publish runs none of it.
+  build:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,7 +29,7 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - run: npm --prefix app ci
+      - run: npm --prefix app ci --ignore-scripts
       # The page's pictures of signed-in work are taken from this commit's app (SPEC §13): the Worker serves dist/, so `build` comes first.
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
@@ -45,5 +41,17 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: app/dist-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

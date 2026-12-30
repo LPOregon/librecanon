@@ -3,10 +3,10 @@
 
 /**
  * A display name safe to record, render and export (SPEC §10): 1 to 100 characters, no leading or trailing space, no `<` or `>`,
- * no control character (\p{C}), no line or paragraph separator (U+2028, U+2029), no line break.
+ * no control character (\p{C}), no line or paragraph separator (U+2028, U+2029), no line break, and not an email address.
  */
 export const isSafeName = (s: unknown): s is string =>
-  typeof s === "string" && s === s.trim() && /^[^\p{C}\u2028\u2029<>]{1,100}$/u.test(s);
+  typeof s === "string" && s === s.trim() && /^[^\p{C}\u2028\u2029<>]{1,100}$/u.test(s) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
 export const ROLES = ["alternate", "nonvoting", "member", "chair"] as const;
 
@@ -32,9 +32,12 @@ export const ROLE_WORDS: Record<(typeof ROLES)[number], { label: string; permits
 /** The words for a role token, or null for none or an unknown one. */
 export const roleWords = (r: string | null | undefined) => (r != null && r in ROLE_WORDS ? ROLE_WORDS[r as keyof typeof ROLE_WORDS] : null);
 
-/** HMAC-SHA-256 of the lower-cased email under the Worker's key, as 64 hex characters. */
+/** An address as it is compared and fingerprinted: trimmed, with A to Z lower-cased and every other character as it is. */
+export const foldAddress = (email: string): string => email.trim().replace(/[A-Z]+/g, (s) => s.toLowerCase());
+
+/** HMAC-SHA-256 of the folded email (`foldAddress`) under the Worker's key, as 64 hex characters. */
 export async function fingerprint(email: string, key: string): Promise<string> {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(email.trim().toLowerCase()));
+  const mac = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(foldAddress(email)));
   return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

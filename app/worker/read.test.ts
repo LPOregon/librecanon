@@ -53,6 +53,15 @@ const failing = (on: "visibility" | "members" | "batch"): D1 => ({
   batch: (s) => (on === "batch" ? Promise.reject(new Error("secret-sql batch")) : t.db.batch(s)),
 });
 
+/** An edge cache that gives back what it was given, its status with it. */
+const keepingStatus = () => {
+  const store = new Map<string, Response>();
+  return {
+    match: async (key: string) => store.get(key)?.clone(),
+    put: async (key: string, res: Response) => void store.set(key, res),
+  };
+};
+
 const statusOf = async (result: ReturnType<typeof gate>) => {
   const r = await result;
   return r instanceof Response ? r.status : null;
@@ -714,6 +723,27 @@ describe("GET /api/editions/<set>/<slug>", () => {
     ).toBe(304);
   });
 
+  it("answers for an edition that does not exist from the edge cache too, until the record changes", async () => {
+    await seedNames();
+    await setVisibility("public");
+    const c = keepingStatus();
+    let reads = 0;
+    const db: D1 = { prepare: (sql) => (sql.includes("FROM editions") && reads++, t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    const ask = (slug = "nope") => handleRead(edition("birthday-party", slug), deps({ db, cache: c }));
+    for (const _ of [1, 2, 3]) {
+      const res = (await ask())!;
+      expect([res.status, await body(res)]).toEqual([404, { error: "not-found" }]);
+      expectPrivate(res);
+    }
+    expect(reads).toBe(1);
+    await addEdition(t.db, { slug: "nope" });
+    await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
+    expect((await ask())!.status).toBe(200);
+    await setVisibility("private");
+    expect((await ask("gone"))!.status).toBe(401);
+    expect(reads).toBe(2);
+  });
+
   it("keeps editions and the snapshot, and one edition and another, in separate cache entries", async () => {
     await seedNames();
     await addEdition(t.db, { slug: "final", designation: "final" });
@@ -1018,17 +1048,56 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
     await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: "# Bylaws\n\nThree.\n" } });
   };
-  it("returns the two filed revisions' changes and blanks in order, never cached", async () => {
+  it("returns the two filed revisions' changes and blanks in order", async () => {
     await twoRevisions();
     await setVisibility("public");
     const res = (await handleRead(get(url("set=birthday-party&number=1&from=1&to=2")), deps()))!;
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("cache-control")).toBe("no-cache");
     const body = (await res.json()) as Array<{ revision: number; changes: Array<{ docId: string; text: string }>; blanks: unknown }>;
     expect(body.map((r) => r.revision)).toEqual([1, 2]);
     expect(body[0]!.changes[0]).toMatchObject({ docId: "bylaws", text: "# Bylaws\n\nTwo.\n" });
     expect(body[1]!.changes[0]).toMatchObject({ docId: "bylaws", text: "# Bylaws\n\nThree.\n" });
     expect(body[0]!.blanks).toEqual({});
+  });
+  it("answers an open instance's repeats, an absent revision included, from the edge cache until the record changes", async () => {
+    await twoRevisions();
+    await setVisibility("public");
+    const c = keepingStatus();
+    let reads = 0;
+    const db: D1 = { prepare: (sql) => (sql.includes("proposal_revisions") && reads++, t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    const ask = async (q: string) => {
+      const res = (await handleRead(get(url(q)), deps({ db, cache: c })))!;
+      return [res.status, await res.text()];
+    };
+    for (const q of [
+      "set=birthday-party&number=1&from=1&to=2",
+      "set=birthday-party&number=1&from=1&to=3",
+      "revisions=1&set=birthday-party&number=1",
+      "revisions=1&set=birthday-party&number=9",
+    ]) {
+      reads = 0;
+      const first = await ask(q);
+      expect([await ask(q), await ask(`${q}&x=1`), reads], q).toEqual([first, first, 1]);
+    }
+    reads = 0;
+    await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
+    await ask("set=birthday-party&number=1&from=1&to=2");
+    expect(reads).toBe(1);
+  });
+  it("stores nothing of a private instance, and no name of a redacted one", async () => {
+    await twoRevisions();
+    await t.db.prepare("UPDATE proposal_revisions SET editor_name = 'Edie Editor'").run();
+    await join();
+    const c = fakeCache();
+    const both = ["set=birthday-party&number=1&from=1&to=2", "revisions=1&set=birthday-party&number=1"];
+    await setVisibility("private");
+    for (const q of both) expectPrivate((await handleRead(get(url(q), ME), deps({ cache: c.cache })))!);
+    expect(c.log).toEqual({ matches: 0, puts: 0 });
+    await setVisibility("redacted");
+    for (const q of both) await handleRead(get(url(q), ME), deps({ cache: c.cache }));
+    expect(c.store.size).toBe(2);
+    for (const { body } of c.store.values()) expect(body).not.toContain("Edie Editor");
   });
   it("refuses a malformed question with 400 and a revision the proposal never had with 404", async () => {
     await twoRevisions();
@@ -1090,12 +1159,12 @@ describe("GET /api/proposal-wording?revisions=1 (SPEC §5)", () => {
     await addProposal(t.db, { id: "A", number: 1, rev: 4, editor: "Edie Editor", changes: { bylaws: "# Bylaws\n\nFour.\n" } });
     await t.db.prepare("UPDATE proposals SET filed_rev = 2 WHERE id = 'A'").run();
   };
-  it("lists the wording revisions from filing on, never the draft ones, never cached", async () => {
+  it("lists the wording revisions from filing on, never the draft ones", async () => {
     await seed();
     await setVisibility("public");
     const res = (await handleRead(get(q), deps()))!;
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("cache-control")).toBe("no-cache");
     const body = (await res.json()) as Array<{ rev: number; by: string }>;
     expect(body.map((r) => r.rev)).toEqual([2, 4]);
     expect(body.map((r) => (r as { reason?: string }).reason)).toEqual(["edit", "edit"]);

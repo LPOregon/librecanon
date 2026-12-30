@@ -122,11 +122,14 @@ export function offersOn(
   offer("sign", proposing && open && !!report && allowed && !signed);
   offer("change-reservation", proposing && open && !!report && allowed && signed);
   // Taking a name or the declaration back works where the rule bars minority reports too (SPEC §5).
-  offer("unsign", !!report && (redacted || signed));
+  // Not once its cycle is closed: that record stays as it was printed.
+  const thisYear = (p.state !== "closed" || p.folded === true) && ofThisCycle(set, p);
+  offer("unsign", thisYear && !!report && (redacted || signed));
   // Its declarer, while no one else has signed; the author, when someone else declared it (SPEC §5).
   offer(
     "undeclare",
-    proposing &&
+    thisYear &&
+      proposing &&
       !!report?.declaredBy &&
       !isNoChange(p) && // it has no wording to be an ordinary proposal with: its author withdraws it
       (report.declaredBy === who?.name ? report.signers.every((s) => s.name === who.name) : author),

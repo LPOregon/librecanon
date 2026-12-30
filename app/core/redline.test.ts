@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   peeled,
   type BlankPart,
+  besideOf,
   changedSentences,
   type DiffPart,
   bodyStart,
@@ -12,6 +13,7 @@ import {
   continuedParagraph,
   insertionContexts,
   joinedHunks,
+  markedDiff,
   paragraphPassages,
   plainBlanks,
   removedHeadingOf,
@@ -812,5 +814,121 @@ describe("paragraphPassages", () => {
       { edits: [0], current: ["### 2.4 The Shed"], proposed: ["### 2.4 Sheds"] },
       { edits: [1], current: ["One.", "Two.", "Three."], proposed: ["Uno.", "Two.", "Three."] },
     ]);
+  });
+});
+
+describe("a sentence that keeps one end", () => {
+  const read = (old: string, next: string) =>
+    sentenceDiff([old], [next]).map((p) => p.change[0] + ":" + p.tokens.map((t) => ("text" in t ? t.text : "_")).join(""));
+
+  it("keeps its word marks, however much of the rest changed", () => {
+    expect(read("The Board meets monthly.", "The Board meets in the common room on the second Tuesday of every month, at seven.")).toEqual([
+      "s:The Board meets ",
+      "d:monthly",
+      "i:in the common room on the second Tuesday of every month, at seven",
+      "s:.",
+    ]);
+    expect(read("Every member in good standing pays the yearly dues.", "Each home pays the yearly dues.")[2]).toBe(
+      "s:pays the yearly dues.",
+    );
+  });
+
+  it("is struck and added whole where fewer than three words stay, or they stay in two runs or in the middle", () => {
+    for (const [old, next] of [
+      ["The Board meets monthly.", "The Board shall gather in the common room on the second Tuesday."],
+      ["The Board shall meet monthly.", "At seven The Board shall gather in the common room on every second Tuesday of the month."],
+      ["Dues are paid by every member yearly.", "Fees and charges fall due for every member each spring without fail."],
+    ] as const)
+      expect(read(old, next)).toEqual([`d:${old}`, `i:${next}`]);
+  });
+});
+
+it("puts no space before added punctuation: it belongs to the word before it", () => {
+  const parts = separated(
+    sentenceDiff(["Post it in each home and a notice on the door."], ["Post it in each home, a notice on the door."]),
+  );
+  expect(parts.map((p) => p.tokens.map((t) => ("text" in t ? t.text : "_")).join("")).join("|")).toBe(
+    "Post it in each home| and|,| |a notice on the door.",
+  );
+});
+
+describe("a paragraph break", () => {
+  const read = (parts: DiffPart[]) =>
+    parts.map((p) => p.change[0] + ":" + p.tokens.map((t) => ("text" in t ? t.text.replaceAll("\n", "/") : "_")).join(""));
+  const inside = { before: true, after: true };
+
+  it("is marked where a change adds one between sentences that stay", () => {
+    expect(read(markedDiff(["One.", "Two."], ["One.", "", "Two."])).slice(0, 2)).toEqual(["s:One.", "i: ¶"]);
+    expect(read(markedDiff([], ["New.", ""], inside))).toEqual(["i:New. ¶/"]);
+    expect(read(markedDiff([], [""], inside))).toEqual(["i:¶"]);
+  });
+
+  it("is marked where a change takes out the one between them", () => {
+    expect(read(markedDiff([""], [], inside))).toEqual(["d:¶"]);
+    expect(read(markedDiff(["One.", "", "Two."], ["One.", "Two."])).slice(0, 2)).toEqual(["s:One.", "d: ¶"]);
+  });
+
+  it("is not marked around a paragraph new or struck as a whole, a list, or where one stays", () => {
+    for (const [old, next, beside] of [
+      [[], ["", "New."], { before: true, after: false }],
+      [[], ["New.", ""], { before: false, after: true }],
+      [["Old.", "", "Older."], [], { before: false, after: false }],
+      [["One."], ["One:", "", "(a) first;", "", "(b) second."], inside],
+      [["One.", "", "Two."], ["One.", "", "New.", "", "Two."], undefined],
+      [["One."], ["### New", "", "One."], inside],
+    ] as const)
+      expect(read(markedDiff([...old], [...next], beside)).join()).not.toContain("¶");
+  });
+
+  it("knows which neighbours run on into a change", () => {
+    const lines = ["## A", "One.", "Two.", "", "(a) item", "Three."];
+    expect(besideOf(lines, [2, 2])).toEqual({ before: true, after: true });
+    expect(besideOf(lines, [1, 1])).toEqual({ before: false, after: true });
+    expect(besideOf(lines, [3, 4])).toEqual({ before: true, after: false });
+    expect(besideOf(lines, [6, 6])).toEqual({ before: true, after: false });
+  });
+
+  it("alone, is shown between the sentences it parts", () => {
+    const [only, ...more] = changedSentences(["One.", "Two."], ["One.", "", "Two."]);
+    expect(more).toEqual([]);
+    expect(read(only!).join("")).toMatch(/^s:One\.i: ¶.*Two\.$/);
+    expect(changedSentences(["One.", "", "Two."], ["One.", "", "", "Two."])).toEqual([]);
+  });
+
+  it("is drawn inside the paragraph a change is drawn in", () => {
+    const base = ["## A", "One.", "Two.", "Three."];
+    const texts = (at: [number, number], lines: string[]) =>
+      continuedBlocks(base, [1, 4], [{ kind: "edit", base: at, lines, from: ["1"] }]).map((b) =>
+        b.chunks.map((c) => (c.kind === "adopted" ? base[c.line] : c.kind === "added" ? `+${c.text}` : read(c.parts).join())),
+      );
+    expect(texts([2, 2], [""])).toEqual([
+      ["One.", "+¶"],
+      ["Two.", "Three."],
+    ]);
+    expect(texts([2, 2], ["New.", ""])).toEqual([
+      ["One.", "+New.", "+¶"],
+      ["Two.", "Three."],
+    ]);
+    expect(texts([4, 4], ["New.", "", "Paragraph."]).flat()).not.toContain("+¶");
+    expect(texts([2, 3], ["Second.", ""]).flat().join()).toContain("¶");
+  });
+});
+
+describe("a passage's added sentence", () => {
+  const base = ["## A", "One.", "Two.", "", "Three.", "", "## B"];
+
+  it("prints with the paragraph it joins, as it stands and as it will read", () => {
+    expect(paragraphPassages(base, [[3, 3, ["Added."]]])).toEqual([
+      { edits: [0], current: ["One.", "Two."], proposed: ["One.", "Two.", "Added."] },
+    ]);
+    expect(paragraphPassages(base, [[2, 2, ["Between."]]])[0]!.proposed).toEqual(["One.", "Between.", "Two."]);
+    expect(paragraphPassages(base, [[4, 4, ["First."]]])[0]!.current).toEqual(["Three."]);
+  });
+
+  it("keeps the paragraph beside it as context only where it is a paragraph of its own", () => {
+    expect(paragraphPassages(base, [[4, 4, ["New one.", ""]]])).toEqual([
+      { edits: [0], current: [], proposed: ["New one.", ""], context: ["One.", "Two."] },
+    ]);
+    expect(paragraphPassages(base, [[6, 6, ["### New", "Words.", ""]]])[0]).toMatchObject({ current: [], context: ["Three."] });
   });
 });

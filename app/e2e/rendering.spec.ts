@@ -78,6 +78,8 @@ test("untrusted markup renders as text", async ({ page }) => {
   const csp = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content"));
   expect(csp).toContain("default-src 'self'");
   expect(csp).toContain("connect-src 'self';");
+  expect(csp).toContain("base-uri 'none'");
+  expect(csp).toContain("form-action 'self'");
   expect(csp).not.toContain("github");
   expect(csp).not.toContain("cloudflare");
 });

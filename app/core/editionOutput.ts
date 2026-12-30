@@ -1,4 +1,14 @@
-import { askedSentence, asksAdoption, ASKS_ADOPTION, countOf, tallyWords, mannerText, PLACEMENT_PHRASE, restatedWords } from "./decision";
+import {
+  askedSentence,
+  asksAdoption,
+  ASKS_ADOPTION,
+  countOf,
+  tallyWords,
+  mannerText,
+  printedDecisions,
+  recordedBy,
+  restatedWords,
+} from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { subUnitOf } from "./compute";
@@ -8,15 +18,47 @@ import { packageParts, reportPassages, type ReportPassage } from "./report";
 import { fmtDate } from "./format";
 import { markdownToDocx, type DocxRun } from "./docx";
 import { withoutRawHtml } from "./markdown";
-import { plainLine } from "./outline";
+import { plainLine, startsBlock, textBlocks } from "./outline";
+import { ANONYMOUS } from "./redact";
 import { shownCarried } from "./proposalView";
-import { blankWords, changedSentences, lineParts, plainBlanks, type BlankDef, type DiffPart } from "./redline";
+import { blankWords, BREAK, changedSentences, lineParts, plainBlanks, type BlankDef, type DiffPart } from "./redline";
 import type { EditionExtras } from "./edition";
 import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal, SnapProposal } from "./snapshot";
 
 /** The line under an item that points to its minority reports: "Minority report: #3", "Minority reports: #3, #4". */
 export const minorityPointer = (ids: readonly string[]): string =>
   `Minority report${ids.length > 1 ? "s" : ""}: ${ids.map((id) => `#${id}`).join(", ")}`;
+
+/** The same line in an edition, with who signed each: "Minority report: #3, signed by Ada and Ben". Empty where none answers it. */
+export function editionAnswersLine(e: EditionDoc, p: FrozenProposal): string {
+  const signed = e.proposals
+    .filter((report) => report.minorityReport?.for === p.id && report.id !== p.id)
+    .map(({ id, minorityReport }) => {
+      const names = minorityReport!.signers.map((s) => s.name).filter((name) => name !== ANONYMOUS);
+      return `#${id}${names.length ? `, signed by ${listOf(names)}` : ""}`;
+    });
+  return signed.length ? `Minority report${signed.length > 1 ? "s" : ""}: ${signed.join("; ")}` : "";
+}
+const listOf = (words: string[]): string => new Intl.ListFormat("en", { type: "conjunction" }).format(words);
+
+/** Said on the page of an edition whose year has closed, and first in every file made from one since: never stored in the edition (SPEC §18). */
+export const pastYearLine = (e: Pick<EditionDoc, "cycle">): string =>
+  `This is an edition of the committee’s ${e.cycle} report. It does not say what was adopted.`;
+
+/** Text with each `#id` of a proposal in `known` apart, for a page to link. */
+export function idParts(text: string, known: ReadonlySet<string>): Array<{ text: string } | { id: string }> {
+  const out: Array<{ text: string } | { id: string }> = [];
+  let last = 0;
+  for (const m of text.matchAll(/#([\w.-]+)/g)) {
+    const id = m[1]!.replace(/[.-]+$/, ""); // what ends a sentence is no part of the id
+    if (!known.has(id)) continue;
+    if (m.index > last) out.push({ text: text.slice(last, m.index) });
+    out.push({ id });
+    last = m.index + 1 + id.length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}
 
 /** Who accepted a report explanation after the vote, and when (SPEC §5): printed under the heading it fills. */
 const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtDate(r.acceptedAt)}.`;
@@ -62,21 +104,29 @@ export function editionItemHeading(e: EditionDoc, p: FrozenProposal): string {
   return `${at < 0 ? "" : `${at + 1}. `}#${p.id} — ${p.title}`;
 }
 
-/** The report's closing lists, one line an item: what the committee decided against, and what it put off. */
+const reasonOf = (i: { reason?: string }) => i.reason?.trim() && `Reason: ${i.reason.trim().replace(/\s+/g, " ")}`;
+const rivalsOf = (i: { competes?: string[] }) =>
+  i.competes?.length && `competing version of ${i.competes.map((id) => `#${id}`).join(", ")}`;
+/** The report's closing lists, one line an item: what the committee decided against, and what it put off, each with the reason it gave. */
 export const editionClosingLists = (e: EditionDoc & EditionExtras): Array<{ heading: string; lines: string[] }> =>
   [
     {
       heading: "Not recommended",
-      lines: (e.declined ?? []).map((i) => [`#${i.id} — ${i.title}`, i.statusLabel, i.date && fmtDate(i.date)].filter(Boolean).join(" · ")),
+      lines: (e.declined ?? []).map((i) =>
+        [`#${i.id} — ${i.title}`, i.statusLabel, rivalsOf(i), i.date && fmtDate(i.date), i.manner, reasonOf(i)].filter(Boolean).join(" · "),
+      ),
     },
-    { heading: "Held over", lines: (e.held ?? []).map((i) => `#${i.id} — ${i.title} · until ${fmtDate(i.to ?? "")}`) },
+    {
+      heading: "Held over",
+      lines: (e.held ?? []).map((i) => [`#${i.id} — ${i.title}`, `until ${fmtDate(i.to ?? "")}`, reasonOf(i)].filter(Boolean).join(" · ")),
+    },
   ].filter((list) => list.lines.length > 0);
 
 /**
- * A composite document's lines as an edition shows them: front matter and the document's own "# Title" are left out.
- * `at` is the line's place in the stored text, which the badges index; `level` is its heading depth, 0 for text.
+ * A combined text's stored lines as a copy of it prints them: front matter and the document's own "# Title" are left out.
+ * `level` is a line's heading depth, 0 for text.
  */
-export function editionCompositeLines(text: string): Array<{ at: number; level: number; text: string }> {
+export function editionCompositeLines(text: string): Array<{ level: number; text: string }> {
   const all = text.split("\n");
   let start = all[0] === "---" ? all.indexOf("---", 1) + 1 : 0;
   const skipBlank = () => {
@@ -85,10 +135,32 @@ export function editionCompositeLines(text: string): Array<{ at: number; level: 
   skipBlank();
   if (all[start]?.startsWith("# ")) start++;
   skipBlank();
-  return all.slice(start).map((line, i) => {
+  return all.slice(start).map((line) => {
     const heading = /^(#{1,6}) +(.*)$/.exec(line);
-    return { at: start + i, level: heading ? heading[1]!.length : 0, text: heading ? heading[2]! : line };
+    return { level: heading ? heading[1]!.length : 0, text: heading ? heading[2]! : line };
   });
+}
+
+/** A heading or paragraph of the full text as amended, its sentences run on, and the proposals that changed it. `at` is its first stored line. */
+type CompositeBlock = { at: number; level: 0 | 2 | 3; text: string; item: boolean; ids: string[] };
+/**
+ * A document of the full text as an edition shows it: front matter and the document's own "# Title" are left out, and `titleIds` are the
+ * proposals that changed those.
+ */
+export function editionComposite(e: EditionDoc, doc: string): { titleIds: string[]; blocks: CompositeBlock[] } {
+  const badges = e.compositeBadges?.[doc] ?? [];
+  const idsIn = (from: number, to: number) => [...new Set(badges.filter((b) => b.line >= from && b.line < to).flatMap((b) => b.ids))];
+  const found = textBlocks((e.compositeTexts?.[doc] ?? "").split("\n"));
+  const first = (b: (typeof found)[number]) => (b.kind === "heading" ? b.line : b.start);
+  const after = (b: (typeof found)[number]) => (b.kind === "heading" ? b.line + 1 : b.start + b.lines.length);
+  const blocks = found.map((b, i): CompositeBlock => {
+    // A mark stored on a blank line belongs to what follows it, or at the end to what is above: none is left out.
+    const ids = idsIn(i ? after(found[i - 1]!) : first(b), i === found.length - 1 ? Infinity : after(b));
+    return b.kind === "heading"
+      ? { at: b.line, level: b.level, text: b.text, item: false, ids }
+      : { at: b.start, level: 0, text: b.lines.join(" "), item: startsBlock(b.lines[0]!), ids };
+  });
+  return { titleIds: idsIn(0, blocks[0]?.at ?? 0), blocks };
 }
 export const editionItems = (e: EditionDoc, view: EditionView) => {
   const byId = new Map(e.proposals.map((p) => [p.id, p]));
@@ -96,47 +168,58 @@ export const editionItems = (e: EditionDoc, view: EditionView) => {
   const ids = view === "notice" ? e.package : view === "supplement" ? (e.supplement?.changed ?? []) : all;
   return ids.flatMap((id) => byId.get(id) ?? []);
 };
-/** The decisions an edition prints: those that bound wording, the standing one, and any a placement vote targeted (its label names it). */
-export const editionDecisions = (p: FrozenProposal) =>
-  p.statusHistory.filter((e) => e.wording || e.id === p.decisionId || p.placementHistory?.some((v) => v.decision === e.id));
+/**
+ * The decisions an edition prints: those that bound wording, the standing one, and any a placement vote targeted (its label names it). One
+ * reopened and recorded again just as it was is one decision (`printedDecisions`).
+ */
+export const editionDecisions = (p: FrozenProposal) => {
+  const targeted = (e: Status) => !!p.placementHistory?.some((v) => v.decision === e.id);
+  const printed = new Set(printedDecisions(p.statusHistory, p.decisionId));
+  return p.statusHistory.filter((e) => targeted(e) || (printed.has(e) && (e.wording || e.id === p.decisionId)));
+};
 type DecisionOwner = Pick<FrozenProposal, "statusHistory" | "decisionId" | "status" | "statusLabel">;
 type Status = FrozenProposal["statusHistory"][number];
 type PlacementVote = NonNullable<FrozenProposal["placementHistory"]>[number];
 type Roll = NonNullable<Correction["roll"]>;
 
+type Labels = EditionExtras["statusLabels"];
+
 /** `manner` defaults to the record's count now (corrected, if it was); an edition's history passes the count first recorded. */
-export const editionDecisionText = (p: DecisionOwner, e: Status, manner = mannerText(e)) =>
+export const editionDecisionText = (p: DecisionOwner, e: Status, manner = mannerText(e), labels: Labels = {}) =>
   [
     p.statusHistory.some((event) => event.reconsiders === e.id)
       ? "Reconsidered decision"
       : p.decisionId === e.id
         ? "Standing decision"
         : "Earlier decision",
-    e.status === p.status ? (p.statusLabel ?? p.status) : e.status,
+    (e.status === p.status && p.statusLabel) || (Object.hasOwn(labels, e.status) ? labels[e.status] : e.status),
     manner,
     e.date && fmtDate(e.date),
-    e.by,
+    recordedBy(e.by),
     e.ballot,
   ]
     .filter(Boolean)
     .join(" · ");
 
-/** A placement vote: `label` says whether it applies (see `editionPlacementLabelOf`), then the question, what it proposed, whether it carried, how, when, by whom and on what reference. */
-export const editionPlacementText = (e: PlacementVote, label = "Placement vote", manner = mannerText(e)) =>
+const PLACED: Record<PlacementVote["placement"], string> = {
+  primary: "In the main report",
+  reserve: "Only if there is time",
+  cut: "Removed from the report",
+};
+/** A placement vote: what it says of the item, whether it carried and how, when, by whom and on what reference; `label` says of one that does not apply why (`editionPlacementLabelOf`). */
+export const editionPlacementText = (e: PlacementVote, label = "", manner = mannerText(e)) =>
   [
     label,
-    e.question,
-    PLACEMENT_PHRASE[e.placement],
-    e.carried ? "carried" : "did not carry",
-    manner,
+    PLACED[e.placement],
+    [e.carried ? "carried" : "did not carry", manner].filter(Boolean).join(", "),
     e.date && fmtDate(e.date),
-    e.by,
+    recordedBy(e.by),
     e.ballot,
   ]
     .filter(Boolean)
     .join(" · ");
 
-/** Whether a frozen placement vote applies to the standing recommendation: only the last carried vote on that decision does (as `placementOf`). */
+/** Why a frozen placement vote does not apply to the standing recommendation, empty for the one that does (the last carried on that decision, as `placementOf`) and one that failed. */
 export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, "placementHistory">, vote: PlacementVote): string {
   if (vote.decision !== p.decisionId) {
     const target = p.statusHistory.find((e) => e.id === vote.decision);
@@ -145,9 +228,9 @@ export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, 
     const which = [target?.date && `of ${fmtDate(target.date)}`, count && `(${tallyWords(count)})`].filter(Boolean).join(" ");
     return `Placement vote on ${kind} decision${which ? ` ${which}` : ""}${vote.carried ? ", no longer applies" : ""}`;
   }
-  if (!vote.carried) return "Placement vote";
+  if (!vote.carried) return "";
   return (p.placementHistory ?? []).filter((v) => v.carried && v.decision === p.decisionId).at(-1)?.id === vote.id
-    ? "Placement vote in effect"
+    ? ""
     : "Placement vote, replaced by a later placement vote";
 }
 
@@ -193,7 +276,9 @@ function voteLines(e: Status | PlacementVote, head: (manner: string) => string):
       tally && same(tally, c.tally)
         ? `Correction kept the count at ${tallyWords(c.tally)}`
         : `Count corrected ${tally ? `from ${tallyWords(tally)} ` : ""}to ${tallyWords(c.tally)}`;
-    lines.push([what, c.reason, `source ${c.source}`, fmtDate(c.date), c.by, last && "this count stands"].filter(Boolean).join(" · "));
+    lines.push(
+      [what, c.reason, `source ${c.source}`, fmtDate(c.date), recordedBy(c.by), last && "this count stands"].filter(Boolean).join(" · "),
+    );
     if (c.roll && roll) {
       const change = rollChange(roll, c.roll);
       if (change) lines.push(change);
@@ -210,10 +295,13 @@ function voteLines(e: Status | PlacementVote, head: (manner: string) => string):
   return lines;
 }
 /** A decision's lines in an edition: its record, the roll call and each correction. */
-export const editionDecisionLines = (p: DecisionOwner, e: Status) => voteLines(e, (manner) => editionDecisionText(p, e, manner));
-/** A placement vote's lines in an edition, labelled by whether it applies to the standing recommendation. */
-export const editionPlacementLines = (vote: PlacementVote, label: string) =>
-  voteLines(vote, (manner) => editionPlacementText(vote, label, manner));
+export const editionDecisionLines = (p: DecisionOwner, e: Status, labels?: Labels) =>
+  voteLines(e, (manner) => editionDecisionText(p, e, manner, labels));
+/** A placement vote's lines in an edition: its own line under the decision, then the motion as it was voted on, the roll call and corrections. */
+export function editionPlacementLines(vote: PlacementVote, label = ""): string[] {
+  const [head, ...rest] = voteLines(vote, (manner) => editionPlacementText(vote, label, manner));
+  return [head!, `Motion: ${vote.question}`, ...rest];
+}
 /** Ids the edition's appendix explains: each cut item and the amendments that left with it. */
 export const editionCutIds = (e: EditionDoc) => new Set((e.cut ?? []).flatMap((c) => [c.id, ...(c.amendments ?? []).map((a) => a.id)]));
 /** The appendix entries a view shows: all of them, or in a supplement only those its changed list names. */
@@ -227,8 +315,7 @@ export function editionCutLines(item: CutItem): string[] {
       { statusHistory: [decision], decisionId: decision.id, status: decision.status, statusLabel: item.statusLabel },
       decision,
     ),
-    // The vote that removed it is by construction the one in effect on its standing decision.
-    ...editionPlacementLines(vote, "Placement vote in effect"),
+    ...editionPlacementLines(vote),
     ...(item.amendments?.length ? [`With its amendments ${item.amendments.map((a) => `#${a.id} ${a.title}`).join(", ")}`] : []),
   ];
 }
@@ -355,16 +442,13 @@ export const editionLinks = (e: EditionDoc, browserUrl: string) => {
   return { ...(final && { final: url(final) }), complete: url(e.slug, true) };
 };
 
-/** A download's pieces: text as it stands, a labelled block of rule text, a labelled redline, or a composite document's lines. */
-type Chunk =
-  | string
-  | { label: string; text: string[] }
-  | { label: string; changes: DocxRun[][] }
-  | { composite: ReturnType<typeof editionCompositeLines> };
+/** A download's pieces: text as it stands, a labelled block of rule text, a labelled redline, or a composite document's blocks. */
+type Chunk = string | { label: string; text: string[] } | { label: string; changes: DocxRun[][] } | { composite: CompositeBlock[] };
 
-/** A heading of the composite text, one level under the edition's document heading; plain words without Markdown. */
-const compositeLine = (line: { level: number; text: string }, markdown: boolean) =>
-  line.level && markdown ? `${"#".repeat(Math.min(line.level + 1, 5))} ${line.text}` : line.text;
+const idMarks = (ids: string[]) => (ids.length ? ` (${ids.map((id) => "#" + id).join(", ")})` : "");
+/** A block of the composite text with the proposals that changed it; a heading is one level under the edition's document heading, plain words without Markdown. */
+const compositeText = (b: CompositeBlock, markdown: boolean) =>
+  `${b.level && markdown ? `${"#".repeat(b.level + 1)} ` : ""}${b.text}${idMarks(b.ids)}`;
 /** A changed sentence without strikethrough or underlining: the old one after "−", the new one after "+". */
 const changeLinesOf = (runs: DocxRun[]): string[] => {
   const side = (mark: string, skip: "del" | "ins") => {
@@ -386,33 +470,68 @@ const chunkText = (chunk: Chunk, markdown: boolean) =>
       : "label" in chunk
         ? // In plain text a heading line of the rule text reads as its words, as it does in the redline above it.
           [chunk.label, ...(markdown ? chunk.text : chunk.text.map(plainLine))].join("\n")
-        : chunk.composite.map((line) => compositeLine(line, markdown)).join("\n");
+        : chunk.composite
+            // In plain text a list stays together.
+            .map((b, i, all) => (!i ? "" : !markdown && b.item && all[i - 1]!.item ? "\n" : "\n\n") + compositeText(b, markdown))
+            .join("");
 
-export function editionOutput(e: EditionDoc & EditionExtras, view: EditionView, markdown: boolean, browserUrl?: string): string {
-  const out = editionChunks(e, view, markdown, browserUrl)
+/** `pastYear`: the edition's year has closed since. `doc`: only this document of the full text as amended. */
+type OutputOptions = { pastYear?: boolean; doc?: string | undefined };
+type Format = "md" | "txt" | "docx";
+
+export function editionOutput(
+  e: EditionDoc & EditionExtras,
+  view: EditionView,
+  markdown: boolean,
+  browserUrl?: string,
+  options: OutputOptions = {},
+): string {
+  const out = editionChunks(e, view, markdown ? "md" : "txt", browserUrl, options)
     .map((chunk) => chunkText(chunk, markdown))
     .join("\n\n");
   return (markdown ? withoutRawHtml(out) : out) + "\n";
 }
 
-function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdown: boolean, browserUrl?: string): Chunk[] {
+/** How to read the redline: Word and the page strike and underline, text and Markdown sign each sentence. The break sign is explained only where one is printed. */
+export function editionKey(e: EditionDoc, view: EditionView, signs = false): string {
+  const breaks = editionItems(e, view).some((p) =>
+    editionPassages(e, p).some((x) =>
+      editionAmendment(x).some((parts) =>
+        parts.some((d) => d.change !== "same" && d.tokens.some((t) => "text" in t && t.text.includes(BREAK))),
+      ),
+    ),
+  );
+  return [
+    signs
+      ? "In each proposed amendment, “−” marks the old sentence and “+” the new one."
+      : "Strikethrough marks deletions. Underlining marks insertions.",
+    breaks && `“${BREAK}” marks a paragraph break added or taken out.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function editionChunks(
+  e: EditionDoc & EditionExtras,
+  view: EditionView,
+  format: Format,
+  browserUrl: string | undefined,
+  { pastYear, doc: only }: OutputOptions,
+): Chunk[] {
+  const markdown = format !== "txt";
   const heading = (text: string, level: number) => (markdown ? `${"#".repeat(level)} ${text}` : text);
   // What a member typed: a line starting with "#" must not become a heading of the report.
   const typed = (text: string) => (markdown ? text.replace(/^( {0,3})#/gm, "$1\\#") : text);
-  const lines: Chunk[] = [heading(e.name, 1), editionMasthead(e)];
+  const lines: Chunk[] = [...(pastYear ? [pastYearLine(e)] : []), heading(e.name, 1), editionMasthead(e)];
   const warn = editionWarning(e, view);
   if (warn) lines.push(warn);
   if (view === "composite") {
     if (e.notes) lines.push(e.notes);
     if (!e.composite.included || !e.compositeTexts) throw new Error("Composite unavailable");
     lines.push(editionIllustrationText(e.composite));
-    for (const doc of e.documents) {
-      const text = editionCompositeLines(e.compositeTexts[doc.id] ?? "");
-      lines.push(heading(doc.title, 2), { composite: text });
-      // Badges index the stored text; the number printed counts the lines shown under the document's heading.
-      const first = text[0]?.at ?? 0;
-      for (const badge of e.compositeBadges?.[doc.id] ?? [])
-        lines.push(`${badge.line < first ? "Title" : `Line ${badge.line - first + 1}`}: ${badge.ids.map((id) => "#" + id).join(", ")}`);
+    for (const doc of e.documents.filter((d) => only === undefined || d.id === only)) {
+      const { titleIds, blocks } = editionComposite(e, doc.id);
+      lines.push(heading(doc.title + idMarks(titleIds), 2), { composite: blocks });
     }
     return lines;
   }
@@ -422,7 +541,7 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
   if (e.notes) lines.push(e.notes);
   if (view === "notice") lines.push("This notice covers: the committee’s proposed amendments and competing versions listed below.");
   else lines.push("Each proposal is shown against the current text at publication.");
-  lines.push("Deletions precede insertions in each redline.");
+  lines.push(editionKey(e, view, format !== "docx"));
   if (view === "supplement" && browserUrl) {
     const links = editionLinks(e, browserUrl);
     if (links.final) lines.push(`Final: ${links.final}`);
@@ -433,14 +552,22 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
   const minority = items.filter((p) => p.minorityReport);
   function addPassage(passage: ReportPassage, blanks: Record<string, BlankDef> = {}) {
     const words = (line: string) => plainBlanks(line, () => undefined, blanks);
+    const block = (list: string[]) =>
+      list
+        .slice(
+          list.findIndex((l) => l.trim()),
+          list.findLastIndex((l) => l.trim()) + 1,
+        )
+        .map(words);
     lines.push(heading(editionDocumentTitle(e, passage.doc), 4));
     if (view === "notice") lines.push(words(passage.statement));
     lines.push(
       passage.insertionContext
-        ? { label: "Unchanged context:", text: passage.insertionContext.map(words) }
-        : passage.current.length
-          ? { label: "Current wording:", text: passage.current.map(words) }
+        ? { label: "Unchanged context:", text: block(passage.insertionContext) }
+        : passage.current.some((line) => line.trim())
+          ? { label: "Current wording:", text: block(passage.current) }
           : { label: NOTHING_REPLACED, text: [] },
+      { label: "Will read:", text: passage.proposed.some((line) => line.trim()) ? block(passage.proposed) : ["(deletion)"] },
       {
         label: "Proposed amendment:",
         changes: editionAmendment(passage).map((parts) =>
@@ -450,21 +577,24 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
           })),
         ),
       },
-      { label: "Will read:", text: passage.proposed.length ? passage.proposed.map(words) : ["(deletion)"] },
     );
     if (passage.consequential && view !== "notice") lines.push(words(passage.consequential));
   }
   function addItem(p: FrozenProposal) {
-    lines.push(heading(editionItemHeading(e, p), 3));
-    if (editionPlacementLabel(p)) lines.push(editionPlacementLabel(p));
+    const placed = editionPlacementLabel(p);
+    // Word builds its contents from the headings, so there the heading says it.
+    const inHeading = format === "docx" && placed ? ` (${placed.toLowerCase()})` : "";
+    lines.push(heading(editionItemHeading(e, p) + inHeading, 3));
+    if (placed && !inHeading) lines.push(placed);
     if (p.origin) lines.push(`Origin: ${shownCarried(p.origin)}`);
     if (p.passedFirst) lines.push(`Passed first in ${p.passedFirst}: up for ratification as it stands.`);
     if (p.locations?.length) lines.push(p.locations.join(" · "));
     if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));
     if (p.condition) lines.push(typed(`Condition: ${p.condition}`));
     if (p.alternatives?.length) lines.push(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`);
-    const answers = minority.filter((report) => report.minorityReport?.for === p.id && report.id !== p.id);
-    if (view !== "notice" && answers.length) lines.push(minorityPointer(answers.map((report) => report.id)));
+    if (p.also) lines.push(p.also);
+    const answers = view === "notice" ? "" : editionAnswersLine(e, p);
+    if (answers) lines.push(answers);
     if (p.minorityReport)
       lines.push(
         ...(asksAdoption(p)
@@ -480,7 +610,7 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
         if (note) lines.push(typed(note));
       }
       for (const decision of editionDecisions(p)) {
-        lines.push(...editionDecisionLines(p, decision));
+        lines.push(...editionDecisionLines(p, decision, e.statusLabels));
         if (editionRestated(e, p, decision)) lines.push(restatedWords(decision.wording!.boundRev));
         const earlier = editionEarlierWording(e, p, decision);
         if (earlier) {
@@ -526,24 +656,19 @@ function editionChunks(e: EditionDoc & EditionExtras, view: EditionView, markdow
  * its own lines so a deletion never runs into the insertion after it, and a blank line in it never ends the block. The
  * masthead says whose record it is, the footer which edition.
  */
-export function editionDocx(e: EditionDoc & EditionExtras, view: EditionView, browserUrl?: string): Uint8Array<ArrayBuffer> {
-  const blocks = editionChunks(e, view, true, browserUrl).flatMap((chunk): (string | DocxRun[])[] => {
+export function editionDocx(
+  e: EditionDoc & EditionExtras,
+  view: EditionView,
+  browserUrl?: string,
+  options: OutputOptions = {},
+): Uint8Array<ArrayBuffer> {
+  const blocks = editionChunks(e, view, "docx", browserUrl, options).flatMap((chunk): (string | DocxRun[])[] => {
     if (typeof chunk !== "string" && "changes" in chunk) return [chunk.label, ...chunk.changes];
     // A heading line of the rule text reads as its words on paper, not as Markdown marks. These lines are printed as they stand, never unescaped.
     if (typeof chunk !== "string" && "label" in chunk)
       return [[chunk.label, ...chunk.text.map((line) => "    " + line.replace(/^#{1,6} /, ""))].join("\n\n")];
-    const text = (() => {
-      if (typeof chunk === "string") return chunk.replace(/^\n+|\n+$/g, "");
-      // Each heading stands alone, or the document would read it as part of the paragraph around it.
-      return chunk.composite
-        .map((line) => (line.level ? `\n\n${compositeLine(line, true)}\n\n` : `${line.text}\n`))
-        .join("")
-        .split(/\n{2,}/)
-        .map((paragraph) => paragraph.replace(/^\n+|\n+$/g, ""))
-        .filter(Boolean)
-        .join("\n\n");
-    })();
-    return [withoutRawHtml(text)];
+    if (typeof chunk !== "string") return chunk.composite.map((b) => withoutRawHtml(compositeText(b, true)));
+    return [withoutRawHtml(chunk.replace(/^\n+|\n+$/g, ""))];
   });
   return markdownToDocx(blocks, {
     header: [...new Set([e.organization, e.name])].join(" · "),

@@ -428,7 +428,7 @@
     if (!proposing && privateDiscussion?.canSuggest)
       list.push({ label: "Suggest wording", title: suggestHint, run: (event) => suggestionPanel?.suggest(event.currentTarget) });
     if (offers.has("sign")) list.push({ label: "Add my name", primary: signFirst, run: () => minoritySheets?.openSign() });
-    if (offers.has("change-reservation")) list.push({ label: "Change my reservation", run: () => minoritySheets?.openSign() });
+    if (offers.has("change-reservation")) list.push({ label: "Change my note", run: () => minoritySheets?.openSign() });
     if (offers.has("unsign"))
       list.push({
         label: "Take my name off",

@@ -103,7 +103,7 @@ describe("what an edition prints", () => {
 
   it("prints a reconsidered decision's record line only, without its earlier wording", () => {
     const p = proposal("A", 1, ["Settled words."]);
-    const first: StatusEntry = { id: "0", status, boundRev: 1, wording: bound(["Older words."]) };
+    const first: StatusEntry = { id: "0", status, date: "2026-11-18", boundRev: 1, wording: bound(["Older words."]) };
     const reopen: StatusEntry = { id: "r", status: "discussing", reconsiders: "0" };
     const history = [first, reopen, ...p.statusHistory];
     const out = editionOutput(published([{ ...p, statusHistory: history, decisionId: "1" } as SnapProposal]), "report", false);
@@ -141,8 +141,8 @@ describe("what an edition prints", () => {
     for (const out of [md, plain, word]) expect(out).not.toMatch(/title:|^---$/m);
     expect(plain).not.toMatch(/^#/m);
     expect(md).toContain("### Article I");
-    expect(plain).toContain("Line 3: #A");
-    expect(plain.split("\n").indexOf("New words.") - plain.split("\n").indexOf("Article I")).toBe(2);
+    for (const out of [md, plain, word]) expect(out).toContain("New words. (#A)");
+    expect(plain.split("\n").indexOf("New words. (#A)") - plain.split("\n").indexOf("Article I")).toBe(2);
   });
 
   it("says what the signers of a report with no wording ask for", () => {
@@ -218,7 +218,7 @@ describe("what an edition prints", () => {
         "Cover note changed",
         "Date changed",
         "Report order changed: #B moved from 2 to 1, #A moved from 1 to 2",
-        "#C not recommended",
+        "#C — Item C: not recommended",
       ]),
     );
   });
@@ -269,10 +269,12 @@ describe("a paragraph with several edits", () => {
     expect(out).toContain(
       ["Will read:", first, base[at + 1], "An added sentence.", ...base.slice(at + 2, end), "", "A new paragraph."].join("\n"),
     );
-    const amendment = out.slice(out.indexOf("Proposed amendment:"), out.indexOf("Will read:"));
+    const amendment = out.slice(out.indexOf("Proposed amendment:"));
     expect(amendment).toContain(`− ${base[at]}\n+ ${first}`);
     expect(amendment).toContain("+ An added sentence.");
     expect(amendment).not.toContain(base[at + 1]);
+    expect(out.indexOf("Current wording:")).toBeLessThan(out.indexOf("Will read:"));
+    expect(out.indexOf("Will read:")).toBeLessThan(out.indexOf("Proposed amendment:"));
     expect(out).toContain("Number of days: 20, 30");
     for (const view of ["report", "notice"] as const) expect(editionOutput(e, view, true)).not.toMatch(/\[\[|DAYS/);
   });
@@ -281,7 +283,7 @@ describe("a paragraph with several edits", () => {
     const shorter = base[at]!.replace(/(\s+\S+){2}\.$/, ".");
     expect(shorter).not.toBe(base[at]);
     const out = editionOutput(published([item({ edits: { [doc.id]: [[at, at + 1, [shorter]]] } })]), "report", false);
-    const amendment = out.slice(out.indexOf("Proposed amendment:"), out.indexOf("Will read:"));
+    const amendment = out.slice(out.indexOf("Proposed amendment:"));
     expect(amendment).toContain(`− ${base[at]}\n+ ${shorter}`);
   });
 
@@ -385,6 +387,107 @@ describe("a decision restated on a newer adopted text (SPEC §5, §18)", () => {
   });
 });
 
+describe("an item of an edition", () => {
+  const text = "# Rules\n\n## 1. Shed\n\nOne.\nTwo.\n\nThree.\n";
+  const set = { documents: [{ ...doc, base: { ...doc.base, text } }] };
+  const edits = (list: Array<[number, number, string[]]>) => ({ edits: { [doc.id]: list } }) as Partial<SnapProposal>;
+
+  it("prints the whole paragraph an added sentence joins, as it stands and as it will read", () => {
+    const e = published([proposal("A", 1, [], edits([[6, 6, ["Added."]]]))], {}, set);
+    for (const markdown of [true, false]) {
+      const out = editionOutput(e, "report", markdown);
+      expect(out).toContain("Current wording:\nOne.\nTwo.\n");
+      expect(out).toContain("Will read:\nOne.\nTwo.\nAdded.\n");
+      expect(out).toContain("Proposed amendment:\n+ Added.\n");
+      expect(out).not.toContain("Unchanged context");
+    }
+    const alone = editionOutput(published([proposal("A", 1, [], edits([[7, 7, ["New one.", ""]]]))], {}, set), "report", false);
+    expect(alone).toContain("Unchanged context:\nOne.\nTwo.\n");
+    expect(alone).toContain("Will read:\nNew one.\n");
+  });
+
+  it("marks a paragraph break a change adds, and says what the sign means only then", () => {
+    const out = editionOutput(published([proposal("A", 1, [], edits([[5, 5, [""]]]))], {}, set), "report", false);
+    expect(out).toContain("Proposed amendment:\n− One.\n− Two.\n+ One. ¶\n+ Two.\n");
+    expect(out).toContain("“¶” marks a paragraph break added or taken out.");
+    const plain = published([proposal("A", 1, [], edits([[6, 6, ["Added."]]]))], {}, set);
+    expect(editionOutput(plain, "report", false)).not.toContain("¶");
+    expect(editionOutput(plain, "report", false)).toContain("“−” marks the old sentence and “+” the new one.");
+    const xml = new TextDecoder().decode(editionDocx(plain, "report"));
+    expect(xml).toContain("Strikethrough marks deletions. Underlining marks insertions.");
+  });
+
+  it("names the other items that change its section, and marks a reserve item in the Word contents", () => {
+    const placed = {
+      placementHistory: [{ id: "9", decision: "1", question: "Can wait?", placement: "reserve", carried: true, boundRev: 1, by: "Chair" }],
+    } as unknown as Partial<SnapProposal>;
+    const [a, b] = [proposal("A", 1, [], edits([[4, 5, ["Uno."]]])), proposal("B", 2, [], { ...edits([[7, 8, ["Tres."]]]), ...placed })];
+    const e = published([a, b], {}, set);
+    expect(e.proposals[0]!.locations).toEqual(e.proposals[1]!.locations);
+    const out = editionOutput(e, "report", false);
+    expect(out).toContain("\nAlso changes this article: #B.\n");
+    expect(out).toContain("\nAlso changes this article: #A.\n");
+    const xml = new TextDecoder().decode(editionDocx(e, "report"));
+    expect(count(xml, "#B — Item B (if time permits)")).toBe(2); // the contents and the heading
+    expect(xml).not.toContain(">If time permits<");
+    expect(out).toContain("\nIf time permits\n");
+  });
+
+  it("puts a proposal's mark on the words it writes, in each paragraph, and never on the blank line above them", () => {
+    const e = published(
+      [
+        proposal("A", 1, [], edits([[6, 6, ["", "Batteries:", "• first", "• second"]]])),
+        proposal("B", 2, [], edits([[8, 8, ["", "### 1.2 New", "Words."]]])),
+        proposal("C", 3, [], edits([[5, 6, []]])),
+      ],
+      { composite: { included: true } },
+      set,
+    );
+    const lines = e.compositeTexts![doc.id]!.split("\n");
+    const marked = e.compositeBadges![doc.id]!.map(({ line, ids }) => [lines[line], ...ids]);
+    expect(marked).toEqual(
+      expect.arrayContaining([
+        ["Batteries:", "A"],
+        ["• first", "A"],
+        ["• second", "A"],
+        ["Words.", "B"],
+      ]),
+    );
+    expect(marked.find(([, ...ids]) => ids.includes("C"))?.[0]).toBe("One.");
+    expect(marked.every(([line]) => line!.trim())).toBe(true);
+  });
+
+  it("gives the count and the reason of what it closes with, on one line each", () => {
+    const e = published([
+      proposal("A", 1, ["Kept."]),
+      proposal("D", 2, ["No."], {
+        status: "not-recommended",
+        statusHistory: [
+          { id: "1", status: "not-recommended", date: "2026-12-01", withoutObjection: true, note: "#A covers\nguests." } as StatusEntry,
+        ],
+      }),
+      proposal("H", 3, ["Later."], {
+        status: "draft",
+        statusHistory: [],
+        locked: false,
+        stateHistory: [{ id: "2", event: "held-over", by: "Chair", date: "2026-12-01", to: "2099-01-01", note: "Clashes with #A." }],
+      } as unknown as Partial<SnapProposal>),
+    ]);
+    const out = editionOutput(e, "report", false);
+    expect(out).toMatch(/- #D — Item D · [^·\n]+ · 1 Dec 2026 · without objection · Reason: #A covers guests\.\n/);
+    expect(out).toContain("- #H — Item H · until 1 Jan 2099 · Reason: Clashes with #A.\n");
+  });
+
+  it("keeps the label of every status its histories name", () => {
+    const p = proposal("A", 1, ["Kept."]);
+    const refused: StatusEntry = { id: "0", status: "not-recommended", date: "2026-11-01", boundRev: 1, wording: bound(["Other."]) };
+    const reopen: StatusEntry = { id: "r", status: "discussing", reconsiders: "0" };
+    const e = published([{ ...p, statusHistory: [refused, reopen, ...p.statusHistory] } as SnapProposal]);
+    const label = s.config.statuses.find((x) => x.id === "not-recommended")!.label;
+    expect(editionOutput(e, "report", false)).toContain(`Reconsidered decision · ${label} · 1 Nov 2026`);
+  });
+});
+
 describe("review fixes", () => {
   const redecide = (p: SnapProposal, wording: ReturnType<typeof bound>): SnapProposal =>
     ({ ...p, statusHistory: [{ id: "0", status, boundRev: 1, wording }, ...p.statusHistory], decisionId: "1" }) as SnapProposal;
@@ -463,7 +566,7 @@ describe("review fixes", () => {
     });
     const typed = { ...request, title: "Typed since", notes: "A new cover note", date: "2027-01-01" };
     expect(recordChanges(snap("Old"), snap("Old"), typed)).toEqual(["No report changes"]);
-    expect(recordChanges(snap("Old"), snap("New"), typed)).toEqual(["#A report details changed"]);
+    expect(recordChanges(snap("Old"), snap("New"), typed)).toEqual(["#A — New: report details changed"]);
   });
 
   it("reads the reviewed record on the day it was reviewed, so a hold that ends in between is named", () => {
@@ -484,7 +587,7 @@ describe("review fixes", () => {
       sets: [{ ...s, proposals: [proposal("A", 1, ["Kept."]), held], config: { ...s.config, template: [], report_order: ["A"] } }],
     };
     const later = { ...request, today: "2026-12-28" };
-    expect(recordChanges(snap, snap, later, "2026-12-26")).toContain("#H no longer held over");
+    expect(recordChanges(snap, snap, later, "2026-12-26")).toContain("#H — Item H: no longer held over");
     expect(recordChanges(snap, snap, later)).toEqual(["No report changes"]);
   });
 
@@ -504,9 +607,9 @@ describe("review fixes", () => {
     const older = { ...base, held: [item("H", "2027-01-01"), item("G", "2027-01-01")], declined: [item("D")] };
     const newer = { ...base, held: [item("H", "2027-02-01")] };
     expect(changeLines(diffEditions(older, newer))).toEqual([
-      "#G no longer held over",
-      "#D no longer listed as not recommended",
-      "#H held over to a new date",
+      "#G — G: no longer held over",
+      "#D — D: no longer listed as not recommended",
+      "#H — H: held over to a new date",
     ]);
   });
 

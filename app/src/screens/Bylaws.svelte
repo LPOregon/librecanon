@@ -1850,7 +1850,7 @@
                       }),
                     )}
                 >
-                  Download (Word)
+                  Download adopted text (Word)
                 </button>
                 <button type="button" class="btn is-plain" onclick={() => window.print()}>Print the adopted text</button>
                 {#if unsent > 0 && $session?.activityOwner}

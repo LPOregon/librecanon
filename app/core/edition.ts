@@ -1,11 +1,14 @@
 import { cycleSlug } from "./admin";
-import { articlesTouched, combineSet, orderIds, shortCite, subUnitOf } from "./compute";
+import { locationsOf } from "./alsoHere";
+import { combineSet, orderIds } from "./compute";
 import { upcomingConvention } from "./format";
 import { minorityView, ruleFor } from "./minority";
 import { splitlines } from "./merge/merge";
+import { blocksOf } from "./outline";
 import { fillMergedBlanks } from "./redline";
 import { asksAdoption, keepsOut, placementOf, standingDecision } from "./decision";
 import {
+  alsoLine,
   changeLines,
   diffEditions,
   appliedRationales,
@@ -40,10 +43,24 @@ export function editionBaseShas(documents: EditionDoc["documents"], proposals: F
   return shas;
 }
 
-/** One line in the report's closing lists (not recommended, held over): no wording. */
-export type ClosingItem = { id: string; title: string; statusLabel: string; date?: string; to?: string };
-/** What an edition freezes beyond `EditionDoc`: the closing lists and the meeting the report goes to. */
-export type EditionExtras = { declined?: ClosingItem[]; held?: ClosingItem[]; meeting?: { name: string; date: string } };
+/** One line in the report's closing lists (not recommended, held over): the count or manner, the reason given and the recommended proposals it competed with, and no wording. */
+export type ClosingItem = {
+  id: string;
+  title: string;
+  statusLabel: string;
+  date?: string;
+  to?: string;
+  manner?: string;
+  reason?: string;
+  competes?: string[];
+};
+/** What an edition freezes beyond `EditionDoc`: the closing lists, the meeting the report goes to, and the label of each status its histories name. */
+export type EditionExtras = {
+  declined?: ClosingItem[];
+  held?: ClosingItem[];
+  meeting?: { name: string; date: string };
+  statusLabels?: Record<string, string>;
+};
 
 export type StoredEdition = EditionExtras & Omit<EditionDoc, "set" | "slug" | "name" | "designation" | "publishedBy" | "publishedAt">;
 export type PublishEditionInput = {
@@ -126,6 +143,20 @@ export function publishableMinority(snapshot: Snapshot, set: SetSnapshot, answer
     .sort((a, b) => a.number - b.number);
 }
 
+/** The lines that carry a change's mark in the full text: the first of each paragraph and heading it writes, or for a removal the words beside it. */
+function markedLines(lines: string[], from: number, length: number): number[] {
+  const added = blocksOf(lines, from, from + length).map((b) => (b.kind === "heading" ? b.line : b.start));
+  if (added.length) return added;
+  const at = from + length;
+  if (lines[at]?.trim()) return [at];
+  return [
+    Math.max(
+      0,
+      lines.slice(0, at).findLastIndex((l) => l.trim()),
+    ),
+  ];
+}
+
 export function freezeEdition(
   snapshot: Snapshot,
   request: PublishEditionInput,
@@ -169,21 +200,7 @@ export function freezeEdition(
   });
   const entries = included.map((p) => proposalEntry(set, p, { showContext: false }));
   const byDocument = new Map(set.documents.map((d) => [d.id, splitlines(d.base.text)]));
-  const locations = new Map(
-    included.map((p) => [
-      p.id,
-      [
-        ...new Set(
-          documents.flatMap((d) =>
-            articlesTouched(byDocument.get(d.id)!, p.edits[d.id] ?? [], subUnitOf(d.structure))
-              .map(shortCite)
-              .filter(Boolean)
-              .map((location) => (documents.length > 1 ? `${d.title} · ${location}` : location)),
-          ),
-        ),
-      ],
-    ]),
-  );
+  const locations = new Map(included.map((p) => [p.id, locationsOf(set, p)]));
   const applied = (p: SnapProposal) => appliedRationales(set, p);
   const proposals = entries.map(({ p, decision, placement, passages, procedure }): FrozenProposal => {
     const {
@@ -233,6 +250,7 @@ export function freezeEdition(
       ...(procedure && { procedure }),
       passages,
       locations: locations.get(id) ?? [],
+      ...(alsoLine(set, p, { rivals: false }) && { also: alsoLine(set, p, { rivals: false })! }),
       ...(placementHistory !== undefined && { placementHistory }),
       ...(placement?.placement === "reserve" && { placement: "reserve" as const }),
       // The accepted rationales its body uses, with who accepted each and when (SPEC §5): later corrections reach only a later edition.
@@ -306,10 +324,11 @@ export function freezeEdition(
           for (const segment of segments) {
             if (segment.kind === "base") line += segment.base[1] - segment.base[0];
             if (segment.kind === "edit") {
-              const at = Math.min(line, Math.max(0, lines.length - 1));
-              const owners = badges.get(at) ?? new Set<string>();
-              segment.from.forEach((id) => owners.add(id));
-              badges.set(at, owners);
+              for (const at of markedLines(lines, line, segment.lines.length)) {
+                const owners = badges.get(at) ?? new Set<string>();
+                segment.from.forEach((id) => owners.add(id));
+                badges.set(at, owners);
+              }
               line += segment.lines.length;
             }
           }
@@ -392,15 +411,26 @@ export function freezeEdition(
   const printed = new Set(proposals.map((p) => p.id));
   const declined: ClosingItem[] = notRecommended(set)
     .filter(({ p }) => !printed.has(p.id))
-    .map(({ p, label, date }) => ({ id: p.id, title: p.title, statusLabel: label, ...(date && { date }) }));
+    .map(({ p, label, date, manner, reason, competes }) => ({
+      id: p.id,
+      title: p.title,
+      statusLabel: label,
+      ...(date && { date }),
+      ...(manner && { manner }),
+      ...(reason && { reason }),
+      ...(competes && { competes }),
+    }));
   const held: ClosingItem[] = standingOf(set, request.today, snapshot)
     .held.filter(({ p }) => !printed.has(p.id))
-    .map(({ p, to }) => ({
+    .map(({ p, to, note }) => ({
       id: p.id,
       title: p.title,
       statusLabel: set.config.statuses.find((s) => s.id === p.status)?.label ?? p.status,
       to,
+      ...(note && { reason: note }),
     }));
+  const named = new Set(proposals.flatMap((p) => p.statusHistory.map((e) => e.status)));
+  const statusLabels = Object.fromEntries(set.config.statuses.filter((x) => named.has(x.id)).map((x) => [x.id, x.label]));
   const meeting = upcomingConvention(set.config, request.today);
   return {
     ok: true,
@@ -421,6 +451,7 @@ export function freezeEdition(
       ...(declined.length > 0 && { declined }),
       ...(held.length > 0 && { held }),
       ...(meeting && { meeting }),
+      statusLabels,
       ...(compositeTexts && { compositeTexts, compositeBadges }),
     },
   };

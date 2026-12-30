@@ -77,9 +77,7 @@ test("a carried reserve stays gold, says if time permits, and is in the Notice u
   const item = n.locator("article", { has: page.getByRole("heading", { name: /^#2 / }) });
   await expect(item.getByText("If time permits", { exact: true })).toBeVisible();
   await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
-  await expect(page.locator("#report")).toContainText(
-    "Placement vote · Move #2? · to the if-time-permits list · carried · 7 yes, 2 no, 0 abstain",
-  );
+  await expect(page.locator("#report")).toContainText("Only if there is time · carried, 7 yes, 2 no, 0 abstain");
 });
 
 test("a corrected count shows in the chip, and the history keeps what was first recorded", async ({ page }) => {

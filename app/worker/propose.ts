@@ -249,7 +249,8 @@ export const parseAlternatives = (v: unknown): string[] | undefined =>
     ? [...new Set(v as string[])]
     : undefined;
 
-export async function alternativesRefusal(db: D1, set: string, ids: string[], self?: string): Promise<Response | null> {
+/** `self` is the proposal they are declared on, `parent` what a new one amends: nothing above or below it is a competing version of it (SPEC §5). */
+export async function alternativesRefusal(db: D1, set: string, ids: string[], self?: string, parent?: string): Promise<Response | null> {
   if (!ids.length) return null;
   if (self !== undefined && ids.includes(self)) return refuse(400, "unknown-alternative");
   const found = (
@@ -258,7 +259,16 @@ export async function alternativesRefusal(db: D1, set: string, ids: string[], se
       .bind(set, ...ids)
       .all<{ id: string }>()
   ).results;
-  return found.length === ids.length ? null : refuse(400, "unknown-alternative");
+  if (found.length !== ids.length) return refuse(400, "unknown-alternative");
+  const related = await db
+    .prepare(
+      `WITH RECURSIVE up(id) AS (SELECT ?2 UNION SELECT p.parent_id FROM proposals p JOIN up ON p.id = up.id WHERE p.set_id = ?1 AND p.parent_id IS NOT NULL),
+      down(id) AS (SELECT ?3 UNION SELECT p.id FROM proposals p JOIN down ON p.parent_id = down.id WHERE p.set_id = ?1)
+      SELECT 1 AS ok FROM json_each(?4) WHERE value IN (SELECT id FROM up) OR value IN (SELECT id FROM down)`,
+    )
+    .bind(set, parent ?? self ?? null, self ?? null, JSON.stringify(ids))
+    .first();
+  return related ? refuse(409, "related-alternative") : null;
 }
 
 export const revisionRow = (
@@ -418,7 +428,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
         : null) ??
       (parentRev !== undefined && bases.behind ? refuse(409, "stale-base") : null) ??
       (offer ? lengthRefusal(draft.changes, bases) : baseRefusal(draft.changes, bases)) ??
-      (await alternativesRefusal(db, set, draft.alternatives));
+      (await alternativesRefusal(db, set, draft.alternatives, undefined, parent?.id));
     if (refusal) return refusal;
 
     const used = (

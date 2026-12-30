@@ -298,6 +298,45 @@ describe("minority report signatures", () => {
     expect(await signers()).toHaveLength(0);
   });
 
+  const nextCycle = () => t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', '2028') WHERE id = 'mini'").run();
+  const setState = (state: string) => t.db.prepare("UPDATE proposals SET state = ? WHERE id = 'M'").bind(state).run();
+
+  it("leaves the names of a closed cycle as they are, whatever became of the report (409 closed)", async () => {
+    await sign();
+    const v = await version();
+    await setState("cycle-closed");
+    const res = await sign({ action: "unsign" });
+    expect([res.status, await json(res)]).toEqual([409, { error: "closed" }]);
+    await nextCycle();
+    for (const state of ["withdrawn", "folded", "cycle-closed"]) {
+      await setState(state);
+      expect([state, (await json(await sign({ action: "unsign" })))["error"]]).toEqual([state, "closed"]);
+    }
+    expect(await signers()).toHaveLength(1);
+    expect(await version()).toBe(v);
+  });
+
+  it("lets a person take their name off a withdrawn or folded report while the cycle is open, a relabel of it included", async () => {
+    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', ' 2027 ') WHERE id = 'mini'").run();
+    for (const state of ["withdrawn", "folded"]) {
+      await setState("open");
+      await sign();
+      await setState(state);
+      expect([state, (await sign({ action: "unsign" })).status]).toEqual([state, 201]);
+      expect(await signers()).toHaveLength(0);
+    }
+  });
+
+  it.each([
+    ["the cycle closes", () => setState("cycle-closed")],
+    ["the set moves to another cycle", nextCycle],
+  ])("keeps the name when %s between the read and the write", async (_, meanwhile) => {
+    await sign();
+    const raced = await sign({ action: "unsign" }, PAT, 1, deps({ db: afterBatch(t.db, 2, meanwhile) }));
+    expect([raced.status, await json(raced)]).toEqual([409, { error: "closed" }]);
+    expect(await signers()).toHaveLength(1);
+  });
+
   it("refuses a body that is not one of the four actions, names no set, or carries another field (400)", async () => {
     for (const body of [
       { action: "file" },
@@ -855,6 +894,42 @@ describe("declaring and withdrawing a minority report", () => {
       await setAuthor(PAT, "S");
       expect(await code(await post(5, { action: "undeclare" }))).toEqual([403, "forbidden"]);
       expect(await report("S")).not.toBeNull();
+    });
+
+    const nextCycle = () => t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', '2028') WHERE id = 'mini'").run();
+    const setState = (state: string) => t.db.prepare("UPDATE proposals SET state = ? WHERE id = 'D'").bind(state).run();
+
+    it("is refused for the declarer and the author once the cycle is closed, and every name stays (409 closed)", async () => {
+      await setAuthor(CHAIR);
+      await declare();
+      const v = await version();
+      await setState("cycle-closed");
+      for (const as of [PAT, CHAIR]) expect(await code(await undeclare(as))).toEqual([409, "closed"]);
+      await setState("withdrawn");
+      await nextCycle();
+      for (const as of [PAT, CHAIR]) expect(await code(await undeclare(as))).toEqual([409, "closed"]);
+      expect(await report()).not.toBeNull();
+      expect(await signers()).toHaveLength(1);
+      expect(await version()).toBe(v);
+    });
+
+    it("stays open to the author on a withdrawn report while the cycle is open", async () => {
+      await setAuthor(CHAIR);
+      await declare();
+      await setState("withdrawn");
+      expect((await undeclare(CHAIR)).status).toBe(201);
+      expect(await report()).toBeNull();
+    });
+
+    it.each([
+      ["the cycle closes", () => setState("cycle-closed")],
+      ["the set moves to another cycle", nextCycle],
+    ])("writes nothing when %s between the read and the write", async (_, meanwhile) => {
+      await setAuthor(CHAIR);
+      await declare();
+      expect(await code(await undeclare(CHAIR, deps({ db: afterBatch(t.db, 2, meanwhile) })))).toEqual([409, "closed"]);
+      expect(await report()).not.toBeNull();
+      expect(await signers()).toHaveLength(1);
     });
 
     it("changing the author between read and commit preserves the report and its signatures", async () => {

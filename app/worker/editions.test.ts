@@ -329,7 +329,7 @@ it("archives the exact historical bases and refuses a corrupt base without repla
     row.snapshot_json = JSON.stringify(payload);
     expect((await restore(archive, chair, other)).status).toBe(201);
     expect(editionOutput(await load(other), "report", true)).toMatch(
-      /### #9 — T\n\nStanding decision · Recommended[^\n]*\n\nPlacement vote in effect · Remove #9\? · removed from the report · carried\n\nWith its amendments #9\.1 Shorten it/,
+      /### #9 — T\n\nStanding decision · Recommended[^\n]*\n\nRemoved from the report · carried\n\nMotion: Remove #9\?\n\nWith its amendments #9\.1 Shorten it/,
     );
   } finally {
     await destination.dispose();
@@ -512,10 +512,10 @@ it("prints the count first recorded, each correction, and which placement applie
       /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes p\. 2 · [^\n]+ · this count stands/,
     );
     expect(report).toMatch(
-      /Placement vote on a reconsidered decision of 1 Mar 2026 \(6 yes, 3 no, 0 abstain\), no longer applies · Move #2\? · removed from the report · carried · 3 yes, 2 no, 0 abstain/,
+      /Placement vote on a reconsidered decision of 1 Mar 2026 \(6 yes, 3 no, 0 abstain\), no longer applies · Removed from the report · carried, 3 yes, 2 no, 0 abstain/,
     );
     expect(report).toMatch(/Standing decision · Recommended · 8 yes, 1 no, 0 abstain/);
-    expect(report).toMatch(/Placement vote in effect · Move #2\? · to the if-time-permits list · carried · 3 yes, 2 no, 0 abstain/);
+    expect(report).toMatch(/Only if there is time · carried, 3 yes, 2 no, 0 abstain/);
   };
   check(await read("2027-draft-1"));
   expect(editionOutput(await read("2027-draft-1"), "report", false)).toContain(
@@ -587,7 +587,7 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   expect(d3.cut![0]!.decision).not.toHaveProperty("wording");
   const report = editionOutput(d3, "report", true);
   expect(report).toMatch(
-    /## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4 yes, 1 no, 0 abstain[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3 yes, 2 no, 0 abstain[^\n]*\n\nWith its amendments #2\.1 /,
+    /## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4 yes, 1 no, 0 abstain[^\n]*\n\nRoll call: Roll Voter: yes\n\nRemoved from the report · carried, 3 yes, 2 no, 0 abstain[^\n]*\n\nMotion: Move #2\?\n\nWith its amendments #2\.1 /,
   );
   const diff = diffEditions(await read("2027-draft-2"), d3);
   expect(diff).toMatchObject({ cut: { "2": "2" }, cutNew: ["2"], cutChanged: [], cutDropped: [] });
@@ -654,9 +654,7 @@ it("marks a reserve item in the edition and keeps it in the Notice under If time
   const notice = editionOutput(d1, "notice", true);
   expect(notice).toContain("#2");
   expect(notice).toMatch(/#2[^\n]*\n\nIf time permits/);
-  expect(editionOutput(d1, "report", true)).toContain(
-    "Placement vote in effect · Move #2? · to the if-time-permits list · carried · 3 yes, 2 no, 0 abstain",
-  );
+  expect(editionOutput(d1, "report", true)).toContain("Only if there is time · carried, 3 yes, 2 no, 0 abstain");
 });
 
 it("freezes the accepted rationale with its acceptor; a later correction reaches only the next edition, and pending text neither", async () => {
@@ -716,8 +714,18 @@ it("publishes nothing that a restore would refuse", async () => {
 });
 
 const closing = {
-  declined: [{ id: "5", title: "Declined", statusLabel: "Not recommended", date: "2026-11-10" }],
-  held: [{ id: "6", title: "Held", statusLabel: "Discussing", to: "2027-01-01" }],
+  declined: [
+    {
+      id: "5",
+      title: "Declined",
+      statusLabel: "Not recommended",
+      date: "2026-11-10",
+      manner: "by consensus",
+      reason: "Covered.",
+      competes: ["2"],
+    },
+  ],
+  held: [{ id: "6", title: "Held", statusLabel: "Discussing", to: "2027-01-01", reason: "Out of time" }],
   meeting: { name: "Convention", date: "2027-02-01" },
 };
 const storeClosing = async (over: Record<string, unknown>) => {
@@ -760,8 +768,8 @@ it("publishes a declined and a held-over proposal and reads them back", async ()
   // A US evening: the publisher's day is the day before the Worker's (NOW), and counts.
   expect((await send("2026-11-16")).status).toBe(201);
   const doc = (await read("2027-draft-1")) as EditionDoc & EditionExtras;
-  expect(doc.declined).toEqual([expect.objectContaining({ id: "5", statusLabel: "Not recommended" })]);
-  expect(doc.held).toEqual([{ id: "6", title: expect.any(String), statusLabel: "Discussing", to: "2026-11-17" }]);
+  expect(doc.declined).toEqual([expect.objectContaining({ id: "5", statusLabel: "Not recommended", manner: "1 yes, 4 no, 0 abstain" })]);
+  expect(doc.held).toEqual([{ id: "6", title: expect.any(String), statusLabel: "Discussing", to: "2026-11-17", reason: "Out of time" }]);
   expect(doc.meeting).toEqual({ name: "Convention", date: "2026-11-16" });
   // With no day sent, the Worker's own.
   expect((await publish({ expectedRevision: await version(), slug: "2027-draft-2" })).status).toBe(201);

@@ -1,17 +1,30 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5; §6; §8; §18). No Svelte, no app state.
+import { alsoHere } from "./alsoHere";
 import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank, subUnitOf } from "./compute";
 import { boundWording, isDecided, mannerText, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
-import { shortOfSigners, toDecide } from "./meeting";
+import { notForDecision, reportsAllowed, shortOfSigners, toDecide } from "./meeting";
+import { waitingForSigners } from "./minority";
+import { fmtDate } from "./format";
 import { formalStatement, renumberingStatement } from "./notice";
 import { heldNow } from "./proposalView";
-import { decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
+import { competingIds, decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
 import { headingContext, paragraphPassages, plainBlanks, type ParagraphPassage } from "./redline";
 import type { CitationWarning } from "./structuralCitations";
-import type { AcceptedRationale, EditionDoc, FrozenPassage, SetConfig, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
+import type {
+  AcceptedRationale,
+  EditionDoc,
+  FrozenPassage,
+  PlacementEntry,
+  SetConfig,
+  SetSnapshot,
+  SnapProposal,
+  Snapshot,
+  StatusEntry,
+} from "./snapshot";
 import type { EditionExtras } from "./edition";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
@@ -139,10 +152,14 @@ export function orderToStore(set: SetSnapshot, order: string[], stored: string[]
   return [...order, ...(stored ?? []).filter((id) => !order.includes(id) && open.has(id))];
 }
 
-/** Open top-level proposals the committee decided and left out of the package (not recommended), in report order: the Report closes with them, title, result, count and reason. */
+/**
+ * Open top-level proposals the committee decided and left out of the package (not recommended), in report order: the Report closes with them,
+ * title, result, count and reason, and the recommended proposals each was a competing version of.
+ */
 export function notRecommended(
   set: SetSnapshot,
-): Array<{ p: SnapProposal; label: string; date?: string; manner?: string; reason?: string }> {
+): Array<{ p: SnapProposal; label: string; date?: string; manner?: string; reason?: string; competes?: string[] }> {
+  const recommended = new Set(packageList(set).map((p) => p.id));
   return reportList(set)
     .filter((p) => isDecided(set, p) && set.config.statuses.find((x) => x.id === p.status)?.in_package !== true)
     .map((p) => {
@@ -153,15 +170,34 @@ export function notRecommended(
             set.config.statuses.find((x) => x.id === e.status),
           )
         : "";
+      const competes = competingIds(set.proposals, p).filter((id) => recommended.has(id));
       return {
         p,
         label: set.config.statuses.find((x) => x.id === p.status)?.label ?? p.status,
         ...(e?.date && { date: e.date }),
         ...(manner && { manner }),
         ...(e?.note && { reason: e.note }),
+        ...(competes.length > 0 && { competes }),
       };
     });
 }
+
+/** Under an item of the report (SPEC §18): the other recommended proposals that change the same provision. `rivals: false` where the item names its competing versions itself. */
+export function alsoLine(set: SetSnapshot, p: SnapProposal, { rivals = true } = {}): string | undefined {
+  const { unit, others } = alsoHere(set, p);
+  const ids = others.filter((o) => o.standing === "recommended" && (rivals || !o.competes)).map((o) => `#${o.p.id}`);
+  return ids.length ? `Also changes this ${unit}: ${ids.join(", ")}.` : undefined;
+}
+
+/** The line under a decision for the vote that heard its item only if there is time: it starts with that vote's own count. */
+export const reserveLine = (vote: PlacementEntry): string =>
+  [
+    "Only if there is time",
+    [vote.carried ? "carried" : "did not carry", mannerText(vote)].filter(Boolean).join(", "),
+    vote.date && fmtDate(vote.date),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 /** The second part's heading when a package holds items to ratify as well as new ones (SPEC §5, R12). */
 export const NEW_PART = "New proposals";
@@ -221,6 +257,21 @@ export function reportBody(set: SetSnapshot, p: SnapProposal): SnapProposal["bod
     }
   }
   return body;
+}
+
+/**
+ * Package items whose explanation was written before the committee changed their wording (agreed wording, or an amendment folded in), with
+ * no explanation accepted for the Report since.
+ */
+export function reasonsBeforeChange(set: SetSnapshot): SnapProposal[] {
+  const headings = new Set(set.config.template.filter((t) => t.role === "rationale").map((t) => t.heading));
+  const changed = (p: SnapProposal) =>
+    set.proposals.some((c) => c.parentId === p.id && c.folded) ||
+    // Wording saved since the agreed wording is the author's, who had the explanation in front of them.
+    p.considerationHistory.some((e) => e.action === "agree" && e.boundRev >= (p.wordingRevision ?? 0));
+  return packageList(set).filter(
+    (p) => !p.parentId && changed(p) && p.body.some((x) => headings.has(x.heading) && x.text.trim()) && !appliedRationales(set, p).length,
+  );
 }
 
 /** Run on the same package revisions the edition will freeze. Amendments use the parent's template. */
@@ -454,8 +505,14 @@ export function standingOf(set: SetSnapshot, today?: string, snap?: Snapshot) {
   const open = [...reportList(set).filter((p) => !isDecided(set, p) && !top.includes(p)), ...amendments].filter(
     (p) => !settledByText(p) && !unsigned(p),
   );
-  const undecided = open.filter((p) => !heldNow(set, p, today));
+  const report = notForDecision(set, snap);
+  const undecided = open.filter((p) => !heldNow(set, p, today) && !report(p));
+  const short = new Set(snap ? waitingForSigners(snap, set).map((w) => w.p.id) : []);
   return {
+    /** Declared minority reports with their signers, counted apart from the proposals. */
+    minority: reportsAllowed(set, snap)
+      ? set.proposals.filter((p) => !p.parentId && p.state === "open" && p.minorityReport !== undefined && !short.has(p.id))
+      : [],
     inReport: set.config.statuses
       .filter((s) => s.in_package)
       .map((s) => ({ id: s.id, label: s.label, proposals: top.filter((p) => p.status === s.id) }))
@@ -509,7 +566,9 @@ export function publishChecklist(
     unsettled: set.proposals
       .filter((p) => p.parentId && p.state === "open" && inPkg.has(topOf(p).id) && (foldable(p) || !isDecided(set, p)) && !settledByText(p))
       .map((p) => ({ p, parent: topOf(p).id, folds: foldable(p) })),
-    undecided: open.filter((p) => !heldNow(set, p)),
+    undecided: open.filter((p) => !heldNow(set, p) && !notForDecision(set, snap)(p)),
+    /** Minority reports short of signers: publication leaves them out. It warns and stops nothing. */
+    unsigned: snap ? waitingForSigners(snap, set).filter(({ p }) => !inPkg.has(p.id)) : [],
     heldOver: open.flatMap((p) => {
       const to = heldNow(set, p)?.to;
       return to ? [{ p, to }] : [];
@@ -627,7 +686,16 @@ export function diffEditions(older: EditionDoc & EditionExtras, newer: EditionDo
   const cutDropped = appendix(older)
     .filter((c) => !listed.has(c.id))
     .map((c) => c.id);
+  // The newer edition's titles win.
+  const titles: Record<string, string> = Object.fromEntries(
+    [older, newer].flatMap((e) =>
+      [...(e.declined ?? []), ...(e.held ?? []), ...appendix(e).flatMap((c) => [c, ...(c.amendments ?? [])]), ...e.proposals].map(
+        (p): [string, string] => [p.id, p.title],
+      ),
+    ),
+  );
   return {
+    titles,
     added,
     removed,
     changed,
@@ -651,24 +719,32 @@ export function diffEditions(older: EditionDoc & EditionExtras, newer: EditionDo
 /** The change list between two editions, one line each, as the published page and the publish dialog print it. */
 export function changeLines(diff: ReturnType<typeof diffEditions>): string[] {
   const listed = new Set([...diff.heldNew, ...diff.declinedNew]);
+  /** One item's line: its title when an edition has one, so it is not a bare letter. `join` is what stands after a bare one. */
+  const line = (id: string, words: string, join = " ") =>
+    diff.titles[id] ? `#${id} — ${diff.titles[id]}: ${words}` : `#${id}${join}${words}`;
   const lines = [
-    ...diff.added.map((id) => `#${id} added`),
+    ...diff.added.map((id) => line(id, "added")),
     ...diff.removed
       .filter((id) => diff.cut[id] || !listed.has(id))
       .map((id) =>
-        diff.cut[id] === id
-          ? `#${id} removed from the report by placement vote`
-          : diff.cut[id]
-            ? `#${id} left the report with #${diff.cut[id]}`
-            : `#${id} removed`,
+        line(
+          id,
+          diff.cut[id] === id
+            ? "removed from the report by placement vote"
+            : diff.cut[id]
+              ? `left the report with #${diff.cut[id]}`
+              : "removed",
+        ),
       ),
-    ...diff.heldNew.map((id) => `#${id} held over`),
-    ...diff.declinedNew.map((id) => `#${id} not recommended`),
-    ...diff.heldLeft.map((id) => `#${id} no longer held over`),
-    ...diff.declinedLeft.map((id) => `#${id} no longer listed as not recommended`),
-    ...diff.heldChanged.map(({ id, redated }) => (redated ? `#${id} held over to a new date` : `#${id}: its held-over entry changed`)),
-    ...diff.declinedChanged.map(({ id }) => `#${id}: its not-recommended entry changed`),
-    ...diff.changed.map(({ id, reasons }) => `#${id} ${reasons.join(", ")}`),
+    ...diff.heldNew.map((id) => line(id, "held over")),
+    ...diff.declinedNew.map((id) => line(id, "not recommended")),
+    ...diff.heldLeft.map((id) => line(id, "no longer held over")),
+    ...diff.declinedLeft.map((id) => line(id, "no longer listed as not recommended")),
+    ...diff.heldChanged.map(({ id, redated }) =>
+      redated ? line(id, "held over to a new date") : line(id, "its held-over entry changed", ": "),
+    ),
+    ...diff.declinedChanged.map(({ id }) => line(id, "its not-recommended entry changed", ": ")),
+    ...diff.changed.map(({ id, reasons }) => line(id, reasons.join(", "))),
     ...(diff.reordered
       ? [
           [
@@ -678,9 +754,9 @@ export function changeLines(diff: ReturnType<typeof diffEditions>): string[] {
         ]
       : []),
     ...diff.frontMatter.map((label) => `${label} changed`),
-    ...diff.cutNew.filter((id) => !diff.removed.includes(id)).map((id) => `#${id} newly removed from the report`),
-    ...diff.cutChanged.map((id) => `#${id}: the record of its removal from the report changed`),
-    ...diff.cutDropped.map((id) => `#${id} no longer listed as removed`),
+    ...diff.cutNew.filter((id) => !diff.removed.includes(id)).map((id) => line(id, "newly removed from the report")),
+    ...diff.cutChanged.map((id) => line(id, "the record of its removal from the report changed", ": ")),
+    ...diff.cutDropped.map((id) => line(id, "no longer listed as removed")),
   ];
   return lines.length ? lines : ["No report changes"];
 }

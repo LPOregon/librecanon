@@ -10,6 +10,7 @@
   import { restrictTo, selectionForMerge, type Selection } from "../../core/select";
   import type { EditionDoc, SetSnapshot, Snapshot } from "../../core/snapshot";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
+  import { reasonsBeforeChange } from "../../core/report";
 
   const UNCHANGED = "The record changed, but this edition is as you reviewed it. Press Confirm publication again.";
   const NEW_DAY = "The day changed, but this edition is as you reviewed it. Press Confirm publication again.";
@@ -274,6 +275,16 @@
       {/if}
       {#if short.length}
         <p class="help">Not printed as minority reports: {short.map(({ p, needs }) => `#${p.id} ${moreSigners(needs)}`).join(", ")}.</p>
+      {/if}
+      {@const dated = reasonsBeforeChange(set)}
+      {#if dated.length}
+        <p>
+          Reasons written before the committee changed the wording: {#each dated as p, i (p.id)}{i ? ", " : ""}<a
+              href={hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "explanation" })}
+            >
+              #{p.id}
+            </a>{/each}. They print as written unless the chair accepts new text under Report explanation.
+        </p>
       {/if}
     {:else if preview}
       <ul>

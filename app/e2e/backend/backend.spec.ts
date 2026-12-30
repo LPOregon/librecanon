@@ -348,9 +348,9 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await page.reload();
   await page.getByRole("button", { name: "Add my name", exact: true }).click();
   const sign = page.getByRole("dialog", { name: "Add your name to the minority report on #2" });
-  await sign.getByLabel(/Any part of this report you do not agree with/).fill("Except the effective date");
+  await sign.getByLabel(/Anything you want to add, or do not agree with/).fill("Except the effective date");
   await sign.getByRole("button", { name: "Add my name", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Signers" })).toContainText("Reservation: Except the effective date");
+  await expect(page.getByRole("region", { name: "Signers" })).toContainText("Except the effective date");
   await expect(page.getByRole("button", { name: "Withdraw the declaration", includeHidden: true })).toHaveCount(0); // the chair has no say over it
   await as(page, MEMBER_EMAIL);
   await page.reload();
@@ -1514,7 +1514,7 @@ template:
     await expect(reader.locator(".published-edition")).not.toContainText("thirty days");
     await reader.goto(`${live}/compare/2027-final/2027-supplement-1`);
     await expect(reader.getByRole("heading", { name: "Compare editions" })).toBeVisible();
-    await expect(reader.getByText(`#${c} added`, { exact: true })).toBeVisible();
+    await expect(reader.getByText(new RegExp(`^#${c} — .*: added$`))).toBeVisible();
     expect(await reader.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await reader.goto(`${live}/latest`);
     await expect(reader.getByRole("heading", { level: 1, name: "Late supplement" })).toBeVisible();

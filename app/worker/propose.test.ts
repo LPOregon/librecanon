@@ -1379,6 +1379,37 @@ describe("POST /api/proposal/<n>/alternatives", () => {
     expect([await count("proposal_revisions"), await version()]).toEqual([3, v]);
   });
 
+  it("refuses a proposal and anything above or below it as competing versions, filed so or set by the chair", async () => {
+    await seed();
+    await propose();
+    const on = async (text: string, was: string) => [await change("bylaws", text, was)];
+    const [uno, zwei, drei] = ["Uno.", "Zwei.", "Drei."].map((w) => BASE.replace("One.", w)) as [string, string, string];
+    const refused = { error: "related-alternative" };
+    const amend = async (alternatives: string[]) => propose({ parent: 1, changes: await on(zwei, uno), alternatives }, LEE);
+    expect(await json(await amend(["A"]))).toEqual(refused);
+    expect((await amend([])).status).toBe(201);
+    const below = async (alternatives: string[]) => propose({ parent: 2, changes: await on(drei, zwei), alternatives }, LEE);
+    expect(await json(await below(["A"]))).toEqual(refused);
+    expect((await below([])).status).toBe(201);
+    await propose({}, LEE);
+    const rows = await count("proposal_revisions");
+    for (const [n, other] of [
+      [2, "A"],
+      [1, "A.a1"],
+      [1, "A.a1.a1"],
+      [3, "A"],
+      [3, "A.a1"],
+    ] as const) {
+      const res = await relate(n, [other], 1);
+      expect([n, other, res.status, await json(res)]).toEqual([n, other, 409, refused]);
+    }
+    expect(await json(await relate(1, ["B", "A.a1"], 1))).toEqual(refused);
+    expect(await count("proposal_revisions")).toBe(rows);
+    // Another proposal, and another amendment to the same one, still can be.
+    expect((await relate(2, ["B"], 1)).status).toBe(201);
+    expect((await amend(["A.a1"])).status).toBe(201);
+  });
+
   it("refuses anyone but the chair, a stale revision, an unknown or self link, and a decided item", async () => {
     await seed();
     await propose();

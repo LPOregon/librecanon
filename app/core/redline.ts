@@ -43,8 +43,8 @@ export type ParagraphPassage = { edits: number[]; current: string[]; proposed: s
 
 /**
  * A proposal's edits as passages of whole paragraphs, in document order: every edit to one paragraph in one passage, with a new paragraph
- * put in straight after it. A heading change stands alone. `edits` indexes the list given; a lone insertion has `context` in place of `current`,
- * unless another passage changes that paragraph or an earlier one has given it.
+ * put in straight after it. A heading change stands alone. `edits` indexes the list given; an insertion that joins no paragraph has `context`
+ * in place of `current`, unless another passage changes that paragraph or an earlier one has given it.
  */
 export function paragraphPassages(base: string[], edits: Edit[]): ParagraphPassage[] {
   const blank = (from: number, to: number) => !hasWords(base.slice(from, to));
@@ -79,7 +79,7 @@ export function paragraphPassages(base: string[], edits: Edit[]): ParagraphPassa
   const given = new Set<number>();
   return groups.map(({ edits: own, from, to, heading }) => {
     const only = own.length === 1 ? edits[own[0]!]! : undefined;
-    if (only && (heading || only[0] === only[1])) {
+    if (only && (heading || from === to)) {
       const near = only[0] === only[1] && hasWords(only[2]) ? insertionContext(base, only[0]) : null;
       // "Unchanged" would be untrue of a paragraph another passage changes, and would print it twice.
       const changed = near && groups.some((g) => g.edits !== own && near[0] < g.to && near[1] > g.from);
@@ -411,9 +411,14 @@ function addsTo(base: string[], s: Segment): [number, number] | null {
   return isSentence(last) && isSentence(base[start]) && !startsBlock(base[start]!, last) ? paragraphAt(base, start) : null;
 }
 
-/** The adopted paragraph a change is drawn inside: one it adds a sentence to, or one it rewrites or strikes only some sentences of. */
+/** The adopted paragraph a change is drawn inside: one it adds a sentence to, parts in two, or rewrites or strikes only some sentences of. */
 function paragraphOf(base: string[], s: Segment): [number, number] | null {
   const adds = addsTo(base, s);
+  // A blank line put between two of its sentences parts it: drawn inside it, with the sign for the break.
+  if (!adds && s.kind === "edit" && s.base[0] === s.base[1] && !hasWords(s.lines)) {
+    const around = paragraphAt(base, s.base[0]);
+    return around && around[0] < s.base[0] ? around : null;
+  }
   if (adds || s.kind !== "edit" || s.base[0] === s.base[1] || s.lines.some((l) => HEADING_LINE.test(l))) return adds;
   const [start, end] = [s.base[0], struckEnd(base, s)];
   const para = paragraphAt(base, start);
@@ -489,6 +494,10 @@ export function continuedBlocks(base: string[], [from, to]: [number, number], ed
     else out.push({ level, chunks: [chunk] });
     open = !level && !MD_BLOCK.test(line);
   };
+  // Whether adopted sentences stay in this paragraph on either side of a change: a blank line it adds then breaks the paragraph.
+  const kept = (a: number, b: number) =>
+    Array.from({ length: b - a }, (_, k) => a + k).some((n) => !edits.some((e) => e.base[0] <= n && n < e.base[1]));
+  const splits = (s: Applied): Beside => ({ before: kept(from, s.base[0]), after: kept(s.base[1], to) });
   let at = from;
   const adopt = (end: number) => {
     for (; at < end; at++) push({ kind: "adopted", line: at }, base[at]!);
@@ -499,15 +508,18 @@ export function continuedBlocks(base: string[], [from, to]: [number, number], ed
     at = end;
     if (start === end) {
       segment.lines.forEach((line, index) => {
-        if (!line.trim()) open = false;
-        else push({ kind: "added", segment, index, text: line.replace(HEADING, "") }, line, levelOf(line));
+        if (!line.trim()) {
+          const { before, after } = splits(segment);
+          if (open && before && after) push({ kind: "added", segment, index, text: BREAK }, BREAK);
+          open = false;
+        } else push({ kind: "added", segment, index, text: line.replace(HEADING, "") }, line, levelOf(line));
       });
       continue;
     }
     const first = segment.lines[0];
     const last = segment.lines.at(-1);
     if (first !== undefined && !first.trim()) open = false;
-    editBlocks(base.slice(start, end), segment, true)
+    editBlocks(base.slice(start, end), segment, true, splits(segment))
       .flatMap((b) => (b.level ? [b] : paragraphsOf(b.parts)))
       .forEach((b, k) => {
         if (k) open = false;
@@ -655,7 +667,8 @@ export function diffWithBlanks(oldLines: string[], newLines: string[]): DiffPart
 
 /**
  * Display only: where most of a sentence changed, the word diff reads as confetti, so that sentence is drawn as the old one struck
- * and the new one added whole. A sentence that changed by a word or two keeps its word-level marks. Notices and exports keep `diffWithBlanks`.
+ * and the new one added whole. A sentence that changed by a word or two keeps its word-level marks, and so does one that keeps three words or
+ * more in one run at its very start or end, however much of the rest changed. Notices and exports keep `diffWithBlanks`.
  */
 export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[] {
   type Atom = { change: DiffPart["change"]; token: BlankPart; ends: boolean };
@@ -677,11 +690,23 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
     else out.push({ change, tokens: [token] });
   };
   let group: Atom[] = [];
+  // The words left unchanged are one run, of three or more, with nothing changed before it or nothing changed after it.
+  const keepsAnEnd = () => {
+    const same = group.flatMap((a, i) => (a.change === "same" && wordCount(a.token) ? [i] : []));
+    const [first, last] = [same[0], same.at(-1)];
+    if (first === undefined || last === undefined) return false;
+    const changed = (atoms: Atom[]) => atoms.some((a) => a.change !== "same");
+    return (
+      same.reduce((n, i) => n + wordCount(group[i]!.token), 0) >= 3 &&
+      !changed(group.slice(first, last)) &&
+      (!changed(group.slice(0, first)) || !changed(group.slice(last)))
+    );
+  };
   const flush = () => {
     const changed = group.filter((a) => a.change !== "same").reduce((n, a) => n + size(a), 0);
     const total = group.reduce((n, a) => n + size(a) * (a.change === "same" ? 2 : 1), 0);
     const mixed = group.some((a) => a.change === "del") && group.some((a) => a.change === "ins");
-    if (mixed && changed * 2 > total) {
+    if (mixed && changed * 2 > total && !keepsAnEnd()) {
       // Old sentence struck, then new sentence added; unchanged words inside it stay in both.
       for (const a of group) if (a.change !== "ins") push("del", a.token);
       for (const a of group) if (a.change !== "del") push("ins", a.token);
@@ -716,6 +741,80 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
   return out;
 }
 
+/** How many words a piece of a redline holds; a blank stands for one. */
+const wordCount = (t: BlankPart): number => ("text" in t ? (t.text.match(/[\p{L}\p{N}]+(?:['’.,-][\p{L}\p{N}]+)*/gu)?.length ?? 0) : 1);
+
+/** The sign for a paragraph break: a blank line has no words to strike or underline. */
+export const BREAK = "¶";
+/** Whether an adopted sentence that stays runs on into the first line of a change, or on from its last. */
+type Beside = { before: boolean; after: boolean };
+
+/** `Beside` for the change of `lines[start, end)`: a heading, a blank line, a list item or a bullet runs on into nothing. */
+export const besideOf = (lines: string[], [start, end]: readonly [number, number]): Beside => ({
+  before: isSentence(lines[start - 1]) && !MD_BLOCK.test(lines[start - 1]!),
+  after: isSentence(lines[end]) && !startsBlock(lines[end]!),
+});
+
+/**
+ * `sentenceDiff`, with `BREAK` where the change puts a paragraph break between words that stay and stood in one paragraph (added), or takes
+ * out the one between words that stood in two (struck). A paragraph new or struck as a whole, a list item and a heading are seen without it.
+ */
+export function markedDiff(oldLines: string[], newLines: string[], beside: Beside = { before: false, after: false }): DiffPart[] {
+  const parts = sentenceDiff(oldLines, newLines);
+  if ([...oldLines, ...newLines].some((l) => HEADING_LINE.test(l))) return parts;
+  const pieces = parts.flatMap(({ change, tokens }) =>
+    tokens.flatMap((token) =>
+      ("text" in token ? (token.text.match(/\n|[^\n]+/g) ?? []).map((text) => ({ text })) : [token]).map((t: BlankPart) => ({
+        change,
+        token: t,
+      })),
+    ),
+  );
+  const hasWord = (t: BlankPart) => !("text" in t) || t.text.trim() !== "";
+  // One side's paragraph breaks: `pos` is the piece that is the blank line, `after` the last piece with words before it (-1: none).
+  const breaksOf = (lines: string[], other: "del" | "ins"): Array<{ pos: number; after: number }> => {
+    const found: Array<{ pos: number; after: number }> = [];
+    let after = -1;
+    let line = 0;
+    const blankAt = (pos: number) => {
+      const next = lines.slice(line).find((l) => l.trim());
+      const before = lines.slice(0, line).findLast((l) => l.trim());
+      if (!lines[line]?.trim() && found.at(-1)?.after !== after && !startsBlock(next ?? "", before)) found.push({ pos, after });
+    };
+    pieces.forEach(({ change, token }, i) => {
+      if (change === other) return;
+      if ("text" in token && token.text === "\n") {
+        blankAt(i);
+        line++;
+      } else if (hasWord(token)) after = i;
+    });
+    if (lines.length) blankAt(pieces.length - 0.5); // an empty last line has no newline of its own
+    return found;
+  };
+  const [was, now] = [breaksOf(oldLines, "ins"), breaksOf(newLines, "del")];
+  const stay = pieces.flatMap((p, i) => (p.change === "same" && hasWord(p.token) ? [i] : []));
+  const ends = [...(beside.before ? [-1] : []), ...stay, ...(beside.after ? [pieces.length] : [])];
+  const marks = new Map<number, "del" | "ins">();
+  ends.slice(1).forEach((to, k) => {
+    const [struck, added] = [was, now].map((side) => side.filter(({ pos }) => pos > ends[k]! && pos < to)) as [typeof was, typeof now];
+    if (!struck.length) for (const { after } of added) marks.set(after, "ins");
+    if (!added.length) for (const { after } of struck) marks.set(after, "del");
+  });
+  if (!marks.size) return parts;
+  const out: DiffPart[] = [];
+  const push = (change: DiffPart["change"], token: BlankPart) => {
+    const last = out.at(-1);
+    if (last?.change === change) last.tokens.push(token);
+    else out.push({ change, tokens: [token] });
+  };
+  if (marks.has(-1)) push(marks.get(-1)!, { text: BREAK });
+  pieces.forEach((p, i) => {
+    push(p.change, p.token);
+    if (marks.has(i)) push(marks.get(i)!, { text: ` ${BREAK}` });
+  });
+  return out;
+}
+
 /**
  * Display only: changes with nothing but spaces between them are one change, so "to vote as" → "members when they" reads as the old words
  * struck and then the new ones, not word by word in turn. `together` keeps changes with different owners apart.
@@ -744,21 +843,42 @@ export function gathered<T extends DiffPart>(parts: T[], together: (a: T, b: T) 
   return out;
 }
 
-/** Display only (apply after `sentenceDiff`): a struck run followed straight away by an added one gets a real space between them, so copied or read-out text is not "fourthree". */
+/** Display only (apply after `sentenceDiff`): a struck run followed straight away by an added one gets a real space between them, so copied or read-out text is not "fourthree".
+ *  Added punctuation belongs to the word before it and gets none: a space both runs end in follows them once ("home and, a", not "home and , a"). */
 export function separated(parts: DiffPart[]): DiffPart[] {
-  return parts.flatMap((p, i) =>
-    p.change === "del" && parts[i + 1]?.change === "ins" ? [p, { change: "same" as const, tokens: [{ text: " " }] }] : [p],
-  );
+  const space: DiffPart = { change: "same", tokens: [{ text: " " }] };
+  const trimmed = ({ change, tokens }: DiffPart): DiffPart => ({
+    change,
+    tokens: tokens.map((t, i) => (i === tokens.length - 1 && "text" in t ? { text: t.text.slice(0, -1) } : t)),
+  });
+  const out: DiffPart[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const [p, next] = [parts[i]!, parts[i + 1]];
+    if (p.change !== "del" || next?.change !== "ins") out.push(p);
+    else if (!/^[.,;:!?)”’]/.test(textOf(next.tokens))) out.push(p, space);
+    else {
+      const both = / $/.test(textOf(p.tokens)) && / $/.test(textOf(next.tokens));
+      out.push(...(both ? [trimmed(p), trimmed(next), space] : [p, next]));
+      i++;
+    }
+  }
+  return out;
 }
 
-/** The sentences (lines) of a passage that differ, one redline each; where the count changes, one for the run. */
+/** The sentences (lines) of a passage that differ, one redline each; where the count or a paragraph break changes, one for the run. */
 export function changedSentences(oldLines: string[], newLines: string[]): DiffPart[][] {
   return editsOf(oldLines, newLines)
     .flatMap(([start, end, rep]) => {
       const old = oldLines.slice(start, end);
-      return old.length === rep.length
+      const beside = besideOf(oldLines, [start, end]);
+      // A break alone is shown between the sentences it parts or joins.
+      if (!hasWords(old) && !hasWords(rep) && beside.before && beside.after) {
+        const [before, after] = [oldLines[start - 1]!, oldLines[end]!];
+        return [markedDiff([before, ...old, after], [before, ...rep, after])];
+      }
+      return old.length === rep.length && old.every((line, i) => !line.trim() === !rep[i]!.trim())
         ? old.map((line, i) => separated(sentenceDiff([line], [rep[i]!])))
-        : [separated(sentenceDiff(old, rep))];
+        : [separated(markedDiff(old, rep, beside))];
     })
     .filter((parts) => parts.some((p) => p.change !== "same" && p.tokens.some((t) => "blank" in t || t.text.trim() !== "")));
 }
@@ -918,8 +1038,8 @@ export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
 }
 
 /** Keep marker ownership on the new text of a redline, even when one name occurs multiple times. */
-export function editBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>, joined = false): PassageBlock[] {
-  const blocks = passageBlocks(old, edit.lines, joined) ?? [{ level: 0, parts: sentenceDiff(old, edit.lines) }];
+export function editBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>, joined = false, beside?: Beside): PassageBlock[] {
+  const blocks = passageBlocks(old, edit.lines, joined) ?? [{ level: 0, parts: markedDiff(old, edit.lines, beside) }];
   if (!edit.blankOwners) return blocks;
   const owners = edit.blankOwners.flat();
   let occurrence = 0;

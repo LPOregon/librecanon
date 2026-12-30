@@ -221,6 +221,28 @@ describe("restore", { timeout: 60_000 }, () => {
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
   });
 
+  it("round trip of a database people worked in for a year (fixtures/larkspur-closed-2028.sql)", async () => {
+    await t.reset();
+    const rows = read("fixtures/larkspur-closed-2028.sql").split("\n"); // one statement a line
+    await t.db.batch(rows.filter((line) => line && !line.startsWith("--")).map((line) => t.db.prepare(line)));
+    await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
+    const before = await snapshot();
+    const archive = await exported();
+    await t.reset();
+    await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
+    const res = await restore(archive);
+    expect([res.status, await res.text()]).toEqual([201, expect.any(String)]);
+    expect(JSON.stringify({ ...(await snapshot()), revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
+    const again = await exported();
+    // The order of rows is the database's own.
+    const sorted = (a: object) =>
+      Object.entries({ ...a, exportedAt: 0, instanceSettings: 0 }).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? v.map((r) => JSON.stringify(r)).sort() : v,
+      ]);
+    expect(sorted(again)).toEqual(sorted(archive));
+  });
+
   const staged = (archive: unknown) =>
     restoreBackup(new File([JSON.stringify(archive)], "backup.json"), false, new AbortController().signal, (input, init) =>
       call(String(input), JSON.parse(String(init?.body)), ROOT),

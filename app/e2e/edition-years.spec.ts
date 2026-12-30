@@ -278,7 +278,7 @@ test("a hold that ends while the dialog is open is named before the edition can 
   const { dialog, confirm } = await openPublish(page);
   await page.clock.setFixedTime(new Date("2027-01-12T12:00:00"));
   await confirm.click();
-  await expect(dialog.getByRole("listitem").filter({ hasText: "#3 no longer held over" })).toBeVisible();
+  await expect(dialog.getByRole("listitem").filter({ hasText: /#3 — .*: no longer held over/ })).toBeVisible();
   await expect(dialog).toContainText("The day changed while you were reviewing it.");
   await expect(dialog.getByText(NEW_DAY)).toHaveCount(0);
   await expect(confirm).toBeDisabled();
@@ -315,7 +315,7 @@ test("a block raised by a re-read stands through a hand pick after the record is
   });
   const writes = await mockWrites(page);
   const { dialog, confirm } = await openPublish(page);
-  const held = dialog.getByRole("listitem").filter({ hasText: "#3 held over" });
+  const held = dialog.getByRole("listitem").filter({ hasText: /#3 — .*: held over/ });
   const refocus = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
   reads = "held";
   await refocus();

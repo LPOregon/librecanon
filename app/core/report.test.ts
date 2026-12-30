@@ -25,6 +25,10 @@ import {
   reportList,
   publicationFieldProblems,
   standingOf,
+  alsoLine,
+  changeLines,
+  reasonsBeforeChange,
+  reserveLine,
 } from "./report";
 
 const birthdayParty = (): SetSnapshot =>
@@ -634,8 +638,8 @@ describe("published packets", () => {
     const p = recommended("2", 2, "", {
       edits: {
         [doc(s)]: [
-          [3, 3, ["New rule.", ""]],
-          [5, 5, ["New rule."]],
+          [4, 4, ["New rule.", ""]],
+          [6, 6, ["", "New rule."]],
         ],
       },
     });
@@ -839,7 +843,7 @@ describe("publishChecklist", () => {
     expect(run(set, { a: { n: "1" } }).blanks).toEqual([]);
     expect(run(set, { a: { n: "invented" } }).blanks.map((b) => b.names)).toEqual([["n (Amount)"]]);
   });
-  it("counts a minority report as still to decide once it has its signers, or where the set bars them", () => {
+  it("counts a signed minority report apart, never as still to decide, unless the set bars them", () => {
     const snap = { minorityReport: { allowed: true, minSigners: 1 } } as unknown as Snapshot;
     const report = (signers: { name: string }[]) => mk(s, "m", 3, "M", { minorityReport: { for: "a", declaredAt: "2026-11-20", signers } });
     const undecided = (set: SetSnapshot) => [
@@ -848,9 +852,18 @@ describe("publishChecklist", () => {
     ];
     const filed = (signers: { name: string }[]) => withProposals(s, [inPkg("a", 1), report(signers)]);
     expect(undecided(filed([]))).toEqual([[], []]);
-    expect(undecided(filed([{ name: "Ada" }]))).toEqual([["m"], ["m"]]);
+    expect(undecided(filed([{ name: "Ada" }]))).toEqual([[], []]);
+    expect(standingOf(filed([{ name: "Ada" }]), undefined, snap).minority.map((p) => p.id)).toEqual(["m"]);
+    expect(standingOf(filed([]), undefined, snap).minority).toEqual([]);
     const barred = filed([]);
     expect(undecided({ ...barred, config: { ...barred.config, minority_report: { allowed: false } } })).toEqual([["m"], ["m"]]);
+  });
+  it("names a minority report short of signers, with how many it needs, and stops nothing for it", () => {
+    const snap = { minorityReport: { allowed: true, minSigners: 2 } } as unknown as Snapshot;
+    const report = mk(s, "m", 3, "M", { minorityReport: { for: "a", declaredAt: "2026-11-20", signers: [{ name: "Ada" }] } });
+    const list = run(withProposals(s, [inPkg("a", 1), report]), {}, undefined, snap);
+    expect(list.unsigned.map((x) => [x.p.id, x.needs])).toEqual([["m", 1]]);
+    expect(list.undecided).toEqual([]);
   });
   it("lists open amendments and top-level proposals the package leaves undecided, and no decided package item", () => {
     const set = withProposals(s, [
@@ -918,4 +931,71 @@ it("keeps in a frozen edition that an earlier decision said what became of its a
   if (!frozen.ok) throw new Error(JSON.stringify(frozen.problems));
   const item = frozen.payload.proposals[0]!;
   expect(editionDecisionLines(item, item.statusHistory[0]!)[0]).toContain("without objection · with its amendments");
+});
+
+describe("what an item says beside itself", () => {
+  const s = birthdayParty();
+  const status = s.config.statuses.find((x) => x.in_package)!.id;
+  s.config.statuses.push({ id: "declined", label: "Declined", applies_to: ["proposal"], decided: true });
+  const decided = (id: string, number: number, text: string, as = status, extra: Partial<SnapProposal> = {}) =>
+    recommend(mk(s, id, number, text, { considerationHistory: [], behind: undefined, ...extra }), as);
+
+  it("names the other recommended proposals that change the same provision", () => {
+    const set = withProposals(s, [decided("a", 1, "A"), decided("b", 2, "B"), decided("c", 3, "C", "declined")]);
+    expect(alsoLine(set, set.proposals[0]!)).toMatch(/^Also changes this \w+: #b\.$/);
+    // Where the item names its competing versions itself, they are not named again.
+    const rivals = withProposals(s, [decided("a", 1, "A", status, { alternatives: ["b"] }), decided("b", 2, "B")]);
+    expect(alsoLine(rivals, rivals.proposals[0]!)).toMatch(/#b\.$/);
+    expect(alsoLine(rivals, rivals.proposals[0]!, { rivals: false })).toBeUndefined();
+    const alone = withProposals(s, [decided("a", 1, "A"), decided("c", 3, "C", "declined")]);
+    expect(alsoLine(alone, alone.proposals[0]!)).toBeUndefined();
+  });
+
+  it("says which recommended proposal a declined one was a competing version of", () => {
+    const set = withProposals(s, [decided("w", 1, "W"), decided("q", 2, "Q", "declined", { alternatives: ["w"] })]);
+    expect(notRecommended(set).map((x) => [x.p.id, x.competes])).toEqual([["q", ["w"]]]);
+  });
+
+  it("words a vote to hear an item only if there is time with its own count", () => {
+    const vote = { id: "1", decision: "d", question: "Hear it last?", placement: "reserve" as const, boundRev: 1, by: "Chair" };
+    expect(reserveLine({ ...vote, carried: true, date: "2026-12-30", tally: { yes: 7, no: 1, abstain: 0 } })).toBe(
+      "Only if there is time · carried, 7 yes, 1 no, 0 abstain · 30 Dec 2026",
+    );
+    expect(reserveLine({ ...vote, carried: false })).toBe("Only if there is time · did not carry");
+  });
+
+  it("lists the items whose explanation was written before the committee changed their wording", () => {
+    const why = s.config.template.find((t) => t.role === "rationale")!.heading;
+    const body = [{ heading: why, text: "The committee should choose." }];
+    const agreed = [{ id: "g", action: "agree" as const, boundRev: 2, fromRev: 1, by: "Chair", date: "2026-12-30" }];
+    const item = (extra: Partial<SnapProposal>) => decided("a", 1, "A", status, { body, ...extra });
+    const listed = (p: SnapProposal, more: SnapProposal[] = []) => reasonsBeforeChange(withProposals(s, [p, ...more])).map((x) => x.id);
+    expect(listed(item({}))).toEqual([]);
+    expect(listed(item({ considerationHistory: agreed, wordingRevision: 2 }))).toEqual(["a"]);
+    // The author has saved wording since, with the explanation in front of them.
+    expect(listed(item({ considerationHistory: agreed, wordingRevision: 3 }))).toEqual([]);
+    expect(listed(item({}), [mk(s, "a.a1", 2, "B", { parentId: "a", state: "closed", folded: true })])).toEqual(["a"]);
+    const p = item({ considerationHistory: agreed, wordingRevision: 2 });
+    const [decision] = p.statusHistory;
+    const accepted = { id: "1", heading: why, text: "Chosen: 21.", decision: decision!.id, revision: decision!.boundRev! };
+    expect(
+      listed({ ...p, rationales: [{ ...accepted, acceptedBy: "Chair", acceptedAt: "2026-12-30", submittedBy: "Chair" } as never] }),
+    ).toEqual([]);
+  });
+
+  it("names each item in the change list by its title", () => {
+    const edition = (ids: string[]) =>
+      ({
+        package: ids,
+        documents: [],
+        proposals: ids.map((id) => ({ id, title: `Title of ${id}`, edits: {}, body: [], statusHistory: [], blanks: {} })),
+      }) as unknown as EditionDoc;
+    const older = { ...edition(["A"]), declined: [] };
+    const newer = { ...edition(["B"]), declined: [{ id: "Q", title: "Sixty days", statusLabel: "Declined" }] };
+    expect(changeLines(diffEditions(older, newer))).toEqual([
+      "#B — Title of B: added",
+      "#A — Title of A: removed",
+      "#Q — Sixty days: not recommended",
+    ]);
+  });
 });

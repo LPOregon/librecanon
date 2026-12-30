@@ -47,9 +47,19 @@ async function fetchKeys(teamDomain: string): Promise<AccessKey[]> {
   return cached.keys;
 }
 
+// An unknown key id asks for the keys again at most this often: whoever asks, the answer is kept for everyone.
+const KEYS_RETRY_MS = 30_000;
+const KEYS_FAILED_MS = 3_000; // after a fetch that brought nothing
+let refreshed: { at: number; from: string } | null = null;
+
 async function signingKeys(teamDomain: string, refresh: boolean): Promise<AccessKey[]> {
-  if (!refresh && cached && cached.from === teamDomain && Date.now() - cached.at < KEYS_TTL_MS) return cached.keys;
+  const held = cached?.from === teamDomain && Date.now() - cached.at < KEYS_TTL_MS ? cached.keys : null;
+  if (!refresh && held) return held;
   const joined = loading?.from === teamDomain ? loading : null;
+  if (refresh && !joined) {
+    if (held && refreshed?.from === teamDomain && Date.now() - refreshed.at < KEYS_RETRY_MS) return held;
+    refreshed = { at: Date.now(), from: teamDomain };
+  }
   if (joined) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const giveUp = new Promise<AccessKey[]>((resolve) => {
@@ -64,7 +74,11 @@ async function signingKeys(teamDomain: string, refresh: boolean): Promise<Access
       clearTimeout(timer);
     }
   }
-  const mine = { from: teamDomain, keys: fetchKeys(teamDomain).finally(() => void (loading === mine && (loading = null))) };
+  const fetched = fetchKeys(teamDomain).catch((e: unknown) => {
+    if (refreshed?.from === teamDomain) refreshed.at = Date.now() - KEYS_RETRY_MS + KEYS_FAILED_MS;
+    throw e;
+  });
+  const mine = { from: teamDomain, keys: fetched.finally(() => void (loading === mine && (loading = null))) };
   loading = mine;
   return mine.keys;
 }
@@ -102,7 +116,10 @@ function denyFraming(res: Response): Response {
 export function createWorker(accessFetch?: typeof fetch, schemaIds: string[] = BUILT_SCHEMA_IDS) {
   return {
     async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
-      return denyFraming(await route(request, env, ctx, accessFetch, schemaIds));
+      const res = denyFraming(await route(request, env, ctx, accessFetch, schemaIds));
+      // No other site's page may load an answer of the API as a picture, a script or a frame (SPEC §10).
+      if (new URL(request.url).pathname.startsWith("/api/")) res.headers.set("cross-origin-resource-policy", "same-origin");
+      return res;
     },
     /** Daily: an abandoned restore upload holds a whole archive (fingerprints, committee-only text), so it is dropped once it expires. */
     async scheduled(_event: unknown, env: Env): Promise<void> {

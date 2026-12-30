@@ -174,6 +174,8 @@ test("competing versions are chosen from proposals that change the same place, a
     ["closed", [[2, 3, ["Books are gone."]]], { state: "closed" }],
   ]);
   expect(competingChoices(set, set.proposals[0]!, ["ticked"]).map((x) => x.id)).toEqual(["same-plank", "ticked"]);
+  // What an amendment amends is no version competing with it.
+  expect(competingChoices(set, set.proposals[4]!, []).map((x) => x.id)).toEqual(["1"]);
   // Two new planks at the same point compete for that place, whatever each calls itself.
   const added = planks([
     ["1", [[7, 7, ["### Trees", "Plant them."]]]],

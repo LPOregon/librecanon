@@ -157,6 +157,7 @@
       Export backup (.json.gz)
     </button>
   </div>
+  <p class="meta">To read the committee’s work, use “Download full record” on Reports.</p>
   <div class="fields">
     <label class="field">
       Restore from a backup <input

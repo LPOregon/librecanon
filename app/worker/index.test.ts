@@ -180,6 +180,25 @@ describe("framing", () => {
     expect(await responses.at(-1)!.text()).toBe("record");
   });
 
+  it("answers of the API say they are for this site only; static files say nothing of it", async () => {
+    await join();
+    const policy = async (path: string, token?: string) =>
+      (await worker.fetch(request(path, token), env())).headers.get("cross-origin-resource-policy");
+    const token = await sign();
+    for (const path of ["/api/snapshot", "/api/version", "/api/health", "/api/nowhere"]) {
+      expect(await policy(path, token), path).toBe("same-origin");
+      expect(await policy(path), path).toBe("same-origin");
+    }
+    expect(await policy("/index.html")).toBeNull();
+  });
+
+  it("the page's own policy names where forms may go and allows no base address", () => {
+    const csp = /Content-Security-Policy" content="([^"]*)"/.exec(readFileSync(resolve(import.meta.dirname, "../index.html"), "utf8"))![1];
+    expect(csp).toBe(
+      "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'",
+    );
+  });
+
   it("static files, which never reach the Worker, get the same from public/_headers", () => {
     const rules = readFileSync(resolve(import.meta.dirname, "../public/_headers"), "utf8");
     expect(rules).toMatch(/^\/\*\r?$/m);
@@ -492,6 +511,55 @@ describe("refreshing the Access signing keys", () => {
     const results = await Promise.all(Array.from({ length: 6 }, () => asMember(domain, rotated.privateKey, "rot")));
     expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
     expect(certs).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the keys again at most once in a while for ids it does not know, and what it fetched then serves a member", async () => {
+    await join();
+    const domain = "https://unknown.cloudflareaccess.com";
+    expect((await asMember(domain)).status).toBe(200);
+    const rotated = await keyPair();
+    const rotatedJwk = { ...(await crypto.subtle.exportKey("jwk", rotated.publicKey)), kid: "rot" } as JsonWebKey;
+    certs.mockClear().mockImplementation(async () => Response.json({ keys: [jwk, rotatedJwk] }));
+    for (const kid of ["a", "b", "c"]) expect((await asMember(domain, signing, kid)).status).toBe(401);
+    expect(certs).toHaveBeenCalledTimes(1);
+    // The keys that request brought are kept: a member signed in under the new one is let in without another fetch.
+    expect((await asMember(domain, rotated.privateKey, "rot")).status).toBe(200);
+    expect(certs).toHaveBeenCalledTimes(1);
+    // Later an unknown id may ask again.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+    try {
+      expect((await asMember(domain, signing, "d")).status).toBe(401);
+      expect((await asMember(domain, signing, "e")).status).toBe(401);
+      expect(certs).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("keeps the keys it has when asking again fails, and does not ask on every request", async () => {
+    await join();
+    const domain = "https://unanswered.cloudflareaccess.com";
+    expect((await asMember(domain)).status).toBe(200);
+    certs.mockClear().mockRejectedValue(new Error("network"));
+    expect((await asMember(domain, signing, "a")).status).toBe(503);
+    expect((await asMember(domain, signing, "b")).status).toBe(401);
+    expect((await asMember(domain)).status).toBe(200);
+    expect(certs).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again a few seconds after a fetch that failed, not half a minute", async () => {
+    await join();
+    const domain = "https://back-soon.cloudflareaccess.com";
+    expect((await asMember(domain)).status).toBe(200);
+    certs.mockClear().mockRejectedValueOnce(new Error("network"));
+    expect((await asMember(domain, signing, "a")).status).toBe(503);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 4_000);
+    try {
+      expect((await asMember(domain, signing, "a")).status).toBe(401);
+      expect(certs).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("lets a waiting request fetch for itself when the fetch it joined never finishes (its own request was cancelled)", async () => {

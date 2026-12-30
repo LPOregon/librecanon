@@ -591,7 +591,7 @@ test("More downloads the adopted text for Word", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await openMore(page);
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download (Word)" }).click();
+  await page.getByRole("button", { name: "Download adopted text (Word)" }).click();
   expect((await download).suggestedFilename()).toBe("bylaws.docx");
 });
 

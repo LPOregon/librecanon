@@ -394,7 +394,7 @@ async function combined(page: Page, sel: string[]) {
 type Got = { role: Who; screen: string; name: string; kind: "docx" | "txt" | "md"; paras: { heading: boolean; text: string }[]; on: Seen };
 const downloads: Got[] = [];
 const DOWNLOADS =
-  /^(Markdown|Plain text|Word|Download \((Markdown|Word)\)|Download interim report \(\.docx\)|Download full record \(\.zip\))$/;
+  /^(Markdown|Plain text|Word|Download \(Markdown\)|Download adopted text \(Word\)|Download interim report \(\.docx\)|Download full record \(\.zip\))$/;
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
 const docxParas = (xml: string) =>
   xml.split("</w:p>").map((p) => ({

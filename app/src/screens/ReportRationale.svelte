@@ -141,7 +141,7 @@
       Report explanation
     </h2>
     <p class="meta no-print">
-      What the Report prints under each explanation heading. Text accepted after the vote does not change the wording that was voted on.
+      The author or the chair adds text; the chair accepts it, and the Report prints it. The voted wording does not change.
     </p>
     {#each headings as heading (heading)}
       {@const used = applied.find((r) => r.heading === heading)}
@@ -190,7 +190,7 @@
             oninput={(e) => (drafts = { ...drafts, [heading]: e.currentTarget.value })}></textarea>
           <span class="help">
             {view?.canAccept
-              ? "It is listed above with your name; as chair you can then accept it for the Report."
+              ? "Once sent, it is listed above with your name, and you can accept it for the Report."
               : "The committee sees it with your name. The chair accepts one as written."} To change the voted wording, amend or undo the decision
             on the proposal instead. {#if redacted}
               The Report hides names on this site, but a name or email address you type here stays visible.{/if}

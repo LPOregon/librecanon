@@ -720,8 +720,8 @@ exclusively by the Worker after verifying the caller's Cloudflare Access JWT and
 
   **The Proposal screen lists every revision of the wording since filing** (rev, date, editor, with "View
   wording" opening the comparison with the revision before it) on request, from `GET
-  /api/proposal-wording?revisions=1&set=&number=` (the open read, §10, same visibility gate, `private,
-  no-store`); revisions before filing stay committee-only (§20) and `redacted` shows the editor as "Committee
+  /api/proposal-wording?revisions=1&set=&number=` (the open read, §10, same visibility gate and edge cache, §7);
+  revisions before filing stay committee-only (§20) and `redacted` shows the editor as "Committee
   member".
 - **Drafting and formal consideration.** The author may freely revise or withdraw a circulating draft
   (`lock_state = 'draft'`); informal discussion alone does not freeze it. When a revision is formally put
@@ -1022,11 +1022,12 @@ links back to the text, where the bar is.
     minority report (§18). Reports lists it under "Minority reports waiting for signers", the publish dialog
     names it under what is not printed, and the Word report and full record print its reasons under that
     heading. It is not put to a decision: it is not on the meeting's agenda, counted as still to decide or
-    listed as a proposal with no recorded decision (one with its signers is, like any other proposal, until a
-    decision stands). A withdrawn one is not listed against the decision it answered.
+    listed as a proposal with no recorded decision. Nor is one with its signers, unless its vote is open: it is
+    theirs, not the committee's. One that asks for its own proposal's adoption stays. A withdrawn one is not
+    listed against the decision it answered.
   - **In the reports** a minority report is printed in its own section, "Minority reports", after the package,
-    not inline, with its signers one to a line, each signer's reservation beside their name ("Name ·
-    Reservation: …", 51:71; on a redacted record the name is "Committee member"). It is never presented as a
+    not inline, with its signers one to a line, each signer's own line beside their name ("Name · their words",
+    51:71; on a redacted record the name is "Committee member"). It is never presented as a
     report of the committee (a committee report contains only what the committee agreed, 51:2); the
     committee's proposal carries a line pointing to it ("Minority report: #X", or "Minority reports: #X, #Y"
     for several, §18).
@@ -1108,7 +1109,9 @@ note?, was?}`:
 - **When things change:** if the decision answered is reconsidered, the declaration and signatures stay, the
   page notes "The decision it answered was reopened", signing stays open, and it answers whatever decision is
   next recorded. If the minority report is withdrawn or folded, new signatures stop, existing ones stay shown,
-  and unsign and undeclare still work.
+  and unsign and undeclare still work while the cycle is open. Once its cycle is closed, both are refused (`409
+  closed`) whatever its state, checked again in the batch, and the page offers neither: who signed what was
+  printed stays.
 - **Imports:** a seed may declare (`minority_report: { for }`, a top-level proposal of the same seed that is
   not itself declared) with no declarer; every signature is made in the app. A restore holds declarations to
   the same rules.
@@ -1130,7 +1133,8 @@ note?, was?}`:
     offers no **Fold in** in any of these cases (**The chair's step**, above).
   - An amendment decided against does not block: it stays as recorded under the folded amendment, as it does
     under a withdrawn one, and neither its vote nor its decision can be reopened once an amendment or proposal
-    above it is folded, withdrawn or closed (`409 parent-closed`).
+    above it is folded, withdrawn or closed (`409 parent-closed`). A fold whose result passes the line limit
+    (§6) is refused `413 too-many-lines`.
   - An amendment written on an earlier revision of the parent is rebased onto the parent's current text as it
     is folded (a decided amendment is locked, so Update could not do it); `409 fold-conflict` if the two
     overlap.
@@ -1211,6 +1215,8 @@ note?, was?}`:
     back, so it names the revision they were read at, and one from a browser that has not read the change is
     refused `409 stale-revision`. The snapshot's `wordingFrom` is the oldest revision that reads the same: a
     draft is kept under it. Sending the alternatives already recorded writes nothing.
+    A proposal it amends, at any depth, and an amendment to it, at any depth, are not competing versions of it:
+    naming one is refused `409 related-alternative`.
   - **On the page.** A proposal page's **Competing versions** section, under its wording, shows those declared
     on either side, each with its own wording; a minority report answering it and, on a minority report, the
     proposal it answers are listed apart under **Minority report**. A hard conflict is said under the page's
@@ -1494,6 +1500,10 @@ Combined summary name both sources and ask the member to review the sentence.
 - Deleted words are struck through (`--del-fg` on `--del-bg`) and inserted words underlined
   (`--ins-fg` on `--ins-bg`), meeting WCAG AA in both themes (§8, DESIGN.md §3); struck text
   precedes added text where they meet, and strike/underline carry the meaning in print.
+- A sentence more than half changed is struck and added whole, unless the words left unchanged are one run of
+  three or more at its very start or end: then it keeps word marks. Added punctuation stands against the word
+  before it. A paragraph break a change puts between sentences that stay, or takes out from between them, is
+  drawn as "¶", added or struck. Display only: the merge is untouched.
 - Screen readers hear "Deleted:" and "Inserted:" before each struck or inserted run. This text is
   generated by CSS (`del::before`, `ins::before` in `ui.css`), so it is visually hidden and left
   out of copy and paste; print omits it, since strike and underline carry the meaning there.
@@ -1561,8 +1571,10 @@ or events.
   - `redacted` strips structured identity server-side, before serialization: proposal authors, commenters,
     recorders of statuses, placement votes and corrections, acceptors of rationales, minority-report declarers
     and signers, and roll-call voters. A signer's reservation is free prose and stays.
-  - Snapshots and editions are cached in Cloudflare's edge `caches.default`, keyed by engine version, snapshot
-    and edition format versions, visibility and `data_version` (editions add set and slug). Between writes a
+  - Snapshots, editions and the open wording reads are cached in Cloudflare's edge `caches.default`, keyed by
+    engine version, snapshot and edition format versions, visibility and `data_version` (editions add set and
+    slug, wording reads the set, number and revisions). An edition or revision that does not exist is answered
+    `404` from the same cache. Between writes a
     public read therefore costs **one D1 row read** (`instance_settings`, to learn `visibility` and
     `data_version`) and no more.
   - Browsers receive `Cache-Control: no-cache` with an `ETag` (a revalidating `If-None-Match` answers `304`),
@@ -1788,8 +1800,8 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
    - `id INTEGER PRIMARY KEY AUTOINCREMENT` is the only handle the browser gets. An id is never given to a
      later person, so a stale roster page cannot act on someone new. A restore keeps the archive's ids (a
      positive whole number, none twice), and a person added afterwards is still given a higher one.
-   - `fingerprint TEXT NOT NULL UNIQUE` is the 64-char hex HMAC-SHA-256 of the lower-cased email under
-     `env.FINGERPRINT_KEY`, the key `member_roles` joins on; **raw email is never stored in D1**.
+   - `fingerprint TEXT NOT NULL UNIQUE` is the 64-char hex HMAC-SHA-256 of the email, with A to Z lower-cased
+     (§10), under `env.FINGERPRINT_KEY`, the key `member_roles` joins on; **raw email is never stored in D1**.
    - `name` (validated by `isSafeName`, §10), `admin` (`0 | 1`), `created_at`, `founding` (the founding-chair
      grant, §10: `NULL`, empty or a set id).
 6. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role`
@@ -2374,7 +2386,7 @@ one not on the list), forgets that selection and the Proposals list's search and
    - **View switch.** **With proposed changes** (the default) and **Adopted text only**
      (`view=adopted`); **Report** beside it is a link to the set's reports. Adopted text only draws no suggested
      wording and no open counts in Contents; comments stay. **Copy link** keeps the view. Printing shows the
-     adopted wording. Under **More**: **Download (Markdown)**, **Download (Word)** and **Print the adopted text**.
+     adopted wording. Under **More**: **Download (Markdown)**, **Download adopted text (Word)** and **Print the adopted text**.
      Where the set has two to four documents, the switch between them is a row of buttons before Contents in the tab
      order.
    - **Notes.** Each drawn proposal has a note beside the passage it changes (under the paragraph
@@ -2452,8 +2464,9 @@ one not on the list), forgets that selection and the Proposals list's search and
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest of the current year; `#/<set>/reports/compare/<older>/<newer>` compares
    two (**Compare editions**, chosen from the published editions). Reports is the **official-package hub** (#26) and is
-   always in the navigation, including before the first edition. The screen makes no request of its own: it renders
-   the snapshot the reader already holds (§20).
+   always in the navigation, including before the first edition. The screen reads the record again while it is
+   open, as the Proposals list does (§9), and once more before each download; it sends nothing else (§20). Its
+   heading names the set.
    - **Live draft.** Without an edition in the address it shows the live draft preview for the effective
      package (§5): a **Report** / **Notice** / **Full text as amended (unofficial)** switch, with Print, under a
      "Live draft from the current record — not a published edition." line, which links to the latest edition once
@@ -2477,6 +2490,8 @@ one not on the list), forgets that selection and the Proposals list's search and
        (`toDecide`, `core/meeting.ts`): "3 still to decide, and 2 amendments"; with none left, "nothing left to
        decide", or "nothing else to decide" before what is held over, or "no proposals yet" in an empty set;
      - how many have the vote open, and what is held over until when;
+     - declared minority reports with their signers, counted apart and never as still to decide ("1 minority
+       report, signed."), and those short of signers ("1 minority report needs 1 more signer.");
      - what stops publishing: on an earlier text, a required field missing, wording that cannot be verified ("The
        report cannot be published yet");
      - what leaves the text unsettled though it can be published: a blank left to fill, competing versions that
@@ -2484,7 +2499,8 @@ one not on the list), forgets that selection and the Proposals list's search and
        name several in-report statuses), and changes to the same words ("It can be published, but the text is not
        settled").
 
-     Each number links to the note, or to the full record when the text draws no note for it.
+     Each number links to the note, or to the full record when the text draws no note for it. A proposal on an
+     earlier text links to its own page, where Update is.
    - **Before you publish** (#117), at the top of the live draft for the chair and not on a published edition,
      gathers what is left, each item linking to the proposal. It holds only what the snapshot already
      carries:
@@ -2494,11 +2510,15 @@ one not on the list), forgets that selection and the Proposals list's search and
      - hard conflicts in the package (undeclared overlaps apart from declared alternatives still to choose among;
        soft conflicts are left out);
      - amendments still to settle;
+     - minority reports short of signers, with how many each needs (they will be left out; this stops nothing);
      - open proposals with no recorded decision;
      - proposals held over to a later date (§5; listed apart, so a hold is never read as "no decision"; from its date
        it returns to the undecided list);
      - blanks with candidates but no chosen value;
      - citations to review.
+
+     The publish dialog names the items whose reasons were written before the committee changed their wording
+     (agreed wording, or an amendment folded in) and have no accepted explanation.
    - **Printed**, a Report, Notice or full text carries none of the screen's working lines, **Where things stand**
      included, and is headed by its own title (“<set>: Committee Report”).
    - **Full text.** The composite's top line names only what it is: "Unofficial full text as amended — not adopted
@@ -2508,8 +2528,9 @@ one not on the list), forgets that selection and the Proposals list's search and
      Report with “Exact wording not recorded”. An unresolved binding shows “Exact wording unavailable”.
      An item with no standing decision shows “No standing decision recorded”. These items appear
      without wording in the Report, Notice and interim download and are outside the stated Notice scope.
-7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set, with only the Instance part; hence the set
-   id `admin` is reserved). An action a person's role does not allow is not shown, and the Worker refuses it
+7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set, with only the Instance part; hence the
+   set id `admin` is reserved, as is `constructor`). An action a person's role does not allow is not shown, and
+   the Worker refuses it
    regardless. The screen has two parts by role (#22, #24).
    - **Committee** (the chair for their set, an admin for any):
      - the people of the set as a **roster table** (name, plain role label and what it permits; change role, rename
@@ -3271,7 +3292,10 @@ characters outside the target.
   changes during composition or review, retain unsent replacement wording, identify the earlier target and
   require a fresh comparison and explicit review against the current target. A suggestion on a document its
   target does not itself change (an idea with no wording yet, say) is marked `moved` in the private record once
-  that document's text changes, and is likewise placed on the current text before it can be accepted.
+  that document's text changes, and is likewise placed on the current text before it can be accepted. It can be
+  placed only where it was made: the same passage, followed through the changes since, or part of it. Anywhere
+  else, accepting it and putting it to the committee are refused `409 suggestion-elsewhere`, since the amendment
+  names its author.
 - **Other ways to use one.** Pending suggestions can open an amendment preview and retain their provenance
   when offered. The chair can open a suggestion in the wording preview and record the agreed wording (§5,
   Record as agreed wording); opening the preview does not record agreement. A used suggestion reads “Used in
@@ -3515,7 +3539,7 @@ There is no second mode and no member path around the Worker.
     D1 membership lookup, with `Cache-Control: private, no-store`.
   - On `public` and `redacted` instances the four open read routes (`GET /api/snapshot`, `GET /api/version`,
     `GET /api/editions/*`, `GET /api/proposal-wording`) are open (not gated by Cloudflare Access, §15) and
-    snapshot/edition reads are edge-cached (§7), since there is nothing to protect.
+    snapshot, edition and wording reads are edge-cached (§7), since there is nothing to protect.
   - **`GET /api/health`** (§15 Engine updates) is not one of the four and is not in the Bypass application.
     The Worker answers it without a sign-in check because it returns no record, only `{ "engine" }` or
     `{ "error": "unhealthy", "failed", "engine" }`, `Cache-Control: no-store`, GET and HEAD only. On a
@@ -3608,7 +3632,8 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
 
 - **No email address is ever stored in D1 or backups**, in any visibility mode. Cloudflare Access holds the
   emails (it must, as the sign-in list). The Worker hashes the verified email with its key (`FINGERPRINT_KEY`:
-  HMAC-SHA-256 of the lower-cased email) and looks the entry up; without the key nobody can test a guessed
+  HMAC-SHA-256 of the trimmed email with A to Z lower-cased and every other character as it is, `foldAddress`,
+  `core/members.ts`) and looks the entry up; without the key nobody can test a guessed
   address against the tables. Losing the key costs re-entering the members' emails, nothing else. Fingerprints
   never leave the Worker in a read: the snapshot and text exports carry names, never fingerprints, and only the
   Admin export (§7) holds them. The one place a roster
@@ -3616,8 +3641,8 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
 - **Names are assigned, not typed.** The name on a member's records is the `name` the chair or
   admin entered for them, looked up from their verified sign-in. A name is 1 to 100 characters
   with no leading or trailing space, no `<` or `>`, no control character (`\p{C}`), no line or
-  paragraph separator (`\u2028`, `\u2029`), and no line break
-  (`isSafeName`, `core/members.ts`): a name that could break rendering or exports is refused when
+  paragraph separator (`\u2028`, `\u2029`), and no line break, and it is not an email address (`isSafeName`,
+  `core/members.ts`): a name that could break rendering or exports is refused when
   the roster is written, makes the tables invalid when they are read (a bad row fails closed,
   §20), and is refused again wherever a name is recorded.
 - **Roles, per set.**
@@ -3696,7 +3721,8 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
   - **Remove:** the Worker deletes the entry from the tables (writes are refused from that
     moment), then removes the address from the policy.
   - **Tidy, after an add or a removal:** the Worker reads the policy's addresses, fingerprints each
-    (lower-cased, as for the tables) and removes every address whose fingerprint is not in the tables. The
+    (A to Z lower-cased, as for the tables) and removes every address whose fingerprint is not in the tables.
+    The
     Admin screen's "Check sign-in list" runs the same step on demand and reports how many addresses it
     removed, never the addresses. The addresses are held in the Worker's memory for the request only, never
     logged or returned.
@@ -3761,8 +3787,9 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
     Cloudflare account (§20). An Access rule that asks the Worker at sign-in (External Evaluation) would need
     no token but was not chosen: the documentation does not say how it combines with emailed codes, and a
     person who signs in uses one of the plan's seats even when refused.
-- An address is accepted as lower-cased text without a space, quote, bracket or control or invisible
-  character. Whether Access compares non-ASCII addresses the way `toLowerCase` does is not verified. A chair's
+- An address is accepted without a space, quote, bracket or control or invisible character, with A to Z
+  lower-cased. Any other letter is kept as typed, so addresses that differ in one are different people. How
+  Access compares non-ASCII addresses is not verified. A chair's
   `add` shows (`signIn.added`) whether an address already belongs to anyone on the instance; accepted, since
   the chair is trusted with the roster of their set.
 
@@ -3785,7 +3812,7 @@ many).
 | `tidy {confirm?}` | runs "Check sign-in list" |
 | `clear-set {set, expectedDataVersion?, transition?}` | removes every role in a set (admin only; New term, §11, and before `delete-set`, §12) |
 
-- **Naming a person.** A new person is named by `email`, which is lower-cased, fingerprinted and dropped: no
+- **Naming a person.** A new person is named by `email`, which is folded as above, fingerprinted and dropped: no
   address is stored or logged, and none is returned except by `reveal`. A person already on the roster is
   named by that `email` or by their roster `id` (exactly one of the two); `rename`, `re-address` and `reveal`
   take the `id`.
@@ -3818,7 +3845,8 @@ many).
   relies on the tidy step (the removed person's entry is one of those the tables no longer hold), with the
   same "more than half" hold.
 - **`set-admin`** refuses an admin removing their own admin flag (`409 self`, which also keeps the instance one
-  admin); `set-admin false` on an admin with no role is `409 no-roles` (remove them instead), and `set-admin` to
+  admin); `set-admin false` on an admin with no role and no pending founding grant is `409 no-roles` (remove
+  them instead), asserted again in the batch (`409 conflict`), and `set-admin` to
   the value already held writes nothing.
 - **`rename`** takes a name that passes `isSafeName`. A name is instance-wide, so a chair may rename only a
   person who is not an admin and whose every role is `member`, `alternate` or `nonvoting` in a set the chair
@@ -3901,6 +3929,9 @@ A signed-in person listed in the D1 members tables acts within their role, and *
 checks `/api/whoami` through Cloudflare Access and returns in place. A person who is signed in but not in the
 tables sees the standing not-on-list banner with **Sign out** (§8, Sign-in), never a Cloudflare error.
 
+A key id the Worker does not know makes it fetch Access's keys again, at most once in 30 seconds per isolate;
+the keys fetched serve every request.
+
 Write surfaces display the permanent-record notice inline, as one short line directly above the submit action.
 In the editor it reads "Your name and this wording become part of the permanent record." Under the comment box
 it says who can read the comment, and whether with the writer's name, by the site's visibility; then what
@@ -3953,13 +3984,15 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
 - The browser calls only its own origin (`/api/*`, the snapshot). It never calls Cloudflare's API: the Worker
   maintains the sign-in list.
 - CSP meta tag: `default-src 'self'; connect-src 'self';
-  img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`. No third-party
-  scripts, CDNs or third-party font services at runtime; the two webfonts are served from the site's own origin (§8).
+  img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';
+  base-uri 'none'; form-action 'self'`. No third-party scripts, CDNs or third-party font services at runtime; the two webfonts are served from the site's own origin (§8).
 - No page may frame the app (clickjacking): every response the app itself serves carries the headers
   `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`, which a `<meta>` CSP cannot
   express. Static files get them from `app/public/_headers`; the Worker adds them to everything it answers
   (`/api/*`, `/data/*`). Pages Cloudflare itself generates (Access's login, a Worker exception's error page, a
-  missing file's empty 404) carry neither and show no app UI.
+  missing file's empty 404) carry neither and show no app UI. Every `/api/*` answer carries
+  `Cross-Origin-Resource-Policy: same-origin`, so no other site's page can load one as a picture, a script or a
+  frame.
 - Proposal bodies and comments are untrusted: rendered by the single Markdown component, **no raw
   HTML** (no `{@html}`), links `rel="noopener noreferrer"` (§20).
 - No secret or token value is ever logged or rendered, in the app or the Worker.
@@ -4350,11 +4383,12 @@ it writes them, and fails a scenario that misses its `expect`.
     fingerprint is not the proposal's author fingerprint, and withdraw and restore are refused to any caller who
     is neither the proposal's author fingerprint nor the set's chair; a chair cannot change another set, assign a
     chair or grant admin;
-  - the email fingerprint: the same email in any letter case matches, another key does not;
+  - the email fingerprint: the same email in any A to Z letter case matches, one with another letter does not,
+    another key does not;
   - a write naming a document outside the set is refused; a request without a same-origin `Origin`, without a JSON
     body, with an unknown field, or naming a proposal of another set than its role is for, is refused;
-  - a member name with `<`, `>`, a control character, a line break or a Unicode separator is refused in the D1
-    members tables;
+  - a member name with `<`, `>`, a control character, a line break or a Unicode separator, or that is an email
+    address, is refused in the D1 members tables;
   - the sign-in list (§10, Members and roles): an add writes the policy before the tables, a remove the tables
     before the policy, a failure at either step is reported, and the tidy step removes exactly the policy
     addresses whose fingerprints are not in the tables; tidy is refused on invalid or admin-less tables and for a
@@ -4668,7 +4702,7 @@ the backup. So a backup made by one release must restore into the next, or this 
   |---|---|
   | `ci.yml` | tests and the sandbox deployment gate |
   | `deploy.yml` | deploys the **dev instance** (Dev/test instance, below); called by CI after the checks pass on a `main` push |
-  | `release.yml` | a `v*` tag builds and publishes the feed and the npm package |
+  | `release.yml` | a `v*` tag builds the feed and the npm package, lists the changed npm packages, drafts the GitHub release and stages the package |
   | `pages.yml` | publishes the marketing page and the read-only sample to GitHub Pages (§13) |
 
 **Provisioning** (none of it in git). The operator makes these in the Cloudflare dashboard: an account used for nothing else
@@ -5035,8 +5069,10 @@ found by name. It has parts, run in this order and each safe to repeat:
 6. the updater (Worker, KV namespace, updater token) and the first deploy;
 7. `check`.
 
-`access` and `check` also run alone; `deploy --feed DIR` deploys a locally built feed (the dev instance). No part
-prints an email address.
+`access` and `check` also run alone; `deploy --feed DIR` deploys a locally built feed (the dev instance). No
+part prints an email address. The command adopts a sign-in policy of its name only when that policy lets people
+in by sign-in and not everyone, and changes an open-reads application only when it holds this instance's Bypass
+policy.
 
 **`check`** verifies:
 
@@ -5277,8 +5313,9 @@ The committee-flexibility assessment’s remaining proposals have these disposit
   publisher, allowing `npm stage publish` only.
 - **npm, each release.** The release stages its version, and the operator approves it with `npm stage approve` and two-factor
   sign-in (the OIDC identity cannot), a second human gate after the `release` environment approval.
-- **Between the two.** The GitHub release (the feed) goes live before the npm stage is approved, so for that interval new setups
-  may use the older package while updaters take the newer feed. That is safe only because `base.sql` is frozen: the database base
+- **Between the two.** The GitHub release is a draft: the operator publishes it right after approving the npm
+  stage, and no updater sees it before. For that interval new setups may use the newer package while the feed is
+  still the previous one. That is safe only because `base.sql` is frozen: the database base
   never differs between two releases of the same line.
 
 **Milestones** of the broader rollout. "Landed" means built; it does not claim each workflow passed first committee use. Open
@@ -5535,24 +5572,27 @@ In order:
    and the amendments that left with it. It is frozen with the edition (`cut` in `snapshot_json`). It has
    no wording and is not in the Notice, since a cut item is not noticed.
 6. **Not recommended**, the decided proposals the committee left out of the package, and **Held over**, the
-   proposals put off (frozen as `declined` and `held`; the Notice has neither). Neither list has wording.
-   An edition prints one line for each: number, title, and the status and date, or the date it is held until.
-   The Reports screen also gives the result, count and reason of a proposal not recommended, and the reason
-   for a hold.
+   proposals put off (frozen as `declined` and `held`; the Notice has neither). Neither list has wording. An
+   edition prints one line for each: number, title, status, the recommended proposal it competed with, date,
+   count or manner and reason; or the date it is held until and the reason.
 
 Each proposal in the package shows:
 
 - its computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5) and
   its `condition` line if any;
 - the template sections and proviso;
-- three texts: current wording, proposed amendment, and how it will read if adopted, one set per changed
-  paragraph however many edits it has. The proposed amendment shows only the changed sentences, with words
+- three texts: current wording, how it will read if adopted, and the proposed amendment, one set per changed
+  paragraph however many edits it has. A sentence added to a paragraph prints with the whole paragraph; only an
+  added paragraph, section or rule has the paragraph beside it as "Unchanged context". The proposed amendment
+  shows only the changed sentences, with words
   struck and inserted on screen and in Word, and the old sentence after "−" and the new after "+" in
   Markdown and plain text. An unfilled blank reads as its label;
 - the marked text;
 - the committee vote: the recommendation decision as "Recommended 9 yes, 3 no, 1 abstain · date", "without
   objection" or "as amended" (§5);
-- a pointer to its minority report if any.
+- the other recommended items that change the same provision ("Also changes this section: #M.", frozen with the
+  item as `also`), its declared competing versions apart;
+- a pointer to its minority report if any, with who signed it.
 
 Each proposal is shown against the current text alone, with a standing note that it does not account for
 other proposals. On the Reports screen each change is instead a redline against the current text, and a
@@ -5562,7 +5602,8 @@ now (§5). Unconsidered and held proposals are identified at New term (§19).
 
 **A minority report** is the views of its named signers who do not concur and **not a report of the
 committee** (a committee report holds only what the committee agreed, RONR 51:2). It opens "The undersigned,
-a minority of the committee…" (51:66), with its signers one to a line and each reservation beside its author.
+a minority of the committee…" (51:66), with its signers one to a line and what each wants to add or does not
+agree with beside their name.
 The committee's own report is never called "the majority report" (51:64). On the Reports screen a minority
 report also shows its own result and count, and its wording as a redline.
 
@@ -5595,7 +5636,8 @@ overlap; each is accurate against the current text.
 
 #### Composite
 
-Clean text with change badges in the margin and "Unofficial full text as amended — not adopted text" on every
+Clean text in paragraphs, with the proposals that changed each beside it (after it, "(#J)", in a file), and
+"Unofficial full text as amended — not adopted text" on every
 page.
 
 - **Name.** On the live Reports screen it is the **Full text as amended (unofficial)** tab ("Each document in
@@ -5637,8 +5679,9 @@ editions must render from their own records.
   3. each correction from the count it replaced to the count it made ("kept the count" for a roll-only change),
      with the roll votes it changed, or that it added or dropped the roll call, the last marked "this count
      stands".
-- **Placement votes and the decision they target.** Each carried placement vote says whether it applies to the
-  standing recommendation ("in effect"), was replaced by a later placement vote, or targeted a reconsidered or
+- **Placement votes and the decision they target.** The carried placement vote that applies is a line of its own
+  under the decision, starting with what it says and its own count ("Only if there is time · carried, 7 yes, 1
+  no, 0 abstain · 30 Dec 2026"), then the motion. Any other carried one says that it was replaced by a later placement vote, or targeted a reconsidered or
   earlier decision (named by date and count, and printed with the report) and no longer applies. A vote that
   did not carry names only its target when that is not the standing decision.
 - **`redacted` editions** carry no rolls or names, so only counts print; a vote recorded only as a roll keeps
@@ -5726,8 +5769,9 @@ ahead, and the dialog renews it when the record is reviewed again.
   archives retain the material those decisions reference.
 - **Redaction.** Placement votes and corrections extend the same frozen record and visibility projection
   (`redacted` strips their recorders and rolls); accepted rationales are frozen the same way (`redacted` strips
-  the acceptor). The closing lists (`declined`, `held`) and the `meeting` are optional and hold only ids, titles,
-  status labels, dates and the meeting's name, so `redacted` keeps them. A malformed one is left out of a read
+  the acceptor). The closing lists (`declined`, `held`) and the `meeting` are optional and hold only ids,
+  titles, status labels, dates, counts, reasons (the notes, free prose) and the meeting's name, so `redacted`
+  keeps them. A malformed one is left out of a read
   and refused in a restore.
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON from
   `editions.snapshot_json` under the same visibility, `redacted` name-stripping and edge-cache rules as
@@ -5739,18 +5783,27 @@ ahead, and the dialog renews it when the record is reviewed again.
 
 #### What an edition prints
 
-- The page heading carries its cycle ("Report 2028 · Draft 1"), and does not repeat one its title already
+- The page heading carries its cycle ("Report 2028: Draft 1"), and does not repeat one its title already
   contains.
 - The cover note (`notes`) prints after the "Committee Report" heading and masthead.
 - Publishing freezes the upcoming meeting (`meeting`, from the set's `convention`), and the masthead names it
   ("for the Annual Members' Meeting, 20 Mar 2027").
 - A package item without a report number is numbered by its place in the frozen package order ("1. #J — Title");
   minority reports and the closing lists are not numbered.
-- An edition prints no decision note: the chair's note stays in the record.
+- An edition prints no note of a recommendation's decision; the reason beside a proposal not recommended or held
+  over is that decision's or hold's note.
 - An earlier decision's wording is printed again only where it differs from what the item prints: the passages
   that differ, or all of them when the item has since gained one. Heading numbers the package assigns are no
   difference.
-- A reconsidered decision prints as its one-line record only (status, count, date, who, "Reconsidered decision"),
+- A decision reopened and recorded again with the same result, count, manner and date prints once, as the one
+  that stands, unless a placement vote was taken on the first.
+- A decision line names its recorder as one ("recorded by Dev Anand"), and no one where names are hidden. A
+  status reads as its label at publication (`statusLabels`).
+- A file made after the edition's year has closed starts with "This is an edition of the committee's 2027
+  report. It does not say what was adopted."; the edition does not hold it.
+- On screen every proposal an edition names links to its page.
+- A reconsidered decision prints as its one-line record only (status, count, date, who, "Reconsidered
+  decision"),
   with no wording: the standing decision prints the wording.
 - Dates in editions and in the Word report read as on screen ("18 Nov 2026").
 - A passage that only adds text reads "New: nothing is replaced." in place of current wording, and an illustrated
@@ -5763,9 +5816,9 @@ ahead, and the dialog renews it when the record is reviewed again.
 #### Interim record
 
 - **Interim record.** The record of everything approved so far, available to any member at any time from the
-  Reports screen (once this year's Final is published, only the full record). It is built in the browser from the
-  snapshot the page already holds (no publishing step), so it works at a meeting and still works if the site is
-  unreachable the next hour. A member keeps the file; nothing about the committee's work then depends on the
+  Reports screen (once this year's Final is published, only the full record). It is built in the browser (no
+  publishing step) from the record read again at the press; when that read fails the page says so and makes no
+  file. A member keeps the file; nothing about the committee's work then depends on the
   system staying up or staying honest. The Reports screen says beside both buttons which of the two holds the
   comments.
 - **The report alone** is the primary download, since most members only want to read it: a `.docx` titled "Interim
@@ -5775,6 +5828,7 @@ ahead, and the dialog renews it when the record is reviewed again.
   - `report.md` (and a print view to PDF), in this order:
     1. a header that says it is **interim and unofficial**, names the moment and the snapshot's age, and says which
        names come from a verified sign-in (§10), then a list of any proposal that was behind (and shown rebased);
+       an amendment whose wording its parent already holds is listed apart, as "#M already has this wording";
     2. the **approved package** (effective placement under §5, in report order), each with its id, title, status,
        the vote with its roll call and tally, who recorded it and when, the full text of its change against the
        current text, its justification, its comments, and a pointer to any minority report;
@@ -5798,7 +5852,7 @@ ahead, and the dialog renews it when the record is reviewed again.
 - **Report history** (`#/<set>/reports`, under the heading "Published editions") lists the current year's
   editions newest first, each with its name, designation and date. An edition's own page gives its publisher,
   notes, print and downloads, a permanent link, and an automatic plain-English changelog against the previous
-  edition of its year: proposals added to or dropped from the package, status changes, items newly held over or
+  edition of its year, naming each item by its letter and title: proposals added to or dropped from the package, status changes, items newly held over or
   not recommended, ones that left either list or were held over to a new date, "#4.2 revised" (text changed),
   renumbered (report number changed), front matter edited.
 - **Compare** shows a redline between any two editions, per proposal and for the whole report.
@@ -5806,7 +5860,8 @@ ahead, and the dialog renews it when the record is reviewed again.
 - **Previous years** lists the editions of every other year under its year, newest first (one whose slug names no
   year is under "Earlier"). Such an edition opens, on screen, on paper and in a comparison, with a notice that it
   is an edition of the committee's report of that year and not what was adopted, with a link to the text in force.
-  The notice is worked out from the live record; it is never in the frozen edition or a download.
+  The notice is worked out from the live record; it is never in the frozen edition; a file made then starts with
+  a line that says so.
 - While nothing is recommended, Reports links to the edition last published, with its year when that is an earlier
   one.
 - **Proposal pages** show "Revised <date>" and a history of its revisions (date and member name from the revision
@@ -6121,7 +6176,7 @@ Formal consideration and substantive decisions bind `bound_rev` plus blank data 
 - Free prose is untouched, and so is the wording an amendment was written on (`behind.written`,
   `behind.included`): its own lines, which `GET /api/proposal-wording` serves the same reader, on the parent's
   wording or an earlier adopted text.
-- Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format
+- Public/redacted snapshot, edition and wording cache entries are scoped by origin, resource, engine and format
   versions, visibility and data revision (§7).
 - Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge
   hit; an anonymous build that sees a switch to private fails closed.
@@ -6383,7 +6438,8 @@ is deleted when loaded, discarded or swept.
     for the dev instance after a `main` push passes its checks, using `CLOUDFLARE_API_TOKEN`, a secret of the
     `sandbox` deployment environment that only `main` may use.
   - Cloudflare's token permissions document no per-Worker scope, so the account holds only LibreCanon.
-  - Give `CLOUDFLARE_API_TOKEN` an expiry (≤ 1 year), install from the lockfile (`npm ci`), and keep
+  - Give `CLOUDFLARE_API_TOKEN` an expiry (≤ 1 year), install from the lockfile with install scripts off (`npm
+    ci --ignore-scripts`), and keep
     Cloudflare and GitHub write access restricted to the operators; committee people never get it.
   - The admin's configuration change cannot alter secrets, and no API operation selects executable code.
 - **The setup token (#140; §15 Instance setup).** The one token made by hand holds *Account API Tokens Write*
@@ -6414,7 +6470,9 @@ is deleted when loaded, discarded or swept.
     That authority belongs to every owner of the engine repository's GitHub organization, not only to the
     maintainer who releases: an owner sits above the `release` environment's required reviewer and the tag
     rules, so an owner kept for continuity, who does not maintain the engine, holds it too (accepted
-    2026-12-12). Every owner account must use two-factor authentication; a signature from a key held off GitHub
+    2026-12-12). Creating a GitHub release needs only write access to the repository and does not pass the
+    `release` environment's reviewer; the tag ruleset covers all tags. Every owner account must use two-factor
+    authentication; a signature from a key held off GitHub
     (#141) would take those accounts out of this trust.
   - *The wait.* During it the publisher can withdraw the release (delete it or mark it a pre-release); after
     it, a bad release is caught only by the health check and the rollback, which see a Worker that fails to
@@ -6604,7 +6662,10 @@ is deleted when loaded, discarded or swept.
 - Write routes enforce method, allowed fields and route-specific body limits.
 - The optional `WRITE_LIMIT` binding applies per fingerprint to writes and the Admin export, except an admin's
   repeated backup-transfer steps (§7), each bounded in size and queries; the roster read (`GET /api/members`,
-  #22) is a read and is not counted. Exhaustion gives 429; limiter failure gives 503.
+  #22) is a read and is not counted. Exhaustion gives 429; limiter failure gives 503. Accepted limit: open reads
+  have no limiter in the Worker, since one there could not protect the daily request allowance, which is spent
+  before it runs. Repeated reads of one address are answered from the edge cache (§7); a different missing
+  address each time is a new read. A site on its own domain can add Cloudflare's rate limiting rule (SETUP.md).
   - The site Worker that `librecanon setup` creates binds it (20 writes a minute per fingerprint, and as many
     again for the meeting's item) and `librecanon check` reports it; the engine's own `app/wrangler.toml`
     (local development) does not.
@@ -6658,7 +6719,9 @@ is deleted when loaded, discarded or swept.
   the verified fingerprint, the name the roster's).
   - Undeclare checks the declaration again in the batch. For the declarer it checks that no one else has
     signed, and for the author withdrawing someone else's declaration it checks that the proposer fingerprint
-    still matches the caller (§5).
+    still matches the caller (§5). Undeclare and unsign also check in the batch that the cycle is still open.
+    Accepted limit: on a withdrawn or folded report in an open cycle, the author's undeclare removes every
+    signature.
   - The chair has no special power over it (RONR 51:64–71). An alternate, another set's chair and an admin
     with no role in the set are refused before anything is read, except that an alternate who signed as a
     member may still withdraw their own signature (§5).
@@ -6680,14 +6743,16 @@ is deleted when loaded, discarded or swept.
     unknown nodes render children only.
   - `href` allowlist: `http(s)` (new tab, `rel="noopener noreferrer"`) and relative or hash links only;
     anything else (`javascript:`, `data:`, `vbscript:`) renders as text with no `href` (`core/markdown.ts`
-    `isSafeHref`).
+    `isSafeHref`). A link to `/cdn-cgi/`, where Access serves sign-out, renders as text too. A Markdown or Word
+    download escapes raw HTML, every image, every link this allowlist refuses, and a relative link with "&".
   - A bare `https://` address in prose is drawn as a link to itself through the same `isSafeHref`; code, HTML
     and written links are left as they are. It is left as plain text when Markdown split it, or it holds a
     user name before the host or a hidden character.
   - Markdown nested past 100 levels is drawn as plain text. The Worker refuses (400) a member's text, and
     adopted text, over the nesting limit of §10, since thousands of nested markers cost the parser seconds.
   - The parser is also quadratic in the marks of a paragraph and in the number of blocks: the renderer does
-    not parse a text over the nesting limit, with more than 1,000 `*`, `_` or `[` characters in one paragraph,
+    not parse a text over the nesting limit, with more than 1,000 `*`, `_`, `[` or `<` characters in one
+    paragraph,
     or with more than 2,000 lines and container markers, and draws it as plain text (those two limits are not
     refused on save). A text that fails to draw also shows as plain text without taking the screen with it.
   - The CSP of §10 ships with the app and is asserted in the rendering Playwright spec.

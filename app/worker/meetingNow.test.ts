@@ -43,7 +43,7 @@ beforeEach(async () => {
     [CHAIR, { mini: "chair" }],
     [OTHER_CHAIR, { other: "chair" }],
   ] as const)
-    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name: email, roles });
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name: email.split("@")[0]!, roles });
   await addMember(t.db, { fingerprint: await fingerprint(ADMIN, KEY), name: "Admin", admin: true, roles: {} });
 });
 

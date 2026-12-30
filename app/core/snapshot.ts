@@ -316,6 +316,8 @@ export type FrozenProposal = Pick<
   passages?: FrozenPassage[];
   procedure?: { label: string; detail?: string };
   locations?: string[];
+  /** "Also changes this section: #M.": the other recommended items on a provision this one changes (SPEC §18). */
+  also?: string;
   /** "reserve" when the committee placed it on the list taken up if time permits; absent for the main report. A cut item is never in a package. */
   placement?: "reserve";
 };

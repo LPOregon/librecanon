@@ -92,7 +92,7 @@ test.describe("error screens", () => {
 
     fail = false;
     await page.getByRole("button", { name: "Retry" }).click();
-    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /: Reports$/ })).toBeVisible();
     await expect(page).toHaveURL(/#\/birthday-party\/reports$/);
   });
 

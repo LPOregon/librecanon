@@ -154,6 +154,20 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect((await rev("A", 2))["title"]).toBe(folded);
   });
 
+  it("refuses (413) a fold whose result passes the line limit, and writes nothing", async () => {
+    await seed();
+    const long = (word: string, n: number) => `${word}.\n`.repeat(n);
+    expect((await propose([await change("bylaws", PARENT, BASE)])).status).toBe(201);
+    const below = [PARENT.replace("Two.\n", `Two.\n${long("More", 150)}`), PARENT.replace("Three.\n", `Three.\n${long("Other", 150)}`)];
+    for (const text of below) expect((await propose([await change("bylaws", text, PARENT)], { parent: 1 }, LEE)).status).toBe(201);
+    for (const n of [2, 3]) expect((await record(n, { status: "adopted", expectedRev: 1 })).status).toBe(201);
+    expect((await fold(2)).status).toBe(201);
+    const res = await fold(3);
+    expect([res.status, await json(res)]).toEqual([413, { error: "too-many-lines" }]);
+    expect(await prop("A")).toMatchObject({ current_rev: 2 });
+    expect(await prop("A.a2")).toMatchObject({ state: "open" });
+  });
+
   it("keeps the parent's vote open, and the wording it opened on readable", async () => {
     await stack();
     expect((await call("/api/status", { set: "birthday-party", number: 1, event: "consider", expectedRev: 1 }, CHAIR)).status).toBe(201);

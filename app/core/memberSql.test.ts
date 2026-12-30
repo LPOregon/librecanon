@@ -14,6 +14,12 @@ describe("memberSql", () => {
     expect(out.sql).toContain(out.fingerprint);
   });
 
+  it("lower-cases A to Z only, as the Worker's lookup does", async () => {
+    const { fingerprint: print } = await memberSql({ ...base, email: "\u212Aim@Example.org", admin: true });
+    expect(print).toBe(await fingerprint("\u212Aim@example.org", KEY));
+    expect(print).not.toBe(await fingerprint("kim@example.org", KEY));
+  });
+
   it("writes the member and one role row per set, as upserts so running it twice is safe", async () => {
     const { sql } = await memberSql({ ...base, admin: true, roles: { "birthday-party": "chair", "lp-national": "member" } });
     const lines = sql.trim().split("\n");
@@ -39,6 +45,7 @@ describe("memberSql", () => {
     ["a name with markup", { name: "<b>Pat</b>" }, /name must be/],
     ["a name with a line break", { name: "Pat\nMember" }, /name must be/],
     ["an empty name", { name: "" }, /name must be/],
+    ["an email address as the name", { name: "pat@example.org" }, /name must be .* not an email address/],
     ["a bad set id", { admin: true, roles: { "BIRTHDAY-PARTY": "chair" } }, /not a valid set id/],
     ["an unknown role", { admin: true, roles: { "birthday-party": "reader" } }, /not a role/],
     ["no admin flag and no role", {}, /--admin or at least one --role/],

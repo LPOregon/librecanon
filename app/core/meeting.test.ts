@@ -57,6 +57,12 @@ const agenda = (patches: Record<string, Partial<SnapProposal>>) => agendaOf(only
 const at = (over: Partial<Meeting> = {}): Meeting => ({ since: 10, items: [], cur: null, ...over });
 const title = (id: string) => `#${id} ${base.proposals.find((p) => p.id === id)!.title}`;
 
+test("a signed minority report on another decision is its signers' and not on the agenda, unless its vote is open", () => {
+  const minorityReport = { for: "1", declaredAt: DATE, signers: [{ name: "A" }] };
+  expect(agenda({ "2": {}, "3": { minorityReport } })).not.toContain("3");
+  expect(agenda({ "2": {}, "3": { minorityReport, locked: true } })).toContain("3");
+});
+
 test("what is already in the text it changes is not on the agenda, unless its vote is open", () => {
   const behind = { onto: "adopted", result: "empty" } as const;
   expect(agenda({ "1": {}, "2": { behind } })).toEqual(["1"]);

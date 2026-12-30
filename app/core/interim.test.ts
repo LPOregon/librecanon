@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { expect, it } from "vitest";
 import { readStoredZip as extract } from "../test/read-zip";
-import { buildInterimRecord, buildInterimReport, reportMarkdown } from "./interim";
+import { buildInterimRecord, buildInterimReport, recordToDownload, reportMarkdown } from "./interim";
 import { redactSnapshot } from "./redact";
 import type { Snapshot } from "./snapshot";
 
@@ -103,10 +103,14 @@ it("records the package in report order, rebases, proceedings, and every remaini
     expect(report).toContain(text);
   // The minority report has its own section after the package; the item it answers only points to it.
   expect(report).toMatch(
-    /### #1 [^\n]*First by number[\s\S]*\nMinority report: #3\n\n## Minority reports\n\n### Minority report: #3 [\s\S]*Signers:\n\n- Signer Hidden · Reservation: Lee Public also raised this concern\.\n[\s\S]*## Other proposals and amendments/,
+    /### #1 [^\n]*First by number[\s\S]*\nMinority report: #3\n\n## Minority reports\n\n### Minority report: #3 [\s\S]*Signers:\n\n- Signer Hidden · Lee Public also raised this concern\.\n[\s\S]*## Other proposals and amendments/,
   );
   const other = report.split("## Other proposals and amendments\n")[1]!;
-  expect(other).toMatch(/#3 .*Draft/i);
+  // Signed, it is not a proposal waiting for a decision: nothing calls it one.
+  expect(other).toMatch(/#3 — Minority alternative — Minority report on \\#1\n/);
+  const minoritySection = report.split("### Minority report: #3 ")[1]!.split("\n## ")[0]!;
+  expect(minoritySection).not.toContain("Status:");
+  expect(minoritySection).not.toContain("No standing decision is recorded.");
   expect(other).toMatch(/#3\.a1 .*Draft/i);
 });
 
@@ -173,6 +177,7 @@ it("prints why, under its own heading, for a minority report short of signers", 
   const section = report.split("\n## Minority reports waiting for signers\n")[1]!.split("\n## ")[0]!;
   expect(section).toContain("### #3 ");
   expect(section).toContain("it needs 1 more signer.");
+  expect(section).toContain("Filed by ");
   expect(section).toContain("#### Why\n\n    The signers disagree.");
   expect(report.split("\n## Other proposals and amendments\n")[1]).not.toMatch(/^- #3 /m);
 });
@@ -322,7 +327,8 @@ it("prints a decision by consensus and each agreed wording with who recorded it,
   expect(JSON.parse(files["manifest.json"]!).sets[0].proposals[0].boundRevs).toEqual([4, 5, 6]);
   snapshot.visibility = "redacted";
   const redacted = extract(await buildInterimRecord(redactSnapshot(snapshot), "birthday-party", origin, generatedAt));
-  expect(redacted["report.md"]).toContain("recorded by Committee member on 19 Nov 2026");
+  expect(redacted["report.md"]).toMatch(/Wording agreed: revision \d+ to \d+ on 19 Nov 2026\./);
+  expect(redacted["report.md"]).not.toContain("recorded by Committee member");
   expect(redacted["report.md"]).not.toContain("Consideration Hidden");
 });
 
@@ -502,11 +508,11 @@ it("keeps a recommendation removed from the report under other proposals, marks 
   expect(pkg).toContain("Status: Recommended (if time permits)");
   expect(pkg).toContain("Tally: 2 yes, 1 no, 0 abstain");
   expect(pkg).toContain(
-    "Count corrected to 2 yes, 1 no, 0 abstain by Recorder Hidden on 21 Nov 2026. Reason: Miscopied. Source: Minutes p. 2.",
+    "Count corrected to 2 yes, 1 no, 0 abstain, recorded by Recorder Hidden on 21 Nov 2026. Reason: Miscopied. Source: Minutes p. 2.",
   );
   expect(pkg).toContain("- Placement Voter — yes");
   expect(pkg).toContain(
-    "Placement vote: Move \\#1 to the reserve list? — to the if-time-permits list, carried (3 yes, 1 no, 0 abstain), 21 Nov 2026, recorded by Recorder Hidden.",
+    "Only if there is time · carried, 3 yes, 1 no, 0 abstain · 21 Nov 2026 · recorded by Recorder Hidden · motion: Move \\#1 to the reserve list?",
   );
 });
 
@@ -587,4 +593,106 @@ it("says what a closing report is, names the time zone and leaves out what is be
   expect(report).toContain("What the adopting meeting decided is in handover.md.");
   expect(report).toContain("Generated 21 Nov 2026, 12:05 UTC");
   expect(report).not.toContain("## On an earlier text");
+});
+
+it("lists an amendment whose wording its parent holds apart from proposals on an earlier text", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.proposals.find((p) => p.id === "3.a1")!.behind = { onto: "3", result: "empty" };
+  delete set.proposals.find((p) => p.id === "3.a1")!.minorityReport;
+  const report = reportMarkdown(snapshot, set, generatedAt);
+  const earlier = report.split("\n## On an earlier text\n")[1]!.split("\n## ")[0]!;
+  expect(earlier).not.toContain("#3.a1");
+  const inParent = report.split("\n## Already in the proposal it amends\n")[1]!.split("\n## ")[0]!;
+  expect(inParent).toMatch(/#3\.a1 [^\n]*\\#3 already has this wording/);
+  expect(report).not.toContain("already fully in the current text");
+  // The closing report has neither list.
+  expect(reportMarkdown(snapshot, set, generatedAt, { closing: true })).not.toContain("## Already in the proposal it amends");
+});
+
+it("prints one decision for a result recorded again, its recorder where names are served, and a reserve vote with its own count", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const first = set.proposals.find((p) => p.id === "1")!;
+  const [decision] = first.statusHistory;
+  first.statusHistory = [{ ...decision!, id: "5" }, { id: "6", status: "draft", reconsiders: "5" }, decision!];
+  first.placementHistory = [
+    {
+      id: "p",
+      decision: "7",
+      question: "Hear it last?",
+      placement: "reserve",
+      carried: true,
+      boundRev: 6,
+      date: "2026-11-21",
+      by: "Recorder Hidden",
+      tally: { yes: 7, no: 1, abstain: 0 },
+    },
+  ];
+  const item = (snap: Snapshot) =>
+    reportMarkdown(
+      snap,
+      snap.sets.find((s) => s.id === set.id)!,
+      generatedAt,
+    )
+      .split("\n### #1 ")[1]!
+      .split("\n### ")[0]!;
+  const named = item(snapshot);
+  expect(named.split("\n")[0]).toBe("— First by number (if time permits)");
+  expect(named.match(/^Decision: /gm)).toHaveLength(1);
+  expect(named).toContain("Recorded by: Recorder Hidden");
+  expect(named).toContain(
+    "Only if there is time · carried, 7 yes, 1 no, 0 abstain · 21 Nov 2026 · recorded by Recorder Hidden · motion: Hear it last?",
+  );
+  snapshot.visibility = "redacted";
+  expect(item(redactSnapshot(snapshot))).not.toContain("Recorded by:");
+});
+
+it("says under an item which other recommended proposals change the same provision", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const [first, second] = set.proposals;
+  delete first!.behind;
+  delete second!.behind;
+  second!.edits = structuredClone(first!.edits);
+  second!.locked = true;
+  second!.statusHistory = structuredClone(first!.statusHistory);
+  const report = reportMarkdown(snapshot, set, generatedAt);
+  const item = report.split("\n### #1 ")[1]!.split("\n### ")[0]!;
+  expect(item).toMatch(/\nAlso changes this \w+: \\#2\.\n/);
+});
+
+it("reads a deployed record again before a download, and makes none from a read that fails", async () => {
+  const old = fixture();
+  const fresh = { ...old, revision: 43 };
+  let held: Snapshot | null = old;
+  const read = async () => {
+    held = fresh;
+  };
+  expect(await recordToDownload(true, read, () => held)).toBe(fresh);
+  expect(
+    await recordToDownload(
+      true,
+      () => Promise.reject(new Error("offline")),
+      () => old,
+    ),
+  ).toBeNull();
+  // Refused: the record is dropped, so there is nothing to make a file from.
+  expect(
+    await recordToDownload(
+      true,
+      async () => {
+        held = null;
+      },
+      () => held,
+    ),
+  ).toBeNull();
+  // A static copy has nothing newer to read.
+  expect(
+    await recordToDownload(
+      false,
+      () => Promise.reject(new Error("offline")),
+      () => old,
+    ),
+  ).toBe(old);
 });
