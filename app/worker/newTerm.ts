@@ -7,6 +7,7 @@
 import { deriveState, type StatusConfig } from "../core/deriveState";
 import { cycleSlug } from "../core/admin";
 import { nextLetter } from "../core/ids";
+import { renumbered } from "../core/dependsOn";
 import { closeNote, closeRows, MAX_NOTE, originText, type CycleArchive } from "../core/newTerm";
 import { keepsOut } from "../core/decision";
 import { reportMarkdown } from "../core/interim";
@@ -34,6 +35,7 @@ type Open = {
   current_rev: number;
   passed_first: string | null;
   report_number: string | null;
+  condition_text: string | null;
   no_change: number;
 };
 
@@ -87,7 +89,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     db.prepare("SELECT config_json, new_term_json FROM sets WHERE id = ?").bind(set),
     db
       .prepare(
-        "SELECT p.number, p.id, p.parent_id, p.status_id, p.cycle, p.proposer_fingerprint, p.proposer_name, p.current_rev, p.passed_first, r.report_number, r.changes_json = '[]' AS no_change FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.state = 'open' AND p.number IS NOT NULL ORDER BY p.number",
+        "SELECT p.number, p.id, p.parent_id, p.status_id, p.cycle, p.proposer_fingerprint, p.proposer_name, p.current_rev, p.passed_first, r.report_number, r.condition_text, r.changes_json = '[]' AS no_change FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.state = 'open' AND p.number IS NOT NULL ORDER BY p.number",
       )
       .bind(set),
     db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
@@ -145,10 +147,19 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   const cutoff = number;
   const carried: CycleArchive["carried"] = [];
   const carries: D1Statement[] = [];
-  for (const r of rows.filter((x) => x.carry)) {
+  const carrying = rows.filter((x) => x.carry);
+  const filed = new Set(ids);
+  // Every new letter is chosen before any copy is written, since one carried line may name a proposal carried after it.
+  const letters = new Map(
+    carrying.map((r) => {
+      const id = nextLetter(ids);
+      ids.push(id);
+      return [byNumber.get(r.number)!.id, id] as const;
+    }),
+  );
+  for (const r of carrying) {
     const old = byNumber.get(r.number)!;
-    const id = nextLetter(ids);
-    ids.push(id);
+    const id = letters.get(old.id)!;
     number += 1;
     carried.push({ from: old.number, number, id, ...(r.ratifyStatus && { ratifyStatus: r.ratifyStatus }) });
     const passedFirst = r.ratifyStatus !== undefined;
@@ -178,12 +189,23 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
           now,
         ),
       // The old current revision as it is: the same wording on the same base, so the new cycle brings it current with Update (SPEC §5, behind).
-      // Its alternatives named proposals of the closed cycle, so they are not carried; nor is the old report number.
+      // Its alternatives named proposals of the closed cycle, so they are not carried; nor is the old report number. Its Depends on
+      // line is, naming the copies of those carried with it.
       db
         .prepare(
-          "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) SELECT set_id, ?, 1, ?, ?, 'seed', title, sections_json, blanks_json, '[]', condition_text, ?, NULL, changes_json, ? FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?",
+          "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) SELECT set_id, ?, 1, ?, ?, 'seed', title, sections_json, blanks_json, '[]', ?, ?, NULL, changes_json, ? FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?",
         )
-        .bind(id, member.fingerprint, member.name, origin, now, set, old.id, old.current_rev),
+        .bind(
+          id,
+          member.fingerprint,
+          member.name,
+          old.condition_text === null ? null : renumbered(old.condition_text, filed, letters),
+          origin,
+          now,
+          set,
+          old.id,
+          old.current_rev,
+        ),
       // The first passage was the convention's act (R5): recorded on the date of the convention that passed it. Carried again, the old
       // item's own first-passage record is copied.
       ...(passedFirst

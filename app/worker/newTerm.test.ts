@@ -340,6 +340,23 @@ describe("new-term: the admin's calendar day", () => {
 });
 
 describe("new-term: what a close records", () => {
+  it.each([
+    { order: "number", turn: false, b: "D", c: "E" },
+    { order: "the reverse", turn: true, b: "E", c: "D" },
+  ])("renumbers carried Depends on lines to the copies, with rows sent in $order order", async ({ turn, b, c }) => {
+    const line = (id: string, text: string) =>
+      t.db.prepare("UPDATE proposal_revisions SET condition_text = ? WHERE proposal_id = ?").bind(text, id).run();
+    // B names C, which is carried after it; C names B, and A, which is not carried.
+    await line("B", "Only if #C passes");
+    await line("C", "Only if #B passes, and #A.a1 does not; see #A.");
+    const rows = ROWS.map((r) => (r.number === 2 ? { number: 2, outcome: "carry" } : r));
+    expect((await close(await body({ rows: turn ? [...rows].reverse() : rows }))).status).toBe(201);
+    const copy = async (id: string) =>
+      (await one<{ line: string }>("SELECT condition_text AS line FROM proposal_revisions WHERE proposal_id = ?", id)).line;
+    expect(await copy(b)).toBe(`Only if #${c} passes`);
+    expect(await copy(c)).toBe(`Only if #${b} passes, and #A.a1 does not; see #A.`);
+  });
+
   it("dates the closing report's held-over list by the admin's day, not the Worker's", async () => {
     const yesterday = new Date(Date.parse(NOW) - 86_400_000).toISOString().slice(0, 10);
     // A hold ends on its day: by the admin's yesterday it still runs, by the Worker's today it is over.

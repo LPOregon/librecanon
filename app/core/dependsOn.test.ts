@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dependentsOf, dependsParts } from "./dependsOn";
+import { dependentsOf, dependsParts, renumbered } from "./dependsOn";
 import type { SnapProposal } from "./snapshot";
 
 const ids = new Set(["4", "4.0", "9", "7a.1", "5-alt", "12.a1"]);
@@ -55,5 +55,18 @@ describe("dependentsOf", () => {
     expect(lists(closed)).toEqual([]);
     expect(lists(closed, p("9", { state: "closed" }))).toEqual(["12"]);
     expect(lists(closed, p("9", { state: "closed", cycle: "2028" }))).toEqual([]);
+  });
+});
+
+describe("renumbered", () => {
+  const carried = new Map([
+    ["4", "D"],
+    ["D", "E"],
+  ]);
+
+  it("names the copy of each carried proposal once, and leaves the rest as typed", () => {
+    const known = new Set(["4", "4.0", "4-Alt", "D", "9"]);
+    expect(renumbered("If #4 and #D pass, not #9.", known, carried)).toBe("If #D and #E pass, not #9.");
+    expect(renumbered("Unless #4.0, #4.a1 or #4-Alt passes, see #4.", known, carried)).toBe("Unless #4.0, #4.a1 or #4-Alt passes, see #D.");
   });
 });

@@ -5938,8 +5938,12 @@ backup: nothing closes, no role changes, and each proposal is then brought onto 
    - **What the carried proposal is.** A **new** proposal of the new cycle, with the next number and working
      letter, the original proposer, the set's default status and a first revision (`reason: 'seed'`, edited by the
      admin) that copies the old current wording as it is, on the base it was written on, without its old report
-     number or alternatives. Its `condition` line is copied as typed, so a number in it still names the closed cycle's proposal. Its `origin` reads "Carried forward from #N (id), <cycle>[, report R][, passed-first
+     number or alternatives. Its `origin` reads "Carried forward from #N (id), <cycle>[, report R][, passed-first
      <cycle>][: outcome]", and the old proposal's close note names the new number.
+   - **Its Depends on line** (§5 Condition) is copied with each `#<id>` of a proposal carried at the same close
+     changed to the copy's id. Any other `#<id>` stays as typed and still names the closed cycle's proposal, and an
+     unfiled idea's line is not touched: it is its author's to edit. A renumbered line may pass 200 characters,
+     and its author then shortens it at their next edit.
    - **Why a new one.** The old proposal is closed, so each decision stays bound to the wording it decided; the new
      one is brought onto the new text with Update (§5) like any proposal that is behind.
 
