@@ -47,7 +47,7 @@
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.12",
     "fast-check": "^5.0.1",
-    "knip": "6.57.0",
+    "knip": "6.58.0",
     "prettier": "^3.10.3",
     "prettier-plugin-svelte": "^4.2.0",
     "svelte-check-native": "^2.2.1",
