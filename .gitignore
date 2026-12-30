@@ -30,3 +30,9 @@ app/wrangler.generated.toml
 docs/local-reports/
 docs/design/sweep-2026-11-21/
 release/
+
+# tokenade — per-project cache / scaffold flag / dedup refs
+.tokenade/
+
+# tokenade — legacy per-project embedding model cache (now global)
+.fastembed_cache/

@@ -1311,6 +1311,8 @@ test("words typed on a proposal are still taken after the chair relates a compet
     for (const page of [onText, onFull, ownText]) {
       await as(page, page === onText ? PEER : AUTHOR);
       await page.goto(`/#/${set}/text`);
+      // Before the session arrives the click opens the note, not the editor.
+      await expect(page.getByRole("button", { name: /^Signed in as/ })).toBeVisible();
       await page.locator(`.doc ins[data-owners="${first.id}"]`).first().click();
       await page.getByRole("textbox", { name: "Wording of this paragraph" }).fill("Meet within fifty days.");
     }

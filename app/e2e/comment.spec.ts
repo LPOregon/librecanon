@@ -288,7 +288,8 @@ test.describe("with a finger", () => {
     const { keep } = await mockIdeas(page, "Jon Bell");
     const sent = await answerPosts(page, keep);
     await toText(page);
-    await page.locator(".doc p[data-para]", { hasText: QUORUM }).tap();
+    // At its first words: the centre can fall on another proposal's inserted words, depending on where the lines wrap.
+    await page.locator(".doc p[data-para]", { hasText: QUORUM }).tap({ position: { x: 10, y: 10 } });
     await page.locator(".para-tools.is-open").getByRole("button", { name: "Comment" }).tap();
     await expect(words(page)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
