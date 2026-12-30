@@ -477,6 +477,37 @@ test("the chooser offers to rename a heading, and no change to a heading with no
   await expect(page.getByLabel(/^New name for/)).toHaveValue("First article");
 });
 
+test("renaming a heading whose words stand twice leaves the preview where it is", async ({ page }) => {
+  await patch(page, (snapshot) => {
+    const set = birthdayParty(snapshot);
+    const rules = (from: number) => Array.from({ length: 12 }, (_, i) => `Rule number ${from + i}.`).join("\n\n");
+    const text = `# Rules\n\n## Opening\n\n${rules(1)}\n\n## Twice\n\n### One\n\n${rules(20)}\n\n## Twice\n\n### Two\n\n${rules(40)}\n`;
+    set.documents[0].base = { text, sha: createHash("sha256").update(text).digest("hex") };
+    set.proposals = [];
+  });
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "New proposal", exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  await chooser.getByRole("button", { name: /^Section / }).click();
+  const picker = page.getByRole("dialog", { name: "Section", exact: true });
+  await picker.getByRole("searchbox", { name: "Find a section" }).fill("Twice");
+  await picker.getByRole("button", { name: "Twice", exact: true }).first().click();
+  await chooser.getByRole("button", { name: "Rename this heading" }).click();
+  const pane = page.getByRole("region", { name: "Preview of this proposal" });
+  // The heading being renamed is the first block in view.
+  const heading = pane.getByRole("heading", { name: "Twice" }).first();
+  const top = () => pane.evaluate((el) => el.scrollTop);
+  await heading.evaluate((el) => {
+    const region = el.closest("[role=region]")!;
+    region.scrollTop += el.getBoundingClientRect().top - region.getBoundingClientRect().top;
+  });
+  const before = await top();
+  await page.getByLabel(/^New name for/).fill("Once");
+  await expect(pane.locator("ins", { hasText: "Once" })).toHaveCount(1);
+  expect(Math.abs((await top()) - before)).toBeLessThan(2);
+});
+
 test("a new proposal with no reasons asks once: Add reasons goes to the field, File anyway files it", async ({ page }) => {
   await patch(page, (snapshot) => {
     const set = birthdayParty(snapshot);
@@ -875,8 +906,17 @@ test("preview navigation preserves reading position while wording changes", asyn
     pane.evaluate((el) => [...el.querySelectorAll("p")].at(-1)!.getBoundingClientRect().top - el.getBoundingClientRect().top);
   const before = await reading();
   const wording = dialog.getByLabel("Your wording").first();
-  await wording.fill((await wording.inputValue()) + " Added sentence.");
-  await expect(pane.locator("ins", { hasText: "Added sentence." })).toHaveCount(1);
+  // Long enough to add a line above the reader, whatever the font or the width.
+  const added = `Added sentence${", and more of it".repeat(12)}.`;
+  const height = () => pane.evaluate((el) => el.scrollHeight);
+  const short = await height();
+  await wording.fill(`${await wording.inputValue()} ${added}`);
+  await expect(pane.locator("ins", { hasText: added })).toHaveCount(1);
+  expect(await height()).toBeGreaterThan(short);
+  expect(Math.abs((await reading()) - before)).toBeLessThan(2);
+  // And when the line goes again.
+  await wording.fill((await wording.inputValue()).replace(added, "Added sentence."));
+  await expect(pane.locator("ins", { hasText: added })).toHaveCount(0);
   expect(Math.abs((await reading()) - before)).toBeLessThan(2);
   await back.click();
   await expect(back).toBeHidden();

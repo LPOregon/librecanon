@@ -1490,6 +1490,30 @@
     await tick();
     backToChange();
   };
+  // The pane turns the browser's scroll anchoring off (ui.css), and a keystroke redraws it from the first changed line down: hold
+  // the first block in view here. If its words changed it is being typed in, and the scroll is left alone, which keeps its top
+  // (words typed in a part of it scrolled out of sight do move what follows).
+  $effect.pre(() => {
+    docs;
+    const pane = untrack(() => previewPane);
+    if (!pane) return;
+    const blocks = () => [...pane.querySelectorAll<HTMLElement>("h2, h3, p")];
+    const top = pane.getBoundingClientRect().top;
+    const all = blocks();
+    const held = all.find((el) => el.getBoundingClientRect().bottom - top > 1);
+    if (!held) return;
+    const words = held.textContent;
+    const was = held.getBoundingClientRect().top - top;
+    const count = all.filter((el) => el.textContent === words).length;
+    void tick().then(() => {
+      const same = blocks().filter((el) => el.textContent === words);
+      // One fewer and the held block is the one that changed: the same words elsewhere are not it.
+      if (same.length !== count) return;
+      const now = pane.getBoundingClientRect().top;
+      const moved = same.map((el) => el.getBoundingClientRect().top - now - was).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+      if (moved) pane.scrollTop += moved;
+    });
+  });
   $effect(() => {
     docs;
     void tick().then(checkFocus);
