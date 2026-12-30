@@ -1840,11 +1840,19 @@ statuses:
   await expect(page.locator(".head .chip", { hasText: "Recommended" })).not.toContainText("removed from report");
   await expect(page.getByRole("list", { name: "Placement" })).toHaveCount(0);
 
-  // The step said which decision opening this vote reopens; that decision was replaced before the click.
+  // The step said which decision opening this vote reopens; that decision is replaced after the click, before its write arrives. Replacing it
+  // before the click races the page's own reads: one still in flight would bring the new decision, and the vote would rightly open.
   await page.goto(`/#/${set}/p/${amendment}`);
   const step = stepOn(page, amendment);
   await expect(step).toContainText(`Taking this up reopens #${id}, which is decided.`);
-  decision = await replace(decision);
+  await page.route(
+    "**/api/status",
+    async (route) => {
+      decision = await replace(decision);
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await step.getByRole("button", { name: "Open the vote", exact: true }).click();
   await expect(step.getByRole("alert")).toContainText("What opening this vote reopens has changed. Check it, then open the vote again.");
   await expect(step).toContainText(`Taking this up reopens #${id}, which is decided.`);
