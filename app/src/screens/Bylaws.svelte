@@ -1321,6 +1321,7 @@
         const on = set.proposals.find((p) => p.id === s.target);
         const words = [
           saved.autoTitle || saved.title === on?.title ? "" : saved.title,
+          saved.condition === on?.condition ? "" : saved.condition,
           saved.heading,
           saved.text,
           ...(saved.body ?? []).filter((b) => on?.body.find((o) => o.heading === b.heading)?.text !== b.text).map((b) => b.text),

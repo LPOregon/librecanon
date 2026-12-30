@@ -26,6 +26,7 @@
   import RecoveryBar from "../RecoveryBar.svelte";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
+  import DependsLine from "../DependsLine.svelte";
   import Toast from "../Toast.svelte";
   import Chooser from "./Chooser.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
@@ -268,6 +269,7 @@
         </a>
       </p>
       <h1>{ownWords ? "Comment" : idea.title}</h1>
+      {#if idea.draft.condition}<p class="meta"><DependsLine {set} line={idea.draft.condition} /></p>{/if}
       <p class="meta">{idea.author} · Only people on the committee can see this</p>
     </div>
     <section aria-label="Passage comment">
@@ -386,7 +388,7 @@
         {#if owed.length || !fileTitle.trim()}<p class="help">
             Add {[...(fileTitle.trim() ? [] : ["a title"]), ...owed.map((h) => reasonLabel(set, h))].join(", ")}.
           </p>{/if}
-        {#if filing.idea.draft.condition}<p class="meta">Condition · {filing.idea.draft.condition}</p>{/if}
+        {#if filing.idea.draft.condition}<p class="meta"><DependsLine {set} line={filing.idea.draft.condition} /></p>{/if}
         {#if filing.idea.draft.alternatives.length}<p class="meta">
             Competing versions · {filing.idea.draft.alternatives.map((id) => `#${id}`).join(", ")}
           </p>{/if}

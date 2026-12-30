@@ -50,7 +50,7 @@ function keep(set: SetSnapshot, d: TextDraft, p?: SnapProposal): void {
       keyOf(d),
       JSON.stringify({
         ground: groundOf(splitlines(d.writtenOn), { start: d.span[0], end: d.span[1] }),
-        ...(was && { with: was.with, strike: was.strike, rename: was.rename, over: was.over }),
+        ...(was && { with: was.with, strike: was.strike, rename: was.rename, over: was.over, condition: was.condition }),
         text: d.text,
         span: d.span,
         ...(d.filingKey && { filingKey: d.filingKey }),
@@ -87,6 +87,8 @@ export function restore(set: SetSnapshot, d: TextDraft, p?: SnapProposal): TextD
     saved.filed.length > 0 ||
     // The card has no title box for agreed wording: one typed in the full editor is opened there.
     (d.mode === "agree" && !!saved.title) ||
+    // Nor for what the proposal depends on.
+    (saved.condition !== undefined && saved.condition.trim() !== (revised(d, p)?.condition ?? "").trim()) ||
     (saved.span && (saved.span[0] !== d.span[0] || saved.span[1] !== d.span[1])) ||
     saved.body?.some((s) => s.heading !== heading && s.text.trim() && s.text !== textUnder(own, s.heading));
   if (more) return "full";

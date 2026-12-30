@@ -26,6 +26,7 @@
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { asksAdoption, isDecided, placementOf, standingDecision, voteOpen } from "../../core/decision";
   import { hashFor } from "../../core/route";
+  import DependsLine from "../DependsLine.svelte";
   import { ownParent } from "../../core/edit/draft";
   import { fmtDate, fmtLocalDate, recordHeader, upcomingConvention } from "../../core/format";
   import { installPageRules } from "../print";
@@ -628,6 +629,7 @@
       </span>
     {/if}
     <span class="meta">
+      {#if p.condition}<DependsLine {set} line={p.condition} />{/if}
       {#if asksAdoption(p) && minorityAllowed}<span class="item">Minority report asking for adoption</span>
       {:else if p.minorityReport && minorityAllowed}<span class="item">
           Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a>
@@ -881,6 +883,7 @@
       {#each g.items as p (p.id)}
         <article>
           <h3>#{p.id} — {p.title}</h3>
+          {#if p.condition}<p><DependsLine {set} line={p.condition} /></p>{/if}
           <p>
             {p.author} · {set.config.statuses.find((x) => x.id === p.status)?.label ?? p.status}{p.parentId
               ? ` · amends #${p.parentId}`
@@ -943,7 +946,9 @@
     :is(h2, h3, h4) {
       break-after: avoid;
     }
-    article > h3 + p {
+    /* With a condition between them, the author line is the second. */
+    article > h3 + p,
+    article > h3 + p:has(> :global(.depends)) + p {
       break-after: avoid;
     }
     /* The counts of unchanged sections between changes open nothing on paper. */

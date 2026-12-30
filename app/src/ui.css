@@ -26,6 +26,17 @@ ins::before {
   color: var(--ink-2);
 }
 
+/* A proposal's condition, on a line of its own under its title: a long unbroken value wraps rather than widening the page. */
+.depends {
+  display: block;
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--ink-2);
+}
+
 /* A line of explanation: one look wherever it is (DESIGN.md, Explanatory text). */
 .help {
   font-family: var(--sans);

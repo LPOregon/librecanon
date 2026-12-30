@@ -42,6 +42,7 @@
   import { selectionActions } from "../popoverActions";
   import { navigate, readInto, snapshot } from "../../core/state";
   import { hashFor, type PassageAnchor } from "../../core/route";
+  import DependsLine from "../DependsLine.svelte";
   import { listed } from "../../core/edit/inline";
   import { setUnitWords, unitWords } from "../../core/edit/sections";
   import { unchangedSourceRange, type SelectionHit } from "../../core/edit/selection";
@@ -625,7 +626,7 @@
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
 </script>
 
-{#snippet railRow(p: SnapProposal)}
+{#snippet railRow(p: SnapProposal, selected = false)}
   {@const w = dropWithdrawn(byId, [p.id]).dropped.length > 0}
   {@const off = !selectableIds(set, [p.id]).length}
   {@const b = isWithdrawn(p) ? undefined : behindOf(p)}
@@ -645,6 +646,7 @@
     <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a>
     <span class="title" title={p.title}>{p.title}</span>
     <span class="meta">
+      {#if selected && p.condition}<DependsLine {set} line={p.condition} />{/if}
       {rowStatus}{#if b}
         <BehindBadge short onto={b.onto} result={b.result} />{/if}
     </span>
@@ -735,7 +737,7 @@
           {/if}
         </div>
         <ul class="rows">
-          {#each selectedRows as p (p.id)}{@render railRow(p)}{/each}
+          {#each selectedRows as p (p.id)}{@render railRow(p, true)}{/each}
         </ul>
       {/if}
       <div class="label"><span>Not selected</span><span>{otherCount}</span></div>

@@ -1007,7 +1007,7 @@ test("the header shows when it was revised, its condition and its origin", async
   await page.goto("/#/birthday-party/p/4.2");
   const head = page.locator(".head");
   await expect(head).toContainText("Revised 12 Nov 2026");
-  await expect(head).toContainText("condition: If the budget passes");
+  await expect(head).toContainText("Depends on: If the budget passes");
   await expect(head).toContainText("Origin: 2024 report, p. 3");
 });
 

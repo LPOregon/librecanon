@@ -1287,6 +1287,51 @@ test("filing a suggested wording from its page says so in a toast, not in a bann
   await expect(page.locator("main .notice", { hasText: "Filed as" })).toHaveCount(0);
 });
 
+test("writing an idea's wording opens on its Depends on line and saves the changed one", async ({ page }) => {
+  await start(page, CHAIR);
+  const { add, ideas } = await ideasOf(page, CHAIR.name);
+  const { sha, text }: { sha: string; text: string } = await page.request
+    .get("/data/snapshot.json")
+    .then((r) => r.json())
+    .then((json) => json.sets.find((s: any) => s.id === "birthday-party").documents.find((d: any) => d.id === "bylaws").base);
+  const at = text.split("\n").findIndex((l: string) => l.startsWith("A quorum of the Executive Committee"));
+  const ideaId = "22222222-2222-4222-8222-222222222222";
+  add(
+    {
+      ideaId,
+      title: "A larger quorum",
+      anchor: { docId: "bylaws", sha, start: at, end: at + 1 },
+      draft: {
+        changes: [{ doc: "bylaws", baseSha: sha, text: text.replace("is one-fourth of its members", "is one-third of its members") }],
+        sections: [{ heading: "Reason", text: "More should show up." }],
+      },
+    },
+    CHAIR.name,
+  );
+  await page.route("**/api/passage-ideas?*", (route) => {
+    const { changes, sections, ...idea } = ideas[0] as any;
+    const draft = { changes, sections, title: idea.title, alternatives: [], blanks: {}, condition: "Only if #4.0 passes." };
+    const read = { ...idea, draft, revision: 1, excerpt: "A quorum of the Executive Committee" };
+    return route.fulfill({
+      json: { dataVersion: 1, revision: 1, idea: read, replies: [], suggestions: [], canEdit: true, canFile: false, canResolve: true },
+    });
+  });
+  const sent: Array<Record<string, unknown>> = [];
+  await page.route("**/api/passage-ideas/*/edit", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, json: { ok: true } });
+  });
+  await page.goto(`/#/birthday-party/idea/${ideaId}`);
+  await expect(page.locator(".head").getByText("Depends on: Only if #4.0 passes.")).toBeVisible();
+  await page.getByRole("button", { name: "Write the wording" }).click();
+  const field = page.getByLabel("Depends on (optional)");
+  await expect(field).toHaveValue("Only if #4.0 passes.");
+  await field.fill("Only if #4.1 passes.");
+  await page.getByRole("button", { name: "Save wording" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!["condition"]).toBe("Only if #4.1 passes.");
+});
+
 /** `under` starts at least a small space below where `over` ends. */
 const clear = async (over: Locator, under: Locator) => {
   const [a, b] = [(await over.boundingBox())!, (await under.boundingBox())!];

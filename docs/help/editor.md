@@ -14,6 +14,7 @@ The organization's own rules decide whether a change can be adopted, by what vot
 - If other proposals change the same passage, the editor shows their changes beside yours so you can see how they combine. Choosing them for comparison does not change their wording.
 - Unsaved wording is kept on this device until you save or discard it. Signing out discards it.
 - A **blank** is a gap filled in later by choosing between options, such as an amount. Select the words, then choose **Make a blank**.
+- **Depends on** is one line saying what else has to pass or fail for this proposal to make sense. It is printed with the proposal, and a number such as #9 links to that proposal. Nothing is selected or decided because of it.
 - **Competing version of** makes a new proposal a competing version of another, a separate proposal for the same place in the text. To change a proposal's wording, amend it: choose **Amend** on that proposal.
 
 ## Filing separate proposals

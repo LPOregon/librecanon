@@ -5,6 +5,7 @@
   import { splitMotion, type Motion } from "../../core/edit/motions";
   import { linesOfWording, wordingOf } from "../../core/edit/split";
   import { pastedWording } from "../../core/edit/paste";
+  import DependsField from "./DependsField.svelte";
   import EditorReview from "./EditorReview.svelte";
 
   let {
@@ -15,6 +16,7 @@
     setId,
     disabled,
     stale = false,
+    asksDepends,
     issue,
     onChange,
   }: {
@@ -25,6 +27,8 @@
     setId: string;
     disabled: boolean;
     stale?: boolean;
+    /** Proposals of their own, not amendments, so each may say what it depends on. */
+    asksDepends: boolean;
     issue?: { key: string; message: string; href?: string } | null;
     onChange: (rows: Motion[]) => void;
   } = $props();
@@ -159,6 +163,9 @@
           </label>
         {/if}
       {/each}
+      {#if asksDepends}
+        <DependsField value={row.condition ?? ""} readonly={locked} onInput={(condition) => patch(row, { condition })} />
+      {/if}
       {#if row.competing}<p class="meta">Competing version of #{row.competing}.</p>{/if}
       {#if !locked && rows.length > 1}
         <button type="button" class="btn is-plain" onclick={() => remove(row)}>Remove draft</button>

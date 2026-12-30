@@ -41,7 +41,7 @@
   import { checkWriteRecord, guardTraversal, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
   import { autoTitle } from "../../core/autoTitle";
-  import { filedOnSince, listed, reasonLabel, rivalsOf, titled } from "../../core/edit/inline";
+  import { filedOnSince, listed, reasonLabel, rivalsOf, titled, oneLine } from "../../core/edit/inline";
   import { noBreak, typedTitle } from "../titleBox";
   import { editsOf } from "../../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../../core/merge/merge";
@@ -90,6 +90,7 @@
   import EditorSources from "./EditorSources.svelte";
   import EditorReview from "./EditorReview.svelte";
   import EditorMotions from "./EditorMotions.svelte";
+  import DependsField from "./DependsField.svelte";
   import { motionBlanks, motionBody, splitMotion, writtenSections, type Motion } from "../../core/edit/motions";
   import { checkMotion, fileMotions } from "../../core/edit/fileMotions";
   import { applyChanges, filedBy, filedEntry, wordChanges, type WordChange } from "../../core/edit/changes";
@@ -209,6 +210,8 @@
   const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
   const pendingBelow = $derived(proposal && votedBelow(liveSet, proposal));
   const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
+  // What it depends on is a proposal's own line: an amendment already depends on its parent, and recording carries it over (SPEC §9).
+  const asksDepends = $derived(!agreeing && !parent && !proposal?.parentId);
   // The record can move while the editor is open: its own vote or result locks everything the Worker would refuse at Save.
   // Set by a `locked` refusal whose re-read failed, so the lock does not depend on that read; the next record read replaces it.
   let refusedLocked = $state(false);
@@ -391,7 +394,14 @@
     }
     return held[0];
   };
-  const draftMeta = () => ({ title, ...(!titleTyped && { autoTitle: true }), body: sections.filter((x) => x.text.trim()) });
+  // Stored only when it differs from the record's, so an old draft never lists a line nobody typed.
+  const keptDepends = () => (asksDepends && depends !== (proposal?.condition ?? "") ? { condition: depends } : {});
+  const draftMeta = () => ({
+    title,
+    ...(!titleTyped && { autoTitle: true }),
+    ...keptDepends(),
+    body: sections.filter((x) => x.text.trim()),
+  });
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
@@ -562,6 +572,7 @@
           text: motionsWorking,
           title,
           body: sections,
+          ...keptDepends(),
           filed: passage.filed,
           motions: rows,
           motionTarget: motionsTarget,
@@ -962,6 +973,7 @@
     // A restored draft's Title is the person's own typing: it wins over the edited proposal's stored one.
     untrack(() => restored?.title ?? proposal?.title ?? open.prefill?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
   );
+  let depends = $state(untrack(() => oneLine(restored?.condition ?? proposal?.condition ?? "")));
   let sections = $state<Section[]>(
     untrack(() => {
       const saved = restored?.body ?? proposal?.body ?? open.prefill?.body ?? [];
@@ -1027,6 +1039,7 @@
   let confirmDiscard = $state(false);
   let initialTitle = untrack(() => title);
   const initialSections = untrack(() => JSON.stringify(sections));
+  const initialDepends = untrack(() => depends);
   // Drafts are deleted only on a decision to discard (or when there is nothing typed): a close that was not asked about keeps them.
   let discarded = false;
   let keepBtn: HTMLButtonElement | undefined = $state();
@@ -1038,7 +1051,8 @@
     }
     if (motionsInvalid) return true;
     if (accepted || elsewhere || $writeRecovery !== null) return true;
-    const metadataChanged = includeMetadata && (title !== initialTitle || JSON.stringify(sections) !== initialSections);
+    const metadataChanged =
+      includeMetadata && (title !== initialTitle || depends !== initialDepends || JSON.stringify(sections) !== initialSections);
     const typed = passages.some(typedHere);
     // A note to the record and a blank's label or options are stored in no draft: closing would lose them.
     const unsaved = agreeNote.trim() !== "" || JSON.stringify(blanks) !== openedBlanks;
@@ -1158,6 +1172,7 @@
         sections,
         blanks,
         competing,
+        condition: depends,
       },
       new Set(reviewPassages[0]?.changes.filter((c) => c.included).map((c) => c.key)),
       p.filed,
@@ -1549,6 +1564,7 @@
     if (canRecord && !title.trim()) out.push({ id: `${uid}-title-input`, text: "The agreed wording needs a title." });
     // An imported title can be longer than the Worker takes.
     else if (canRecord && title.trim().length > 120) out.push({ id: `${uid}-title-input`, text: "Keep the title to 120 characters." });
+    if (asksDepends && depends.trim().length > 200) out.push({ id: `${uid}-depends`, text: "Keep Depends on to 200 characters." });
     // A marker counts only when the motion holds more of it than the text it is written on (the target's own blank of that name is not borrowed).
     const count = (text: string, marker: string) => text.split(marker).length - 1;
     // The stored format reads `[[name]]` as a blank, so pasted or typed double brackets that name none would be filed as an undefined blank.
@@ -1925,6 +1941,7 @@
         !!proposal &&
         ((!agreeing && title.trim() !== proposal.title) ||
           (!agreeing && JSON.stringify(written) !== JSON.stringify(proposal.body.map((s) => ({ heading: s.heading, text: s.text })))) ||
+          (asksDepends && depends.trim() !== (proposal.condition ?? "").trim()) ||
           JSON.stringify(metaBlanks) !==
             JSON.stringify(
               Object.fromEntries(Object.entries(proposal.blanks).map(([n, b]) => [n, { label: b.label, candidates: b.candidates }])),
@@ -1950,6 +1967,8 @@
       const name =
         title.trim() ||
         (proposal ? proposal.title : parent ? amendmentTitleFor(parent.id, firstFiled ?? first) : fallback || "Proposed change");
+      // An emptied line is sent as none; where it is not asked for, the stored one is carried over.
+      const condition = asksDepends ? depends.trim() || undefined : proposal?.condition;
       // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
       if (proposal) {
         // The save writes back the competing versions this browser holds, so it names the revision they are of. Taken before anything is
@@ -1981,7 +2000,7 @@
             sections: written,
             blanks: metaBlanks,
             alternatives: proposal.alternatives,
-            ...(proposal.condition !== undefined && { condition: proposal.condition }),
+            ...(condition !== undefined && { condition }),
             changes: changes.map(({ doc, baseSha, text }) => ({ docId: doc, baseSha, text })),
           });
         }
@@ -1992,7 +2011,7 @@
           sections: written,
           ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
           alternatives,
-          ...(proposal.condition !== undefined && { condition: proposal.condition }),
+          ...(condition !== undefined && { condition }),
           changes,
         });
       }
@@ -2022,6 +2041,7 @@
         sections: written,
         ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
         ...(!parent && competing && { alternatives: [competing] }),
+        ...(condition !== undefined && { condition }),
         changes,
       });
     };
@@ -2047,11 +2067,12 @@
       // The key has been used: what is left of the draft would be a new proposal.
       sentKeys.clear();
       passages.forEach((p) => setKey(p));
-      passages.forEach(persist);
       included = {};
       title = "";
       titleTyped = false;
+      depends = "";
       sections = sections.map((x) => ({ ...x, text: "" }));
+      passages.forEach(persist);
       // A blank only the filed change used is not carried into the next motion.
       const texts = docs.map((d) => d.built.join("\n"));
       blanks = blanks.filter((b) => texts.some((t) => t.includes(`[[${b.name}]]`)));
@@ -3063,6 +3084,18 @@
         </details>
       {/if}
     {/each}
+    {#if asksDepends}
+      <DependsField
+        id={`${uid}-depends`}
+        problem={problemFor(`${uid}-depends`)?.text}
+        value={depends}
+        readonly={elsewhere || busy || locked}
+        onInput={(value) => {
+          depends = value;
+          if (passages[0]) persist(passages[0]);
+        }}
+      />
+    {/if}
     {#if mode === "new" && !open.idea}
       <label class="field">
         Competing version of<select
@@ -3203,6 +3236,7 @@
         setId={set.id}
         issue={motionIssue}
         stale={motionStale}
+        {asksDepends}
         disabled={elsewhere || $session?.activityOwner !== draftOwner || busy || motionRecovery || motionStale}
         onChange={(rows) => {
           motions = rows;

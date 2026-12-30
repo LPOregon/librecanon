@@ -476,6 +476,13 @@ describe("POST /api/proposal/<n>/edit", () => {
     await propose();
   };
 
+  it("stores no condition once an edit sends none", async () => {
+    await made();
+    expect((await edit(1, { condition: "Only if #4 passes" })).status).toBe(201);
+    expect((await edit(1, { expectedRev: 2 })).status).toBe(201);
+    expect(await one("SELECT condition_text FROM proposal_revisions WHERE rev = 3")).toEqual({ condition_text: null });
+  });
+
   it("appends the next revision, keeps the earlier one untouched, and carries forward what an edit does not own", async () => {
     await made();
     await t.db.prepare("UPDATE proposal_revisions SET origin_text = 'From 2024', report_number = '7'").run();

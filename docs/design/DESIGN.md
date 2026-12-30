@@ -525,8 +525,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   part and read** holds Read in context (or Add to combination), Comment and Amend in view (Suggest wording in Amend's place for a person who may only suggest; the chair's Competing versions when there is something to tick; and Add my name when it is the gold button), and one plain **More**
   button (a `.menu` popover) for the rest; a lone extra action is a button of its own. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page, directly above the bar at the foot.
-- A header's meta line adds “Revised <date>” once the wording has changed; “Origin:” and
-  “condition:” are their own `.meta` lines under it. A decision chip adds “· by consensus”, “· without objection” and
+- A header's meta line adds “Revised <date>” once the wording has changed; “Origin:” is its
+  own `.meta` line under it. A decision chip adds “· by consensus”, “· without objection” and
   “as amended”; counts show, names never (the roll call lives in the history, under “Roll call”).
 - Primary action depends on role and state: a member's is “Comment” (moving `.is-primary` to
   “Post comment” while the comment field has text); a chair's is the same (the step has no gold,
@@ -609,9 +609,9 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
   as the first item of its meta line, on its page and in its row. When the old proposal is in the record the page links it
   instead: “Carried forward from #X (2027): Failed. Its 3 comments are there.”
-- **Condition line.** A proposal with a `condition` shows it directly under the title, in
-  serif italic `--ink-2` (“Only if #16 does not pass”), on its page, in its row's meta line
-  and in the Combined margin note.
+- **Condition line** `.depends`. A proposal with a `condition` shows it directly under the title, in
+  serif italic `--ink-2` (“Depends on: Only if #16 does not pass”; “Condition:” in the Report and Notice), on its page, in its
+  row's meta line (on a line of its own), in Combined's selected list and margin note, and on a passage idea's page.
 - **Minority report** (when the set allows them). On the minority proposal: a `.label`
   “Minority report on #4” above the title; in the aside a Signers block listing names, then
   “Needs 2 more signers” in `--warn` while short of the minimum, and an “Add my name” button for a

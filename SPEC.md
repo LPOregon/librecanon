@@ -736,7 +736,7 @@ exclusively by the Worker after verifying the caller's Cloudflare Access JWT and
   - A proposal or amendment is not decided while an amendment to it, at any level below, is under
     consideration (`409 amendment-pending`, checked inside the write's transaction): the amendment is written
     on that wording, and deciding or replacing it would strand the amendment. The author's own Edit is refused
-    the same way when it changes the wording or the blanks; the title, explanation and alternatives stay
+    the same way when it changes the wording or the blanks; the title, explanation, condition and alternatives stay
     editable, the editor says so, and typing on the Text offers the author an amendment instead. A document
     sent as its base has it and a blank no text uses are not wording.
   - **Update to the current text** is not refused then: it carries the author's same change onto the new
@@ -1218,7 +1218,17 @@ note?, was?}`:
     paragraph." (strikes / rewrites / adds after, with the document's own heading words).
 - **Condition.** A proposal may carry `condition` (`condition_text`), one line of plain text printed under its
   title wherever it is listed and in the reports ("Only if #16 does not pass"); the app displays it and does
-  not evaluate it.
+  not evaluate it: nothing is selected, blocked, hidden or decided because of it.
+  - **Declaring.** The author types it as **Depends on** (§9), and changes it under the same rules as the title.
+    The chair does not set it on another member's proposal. An amendment has no field: it already depends on its
+    parent.
+  - **Where it is printed.** "Depends on: …" on the Proposals list (and its printed packet), the proposal page
+    under the title, Combined's selected proposals and margin note, and a passage idea's page and filing sheet; "Condition: …" in
+    the Report, the Notice, published editions and the interim record.
+  - **Links.** On screen (not in published editions or downloads), `#` followed by the id of a proposal the
+    reader can see is a link to it; anything else is plain text, never Markdown. The named proposal's page lists
+    the reverse under its wording ("#12 depends on this: Only if #9 passes."), leaving out withdrawn proposals,
+    and closed ones unless both closed in the same cycle.
 - **Report order.** The order in which the package is presented and considered is the committee's to set, by
   hand: `report_order: ["4", "7", "2"]` in the set's configuration. Nothing is ordered automatically by size
   or kind. Package proposals not listed follow the listed ones by number, which is also the order when the
@@ -2289,12 +2299,12 @@ one not on the list), forgets that selection and the Proposals list's search and
      under it (“Strikes: “…””). An adjacent **Redline** control shows
      the exact edits, retaining **vs parent / vs current text** where applicable. Both views
      identify unresolved blanks.
-   - **Rest of the page.** Blanks and candidates, amendments with their decisions, alternatives, its `condition` line
-     and minority report if any, comments, and the actions below. An open top-level proposal not yet decided also
+   - **Rest of the page.** Blanks and candidates, amendments with their decisions, alternatives, the proposals that
+     depend on it (§5 Condition) and minority report if any, comments, and the actions below. An open top-level proposal not yet decided also
      has, while the set's `convention` date (§11) is still ahead, a "Next:" line (the committee decides, then it can
      go to the convention on that date).
    - **Held over.** A held-over proposal says so, with the date and the reason, at the top of its page.
-   - **On a phone** the background lines (procedure, origin, condition, next step) fold under **About this
+   - **On a phone** the background lines (procedure, origin, next step) fold under **About this
      proposal**.
    - **Printed**, the page carries the set's name and the print date and leaves out the action buttons, the
      wording switches, the comment box, and the committee's pending explanation drafts and their form.
@@ -2657,6 +2667,11 @@ result is unknown, when the draft is kept.
   Save problem ("reads as a blank"), so typed or pasted double brackets are never filed as an undefined blank.
   Single brackets are ordinary wording.
 - Required fields are marked from the start, but their errors appear on Save, not on first open.
+- **Depends on** (optional; §5 Condition) is one line of at most 200 characters under the explanation, offered for
+  a new proposal, the author's edit, a passage idea's edit and each separate proposal; not for an amendment or
+  recorded wording, which carry the stored line over. It is sent as `condition` (an emptied line as none) and kept
+  in the local draft beside the title, once wording is typed. The Text screen's card has no field: it keeps what a draft holds, and opens
+  the full editor when that differs from the proposal's.
 
 **In place on Text and Combined** (#25, #68). On Text, **Change this** over several paragraphs (for those who
 may propose) and **Open in the full editor** on the typed-change card (below) open the editor where the
@@ -2989,7 +3004,7 @@ updates below carry out **Compare while typing** in §1 (#49).
     editor just filed is not offered back as a source.
 - **After filing.** A new proposal or amendment that left a change out keeps the editor open: it says "Filed
   as #N." with **Go to #N**, marks the filed changes "Filed as #N" (they stay out of the next proposal),
-  empties the title and explanation, and keeps the passage, the member's wording, the selection and the stored
+  empties the title, explanation and Depends on, and keeps the passage, the member's wording, the selection and the stored
   draft, so the next proposal can be filed against the same target. When every change was filed, and always
   for an Edit, it closes and goes to the proposal. A refused or uncertain save keeps everything.
 - **Separate proposals (#46).** On a single working passage select the changes for the first draft, leave the
@@ -4217,7 +4232,7 @@ it writes them, and fails a scenario that misses its `expect`.
   - a withdrawn proposal restores with its earlier status;
   - `report_order` with listed, unlisted and unknown ids: unknown ids are ignored, unlisted follow by number;
   - two recommended alternatives are accepted;
-  - `condition` is displayed as text and never parsed;
+  - `condition` is never evaluated; only `#<id>` in it is linked;
   - a set's `minority_report` overrides the organization's, and `allowed: false` hides filing and signing.
 - **Agreed wording and consensus** (§5, #45):
   - the chair records agreed wording on a draft, on an item under consideration and on a pending secondary
@@ -4268,7 +4283,7 @@ it writes them, and fails a scenario that misses its `expect`.
   - a third-level amendment is refused (`400 third-degree`) and Amend is not offered on a second-level amendment;
   - sibling amendments, and an amendment whose parent is a draft, may be under consideration at once;
   - a proposal or amendment is not decided while an amendment to it, at any level below, is under consideration
-    (`409 amendment-pending`), and its author cannot change its wording then, though the title and explanation
+    (`409 amendment-pending`), and its author cannot change its wording then, though the title, explanation and condition
     can still change;
   - reconsidering an amendment reopens each decided level above it in one write, and so does putting an amendment
     under consideration below a decided level, which needs a note (`409 parent-decided` without one). Each is
@@ -5923,7 +5938,7 @@ backup: nothing closes, no role changes, and each proposal is then brought onto 
    - **What the carried proposal is.** A **new** proposal of the new cycle, with the next number and working
      letter, the original proposer, the set's default status and a first revision (`reason: 'seed'`, edited by the
      admin) that copies the old current wording as it is, on the base it was written on, without its old report
-     number or alternatives. Its `origin` reads "Carried forward from #N (id), <cycle>[, report R][, passed-first
+     number or alternatives. Its `condition` line is copied as typed, so a number in it still names the closed cycle's proposal. Its `origin` reads "Carried forward from #N (id), <cycle>[, report R][, passed-first
      <cycle>][: outcome]", and the old proposal's close note names the new number.
    - **Why a new one.** The old proposal is closed, so each decision stays bound to the wording it decided; the new
      one is brought onto the new text with Update (§5) like any proposal that is behind.
@@ -6111,7 +6126,7 @@ Formal consideration and substantive decisions bind `bound_rev` plus blank data 
 
 **Unsent wording (localStorage)**
 
-- The editor keeps unsaved wording, the proposal title and justification typed with it, and which passages an
+- The editor keeps unsaved wording, the proposal title, justification and Depends on line typed with it, and which passages an
   edit removed, under a document/revision/quote key in the shared browser profile. Wording being typed on Text
   is one of these local drafts.
 - A draft is owned by the person signed in when that editor opened, even for a passage added after the session

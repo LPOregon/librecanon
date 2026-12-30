@@ -15,6 +15,8 @@ export type Motion = {
   sections: { heading: string; text: string }[];
   blanks: { name: string; label: string; options: string[] }[];
   competing: string;
+  /** What this one depends on (SPEC §5 `condition`). */
+  condition?: string;
   pendingHash?: string;
   filed?: MotionReceipt;
 };
@@ -32,6 +34,7 @@ export function readMotions(value: unknown): Motion[] | null {
     string(row.wording) &&
     string(row.title) &&
     string(row.competing) &&
+    (row.condition === undefined || string(row.condition)) &&
     Array.isArray(row.sections) &&
     row.sections.every((s: unknown) => record(s) && string(s.heading) && string(s.text)) &&
     Array.isArray(row.blanks) &&
@@ -70,6 +73,7 @@ export function splitMotion(
       sections: source.sections.map((s) => ({ ...s, text: "" })),
       blanks: blanksIn(source, second),
       competing: "",
+      condition: "",
     },
   ];
 }
@@ -104,6 +108,7 @@ export async function motionBody(
   if (sections.length > PROPOSAL_LIMITS.sections || sections.some((s) => s.text.length > PROPOSAL_LIMITS.section))
     throw new Error("Use at most 10 explanation fields of 10,000 characters each.");
   const blanks = motionBlanks(motion.blanks, [text]);
+  const condition = motion.condition?.trim();
   return {
     set: set.id,
     filingKey: motion.filingKey,
@@ -112,6 +117,7 @@ export async function motionBody(
     sections,
     ...(Object.keys(blanks).length > 0 && { blanks }),
     ...(!parent && motion.competing && { alternatives: [motion.competing] }),
+    ...(!parent && condition && { condition }),
     changes: await newChanges(set, parent, [{ doc, text }], () => base),
   };
 }

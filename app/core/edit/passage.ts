@@ -44,6 +44,8 @@ export type SavedDraft = {
   /** `title` was made from the change, not typed. */
   autoTitle?: true;
   body?: Array<{ heading: string; text: string }>;
+  /** What the proposal depends on (SPEC §5 `condition`); "" is a line the person emptied. */
+  condition?: string;
   motions?: Motion[];
   motionTarget?: string;
   motionsInvalid?: true;
@@ -76,6 +78,7 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
     const motionTarget = (v as { motionTarget?: unknown }).motionTarget;
     const filingKey = (v as { filingKey?: unknown }).filingKey;
     const autoTitle = (v as { autoTitle?: unknown }).autoTitle;
+    const condition = (v as { condition?: unknown }).condition;
     const over = (v as { over?: unknown }).over;
     const validSpan =
       Array.isArray(span) &&
@@ -92,6 +95,7 @@ export const readDraft = (key: string, lines: number, storage: Pick<Storage, "ge
           : {}),
       ...(typeof title === "string" && { title }),
       ...(autoTitle === true && { autoTitle }),
+      ...(typeof condition === "string" && { condition }),
       ...((v as { removed?: unknown }).removed === true && { removed: true as const }),
       ...(typeof (v as { ground?: unknown }).ground === "string" && { ground: (v as { ground: string }).ground }),
       ...(typeof (v as { with?: unknown }).with === "string" && { with: (v as { with: string }).with }),

@@ -14,6 +14,7 @@
   import { hashFor } from "../core/route";
   import type { SuggestionActivity } from "../core/passageClient";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
+  import DependsLine from "./DependsLine.svelte";
   import Markdown from "./Markdown.svelte";
   import NoteChair from "./NoteChair.svelte";
   import NoteComments from "./NoteComments.svelte";
@@ -207,6 +208,7 @@
   </button>
   {#if !open && !p.locked && suggested.some((s) => s.mine && s.open)}<p class="meta">Your suggestion is waiting.</p>{/if}
   {#if open}
+    {#if p.condition}<p class="meta"><DependsLine {set} line={p.condition} /></p>{/if}
     {#if off}
       <p class="meta">
         Not shown in the text: {placementOf(set, p)?.placement === "cut"

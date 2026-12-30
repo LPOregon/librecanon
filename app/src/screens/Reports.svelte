@@ -12,6 +12,7 @@
   import { buildInterimRecord, buildInterimReport } from "../../core/interim";
   import { notedProposals } from "../../core/edit/inline";
   import { hashFor } from "../../core/route";
+  import DependsLine from "../DependsLine.svelte";
   import { mayComment, mayPropose, session } from "../../core/session";
   import Markdown from "../Markdown.svelte";
   import { minorityPointer, rationaleFor } from "../../core/editionOutput";
@@ -225,6 +226,7 @@
         {@const own = proposalEntry(set, q)}
         <section aria-label={`Minority report #${q.id}`}>
           <h3>Minority report #{q.id} — {q.title}</h3>
+          {#if q.condition}<p><DependsLine {set} line={q.condition} label="Condition" /></p>{/if}
           <p>
             {#if asksAdoption(q)}
               {ASKS_ADOPTION}
@@ -763,6 +765,7 @@
             {#if parts.has(position)}<h2>{parts.get(position)}</h2>{/if}
             <article>
               <h3>#{p.id} — {p.title}</h3>
+              {#if p.condition}<p><DependsLine {set} line={p.condition} label="Condition" /></p>{/if}
               {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
               {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
               {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
@@ -804,6 +807,7 @@
             {@const single = wordingProblem ? undefined : combineSet(set, [p.id])}
             <article>
               <h3>#{p.id} — {p.title}</h3>
+              {#if p.condition}<p><DependsLine {set} line={p.condition} label="Condition" /></p>{/if}
               {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
               {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}

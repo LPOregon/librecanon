@@ -176,3 +176,14 @@ test("words typed on an amendment do not open on other lines once its parent has
   expect(keyOf(moved)).toBe(keyOf(d));
   expect(restore(set, moved, parent)).toBe("full");
 });
+
+test("the card keeps a draft's Depends on line, and leaves a draft whose line differs to the full editor", () => {
+  const d = draft({ mode: "edit" });
+  textDraft.set(d);
+  kept.set(keyOf(d), JSON.stringify({ text: d.text, span: d.span, ground: "x", condition: "If funded" }));
+  change(set, { reason: "Because." }, parent);
+  expect(JSON.parse(kept.get(keyOf(d))!)).toMatchObject({ condition: "If funded" });
+  expect(restore(set, d, parent)).toBe("full");
+  // Spaces the Worker stored are not a difference.
+  expect(restore(set, d, { ...parent, condition: "If funded " })).not.toBe("full");
+});

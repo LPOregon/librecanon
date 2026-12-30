@@ -45,3 +45,12 @@ it("distinguishes identical changes and never silently reloads a corrupt group a
     })?.motionsInvalid,
   ).toBe(true);
 });
+
+it("leaves the Depends on line with the first of two, and refuses a group whose line is not text", () => {
+  const source = { ...draft, condition: "Only if #9 passes" };
+  const selected = new Set([wordChanges(base, draft.wording)[0]!.key]);
+  const [first, second] = splitMotion(base, source, selected, [], next)!;
+  expect([first.condition, second.condition]).toEqual(["Only if #9 passes", ""]);
+  expect(readMotions([first, second])).not.toBeNull();
+  expect(readMotions([{ ...draft, condition: 4 }])).toBeNull();
+});

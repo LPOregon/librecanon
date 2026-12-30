@@ -86,6 +86,8 @@
   import { plainBlanks } from "../../core/redline";
   import { competingIds, decidedAgainst, isWithdrawn, selectableIds, underDecidedAgainst } from "../../core/select";
   import { hashFor } from "../../core/route";
+  import { dependentsOf } from "../../core/dependsOn";
+  import DependsLine from "../DependsLine.svelte";
   import {
     clashWords,
     againstParent as againstParentOf,
@@ -365,6 +367,7 @@
     ...new Set([...answeredBy.map((x) => x.id), ...(p && minority?.for && minority.for.id !== p.id ? [minority.for.id] : [])]),
   ]);
   const competing = $derived(p ? competingIds(set.proposals, p).filter((x) => !reportIds.includes(x)) : []);
+  const dependents = $derived(p ? dependentsOf(set.proposals, p) : []);
   // shortcut: matches the signed-in name, so a namesake sees the wrong button (the Worker still acts on the real caller); upgrade by serving the caller's own signatures from /api/session.
   const mySignature = $derived(p ? signatureOf($snapshot, p, $session) : undefined);
   type Action = {
@@ -1003,6 +1006,7 @@
             Updated
           </span>{/if}
       </div>
+      {#if proposal.condition}<p class="meta"><DependsLine {set} line={proposal.condition} /></p>{/if}
       <!-- The dots are drawn after each item, so a wrapped line never starts with one. -->
       <p class="meta facts">
         <span class="pair">
@@ -1085,7 +1089,6 @@
         {#if proposal.passedFirst}<p class="meta">
             Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
           </p>{/if}
-        {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
         {#if nextStep}<p class="meta">{nextStep}</p>{/if}
         {#if waits}<p class="meta">{waits}</p>{/if}
       </details>
@@ -1193,6 +1196,9 @@
             <h3>The adopted text says now</h3>
             {#if o.now}<Markdown text={plain(o.now)} minHeading={4} />{:else}<p>Nothing in this place.</p>{/if}
           </section>
+        {/each}
+        {#each dependents as q (q.id)}
+          <p><DependsLine {set} line={q.condition!} from={q.id} /></p>
         {/each}
         {#if competing.length > 0}
           <section>
