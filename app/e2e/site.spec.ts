@@ -171,8 +171,8 @@ test("the sample shows what the page promises: each kind of decision, the report
   await expect(main).toContainText("Recommended · by consensus");
   await expect(main).toContainText(/Recommended\s*4 yes, 1 no, 1 abstain/);
   await expect(main.getByRole("heading", { name: /^Minority report #2/ })).toBeVisible();
-  await expect(main).toContainText(/#2 — Circulate minutes within two weeks · .* · without objection/);
-  await expect(main).toContainText(/#9 — Vacate seats after repeated absences · until 13 Jan \d{4}/);
+  await expect(main).toContainText(/#2 — Circulate minutes within two weeks\s+·\s+.*\s+·\s+without objection/);
+  await expect(main).toContainText(/#9 — Vacate seats after repeated absences\s+·\s+until 13\s+Jan\s+\d{4}/);
 
   await main.getByRole("link", { name: "Committee draft" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Committee draft" })).toBeVisible();

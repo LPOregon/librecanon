@@ -38,26 +38,24 @@ At a meeting the chair can take the proposals in order from one bar: see *Run a 
 
 When something needs putting right:
 
-- **Hold over** puts the proposal off to a date without deciding it.
+- **Hold over** puts the proposal off to a later day without deciding it.
 - **Reopen** puts a decided question before the committee again; use it only when the committee agrees to.
 - **Correct the record** fixes a count that was copied wrongly; it decides nothing.
 
 Each of these, and **Close the vote**, asks for a reason, which stays in the history. **Correct the record** also asks where the right count is written down.
 
-Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote** (below), **Record as agreed wording**, **Edit**, **Declare as minority report**, **Withdraw**, and **Restore**; if there is only one, it is a button of its own. On a phone or a narrow window, these and **Amend** are behind the **⋯** button.
+Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote**, **Record as agreed wording**, **Change title**, **Add outcome**, **Declare as minority report**, **Withdraw**, and **Restore**; if there is only one, it is a button of its own. For the author of an undecided proposal, **Edit** is in view and **Amend** is under **More**. On a phone or a narrow window, one main button stays at the foot of the screen and the rest are behind **⋯**.
 
 **Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow. It appears only when there is another status to choose.
-
-**More** also has, for the chair, **Record a placement vote**, which moves a recommended item within the report or out of it.
 
 The chair also has a **Competing versions** button when another open proposal changes the same place: it marks them as competing versions. A competing version is a separate proposal for the same place in the text. To change a proposal's wording, amend it. The page shows each one's wording under this proposal's.
 
 ## Changing a proposal, and commenting on it
 
 - **Change the wording**, in the proposal's note on Text, is for everyone with a role. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open. While the vote on an amendment to it is open, the author can change the title and explanation but not the wording: a change typed on Text goes in as an amendment.
-- **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If no one on the committee is its author (the author has left, or it was imported), the chair answers instead. If it is declined, a voting member or the chair can still ask the committee to decide, which files it as an amendment.
+- **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If no one on the committee is its author (the author has left, or it was imported), the chair answers instead. If it is declined, a member or the chair can still ask the committee to decide, which files it as an amendment.
 - **An amendment** has its own wording and its own decision. It shows *amends #N* and joins the proposal's wording only if it is adopted and folded in. **Amend** here files one in the full editor.
-- **A competing version of #N** is a separate proposal for the same place in the text. To file one, start a new proposal in the full editor and pick **Competing version of**. To change a proposal's wording, amend it.
+- **A competing version of #N** (in a meeting, **Another version**) is a separate proposal for the same place in the text. To file one, start a new proposal in the full editor and pick **Competing version of**. To change a proposal's wording, amend it.
 - **A comment** is a remark in the discussion: it shows support or concern, is not a proposal, and can't be voted on. It is part of the permanent record.
 
 ## Minority reports and held-over items
@@ -78,7 +76,7 @@ A held-over item is one the committee put off to a later date without deciding i
 ## The Report explanation
 
 Before an edition can be published, each recommended proposal needs text under every heading the committee's template requires.
-After the vote, anyone with a role on this committee can propose text for a missing heading with **Send to the committee**, and the chair accepts one proposal as written.
+After the vote, the author or the chair can still write the reasons, and the chair accepts that text as written.
 That text explains the recommendation; it never changes the wording that was voted on.
 
 ## What stays on the record
@@ -93,5 +91,5 @@ Printed pages, downloaded copies, and published editions keep what they held.
 
 Passage comments, suggested wording not yet filed, earlier drafts, committee-only replies, and explanation texts waiting for the chair are read only by people with a current role on this committee.
 They are the committee's working record, not one person's private notes: after a new term, the next committee reads them too.
-Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone, with the names of authors, commenters, voters, signers, and recorders hidden).
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone; the names of authors, commenters, voters, signers, and recorders are hidden from signed-in members too, except on passage comments and suggested wording).
 On a redacted site, a name or email address typed into wording or a comment is not hidden: it stays visible as written.

@@ -84,7 +84,7 @@ test("the Report closes with the proposals the committee did not recommend, with
   await page.goto("/#/birthday-party/reports");
   const closing = page.getByRole("region", { name: "Not recommended" });
   await expect(closing.getByRole("listitem")).toHaveCount(1);
-  await expect(closing).toContainText(/^Not recommended\s*#3 — .+ · 3 Mar 2026 · 1 yes, 9 no, 0 abstain$/);
+  await expect(closing).toContainText(/^Not recommended\s*#3 — .+\s+·\s+3\s+Mar\s+2026\s+·\s+1 yes, 9 no, 0 abstain$/);
 });
 
 test("the closing Not recommended list shows even when nothing is in the package", async ({ page }) => {
@@ -863,25 +863,29 @@ test("an edition lists each item removed from the report with the recommendation
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
   await expect(page.getByText(/Standing decision · Recommended · 9 yes, 3 no, 1 abstain/)).toBeVisible();
   await expect(
-    page.getByText(/Removed from the report · carried, 1 yes, 2 no, 0 abstain · count corrected, first recorded 2 yes, 1 no, 0 abstain/),
+    page.getByText(
+      /Removed from the report\s+·\s+carried, 1 yes, 2 no, 0 abstain\s+·\s+count corrected, first recorded 2 yes, 1 no, 0 abstain/,
+    ),
   ).toBeVisible();
   await expect(page.getByText("Roll call as first recorded: Ann: yes, Bo: yes, Cy: no")).toBeVisible();
   await expect(page.getByText("Roll call corrected: Bo: yes → no")).toBeVisible();
   // A packaged item: the corrected count leads, the first one is kept, and the cut on the replaced decision no longer applies.
   await expect(
-    page.getByText(/Reconsidered decision · Recommended · 6 yes, 3 no, 0 abstain · count corrected, first recorded 7 yes, 2 no, 0 abstain/),
-  ).toBeVisible();
-  await expect(
     page.getByText(
-      /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain · Miscopied · source Minutes · [^·]+ · recorded by Chair · this count stands/,
+      /Reconsidered decision\s+·\s+Recommended\s+·\s+6 yes, 3 no, 0 abstain\s+·\s+count corrected, first recorded 7 yes, 2 no, 0 abstain/,
     ),
   ).toBeVisible();
   await expect(
     page.getByText(
-      /Placement vote on a reconsidered decision of 1 Mar 2026 \(6 yes, 3 no, 0 abstain\), no longer applies · Removed from the report · carried, 3 yes/,
+      /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain\s+·\s+Miscopied\s+·\s+source Minutes\s+·\s+[^·]+\s+·\s+recorded by Chair\s+·\s+this count stands/,
     ),
   ).toBeVisible();
-  await expect(page.getByText(/^Only if there is time · carried, 4 yes, 1 no, 0 abstain/)).toBeVisible();
+  await expect(
+    page.getByText(
+      /Placement vote on a reconsidered decision of 1\s+Mar\s+2026 \(6 yes, 3 no, 0 abstain\), no longer applies\s+·\s+Removed from the report\s+·\s+carried, 3 yes/,
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/^Only if there is time\s+·\s+carried, 4 yes, 1 no, 0 abstain/)).toBeVisible();
   await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();
 });
 

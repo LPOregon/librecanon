@@ -85,7 +85,8 @@
 <style>
   .order {
     list-style: none;
-    margin: 0;
+    /* Clear of "Sort by committee ranking" above it. */
+    margin: var(--s-2) 0 0;
     padding: 0;
     display: grid;
     gap: var(--s-2);
@@ -102,6 +103,10 @@
     display: inline-flex;
     cursor: grab;
     color: var(--ink-3);
+  }
+  /* Ids of one and two letters: the titles still start on one edge. */
+  .order li > :global(.id) {
+    min-width: var(--s-7);
   }
   .title {
     flex: 1 1 auto;

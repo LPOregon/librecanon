@@ -251,7 +251,7 @@ test.describe("long content", () => {
           return {
             nameOneLine: name.getBoundingClientRect().height < 2 * parseFloat(style.lineHeight),
             nameEllipsis: name.scrollWidth <= name.clientWidth || style.textOverflow === "ellipsis",
-            nameReadable: name.scrollWidth <= name.clientWidth || name.title === name.textContent!.trim(),
+            nameReadable: name.scrollWidth <= name.clientWidth || name.title.startsWith(name.textContent!.trim()),
             avatarOnScreen: avatar.right <= innerWidth && avatar.left >= 0,
           };
         });

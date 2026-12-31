@@ -24,6 +24,7 @@ function report(
   names = ["Ada Signer", "Bea Signer"],
   minorityExtra: Partial<SnapProposal> = {},
   extra: (of: (id: string) => SnapProposal) => void = () => {},
+  canPublish = false,
 ): { html: string } {
   const snapshot = JSON.parse(data) as Snapshot;
   const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
@@ -47,7 +48,7 @@ function report(
   decide("3", "not-recommended", 1, 8, "Covered elsewhere.");
   extra(of);
   of("3a").stateHistory = [{ id: "h", event: "held-over", by: "Chair", date: "2026-03-03", to: "2999-01-14", note: "Being redrafted." }];
-  const html = render(Reports, { props: { set, snapshot, canPublish: false } }).body.replace(/<!--.*?-->/g, "");
+  const html = render(Reports, { props: { set, snapshot, canPublish } }).body.replace(/<!--.*?-->/g, "");
   return { html };
 }
 
@@ -95,6 +96,24 @@ describe("the live Report", () => {
       of("3").minorityReport = { ...of("1").minorityReport!, for: "2" };
     });
     expect(text(html)).toContain("Minority reports: #1, #3");
+  });
+
+  it("tells a recommendation decided on the earlier text, with its next step, from one that only has to be updated", () => {
+    const { html } = report(
+      undefined,
+      {},
+      (of) => {
+        of("2").behind = { onto: "adopted", result: "conflict" };
+      },
+      true,
+    );
+    expect(text(html)).toMatch(/The report cannot be published yet: .*#2 was decided on the earlier text/);
+    expect(text(region(html, 'aria-label="On an earlier text"'))).toMatch(/Decided on the earlier text\. Next: \S/);
+    const updated = report(undefined, {}, (of) => {
+      of("2").behind = { onto: "adopted", result: "rebased" };
+    });
+    expect(text(updated.html)).toMatch(/#2 is on an earlier text/);
+    expect(text(updated.html)).not.toContain("Decided on the earlier text");
   });
 
   it("says when a minority report is on an earlier text", () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DOT } from "../../core/format";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onDestroy, untrack } from "svelte";
   import { saveWrite } from "../../core/client";
@@ -125,8 +126,9 @@
       <ul aria-label="Update results">
         {#each result.items as item (item.id)}
           <li>
-            <a href={hashFor({ kind: "proposal", set: set.id, id: item.id })}>#{item.id} {item.title}</a>
-            · {item.outcome}{item.reason ? ` — ${item.reason}` : ""}
+            <a href={hashFor({ kind: "proposal", set: set.id, id: item.id })}>#{item.id} {item.title}</a>{DOT}{item.outcome}{item.reason
+              ? ` — ${item.reason}`
+              : ""}
           </li>
         {/each}
       </ul>

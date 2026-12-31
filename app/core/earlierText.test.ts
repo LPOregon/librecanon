@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoptedDay, fittingSteps, passagesToday, placesToday, restatedOn } from "./earlierText";
+import { adoptedDay, fittingSteps, onEarlierText, passagesToday, placesToday, restatedOn } from "./earlierText";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
 import type { DrawnBlock } from "./drawn";
@@ -151,6 +151,14 @@ describe("fittingSteps", () => {
     expect(next({ behind: undefined, statusHistory: [decision, back] })).toBeNull();
     expect(next({ status: "rec", locked: true, statusHistory: [decision], passedFirst: "2026" })).toBeNull();
     expect(next({ state: "closed", statusHistory: [decision, back] })).toBeNull();
+  });
+  it("lets Reports name what was decided on the earlier text apart from what only has to be updated", () => {
+    const decided = B({ status: "rec", locked: true, statusHistory: [decision] });
+    const open = B({ id: "C", number: 3 });
+    expect(onEarlierText(setOf(decided, open), [decided, open])).toEqual({
+      toFit: [{ p: decided, next: "The chair chooses Reopen." }],
+      toUpdate: [open],
+    });
   });
   it("ends in a withdrawal where the earlier wording cannot be read", () => {
     const p = B({ status: "rec", locked: true, statusHistory: [decision], behind: { onto: "adopted", result: "conflict" } });

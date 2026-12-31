@@ -14,7 +14,7 @@ test("a note's buttons start on one edge, and a long reason folds", async ({ pag
   await patch(page, (json) => {
     proposal(json, "1").reason = "One more reason that goes on for a while. ".repeat(30);
   });
-  await signIn(page, AUTHOR);
+  await signIn(page, { name: "Somebody Else", roles: { "birthday-party": "member" } });
   await open(page, "/text");
   const note = page.locator('.margin-card[data-proposal-id="1"]').first();
   await note.locator(".note-head").click();

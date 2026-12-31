@@ -42,7 +42,8 @@ import { storeZip } from "./zip";
 export const inline = (text: string): string =>
   text
     .replace(/\s*[\r\n]+\s*/g, " ")
-    .replace(/[\\`*_\[\]<>#&~|]/g, "\\$&")
+    // "#L" names a proposal and is no heading: only a "#" that could open one is escaped.
+    .replace(/[\\`*_\[\]<>&~|]|#(?![A-Za-z0-9])/g, "\\$&")
     .replace(/^(\d+)?([-+.)])(?=\s)/, "$1\\$2");
 export const block = (text: string): string =>
   text

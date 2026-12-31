@@ -28,10 +28,8 @@
 {/if}
 
 <style>
-  .behind {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-1) var(--s-2);
+  /* The words run on from the chip: as a flex item of its own a long sentence left the chip alone on its line. */
+  .behind > .chip {
+    margin-inline-end: var(--s-2);
   }
 </style>

@@ -33,7 +33,7 @@
   import { hashFor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
   import { ownParent } from "../../core/edit/draft";
-  import { fmtDate, fmtLocalDate, goToLine, recordHeader } from "../../core/format";
+  import { DOT, fmtDate, fmtLocalDate, goToLine, recordHeader, unbroken } from "../../core/format";
   import { installPageRules } from "../print";
   import Markdown from "../Markdown.svelte";
   import {
@@ -151,12 +151,10 @@
       : "all",
   );
   const section = $derived(view.section);
-  let copyNote = $state("");
   // Focusing the search box selects its text so new typing replaces it. WebKit drops that selection on the mouseup that ends the click which
   // focused the box, so that one mouseup is swallowed (a click on an already focused box still places the caret).
   let swallowMouseup = false;
   const show = (patch: Partial<typeof LIST_VIEW>) => {
-    copyNote = ""; // a note about a copy belongs to the list it was made from
     if (pending && patch.filter && patch.filter !== AWAITING_DECISION) navigate({ kind: "set", set: set.id, sel }, "replace");
     patchListView(set.id, patch);
   };
@@ -420,9 +418,9 @@
   async function copy(text: string, done: string) {
     try {
       await navigator.clipboard.writeText(text);
-      copyNote = done;
+      toaster?.show(done);
     } catch {
-      copyNote = "Could not copy the list. Allow clipboard access and try again.";
+      toaster?.show("Could not copy the list. Allow clipboard access and try again.");
     }
   }
   const copyDecisions = (key: string, rows: RowItem[]) => {
@@ -715,7 +713,7 @@
         </span>{/if}
       {#if $itemNow?.set === set.id && $itemNow.item === p.id}<strong class="item">Before the committee now</strong>{/if}
       {#if itemNumbers.has(p.id)}<span class="item">Report item {itemNumbers.get(p.id)}</span>{/if}
-      {#if location}<span class="item">{location}</span>{/if}
+      {#if location}<span class="item">{unbroken(location)}</span>{/if}
       <span class="item">{p.author}</span>
       {#if p.state === "closed"}
         {@const closed = closedWith(set, p)}
@@ -770,12 +768,12 @@
     })}
 />
 
-<main>
+<main class="packet">
   <Toast bind:this={toaster} />
   <div class="head">
     <h1>{set.config.name}</h1>
     <p class="meta">
-      {summary}{#if updatedCount > 0}<span class="no-print">{" · "}{updatedCount} updated since your last visit</span>{/if}
+      {unbroken(summary)}{#if updatedCount > 0}<span class="no-print">{DOT}{updatedCount} updated since your last visit</span>{/if}
     </p>
     {#if $session && $session.roles[set.id] === undefined && !past}
       <p class="meta">You have no role in this committee: you can read, not propose.</p>
@@ -790,8 +788,12 @@
         <span>Latest recorded ·{latest.placement ? " Report order:" : ""}</span>
         <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })} title={latest.p.title}>
           #{latest.p.id}{latest.placement ? "" : ` ${latest.p.title}`}
-        </a>
-        <span>{latest.placement ? "" : "· "}{latest.label}{latest.date ? ` · ${fmtDate(latest.date)}` : ""}</span>
+        </a><span>
+          <!-- On a phone this is one paragraph, so the dot holds the title before it; on a wider screen the parts are flex items. -->
+          {#if !latest.placement}<span class="only-narrow">&nbsp;</span>·&nbsp;{/if}{unbroken(
+            `${latest.label}${latest.date ? ` · ${fmtDate(latest.date)}` : ""}`,
+          )}
+        </span>
       </p>{/if}
     {#if unsent.length > 0}<p class="meta">
         Unsent wording in this browser:
@@ -923,11 +925,6 @@
 
   {#if shown.length === 0 && later.length === 0 && !(filter === UPDATED && owner === undefined)}
     <div class="empty">
-      {#if needle && (section || filter !== "all")}
-        <button type="button" class="btn is-plain" onclick={() => showAndSearch({ filter: "all", section: "" })}>
-          Search all proposals for “{view.query}”
-        </button>
-      {/if}
       {#if inView.length === 0}
         <p class="lead">Nothing has been proposed {cycle === set.config.cycle ? "yet" : `in ${cycle}`}.</p>
       {:else if section !== "" && !inView.some((p) => keysOf(p).includes(section))}
@@ -941,6 +938,12 @@
           <button type="button" class="btn" onclick={() => showAndSearch({ query: "" })}>Clear the search</button>
         {/if}
         <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
+      {/if}
+      <!-- Under what it answers, level with the other buttons. -->
+      {#if needle && (section || filter !== "all")}
+        <button type="button" class="btn" onclick={() => showAndSearch({ filter: "all", section: "" })}>
+          Search all proposals for “{view.query}”
+        </button>
       {/if}
     </div>
   {/if}
@@ -956,10 +959,9 @@
         Retry
       </button>
     </p>{/if}
-  {#if (filter === DECIDED || filter === NEXT_CALL) && copyNote}<p role="status">{copyNote}</p>{/if}
   {#each groups as g (g.key)}
     <section class="no-print">
-      <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>
+      <h2 class="group-head"><span class="label">{unbroken(sectionLabel(g.key))}</span><span class="label">{g.rows.length}</span></h2>
       {#if filter === DECIDED}<button type="button" class="btn is-plain" onclick={() => copyDecisions(g.key, g.rows)}>
           Copy short list
         </button>{/if}
@@ -1045,7 +1047,8 @@
     }
   }
   @media print {
-    main {
+    /* Named on the root, not on `main`: a change of page name starts a new page, so anything that takes room above `main` left page 1 blank. */
+    :global(:root:has(main.packet)) {
       page: packet;
     }
     /* A heading, a proposal's author line or a section title never ends a page with its text on the next. */
@@ -1201,6 +1204,12 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* On a phone the counts take one line or two as the filters change: two are held, so nothing under them moves at a tap. */
+  @media (width < 48rem) {
+    .head > h1 + .meta {
+      min-height: 2lh;
+    }
   }
   /* What changed wraps inside its chip rather than being cut off. */
   .proposal-row-content > .chip {

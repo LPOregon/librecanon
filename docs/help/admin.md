@@ -44,7 +44,6 @@ It shows the address they sign in with now, and you type the new one.
 Their roles and everything they wrote move to the new address, so they are still the author of their proposals.
 Ask them to save any open draft first, because a draft is not carried over and the old address stops working at once.
 A chair can do this for a member of their own committee; an admin for anyone but themselves.
-Only the chair or admin sees the address, one person at a time.
 If you restore an older backup, a change of address made after it is undone, and the person is marked **Cannot sign in** until you change it again.
 Removing a person and adding them again gives a new person with no history, so use Change address instead.
 
@@ -52,7 +51,7 @@ Removing a person and adding them again gives a new person with no history, so u
 
 **Private** lets only people on the committee's list read the record.
 **Public** lets anyone read it, names included.
-**Redacted** lets anyone read it but hides the names in authors, commenters, voters, signers, and recorders; a name or email address typed into proposal text, comments, or documents stays visible.
+**Redacted** lets anyone read it but hides the names of authors, commenters, voters, signers, and recorders, from signed-in members too; passage comments and suggested wording keep their names. A name or email address typed into proposal text, comments, or documents stays visible.
 
 On every setting, committee working material, such as passage comments, suggested wording not yet filed, earlier drafts, and committee-only replies, stays readable only by people with a current role on that committee.
 
@@ -60,10 +59,12 @@ On every setting, committee working material, such as passage comments, suggeste
 
 A backup holds the whole site's record, including every committee's working material.
 Keep it private, and keep it somewhere other than Cloudflare, so the record survives if the site or its account is lost.
-A downloaded backup cannot be recalled: anyone who has a copy has everything in it.
-It holds names and unpublished work whatever the site's visibility, and it is not encrypted; it never holds an email address or a key.
+A downloaded backup cannot be recalled, and a copy holds everything, names and unpublished work included.
+It is not encrypted; it never holds an email address or a key.
 Machine-review suggestions are not in a backup, and a restore clears them.
-Pick a quiet time for a large record: any change while the backup runs cancels it.
+Pick a quiet time for a large record: any change while a backup or restore runs cancels it, as **Cancel** does.
+Before you restore, the page gives the backup's date and counts.
+If it would make someone an admin or a chair, or let them import a set, it lists them for you to confirm.
 
 ## Importing a set
 
@@ -94,10 +95,11 @@ Anyone who still holds a role in the set is removed from it first.
 Start a new term by importing the officially published amended text; the app never edits the adopted text itself.
 Only the published text says what was adopted, so never type the changes in by hand.
 Text copied from a PDF is put back together: page numbers and cover lines are taken out, broken lines are joined, and articles and sections become headings.
-Before you import, open the list of passages that would change and check it against what was adopted.
+Before you import, open the list of passages that would change and check it against what was adopted, and say when and by whom it was adopted.
 A backup you downloaded from Backup on the same page counts as the new term's restore point, as long as nothing has changed since you took it.
 When the cycle closes, note what became of each proposal (Not reached, Adopted as recommended, Adopted with changes, Already in the published text, Failed, or your own words): its page then shows that note, and a link to the proposal it was carried forward as.
-A carried proposal becomes a new proposal in the new cycle that cites the old one, and is brought up to date with **Update**.
+An admin can add or change the note later with **Add outcome** or **Correct outcome**.
+A carried proposal becomes a new proposal in the new cycle that cites the old one, and the page then updates each one that still fits the new text.
 A closed proposal keeps its decisions, placement, and number as recorded.
 The committee's quorum and recommendation rules stay as they are; change them in **Committee settings**.
 Published editions start again at Draft 1, and the closed year's move to **Previous years** on Reports.

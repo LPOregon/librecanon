@@ -8,6 +8,7 @@
   import type { IdeaSummary } from "../core/passageIdeas";
   import { changesIn, otherDocument } from "../core/docLabel";
   import { activityChanged, markActivity, markIdeaMention, readActivity, readIdeaMentions, readSetMarks } from "../core/proposalActivity";
+  import { DOT } from "../core/format";
   import { hashFor } from "../core/route";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { LIST_VIEW, NEXT_CALL, patchListView } from "../core/state";
@@ -219,8 +220,9 @@
           {#if i === 4 && waiting.length > 5}{@render fold(waiting.length - 4, "waiting")}{/if}
           <li class="waiting-line" hidden={folded(waiting, "waiting", i)}>
             <span>
-              <a href={hrefOf(w)} onclick={(e) => followRow(e, w)}>{label(w)}</a>
-              {#if other}<span class="meta">· {other}</span>{/if}
+              <a href={hrefOf(w)} onclick={(e) => followRow(e, w)}>{label(w)}</a>{#if other}<span class="meta">
+                  {DOT}{other}
+                </span>{/if}
             </span>
             {#if w.kind === "earlier-text"}
               <button
@@ -268,8 +270,9 @@
           {#if i === 4 && news.length > 5}{@render fold(news.length - 4, "updated")}{/if}
           <li class="waiting-line" hidden={folded(news, "updated", i)}>
             <span>
-              <a href={newsHref(n)} onclick={(e) => followNews(e, n)}>{n.line}</a>
-              {#if n.what}<span class="meta">· {n.what}</span>{/if}
+              <a href={newsHref(n)} onclick={(e) => followNews(e, n)}>{n.line}</a>{#if n.what}<span class="meta">
+                  {DOT}{n.what}
+                </span>{/if}
             </span>
           </li>
         {/each}

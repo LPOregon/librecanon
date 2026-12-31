@@ -352,8 +352,12 @@ test("competing versions of several paragraphs are listed paragraph by paragraph
     proposal(json, "4.1").edits = { bylaws: [[at, at + 1, ["Beta one.", "", "Beta two."]]] };
   });
   await page.goto("/#/birthday-party/text");
-  const contested = page.locator(".doc p", { hasText: adopted });
-  await contested.getByRole("button", { name: "2 proposed versions" }).click();
+  const contested = page.locator(".doc .text-cell", { hasText: adopted });
+  const versions = contested.getByRole("button", { name: "2 proposed versions" });
+  // Pointed at, the button shows which sentence it is about.
+  await versions.hover();
+  await expect(contested.locator(".contested.is-lit")).toHaveText(adopted);
+  await versions.click();
   // Each version is a redline against the adopted words, one block for each of its paragraphs.
   for (const [n, name] of ["Alpha", "Beta"].entries()) {
     const version = contested.locator(".version").nth(n);

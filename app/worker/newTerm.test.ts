@@ -375,7 +375,7 @@ describe("new-term: the closing report and what a carried proposal brings", () =
     ];
     const res = await close(await body({ expected: { cycle: "2029", convention: CONVENTION }, cycle: "2031", rows: again }));
     expect(res.status, await res.clone().text()).toBe(201);
-    expect(recommended((await archived()).report)).toContain("— Not reached; carried forward as \\#E\n");
+    expect(recommended((await archived()).report)).toContain("— Not reached; carried forward as #E\n");
   });
 
   it("carries the reason a proposal was last held over, and the archive restores whole", async () => {

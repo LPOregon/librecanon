@@ -998,11 +998,14 @@
       padding-top: calc(1.4em + var(--s-1));
     }
   }
-  /* Fold in and Reopen stand together at the far end, also when they wrap: never under a pointer that was on "Open the vote" when the result arrived. */
+  /* "Correct the record", Fold in and Reopen stand together at the far end, also when they wrap: beside each other, and never under a
+     pointer that was on "Open the vote" when the result arrived. */
+  .toolbar:has(> .far) {
+    justify-content: flex-end;
+  }
   .far {
     display: flex;
     gap: var(--s-2) var(--s-3);
-    margin-inline-start: auto;
   }
   /* The grid's gap spaces the lines; on the full record a paragraph would add its own margin. */
   .step p {

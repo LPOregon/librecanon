@@ -94,6 +94,16 @@ export function fittingSteps(set: SetSnapshot, p: SnapProposal): { steps: string
   return shas.some(([doc, sha]) => set.documents.some((d) => d.id === doc && d.base.sha !== sha)) ? { steps, next: 3 } : null;
 }
 
+/** What is on an earlier text, told apart as the proposal page tells it: what the committee decided there has to be fitted again (`next`
+ * is the step that page names), the rest only updated. */
+export function onEarlierText(set: SetSnapshot, behind: SnapProposal[]) {
+  const toFit = behind.flatMap((p) => {
+    const fitting = fittingSteps(set, p);
+    return fitting ? [{ p, next: fitting.steps[fitting.next]! }] : [];
+  });
+  return { toFit, toUpdate: behind.filter((p) => !toFit.some((x) => x.p === p)) };
+}
+
 /** The day in a document's "adopted" line, which is free text: "12 Dec 2026"; undefined where it names none. */
 export function adoptedDay(text: string): string | undefined {
   const note = adoptedNote(text) ?? "";

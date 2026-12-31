@@ -35,7 +35,7 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
   await expect(row("4.2")).not.toContainText(/no changes/i);
   await expect(row("6")).not.toContainText(/no changes/i);
   await expect(row("7")).toContainText("Earlier text"); // was "Shown rebased onto current main"
-  await expect(row("7")).toContainText(/Art\. VII §5(?!\.| Meetings)/); // its changes are still listed
+  await expect(row("7")).toContainText(/Art\.\s+VII\s+§5(?!\.| Meetings)/); // its changes are still listed
   await expect(row("4.0")).not.toContainText("main"); // an ordinary row stays quiet
   await expect(row("4.2").locator(".chip.is-warn", { hasText: "No longer fits" })).toHaveCount(1);
   await expect(row("7").locator(".chip.is-warn")).toHaveCount(0); // it can be updated, so it is no warning
@@ -247,12 +247,12 @@ test("the header count follows the active filter, amendments included", async ({
   });
   await page.goto("/#/birthday-party");
   const count = page.locator(".head > h1 + .meta");
-  await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
+  await expect(count).toHaveText(/^17 proposals\s+·\s+1 amendment\b/);
   // The amendment's starting status gets no chip of its own, and an empty Withdrawn gets none: Awaiting decision counts it.
   await expect(page.getByRole("button", { name: /^Pending/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Withdrawn/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Awaiting decision 18", exact: true }).click();
-  await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
+  await expect(count).toHaveText(/^17 proposals\s+·\s+1 amendment\b/);
   await expect(count).toContainText("18 in all, amendments counted");
   await expect(rowOf(page, "4.2")).toBeVisible();
   // A number typed in full finds that proposal and its amendments, and says what the count is of.
@@ -318,8 +318,8 @@ test("the reader's views: Mine, Next meeting, Decided by date and Updated, each 
   expect(copied.split("\n")).toHaveLength(3);
   expect(copied).toContain("#3 ");
   expect(copied).toContain("#7 ");
-  await expect(heads.nth(0)).toContainText(/Decided .*3 Dec.* 2026.*2$/s);
-  await expect(heads.nth(1)).toContainText(/Decided .*19 Nov.* 2026.*2$/s);
+  await expect(heads.nth(0)).toContainText(/Decided .*3\s+Dec.*\s+2026.*2$/s);
+  await expect(heads.nth(1)).toContainText(/Decided .*19\s+Nov.*\s+2026.*2$/s);
   await expect(page.locator(".head > h1 + .meta")).toContainText("Decided only");
 
   // Updated: a proposal this browser opened, changed since.
@@ -409,7 +409,7 @@ test("row meta: location, proposer, relations, exceptional procedure only", asyn
   await expect(rowOf(page, "4.0")).not.toContainText("procedure"); // ordinary is not drawn
   await expect(rowOf(page, "4.0")).toContainText("competing version of #4.1");
   await expect(rowOf(page, "4.0").getByRole("link", { name: "#4.1" })).toHaveAttribute("href", "#/birthday-party/p/4.1");
-  await expect(rowOf(page, "7")).toContainText(/Art\. VII §5(?!\.| Meetings)/);
+  await expect(rowOf(page, "7")).toContainText(/Art\.\s+VII\s+§5(?!\.| Meetings)/);
 });
 
 test("blanks and comments are indicators, as words on phones", async ({ page }) => {

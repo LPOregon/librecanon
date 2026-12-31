@@ -21,9 +21,9 @@ Other members cannot.
 
 - **Chair:** sets statuses, records what was considered and decided, publishes editions, and manages the people on this committee.
 - **Member:** proposes and amends wording and is counted in a vote. The committee's settings can let members set some statuses.
-- **Alternate** and **Non-voting:** read and comment, and leave passage comments and suggested wording for a member or the chair to file. They do not vote or propose.
+- **Alternate** and **Non-voting:** read, comment, and suggest wording, which the chair can file. They do not vote or propose.
 
-Anyone with a role can propose the explanation for a recommendation after the vote.
+After the vote, the proposal's author or the chair can still write the reasons for a recommendation.
 Your role is shown in the account menu at the top right.
 **People** in the account menu lists everyone who holds a role in this set, the chair first.
 
@@ -39,13 +39,14 @@ Your role is shown in the account menu at the top right.
 
 ## Finding what concerns you
 
-The chips above the list narrow it, and each shows only while it has something in it.
-**Awaiting decision** lists what the committee still has to decide. It leaves out anything held over to a later date and any amendment under something already settled.
+The chips above the list narrow it. A chip appears once it has something in it, then stays, at 0 if it empties.
+**Awaiting decision** lists what the committee still has to decide. It leaves out anything held over to a later day and any amendment under something already settled.
 **Not yet taken up** lists the proposals still being drafted that have suggested wording waiting to be accepted or filed.
-**Mine** lists the proposals and amendments you filed, leaving out any that were withdrawn.
-**Next call** lists what the committee has before it: proposals with the vote open and those held over to a date, a date that has passed included.
-**Decided** lists what the committee has decided in the current cycle, each proposal and amendment under the date of its own decision, newest first.
-**Updated** lists the proposals that changed since you last opened them in this browser; opening one takes it off this list.
+**Mine** lists the proposals and amendments you are the author of, leaving out withdrawn ones.
+**Next meeting** lists what a meeting started now would take up, in that order, and below it what is held over to a later day. **Copy list** copies it.
+**Decided** lists what the committee has decided in the cycle shown, each proposal and amendment under the date of its own decision, newest first.
+**Updated** lists the proposals that changed since you last saw them in this browser; opening one takes it off this list.
+Press **/** to go to the search box.
 
 ## Selecting and printing
 
@@ -54,7 +55,7 @@ A selection is your own what-if; it changes nothing for anyone else and records 
 
 **Print** puts the proposals on paper, each with its author, its wording shown as a redline, and its reasons.
 If you have selected proposals, **Print** prints only those, and the button says how many; otherwise it prints every proposal in the list as filtered.
-**Committee ranking** appears when the package has at least two top-level proposals. Members and chairs can drag items or use the arrows in **My ranking**. Move items you would omit below **Would leave out**, then save. Everyone on the committee and site admins can see your name and ranking. Missing items count as last place. Only explicit omissions count toward Would leave out.
+**Committee ranking** appears when two or more proposals are recommended. Members and chairs can drag items or use the arrows in **My ranking**. To omit an item, press **Leave out** on its row or drag it below **Would leave out**, then save. Everyone on the committee and site admins can see your name and ranking. Missing items count as last place. Only items left out count toward **Would leave out**.
 
 Report order is the order in which the committee considers and presents the recommended proposals. In **Set report order**, the chair or admin can choose **Sort by committee ranking**. Lower medians come first, then lower means. Items to ratify stay first. Adjust the draft and choose **Save** to apply it.
 
@@ -62,7 +63,7 @@ This is for reading before a meeting; the committee's Report and Notice are unde
 
 ## What stays on the record
 
-Your name, proposals, and comments are permanent and visible to everyone who can read this committee's proposals.
+Your proposals and comments are permanent and visible to everyone who can read this committee's proposals, with your name unless the site hides names.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
 You can withdraw your own comment: it is marked "Withdrawn by author". On a private site its text stays readable, folded away; on a public or redacted site the text is no longer shown. The committee's backup keeps it.
 Printed pages, downloaded copies, and published editions keep what they held.
@@ -70,4 +71,4 @@ Printed pages, downloaded copies, and published editions keep what they held.
 ## Who can read what
 
 Passage comments, suggested wording not yet filed, earlier drafts, and committee-only replies are read only by people with a current role on this committee, including later committees.
-Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone, with the names of authors, commenters, voters, signers, and recorders hidden).
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone; the names of authors, commenters, voters, signers, and recorders are hidden from signed-in members too, except on passage comments and suggested wording).

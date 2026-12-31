@@ -11,6 +11,7 @@
   import { roleWords } from "../core/members";
   import NotFound from "./screens/NotFound.svelte";
   import MeetingNow from "./MeetingNow.svelte";
+  import { menuKey, menuLeft, menuOpened } from "./menuKeys";
   import {
     accessRefused,
     arrived,
@@ -274,6 +275,19 @@
       .join("")
       .toUpperCase(),
   );
+  const inScrollBox = (el: Element | null): boolean =>
+    !!el &&
+    el !== document.body &&
+    ((el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) || inScrollBox(el.parentElement));
+  /** Home takes the keyboard's place to the top with the page, or the next Tab goes back down to where it was. */
+  function onKey(event: KeyboardEvent) {
+    menuKey(event);
+    // Not where Home is the control's own, or moves a box that scrolls by itself.
+    const own = 'input:not([type="checkbox"], [type="radio"]), textarea, select, [contenteditable], dialog';
+    const target = event.target as Element;
+    if (event.key === "Home" && !event.defaultPrevented && !event.shiftKey && !target.closest(own) && !inScrollBox(target))
+      document.getElementById("content")?.focus({ preventScroll: true });
+  }
   async function focusCheck() {
     if (barred) return void readAgain();
     void loadSession();
@@ -375,7 +389,15 @@
     {@render screenFailed()}
   {/await}
 {/snippet}
-<svelte:window onstorage={onStorage} ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
+<svelte:window
+  onstorage={onStorage}
+  ononline={() => (online = true)}
+  onoffline={() => (online = false)}
+  onfocus={focusCheck}
+  onkeydown={onKey}
+  ontogglecapture={menuOpened}
+  onfocusin={menuLeft}
+/>
 <a
   class="skip"
   href="#content"
@@ -403,7 +425,10 @@
   <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
   {#if set}
     {#if snap!.sets.length > 1}
-      <a class="set-name" href="#/" title={set.config.name}>{set.config.name}</a>
+      <!-- The only way back to the list of committees, so it is drawn as a link and named for where it goes. -->
+      <a class="set-name" href="#/" title={`${set.config.name} (all committees)`} aria-label={`${set.config.name}, all committees`}>
+        {set.config.name}
+      </a>
     {:else}
       <span class="set-name" title={set.config.name}>{set.config.name}</span>
     {/if}
@@ -463,7 +488,7 @@
       <button class="avatar" popovertarget="person-menu" aria-label={`Signed in as ${storedName}. Open account menu.`}>
         {initials}
       </button>
-      {#if myRole}<span class="meta role">· {myRole.label}</span>{/if}
+      {#if myRole}<span class="meta role">{"·\u00a0"}{myRole.label}</span>{/if}
       <Popover id="person-menu">
         {@render who()}
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DOT } from "../../core/format";
   import { outdatedBy } from "../../core/chairStep";
   import { sha256Hex } from "../../core/hash";
   import { splitlines } from "../../core/merge/merge";
@@ -568,25 +569,24 @@
   {#each record.suggestions as suggestion (suggestion.suggestionId)}
     <article class="comment" id={`wording-${suggestion.suggestionId}`} tabindex="-1">
       <p class="meta">
-        {suggestion.author} · Revision {suggestion.sourceRev}
-        {#if suggestion.offeredId}
-          {#if suggestion.disposition === "dismissed"}· Declined by {suggestion.reviewedBy}{/if}
-          · Offered as <a href={`#/${set.id}/p/${suggestion.offeredId}`}>#{suggestion.offeredId}</a>
+        {suggestion.author} · Revision {suggestion.sourceRev}{#if suggestion.offeredId}
+          {#if suggestion.disposition === "dismissed"}{DOT}Declined by {suggestion.reviewedBy}{/if}{DOT}Offered as
+          <a href={`#/${set.id}/p/${suggestion.offeredId}`}>#{suggestion.offeredId}</a>
         {:else if suggestion.disposition === "recorded"}
-          · Used in the wording {suggestion.reviewedBy} recorded as revision {suggestion.appliedRev}
+          {DOT}Used in the wording {suggestion.reviewedBy} recorded as revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "accepted"}
-          · Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}{#if suggestion.rewordedRev}{" "}· Reworded since, in
+          {DOT}Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}{#if suggestion.rewordedRev}{DOT}Reworded since, in
             revision {suggestion.rewordedRev}{/if}
         {:else if stands(suggestion)}
-          · Accepted
+          {DOT}Accepted
         {:else if suggestion.disposition === "dismissed"}
-          · Declined by {suggestion.reviewedBy}
+          {DOT}Declined by {suggestion.reviewedBy}
         {:else if suggestion.disposition === "withdrawn"}
-          · Withdrawn by author
+          {DOT}Withdrawn by author
         {:else if withdrawn}
-          · Proposal withdrawn
+          {DOT}Proposal withdrawn
         {:else}
-          · Not yet taken up by a member or the chair
+          {DOT}Not yet taken up by a member or the chair
         {/if}
       </p>
       {#if suggestion.range.startColumn !== undefined}{@render phraseDifference(suggestion.excerpt, suggestion.replacement)}

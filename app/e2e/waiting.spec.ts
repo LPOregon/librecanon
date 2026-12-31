@@ -522,9 +522,9 @@ test("a non-voting member's own suggestions are listed under Yours, each with it
   const rows = page.getByRole("group", { name: "Yours" }).getByRole("listitem");
   // The suggestion on #8 that is someone else's is not listed.
   await expect(rows).toHaveText([
-    /^\s*Your suggested wording on #7\s*· accepted into #7\s*$/,
-    /^\s*Your suggested wording on #8\s*· declined\s*$/,
-    /^\s*Say who calls it\s*· open\s*$/,
+    /^\s*Your suggested wording on #7\s*·\s+accepted into #7\s*$/,
+    /^\s*Your suggested wording on #8\s*·\s+declined\s*$/,
+    /^\s*Say who calls it\s*·\s+open\s*$/,
   ]);
 });
 

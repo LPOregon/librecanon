@@ -122,12 +122,15 @@ async function record(page: Page, ids: string[], setup: (json: any) => void = ()
     /** What someone else does meanwhile: seen at the next read. */
     also: (change: (json: any) => void) => later.push(change),
     /** The page follows this record by itself, as it does the Worker's: it never polls a static fixture. */
-    live: () =>
-      page.route("**/api/snapshot", async (route) => {
-        const json = await (await page.request.get("/data/snapshot.json")).json();
+    live: async () => {
+      // Read once and first: a poll still under way when the test ends would otherwise read after its page is gone.
+      const text = await (await page.request.get("/data/snapshot.json")).text();
+      await page.route("**/api/snapshot", (route) => {
+        const json = JSON.parse(text);
         apply(json);
-        await route.fulfill({ json });
-      }),
+        return route.fulfill({ json });
+      });
+    },
     refuse: (r: Refusal) => refusals.push(r),
     /** Holds every answer until the returned function is called. */
     slow: () => {
@@ -685,7 +688,7 @@ test("the current item's own words are drawn where it competes with others", asy
   await start(page);
   await expect(what(page)).toContainText("#5");
   const contested = page.locator('.doc .contested[data-owners~="5"]').first();
-  await expect(contested.locator("xpath=following-sibling::*[1]")).toContainText("2 proposed versions");
+  await expect(page.locator('.doc p:has(.contested[data-owners~="5"]) ~ .versions-menu').first()).toContainText("2 proposed versions");
   await expect(contested.locator("ins, del").first()).toBeVisible();
 });
 

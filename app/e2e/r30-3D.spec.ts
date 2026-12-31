@@ -61,7 +61,7 @@ test("a comment on a proposal never opened here is news after the first visit, a
   await expect(since(page)).toHaveCount(0);
   later = true;
   await page.reload();
-  await expect(since(page)).toContainText(/#7 .* · 1 new comment/);
+  await expect(since(page)).toContainText(/#7 .*\s+·\s+1 new comment/);
   await since(page).getByRole("link", { name: /^#7 / }).click();
   await expect(notes(page, "7").first().locator(".note-head")).toBeFocused();
   await expect(since(page)).toHaveCount(0);

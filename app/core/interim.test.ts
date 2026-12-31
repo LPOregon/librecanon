@@ -107,7 +107,7 @@ it("records the package in report order, rebases, proceedings, and every remaini
   );
   const other = report.split("## Other proposals and amendments\n")[1]!;
   // Signed, it is not a proposal waiting for a decision: nothing calls it one.
-  expect(other).toMatch(/#3 — Minority alternative — Minority report on \\#1\n/);
+  expect(other).toMatch(/#3 — Minority alternative — Minority report on #1\n/);
   const minoritySection = report.split("### Minority report: #3 ")[1]!.split("\n## ")[0]!;
   expect(minoritySection).not.toContain("Status:");
   expect(minoritySection).not.toContain("No standing decision is recorded.");
@@ -217,7 +217,7 @@ it("lists an automatically titled amendment without repeating its parent", async
   const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
   set.proposals.find((p) => p.id === "3.a1")!.title = "Amendment to #3: Nominations";
   const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
-  expect(report).toContain("#3.a1 — Amendment to \\#3: Nominations —");
+  expect(report).toContain("#3.a1 — Amendment to #3: Nominations —");
   expect(report).not.toContain("Nominations (amendment to");
 });
 
@@ -512,7 +512,7 @@ it("keeps a recommendation removed from the report under other proposals, marks 
   );
   expect(pkg).toContain("- Placement Voter — yes");
   expect(pkg).toContain(
-    "Only if there is time · carried, 3 yes, 1 no, 0 abstain · 21 Nov 2026 · recorded by Recorder Hidden · motion: Move \\#1 to the reserve list?",
+    "Only if there is time · carried, 3 yes, 1 no, 0 abstain · 21 Nov 2026 · recorded by Recorder Hidden · motion: Move #1 to the reserve list?",
   );
 });
 
@@ -604,7 +604,7 @@ it("lists an amendment whose wording its parent holds apart from proposals on an
   const earlier = report.split("\n## On an earlier text\n")[1]!.split("\n## ")[0]!;
   expect(earlier).not.toContain("#3.a1");
   const inParent = report.split("\n## Already in the proposal it amends\n")[1]!.split("\n## ")[0]!;
-  expect(inParent).toMatch(/#3\.a1 [^\n]*\\#3 already has this wording/);
+  expect(inParent).toMatch(/#3\.a1 [^\n]*#3 already has this wording/);
   expect(report).not.toContain("already fully in the current text");
   // The closing report has neither list.
   expect(reportMarkdown(snapshot, set, generatedAt, { closing: true })).not.toContain("## Already in the proposal it amends");
@@ -659,7 +659,7 @@ it("says under an item which other recommended proposals change the same provisi
   second!.statusHistory = structuredClone(first!.statusHistory);
   const report = reportMarkdown(snapshot, set, generatedAt);
   const item = report.split("\n### #1 ")[1]!.split("\n### ")[0]!;
-  expect(item).toMatch(/\nAlso changes this \w+: \\#2\.\n/);
+  expect(item).toMatch(/\nAlso changes this \w+: #2\.\n/);
 });
 
 it("reads a deployed record again before a download, and makes none from a read that fails", async () => {

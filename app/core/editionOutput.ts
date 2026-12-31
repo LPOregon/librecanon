@@ -521,7 +521,7 @@ function editionChunks(
   const markdown = format !== "txt";
   const heading = (text: string, level: number) => (markdown ? `${"#".repeat(level)} ${text}` : text);
   // What a member typed: a line starting with "#" must not become a heading of the report.
-  const typed = (text: string) => (markdown ? text.replace(/^( {0,3})#/gm, "$1\\#") : text);
+  const typed = (text: string) => (markdown ? text.replace(/^( {0,3})(?=#{1,6}(?:[ \t]|$))/gm, "$1\\") : text);
   const lines: Chunk[] = [...(pastYear ? [pastYearLine(e)] : []), heading(e.name, 1), editionMasthead(e)];
   const warn = editionWarning(e, view);
   if (warn) lines.push(warn);

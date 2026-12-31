@@ -5,7 +5,7 @@
   import { isDecided, placementOf } from "../core/decision";
   import { reasonHeading } from "../core/edit/inline";
   import { baseTextFor, effectiveText } from "../core/edit/draft";
-  import { fmtDate } from "../core/format";
+  import { DOT, fmtDate } from "../core/format";
   import { passageMates } from "../core/passageMates";
   import {
     amendmentsLine,
@@ -57,7 +57,6 @@
     onSuggestions,
     onWrite,
     toast,
-    own = false,
     busy = false,
     problem,
     inBar,
@@ -103,8 +102,6 @@
     onSuggestions: () => void;
     onWrite: () => void;
     toast: (text: string) => void;
-    /** The reader's own proposal. */
-    own?: boolean;
     /** A write is under way, so Withdraw waits. */
     busy?: boolean;
     /** What became of a Withdraw that did not simply succeed. */
@@ -135,7 +132,7 @@
       .filter((parts) => parts.some((part) => part.change !== "same"));
   };
 
-  // The person's own long reason is cut short, so the note's buttons stay in view.
+  // A long reason is cut short, so the note's buttons stay in view and an open note leaves no long gap in the text.
   let whole = $state(false);
   let long = $state(false);
   const measure = (el: HTMLElement) => {
@@ -223,8 +220,11 @@
 <!-- svelte-ignore a11y_no_static_element_interactions (the key is caught from the controls inside) -->
 <div class="margin-card" data-proposal-id={p.id} bind:this={card} {onkeydown}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
-    <span class="meta">{p.author}</span> <span class="id">#{p.id}</span> <span class="note-title">{p.title}</span>
-    {#if hidden}<span class="meta">· Hidden</span>{/if}
+    <span class="meta">{p.author}</span> <span class="id">#{p.id}</span> <span class="note-title">{p.title}</span>{#if hidden}<span
+        class="meta"
+      >
+        {DOT}Hidden
+      </span>{/if}
     {@render chipOf(p, record.chip)}
     {#if updated}<span class="chip">Updated</span>{/if}
   </button>
@@ -239,7 +239,6 @@
       </p>
     {/if}
     {#if !reason}<p class="meta">No reason yet.</p>
-    {:else if !own}<Markdown text={reason} />
     {:else}
       <div class="note-reason" class:is-clamped={!whole} use:measure onfocusin={() => (whole = true)}><Markdown text={reason} /></div>
       {#if long}

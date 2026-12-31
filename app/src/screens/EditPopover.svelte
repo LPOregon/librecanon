@@ -113,7 +113,7 @@
     const action = marked?.["docId"] && suggest?.(marked["docId"], range.cloneRange());
     // Where the paragraph is drawn with proposed changes it no longer reads as the source does, so the sentence is the context.
     const para = start?.closest("p, h2, h3");
-    const block = (para?.querySelector("ins, del, .versions-menu") && start?.closest(".line")) || para;
+    const block = (para?.querySelector("ins, del, .contested") && start?.closest(".line")) || para;
     let highlight: SelectionHit["highlight"];
     if (!start?.closest(`del, ${chrome}`) && !end?.closest(`del, ${chrome}`)) highlight = { text: text.trim() };
     if (highlight && block && end && block.contains(end)) {

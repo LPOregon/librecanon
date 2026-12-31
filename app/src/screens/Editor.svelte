@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { cutText } from "../../core/format";
+  import { DOT, cutText } from "../../core/format";
   import { atom } from "nanostores";
   import type { Seed } from "../../core/edit/selection";
   import { savedAsSent, type PassageRecord } from "../../core/passageIdeas";
@@ -2820,9 +2820,16 @@
   {#if elsewhere}<p role="alert">
       This draft is open in another tab, so it is read-only here. Carry on there, or close it there and open it again here.
     </p>{/if}
+  <!-- Stays in view while the form scrolls (ui.css): once the top was gone, nothing said which document this was, or where a new
+       section goes. -->
   <p class="editor-context">
-    {docIds.map(titleOf).join(", ")}{#if proposal?.parentId}{" · "}amends #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0}{" · "}competing
-      version of {proposal.alternatives.map((a) => `#${a}`).join(", ")}{/if}
+    {docIds.map(titleOf).join(", ")}{#each ordered.filter((x) => x.kind === "section" && x.seed.section === true) as x (x.key)}
+      {@const after = placesOf(splitlines(working(x.seed.docId))).findLast((h) => h.line < x.seed.start)}
+      {@const w = wordsOf(x.seed.docId)}
+      {#if after}{DOT}new {x.seed.section === "article" ? w.top : w.sub}, after {after.text}{/if}{/each}{#if proposal?.parentId}{DOT}amends
+      #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0}{DOT}competing version of {proposal.alternatives
+        .map((a) => `#${a}`)
+        .join(", ")}{/if}
   </p>
   {#if warnThird}<p role="alert">
       The app supports two levels of amendment. Amend the proposal or the amendment this one amends instead, or ask the chair to record
@@ -3135,6 +3142,7 @@
           <label class="field" for={`${uid}-p${p.key}-heading`}>
             {noun} heading <span class="help" aria-hidden="true">required</span>
             <input
+              class="is-heading"
               id={`${uid}-p${p.key}-heading`}
               aria-required="true"
               value={p.heading}
@@ -3145,10 +3153,6 @@
             />
             {#if hp}<span class="help" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
           </label>
-          {#if p.seed.section === true}
-            {@const after = placesOf(splitlines(working(p.seed.docId))).findLast((h) => h.line < p.seed.start)}
-            {#if after}<p class="help">New {noun.toLowerCase()}, after {after.text}</p>{/if}
-          {/if}
           <label class="field" for={`${uid}-p${p.key}-text`}>
             {noun} wording <span class="help" aria-hidden="true">required</span>
             <textarea

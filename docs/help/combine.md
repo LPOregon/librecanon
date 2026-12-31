@@ -33,4 +33,4 @@ A downloaded or printed copy is outside the app: it cannot be recalled or update
 ## Who can read what
 
 Passage comments, suggested wording not yet filed, earlier drafts, and committee-only replies are read only by people with a current role on this committee, including later committees.
-Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone, with the names of authors, commenters, voters, signers, and recorders hidden).
+Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone; the names of authors, commenters, voters, signers, and recorders are hidden from signed-in members too, except on passage comments and suggested wording).

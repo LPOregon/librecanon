@@ -12,7 +12,7 @@
   import { unitWords } from "../../core/edit/sections";
   import { plainLine, textBlocks, tocOf, type TocEntry } from "../../core/outline";
   import { blankWords, plainBlanks, type BlankDef, type BlankPart } from "../../core/redline";
-  import { fmtDate } from "../../core/format";
+  import { fmtDate, unbroken } from "../../core/format";
   import { copyLink } from "../copyLink";
   import Toast from "../Toast.svelte";
   import LinkField from "../LinkField.svelte";
@@ -329,8 +329,8 @@
     <h3 tabindex="-1" data-contents={items.indexOf(p)}>{@render linked(editionItemHeading(doc, p))}</h3>
     {#if editionPlacementLabel(p)}<p class="meta">{editionPlacementLabel(p)}</p>{/if}
     {#if p.origin}<p>Origin: {shownCarried(p.origin)}</p>{/if}
-    {#if p.locations?.length}<p class="meta">{p.locations.join(" · ")}</p>{/if}
-    {#if p.procedure}<p>{[p.procedure.label, p.procedure.detail].filter(Boolean).join(" · ")}</p>{/if}
+    {#if p.locations?.length}<p class="meta">{unbroken(p.locations.join(" · "))}</p>{/if}
+    {#if p.procedure}<p>{unbroken([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "))}</p>{/if}
     {#if p.condition}<p>Condition: {p.condition}</p>{/if}
     {#if p.alternatives?.length}<p>{@render linked(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`)}</p>{/if}
     {#if p.also}<p>{@render linked(p.also)}</p>{/if}
@@ -355,7 +355,7 @@
         {#if note}<p class="meta">{note}</p>{/if}
       {/each}
       {#each editionDecisions(p) as decision}
-        {#each editionDecisionLines(p, decision, doc.statusLabels) as line}<p>{line}</p>{/each}
+        {#each editionDecisionLines(p, decision, doc.statusLabels) as line}<p>{unbroken(line)}</p>{/each}
         {#if editionRestated(doc, p, decision)}<p>{restatedWords(decision.wording!.boundRev)}</p>{/if}
         {@const earlier = editionEarlierWording(doc, p, decision)}
         {#if earlier}
@@ -366,7 +366,7 @@
         {/if}
       {/each}
       {#each p.placementHistory ?? [] as vote (vote.id)}
-        {#each editionPlacementLines(vote, editionPlacementLabelOf(p, vote)) as line}<p>{line}</p>{/each}
+        {#each editionPlacementLines(vote, editionPlacementLabelOf(p, vote)) as line}<p>{unbroken(line)}</p>{/each}
       {/each}
     {/if}
     {#each editionPassages(doc, p) as item}{@render passage(doc, item, notice, p.blanks ?? {})}{/each}
@@ -424,8 +424,8 @@
   {:else if compare && older && comparison}
     <h1>Compare editions</h1>
     <p>
-      <a href={link(older.slug)}>{editionDesignation(older)} · {fmtDate(older.date)}</a> →
-      <a href={link(current.slug)}>{editionDesignation(current)} · {fmtDate(current.date)}</a>
+      <a href={link(older.slug)}>{unbroken(`${editionDesignation(older)} · ${fmtDate(older.date)}`)}</a> →
+      <a href={link(current.slug)}>{unbroken(`${editionDesignation(current)} · ${fmtDate(current.date)}`)}</a>
     </p>
     {@render changelog(comparison)}
     <button
@@ -447,13 +447,13 @@
     <div class="edition-columns">
       <section>
         <h2>{older.name}</h2>
-        <p>{editionMasthead(older)}</p>
+        <p>{unbroken(editionMasthead(older))}</p>
         {@render pastYear(older)}
         {#if older.notes}<Markdown text={older.notes} />{/if}
       </section>
       <section>
         <h2>{current.name}</h2>
-        <p>{editionMasthead(current)}</p>
+        <p>{unbroken(editionMasthead(current))}</p>
         {@render pastYear(current)}
         {#if current.notes}<Markdown text={current.notes} />{/if}
       </section>
@@ -482,8 +482,10 @@
   {:else}
     <header>
       <!-- A title that already carries the year does not repeat it. -->
-      <h1>{current.cycle ? (current.name.includes(current.cycle) ? "Report: " : `Report ${current.cycle}: `) : ""}{current.name}</h1>
-      <p>{editionMasthead(current)}</p>
+      <h1>
+        {current.cycle ? (current.name.includes(current.cycle) ? "Report: " : `Report ${current.cycle}: `) : ""}{unbroken(current.name)}
+      </h1>
+      <p>{unbroken(editionMasthead(current))}</p>
     </header>
     {@render pastYear(current)}
     {#if current.designation === "draft"}<p class="no-print">DRAFT — not for adoption</p>{/if}

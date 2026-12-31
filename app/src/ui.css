@@ -68,9 +68,9 @@ ins::before {
   background: var(--gold);
   color: var(--on-gold);
 }
-/* Under the bar, not over the site's name. */
+/* In the bar: under it, it lay over the first letters of the page's heading. */
 .skip:focus {
-  top: calc(var(--bar-h) + var(--s-2));
+  top: var(--s-2);
 }
 
 .app-bar {
@@ -139,13 +139,23 @@ ins::before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The set's name, where it leads somewhere, looks it: underlined, not in gold, which in the bar says where one is. */
+a.set-name {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+}
+a.set-name:hover,
+a.set-name:focus-visible {
+  text-decoration-color: currentcolor;
+}
+/* A link's ring stays close: at the buttons' distance it ran into the colon, the dot or the title beside it. */
+a:not(.btn):focus-visible {
+  outline-offset: 1px;
+}
 /* Quiet links: underline only when hovered or focused. */
-a.set-name,
 a.meta {
   text-decoration: none;
 }
-a.set-name:hover,
-a.set-name:focus-visible,
 a.meta:hover,
 a.meta:focus-visible {
   text-decoration: underline;
@@ -247,10 +257,14 @@ a.meta:focus-visible {
     border: 0;
     padding: 0;
     min-width: min(100%, 6ch); /* as above: wrap rather than squeeze */
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-decoration: none;
+    /* A long name has two lines before it is cut: the bar is tall enough for both. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-box-pack: center;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.3;
+    white-space: normal;
   }
   .nav {
     position: fixed;
@@ -274,7 +288,14 @@ a.meta:focus-visible {
   }
   .nav a[aria-current="page"] {
     border-bottom-color: transparent;
-    border-top-color: var(--gold);
+  }
+  /* A short bar above the icon, inside the tabs' own edge: along the edge it read as an underline of the words above. */
+  .nav a[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    top: var(--s-1);
+    width: var(--s-6);
+    border-top: 2px solid var(--gold); /* a border, so forced colours draw it */
   }
   .nav svg {
     display: block;
@@ -303,6 +324,16 @@ a.meta:focus-visible {
     height: calc(var(--control-h) + var(--s-6));
     background: linear-gradient(to bottom, transparent, var(--paper));
     pointer-events: none;
+  }
+  /* "Contents" stands at the start of a line, so while it is there it has a strip with no words in it, not a fade. */
+  body:has(.sel-btn:not(.is-tucked, .is-over))::after {
+    height: calc(var(--meeting-h, 0px) + var(--control-h) + 2 * var(--s-4));
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+  }
+  /* What the keyboard brings into view stops above it. Not padding on the page, which would scroll it for a bar's own controls too. */
+  :is(.above, .doc) :is(a, button) {
+    scroll-margin-bottom: calc(var(--control-h) + var(--s-6));
   }
 }
 
@@ -688,6 +719,7 @@ label.chip:has(:checked) {
   z-index: 5;
   display: flex;
   justify-content: space-between;
+  gap: var(--s-4);
   /* The margin keeps this opaque head off the focus ring of the control above it. */
   margin-top: var(--s-1);
   padding: calc(var(--s-5) - var(--s-1)) 0 var(--s-2);
@@ -699,9 +731,21 @@ label.chip:has(:checked) {
     top: 0;
   }
 }
-/* What the keyboard or a jump brings into view lands below the section bar. */
-.group-head ~ .rows :is(li, a, input, button) {
-  scroll-margin-top: var(--s-7);
+/* What the keyboard, a jump or PageDown brings into view lands below the section bar: a phone's by the target's own margin, a wider
+   screen's by the page's scroll padding, which paging reads too (without it a page down left half a row under the bar). */
+@media (width < 48rem) {
+  .group-head ~ .rows :is(li, a, input, button) {
+    scroll-margin-top: var(--s-7);
+  }
+  /* Pinned over its only row, a heading hid it and seemed to have none. */
+  .group-head:has(~ .rows > li:only-child) {
+    position: static;
+  }
+}
+@media (width >= 48rem) {
+  html:has(.group-head) {
+    scroll-padding-top: calc(var(--bar-h) + var(--s-8));
+  }
 }
 
 .rows {
@@ -1027,7 +1071,7 @@ html:has(.tray:not(.is-empty, .action-bar)) {
 @keyframes scroll-fade-down {
   0%,
   90% {
-    --fade-end: var(--s-6);
+    --fade-end: var(--s-4);
   }
   100% {
     --fade-end: 0px;
@@ -1051,11 +1095,11 @@ html:has(.tray:not(.is-empty, .action-bar)) {
 }
 /* A foot with many notices never squeezes the list to nothing: the list keeps this much and the rail scrolls as one, so no notice is cut off. */
 .rail .rail-list:has(+ .rail-foot) {
-  min-height: 14rem;
+  min-height: min(28rem, 56dvh);
 }
 /* Warnings are tall, and the list starts with Contents: it keeps room for the filter and the first proposals below that. */
 .rail .rail-list:has(+ .rail-foot .notice) {
-  min-height: 32rem;
+  min-height: min(32rem, 60dvh);
 }
 .rail-body .label {
   display: flex;
@@ -1112,6 +1156,15 @@ html:has(.tray:not(.is-empty, .action-bar)) {
 }
 
 /* ---- Document and redline ---- */
+
+/* A jump or a link lands with air above it: a heading not hard against the top bar, a changed passage with its heading still in view. */
+/* `:where`, so what has to clear a pinned toolbar as well (Combined's headings, the back strip) keeps its own larger margin. */
+:where(.doc) :is(h2, h3) {
+  scroll-margin-top: var(--s-4);
+}
+:where(.doc) .text-row {
+  scroll-margin-top: var(--s-7);
+}
 
 /* Rule text: the published edition's lines (one sentence per line) read like the document, never monospace (DESIGN §7). */
 .doc,
@@ -1527,6 +1580,7 @@ html:has(dialog.sheet[open]) {
 .menu > .meta {
   display: block;
   max-width: 18rem;
+  overflow-wrap: anywhere;
   padding: var(--s-2) var(--s-3);
 }
 
@@ -1557,16 +1611,21 @@ html:has(dialog.sheet[open]) {
     translate: -50% -0.5rem;
   }
 }
-/* The text column starts further in than this: at the start a toast lies beside the text, not on it. */
+/* On a wide screen it stands at the foot, at the start: at the top it lay over the back link, the page's title and the view switch.
+   Above the meeting bar, and above the selection tray where one is up. */
 @media (width >= 64rem) {
   .toast:not(.is-top) {
+    inset-block: auto calc(var(--meeting-h, 0px) + var(--s-4));
     left: var(--s-4);
     translate: none;
     max-width: 20rem;
   }
+  html:has(.tray:not(.is-empty, .action-bar)) .toast:not(.is-top) {
+    bottom: calc(var(--meeting-h, 0px) + var(--control-h) + var(--s-7));
+  }
   @starting-style {
     .toast:not(.is-top) {
-      translate: 0 -0.5rem;
+      translate: 0 0.5rem;
     }
   }
 }
@@ -1633,6 +1692,9 @@ html:has(dialog.sheet[open]) {
   color: var(--warn);
   font-size: var(--t-small);
 }
+.notice:has(> button) {
+  align-items: center;
+}
 .notice.is-info {
   background: var(--surface);
   color: var(--ink-2);
@@ -1692,13 +1754,15 @@ html:has(dialog.sheet[open]) {
 /* ---- Combined extras ---- */
 
 /* Drawn twice, one per layout (DESIGN §8): wide actions and the phone's More menu. */
-@media (width < 48rem) {
+/* A printed page can be narrower than 48rem: it is drawn as a wide screen. */
+@media screen and (width < 48rem) {
   .only-wide {
     display: none;
   }
 }
 @media (width >= 48rem) {
-  .only-narrow {
+  .only-narrow,
+  .menu > .only-narrow {
     display: none;
   }
 }
@@ -1740,7 +1804,8 @@ html:has(dialog.sheet[open]) {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
-  align-items: start;
+  /* The label is level with its first row's first line, also where that row's link takes two. */
+  align-items: baseline;
 }
 .above > [role="group"] > .meta {
   display: flex;
@@ -1780,6 +1845,8 @@ html:has(dialog.sheet[open]) {
   display: inline-flex;
   align-items: center;
   min-height: var(--control-h);
+  /* A link on two lines keeps off its neighbours. */
+  padding-block: var(--s-1);
 }
 /* A button's words line up with the links above it, not its padding. */
 .above-action > .btn {
@@ -1807,6 +1874,12 @@ html:has(dialog.sheet[open]) {
   .above-rows {
     justify-items: stretch;
     gap: var(--s-2);
+  }
+  /* A link with words after it wraps with them: as a box of its own, those words started the next line with their dot. The padding
+     keeps the finger's height. */
+  .above-rows > li > span > a:has(+ .meta) {
+    display: inline;
+    padding-block: var(--s-4);
   }
   .above-rows > .above-action {
     justify-content: flex-end;
@@ -1875,6 +1948,16 @@ html:has(dialog.sheet[open]) {
   position: sticky;
   top: calc(var(--bar-h) + var(--s-4));
 }
+/* Pinned and taller than the window it scrolls by itself, or its last buttons are out of reach until the page ends. The padding,
+   taken back by the margin, keeps plain buttons' words and focus rings from being cut off at its sides. */
+@media screen and (width >= 64rem) {
+  .proposal > aside {
+    max-height: calc(100dvh - var(--bar-h) - var(--s-6));
+    overflow-y: auto;
+    margin-inline: calc(-1 * var(--s-3));
+    padding: var(--s-1) var(--s-3);
+  }
+}
 .actions {
   display: grid;
   gap: var(--s-2);
@@ -1886,6 +1969,8 @@ html:has(dialog.sheet[open]) {
 .zone .stage {
   margin: 0 0 var(--s-3);
   font-weight: 600;
+  /* "0 abstain" was left alone on a line. */
+  text-wrap: balance;
 }
 .proposal > aside > .label {
   display: block;
@@ -2144,6 +2229,10 @@ html:has(dialog.sheet[open]) {
   }
 }
 
+/* Under its words, a note ends where they do, not past them under the "…" column. */
+.doc .notes {
+  max-width: var(--text-width);
+}
 /* A posted comment is as wide as the box it was typed in. */
 .cards {
   max-width: var(--measure);
@@ -2197,7 +2286,8 @@ html:has(dialog.sheet[open]) {
 /* The words a comment is about. */
 @media screen {
   ::highlight(commented) {
-    text-decoration: underline wavy var(--ink-3);
+    text-decoration: underline dotted var(--ink-3);
+    text-decoration-thickness: 2px;
     text-decoration-skip-ink: none;
   }
 }
@@ -2223,14 +2313,19 @@ html:has(dialog.sheet[open]) {
   border-left: 2px solid var(--line-strong);
 }
 /* A sentence with more than one proposed wording: marked, with the versions listed on request. */
+.contested.is-lit {
+  background: var(--gold-wash);
+}
 .contested {
   text-decoration: underline dotted;
   text-underline-offset: 0.2em;
 }
 .versions-menu {
+  display: block;
+  margin-block: calc(-1 * var(--s-2)) var(--s-3);
   font-family: var(--sans);
 }
-/* Boxed and no taller than the line: bare, it read as words of the rule and pushed the lines apart. */
+/* Small and boxed: it is the tool's, not words of the rule. */
 .versions-menu > .btn {
   white-space: normal;
   margin-inline: var(--s-1);
@@ -2378,6 +2473,8 @@ textarea.is-long {
   .sel-btn,
   .empty > .btn,
   body::after,
+  .skip,
+  dialog,
   .no-print {
     display: none !important;
   }
@@ -2426,7 +2523,40 @@ textarea.is-long {
   margin-top: var(--s-4);
 }
 .editor-context {
+  position: sticky;
+  z-index: 2;
+  /* The scrolling sheet's own padding is above it: pinned, it stands at the very edge. */
+  top: calc(-1 * var(--s-5));
+  padding-block: var(--s-2);
+  background: var(--paper);
   color: var(--ink-2);
+}
+.editor-in-place .editor-context {
+  top: var(--bar-h);
+  background: var(--surface);
+}
+/* A field the keyboard goes back to stops below the pinned line, not under it. */
+dialog.sheet > .body:has(.editor-context) {
+  scroll-padding-top: calc(var(--control-h) + var(--s-3));
+}
+.editor-in-place :is(input, textarea, select, button, a, summary) {
+  scroll-margin-top: calc(var(--control-h) + var(--s-3));
+}
+/* Combined's toolbar sticks at the same edge: it lets go while wording is typed in the text. */
+.sticky-tools:has(~ * .editor-in-place) {
+  position: static;
+}
+@media (width < 48rem) {
+  .editor-in-place .editor-context {
+    top: 0;
+  }
+  .editor-context {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
 }
 .editor-quote {
   max-width: var(--measure);
@@ -2575,6 +2705,11 @@ textarea.is-long {
 .editor details > summary {
   cursor: pointer;
   padding-block: var(--s-2);
+}
+/* A heading is rule text too, and as wide as the wording under it. */
+.editor input.is-heading {
+  max-width: var(--measure);
+  font: 400 var(--t-read) / 1.65 var(--serif);
 }
 .editor .is-rule {
   max-width: var(--measure);

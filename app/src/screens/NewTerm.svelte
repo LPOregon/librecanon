@@ -41,7 +41,7 @@
   import { behindMark } from "../../core/select";
   import { behindCount } from "../../core/updateAll";
   import { sha256Hex } from "../../core/hash";
-  import { fmtDate } from "../../core/format";
+  import { DOT, fmtDate } from "../../core/format";
   import ImportResult from "../ImportResult.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
@@ -808,9 +808,7 @@
   <li>
     <p>
       <strong>#{r.id}</strong>
-      {r.title} · {r.decision}{#if r.behind}
-        · {BEHIND[r.behind]}{/if}{#if r.reason}
-        · Reason: {r.reason}{/if}
+      {r.title} · {r.decision}{#if r.behind}{DOT}{BEHIND[r.behind]}{/if}{#if r.reason}{DOT}Reason: {r.reason}{/if}
     </p>
     {#if r.carries}<p class="help">“{r.carries}” carries forward in Committee settings.</p>{/if}
     {#if x}

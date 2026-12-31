@@ -31,6 +31,20 @@
     if (!event.currentTarget.open) open = false;
   }
 
+  /** A sheet's focus starts in its head: the keys that scroll move its body from there, and from its foot, too. */
+  function scrollBody(event: KeyboardEvent) {
+    const target = event.target as Element;
+    // Another sheet can stand in this one's head (the editor's Help): its keys are its own.
+    if (!body || event.defaultPrevented || body.contains(target) || target.closest("dialog") !== dlg) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const page = body.clientHeight * 0.9;
+    const all = body.scrollHeight;
+    const by = { ArrowDown: 40, ArrowUp: -40, PageDown: page, PageUp: -page, Home: -all, End: all }[event.key];
+    if (by === undefined || all <= body.clientHeight) return;
+    event.preventDefault();
+    body.scrollBy({ top: by });
+  }
+
   // Native modal dialog: Esc closes it and focus returns to the opener without any code here.
   $effect(() => {
     if (!dlg) return;
@@ -50,6 +64,7 @@
     if (beforeClose && !beforeClose()) e.preventDefault();
   }}
   onclose={syncClosed}
+  onkeydown={scrollBody}
 >
   <header>
     <h2 id={`${uid}-title`}>{title}</h2>

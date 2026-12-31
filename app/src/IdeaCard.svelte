@@ -1,7 +1,7 @@
 <script lang="ts">
   // A comment on the adopted text, or wording saved with one, beside its passage: a line when folded, the thread when open (SPEC §9).
   import type { Snippet } from "svelte";
-  import { fmtDateTime, fmtRelative } from "../core/format";
+  import { DOT, fmtDateTime, fmtRelative } from "../core/format";
   import { loadPassages, savePassage } from "../core/passageClient";
   import { foldedTitle, type IdeaSummary, type PassageRecord } from "../core/passageIdeas";
   import { markIdeasRead } from "../core/proposalActivity";
@@ -80,15 +80,14 @@
 <div class="margin-card" data-proposal-id={idea.ideaId}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
     <span class="meta">
-      {idea.author} · {wording ? "Suggested wording" : "Comment"} ·
+      {idea.author}{DOT}{wording ? "Suggested wording" : "Comment"}{"\u00a0·"}
       <time datetime={idea.at} title={fmtDateTime(idea.at)}>{fmtRelative(idea.at)}</time>
     </span>
-    {#if !repeats}<span class="note-title">{foldedTitle(idea.title)}</span>{/if}
-    <span class="meta">
-      {idea.replyCount ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt
+    {#if !repeats}<span class="note-title">{foldedTitle(idea.title)}</span>{/if}<span class="meta">
+      {idea.replyCount ? `${DOT}${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt
         ? !idea.filed && (wording || !idea.replyCount) && record?.idea?.resolvedBy === idea.author
-          ? " · Taken back"
-          : " · Resolved"
+          ? `${DOT}Taken back`
+          : `${DOT}Resolved`
         : ""}
     </span>
     <!-- Inside the head: under it the line read as the first words of the comment, and a tap on it did nothing. -->

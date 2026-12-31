@@ -375,7 +375,7 @@ it("makes the cycle's cut and withdrawn proposals readable with all wording, eve
   expect(out).toContain("    Earlier.");
   expect(out).toContain("    Newest.");
   expect(out).toContain("    New rationale");
-  expect(out).toContain("Adoption condition: After \\#2");
+  expect(out).toContain("Adoption condition: After #2");
   expect(out).toContain("Competing versions: C");
   expect(out).toContain("Blank n: Days · Options: 10");
   expect(out.indexOf("#### Revision 1")).toBeLessThan(out.indexOf("#### Revision 2"));

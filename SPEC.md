@@ -854,9 +854,9 @@ links back to the text, where the bar is.
   in each amendment's row inside that note, on the full record, and in the meeting's bar for its current item.
   It is in more than one place because a proposal with no edits in the open document, or an amendment to an
   amendment, would otherwise have nowhere to be decided. It shows the first of these that applies:
-  1. **Decided:** **Correct the record** when the decision that stands has a count; then, at the far end of
-     the row (never where **Open the vote** stood), **Fold in** when the item is an adopted amendment whose
-     proposal is undecided and nothing keeps it from being folded, and **Reopen**. What keeps it is said
+  1. **Decided:** **Correct the record** when the decision that stands has a count, **Fold in** when the item is
+     an adopted amendment whose proposal is undecided and nothing keeps it from being folded, and **Reopen**, together at the far end of
+     the row (never where **Open the vote** stood). What keeps it is said
      instead, naming the deepest amendment to settle: "Decide #7a.1 first…", "Withdraw #7a.1 first: #7a
      already has this wording.", "Fold #7a.1 in first…", "Reopen #7a first: #7a.1 is adopted and not yet part
      of its wording.", or "#7a is adopted but no longer fits #7 as #7 now reads. Reopen it first."
@@ -2318,7 +2318,10 @@ one not on the list), forgets that selection and the Proposals list's search and
      contains it. When a search narrowed by a filter or an article finds nothing, **Search all proposals** drops
      those and keeps the search (it stays in the cycle shown). **/** puts focus in the search box from anywhere
      on the screen but a field or a dialog. **Skip to search** comes directly after **Skip to content**, and
-     clearing the filters or the search puts focus in the search box.
+     clearing the filters or the search puts focus in the search box. On every screen, **Home** scrolls to the
+     top and takes focus there with it, except in a field, a sheet or a box that scrolls by itself; and a
+     floating menu is walked with Tab or with the arrows, Home and End, which do not scroll the page: Escape
+     closes it and goes back to its button, and it closes when the focus leaves it.
    - **Article filter.** It lists every article of every document in document order, each with the count of
      proposals the current status filter and search leave under it, and groups follow the same order. It matches
      every article a proposal touches, in any document, and lists it once, under the chosen article. An article
@@ -2476,7 +2479,8 @@ one not on the list), forgets that selection and the Proposals list's search and
      by mistake is reopened where it was recorded. An amendment decided and not adopted counts as decided against as
      well, so it does not show as a conflict with its proposal.
    - **View switch.** **With proposed changes** (the default) and **Adopted text only**
-     (`view=adopted`); **Report** beside it is a link to the set's reports. Adopted text only draws no suggested
+     (`view=adopted`); **Report** beside it is a link to the set's reports; below 56rem it is under **More** (on
+     a phone Reports is also a tab). Adopted text only draws no suggested
      wording and no open counts in Contents; comments stay. **Copy link** keeps the view. Printing shows the
      adopted wording. Under **More**: **Download (Markdown)**, **Download adopted text (Word)** and **Print the
      adopted text**.
@@ -2504,9 +2508,10 @@ one not on the list), forgets that selection and the Proposals list's search and
        offers neither.
    - **During a meeting** (§5) the header says so in place of the view switch, the current item's paragraph has the
      gold rule, and its step is in the bar at the bottom.
-   - **Competing versions.** Where proposals hard-conflict, the passage shows each version stacked
-     under “N proposed versions · #A #B”, and each note says which it competes with. Which are open is kept in
-     memory while the tab lives.
+   - **Competing versions.** Where proposals hard-conflict, each version is stacked under the paragraph, never
+     inside it, under “N proposed versions · #A #B”, and each note says which it competes with. A reason over
+     six lines is cut there in a note, with **More** to read it. Which are open
+     is kept in memory while the tab lives.
      - A sentence that a version adds to the same paragraph is drawn inside that version, not beside the conflict as
        if it passed with either.
      - Where a version rewrites headings or paragraphs, the adopted ones stay, all marked, with one list after them;
@@ -2612,7 +2617,8 @@ one not on the list), forgets that selection and the Proposals list's search and
      - how many have the vote open, and what is held over until when;
      - declared minority reports with their signers, counted apart and never as still to decide ("1 minority
        report, signed."), and those short of signers ("1 minority report needs 1 more signer.");
-     - what stops publishing: on an earlier text, a required field missing, wording that cannot be verified ("The
+     - what stops publishing: on an earlier text (“was decided on the earlier text” where it was decided and has
+       to be fitted again), a required field missing, wording that cannot be verified ("The
        report cannot be published yet");
      - what leaves the text unsettled though it can be published: a blank left to fill, competing versions that
        "compete and are both in the report" ("all" for three or more, and never a status's label, since a set may
@@ -2624,7 +2630,7 @@ one not on the list), forgets that selection and the Proposals list's search and
    - **Before you publish** (#117), at the top of the live draft for the chair and not on a published edition,
      gathers what is left, each item linking to the proposal. It holds only what the snapshot already
      carries:
-     - on an earlier text (with Update all);
+     - on an earlier text (with Update all), one that was decided on it with its next step;
      - required report headings still blank;
      - a standing decision whose wording cannot be verified;
      - hard conflicts in the package (undeclared overlaps apart from declared alternatives still to choose among;
@@ -6091,7 +6097,9 @@ ahead, and the dialog renews it when the record is reviewed again.
 - **Help renders in the app** (decided 2026-11-14): the "?" opens that screen's page inside the app, through the
   one Markdown component (no raw HTML, §10). A member is never sent to GitHub to read help. Every Help sheet also
   has a "First steps" button that shows `docs/help/first-steps.md` (for someone new to the site, and for the chair
-  or admin who runs it) in the same sheet, with a way back.
+  or admin who runs it) in the same sheet, with a way back. The sheet names the page it shows (“Help for:”, the
+  text by its tab's name) and links to every other task page, which opens in the same sheet and is read from its
+  top; closing starts over at the screen's page.
 - **Every task page says where the task happens** (decided 2026-11-14): what is done in the app, and what happens
   out of band, in the committee's meetings (debate, the vote itself, rulings), with the app only recording the
   result.

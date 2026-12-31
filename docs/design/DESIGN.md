@@ -234,21 +234,24 @@ phone (< 48rem)
 - **Wordmark**: “*Libre*Canon” in the serif: “Libre” italic 400, “Canon” roman 600, no space,
   `--ink`, preceded by a 20 px gold square holding a black “§”. It links to `#/`. This is the
   only logo. The same mark is the favicon (SVG).
-- **Set switcher** (`.set-name` when multiple sets exist): quiet chrome in `--ink-2` with no
-  resting underline on any viewport (`--ink` on hover), so only `aria-current="page"` carries a
-  gold rule in the header.
+- **Set switcher** (`.set-name` when multiple sets exist): the only way back to the chooser, so it
+  is drawn as the link it is: `--ink-2`, underlined in `--line-strong` (never gold: only
+  `aria-current="page"` carries a gold rule in the header), with the set’s name and “all committees” as its
+  accessible name and tooltip, so a name cut short can still be read.
 - **Nav items** (the document first: it is where a set opens, #119): Text, Proposals, Combined (Text is labelled by the document `kind` when the set has
   one document), Reports (always present, including before the first edition; SPEC §8), Admin (only when the person's role allows). Sans 500,
-  `--ink-2`; the current item is `--ink` with a 2 px gold rule beneath (desktop) or a gold bar
-  above the icon (phone). Use `aria-current="page"`.
+  `--ink-2`; the current item is `--ink` with a 2 px gold rule beneath (desktop) or a short gold bar
+  above the icon (phone), inside the tabs' own edge: along the edge it read as an underline of the text above. Use `aria-current="page"`.
+  On a phone the set's name takes two lines before it is cut.
 - On Proposals and Combined, rows, tray and navigation badge reflect the selection in the
   current route. Hide the badge for an empty selection. Shared links, reload and Back/Forward
   restore the encoded state, including Combined order, blank choices and presentation mode.
   Off these screens, carry a remembered selection only within its own ruleset (SPEC §8, #7).
 - **Help**: a quiet `.btn.is-plain.is-icon.help-btn` “?” named and titled “Help”, last in the bar on every screen, opens the current
   screen’s page (`docs/help/`) in a wide `.sheet` titled “Help”, rendered by the one Markdown component. Combined and
-  Reports add the publishing guide below. One `.btn.is-plain` at the top, “First steps”, swaps the content for
-  `docs/help/first-steps.md` and becomes “Back to this screen’s help”; closing the sheet starts over at the screen’s page. The editor has its own “?” beside Close, since its sheet covers the bar. The bar’s “?” sits `--s-2` from the control
+  Reports add the publishing guide below. At the top, “Help for:” and the page's name, then a toolbar of
+  `.btn.is-plain`: the other pages and “First steps”, which swaps the content for `docs/help/first-steps.md` and becomes “Back to
+  this screen’s help”; closing the sheet starts over at the screen’s page. On a phone that toolbar is one row that scrolls sideways. The body ends at a `--line` rule, `--s-4` above the sheet's edge. The editor has its own “?” beside Close, since its sheet covers the bar. The bar’s “?” sits `--s-2` from the control
   before it, at every width (the bar’s gap is one `--bar-gap`), from 48 to 64rem that gap is `--s-3`, so the set name keeps room beside the nav, and below 30rem, or from 48 to 56rem,
   the wordmark shows the § mark alone (its text stays as the link’s name), so a signed-out phone bar fits.
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, with the role’s name beside them from 64rem (“· Alternate”, `.meta`), opening a
@@ -260,7 +263,8 @@ phone (< 48rem)
 - The bar is sticky at the top on desktop. On phones the top bar scrolls away and the bottom
   nav stays. It wraps rather than widening the page when text is large; `--bar-h`, which sticky
   headings and jumps clear, follows its real height (`--bar-min-h` is the one-line height).
-- A “Skip to content” link is the first focusable element; Proposals adds “Skip to search”.
+- A “Skip to content” link is the first focusable element; Proposals adds “Skip to search”. A focused one stands in the top bar, not over the page's heading.
+  Home scrolls to the top and takes the keyboard's place with it (not from a field, a sheet, a menu or a box that scrolls by itself).
 - A control that removes or disables itself hands focus on: clearing filters to the search box, a posted comment to its field, an order arrow to the moved item.
 - **Loading**: the shell paints at once from static markup; the screen area shows a skeleton
   shaped like the screen that is coming (`.skeleton` lines and rows), never the word
@@ -320,7 +324,7 @@ supported and the native control otherwise; never a hand-built listbox.
 
 **Segmented control `.seg`**: for 2–4 mutually exclusive views (Redline / Clean / Changes
 only; against #M / against the adopted text). Radio inputs in a `--sunken` track, the checked one a `--paper`
-thumb with `--shadow`; in dark the thumb is `--ink` with `--paper` words, so the chosen side stands at least 3:1 from the other. Replaces every `<select>` that has four or fewer options and changes a view.
+thumb with `--shadow`; in dark the thumb is `--ink` with `--paper` words, so the chosen side stands at least 3:1 from the other (New term’s close list inverts the chosen half in light too: a column of them has to show which are set). Replaces every `<select>` that has four or fewer options and changes a view.
 
 **Checkbox `.check`**: a native `<input type="checkbox">` restyled with `appearance: none`:
 20 px box, `--line-strong` outline; checked = `--gold` fill with a black tick. The label is
@@ -357,7 +361,7 @@ no chip means it is in the starting status. Withdrawn and “Vote open” always
   selection” (the conflict icon in `--danger`, with text at ≥ 40rem).
 - Withdrawn rows: title struck through, `--ink-3`, checkbox disabled.
 - Group header (article / plank): `.label` text, sticky under the app bar, `--paper` ground,
-  hairline below, with the group's count at the right.
+  hairline below, with the group's count at the right. On a phone the header of a group with one row does not pin: it hid the row.
 
 **Tray `.tray`**: the selection summary, fixed to the bottom of the Proposals screen (above the
 phone nav) once anything is selected (its room is held while nothing is, so ticking moves nothing and it lands below the last row): “3 selected · #2 #4.2 #9” + Clear (plain) + “Read in
@@ -410,7 +414,11 @@ button, Esc closes, focus returns to the opener. A sheet opened to be read (Help
 **Popover**: native `popover` attribute, `--paper`, hairline, `--r-2`, `--shadow`. Used for
 the person menu, Export menu and the highlight-to-edit bubble. A menu is never narrower than its button. Anchor positioning is
 progressive enhancement; without it the popover centres at the bottom on phones (one opened from a bottom bar stands on that bar, pinned or not) and sits
-under its button on desktop (position it in JS from the button's rect, 10 lines, no library).
+under its button on desktop (position it in JS from the button's rect, 10 lines, no library). A heading's “…” menu opens by its button on phones
+too, and there starts with the heading's name. An open menu follows its button when the page is scrolled.
+**Keys in a menu** (`menuKeys.ts`; the “More” disclosures too): opened from the keyboard, its first row has the focus; arrows, Home and End
+move among the rows (a switch in a menu takes Left and Right) and the page stays put; Escape closes and gives the button the focus back; Tab
+walks the rows as ever, and the menu closes when the focus leaves it. A sheet drawn inside a menu keeps its own keys. In a sheet, the scrolling keys move the body from the header and the footer as well.
 The highlight-to-edit bubble sits below the selection with a mouse and above it on touch (the other
 side when there is no room), so it never covers the continuation of the sentence being read.
 The bubble is the one exception to the phone bottom-centre rule: at every width it is anchored to the
@@ -419,14 +427,16 @@ browser's own copy bar; if they collide, restore bottom-centre on phones.
 Phone here is < 48rem, the same breakpoint as the sheet. (A chip’s vote hides at 40rem, §3:
 that one is about room, not the phone layout, and is deliberately different.)
 
-**Toast `.toast`**: it never covers the top bar, which holds the name and the header controls. From 64rem it stands just under the bar at its start, at most 20rem wide, beside the text column and never on it; no pointer events, `--ink` ground, `--paper` text, `--r-2`, short enough to read in 6 s, which is how long it stays, `role="status"`. Copy confirmations say what was copied (“Link copied.”). Every toast is a sentence and ends with a full stop. Below 64rem it stands at the foot, above the bottom navigation and the meeting bar where those are there, and above the floating Contents button and change arrows; on a page that keeps an action bar or a comment box at its foot (the proposal page, the text with a comment box open) it is at the top, centred under the top bar, so that it never covers either. Raised inside a sheet or the editor it takes `.is-top`, centred under the top bar at every width, because the bottom edge there is the footer: “Filed as #4.”.
+**Toast `.toast`**: it never covers the top bar, which holds the name and the header controls. From 64rem it stands at the foot, at the start, at most 20rem wide, above the meeting bar and above the selection tray where those are up: at the top it lay over the back link, the page’s title and the view switch. No pointer events, `--ink` ground, `--paper` text, `--r-2`, short enough to read in 6 s, which is how long it stays, `role="status"`. Copy confirmations say what was copied (“Link copied.”). Every toast is a sentence and ends with a full stop. Below 64rem it stands at the foot, above the bottom navigation and the meeting bar where those are there, and above the floating Contents button and change arrows; on a page that keeps an action bar or a comment box at its foot (the proposal page, the text with a comment box open) it is at the top, centred under the top bar, so that it never covers either. Raised inside a sheet or the editor it takes `.is-top`, centred under the top bar at every width, because the bottom edge there is the footer: “Filed as #4.”.
+
+A `.notice` that holds a button centres the words and the button on each other.
 
 **Empty `.empty`**: a serif sentence in `--t-title` `--ink-2`, one sans line, optionally one
 button. Left-aligned at the top of the content area, not centred on the screen, no illustration.
 
 **Comment**: author as supplied by the snapshot in sans 600, relative time in `--ink-3` (with the full
 date in `title`), then the body in the sans at `--t-body`, measure 60ch; a quoted passage is
-serif italic with a 2 px `--line-strong` left rule. Separate comments with space.
+serif italic with a 2 px `--line-strong` left rule. Separate comments with space. In the text, the words somebody commented on carry a 2 px dotted underline in `--ink-3` (a wavy one read as a spelling mistake).
 
 ## 8. Screens
 
@@ -451,8 +461,8 @@ While a proposal is on an earlier text, the chair's and an admin's “Update all
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
-Above the rows, when the record has an event, one quiet `no-print` line “Latest recorded · #id title · what happened, date” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has a plain “Copy short list” button (one line per item) and a status line says it was copied.
-Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”.
+Above the rows, when the record has an event, one quiet `no-print` line “Latest recorded · #id title · what happened, date” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has a plain “Copy short list” button (one line per item) and a toast says it was copied: a line added above the list moved the rows.
+Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”, and the offer to search everything under it, with the other buttons.
 The tray's action (“Read in context” / “Combine N proposals”) remains the screen's only gold primary button; New proposal does not compete with it.
 
 **Combined `#/<set>/combine`** — job: read the rules as they would be. The signature screen.
@@ -479,7 +489,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Below Contents, show every proposal as a compact row (check, id, the whole title wrapped, status as a dot-less
   word in `--ink-2`), grouped “Selected” first then “Not selected”; a filter field at the top
   when there are more than 12; the procedure summary and any warnings pinned at the bottom. The foot is shown whole:
-  when it is too tall for the rail, the list keeps 14rem (32rem when the foot carries warnings, which would otherwise squeeze it to a sliver) and the rail scrolls as one. A rail or its list fades at the foot while there is more below.
+  when it is too tall for the rail, the list keeps 28rem (32rem when the foot carries warnings, which would otherwise squeeze it to a sliver) and the rail scrolls as one. A rail or its list fades at the foot while there is more below.
   Convention vote guidance is labelled “Vote needed to adopt”, never an unqualified “Required vote”. It leads with the
   configured rule `detail` as text and shows the `label` second as a chip. If the rule has no `detail`, show the chip alone.
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
@@ -518,7 +528,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Keep unresolved blanks visible in both views.
 - Two columns at ≥ 64rem: main (wording or redline, justification/problems/notes, blanks,
   amendments, alternatives, comments) and a 18rem aside that
-  stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
+  stays in view (and scrolls by itself where it is taller than the window) holding two zones (`.zone`) and the status history as a small timeline. **Stage
   and decision** opens with the stage in plain words (`.stage`: draft, vote open, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
   part and read** holds Read in context (or Add to combination), Comment and Amend in view (Edit in Amend's place for the author of an undecided proposal; Suggest wording in Amend's place for a person who may only suggest; the chair's Competing versions when there is something to tick; and Add my name when it is the gold button), and one plain **More**
@@ -555,7 +565,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   - Vote open: one button per outcome in the set's own words, then “Hold over” and plain “Close the vote” on their own line. An outcome replaces them with its
     form: “Decided on” and “Decided at or by”, the outcome in bold with “How did the committee decide?”, “Without objection” and “By consensus”, then “or counted:”
     with Yes, No and Abstain in a `.trio` and “Record count”, and plain “Back”.
-  - Decided: plain “Correct the record” when there is a count; then, at the far end of the row, “Fold in” where it applies and plain “Reopen”; and a `.meta` line telling Reopen and Correct apart.
+  - Decided: plain “Correct the record” when there is a count; then, beside it and all at the far end of the row, “Fold in” where it applies and plain “Reopen”; and a `.meta` line telling Reopen and Correct apart.
     A corrected count that turns the result round shows a `.notice` that takes focus, and the button reads “Correct the count anyway”; only a press of it sends (the placement sheet does the same).
   - “Decided on” starts as today and “Decided at or by” empty; on the day a result was recorded in this visit, plain “Same as the last one: <manner>, <name>” fills the name and moves to the manner. “Close the vote” straight after a Reopen starts its reason with the reopening’s, to edit.
   - Waiting on an amendment: one sentence that links to its row, and no button.
@@ -638,19 +648,20 @@ proposal redlined in place, and a note in the margin beside each changed passage
 hairline `--line` card on `--surface` with `--r-2`. Folded, its head is author, `#id` in mono and the
 title, and in the wide margin it draws no border or ground until hovered, like a note on Combined (below the margin
 breakpoint it stays boxed, to stand apart from the rule text around it); open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
-the wording”, “Withdraw”; “Show only this”, or “Show all” while it is the only one shown, “Hide”, “Open proposal”). The plain buttons start on the text’s own edge. Your own long reason is cut at six lines, with “More” to read it, so the buttons stay in view. Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
+the wording”, “Withdraw”; “Show only this”, or “Show all” while it is the only one shown, “Hide”, “Open proposal”). The plain buttons start on the text’s own edge. A long reason is cut at six lines, with “More” to read it, so the buttons stay in view and an open note leaves no long gap in the text. Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
 Its head carries a chip once there is something to say: “Vote open”, “Held over” or the decision. Open, the same is said in `.meta` lines to everyone, and the chair's step
 follows (#182). Each amendment is a row in its proposal's note, never a card: `#id`, chip, its words as a redline, its lines and its own step. A proposal decided against, or removed from the
 report, is not drawn in the text but keeps its note, which says “Not shown in the text: the committee decided against it.” and has no “Show only this” or “Hide”.
-Below the margin breakpoint notes sit under their paragraph. Competing proposals show each version
+Below the margin breakpoint notes sit under their paragraph. “Back to where you were” stands on a `--surface` strip pinned
+under the bar. Competing proposals show each version, under the paragraph and never inside it,
 stacked under “N proposed versions · #A #B” (naming them: the notes beside it can include additions that are not versions) with `.conflict`. The text comes first. Under the title: one `.meta` status line
 (#115); one toolbar line with the view switch, “With proposed changes” | “Adopted text only”, a plain “Report” link, “Start meeting”
-for the chair and a plain “More” menu (it opens over the page and moves nothing; between 48 and 64rem a chair’s “Report” is in it, and from 48 to 56rem “Start meeting” is first in it too, which keeps the line to one row; several documents get their own segmented control for 2–4, a labelled native select for 5 or more,
+for the chair and a plain “More” menu (it opens over the page and moves nothing; between 48 and 64rem a chair’s “Report” is in it, below 56rem everyone’s “Report” is, and from 48 to 56rem “Start meeting” is first in it too, which keeps the line to one row; several documents get their own segmented control for 2–4, a labelled native select for 5 or more,
 above the title); and one `.meta` line with the count of changes shown and the click-or-select hint. “Waiting for you” and “Since your
 last visit” (plain links, #181) follow as `.above`, two lists sharing one `.meta` label column, one item to a row at `--t-small`: a
 mention has a plain “Done” after its link; above five rows four show and a plain “N more” button (`aria-expanded`, then “Show
 fewer”) opens the rest in the same list; “Mark all as seen” is the last row. On a phone the label sits above its rows and “Done”,
-“Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. While any of the three lists shows, a plain “Contents” comes first in the toolbar line, and the floating button is hidden wherever it would lie over them. “Yours” (the reader's own proposals,
+“Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. While any of the three lists shows, a plain “Contents” follows the view switch in the toolbar (on a phone it shares a row with “More”), and the floating button is hidden wherever it would lie over them. “Yours” (the reader's own proposals,
 “no reason yet”, Restore) follows as a list of underlined links on one edge, 44 px tall on touch. Each of the three shows only when it has something to say; no panel. A heading's “Copy link” and “Comment on this section” are behind one
 plain “…” at the end of its line, at every width.
 
@@ -693,11 +704,11 @@ changes what shows first (SPEC §9; #119). There is no find-in-text field (decid
 whole document is on the page, so the browser's own Find works. Consecutive source sentences flow as
 normal `<p>` paragraphs with `data-line` spans so a selection or click resolves exact source-line
 ranges across sentence and paragraph boundaries (SPEC §4, §9; slice 10c). On `< 48rem`, main content
-pads below to clear the floating `Contents` `.sel-btn` above `--nav-h`. Hanging section numbers are
+pads below to clear the floating `Contents` `.sel-btn` above `--nav-h`, and while that button shows it stands on a `--paper` strip with a hairline, so it never lies over words. Hanging section numbers are
 not drawn (each organization numbers differently). A shareable link to one section is wanted: the
 route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a later small slice.
 
-**Editor** (sheet/dialog) — job: change words safely. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it.
+**Editor** (sheet/dialog) — job: change words safely. The line naming the document (and, for a new section, what it goes after) stays pinned at the top while the form scrolls; a new section’s heading field is set like its wording field and is as wide. A new proposal filed with its required reasons empty gets one `.notice` above the buttons (“No reasons given…”) with “Add reasons” (focuses the field) and “File anyway”; Propose is disabled while it shows, and typing in the required field withdraws it.
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
 (people are writing rule text); the selected changes and the change review; title and
 justification (sans fields); then a live redline preview of the motion (in a pane that scrolls on its own), so neither field sits out of sight below it. On a phone (below 48rem) the Title box stands right under the wording. Editing a proposal that is behind or no longer fits, the preview moves up under the wording, is drawn against the adopted text, and is headed by one line saying everything marked would change that text; footer: Cancel (plain) and “Propose” (primary),
@@ -828,8 +839,8 @@ founded the Libertarian Party in 1971.”; then the link “Back to the start”
 egg (SPEC §8): with `easter_eggs: false` the page is the lead “Page not found” and the link
 only. Routes with no set (this page, the set picker) show the wordmark-only bar.
 
-**Print** — one stylesheet (`@media print` in `ui.css`): shell, rails, toolbars and chips'
-grounds hidden; serif 11pt, black on white; `ins` underlined and `del` struck with no
+**Print** — one stylesheet (`@media print` in `ui.css`): shell, rails, toolbars, toasts, open sheets and chips'
+grounds hidden (a named page goes on the root, not on `main`: a change of page name breaks the page); serif 11pt, black on white; `ins` underlined and `del` struck with no
 ground; margin notes move inline; page-break rules keep a heading with its text.
 
 **Suggestion `#/<set>/idea/<id>`** — job: read one suggestion or comment and answer it. The wording leads: "Suggested wording",
@@ -880,6 +891,8 @@ Motion explains a change of state; it never entertains. All durations and curves
   comparison of two controls goes to the “?” page, with a `title` tooltip on the control where its name is
   not enough (`SPEC.md` §18). Never a tooltip alone: a phone shows none.
 - Dates: “12 Nov 2026”; relative (“3 days ago”) only for the last week.
+- No line starts with “·”: a dot between facts holds the words on both sides (`DOT`, `unbroken` in `core/format.ts`), and a date, “Art. III” and “§4”
+  stay whole. A list whose dots are drawn by CSS keeps each dot at the end of the item before it. After a chip, which a line can break after, a phone drops the dot.
 
 ## 11. Never
 

@@ -137,8 +137,16 @@
 <Toast bind:this={toaster} />
 
 <style>
+  /* The list's last line, "Would leave out", sat on the next heading and read as one with it. */
+  :global(.order) + h3 {
+    margin-top: var(--s-6);
+  }
   .grid {
     overflow: auto;
+  }
+  /* Beside many members' columns the title was left a word or two a line: the table scrolls sideways instead. */
+  tbody th {
+    min-width: 14rem;
   }
   table {
     width: 100%;

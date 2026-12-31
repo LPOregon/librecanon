@@ -421,6 +421,7 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
     await expect(await railAction(page, name)).toBeVisible();
   }
   await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
+  await page.keyboard.press("Escape"); // the last action looked for left More open over the column
   await aside(page).getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByLabel("Add a comment")).toBeFocused();
 });

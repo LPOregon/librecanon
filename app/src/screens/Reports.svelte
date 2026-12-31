@@ -1,13 +1,14 @@
 <script lang="ts">
   import PublishEdition from "./PublishEdition.svelte";
   import PublishedEdition from "./PublishedEdition.svelte";
+  import { onEarlierText } from "../../core/earlierText";
   import { editionHistory, previousYears, publishableMinority, yearEditions } from "../../core/edition";
   import { plainLine } from "../../core/outline";
   import { blankWords, plainBlanks } from "../../core/redline";
   import { editionDesignation, editionPlacementText, NOTHING_REPLACED } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet, statusChipOf } from "../../core/compute";
-  import { fmtDate, recordHeader } from "../../core/format";
+  import { DOT, fmtDate, recordHeader, unbroken } from "../../core/format";
   import { installPageRules } from "../print";
   import { buildInterimRecord, buildInterimReport, recordToDownload } from "../../core/interim";
   import { watchPassage } from "../../core/passageUpdates";
@@ -130,6 +131,7 @@
   const fixable = (headings: string[]) =>
     mayComment($session, set.id) && headings.every((h) => set.config.template.some((t) => t.heading === h && t.role === "rationale"));
   const behind = $derived(behindInPackage(set));
+  const earlier = $derived(onEarlierText(set, behind));
   const out = $derived(leftOut(set));
   const todo = $derived(publishChecklist(set, entries, packaged, illustration?.blanks ?? {}, illustration?.ids, snapshot));
   const blockers = $derived(behind.length + missingFields.length + todo.wording.length);
@@ -182,11 +184,6 @@
   const docTitle = (id: string) => docTitleOf(set, id);
   /** What follows the status chip on a decision line. */
   const also = $derived(new Map(entries.map(({ p }) => [p.id, alsoLine(set, p)])));
-  const decisionFacts = (e: { date?: string; by?: string } | null) =>
-    [e?.date && fmtDate(e.date), recordedBy(e?.by)]
-      .filter(Boolean)
-      .map((fact) => ` · ${fact}`)
-      .join("");
   // A passage can start or end on a blank line the merge kept; a blank is not wording, and would print as an empty paragraph after "Current:".
   const shown = (lines: string[], none: string) => {
     const text = lines.filter((l) => l.trim());
@@ -250,12 +247,9 @@
 <!-- The signers' own views, after the package and apart from the committee's report (SPEC §18). -->
 {#snippet minorityReports()}
   {@const answers = publishableMinority(snapshot, set, new Set(entries.map(({ p }) => p.id)))}
-  {#if answers.length || mayWriteMinority}
-    <section class="part" aria-labelledby="minority-reports" class:no-print={!answers.length}>
+  {#if answers.length}
+    <section class="part" aria-labelledby="minority-reports">
       <h2 id="minority-reports">Minority reports</h2>
-      {#if mayWriteMinority}<p class="no-print">
-          <button type="button" class="btn" onclick={() => (writing = true)}>Write a minority report</button>
-        </p>{/if}
       {#each answers as q (q.id)}
         {@const own = proposalEntry(set, q)}
         <section aria-label={`Minority report #${q.id}`}>
@@ -278,7 +272,7 @@
           <CitationWarnings {set} warnings={own.citations ?? []} />
           {#if own.decision}
             <p>
-              <StatusChip def={statusChipOf(set, q).def} id={q.status} entry={own.decision} />{decisionFacts(own.decision)}
+              <StatusChip def={statusChipOf(set, q).def} id={q.status} entry={own.decision} />{@render decisionFacts(own.decision)}
             </p>
           {/if}
           {@render changes(q, own.passages)}
@@ -324,6 +318,13 @@
   {/each}
 {/snippet}
 
+<!-- After the report's last list: under a heading of its own inside the report, the list that followed read as the minority reports. -->
+{#snippet writeMinority()}
+  {#if mayWriteMinority}<p class="part no-print">
+      <button type="button" class="btn" onclick={() => (writing = true)}>Write a minority report</button>
+    </p>{/if}
+{/snippet}
+
 {#snippet closingList()}
   {#if declined.length > 0}
     <section class="part" aria-labelledby="not-recommended">
@@ -333,9 +334,9 @@
           {@const rival = competes && `competing version of ${competes.map((id) => `#${id}`).join(", ")}`}
           {@const facts = [label !== "Not recommended" && label, date && fmtDate(date), manner, rival, reason && `Reason: ${reason}`]}
           <li>
-            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
-            {#if facts.some(Boolean)}
-              · {facts.filter(Boolean).join(" · ")}{/if}
+            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>{#if facts.some(Boolean)}{DOT}{unbroken(
+                facts.filter(Boolean).join(" · "),
+              )}{/if}
           </li>{/each}
       </ul>
     </section>
@@ -346,13 +347,21 @@
       <ul>
         {#each standing.held as { p, to, note } (p.id)}
           <li>
-            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
-            · until {fmtDate(to)}{note ? ` · Reason: ${note}` : ""}
+            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>{DOT}{unbroken(
+              `until ${fmtDate(to)}`,
+            )}{note ? `${DOT}Reason: ${note}` : ""}
           </li>{/each}
       </ul>
     </section>
   {/if}
 {/snippet}
+
+<!-- What follows the status chip on a decision line. A line can break after the chip, so the first dot is a wide screen's only. -->
+{#snippet decisionFacts(
+  e: { date?: string; by?: string } | null,
+)}{#each [e?.date ? fmtDate(e.date) : "", recordedBy(e?.by)].filter((f) => !!f) as fact, i (i)}{#if i}{DOT}{:else}<span class="only-wide">
+        &nbsp;·
+      </span>{" "}{/if}{unbroken(fact!)}{/each}{/snippet}
 
 {#snippet wording(x: ReportPassage, blanks: SnapProposal["blanks"])}
   {@const words = (l: string) => plainBlanks(plainLine(l), () => undefined, blanks)}
@@ -375,8 +384,9 @@
 
 {#snippet editionRow(item: (typeof history)[number])}
   <li>
-    <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{editionLabel(item).slice(item.name.length)} · published
-    {fmtDate(item.date)}
+    <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{editionLabel(item).slice(
+      item.name.length,
+    )}{DOT}{unbroken(`published ${fmtDate(item.date)}`)}
   </li>
 {/snippet}
 <!-- Where a reader who finds nothing in the report yet can go: this year's newest edition, else the newest of an earlier year. -->
@@ -436,8 +446,14 @@
         {#if blockers > 0}
           <p>
             The report cannot be published yet: {#each missingFields as { id, headings }, i (id)}{i ? "; " : ""}{@render note(id)} is missing
-              {headings.join(", ")}{/each}{#if behind.length}{missingFields.length ? "; " : ""}{@render ids(behind.map((p) => p.id))}
-              {behind.length === 1 ? "is" : "are"} on an earlier text{/if}{#each todo.wording as { p, problem }, i (p.id)}{i ||
+              {headings.join(", ")}{/each}{#if earlier.toUpdate.length}{missingFields.length ? "; " : ""}{@render ids(
+                earlier.toUpdate.map((p) => p.id),
+              )}
+              {earlier.toUpdate.length === 1 ? "is" : "are"} on an earlier text{/if}{#if earlier.toFit.length}{missingFields.length ||
+              earlier.toUpdate.length
+                ? "; "
+                : ""}{@render ids(earlier.toFit.map(({ p }) => p.id))}
+              {earlier.toFit.length === 1 ? "was" : "were"} decided on the earlier text{/if}{#each todo.wording as { p, problem }, i (p.id)}{i ||
               missingFields.length ||
               behind.length
                 ? "; "
@@ -497,11 +513,16 @@
               <h4>On an earlier text</h4>
               <p>
                 {behind.length === 1 ? "1 recommended proposal is" : `${behind.length} recommended proposals are`} on an earlier text. The Report
-                and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
+                and Notice show only saved wording, so {earlier.toFit.length ? "deal with" : "update"}
+                {behind.length === 1 ? "it" : "them"} first:
               </p>
               <ul>
                 {#each behind as p (p.id)}
-                  <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
+                  {@const fit = earlier.toFit.find((x) => x.p === p)}
+                  <li>
+                    <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{#if fit}{DOT}Decided on the earlier
+                      text. Next: {fit.next}{/if}
+                  </li>
                 {/each}
               </ul>
             </section>
@@ -518,8 +539,7 @@
                     >
                       #{id}
                       {titles[id]}
-                    </a>
-                    · {headings.join(", ")}
+                    </a>{DOT}{headings.join(", ")}
                   </li>
                 {/each}
               </ul>
@@ -531,7 +551,7 @@
               <p>These appear in the Report without wording and fall outside the Notice’s scope.</p>
               <ul>
                 {#each todo.wording as { p, problem } (p.id)}
-                  <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {problem}</li>
+                  <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}{problem}</li>
                 {/each}
               </ul>
             </section>
@@ -542,7 +562,7 @@
             <h3>Will be left out</h3>
             <ul>
               {#each todo.unsigned as { p, needs } (p.id)}
-                <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {moreSigners(needs)}</li>
+                <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}{moreSigners(needs)}</li>
               {/each}
             </ul>
           </section>
@@ -578,7 +598,7 @@
               <ul>
                 {#each todo.unsettled as { p, parent, folds } (p.id)}
                   <li>
-                    <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {folds
+                    <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}{folds
                       ? "adopted, not yet folded into"
                       : "not yet decided, amends"} #{parent}
                   </li>
@@ -609,7 +629,9 @@
               <p>The committee put these off to a later date. They stay open and not among the recommended proposals until then.</p>
               <ul>
                 {#each todo.heldOver as { p, to } (p.id)}
-                  <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · held over to {fmtDate(to)}</li>
+                  <li>
+                    <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}held over to {fmtDate(to)}
+                  </li>
                 {/each}
               </ul>
             </section>
@@ -620,7 +642,7 @@
               <p>The full text prints these unfilled. <a href={combineHref}>Fill them in Combined</a>.</p>
               <ul>
                 {#each todo.blanks as { p, names } (p.id)}
-                  <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {names.join(", ")}</li>
+                  <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}{names.join(", ")}</li>
                 {/each}
               </ul>
             </section>
@@ -638,7 +660,7 @@
         <p>Not printed as minority reports until enough members sign.</p>
         <ul>
           {#each waiting as { p, needs } (p.id)}
-            <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {moreSigners(needs)}</li>
+            <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}{moreSigners(needs)}</li>
           {/each}
         </ul>
       </section>
@@ -732,6 +754,7 @@
       {#if view === "report"}
         {@render minorityReports()}
         {@render closingList()}
+        {@render writeMinority()}
       {/if}
     {:else}
       {#if behind.length === 0}
@@ -830,15 +853,20 @@
               {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
               <CitationWarnings {set} warnings={citations ?? []} />
               <p>
-                Report item {position + 1} ·
-                <StatusChip def={statusChipOf(set, p).def} id={p.status} entry={decision} placement={placement?.placement} />{decisionFacts(
-                  decision,
-                )}
+                Report item {position + 1}<span class="only-wide">&nbsp;·</span>
+                <StatusChip
+                  def={statusChipOf(set, p).def}
+                  id={p.status}
+                  entry={decision}
+                  placement={placement?.placement}
+                />{@render decisionFacts(decision)}
               </p>
               {#if placement?.vote}<p class="meta">
                   {placement.placement === "reserve"
-                    ? `${reserveLine(placement.vote)} · Motion: ${placement.vote.question}`
-                    : editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) })}
+                    ? unbroken(`${reserveLine(placement.vote)} · Motion: ${placement.vote.question}`)
+                    : unbroken(
+                        editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) }),
+                      )}
                 </p>{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
               {@render changes(p, passages)}
@@ -848,6 +876,7 @@
           {/each}
           {@render minorityReports()}
           {@render closingList()}
+          {@render writeMinority()}
         </section>
       {:else}
         <section id="notice">
@@ -944,6 +973,10 @@
     min-inline-size: var(--s-5);
     min-block-size: var(--s-5);
     text-align: center;
+  }
+  /* The gap to the downloads under an empty report was as tall as a missing section. */
+  .empty {
+    padding-bottom: var(--s-4);
   }
   /* The lists after the items are parts of their own, apart from the text above. */
   .part {

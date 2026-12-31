@@ -41,6 +41,8 @@
   } = $props();
 
   const uid = $props.id();
+  /** The sentence whose "N proposed versions" is pointed at: a paragraph can have two of them under it. */
+  let lit = $state("");
   const passage = $derived(keptAs ?? uid);
   const openStacks = $derived($openVersions[passage] ?? new Set<string>());
   const toggle = (key: string) => toggleVersions(passage, key);
@@ -98,7 +100,7 @@
       {:else}
         {@const stack = `${key}:${i}`}
         {@const now = piece.of ? undefined : piece.sides.find((s) => s.id === current)}
-        <span class="contested" data-owners={now?.id ?? (piece.shows ? current : ids.join(" "))}>
+        <span class="contested" class:is-lit={lit === stack} data-owners={now?.id ?? (piece.shows ? current : ids.join(" "))}>
           {#if piece.shows}{@render marked(piece.shows)}{:else if now}{@render version(piece, now)}{:else}{@render words(
               lineParts(
                 base
@@ -107,49 +109,73 @@
                   .join(" "),
               ),
             )}{/if}
-        </span>{#if !piece.quiet}{" "}<span class="versions-menu no-print">
-            <button type="button" class="btn is-plain" aria-expanded={openStacks.has(stack)} onclick={() => toggle(stack)}>
-              {piece.sides.length} proposed versions · {piece.sides.map((s) => `#${s.id}`).join(" ")}
-            </button>
-          </span>{/if}
+        </span>
       {/if}
-    </span>{#if piece.kind === "versions" && openStacks.has(`${key}:${i}`)}
-      <span class="versions no-print">
-        {#each piece.sides as side (side.id)}
-          <span class="version" data-owners={side.id}>
-            <span class="meta">{authorOf(side.id)} · <span class="id">#{side.id}</span></span>
-            {#if piece.of}
-              {#each versionBlocks(base, piece.of, side) as v, j (j)}
+    </span>{/each}
+{/snippet}
+
+<!-- Under the paragraph, never inside it: a button and a list between two sentences broke the reading of both. -->
+{#snippet versions(b: DrawnBlock, key: number)}
+  {#each b.pieces as piece, i (i)}
+    {#if piece.kind === "versions"}
+      {@const stack = `${key}:${i}`}
+      {@const ids = owners(piece)}
+      {#if !piece.quiet}<span class="versions-menu no-print">
+          <button
+            type="button"
+            class="btn is-plain"
+            aria-expanded={openStacks.has(stack)}
+            onclick={() => toggle(stack)}
+            onpointerenter={() => (lit = stack)}
+            onpointerleave={() => (lit = "")}
+            onfocus={() => (lit = stack)}
+            onblur={() => (lit = "")}
+          >
+            {piece.sides.length} proposed versions · {piece.sides.map((s) => `#${s.id}`).join(" ")}
+          </button>
+        </span>{/if}
+      {#if openStacks.has(stack)}
+        <span class="versions no-print">
+          {#each piece.sides as side (side.id)}
+            <span class="version" data-owners={side.id}>
+              <span class="meta">{authorOf(side.id)} · <span class="id">#{side.id}</span></span>
+              {#if piece.of}
+                {#each versionBlocks(base, piece.of, side) as v, j (j)}
+                  <span class="version-text">
+                    {#if v.level}<strong>{@render marked(v.parts)}</strong>{:else}{@render marked(v.parts)}{/if}
+                  </span>
+                {/each}
+              {:else}
                 <span class="version-text">
-                  {#if v.level}<strong>{@render marked(v.parts)}</strong>{:else}{@render marked(v.parts)}{/if}
+                  {@render version(piece, side)}
                 </span>
-              {/each}
-            {:else}
-              <span class="version-text">
-                {@render version(piece, side)}
-              </span>
-            {/if}
-            {#if onShowOnly}
-              <button
-                type="button"
-                class="btn is-plain"
-                onclick={() => onShowOnly(piece.sides.map((s) => s.id).filter((id) => id !== side.id))}
-              >
-                Show only this
-              </button>
-            {/if}
-          </span>
-        {/each}
-        {#each versionsText( base, piece.sides.map((s) => [s.id, here(s.id, piece.of ?? piece.base)]) ) as sentence (sentence)}
-          <span class="meta" data-owners={piece.sides.map((s) => s.id).join(" ")}>{sentence}</span>
-        {/each}
-      </span>{/if}{/each}
+              {/if}
+              {#if onShowOnly}
+                <button
+                  type="button"
+                  class="btn is-plain"
+                  onclick={() => onShowOnly(piece.sides.map((s) => s.id).filter((id) => id !== side.id))}
+                >
+                  Show only this
+                </button>
+              {/if}
+            </span>
+          {/each}
+          {#each versionsText( base, piece.sides.map((s) => [s.id, here(s.id, piece.of ?? piece.base)]) ) as sentence (sentence)}
+            <span class="meta" data-owners={ids.join(" ")}>{sentence}</span>
+          {/each}
+        </span>
+      {/if}
+    {/if}
+  {/each}
 {/snippet}
 
 {#each drawn as b, n (n)}
   {#if b.level === 0}
     <p data-para={paraOf(b)}>{@render pieces(b, n)}</p>
+    <!-- The paragraph's own tools stay next to it, for the keyboard; the versions follow them. -->
     {#if b.line !== null}{@render after?.(b.line)}{/if}
+    {@render versions(b, n)}
   {:else}
     <div class="sec-head">
       <svelte:element this={b.level === 2 ? "h2" : "h3"} id={b.line === null || idPrefix ? undefined : `h-${b.line}`} tabindex="-1">
@@ -157,5 +183,6 @@
       </svelte:element>
       {#if b.line !== null}{@render extras?.(b.line)}{/if}
     </div>
+    {@render versions(b, n)}
   {/if}
 {/each}

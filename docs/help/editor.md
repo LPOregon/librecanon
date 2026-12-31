@@ -33,9 +33,9 @@ If the text changed while your drafts were waiting, find your wording under **Re
 
 ## Before you save
 
-Your name and your wording become part of the permanent record, visible to everyone who can read this committee's proposals.
+Your wording becomes part of the permanent record, visible to everyone who can read this committee's proposals, with your name unless the site hides names.
 Names in the change history stay, including after you leave the committee's list.
 
-On a site that hides names, your name is not shown, but a name or email address you type into the wording or the explanation stays visible as written.
+On such a site, a name or email address you type into the wording or the explanation stays visible.
 
 Suggested wording that is not yet filed is visible only to people with a current role on this committee, including later committees.

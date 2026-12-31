@@ -1332,6 +1332,10 @@
     gap: var(--s-3);
     align-items: center;
   }
+  /* The column keeps its width when "More" opens: sized by what it holds, the whole table jumped. */
+  .roster thead th:last-child {
+    width: 45%;
+  }
   /* "More" stays where it was pressed; what it holds takes its own line in the cell. */
   .more {
     display: contents;

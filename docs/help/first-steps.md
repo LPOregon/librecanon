@@ -3,9 +3,9 @@
 ## If you are new to the committee's site
 
 1. **Read the text.** Proposed changes are drawn in it; a note beside each one says whose it is and why.
-2. **Look above the text.** **Waiting for you** lists what needs an answer from you, and **Since your last visit** what has changed.
+2. **Look above the text.** **Waiting for you** lists what needs an answer or a step from you, and **Since your last visit** what has changed.
 3. **Say what you think.** Open a note to comment on a proposal, or select words in the text and choose **Comment**.
-4. **Change a sentence.** Click it, type, and choose **Propose**; if your role does not propose, your wording is left for a member or the chair to file.
+4. **Change a sentence.** Click it, type, and choose **Propose**. If your role does not propose, the button reads **Suggest**, and the chair can file your wording.
 
 "How do I", in the help on the adopted text's screen, covers each of these and the rest.
 

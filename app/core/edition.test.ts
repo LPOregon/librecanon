@@ -528,8 +528,12 @@ describe("review fixes", () => {
   });
 
   it("escapes a member's line that starts with # so it is no heading in Markdown or Word", () => {
-    const e = published([proposal("A", 1, ["Words."], { body: [{ heading: "Why", text: "Because.\n\n### #9 — Fake" }] })]);
+    const e = published([
+      proposal("A", 1, ["Words."], { body: [{ heading: "Why", text: "Because.\n\n### #9 — Fake\n\n#7 says the same." }] }),
+    ]);
     expect(editionOutput(e, "report", true)).toContain("\\### #9 — Fake");
+    // A line that starts with an id is no heading, and stays as typed.
+    expect(editionOutput(e, "report", true)).toContain("\n#7 says the same.");
     expect(editionOutput(e, "report", false)).toContain("\n### #9 — Fake");
     const xml = new TextDecoder().decode(editionDocx(e, "report"));
     expect(xml).toContain("### #9 — Fake");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtDate, fmtDateTime, fmtRelative, recordHeader, upcomingConvention, goToLine, nextStepLine } from "./format";
+import { DOT, fmtDate, fmtDateTime, fmtRelative, recordHeader, unbroken, upcomingConvention, goToLine, nextStepLine } from "./format";
 
 describe("fmtDate", () => {
   it("prints a date-time as day, short month, year", () => {
@@ -79,4 +79,14 @@ it("names the meeting a recommendation goes to as a sentence does", () => {
     "Next: the committee decides, then it can go to the 2027 convention on 1 May 2027.",
   );
   expect([goToLine({}), nextStepLine(to("X"), "2027-05-02")]).toEqual(["", ""]);
+});
+
+describe("unbroken", () => {
+  it("holds a dot to the words either side", () => {
+    expect(unbroken("Bylaws · Article II · Membership")).toBe(`Bylaws${DOT}Article II${DOT}Membership`);
+  });
+  it("keeps a date, an article and a section number whole", () => {
+    expect(unbroken("Art. III §4, 9 Dec 2026, 30 Sept 2026")).toBe("Art.\u00a0III\u00a0§4, 9\u00a0Dec\u00a02026, 30\u00a0Sept\u00a02026");
+  });
+  it("leaves other words as they are", () => expect(unbroken("2 Mayors in 2027")).toBe("2 Mayors in 2027"));
 });

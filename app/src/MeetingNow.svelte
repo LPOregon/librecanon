@@ -153,7 +153,7 @@
       position: sticky;
       top: calc(var(--now-h, 0px) - var(--bar-h));
     }
-    :global(html:has(.app-bar > .now.is-on) :is(.group-head, .sticky-tools)) {
+    :global(html:has(.app-bar > .now.is-on) :is(.group-head, .sticky-tools, .editor-in-place .editor-context)) {
       top: var(--now-h, 0px);
     }
   }

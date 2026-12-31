@@ -18,7 +18,7 @@
     type Standing,
   } from "../../core/edit/inline";
   import { isDecided } from "../../core/decision";
-  import { cutText, fmtLocalDate } from "../../core/format";
+  import { cutText, DOT, fmtLocalDate, unbroken } from "../../core/format";
   import { addedAt, cardPlace, HEADING, shownUnits, textBlocks, tocOf } from "../../core/outline";
   import { groupHunks } from "../../core/redline";
   import { hashFor } from "../../core/route";
@@ -1637,7 +1637,9 @@
   >
     <Icon name="more" />
   </button>
-  <Popover id={menu}>
+  <Popover id={menu} beside>
+    <!-- A phone's menu can stand well below its "…", over the next heading: it says whose it is. -->
+    <span class="meta only-narrow">{b.text}</span>
     <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => void copySectionLink(b.line)}>Copy link</button>
     {#if mayComment($session, set.id)}
       <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={comment}>Comment on this {word}</button>
@@ -1821,8 +1823,9 @@
     <ul class="no-print">
       {#each items as idea (idea.ideaId)}
         <li>
-          <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{foldedTitle(idea.title)}</a>
-          <span class="meta">· {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>
+          <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{foldedTitle(idea.title)}</a><span class="meta">
+            {DOT}{idea.author}{idea.resolvedAt ? `${DOT}Resolved` : ""}
+          </span>
         </li>
       {/each}
     </ul>
@@ -1903,7 +1906,7 @@
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
     <div>
       {#if cameFrom !== null && !edit}
-        <div class="sticky-tools no-print">
+        <div class="sticky-tools is-back no-print">
           <button type="button" class="btn is-plain" onclick={goBack}>Back to where you were</button>
         </div>
       {/if}
@@ -1913,9 +1916,8 @@
         <p class="meta print-only">Edition {cur.base.sha.slice(0, 12)} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
         {#if adopted || cur.changed}
           <p class="meta">
-            {#if adopted}Adopted {adopted}{/if}
-            {#if cur.changed}<span class="no-print">
-                {adopted ? "· " : ""}<a href={hashFor({ kind: "changes", set: set.id, doc: cur.id })}>What changed</a>
+            {#if adopted}Adopted {adopted}{/if}{#if cur.changed}<span class="no-print">
+                {adopted ? DOT : ""}<a href={hashFor({ kind: "changes", set: set.id, doc: cur.id })}>What changed</a>
               </span>{/if}
           </p>
         {/if}
@@ -1932,7 +1934,6 @@
         {/if}
         {#if !edit}
           <div class="toolbar no-print">
-            <button type="button" class="btn is-plain contents-inline" onclick={() => (sheetOpen = true)}>Contents</button>
             {#if meeting}<p class="meta">Meeting in progress. The bar at the bottom walks through what is left to decide.</p>
             {:else}
               <Seg
@@ -1945,6 +1946,8 @@
                 bind:value={() => view ?? "changes", setView}
               />
             {/if}
+            <!-- After the switch: on a phone it shares a row with "More". -->
+            <button type="button" class="btn is-plain contents-inline" onclick={() => (sheetOpen = true)}>Contents</button>
             <a class="btn is-plain report-inline" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
             {#if meetKey !== null && !meeting}
               <button
@@ -2077,11 +2080,13 @@
                       {@const elsewhere = otherDocument(set.config.documents, changesIn(p), cur.id)}
                       <li class="waiting-line">
                         <span>
-                          <a data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>
-                          <span class="meta">
-                            {#if elsewhere}<span class="yours-tag">· {elsewhere}</span>{/if}
-                            {#if missingReason(set, p)}<span class="yours-tag">· no reason yet</span>{/if}
-                            {#if ownTag(set, p)}<span class="yours-tag">· {ownTag(set, p)}</span>{/if}
+                          <a data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a><span
+                            class="meta"
+                          >
+                            <!-- The first tag's dot holds the title; a later one holds the tag before it, and the line may break after it. -->
+                            {#each [elsewhere, missingReason(set, p) ? "no reason yet" : "", ownTag(set, p)].filter((t) => !!t) as tag, i (i)}{i
+                                ? "\u00a0· "
+                                : DOT}<span class="yours-tag">{unbroken(tag!)}</span>{/each}
                           </span>
                         </span>
                         {#if restorable(set, p)}
@@ -2109,10 +2114,10 @@
                             )}
                           >
                             {foldedTitle(s.title)}
-                          </a>
-                          <span class="meta">
-                            <span class="yours-tag">· {s.outcome}</span>
-                            {#if elsewhere}<span class="yours-tag">· {elsewhere}</span>{/if}
+                          </a><span class="meta">
+                            {DOT}<span class="yours-tag">{s.outcome}</span>{#if elsewhere}{"\u00a0· "}<span class="yours-tag">
+                                {elsewhere}
+                              </span>{/if}
                           </span>
                         </span>
                       </li>
@@ -2163,8 +2168,9 @@
                 <ul class="above-rows">
                   {#each offText as idea (idea.ideaId)}
                     <li>
-                      <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{foldedTitle(idea.title)}</a>
-                      <span class="meta">· {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>
+                      <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{foldedTitle(idea.title)}</a><span class="meta">
+                        {DOT}{idea.author}{idea.resolvedAt ? `${DOT}Resolved` : ""}
+                      </span>
                       {#if idea.earlierExcerpt}
                         <blockquote>{threadQuote({ excerpt: idea.earlierExcerpt, quote: idea.quote })}</blockquote>
                       {/if}
@@ -2246,7 +2252,6 @@
                         onShowAll={hiddenIds.size && drawn.length - hiddenIds.size === 1 ? showAll : undefined}
                         busy={!!$writeRecovery}
                         problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
-                        own={isOwn(p, typist)}
                         waits={(q) => waitsFor(set, q, typist)}
                         onWithdraw={isOwn(p, typist) && withdrawable(set, p) ? () => void setWithdrawn(p, "withdraw", u.last) : undefined}
                         byPage={withdrawsOnPage(p)}
@@ -2329,6 +2334,12 @@
   }
   .doc-switch {
     margin-bottom: var(--s-5);
+  }
+  /* A ground of its own: on the page's colour, a line scrolling under the bare button looked cut in half. */
+  .sticky-tools.is-back {
+    background: var(--surface);
+    border-bottom: 0;
+    border-radius: var(--r-1);
   }
   /* The switch comes before the Contents list in the page, for the keyboard, and stands over the text column beside it. */
   @media (width >= 48rem) {
@@ -2415,6 +2426,16 @@
       display: none;
     }
     .head > .toolbar:has(> .start-meeting) .report-more {
+      display: flex;
+    }
+  }
+  /* Below 56rem "Report" is under "More" for everyone: between 48 and 56rem "More" stood alone on a second line, and a phone has
+     Reports in its tabs and no room for a third button. */
+  @media (width < 56rem) {
+    .head > .toolbar > .report-inline {
+      display: none;
+    }
+    .head > .toolbar .report-more {
       display: flex;
     }
   }

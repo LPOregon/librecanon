@@ -80,7 +80,7 @@
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
   import { ensureWorkerSession, mayComment, mayPropose, notOnList, session } from "../../core/session";
-  import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, nextStepLine } from "../../core/format";
+  import { DOT, fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, nextStepLine, unbroken } from "../../core/format";
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
   import Redline from "../Redline.svelte";
@@ -1153,7 +1153,7 @@
         });
       }}
     />
-    <p><a class="meta" href={backHref}>← Proposals</a></p>
+    <p class="no-print"><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
       {#if meetingOn}<p class="meta no-print">
           A meeting is in progress. <a href={hashFor(textRoute(set.id, $lastDoc))}>Back to the meeting</a>
@@ -1207,11 +1207,11 @@
         {/if}
         {#if standsAs?.decision}<span>{standsAs.decision}</span>{/if}
         <span>{proposal.author}</span>
-        {#if touchedText}<span>{touchedText}</span>{/if}
+        {#if touchedText}<span>{unbroken(touchedText)}</span>{/if}
         {#if proc.label}<span class="pair">
             <ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} />
           </span>{/if}
-        {#if proposal.revisedAt}<span>Revised {fmtLocalDate(proposal.revisedAt)}</span>{/if}
+        {#if proposal.revisedAt}<span>{unbroken(`Revised ${fmtLocalDate(proposal.revisedAt)}`)}</span>{/if}
         {#if proposal.parentId}
           <span>amends <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.parentId })}>#{proposal.parentId}</a></span>
         {/if}
@@ -1765,7 +1765,7 @@
               onAgree={actions.some((a) => a.label === "Record as agreed wording") ? () => startEdit("agree") : undefined}
               pageRecovers
             />
-            {#if meetable(set, proposal, $snapshot ?? undefined)}<StartMeeting {set} item={proposal.id} />{/if}
+            {#if meetable(set, proposal, $snapshot ?? undefined)}<div class="meet"><StartMeeting {set} item={proposal.id} /></div>{/if}
           </div>
           {#if stage?.kind === "considering" || stage?.kind === "decided"}
             {@const g = guidanceOf(set)[0]}
@@ -1825,11 +1825,11 @@
               <li>
                 <strong>
                   {s.reconsiders === undefined ? labelById(s.status) : "Reopened"}
-                </strong>{#if s.reconsiders !== undefined}{" · the decision"}{#if decisionDate(s.reconsiders)}{" of "}{fmtDate(
+                </strong>{#if s.reconsiders !== undefined}{"\u00a0· the decision"}{#if decisionDate(s.reconsiders)}{" of "}{fmtDate(
                       decisionDate(s.reconsiders)!,
-                    )}{/if}{/if}{#if takenBack.has(s.id)}{" · reopened later"}{/if}{#if s.tally}{" · "}{tallyWords(
+                    )}{/if}{/if}{#if takenBack.has(s.id)}{"\u00a0· reopened later"}{/if}{#if s.tally}{DOT}{tallyWords(
                     s.tally,
-                  )}{#if s.corrections?.length}{" · count corrected below"}{/if}{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · "}{mannerText(
+                  )}{#if s.corrections?.length}{"\u00a0· count corrected below"}{/if}{/if}{#if s.consensus}{"\u00a0· by consensus"}{/if}{#if s.withoutObjection}{"\u00a0· without objection"}{/if}{#if s.asAmended}{DOT}{mannerText(
                     {
                       asAmended: true,
                       keptOut: s.keptOut ?? keepsOut(set.config.statuses.find((d) => d.id === s.status)),
@@ -2044,7 +2044,7 @@
             {#each minority.signers as s, i (i)}
               {@const flag = minority.flags.find((f) => f.name === s.name)}
               <li>
-                {signerLine(s)}{#if flag}<span class="meta">{" · "}Recorded as {flag.vote} on #{minority.for?.id}</span>{/if}
+                {signerLine(s)}{#if flag}<span class="meta">{DOT}Recorded as {flag.vote} on #{minority.for?.id}</span>{/if}
               </li>
             {/each}
           </ul>
@@ -2240,7 +2240,13 @@
     content: none;
   }
   /* A plain button's words start where the lines around it do, on a line of its own, not run into the note before it. */
+  /* Clear of the rule the step above ends with. */
+  .meet:not(:empty) {
+    margin-top: var(--s-3);
+  }
+  /* The stage's own button too: inside the sentence it shared the last line with half a count. */
   .zone > .btn.is-plain,
+  .stage > .btn.is-plain,
   .timeline li > .btn.is-plain {
     display: flex;
     margin-inline-start: calc(-1 * var(--btn-inset));
@@ -2252,11 +2258,12 @@
   .short {
     color: var(--warn);
   }
-  .behind {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-1) var(--s-2);
+  .behind > .chip {
+    margin-inline-end: var(--s-2);
+  }
+  /* The first name sat on the heading, and on its focus ring. */
+  #proposal-comments {
+    margin-bottom: var(--s-3);
   }
   .steps {
     margin: var(--s-1) 0 var(--s-3);

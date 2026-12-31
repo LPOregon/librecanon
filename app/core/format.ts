@@ -21,6 +21,17 @@ export function fmtDateTime(iso: string): string {
   return `${new Intl.DateTimeFormat("en-GB", { ...DAY, timeZone: "UTC" }).format(new Date(t))}, ${new Date(t).toISOString().slice(11, 16)} UTC`;
 }
 
+/** A dot between two facts, holding both, so no line of a screen starts with it (DESIGN §10). */
+export const DOT = "\u00a0·\u00a0";
+
+/** Words as a screen breaks them: a dot holds both sides, a date stays whole, "Art." and "§" stay with their numbers. Not for files. */
+export const unbroken = (text: string): string =>
+  text
+    .replaceAll(" · ", DOT)
+    .replace(/(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) (\d{4})/g, "$1\u00a0$2\u00a0$3")
+    .replace(/\b(Art|Sec)\. /g, "$1.\u00a0")
+    .replaceAll(" §", "\u00a0§");
+
 const SKEW_MS = 5 * 60_000; // the server stamps `createdAt`; a client clock a little behind must not push a fresh comment to a date
 
 /**
