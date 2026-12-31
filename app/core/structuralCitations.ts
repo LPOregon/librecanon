@@ -56,7 +56,13 @@ export function structuralCitations(
   const token = "[0-9]+(?:\\.[0-9]+)*|[IVXLCDM]+";
   const section = `(?:\\bSec(?:tion)?\\.? +|§ *)(${token})`;
   const article = `\\b(Art(?:icle)?\\.?|Rule) +(${token})`;
-  const reference = new RegExp(`(${article})(?:,? +${section})?|${section}|\\bPlank +(${token})`, "gi");
+  // "Section 2 of Article VII", "Section 2(a) of Article VII": the article belongs to the section's citation, it is not one of its own.
+  const subsections = "(?:\\([\\dA-Za-z]+\\))*";
+  const ofArticle = `,? +of +(Art(?:icle)?\\.?|Rule) +(${token})\\b`;
+  const reference = new RegExp(
+    `(${article})(?:,? +${section}${subsections})?|${section}${subsections}(?:${ofArticle})?|\\bPlank +(${token})`,
+    "gi",
+  );
   const named = titlePattern ? new RegExp(`^[ \t]+(?:of|in)[ \t]+(?:the[ \t]+)?(${titlePattern})(?=[.,;:)\\s]|$)`, "i") : undefined;
 
   // "Articles II, III, and V": each listed number is one citation. shortcut: a "through"/"to" range yields its endpoints only.
@@ -66,32 +72,52 @@ export function structuralCitations(
   );
   type Ref = { text: string; end: number; kind?: string; article?: string; section?: string; plank?: string };
   const owning = new RegExp(`(?:\\b(Art(?:icle)?\\.?|Rule) +(${token}),? +$)`, "i");
-  const owned = new RegExp(`^,? +of +(Art(?:icle)?\\.?|Rule) +(${token})\\b`, "i");
+  // "Section 2 of Article II, Sections 3 and 4 of Article III": Article II is Section 2's, not the list's.
+  const taken = new RegExp(`(?<![\\w.])(?:${token})${subsections}${ofArticle},? +$`, "i");
+  const trailing = new RegExp(`^${subsections}`);
+  const owned = new RegExp(`^${subsections}(?:${ofArticle})?`, "i");
+  // One spelling for every form, so a citation kept in other words ("Art. II, § 2", "Section 2 of Article II") is the same citation.
+  const textOf = ({ kind, article, section, plank }: Omit<Ref, "text" | "end">): string =>
+    plank
+      ? `Plank ${plank}`
+      : [article && `${/^rule/i.test(kind!) ? "Rule" : "Article"} ${article}`, section && `Section ${section}`].filter(Boolean).join(", ");
+  const ref = (end: number, parts: Omit<Ref, "text" | "end">): Ref => ({ text: textOf(parts), end, ...parts });
   const refsIn = (text: string): Ref[] => {
-    const lists = [...text.matchAll(plural)].filter((m) => m[3]);
-    const out: Ref[] = lists.flatMap((m) => {
+    let rest = text;
+    const out: Ref[] = [...text.matchAll(plural)].flatMap((m) => {
+      if (!m[3]) return [];
       const word = m[1]!.toLowerCase();
-      let end = m.index + m[0].length;
+      let start = m.index;
+      let end = start + m[0].length;
+      // What a list cites is read here, with the article its sections sit under; the single references are read from the rest.
+      const consume = () => (rest = rest.slice(0, start) + "\0".repeat(end - start) + rest.slice(end));
       // A lowercase Roman-looking item ("i.e.", "md") is a word, not a number.
       const numbers = [m[2]!, ...[...m[3]!.matchAll(new RegExp(token, "gi"))].map((x) => x[0])].filter((n) => !/^[a-z]+$/.test(n));
       if (word.startsWith("art") || word === "rules") {
+        consume();
         const kind = word.startsWith("art") ? "Article" : "Rule";
-        return numbers.map((n): Ref => ({ text: `${kind} ${n}`, end, kind, article: n }));
+        return numbers.map((n) => ref(end, { kind, article: n }));
       }
-      if (word === "planks") return numbers.map((n): Ref => ({ text: `Plank ${n}`, end, plank: n }));
+      if (word === "planks") {
+        consume();
+        return numbers.map((n) => ref(end, { plank: n }));
+      }
       // Sections listed under an article ("Article II, Sections 3 and 4", "Sections 3 and 4 of Article II") belong to it.
-      const before = owning.exec(text.slice(0, m.index));
-      const after = before ? null : owned.exec(text.slice(end));
-      const up = before ?? after;
-      if (after) end += after[0].length;
-      const [, kind, article] = up ?? [];
-      const label = up ? `${/^rule/i.test(kind!) ? "Rule" : "Article"} ${article}, ` : "";
-      return numbers.map((n): Ref => ({ text: `${label}Section ${n}`, end, section: n, ...(up ? { kind, article } : {}) }));
+      const ahead = text.slice(0, m.index);
+      const before = taken.test(ahead) ? null : owning.exec(ahead);
+      const after = owned.exec(text.slice(end))!;
+      const [, kind, article] = before ?? after;
+      // A list with no number in it cites nothing, and leaves the article named beside it to be read.
+      if (numbers.length) {
+        if (before) start = before.index;
+        end += (before ? trailing.exec(text.slice(end))! : after)[0].length;
+      }
+      consume();
+      return numbers.map((n) => ref(end, { section: n, ...(article && { kind, article }) }));
     });
-    const inList = (i: number) => lists.some((m) => i >= m.index && i < m.index + m[0].length);
-    for (const m of text.matchAll(reference)) {
-      if (!inList(m.index))
-        out.push({ text: m[0], end: m.index + m[0].length, kind: m[2], article: m[3], section: m[4] ?? m[5], plank: m[6] });
+    for (const m of rest.matchAll(reference)) {
+      const [, , kind, article, section, bare, ofKind, ofNumber, plank] = m;
+      out.push(ref(m.index + m[0].length, { kind: kind ?? ofKind, article: article ?? ofNumber, section: section ?? bare, plank }));
     }
     return out.sort((a, b) => a.end - b.end);
   };
@@ -102,19 +128,19 @@ export function structuralCitations(
       if (s.kind === "base") for (let i = s.base[0]; i < s.base[1]; i++) possible.set(i, lines[i]!);
       if (s.kind === "edit") {
         const [start, end] = s.base;
-        const kept = new Set(s.lines.flatMap(referencesIn));
+        const tally = (refs: string[]) => refs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map<string, number>());
+        const kept = tally(s.lines.flatMap(referencesIn));
         const literals = new Set(s.lines);
-        const counts = new Map<string, number>();
-        for (const ref of lines.slice(start, end).flatMap(referencesIn)) counts.set(ref, (counts.get(ref) ?? 0) + 1);
+        const counts = tally(lines.slice(start, end).flatMap(referencesIn));
         for (let i = start; i < end; i++) {
           const line = lines[i]!;
-          // A changed line retains a citation only when that occurrence can be attributed to its adopted line.
+          // A changed line retains a citation only when that occurrence can be attributed to its adopted line: when none like it went.
           possible.set(
             i,
             literals.has(line)
               ? line
               : referencesIn(line)
-                  .filter((ref) => kept.has(ref) && counts.get(ref) === 1)
+                  .filter((ref) => (kept.get(ref) ?? 0) >= counts.get(ref)!)
                   .join("\n"),
           );
         }

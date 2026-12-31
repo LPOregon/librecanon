@@ -4442,6 +4442,8 @@ it writes them, and fails a scenario that misses its `expect`.
 - Selection closure: a child pulls in its ancestors; an ancestor is dropped as redundant.
 - The depth (third-degree) warning.
 - Working-letter assignment: next unused, never reused, `Z` then `AA`.
+- Citations (#51): a section cited before its article ("Section 2 of Article VII", one or a list) finds that article's section,
+  gives no whole-article warning, and survives on an edited line that keeps it in either order.
 - Roll call: tally computed from the roll, a disagreeing stored tally ignored, `absent` uncounted.
 - Minority-report threshold: below, at and above `min_signers`, and the default of 1 when unset; a signer who
   has since left the roster is still counted (§5).
@@ -5502,7 +5504,10 @@ The committee-flexibility assessment’s remaining proposals have these disposit
     neither counted nor renumbered.
 - **Citations** (#51). Flag recognizable references whose original target moves or disappears, even if the old number still
   exists. A plural list ("Articles II, III, and V") is one citation per listed number; a "through" range yields its endpoints
-  only. Members review conforming citation changes.
+  only. A section and the article it belongs to are one citation, whether the article comes first or after "of" ("Article VII, Section 2",
+  "Section 2(a) of Article VII", "Sections 3 and 4 of Article II"): never also a citation of the whole article, nor of the citing
+  article's own Section 2. Known limit: "Section 2, Article VII", "Section 2 in Article VII" and "Section 2 of Articles II and III"
+  still read as two separate citations. Members review conforming citation changes.
 - **Checking numbering and citations.** Insert a section before §4 while
   another proposal edits old §4 and a third passage cites it. Toggle the insertion and verify the
   edited provision, displayed number, reference warning and printed wording both ways. Repeat for

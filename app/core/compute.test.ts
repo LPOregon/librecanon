@@ -436,6 +436,138 @@ it("resolves plural section and rule lists, §§, and the article they sit under
   expect(froms).toContain("Article 2 §2");
 });
 
+describe("a section cited before the article it belongs to", () => {
+  // Article III has sections of its own with the same numbers: a citation of Article II's must not land on them.
+  const cited = (citation: string, edits: Edit[]) => {
+    const set = loadSnapshotTest().sets.find((s) => s.id === "lp-national")!;
+    const doc = set.documents.find((d) => d.id === "bylaws")!;
+    const title = set.config.documents.find((d) => d.id === doc.id)!.title;
+    const sections = ["### Section 1", "a", "### Section 2", "b", "### Section 3", "c", "### Section 4", "d"];
+    doc.base.text = [
+      "## Article I",
+      "x",
+      "## Article II",
+      ...sections,
+      "## Article III",
+      ...sections,
+      `${citation.replace("TITLE", title)}`,
+    ].join("\n");
+    set.proposals = [{ ...set.proposals[0]!, id: "A", edits: { bylaws: edits } }];
+    return combineSet(set, ["A"]).citations.map((w) => [w.targetLine, w.from, w.to]);
+  };
+  const inTwo: Edit[] = [[3, 3, ["### Registration", "New."]]];
+  const inThree: Edit[] = [[12, 12, ["### Registration", "New."]]];
+  const newArticle: Edit[] = [[2, 2, ["## Notices", "New."]]];
+  const two = [5, "Article II §2", "Article II §3"];
+
+  it.each([
+    "See Section 2 of Article II.",
+    "See § 2 of Art. II.",
+    "See Section 2(a) of Article II.",
+    "See Section 2(a)(1), of Article II.",
+    "See Section 2 of Article II of the TITLE.",
+  ])("%s", (citation) => {
+    expect(cited(citation, inTwo)).toEqual([two]);
+    expect(cited(citation, inThree)).toEqual([]);
+    // The article is part of the section's citation, not a second one of the whole article.
+    expect(cited(citation, newArticle)).toEqual([[5, "Article II §2", "Article III §2"]]);
+  });
+
+  it.each(["See Sections 2 and 4 of Article II.", "See Sections 2 and 4(b) of Article II.", "See Article II, Sections 2 through 4."])(
+    "%s",
+    (citation) => {
+      expect(cited(citation, inTwo)).toEqual([two, [9, "Article II §4", "Article II §5"]]);
+      expect(cited(citation, inThree)).toEqual([]);
+      expect(cited(citation, newArticle)).toEqual([
+        [5, "Article II §2", "Article III §2"],
+        [9, "Article II §4", "Article III §4"],
+      ]);
+    },
+  );
+
+  it("gives each section of a run its own article", () => {
+    const run = "See Section 2 of Article II, Section 3 of Article III.";
+    expect(cited(run, inTwo)).toEqual([two]);
+    expect(cited(run, inThree)).toEqual([[16, "Article III §3", "Article III §4"]]);
+    expect(cited("See Section 3 of Article III, Sections 2 and 4 of Article II.", inThree)).toEqual([
+      [16, "Article III §3", "Article III §4"],
+    ]);
+    expect(cited("See Sections 2 and 4 of Article II, Section 3 of Article III.", inThree)).toEqual([
+      [16, "Article III §3", "Article III §4"],
+    ]);
+  });
+
+  it("gives each list of a run its own article", () => {
+    const run = "See Sections 2 and 4 of Article II, Sections 3 and 4 of Article III.";
+    expect(cited(run, inTwo)).toEqual([two, [9, "Article II §4", "Article II §5"]]);
+    expect(cited(run, inThree)).toEqual([
+      [16, "Article III §3", "Article III §4"],
+      [18, "Article III §4", "Article III §5"],
+    ]);
+    // With no article of its own the list is the citing article's, as a single section is.
+    expect(cited("See Section 2 of Article II, Sections 3 and 4.", inThree)).toEqual([
+      [16, "§3", "§4"],
+      [18, "§4", "§5"],
+    ]);
+    expect(cited("See Section 2 of Article II, Section 3.", inThree)).toEqual([[16, "§3", "§4"]]);
+  });
+
+  it("reads the document named after a subsection or a list", () => {
+    const set = loadSnapshotTest().sets.find((s) => s.id === "lp-national")!;
+    const target = set.documents.find((d) => d.id === "bylaws")!;
+    const source = set.documents.find((d) => d.id !== "bylaws")!;
+    const title = set.config.documents.find((d) => d.id === target.id)!.title;
+    target.base.text = "## Article II\n### Section 1\nx\n### Section 2\ny\n### Section 3\nz";
+    set.proposals = [{ ...set.proposals[0]!, id: "A", edits: { bylaws: [[1, 1, ["### Registration", "New."]]] } }];
+    for (const citation of [
+      "Article II, Section 2(a)",
+      "Section 2(a) of Article II",
+      "Sections 2 and 3(b) of Article II",
+      "Article II, Sections 2 and 3(b)",
+    ]) {
+      source.base.text = `## Article II\n### Section 2\nSee ${citation} of the ${title}.`;
+      expect(combineSet(set, ["A"]).citations[0]).toMatchObject({ targetDoc: "bylaws", targetLine: 3, to: "Article II §3" });
+    }
+  });
+
+  it("reads the article beside a list that holds no number", () => {
+    expect(cited("See Sections i and ii of Article II.", newArticle)).toEqual([[2, "Article II", "Article III"]]);
+  });
+
+  it("reads a rule's section", () => {
+    const set = loadSnapshotTest().sets.find((s) => s.id === "lp-national")!;
+    const doc = set.documents.find((d) => d.id === "bylaws")!;
+    doc.base.text = "## Rule 5\n### Section 1\nx\n## Rule 6\n### Section 1\nSee Section 1(a) of Rule 5.";
+    set.proposals = [{ ...set.proposals[0]!, id: "A", edits: { bylaws: [[1, 1, ["### New", "New."]]] } }];
+    expect(combineSet(set, ["A"]).citations.map((w) => [w.targetLine, w.from])).toEqual([[1, "Rule 5 §1"]]);
+  });
+
+  it("reads a long hostile line quickly", () => {
+    const began = performance.now();
+    cited(`${"1.".repeat(4000)}1 ${"Sections 1 and 2 ".repeat(500)}`, inTwo);
+    expect(performance.now() - began).toBeLessThan(1000);
+  });
+
+  it("still reads a section with no article, or of this article, as the citing article's own", () => {
+    for (const citation of ["See Section 2.", "See Section 2 of this Article."])
+      expect(cited(citation, inThree)).toEqual([[14, "§2", "§3"]]);
+  });
+
+  it("survives on an edited line that keeps the citation, in either order", () => {
+    const citation = "See Section 2 of Article II.";
+    for (const line of ["Please see Section 2 of Article II.", "Please see Article II, Section 2.", "Please see Art. II, § 2."])
+      expect(cited(citation, [...inTwo, [20, 21, [line]]])).toEqual([two]);
+    expect(cited(citation, [...inTwo, [20, 21, ["Please see Section 2 of Article III."]]])).toEqual([]);
+    // Two spellings of one citation: kept together both stand; where one goes, which one stayed is not known.
+    const twice = "See Section 2 of Article II and Article II, Section 2.";
+    expect(cited(twice, [...inTwo, [20, 21, [`Please ${twice}`]]])).toEqual([two]);
+    expect(cited(twice, [...inTwo, [20, 21, ["Please see Section 2 of Article II."]]])).toEqual([]);
+    expect(cited("See Sections 2 and 4 of Article II.", [...inTwo, [20, 21, ["Please see Sections 2 and 4 of Article II."]]])).toHaveLength(
+      2,
+    );
+  });
+});
+
 it("keeps an adopted citation on review when a multiline edit retains it", async () => {
   const { default: fixture } = await import("../../fixtures/structural-numbering.json");
   const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
