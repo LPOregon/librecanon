@@ -389,6 +389,9 @@ test("Yours lists a non-voting member's own suggestions, each with what became o
   });
   // For someone who can propose, only what still waits.
   expect(ownSuggestions(set, rows, ideas, true).map((s) => s.key)).toEqual(["open", "waits"]);
+  // Written on a passage changed since: said to its author, who alone can suggest it again.
+  const moved = ownSuggestions(set, [], ideas, true, new Set(["waits", "closed-unfiled"]));
+  expect(moved.map((s) => [s.key, s.outcome])).toEqual([["waits", "no longer fits"]]);
 });
 
 test("the new author of an assigned proposal is told until it is marked seen", () => {

@@ -111,7 +111,8 @@ it("records the package in report order, rebases, proceedings, and every remaini
   const minoritySection = report.split("### Minority report: #3 ")[1]!.split("\n## ")[0]!;
   expect(minoritySection).not.toContain("Status:");
   expect(minoritySection).not.toContain("No standing decision is recorded.");
-  expect(other).toMatch(/#3\.a1 .*Draft/i);
+  // A copy of its parent's words: finished, as every screen says, and not a proposal still to decide.
+  expect(other).toMatch(/#3\.a1 .* — In #3$/m);
 });
 
 it("prints a minority report on the item's own decision once, in the minority section, and keeps it among the rest", async () => {
@@ -444,8 +445,8 @@ it("gives a turned-down proposal its result, count and recorded reason in the ot
   });
   const report = extract(await buildInterimRecord(snapshot, "birthday-party", origin, generatedAt))["report.md"]!;
   expect(report).toMatch(/- #3 — [^\n]*Not recommended, 1 yes, 6 no, 0 abstain\. Reason: Too wide for one vote\n/);
-  // An undecided one says only where it stands.
-  expect(report).toMatch(/- #3\.a1 — [^\n]*— draft\n/);
+  // One whose words its parent has says only that.
+  expect(report).toMatch(/- #3\.a1 — [^\n]*— In #3\n/);
 });
 
 it("the interim report is titled as a record of what the system showed, not as a committee document", async () => {

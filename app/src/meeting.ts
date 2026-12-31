@@ -115,7 +115,8 @@ export function keepPresent(key: string, line: string): void {
 /** The minutes as copied: the line under the heading, as it was typed, before the items. */
 export const withPresent = (minutes: string, line: string): string => {
   const [heading, ...items] = minutes.split("\n");
-  return [heading, ...(line.trim() ? [line.trim()] : []), ...items].join("\n");
+  const names = line.trim().replace(/^present(?::|\s+were:?|\s+was:?)?\s*/i, "");
+  return [heading, ...(names ? [`Present: ${names}`] : []), ...items].join("\n");
 };
 
 export function keepMeeting(key: string, m: Kept | null): void {

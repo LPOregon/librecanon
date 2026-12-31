@@ -320,6 +320,8 @@ export type FrozenProposal = Pick<
   locations?: string[];
   /** "Also changes this section: #M.": the other recommended items on a provision this one changes (SPEC §18). */
   also?: string;
+  /** "The committee chose 21 of: 14, 21, 30.": what its agreed wording put in a blank (SPEC §18). */
+  chose?: string;
   /** "reserve" when the committee placed it on the list taken up if time permits; absent for the main report. A cut item is never in a package. */
   placement?: "reserve";
 };

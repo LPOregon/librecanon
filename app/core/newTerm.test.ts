@@ -70,6 +70,23 @@ describe("closeRows", () => {
     expect(by.get(e.number)).toMatchObject({ group: "amendment", suggested: { kind: "close" } });
   });
 
+  it("says one the new text holds under a numbered heading is in it, not that it waits for Update", () => {
+    const { set, c } = fixture();
+    const doc = set.documents[0]!;
+    const base = { sha: "numbered", text: "## Article I. Dues\n\n### Sec. 1. Rates\n\nTen.\n\n### Sec. 2. Paying Late\n\nFive days.\n" };
+    const before = "## Article I. Dues\n\n### Sec. 1. Rates\n\nTen.\n\n";
+    const row = (lines: string[]) => {
+      const proposals = set.proposals.map((p) =>
+        p.number === c.number
+          ? { ...p, behind: { onto: "adopted", result: "rebased", written: { [doc.id]: { base: before, edits: [[6, 6, lines]] } } } }
+          : p,
+      );
+      return closeRows({ ...set, documents: [{ ...doc, base }], proposals } as unknown as SetSnapshot).find((r) => r.number === c.number)!;
+    };
+    expect(row(["### Paying Late", "", "Five days.", ""])).toMatchObject({ behind: "empty", suggested: { kind: "close" } });
+    expect(row(["### Paying Late", "", "Six days.", ""])).toMatchObject({ behind: "rebased", suggested: { kind: "carry" } });
+  });
+
   it("says a recommended wording that cannot be read is unread, not different", () => {
     const { set, a } = fixture();
     const proposals = set.proposals.map((p) => (p.number === a.number ? { ...p, edits: {} } : p));

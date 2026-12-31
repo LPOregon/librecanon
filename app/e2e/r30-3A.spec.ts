@@ -171,7 +171,7 @@ test("who was present is kept with the meeting, copied first and gone with it", 
   await expect(line).toHaveValue("Ruth, Dev in the chair");
   await minutes(page).getByRole("button", { name: "Copy for the minutes" }).click();
   const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied);
-  expect(copied[0]!.split("\n")[1]).toBe("Ruth, Dev in the chair");
+  expect(copied[0]!.split("\n")[1]).toBe("Present: Ruth, Dev in the chair");
   // Changed since the copy: a new meeting asks before it clears the line, though nothing was recorded.
   await line.fill("Ruth, Dev in the chair, Sam");
   await page.getByRole("button", { name: "Start meeting", exact: true }).click();

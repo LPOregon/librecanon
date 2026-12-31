@@ -16,6 +16,7 @@ import {
   readActivity,
   readIdeaMentions,
   readSetMarks,
+  RESTATED,
   type Seen,
   type SetMarks,
 } from "./proposalActivity";
@@ -138,8 +139,10 @@ export function newsFor(
   out.push(...takenNews(set, docId, who, seenOf));
   for (const p of updatedProposals(set, docId, seenOf, newest)) {
     const before = seenOf(p.number);
-    if (before.visit || p.author !== who.name)
-      add(p, `#${p.id} ${p.title}`, before.visit ? changesSince(set, before, p).join(", ") : "new");
+    const what = before.visit ? changesSince(set, before, p).join(", ") : "new";
+    // The same change on a newer text: an import does it to many at once and says so once itself, so only its author is told of each.
+    if (p.author === who.name ? !before.visit : what === RESTATED) continue;
+    add(p, `#${p.id} ${p.title}`, what);
   }
   for (const p of withdrawnNews(set, docId, who, seenOf, newest, suggestedOn)) add(p, withdrawalLine(p));
 

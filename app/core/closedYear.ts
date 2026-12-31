@@ -2,7 +2,7 @@
 // only Admin loads.
 import { amendedWords, isDecided, mannerText, standingDecision } from "./decision";
 import { fmtDate } from "./format";
-import { closedAs, closedTaken, closedWith, closeNoteText } from "./proposalView";
+import { closedAs, closedTaken, closedWith, closeNoteText, NO_OUTCOME } from "./proposalView";
 import { ANONYMOUS } from "./redact";
 import { cycleProposals } from "./select";
 import type { SetSnapshot, SnapProposal, StateEvent } from "./snapshot";
@@ -33,8 +33,11 @@ type Kind = Preset | "carried" | "other" | "none";
 function kindOf(set: SetSnapshot, p: SnapProposal): Kind | undefined {
   const end = closedWith(set, p);
   if (!end || closedTaken(set, p)) return undefined;
+  const noted = presetOf(end.note);
+  // One the meeting decided, and brought back all the same, counts as what the meeting did with it; the link says where it went.
+  if (noted !== undefined && noted !== "Not reached") return noted;
   if (end.carried || /(?:^|; )carried forward$/i.test(end.note)) return "carried";
-  if (end.note) return presetOf(end.note) ?? "other";
+  if (end.note) return noted ?? "other";
   return p.minorityReport && p.minorityReport.for !== p.id ? undefined : "none";
 }
 
@@ -95,7 +98,8 @@ export function closedRowWords(set: SetSnapshot, p: SnapProposal): string {
   if (closedTaken(set, p)) return `${closed}: its wording was taken into #${p.parentId}`;
   const end = closedWith(set, p);
   if (end?.note) return closedAs(closed, end.note);
-  return kindOf(set, p) === "none" ? `${closed}: ${NONE}` : closed;
+  const kind = kindOf(set, p);
+  return kind === "carried" ? closed : `${closed}: ${kind === "none" ? NONE : NO_OUTCOME}`;
 }
 
 /**

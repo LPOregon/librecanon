@@ -10,12 +10,14 @@ import {
   importChanges,
   importDocument,
   importParts,
+  importPlace,
   compareWarning,
   unknownKeys,
   validateStatuses,
   wordCount,
   missingRuleMessages,
 } from "./admin";
+import { bodyStart } from "./redline";
 describe("cycleSlug (SPEC §11)", () => {
   it("keeps a plain year", () => {
     expect(cycleSlug("2027")).toBe("2027");
@@ -492,4 +494,16 @@ describe("a document file before it is imported", () => {
     expect(importParts("---\ntitle: T\nsource: S\n---\n\n# T\n\nA.\n")).toEqual({ front: ["title: T", "source: S"], body: "# T\n\nA.\n" });
     expect(importParts("# T\n\nA.\n")).toEqual({ front: [], body: "# T\n\nA.\n" });
   });
+});
+
+it("says which article and section an import's change stands in", () => {
+  const stored =
+    '---\nadopted: "2026"\n---\n# Rules\n\n## Article I. Dues\n\n### Sec. 1. Rates\n\nTen.\n\n## Article II. Officers\n\nTwo.\n';
+  const at = (line: string) => stored.split("\n").indexOf(line) - bodyStart(stored.split("\n"));
+  expect(importPlace(stored, at("Ten."))).toBe("Article I. Dues, Sec. 1. Rates");
+  expect(importPlace(stored, at("Two."))).toBe("Article II. Officers");
+  // A heading that is changed names itself; words put in before it belong to what is above.
+  expect(importPlace(stored, at("## Article II. Officers"))).toBe("Article II. Officers");
+  expect(importPlace(stored, at("## Article II. Officers"), false)).toBe("Article I. Dues, Sec. 1. Rates");
+  expect(importPlace(stored, at("# Rules"))).toBe("");
 });

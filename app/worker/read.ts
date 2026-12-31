@@ -160,6 +160,7 @@ const FROZEN_PROPOSAL_FIELDS = {
   procedure: true,
   locations: true,
   also: true,
+  chose: true,
   placementHistory: true,
   placement: true,
   rationales: true,
@@ -258,6 +259,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
         !isObj(p) ||
         typeof p["id"] !== "string" ||
         !PROPOSAL_ID.test(p["id"]) ||
+        [p["also"], p["chose"]].some((line) => line !== undefined && typeof line !== "string") ||
         Object.keys(p).some((field) => !Object.hasOwn(FROZEN_PROPOSAL_FIELDS, field)) ||
         (p["passedFirst"] !== undefined && oneLine(p["passedFirst"], 200) === undefined) ||
         !recorded(p["statusHistory"]) ||

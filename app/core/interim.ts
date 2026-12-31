@@ -1,3 +1,4 @@
+import { chosenLine } from "./chosen";
 import {
   amendedWords,
   asksAdoption,
@@ -17,7 +18,7 @@ import { markdownToDocx } from "./docx";
 import { publishableMinority } from "./edition";
 import { sha256Hex } from "./hash";
 import { plainBlanks } from "./redline";
-import { shownCarried } from "./proposalView";
+import { inParent, inParentChip, shownCarried } from "./proposalView";
 import { isNoChange, moreSigners, NO_CHANGE_ASK, signerLine, waitingForSigners } from "./minority";
 import {
   alsoLine,
@@ -56,6 +57,8 @@ const sentence = (text: string): string => inline(/[.!?]$/.test(text.trim()) ? t
 const proposalTitle = (p: SnapProposal): string => `#${inline(p.id)} — ${inline(p.title)}`;
 const status = (set: SetSnapshot, id: string): string => inline(set.config.statuses.find((s) => s.id === id)?.label ?? id);
 const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
+  const parent = inParent(set, p);
+  if (parent) return inline(inParentChip(parent)); // as every screen says it: nothing is left to decide
   const state = isWithdrawn(p) ? " (withdrawn)" : p.folded ? " (folded)" : p.state === "closed" ? " (closed)" : "";
   const placed = placementOf(set, p);
   const where =
@@ -294,6 +297,8 @@ export function reportMarkdown(
     report.push(`### ${proposalTitle(entry.p)}${reserve}${outcome}`, ...proposalDetails(set, entry, "####", comments));
     const also = decided ? undefined : alsoLine(set, entry.p); // its lines are those of the text it was decided on
     if (also) report.push(inline(also));
+    const chose = chosenLine(entry.p);
+    if (chose) report.push(inline(chose));
     const answers = published.filter((m) => m.minorityReport!.for === entry.p.id && m.id !== entry.p.id);
     if (answers.length) report.push(minorityPointer(answers.map((m) => inline(m.id))));
   }

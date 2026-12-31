@@ -4,7 +4,7 @@ import { mannerText, placementOf, standingDecision } from "./decision";
 import { cycleSlug } from "./admin";
 import { editionOutput, type EditionView } from "./editionOutput";
 import { isNoChange } from "./minority";
-import { recommendedInText, unreadWording, shownCarried, STATE_WORDS, takenInto, takenNote } from "./proposalView";
+import { HELD, recommendedInText, unreadWording, shownCarried, STATE_WORDS, takenInto, takenNote } from "./proposalView";
 import { standingOf } from "./report";
 import { decidedAgainst } from "./select";
 import { sha256Hex } from "./hash";
@@ -76,8 +76,9 @@ export function closeRows(set: SetSnapshot, snap?: Snapshot): Row[] {
             ? "declined"
             : "held";
     const status = statusOf(set, p.status);
-    const carry =
-      !p.parentId && (status?.decided !== true || status.carry_forward === true) && p.behind?.result !== "empty" && !isNoChange(p);
+    // Words the published copy holds are in it, whatever number it gives a heading.
+    const behind = p.behind?.result === "rebased" && recommendedInText(set, p) ? "empty" : p.behind?.result;
+    const carry = !p.parentId && (status?.decided !== true || status.carry_forward === true) && behind !== "empty" && !isNoChange(p);
     const taken = takenInto(set, p);
     const reason = group === "cut" ? (placed?.vote?.note ?? placed?.vote?.question) : undefined;
     return {
@@ -86,7 +87,7 @@ export function closeRows(set: SetSnapshot, snap?: Snapshot): Row[] {
       title: p.title,
       status: p.status,
       decision: group === "minority" ? "Printed with the report" : decisionText(set, p),
-      ...(p.behind && { behind: p.behind.result }),
+      ...(behind && { behind }),
       group,
       ...(group === "recommended" &&
         (unreadWording(set, p) ? { unread: true as const } : !recommendedInText(set, p) && { differs: true as const })),
@@ -112,7 +113,6 @@ export function originText(
   const from = `Carried forward from #${old.number} (${old.id}), ${old.cycle}${old.reportNumber ? `, report ${old.reportNumber}` : ""}${passedFirst ? `, passed-first ${passedFirst}` : ""}${note ? `: ${note}` : ""}`;
   return held ? `${from}${note ? (/[.!?]$/.test(note) ? " " : ". ") : ": "}${HELD}${held}”` : from;
 }
-const HELD = "Held over with the reason “";
 
 /** The note on the old proposal's `cycle-closed` event: the outcome chosen, and for a carried one, what it was carried as. */
 export const closeNote = (note: string, carriedAs?: number | string): string | null =>

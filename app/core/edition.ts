@@ -1,3 +1,4 @@
+import { chosenLine } from "./chosen";
 import { cycleSlug } from "./admin";
 import { locationsOf } from "./alsoHere";
 import { combineSet, orderIds } from "./compute";
@@ -251,6 +252,7 @@ export function freezeEdition(
       passages,
       locations: locations.get(id) ?? [],
       ...(alsoLine(set, p, { rivals: false }) && { also: alsoLine(set, p, { rivals: false })! }),
+      ...(chosenLine(p) && { chose: chosenLine(p)! }),
       ...(placementHistory !== undefined && { placementHistory }),
       ...(placement?.placement === "reserve" && { placement: "reserve" as const }),
       // The accepted rationales its body uses, with who accepted each and when (SPEC §5): later corrections reach only a later edition.

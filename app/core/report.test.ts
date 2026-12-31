@@ -159,6 +159,11 @@ describe("conflict counts", () => {
     expect(conflictMap(decided).get("a")).toEqual([]);
     expect(conflictMap(decided, "b").get("b")).toEqual(["a"]);
   });
+  it("leaves out an amendment whose words its parent has: the parent clashes for both", () => {
+    const taken = withProposals(s, [mk(s, "a", 1, "A"), mk(s, "b", 2, "B"), mk(s, "kid", 3, "A", { parentId: "a" })]);
+    expect(conflictMap(taken).get("b")).toEqual(["a"]);
+    expect(conflictMap(taken, "kid").has("kid")).toBe(false);
+  });
   it("leaves out a rejected amendment, so its sibling no longer conflicts with it", () => {
     const two = withProposals(s, [
       mk(s, "a", 1, "A"),

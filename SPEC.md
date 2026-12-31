@@ -209,8 +209,10 @@ addition on that test. Fonts and CSS do not count against the JS target; fonts h
 200 KB woff2.
 
 **Loading.** The snapshot is fetched once and shown before any other request. The shell loads the chosen
-screen after the snapshot, and Help content when it is opened. An open passage editor then re-reads the
-snapshot every 10 seconds, less often once the record has been quiet (§9 Shared revisions, cost in #55).
+screen after the snapshot, and Help content when it is opened. An open passage editor, and Admin while nothing
+is being saved, no backup was taken there and no changed text is being brought in (§19), then re-read the
+snapshot every 10 seconds, less often once the record has been quiet (§9 Shared
+revisions, cost in #55).
 
 **Measuring.** Measure with `vite build --manifest` on every release and record the shell and cold screen
 totals, counting each JS chunk once per load. The totals of 2026-12-12 (#101), where a screen's figure includes
@@ -969,7 +971,8 @@ links back to the text, where the bar is.
   - **For the minutes.** **End meeting** puts a list above the text, one line per item, read from the record
     between the start and the end, not from what was pressed. Above the items the chair may type one line,
     “Present, and who took the chair”: plain text, 500 characters, first under the heading in **Copy for the
-    minutes**, kept only in this browser with the meeting and cleared with it, never on the record. A new
+    minutes** (“Present: …”), kept only in this browser with the meeting and cleared with it, never on the
+    record. A new
     meeting, or **Dismiss**, asks first when it was typed and not copied.
     - A line gives its parts in the order they happened, ending on what stands: each result with its manner
       and count; one agreed-wording part per proposal for the whole meeting, from before the first agreement
@@ -2313,7 +2316,8 @@ one not on the list), forgets that selection and the Proposals list's search and
      as the "N suggested wording" links (§20), is read for every proposal in the cycle, and is absent for
      everyone else. The activity read carries an `open` flag per suggestion for this, behind the same role check
      and adding nothing a role holder cannot already read.
-   - **Search.** The search box selects its text when it takes focus, so typing replaces the last search. A number
+   - **Search.** The search box says what it finds (a person only where names are shown). It selects its text
+     when it takes focus, so typing replaces the last search. A number
      typed in full (`#4.1` or `4.1`) finds that proposal and its amendments, not every title or wording that
      contains it. When a search narrowed by a filter or an article finds nothing, **Search all proposals** drops
      those and keeps the search (it stays in the cycle shown). **/** puts focus in the search box from anywhere
@@ -2336,7 +2340,8 @@ one not on the list), forgets that selection and the Proposals list's search and
      after leaving the screen is never invisible. That line and the header say what they count (proposals, or
      proposals and amendments when the cycle has any).
    - **Conflicts.** Each open row shows "N conflicts": other open proposals, not decided against, that it
-     hard-conflicts with in a pairwise merge. An amendment and its own ancestor are never counted, and soft
+     hard-conflicts with in a pairwise merge. An amendment and its own ancestor are never counted, nor is an
+     amendment whose words are in its parent (the parent clashes for both), and soft
      conflicts are not. Unselected rows say "conflicts with your selection", and the summary line counts the listed
      proposals that are in conflict ("N in conflict").
    - **Kept view.** Search, filters and the chosen cycle are kept in memory per set; coming back from a
@@ -2527,7 +2532,8 @@ one not on the list), forgets that selection and the Proposals list's search and
      open below their proposals:
      - suggestions on proposals (from the activity read, redacted instances included): “open”, “accepted into #X”,
        “declined”, “put to the committee”, “withdrawn” or “closed with #X”;
-     - wording sent from the open document's adopted text: “open” or “resolved” until it is filed (the list read
+     - wording sent from the open document's adopted text: “open”, “no longer fits” (its passage changed since,
+       and only its author can suggest it again) or “resolved” until it is filed (the list read
        marks the reader's own by fingerprint), then “accepted into #X” or “closed with #X”.
    - **Counts and hint.** The contents list names the document, with the switch to another, and says “· N open”
      beside an article with open proposals; where none is open but the text still marks a change, “· N decided”
@@ -3366,7 +3372,10 @@ below.
   hidden).
 - It lists new comments by others on the document's adopted text, and says once each: that the reader's
   amendment has been taken in (“#M.a1: #M now has your wording.”), that the adopted text changed (with **What
-  changed**), and how the last cycle closed (“The 2027 cycle closed: 14 adopted, 1 failed, 2 carried over.”).
+  changed**; that a proposal was only restated on it is said to its author alone), and how the last cycle closed
+  (“The 2027 cycle closed: 14 adopted, 1 failed, 2 carried over.”). One noted as adopted or failed counts as
+  that, also when it was carried forward; “Not reached” and no note count as carried over. A minority report has
+  no outcome of its own, and reads so.
 - A first visit records everything as it stands, proposals never opened included, so a later change counts. A
   new comment is no news once its card or page was opened, or it was answered with **Done**.
   One's own new proposal starts as it was filed.
@@ -5798,7 +5807,10 @@ Each proposal in the package shows:
 - the marked text;
 - the committee vote: the recommendation decision as "Recommended 9 yes, 3 no, 1 abstain · date", "without
   objection" or "as amended" (§5);
-- the other recommended items that change the same provision ("Also changes this section: #M.", frozen with the
+- which of a blank's options the agreed wording took ("The committee chose 21 of: 14, 21, 30."), since reasons
+  written before still ask for the choice;
+- the other recommended items that change the same provision ("Also
+  changes this section: #M.", frozen with the
   item as `also`), its declared competing versions apart;
 - a pointer to its minority report if any, with who signed it.
 

@@ -1103,6 +1103,53 @@ test("a missing Access policy is explained to an admin with what to set, and to 
   await chair.close();
 });
 
+test("an open Admin page follows the record: settings nobody typed in are today's, typing is kept", async ({ page }) => {
+  await signIn(page, admin);
+  let cycleNow: string | undefined;
+  let reads = 0;
+  const text = await (await page.request.get("/data/snapshot.json")).text();
+  await page.route("**/api/snapshot", (route) => {
+    const json = JSON.parse(text);
+    if (cycleNow) {
+      json.revision += ++reads;
+      Object.assign(json.sets.find((s: { id: string }) => s.id === "birthday-party").config, {
+        cycle: cycleNow,
+        name: `Party of ${cycleNow}`,
+      });
+    }
+    return route.fulfill({ json });
+  });
+  await page.goto("/#/birthday-party/admin");
+  const cycle = page.getByRole("textbox", { name: "Cycle", exact: true });
+  await expect(cycle).not.toHaveValue("2031");
+  cycleNow = "2031";
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(cycle).toHaveValue("2031");
+  await cycle.fill("2032");
+  cycleNow = "2033";
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByRole("banner")).toContainText("Party of 2033"); // read and drawn
+  await expect(cycle).toHaveValue("2032");
+});
+
+test("a change of one's own role shows in the top bar at once", async ({ page }) => {
+  await signIn(page, { ...admin, name: "Marta Quinn", roles: { "birthday-party": "member" } });
+  await mockRoster(page, [{ id: 8, name: "Marta Quinn", role: "member" }]);
+  await mockWrites(page);
+  await page.goto("/#/birthday-party/admin");
+  await expect(page.getByRole("banner")).toContainText("Member");
+  await signIn(page, { ...admin, name: "Marta Quinn", roles: { "birthday-party": "alternate" } });
+  await mockRoster(page, [{ id: 8, name: "Marta Quinn", role: "alternate" }]); // signIn brings an empty one
+  await page
+    .getByRole("button", { name: /role (of|for) Marta Quinn/i })
+    .first()
+    .click();
+  await page.getByLabel("Role for Marta Quinn").selectOption("alternate");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("banner")).toContainText("Alternate");
+  await expect(page.getByRole("row", { name: /Marta Quinn/ })).toContainText("Alternate");
+});
+
 test("an admin gives a role in this set to someone on the roster who has none", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 8, name: "No Role", role: null }]);
@@ -1437,6 +1484,8 @@ test.describe("New term", () => {
     const changes = newTerm(page).locator("details", { hasText: /passages? would change/ });
     await expect(changes.locator("ins")).toContainText(["The chair shall preside."]);
     await expect(changes.locator("del").first()).toBeVisible();
+    // Each passage says where it stands, once for those under the same headings.
+    await expect(changes.locator(".doc .meta").first()).toContainText(/^Article I\b/);
     const importButton = page.getByRole("button", { name: `Import ${DOC}` });
     await expect(importButton).toBeDisabled();
     await page.getByLabel("I checked the difference; import this text.").check();

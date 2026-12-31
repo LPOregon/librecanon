@@ -8,7 +8,7 @@ import { notForDecision, reportsAllowed, shortOfSigners, toDecide } from "./meet
 import { waitingForSigners } from "./minority";
 import { fmtDate } from "./format";
 import { formalStatement, renumberingStatement } from "./notice";
-import { heldNow } from "./proposalView";
+import { heldNow, inParent } from "./proposalView";
 import { competingIds, decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
@@ -62,8 +62,11 @@ export function moveTo(order: string[], id: string, to: number): string[] {
 /** Hard conflicts between open proposals, optionally limited to pairs involving one proposal. */
 export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, string[]> {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
-  // A proposal decided against no longer clashes with the rest; its own page still lists what it would have.
-  const open = set.proposals.filter((p) => p.state === "open" && !isWithdrawn(p) && (p.id === proposalId || !decidedAgainst(set, p)));
+  // A proposal decided against no longer clashes with the rest; its own page still lists what it would have. An amendment whose words are in
+  // its parent is finished: the parent clashes for both.
+  const open = set.proposals.filter(
+    (p) => p.state === "open" && !isWithdrawn(p) && !inParent(set, p) && (p.id === proposalId || !decidedAgainst(set, p)),
+  );
   const map = new Map<string, string[]>(open.map((p) => [p.id, []]));
   const pair = (a: string, b: string) => {
     if (isAncestor(byId, a, b) || isAncestor(byId, b, a)) return;

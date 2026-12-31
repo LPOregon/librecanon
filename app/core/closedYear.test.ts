@@ -12,7 +12,7 @@ import {
   yearClosedLine,
 } from "./closedYear";
 import { MAX_NOTE as longest, OUTCOME_NOTES as offered } from "./newTerm";
-import { takenNote } from "./proposalView";
+import { endedWords, takenNote } from "./proposalView";
 import { ANONYMOUS } from "./redact";
 import type { SetSnapshot, SnapProposal, StateEvent } from "./snapshot";
 
@@ -86,6 +86,18 @@ describe("a closed year", () => {
     const other = closed("Failed", { cycle: "2026", stateHistory: [{ id: "7", event: "cycle-closed", by: "x", date: "2099-01-01" }] });
     expect(latestClose(setOf(parent, other))).toEqual({ cycle: "2027", event: Number(parent.stateHistory[0]!.id) });
   });
+  it("counts one the meeting decided and the committee brought back as what the meeting did", () => {
+    const back = setOf(closed("Failed; carried forward as #90"), closed("Not reached; carried forward as #90"), next);
+    expect(closedHeading(back, "2027")).toBe("2027, closed · 1 failed · 1 carried over");
+    expect(yearClosedLine(back, "2027")).toBe("The 2027 cycle closed: 1 failed, 1 carried over.");
+    expect(closedChip(back, back.proposals[0]!)?.chip).toBe("Failed");
+    expect(closedChip(back, back.proposals[1]!)?.chip).toBe("Carried over");
+  });
+  it("says of a minority report that it has no outcome of its own, not that one is missing", () => {
+    const report = set.proposals.find((p) => p.minorityReport)!;
+    expect(endedWords(set, report)).toBe("Closed with the 2027 cycle: a minority report, with no outcome of its own.");
+    expect(endedWords(set, set.proposals[7]!)).toContain("No outcome was recorded at the close.");
+  });
   it("says on each row how it ended", () => {
     const rows = set.proposals.map((p) => closedRowWords(set, p));
     expect(rows.slice(1, 4)).toEqual([
@@ -100,7 +112,7 @@ describe("a closed year", () => {
       "closed with the cycle: Failed",
       "folded",
       "closed with the cycle: its wording was taken into #W",
-      "closed with the cycle",
+      "closed with the cycle: a minority report, with no outcome of its own",
       "",
     ]);
     expect(carriedOverWords(parent)).toBe("Carried over from 2027");

@@ -853,7 +853,7 @@
         swallowMouseup = false;
       }}
       onfocus={(event) => event.currentTarget.select()}
-      placeholder="Title, number, person or wording"
+      placeholder={$snapshot?.visibility === "redacted" ? "Title, number or wording" : "Title, number, person or wording"}
       aria-label="Find a proposal"
       bind:value={() => view.query, (query) => show({ query })}
     />

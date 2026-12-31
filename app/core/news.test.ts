@@ -144,6 +144,15 @@ describe("what is new since the last visit", () => {
     expect(said(later)).toEqual([]);
   });
 
+  it("tells of a proposal an import restated only to its author: the import says so once for all", () => {
+    const at = { restatedAt: "2027-12-12T00:00:00Z", revision: 2, wordingRevision: 1, wordingFrom: 2 };
+    const before = setOf([make("K", 1, { author: "Lena" }), make("M", 2)]);
+    recordStart("me", before, lena);
+    expect(said(setOf([make("K", 1, { author: "Lena", ...at }), make("M", 2, at)]))).toEqual(["#K Title K · restated on the new text"]);
+    const spoken = setOf([make("K", 1, { author: "Lena" }), make("M", 2, { ...at, comments: [comment(1)] })]);
+    expect(said(spoken)).toEqual(["#M Title M · restated on the new text, 1 new comment"]);
+  });
+
   it("starts from what stands where an older value holds only the first visit", () => {
     store.set("librecanon:activity:me:s:newest", "1");
     const set = setOf([make("M", 1), make("R", 2)], { changed: true });

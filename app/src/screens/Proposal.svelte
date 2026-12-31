@@ -97,6 +97,7 @@
     closedWith,
     differsFromRecommended,
     endedWords,
+    heldFrom,
     inParent,
     takenInto,
     inParentChip,
@@ -347,7 +348,7 @@
   const nextStep = $derived.by(() => {
     if (p?.minorityReport && minority && p.state === "open") return minorityNext(set, p, minority);
     if (!p || p.state !== "open" || p.parentId || withdrawn || isDecided(set, p) || p.behind?.result === "empty") return "";
-    return nextStepLine(set.config);
+    return fitting ? "" : nextStepLine(set.config); // its own steps say what is next
   });
   // What this person may do here comes from the Worker's `/api/session` (core/proposalActions.ts); the Worker refuses the rest regardless (SPEC §10).
   const inCommittee = $derived(role !== undefined);
@@ -1296,10 +1297,11 @@
         {#if proc.label && proc.detail}<p class="meta">{proc.detail}</p>{/if}
         {#if from}
           {@const said = closedWith(set, from)?.note}
+          {@const held = heldFrom(proposal.origin)}
           {@const count = from.comments.filter((c) => !c.withdrawnAt).length}
           <p class="meta">
             Carried forward from <a href={hashFor({ kind: "proposal", set: set.id, id: from.id })}>#{from.id}</a>
-            ({from.cycle}){said ? `: ${said.replace(/\.$/, "")}` : ""}.{#if count}{" "}<a
+            ({from.cycle}){said ? `: ${said.replace(/\.$/, "")}` : ""}.{#if held}{" "}{held}{/if}{#if count}{" "}<a
                 href={hashFor({ kind: "proposal", set: set.id, id: from.id, activity: "comments" })}
               >
                 {count}

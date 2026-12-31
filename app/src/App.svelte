@@ -275,10 +275,11 @@
       .join("")
       .toUpperCase(),
   );
+  /** In a box Home scrolls: at its top already, Home moves the page. */
   const inScrollBox = (el: Element | null): boolean =>
     !!el &&
     el !== document.body &&
-    ((el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) || inScrollBox(el.parentElement));
+    ((el.scrollTop > 0 && /auto|scroll/.test(getComputedStyle(el).overflowY)) || inScrollBox(el.parentElement));
   /** Home takes the keyboard's place to the top with the page, or the next Tab goes back down to where it was. */
   function onKey(event: KeyboardEvent) {
     menuKey(event);

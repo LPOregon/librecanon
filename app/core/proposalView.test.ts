@@ -8,6 +8,7 @@ import {
   heldOver,
   ballotLabel,
   histMeta,
+  heldFrom,
   inParent,
   latestRecorded,
   newestEvent,
@@ -538,4 +539,13 @@ describe("a proposal its cycle closed", () => {
     expect(shownCarried("Carried forward from #28 (Y), 2027: Failed")).toBe("Carried forward from #Y (2027): Failed");
     expect(shownCarried("Carried forward from #28 (Y), 2027, report 2")).toBe("Carried forward from #Y (2027), report 2");
   });
+});
+
+test("a carried proposal's origin gives the reason of the hold that stood, as a sentence", () => {
+  expect(heldFrom("Carried forward from #21 (S), 2027: Held over with the reason “Clashes with #O. Sam sorts the wording.”")).toBe(
+    "Held over with the reason “Clashes with #O. Sam sorts the wording.”",
+  );
+  expect(heldFrom("Carried forward from #21 (S), 2027: Not reached")).toBe("");
+  expect(heldFrom("Carried forward from #21 (S), 2027: Held over with the reason “Counsel”")).toBe("Held over with the reason “Counsel”.");
+  expect(heldFrom(undefined)).toBe("");
 });

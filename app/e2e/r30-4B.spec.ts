@@ -178,6 +178,10 @@ test.describe("by keyboard, at 1280", () => {
     await expect(page.locator("#content")).toBeFocused();
     await page.setViewportSize({ width: 1280, height: 420 });
     await page.goto("/#/birthday-party/p/4.1");
+    // The side column at its own top has nothing to scroll: Home is the page's.
+    await page.getByRole("complementary", { name: "Actions and history" }).locator("a, button").filter({ visible: true }).first().focus();
+    await page.keyboard.press("Home");
+    await expect(page.locator("#content")).toBeFocused();
     const last = page.getByRole("complementary", { name: "Actions and history" }).locator("a, button").filter({ visible: true }).last();
     await last.focus();
     await page.keyboard.press("Home");

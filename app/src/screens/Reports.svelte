@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chosenLine } from "../../core/chosen";
   import PublishEdition from "./PublishEdition.svelte";
   import PublishedEdition from "./PublishedEdition.svelte";
   import { onEarlierText } from "../../core/earlierText";
@@ -871,6 +872,7 @@
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
               {@render changes(p, passages)}
               {#if also.get(p.id)}<p>{also.get(p.id)}</p>{/if}
+              {#if chosenLine(p)}<p>{chosenLine(p)}</p>{/if}
               {@render reasons(p)}
             </article>
           {/each}

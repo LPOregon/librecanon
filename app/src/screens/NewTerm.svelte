@@ -10,6 +10,7 @@
     composeDocument,
     cycleSlug,
     importChanges,
+    importPlace,
     importDocument,
     importParts,
     type ImportedDocument,
@@ -406,6 +407,18 @@
     at = "backup";
     if (await exportBackup()) ownBackup = true;
   };
+  // The stored text each paste was first compared with: one that changes under it (another admin's import) is said, not only redrawn.
+  const against = new Map<string, string>();
+  $effect(() => {
+    for (const doc of set.documents) {
+      if (!pasted[doc.id]?.trim()) against.delete(doc.id);
+      else if (!against.has(doc.id)) against.set(doc.id, doc.base.sha);
+      else if (against.get(doc.id) !== doc.base.sha) {
+        against.set(doc.id, doc.base.sha);
+        if (importing !== doc.id || !busy) untrack(() => (moved = { ...moved, [doc.id]: true }));
+      }
+    }
+  });
   const readFile = async (id: string, input: HTMLInputElement) => {
     const f = input.files?.[0];
     if (f) pasted = { ...pasted, [id]: await f.text() };
@@ -560,8 +573,14 @@
                 {#if p.changes.headings.length}<ul>
                     {#each p.changes.headings as h, i (i)}<li>{h.text}: {h.said}</li>{/each}
                   </ul>{/if}
-                {#each p.changes.passages as c (c.at)}
+                {#each p.changes.passages as c, i (c.at)}
+                  {@const under = importPlace(doc.base.text, c.at, c.gone.length > 0)}
                   <div class="doc">
+                    {#if under && (!i || under !== importPlace(doc.base.text, p.changes.passages[i - 1]!.at, p.changes.passages[i - 1]!.gone.length > 0))}<p
+                        class="meta"
+                      >
+                        {under}
+                      </p>{/if}
                     {#each c.gone as line}<p><del>{line}</del></p>{/each}
                     {#each c.come as line}<p><ins>{line}</ins></p>{/each}
                   </div>

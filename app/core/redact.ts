@@ -240,6 +240,7 @@ function frozen(p: FrozenProposal): FrozenProposal {
     ...(p.decisionId !== undefined && { decisionId: p.decisionId }),
     ...(p.locations !== undefined && { locations: [...p.locations] }),
     ...(p.also !== undefined && { also: p.also }),
+    ...(p.chose !== undefined && { chose: p.chose }),
     ...(p.placement === "reserve" && { placement: p.placement }),
     ...(p.procedure !== undefined && {
       procedure: { label: p.procedure.label, ...(p.procedure.detail !== undefined && { detail: p.procedure.detail }) },

@@ -334,6 +334,7 @@
     {#if p.condition}<p>Condition: {p.condition}</p>{/if}
     {#if p.alternatives?.length}<p>{@render linked(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`)}</p>{/if}
     {#if p.also}<p>{@render linked(p.also)}</p>{/if}
+    {#if p.chose}<p>{p.chose}</p>{/if}
     {#if p.minorityReport}
       {#if asksAdoption(p)}
         <p>{ASKS_ADOPTION}</p>

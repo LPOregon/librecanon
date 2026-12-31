@@ -1213,6 +1213,7 @@
       [...(suggested ?? [])].flatMap(([number, list]) => list.map(({ id, ...s }) => ({ number, suggestionId: id, ...s }))),
       ideas,
       typist.mayPropose,
+      new Set(onToday.flatMap(({ idea, placed }) => (placed?.state === "changed" ? [idea.ideaId] : []))),
     ),
   );
   const aboveOwn = $derived(yours.length + mySuggestions.length > 0);

@@ -1015,3 +1015,12 @@ test("a row says its Report item number, the one Reports prints, amendments coun
       item,
     );
 });
+
+test("where names are hidden the search box does not offer to find a person", async ({ page }) => {
+  const box = page.getByRole("searchbox", { name: "Find a proposal" });
+  await page.goto("/#/birthday-party");
+  await expect(box).toHaveAttribute("placeholder", "Title, number, person or wording");
+  await patch(page, (json) => (json.visibility = "redacted"));
+  await page.reload();
+  await expect(box).toHaveAttribute("placeholder", "Title, number or wording");
+});

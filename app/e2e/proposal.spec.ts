@@ -2225,11 +2225,12 @@ test("a carried proposal links the one it came from", async ({ page }) => {
     const old = proposal(json, "2");
     old.state = "closed";
     old.stateHistory = [{ id: "900", event: "cycle-closed", by: "Admin", date: "2027-06-30", note: "Not reached" }];
-    proposal(json, "7").origin = `Carried forward from #${old.number} (2), ${old.cycle}: Not reached`;
+    proposal(json, "7").origin =
+      `Carried forward from #${old.number} (2), ${old.cycle}: Not reached. Held over with the reason “Waiting for counsel”`;
   });
   await page.goto("/#/birthday-party/p/7");
   await expect(page.locator(".head").getByRole("link", { name: "#2", exact: true })).toHaveAttribute("href", "#/birthday-party/p/2");
-  await expect(page.locator(".head")).toContainText("Not reached");
+  await expect(page.locator(".head")).toContainText("Not reached. Held over with the reason “Waiting for counsel”.");
 });
 
 test("a withdrawal can name what replaces it", async ({ page }) => {

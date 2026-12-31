@@ -358,15 +358,20 @@ export function withdrawWarning(id: string, amendments: readonly string[], sugge
   return parts.length ? `Withdrawing #${id} also ${parts.join(" and ")}.` : null;
 }
 
+const MOVED = "no longer fits";
 /** A row of "Yours": a suggestion the reader made and what became of it (SPEC §9). */
 export type OwnSuggestion = { key: string; to: { proposal: string } | { ideaId: string }; title: string; outcome: string };
 
-/** `openOnly`: for someone who can propose, whose list is their proposals: only what still waits for an answer. */
+/**
+ * `openOnly`: for someone who can propose, whose list is their proposals: only what still waits for an answer.
+ * `moved`: the ideas whose wording was written on a passage changed since, which only their author can suggest again.
+ */
 export function ownSuggestions(
   set: SetSnapshot,
   suggestions: readonly SuggestionRow[],
   ideas: readonly IdeaSummary[],
   openOnly = false,
+  moved: ReadonlySet<string> = new Set(),
 ): OwnSuggestion[] {
   const out: OwnSuggestion[] = [];
   const byNumber = new Map(set.proposals.map((p) => [p.number, p]));
@@ -403,7 +408,12 @@ export function ownSuggestions(
           outcome: p.state === "open" ? `accepted into #${p.id}` : `closed with #${p.id}`,
         });
     } else if (i.mine && (i.changes?.length || i.worded))
-      out.push({ key: i.ideaId, to: { ideaId: i.ideaId }, title: i.title, outcome: i.resolvedAt ? "resolved" : "open" });
+      out.push({
+        key: i.ideaId,
+        to: { ideaId: i.ideaId },
+        title: i.title,
+        outcome: i.resolvedAt ? "resolved" : moved.has(i.ideaId) ? MOVED : "open",
+      });
   }
-  return openOnly ? out.filter((s) => s.outcome === "open") : out;
+  return openOnly ? out.filter((s) => s.outcome === "open" || s.outcome === MOVED) : out;
 }

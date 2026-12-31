@@ -571,6 +571,16 @@ export const shownCarried = (text: string, proposals: ReadonlyArray<{ number: nu
       return id === undefined ? head.slice(0, -" as #".length) : head + id;
     });
 
+/** What a carried proposal's origin says of a hold that stood at the close (`originText`, core/newTerm.ts). */
+export const HELD = "Held over with the reason “";
+/** That part of an origin, a sentence of its own, or "". */
+export const heldFrom = (origin: string | undefined): string => {
+  const at = origin?.indexOf(HELD) ?? -1;
+  if (at < 0) return "";
+  const held = origin!.slice(at);
+  return /[.!?]”$/.test(held) ? held : `${held}.`;
+};
+
 /** `closed` and what follows it: a colon, or a full stop before a note with a colon of its own. */
 export const closedAs = (closed: string, note: string): string => `${closed}${note.includes(":") ? "." : ":"} ${note.replace(/\.$/, "")}`;
 
@@ -588,6 +598,9 @@ function parentEnded(set: SetSnapshot, p: SnapProposal): string {
 export const closedTaken = (set: SetSnapshot, p: SnapProposal): boolean =>
   p.parentId !== undefined && closedWith(set, p)?.note === takenNote(p.parentId);
 
+/** What a minority report on another decision closes as, printed or not. */
+export const NO_OUTCOME = "a minority report, with no outcome of its own";
+
 /** How a proposal its cycle closed ended, in one line (SPEC §19); "" for any other. */
 export function endedWords(set: SetSnapshot, p: SnapProposal): string {
   if (p.state !== "closed") return "";
@@ -597,6 +610,7 @@ export function endedWords(set: SetSnapshot, p: SnapProposal): string {
   if (closedTaken(set, p)) return `${closedWords}: its wording was taken into #${p.parentId}${parentEnded(set, p)}.`;
   if (end?.note) return `${closedAs(closedWords, end.note)}.`;
   if (end?.carried) return `${closedWords}.`;
+  if (p.minorityReport && p.minorityReport.for !== p.id) return `${closedWords}: ${NO_OUTCOME}.`;
   const held = p.behind?.onto === "adopted" && p.behind.result === "empty";
   return `${closedWords}. No outcome was recorded at the close.${held ? " Its wording is already in the adopted text." : ""}`;
 }

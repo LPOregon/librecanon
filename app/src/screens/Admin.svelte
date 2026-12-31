@@ -33,7 +33,9 @@
   import type { CycleClose } from "../../core/newTerm";
   import { ensureWorkerSession, loadSession, notOnList, session } from "../../core/session";
   import { recoveryFocus } from "../recoveryFocus";
-  import { checkWriteRecord, refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
+  import { checkWriteRecord, readPassively, refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
+  import { isWorkerSnapshot } from "../../core/snapshot";
+  import { watchPassage } from "../../core/passageUpdates";
   import { updating } from "../../core/updateAll";
   import { ENGINE_DATE, ENGINE_VERSION, type SetSnapshot, type Visibility } from "../../core/snapshot";
 
@@ -324,8 +326,10 @@
     void untrack(loadPeople);
   });
 
-  const people = (action: string, body: Record<string, unknown>, label: string) =>
-    run("people", label, (post) => post("/api/members", { action, ...body }));
+  const people = (action: string, body: Record<string, unknown>, label: string) => {
+    unmatched = null; // who cannot sign in was asked before this
+    return run("people", label, (post) => post("/api/members", { action, ...body }));
+  };
   let held = $state(0);
   let confirmTidy = $state(false);
   /**
@@ -443,6 +447,11 @@
       busy = false;
     }
   };
+  /** After a write on people: it may have been one's own role, name or right, which the top bar and every form go by. The roster is read after it. */
+  const followSelf = async () => {
+    await loadSession(fetch, true);
+    void loadPeople();
+  };
   const saveEdit = async (p: Person) => {
     const kind = editing?.kind;
     const data =
@@ -454,6 +463,7 @@
     if (!data && kind === "address") addressRefused();
     if (data && kind === "address") notice = `${p.name} now signs in with the new address.${await signInNote(data)}`;
     if (data) {
+      void followSelf();
       void closeEdit();
       return;
     }
@@ -473,6 +483,7 @@
   const setAdmin = async (p: Person, admin: boolean) => {
     adminOpen = false;
     const data = await people("set-admin", { id: p.id, admin }, admin ? "Made an admin." : "No longer an admin.");
+    if (data) void followSelf();
     // Without a set the roles are not shown, so the refusal says what to do about it.
     if (!data && !set && error === refusalText({ status: 409, error: "no-roles" }))
       error = `${p.name} holds no committee role, so removing admin would leave them nothing. Give them a role on a set's Admin page first, or remove them entirely.`;
@@ -495,7 +506,7 @@
       whole ? `${p.name} removed from every set.` : `${p.name} removed from this set.`,
     );
     if (data) notice = `${notice}${await signInNote(data)}`;
-    void loadPeople(); // the sign-in marker can change without the revision moving
+    void followSelf(); // the sign-in marker can change without the revision moving
   };
   /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
   const mayAct = (p: Person) => isAdmin || (p.role !== null && p.role !== "chair" && !p.admin);
@@ -518,9 +529,10 @@
   // Who cannot sign in (SPEC §10): roster rows whose address is not on the sign-in list, by id. The Worker reads the list for this one
   // request and returns ids and names only; null until it has been asked, and cleared whenever the roster could have changed under it.
   let unmatched = $state<Set<number> | null>(null);
+  const rosterKey = $derived(JSON.stringify((roster ?? []).map((p) => [p.id, p.name])));
   $effect(() => {
     void setId;
-    void $snapshot?.revision;
+    void rosterKey;
     unmatched = null;
   });
   // A read that changes nothing: it goes straight to the endpoint, so an answer that cannot be had never blocks the writes with a "check the record".
@@ -565,6 +577,16 @@
     problems = [];
     emailField?.focus();
   };
+
+  // A page left open follows the record, as Reports does: a form nobody typed in then shows what it says now. Not while it writes itself, nor
+  // once a backup was taken or a changed text is being brought in: that work is done against the record it was begun on (SPEC §19).
+  const live = $derived(isWorkerSnapshot($snapshot));
+  $effect(() => {
+    if (live)
+      return watchPassage(async (alive) => {
+        if (!busy && writeRecovery.get() === null && backupTaken === undefined && !textOpen) await readPassively(undefined, alive);
+      });
+  });
 
   /** Each form follows the record only after its own save or recovery, so a save in one never throws away typing in the other. A restore replaces both. */
   function refill(where: string) {

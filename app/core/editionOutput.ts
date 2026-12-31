@@ -593,6 +593,7 @@ function editionChunks(
     if (p.condition) lines.push(typed(`Condition: ${p.condition}`));
     if (p.alternatives?.length) lines.push(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`);
     if (p.also) lines.push(p.also);
+    if (p.chose) lines.push(typed(p.chose));
     const answers = view === "notice" ? "" : editionAnswersLine(e, p);
     if (answers) lines.push(answers);
     if (p.minorityReport)

@@ -3,7 +3,7 @@ import { INVISIBLE, ODD_SPACE } from "./edit/paste";
 import { ITEM, MD_BLOCK, splitSentences } from "./edit/split";
 import { inputProblems } from "./merge/blank-lines";
 import { editsOf } from "./merge/difflib";
-import { bodyStart } from "./redline";
+import { bodyStart, headingContext } from "./redline";
 import type { DocDef } from "./snapshot";
 import { headingPrefix } from "./structuralNumbering";
 
@@ -450,6 +450,15 @@ export function headingsOf(text: string): Array<{ level: number; text: string }>
   return lines
     .slice(bodyStart(lines))
     .flatMap((l) => (MD_HEADING.test(l) ? [{ level: l.indexOf(" "), text: l.replace(MD_HEADING, "").trim() }] : []));
+}
+
+/** The headings the stored line at `at` (counted as `importChanges` does) stands under: "Article VII – Executive Committee, Sec. 5. Meetings", or "". */
+export function importPlace(stored: string, at: number, struck = true): string {
+  const lines = stored.split("\n");
+  // A heading that is itself changed names its own place.
+  return headingContext(lines, bodyStart(lines) + at, struck)
+    .map((line) => line.replace(MD_HEADING, "").trim())
+    .join(", ");
 }
 
 /**

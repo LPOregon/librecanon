@@ -124,8 +124,11 @@ describe("who was present", () => {
   });
   it("goes under the heading of the copied minutes, before the items", () => {
     expect(withPresent("For the minutes, 30 Dec 2026\n#A One: Recommended", " Ruth, Dev ")).toBe(
-      "For the minutes, 30 Dec 2026\nRuth, Dev\n#A One: Recommended",
+      "For the minutes, 30 Dec 2026\nPresent: Ruth, Dev\n#A One: Recommended",
     );
+    for (const typed of ["present: Ruth", "Present were Ruth", "Ruth"])
+      expect(withPresent("For the minutes", typed)).toBe("For the minutes\nPresent: Ruth");
+    expect(withPresent("For the minutes", "present:")).toBe("For the minutes");
     expect(withPresent("For the minutes\n#A One", "  ")).toBe("For the minutes\n#A One");
   });
 });
