@@ -1225,7 +1225,7 @@
         <span>{proposal.author}</span>
         {#if touchedText}<span>{unbroken(touchedText)}</span>{/if}
         {#if proc.label}<span class="pair">
-            <ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} />
+            <ProcBadge label={proc.label} warn={proc.exceptional ?? false} />
           </span>{/if}
         {#if proposal.revisedAt}<span>{unbroken(`Revised ${fmtLocalDate(proposal.revisedAt)}`)}</span>{/if}
         {#if proposal.parentId}

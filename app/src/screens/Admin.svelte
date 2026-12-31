@@ -853,7 +853,13 @@
                   {#if editing?.id === p.id && editing.kind === "role"}
                     <label class="field">
                       Role for {p.name}
-                      <select class="input" value={draft} onchange={(e) => (draft = e.currentTarget.value)} onkeydown={escapeCancels}>
+                      <select
+                        class="input"
+                        title={words(draft)?.permits}
+                        value={draft}
+                        onchange={(e) => (draft = e.currentTarget.value)}
+                        onkeydown={escapeCancels}
+                      >
                         {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
                       </select>
                     </label>

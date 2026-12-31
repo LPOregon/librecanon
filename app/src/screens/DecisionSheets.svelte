@@ -505,12 +505,13 @@
 {/snippet}
 <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
   <div class="fields">
+    <p class="help">Yes is for the motion, which may be to remove the item. State the result; it is not worked out from the count.</p>
     <label class="field">
       Question as put <input
         class="input"
         maxlength="500"
         value={placeQuestion}
-        title={`The motion in the words the committee voted on, such as “#${proposal.id} is heard only if there is time”. Yes is for that motion, which may be to remove the item.`}
+        title={`The motion in the words the committee voted on, such as “#${proposal.id} is heard only if there is time”.`}
         oninput={(e) => (placeQuestion = e.currentTarget.value)}
       />
     </label>
@@ -525,7 +526,7 @@
         { value: "cut", label: "Removed from the report" },
       ]}
     />
-    <p class="meta" aria-hidden="true" title="State the result. It is not worked out from the count.">Result</p>
+    <p class="meta" aria-hidden="true">Result</p>
     <Seg
       label="Result"
       name="placement-result"

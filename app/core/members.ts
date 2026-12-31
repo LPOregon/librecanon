@@ -19,13 +19,11 @@ export const ROLE_WORDS: Record<(typeof ROLES)[number], { label: string; permits
   member: { label: "Member", permits: "Proposes and amends wording, and is counted in a vote." },
   alternate: {
     label: "Alternate",
-    permits:
-      "Reads and comments, leaves ideas and suggested wording for a member or the chair to file, and can write the explanation for a recommendation after the vote. Does not vote or propose: the site does the same for an alternate as for a non-voting member, and the name only records which one this person is.",
+    permits: "Comments, and suggests wording for a member or the chair to file. Does not vote or propose.",
   },
   nonvoting: {
     label: "Non-voting",
-    permits:
-      "Reads and comments, leaves ideas and suggested wording for a member or the chair to file, and can write the explanation for a recommendation after the vote. Does not vote or propose.",
+    permits: "Comments, and suggests wording for a member or the chair to file. Does not vote or propose.",
   },
 };
 

@@ -85,6 +85,11 @@
     "text": "It shows to the whole committee with your name in this proposal's history, and can be changed again."
   },
   {
+    "file": "screens/DecisionSheets.svelte",
+    "kind": "consequence",
+    "text": "Yes is for the motion, which may be to remove the item. State the result; it is not worked out from the count."
+  },
+  {
     "file": "screens/EditPopover.svelte",
     "kind": "choice",
     "text": "{a.hint}"
@@ -143,11 +148,6 @@
     "file": "screens/Ranking.svelte",
     "kind": "readers",
     "text": "The committee sees your name and ranking."
-  },
-  {
-    "file": "screens/RecordSheets.svelte",
-    "kind": "consequence",
-    "text": "What was recorded before stays in History. Download cycle archive again gives the corrected outcome in the hand-over and the proposals list; the closing report stays as it was at the close."
   },
   {
     "file": "screens/ReportRationale.svelte",

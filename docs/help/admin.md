@@ -22,6 +22,9 @@ Adding or removing someone also updates the site's sign-in list.
 The committee's record keeps only a fingerprint of the address, never the address you type. The address itself is on the site's sign-in list in Cloudflare.
 The person who runs the site's Cloudflare account can see that list, and **Change address** shows one person's address to a chair or admin.
 
+A **member** proposes and amends wording and is counted in a vote. An **alternate** or a **non-voting** member comments and suggests wording for a member or the chair to file, and does not vote or propose.
+The site treats an alternate and a non-voting member alike; the name records which one the person is. Either can write the explanation for a recommendation after the vote.
+
 Removing a person ends their role on this committee at once.
 Their open proposals stay, and the chair can assign each to another member, except a declared minority report.
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
@@ -125,6 +128,7 @@ Leave the next meeting blank if it is not set yet.
 The page suggests what to carry: what the committee never decided and what your statuses mark to carry forward; it closes the rest unless you change it.
 When the cycle closes, note what became of each proposal (Not reached, Adopted as recommended, Adopted with changes, Already in the published text, Failed, or your own words): its page then shows that note, and a link to the proposal it was carried forward as.
 An admin can add or change the note later with **Add outcome** or **Correct outcome**.
+What was recorded before stays in History. **Download cycle archive again** gives the corrected outcome in the hand-over and the proposals list; the closing report stays as it was at the close.
 A carried proposal becomes a new proposal in the new cycle that cites the old one, and the page then updates each one that still fits the new text.
 A closed proposal keeps its decisions, placement, and number as recorded.
 The committee's quorum and recommendation rules stay as they are; change them in **Committee settings**.

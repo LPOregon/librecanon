@@ -183,16 +183,13 @@
           maxlength={MAX_NOTE}
           readonly={busy}
           value={words}
+          title="What was recorded before stays in History."
           oninput={(e) => type(visible(e.currentTarget))}
         />
       </label>
       <datalist id={`${uid}-outcomes`}>
         {#each OUTCOME_NOTES as n (n)}<option value={n}></option>{/each}
       </datalist>
-      <p class="help">
-        What was recorded before stays in History. Download cycle archive again gives the corrected outcome in the hand-over and the
-        proposals list; the closing report stays as it was at the close.
-      </p>
     {/if}
   </div>
 </Sheet>

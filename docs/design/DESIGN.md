@@ -590,7 +590,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   manner `.seg` (By consensus / Count / Roll call / Without objection), count and roll call, then the date (fields in the order a recorder speaks: what, how it was decided, the count, when). The
   date is checked before it is sent (`min` 2000-01-01, `max` today): a date outside that names its field with a `.error` under it, and the Worker's
   `bad-date` refusal says the same if a device clock disagrees. The footer carries one `.meta` line, tied to the button with `aria-describedby`,
-  naming the first thing that keeps “Record placement vote” off. The tooltips of “Question as put” and “Result” say yes is for the motion as put and the result is stated,
+  naming the first thing that keeps “Record placement vote” off. One standing line (a `consequence` hint) says yes is for the motion as put and the result is stated,
   never worked out from the count. A **Placement** `.timeline` before Wording lists each vote. Each history entry with a count
   lists its corrections (“Count corrected to 8 yes, 3 no, 1 abstain · reason · source · by · when”) under the original count,
   and for the chair a quiet “Correct the count” on a placement vote opens a sheet with Count / Roll call, Reason and Source (both required) and the
