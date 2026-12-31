@@ -278,14 +278,6 @@ const str = (r: Row, k: string): string => String(r[k]);
 const idOf = (r: Row, cols: readonly string[]): string => cols.map((c) => str(r, c)).join("/");
 export const HEX64 = /^[0-9a-f]{64}$/;
 
-export function normalizeBackupRow(table: string, row: unknown): unknown {
-  if (table === "proposals" && isObj(row) && !("filing_key_hash" in row) && !("filing_body_hash" in row))
-    return { ...row, filing_key_hash: null, filing_body_hash: null };
-  return table === "passageSuggestions" && isObj(row) && !("start_column" in row) && !("end_column" in row)
-    ? { ...row, start_column: null, end_column: null }
-    : row;
-}
-
 /** The row has exactly these columns, of these types (and JSON where a column is `*_json`). */
 export function shapeOk(where: string, r: unknown, cols: Cols, bad: (m: string) => void): r is Row {
   if (!isObj(r)) return (bad(`${where} must be an object`), false);

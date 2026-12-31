@@ -23,7 +23,7 @@ export async function signIn(page: Page, who: Who = {}) {
   signedIn.add(page);
   const { name = "E2E Member", admin = false, roles = { "birthday-party": "chair" }, founding, email = "e2e@example.org" } = who;
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
-  // The real Worker always names the fingerprint of the sign-in address (read.ts); drafts are keyed by it.
+  // The real Worker always names an owner for drafts to be keyed by (read.ts); `ownerOf` stands in for it.
   await page.route("**/api/session", (route) =>
     route.fulfill({
       json: {

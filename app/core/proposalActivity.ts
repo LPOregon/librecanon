@@ -1,9 +1,7 @@
 import { atom } from "nanostores";
 import { ACTIVITY_PREFIX } from "./activityKeys";
 import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDraft";
-import { sha256Hex } from "./hash";
-import { foldAddress } from "./members";
-import { firstSession, session, whoami, type Session } from "./session";
+import { firstSession, session, type Session } from "./session";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 const ACTIVITY_SECTIONS = ["wording", "comments", "suggestions", "amendments"] as const;
@@ -24,24 +22,12 @@ export type Seen = {
   counted?: [number[], number[]];
 };
 
-const owners = new WeakMap<Session, Promise<string | undefined>>();
 export const activityChanged = atom(0);
 
+/** Whose local record this is: the key the session carries (SPEC §10), "public" for nobody, undefined when a session names none. */
 export function activityOwner(who: Session | null): Promise<string | undefined> {
   if (!who) return firstSession.then(() => "public");
-  if (who.activityOwner) return Promise.resolve(who.activityOwner);
-  let owner = owners.get(who);
-  if (!owner) {
-    owner = whoami()
-      .then((email) => (email ? sha256Hex(foldAddress(email)) : undefined))
-      .catch(() => undefined)
-      .then((identity) => {
-        if (!identity) owners.delete(who);
-        return identity;
-      });
-    owners.set(who, owner);
-  }
-  return owner;
+  return Promise.resolve(who.activityOwner);
 }
 
 function key(owner: string, set: string, number: number) {

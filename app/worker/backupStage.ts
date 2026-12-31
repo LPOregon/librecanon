@@ -10,7 +10,7 @@ import { sha256Hex } from "../core/hash";
 import { IDEA_ID } from "../core/passageIdeas";
 import { BACKUP_FORMAT_V } from "../core/snapshot";
 import { adminGuard, problems } from "./admin";
-import { SETTINGS, TABLES, backupResponse, shapeOk, restorePreamble, visibilityRank, normalizeBackupRow } from "./backup";
+import { SETTINGS, TABLES, backupResponse, shapeOk, restorePreamble, visibilityRank } from "./backup";
 import { deleteValidationIndex, ensureValidationIndex, startValidation, validateStep, type ValidationCursor } from "./backupValidation";
 import type { D1, D1Statement } from "./d1";
 import { withLease } from "./signInState";
@@ -274,7 +274,7 @@ export async function stageChunk(ctx: Ctx): Promise<Response> {
       manifest.openTable = null;
     } else if (item.kind === "row") {
       if (manifest.openTable !== table) return refuse(400, "invalid-archive");
-      const row = normalizeBackupRow(table, item.row);
+      const row = item.row;
       const { cols } = TABLES[table]!;
       if (!isObj(row) || !shapeOk(table, row, cols, bad) || broken(table, row)) return problems(400, "invalid-archive", list);
       const keys = Object.keys(cols);

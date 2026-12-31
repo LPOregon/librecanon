@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { loadPassages, loadPrivateActivity, loadSuggestionActivity, SuggestionActivityDenied } from "./passageClient";
-import { activityOwner } from "./proposalActivity";
 import { loadSession, session, settleSession } from "./session";
 
 afterEach(() => {
@@ -86,15 +85,16 @@ it("clears a known account’s private draft when the passage read and identity 
   expect(drafts.get("librecanon:suggestion-drafts")).toBe("{}");
 });
 
-it("leaves suggestion drafts in place when the refusal's screen closes during owner lookup", async () => {
-  const key = JSON.stringify(["bce8b18db5e37b48d8736954febf0811c3ba039686292e1b634991a777103b17", "birthday-party", 1]);
-  const before = JSON.stringify({ [key]: { replacement: "Private wording" } });
+it("leaves suggestion drafts in place when the refusal's screen closes while the session is asked again", async () => {
+  const owner = "a".repeat(64);
+  const before = JSON.stringify({ [JSON.stringify([owner, "birthday-party", 1])]: { replacement: "Private wording" } });
   const drafts = new Map([["librecanon:suggestion-drafts", before]]);
   vi.stubGlobal("sessionStorage", {
     getItem: (name: string) => drafts.get(name),
     setItem: (name: string, value: string) => drafts.set(name, value),
   });
-  session.set({ name: "Member", admin: false, roles: { "birthday-party": "member" } });
+  const member = { name: "Member", admin: false, roles: { "birthday-party": "member" }, activityOwner: owner };
+  await loadSession(async () => Response.json(member));
   let reply!: (response: Response) => void;
   let requested!: () => void;
   const started = new Promise<void>((resolve) => {
@@ -104,19 +104,19 @@ it("leaves suggestion drafts in place when the refusal's screen closes during ow
     reply = resolve;
   });
   vi.stubGlobal("fetch", async (url: string) => {
-    if (url === "/api/whoami") {
+    if (url === "/api/session") {
       requested();
       return pending;
     }
     return new Response(null, { status: 403 });
   });
   let wanted = true;
-  expect(await loadPassages("birthday-party", { number: 1 }, () => wanted)).toBeNull();
+  const read = loadPassages("birthday-party", { number: 1 }, () => wanted);
   await started;
   wanted = false;
-  const resolved = activityOwner(session.get());
-  reply(Response.json({ email: "e2e@example.org" }));
-  await resolved;
+  reply(Response.json(member));
+  expect(await read).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(drafts.get("librecanon:suggestion-drafts")).toBe(before);
 });
 

@@ -141,17 +141,12 @@ test("a first visit shows totals and independent reads preserve newer arrivals",
   expect(unseenItems(["suggestion"], [])).toEqual(["suggestion"]);
 });
 
-test("a failed identity lookup can be retried in the same session", async () => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({ email: "reader@example.org" }));
+test("a session with no activity owner names none and asks for none", async () => {
+  const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
   try {
-    const session = { name: "Reader", admin: false, roles: { set: "member" } };
-    expect(await activityOwner(session)).toBeUndefined();
-    expect(await activityOwner(session)).toMatch(/^[0-9a-f]{64}$/);
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(await activityOwner({ name: "Reader", admin: false, roles: { set: "member" } })).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
   }

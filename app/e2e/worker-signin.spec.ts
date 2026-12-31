@@ -27,7 +27,10 @@ test("worker Sign in stays on the route and shows the name", async ({ page }) =>
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "chair@example.org" } }));
   let sessionStatus = 403;
   await page.route("**/api/session", (route) =>
-    route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }),
+    route.fulfill({
+      status: sessionStatus,
+      json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" }, activityOwner: ownerOf("chair@example.org") },
+    }),
   );
   // The button shows before the first answer is in: under load that request would otherwise meet the 200 below and sign in unasked.
   const refused = page.waitForResponse("**/api/session");
@@ -72,8 +75,9 @@ test("the route stashed before sign-in is restored when the app returns without 
 });
 
 test("signed-in non-member sees the list message, not a join link", async ({ page }) => {
-  await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "friend@example.org" } }));
-  await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Friend", admin: false, roles: {} } }));
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ json: { name: "Friend", admin: false, roles: {}, activityOwner: ownerOf("friend@example.org") } }),
+  );
   await page.goto("/#/birthday-party/p/1");
   await expect(page.getByText("You are not on this committee's list; ask the chair")).toBeVisible();
   await expect(page.getByRole("button", { name: "Post comment" })).toHaveCount(0);
@@ -83,7 +87,10 @@ test("expired session clears rights but keeps the draft", async ({ page }) => {
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "chair@example.org" } }));
   let sessionStatus = 200;
   await page.route("**/api/session", (route) =>
-    route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }),
+    route.fulfill({
+      status: sessionStatus,
+      json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" }, activityOwner: ownerOf("chair@example.org") },
+    }),
   );
   await page.goto("/#/birthday-party/p/1");
   await page.getByLabel("Add a comment").fill("keep me");
@@ -97,9 +104,10 @@ test("expired session clears rights but keeps the draft", async ({ page }) => {
 });
 
 test("member of one set sees the list message on another set", async ({ page }) => {
-  await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "member@example.org" } }));
   await page.route("**/api/session", (route) =>
-    route.fulfill({ json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }),
+    route.fulfill({
+      json: { name: "Member", admin: false, roles: { "birthday-party": "member" }, activityOwner: ownerOf("member@example.org") },
+    }),
   );
   await page.goto("/#/lp-national/p/4");
   await expect(page.getByText("You are not on this committee's list; ask the chair")).toBeVisible();
@@ -110,7 +118,10 @@ test("tray sign-in stays on the proposal and shows the name", async ({ page }) =
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "chair@example.org" } }));
   let sessionStatus = 403;
   await page.route("**/api/session", (route) =>
-    route.fulfill({ status: sessionStatus, json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" } } }),
+    route.fulfill({
+      status: sessionStatus,
+      json: { name: "Chair", admin: false, roles: { "birthday-party": "chair" }, activityOwner: ownerOf("chair@example.org") },
+    }),
   );
   await page.goto("/#/birthday-party/p/1");
   const trayButton = page.locator(".tray").getByRole("button", { name: "Sign in to take part" });

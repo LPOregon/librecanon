@@ -103,6 +103,15 @@ describe("restore", { timeout: 60_000 }, () => {
         tampered(a, (c) => void (find(c, "comments", { proposal_id: "A" })["secret"] = "x")),
         /comments has an unknown column secret/,
       );
+      // Nothing fills in a column an archive left out (SPEC §7).
+      await refused(
+        tampered(a, (c) => {
+          const row = find(c, "proposals", { id: "A" });
+          delete row["filing_key_hash"];
+          delete row["filing_body_hash"];
+        }),
+        /proposals has no column filing_key_hash\nproposals has no column filing_body_hash/,
+      );
       await refused(
         tampered(a, (c) => void (find(c, "proposals", { id: "A" })["number"] = "1")),
         /proposals \.number must be an integer or null/,

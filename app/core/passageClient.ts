@@ -30,7 +30,6 @@ export async function loadPassages(set: string, selector: Selector, current: () 
       void loadSession();
       return null;
     }
-    if (!readCurrent()) return null;
     void forgetPrivateActivity(who, set, readCurrent, undefined, response.status === 403 || now === "same");
     return null;
   }

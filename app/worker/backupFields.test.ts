@@ -231,7 +231,7 @@ describe("restore holds each field to its write route", { timeout: 60_000 }, () 
     });
   });
 
-  it("names a broken character and a hidden one in suggested wording", async () => {
+  it("names a broken character, a hidden one and a missing column in suggested wording", async () => {
     const own = (JSON.parse(String(revision(a)["changes_json"])) as { docId: string; text: string }[])[0]!;
     const sourceSha = await sha(own.text);
     const suggested = (replacement: string) => (c: Archive) =>
@@ -262,6 +262,12 @@ describe("restore holds each field to its write route", { timeout: 60_000 }, () 
     rowsOf(a, "passageSuggestions").pop();
     await refused(suggested("Un\ud800."), /passageSuggestions\.replacement holds half of a character/);
     await refused(suggested(`Un${HIDDEN}.`), /passageSuggestions\[1\]\.replacement has a hidden character/);
+    await refused((c) => {
+      suggested("Un.")(c);
+      const row = rowsOf(c, "passageSuggestions").at(-1)!;
+      delete row["start_column"];
+      delete row["end_column"];
+    }, /passageSuggestions has no column start_column\npassageSuggestions has no column end_column/);
   });
 
   it("holds a carried proposal's reason to the hold it was carried from", async () => {
