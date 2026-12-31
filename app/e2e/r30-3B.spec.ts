@@ -85,6 +85,23 @@ test("a past year is visited: leaving the list and coming back shows the current
   await expect(cycle).toHaveValue("2029");
 });
 
+// The select's own list (base-select, ui.css) is chosen from with the pointer and stays on a phone's screen.
+test("the cycle list opens on the page, fits a phone and takes a click", async ({ page }) => {
+  await twoYears(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(LIST);
+  const cycle = page.getByLabel("Cycle", { exact: true });
+  expect(await cycle.evaluate((el) => getComputedStyle(el).appearance)).toBe("base-select");
+  await cycle.click();
+  const option = cycle.locator('option[value="2027"]');
+  const box = (await option.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  expect(box.height).toBeGreaterThanOrEqual(36);
+  await option.click();
+  await expect(page.getByRole("heading", { name: /^2027, closed/ })).toBeVisible();
+});
+
 test("the top bar's Proposals opens the list at its top; Back returns to the row", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto(LIST);

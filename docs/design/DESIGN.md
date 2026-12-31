@@ -320,7 +320,7 @@ titles align, and links to the proposal (no resting gold underline in rows; `--i
 ground (`--surface` in dark), `--line-strong` outline, radius `--r-1`; focus = `--focus` ring;
 help text below in `--ink-2`; error text below in `--danger` with the outline `--danger`, and
 `aria-describedby`/`aria-invalid` set. `<select>` uses `appearance: base-select` where
-supported and the native control otherwise; never a hand-built listbox.
+supported and the native control otherwise; never a hand-built listbox. Its list is drawn like a `.menu`, its chevron is the `down` icon, and a long option wraps.
 
 **Segmented control `.seg`**: for 2–4 mutually exclusive views (Redline / Clean / Changes
 only; against #M / against the adopted text). Radio inputs in a `--sunken` track, the checked one a `--paper`
