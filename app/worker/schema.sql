@@ -263,31 +263,35 @@ CREATE TABLE status_events (
   consensus INTEGER NOT NULL DEFAULT 0 CHECK (consensus IN (0, 1)),
   as_amended INTEGER NOT NULL DEFAULT 0 CHECK (as_amended IN (0, 1)),
   reconsiders_event_id INTEGER REFERENCES status_events (id),
-  -- A placement vote names the decision whose report placement it moves; a correction names the event whose count it corrects (SPEC §5).
+  -- A placement vote names the decision whose report placement it moves; a correction names the event whose count it corrects;
+  -- a hold taken back names the hold, and an outcome the close (SPEC §5).
   target_event_id INTEGER REFERENCES status_events (id),
   placement TEXT CHECK (placement IS NULL OR placement IN ('primary', 'reserve', 'cut')),
   carried INTEGER CHECK (carried IS NULL OR carried IN (0, 1)),
   question TEXT,
-  -- A held-over item (SPEC §5): the date the committee put it off to; nothing else carries one.
-  held_to TEXT CHECK ((held_to IS NOT NULL) = (event_kind = 'held-over')),
+  -- A held-over item (SPEC §5): the date the committee put it off to; no other kind of the base carries one.
+  held_to TEXT CHECK (event_kind NOT IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome') OR (held_to IS NOT NULL) = (event_kind = 'held-over')),
   created_at TEXT NOT NULL,
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
   FOREIGN KEY (set_id, proposal_id, bound_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
   FOREIGN KEY (set_id, proposal_id, from_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
+  -- The rules on which kind carries which column, here and on `held_to`, hold the kinds of the frozen base. The list each `NOT IN` names
+  -- is the base's and is never added to: the Worker and the restore check hold a kind that comes later (SPEC §7). What a consensus and
+  -- consent may not come with, and the three values of `placement`, hold every kind.
   CHECK (event_kind <> 'consider' OR bound_rev IS NOT NULL),
   -- A release (SPEC §5, Formal consideration) names the wording it concerns, and `note` holds the committee permission that allowed it.
   CHECK (event_kind <> 'return_to_drafting' OR (bound_rev IS NOT NULL AND length(trim(coalesce(note, ''))) > 0)),
   -- A reported consensus is its own manner (SPEC §5): never with a count, a roll or without objection.
-  CHECK (consensus = 0 OR (event_kind IN ('status', 'placement') AND reconsiders_event_id IS NULL AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
+  CHECK (consensus = 0 OR ((event_kind IN ('status', 'placement') OR event_kind NOT IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome')) AND reconsiders_event_id IS NULL AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
   -- Unanimous consent has no count or roll (SPEC §5).
   CHECK (without_objection = 0 OR (tally_json IS NULL AND roll_json IS NULL)),
   -- Agreed wording names the revision it replaced and the one agreed; it carries no vote.
-  CHECK ((from_rev IS NULL) = (event_kind <> 'agree')),
+  CHECK (event_kind NOT IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome') OR (from_rev IS NULL) = (event_kind <> 'agree')),
   CHECK (event_kind <> 'agree' OR (bound_rev IS NOT NULL AND bound_rev > from_rev AND reconsiders_event_id IS NULL AND as_amended = 0 AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
-  -- Only a placement, a correction or a hold taken back names a target event.
-  CHECK ((event_kind IN ('placement', 'correction', 'hold-undone', 'outcome')) = (target_event_id IS NOT NULL)),
+  -- Of the base's kinds, only a placement, a correction, a hold taken back or an outcome names a target event.
+  CHECK (event_kind NOT IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome') OR (event_kind IN ('placement', 'correction', 'hold-undone', 'outcome')) = (target_event_id IS NOT NULL)),
   -- A placement states its question, the placement voted on and whether the motion carried; the recorder states it, never the counts.
-  CHECK ((event_kind = 'placement') = (placement IS NOT NULL AND carried IS NOT NULL AND length(trim(coalesce(question, ''))) > 0)),
+  CHECK (event_kind NOT IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome') OR (event_kind = 'placement') = (placement IS NOT NULL AND carried IS NOT NULL AND length(trim(coalesce(question, ''))) > 0)),
   -- A placement is bound to the wording decided, says how it was decided, and is never a reconsideration or an as-amended vote.
   CHECK (event_kind <> 'placement' OR (bound_rev IS NOT NULL AND reconsiders_event_id IS NULL AND as_amended = 0 AND (tally_json IS NOT NULL OR roll_json IS NOT NULL OR without_objection = 1 OR consensus = 1))),
   -- A correction carries its reason (`note`), its source (`ballot`) and the corrected count (a roll's own, with the roll), and nothing else of a vote.

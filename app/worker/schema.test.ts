@@ -1,5 +1,6 @@
 // The D1 schema (SPEC §7, "D1 schema") against a real local D1: no SQL mocks.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { EVENT_KINDS } from "../core/deriveState";
 import { openTestDb, type TestDb } from "./testdb";
 
 let t: TestDb;
@@ -514,6 +515,70 @@ describe("schema.sql", () => {
         now,
       ),
     );
+  });
+
+  describe("the columns a kind of event may use (SPEC §7, Closed lists)", () => {
+    // The kinds of the frozen base, never added to: a kind that comes later is held by the Worker and the restore check.
+    const BASE_KINDS =
+      "status consider return_to_drafting agree withdraw restore fold cycle-closed placement correction held-over hold-undone assigned outcome".split(
+        " ",
+      );
+    const ONLY: [string, Record<string, unknown>, string[]][] = [
+      ["target_event_id", { target_event_id: 1 }, ["placement", "correction", "hold-undone", "outcome"]],
+      ["from_rev", { from_rev: 1 }, ["agree"]],
+      ["held_to", { held_to: "2027-01-01" }, ["held-over"]],
+      ["consensus", { consensus: 1 }, ["status", "placement"]],
+      ["a placement's outcome", { placement: "cut", carried: 1, question: "q" }, ["placement"]],
+    ];
+    const ev = (kind: string, cols: Record<string, unknown> = {}) => {
+      const row = { bound_rev: 2, note: "n", ...cols };
+      const keys = Object.keys(row);
+      return run(
+        `INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, created_at, ${keys.join(", ")}) VALUES ('birthday-party', 'A', 'proposed', ?, 'x', ?${", ?".repeat(keys.length)})`,
+        kind,
+        now,
+        ...Object.values(row),
+      );
+    };
+    beforeEach(async () => {
+      await set();
+      await proposal();
+      await revision("A", 2).run();
+      await ev("status");
+    });
+
+    it("names the kinds of the base alike in every rule, and all of them are still on the list", async () => {
+      const { sql } = (await t.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'status_events'").first<{ sql: string }>())!;
+      const lists = [...sql.matchAll(/event_kind NOT IN \(([^)]*)\)/g)].map((m) => m[1]!.split(", ").map((k) => k.slice(1, -1)));
+      expect(lists).toEqual(ONLY.map(() => BASE_KINDS));
+      expect(EVENT_KINDS).toEqual(expect.arrayContaining(BASE_KINDS));
+    });
+
+    /** What a kind must carry: without it a row is refused for that, and shows nothing about the column it may not have. */
+    const NEEDS: Record<string, Record<string, unknown>> = {
+      agree: { from_rev: 1 },
+      placement: { target_event_id: 1, placement: "cut", carried: 1, question: "q", consensus: 1 },
+      correction: { target_event_id: 1, ballot: "b", tally_json: '{"yes":1,"no":0,"abstain":0}', bound_rev: null },
+      "held-over": { held_to: "2027-01-01" },
+      "hold-undone": { target_event_id: 1 },
+      outcome: { target_event_id: 1, bound_rev: null },
+    };
+
+    it.each(ONLY)("keeps %s to the kinds of the base that carry it, and leaves it to a later kind", async (_, cols, carriers) => {
+      for (const kind of BASE_KINDS) {
+        await ev(kind, NEEDS[kind]);
+        if (!carriers.includes(kind)) await rejects(ev(kind, { ...NEEDS[kind], ...cols }));
+      }
+      await ev("later-kind", cols);
+    });
+
+    it("holds a later kind to what a consensus and consent may not come with, and lets it carry none of these", async () => {
+      const tally_json = '{"yes":1,"no":0,"abstain":0}';
+      await ev("later-kind");
+      for (const with_ of [{ tally_json }, { roll_json: "[]" }, { without_objection: 1 }, { reconsiders_event_id: 1 }])
+        await rejects(ev("later-kind", { consensus: 1, ...with_ }));
+      for (const with_ of [{ tally_json }, { roll_json: "[]" }]) await rejects(ev("later-kind", { without_objection: 1, ...with_ }));
+    });
   });
 
   it("accepts only lower-case names for sets and editions, the ones the routes can serve", async () => {

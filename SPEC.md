@@ -2040,8 +2040,10 @@ Comments, status events, report rationales and suggestions are indexed by `(set_
 list in `app/core/` (`EVENT_KINDS`, `REVISION_REASONS`, `AUDIT_ACTIONS`). The Worker holds them to it, not the table: a
 `CHECK` cannot be widened by an additive step (§15), so a list in the table would make every new kind a fresh setup. No
 request names a value freely, the writers' types and a test (`closedLists.test.ts`) keep every value written on its list, and
-a restore refuses any other. The `CHECK`s across columns (what each kind of event must and may not carry) stay in the table,
-so a new kind cannot use a column they keep to another kind: it gets a nullable one of its own (`steps/README.md`).
+a restore refuses any other. The `CHECK`s on which kind of event carries which column stay in the table and hold the
+14 kinds in the frozen base; the restore check holds what they leave out. A kind added later may use any column, and the
+Worker and the restore check hold it to its shape. Every kind, later ones too, keeps to what a consensus and consent may not
+come with and to the three values of `placement` (`steps/README.md`).
 
 ### Immediate read-after-write consistency & portable backups
 
@@ -2209,7 +2211,7 @@ Rules for every write:
   them.
 - **How a refusal reads.** A refusal is `400 invalid-archive`. An uploaded chunk lists at most 10 problems and
   a validation step at most 20, each cut to 300 characters. A rule the checks do not look at (a range,
-  or a value only some kinds of event have) is caught by the schema's own constraints, which roll the batch back and give the same `400` without
+  or a vote opened on no revision) is caught by the schema's own constraints, which roll the batch back and give the same `400` without
   the database's message.
 - **Finish.** The validated rows replace the instance state in one `db.batch(...)`, the admin log apart: the
   archive's log rows the instance lacks are added, a row whose `uid` it already holds stays as it is, none is

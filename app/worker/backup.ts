@@ -473,6 +473,7 @@ export function checkBackupEvent(
   // A held-over item names the later date it was put off to and why (SPEC §5), as the hold-over route requires.
   if (kind === "held-over" && (!isDate(e["held_to"]) || !isDate(e["recorded_date"]) || e["held_to"] < e["recorded_date"] || blank("note")))
     bad(`${where}: a held-over item names a date no earlier than the meeting, and a note`);
+  if (kind !== "held-over" && e["held_to"] !== null) bad(`${where}: held_to belongs to a held-over item and to nothing else`);
   const manner = e["tally_json"] !== null || e["roll_json"] !== null || e["without_objection"] === 1 || e["consensus"] === 1;
   if (kind === "outcome" && blank("note")) bad(`${where}: an outcome says what became of the proposal`);
   if (kind !== "placement" && (e["question"] !== null || e["placement"] !== null || e["carried"] !== null))

@@ -71,6 +71,11 @@ describe("restore", { timeout: 60_000 }, () => {
         (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["withdrawn_at"] = "yesterday"),
         /comments \.withdrawn_at is not a time/,
       ],
+      [
+        "a date put off to on an event that is no hold-over",
+        (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A", event_kind: "consider" })["held_to"] = "2026-12-01"),
+        /statusEvents\[\d+\]: held_to belongs to a held-over item and to nothing else/,
+      ],
       ...(
         [
           ["held to no date", { held_to: "soon" }],
