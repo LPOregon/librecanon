@@ -82,7 +82,7 @@ test("an unticked place stays, and the others are saved exactly", async ({ page 
   await find(editor, "Secretary", "Clerk");
   await expect(panel(editor).getByRole("status")).toContainText("13 places found.");
   await panel(editor)
-    .getByRole("checkbox", { name: /written notice to the Secretary/ })
+    .getByRole("checkbox", { name: /written notice to the/ })
     .uncheck();
   await replace(editor, 12);
   await expect(panel(editor)).toHaveCount(0);
@@ -104,7 +104,7 @@ test("the same from Amend, on the amended proposal's text", async ({ page }) => 
   await editor.getByRole("textbox", { name: "Why?" }).fill("One name for the office.");
   await find(editor, "Secretary", "Clerk");
   await panel(editor)
-    .getByRole("checkbox", { name: /written notice to the Secretary/ })
+    .getByRole("checkbox", { name: /written notice to the/ })
     .uncheck();
   await replace(editor, 12);
   await editor.getByRole("button", { name: "Amend #4.2" }).click();
@@ -299,7 +299,7 @@ test("a place that appears after Find is shown before anything is replaced", asy
   const words = await box.inputValue();
   await find(editor, "Secretary", "Clerk");
   await panel(editor)
-    .getByRole("checkbox", { name: /written notice to the Secretary/ })
+    .getByRole("checkbox", { name: /written notice to the/ })
     .uncheck();
   await box.fill(`${words} The Secretary counts it.`);
   await replace(editor, 12);
@@ -387,6 +387,14 @@ test("capitals can be ignored", async ({ page }) => {
   await signIn(page, MEMBER);
   await openOn(page, QUORUM);
   const editor = region(page);
+  // A row shows what will stand there before anything is replaced.
+  await find(editor, "Quorum", "Majority");
+  await panel(editor).getByRole("checkbox", { name: "Ignore capitals" }).check();
+  await panel(editor).getByRole("button", { name: "Find", exact: true }).click();
+  const sentence = panel(editor).locator("label", { hasText: "is one-fourth" });
+  await expect(sentence.locator("del")).toHaveText("quorum");
+  await expect(sentence.locator("ins")).toHaveText("majority");
+  await panel(editor).getByRole("checkbox", { name: "Ignore capitals" }).uncheck();
   await find(editor, "secretary", "clerk");
   await expect(panel(editor).getByRole("status")).toContainText("No places found.");
   await panel(editor).getByRole("checkbox", { name: "Ignore capitals" }).check();
@@ -418,6 +426,7 @@ test("nothing is replaced while a blank is being made", async ({ page }) => {
   await replace(editor, 13);
   await editor.getByRole("button", { name: "Make a blank" }).click();
   await expect(editor.getByRole("button", { name: "Replace throughout" })).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "Replace throughout" })).toHaveAttribute("title", "Finish or cancel the blank first.");
   await expect(editor.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
 });
 

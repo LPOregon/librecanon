@@ -2249,6 +2249,7 @@
     };
   };
   const searchThroughout = (query: Query): ThroughoutRow[] => set.documents.flatMap((d) => findThroughout(searched(d.id), query));
+  const BLANK_FIRST = "Finish or cancel the blank first.";
   let throughout = $state(false);
   let throughoutBtn: HTMLButtonElement | undefined = $state();
   /** The last replacement, with what stood before it: Undo is there while nothing has been changed since. */
@@ -3603,6 +3604,7 @@
         class="btn is-plain"
         id={`${uid}-unreplace`}
         aria-describedby={`${uid}-replaced`}
+        title={card ? BLANK_FIRST : undefined}
         disabled={frozen || busy || elsewhere || !!card}
         onclick={unreplace}
       >
@@ -3628,9 +3630,19 @@
     <button
       class="btn"
       type="button"
+      title="A blank is a gap filled in later by choosing between options, such as an amount."
+      disabled={passages.length === 0 || frozen}
+      onclick={openCard}
+    >
+      Make a blank
+    </button>
+    <button
+      class="btn is-plain"
+      type="button"
       bind:this={throughoutBtn}
       aria-expanded={throughout}
       aria-controls={`${uid}-throughout`}
+      title={card ? BLANK_FIRST : undefined}
       disabled={frozen || busy || elsewhere || !!card}
       onclick={() => {
         throughout = !throughout;
@@ -3639,17 +3651,6 @@
     >
       Replace throughout
     </button>
-    <button
-      class="btn"
-      type="button"
-      title="A blank is a gap filled in later by choosing between options, such as an amount."
-      disabled={passages.length === 0 || frozen}
-      onclick={openCard}
-    >
-      Make a blank
-    </button>
-    <!-- In the buttons' row: on a line of its own the sheet's foot cut it in half. -->
-    <span class="help">To make a blank, select the words, then choose Make a blank.</span>
   </div>
   {#if adding && !frozen}
     <div class="editor-card" id={`${uid}-add`} role="group" aria-label="Add another change">

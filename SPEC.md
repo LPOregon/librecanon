@@ -3051,7 +3051,8 @@ unrelated recommendations remain separate.
 
 - Beside **Add another change**: the person gives the words to find and the words to put in their place. Every
   place they stand in the set's documents is listed under its heading, all ticked, as the draft now reads: in open
-  boxes, their wording; elsewhere, the text the change is written on.
+  boxes, their wording; elsewhere, the text the change is written on. A row that can be ticked shows the words
+  struck and what will stand there inserted.
 - Only whole words are found, a hyphen or an apostrophe ending one ("Chair" is in "Vice-Chair", not in
   "Chairman"). Capitals count unless **Ignore capitals** is ticked, and then the replacement takes the capital of
   the word it replaces where the two typed phrases do not differ in that. A heading's number, a blank's marker

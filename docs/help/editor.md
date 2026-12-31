@@ -22,7 +22,7 @@ The organization's own rules decide whether a change can be adopted, by what vot
 **Replace throughout** finds a word or phrase in every document and puts another in its place, as ordinary changes of this draft.
 
 1. Type the words in **Find** and the new words in **Replace with**, then choose **Find**.
-2. Untick any place that should stay as it is, then choose **Replace**.
+2. Each place shows the old words struck and the new ones inserted. Untick any that should stay as it is, then choose **Replace**.
 3. Check each passage before saving. **Undo** takes the replacement back until you change something else.
 
 Only whole words are found: "Chair" is found in "Vice-Chair", not in "Chairman".

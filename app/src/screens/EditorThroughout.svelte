@@ -4,7 +4,7 @@
   import { onMount, tick } from "svelte";
   import { fillProblem } from "../../core/edit/passage";
   import { hitContext } from "../../core/edit/split";
-  import { carriedUnticks, type Query, type ThroughoutRow } from "../../core/edit/throughout";
+  import { carriedUnticks, inPlace, type Query, type ThroughoutRow } from "../../core/edit/throughout";
   import { plainLine } from "../../core/outline";
   import { pastePlain } from "../pastePlain";
   import { visible } from "../stripHidden";
@@ -101,16 +101,15 @@
 </script>
 
 <!-- A heading is shown without its marks, so the hit moves along by their length. -->
-{#snippet words(row: ThroughoutRow)}
+{#snippet words(row: ThroughoutRow, will?: string)}
   {@const plain = plainLine(row.text)}
   {@const marker = row.text.length - plain.length}
   {@const text = row.at < marker ? row.text : plain}
   {@const at = row.at < marker ? row.at : row.at - marker}
   {@const { lead, tail } = hitContext(text, at, row.length)}
-  {lead > 0 ? "…" : ""}{text.slice(lead, at)}<mark>{text.slice(at, at + row.length)}</mark>{text.slice(at + row.length, tail)}{tail <
-  text.length
-    ? "…"
-    : ""}
+  {lead > 0 ? "…" : ""}{text.slice(lead, at)}{#if will === undefined}<mark>{text.slice(at, at + row.length)}</mark>{:else}<del>
+      {text.slice(at, at + row.length)}
+    </del>{" "}<ins>{will}</ins>{/if}{text.slice(at + row.length, tail)}{tail < text.length ? "…" : ""}
 {/snippet}
 
 <div class="editor-card" {id} role="group" aria-label="Replace throughout">
@@ -181,7 +180,9 @@
                   onchange={(e) => tickRow(row.id, e.currentTarget.checked)}
                 />
                 <span>
-                  {@render words(row)}{#if row.why}<span class="help editor-why">{row.why}</span>{/if}
+                  {@render words(row, row.why || !asked ? undefined : inPlace(row, asked))}{#if row.why}<span class="help editor-why">
+                      {row.why}
+                    </span>{/if}
                 </span>
               </label>
             {:else}

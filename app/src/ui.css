@@ -1279,19 +1279,23 @@ html:has(.tray:not(.is-empty, .action-bar)) {
 }
 
 .doc ins,
-.doc del {
+.doc del,
+.editor-found ins,
+.editor-found del {
   padding-inline: 1px;
   border-radius: 2px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-.doc ins {
+.doc ins,
+.editor-found ins {
   background: var(--ins-bg);
   color: var(--ins-fg);
   text-decoration: underline 1.5px;
   text-underline-offset: 3px;
 }
-.doc del {
+.doc del,
+.editor-found del {
   background: var(--del-bg);
   color: var(--del-fg);
   text-decoration: line-through;

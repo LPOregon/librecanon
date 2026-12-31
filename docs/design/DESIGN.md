@@ -721,9 +721,9 @@ entries: no file syntax is typed (SPEC §9, decided 2026-11-19; #9).
 same set. Keep one title and explanation; review all changed passages grouped under document
 headings before saving. Each document has one shared draft, including when a passage is revisited.
 Save produces one coherent text revision; a stale save keeps the entire draft and shows what changed.
-**Replace throughout** stands beside it and opens a card of the same kind, one of the two at a time: **Find** and
+**Replace throughout**, seldom needed, is the plain button at the end of that row, and opens a card of the same kind, one of the two at a time: **Find** and
 **Replace with** one-line fields, an **Ignore capitals** tick, **Find** and **Cancel**, a count, then `.tick-row`s under
-their headings (the hit in `<mark>`, a row that cannot be ticked saying why) in a pane that scrolls on its own, and
+their headings (the hit struck and what replaces it inserted, as in a redline; in `<mark>` where it cannot be ticked or nothing replaces it, a row that cannot be ticked saying why) in a pane that scrolls on its own, and
 **Replace N places** under it. With **Replace with** empty the rows are plain buttons that open their passage. After
 replacing the card closes and a `p.help` line says what was done, with a plain **Undo** that takes focus.
 
@@ -901,6 +901,8 @@ Motion explains a change of state; it never entertains. All durations and curves
   a field needs or why a control is off, or reports where things stand. A definition (“A blank is…”) or a
   comparison of two controls goes to the “?” page, with a `title` tooltip on the control where its name is
   not enough (`SPEC.md` §18). Never a tooltip alone: a phone shows none.
+  How to use a control is never a standing line: it goes where its result would show (an empty state) or on the “?” page.
+  Nothing is said twice on one screen.
 - Dates: “12 Nov 2026”; relative (“3 days ago”) only for the last week.
 - No line starts with “·”: a dot between facts holds the words on both sides (`DOT`, `unbroken` in `core/format.ts`), and a date, “Art. III” and “§4”
   stay whole. A list whose dots are drawn by CSS keeps each dot at the end of the item before it. After a chip, which a line can break after, a phone drops the dot.

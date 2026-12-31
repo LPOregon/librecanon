@@ -1,5 +1,15 @@
 import { expect, it } from "vitest";
-import { carriedUnticks, findThroughout, hitsIn, replaceHits, replaceRows, sameRows, type Query, type Searched } from "./throughout";
+import {
+  carriedUnticks,
+  findThroughout,
+  hitsIn,
+  inPlace,
+  replaceHits,
+  replaceRows,
+  sameRows,
+  type Query,
+  type Searched,
+} from "./throughout";
 
 const q = (find: string, to = "", anyCase = false): Query => ({ find, to, anyCase });
 const at = (line: string, query: Query) => hitsIn(line, query).map((h) => h.at);
@@ -186,4 +196,9 @@ it("keeps a title's small words from deciding, and an abbreviation's capitals to
   expect(swap("the executive board", "Executive Board", "Board of Directors", true)).toBe("the board of directors");
   expect(swap("Ask the LNC.", "lnc", "national committee", true)).toBe("Ask the national committee.");
   expect(swap("## ARTICLE V. THE LNC", "lnc", "national committee", true)).toBe("## ARTICLE V. THE NATIONAL COMMITTEE");
+});
+
+it("says what a row's words will read as, capitals and apostrophe included", () => {
+  const rows = findThroughout(doc(["Elect the national chairman. Chairman's term is a year."]), q("Chairman", "Chair", true));
+  expect(rows.map((r) => inPlace(r, q("Chairman", "Chair", true)))).toEqual(["chair", "Chair"]);
 });

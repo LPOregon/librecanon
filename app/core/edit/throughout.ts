@@ -119,6 +119,10 @@ function inPlaceOf(hit: string, line: string, at: number, { find, to, anyCase }:
   return words;
 }
 
+/** What will stand in the place of a row's words. */
+export const inPlace = ({ text, at, length }: Span & { text: string }, query: Query): string =>
+  inPlaceOf(text.slice(at, at + length), text, at, query);
+
 /** The hit already reads as the replacement, or stands inside it: "Board" in "Board of Directors". */
 function already(line: string, hit: Span, query: Query): boolean {
   const there = line.slice(hit.at, hit.at + hit.length);
