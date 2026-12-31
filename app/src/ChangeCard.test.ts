@@ -10,6 +10,7 @@ import { session } from "../core/session";
 import type { Snapshot, Visibility } from "../core/snapshot";
 import { snapshot, type TextDraft } from "../core/state";
 import ChangeCard from "./ChangeCard.svelte";
+import { withoutComments, withoutTags } from "../test/html";
 
 const OWNER = "a".repeat(64);
 const NONE = { save: false, agree: false, suggest: false, amend: false, reopens: false };
@@ -53,26 +54,27 @@ function card(
     ...patch,
   };
   const none = () => {};
-  return (page = render(ChangeCard, {
-    props: {
-      set,
-      d,
-      ...(d.target && { p }),
-      can: d.target ? { ...NONE, ...can } : null,
-      to: "Joel Park",
-      redacted: visibility === "redacted",
-      reading: null,
-      stale: false,
-      onRead: none,
-      onType: none,
-      onSent: none,
-      onDiscard: none,
-      onSwitch: none,
-      onFull: none,
-    },
-  }).body.replace(/<!--.*?-->/g, ""))
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ");
+  page = withoutComments(
+    render(ChangeCard, {
+      props: {
+        set,
+        d,
+        ...(d.target && { p }),
+        can: d.target ? { ...NONE, ...can } : null,
+        to: "Joel Park",
+        redacted: visibility === "redacted",
+        reading: null,
+        stale: false,
+        onRead: none,
+        onType: none,
+        onSent: none,
+        onDiscard: none,
+        onSwitch: none,
+        onFull: none,
+      },
+    }).body,
+  );
+  return withoutTags(page, " ").replace(/\s+/g, " ");
 }
 
 afterEach(() => {

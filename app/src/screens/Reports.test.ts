@@ -5,6 +5,7 @@ import { render } from "svelte/server";
 import type { Snapshot, SnapProposal, StatusEntry } from "../../core/snapshot";
 import { session } from "../../core/session";
 import Reports from "./Reports.svelte";
+import { withoutComments, withoutTags } from "../../test/html";
 
 const data = readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8");
 
@@ -48,11 +49,11 @@ function report(
   decide("3", "not-recommended", 1, 8, "Covered elsewhere.");
   extra(of);
   of("3a").stateHistory = [{ id: "h", event: "held-over", by: "Chair", date: "2026-03-03", to: "2999-01-14", note: "Being redrafted." }];
-  const html = render(Reports, { props: { set, snapshot, canPublish } }).body.replace(/<!--.*?-->/g, "");
+  const html = withoutComments(render(Reports, { props: { set, snapshot, canPublish } }).body);
   return { html };
 }
 
-const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const text = (html: string) => withoutTags(html, " ").replace(/\s+/g, " ");
 const region = (html: string, from: string) => html.slice(html.indexOf(from), html.indexOf("</section>", html.indexOf(from)));
 
 describe("the live Report", () => {

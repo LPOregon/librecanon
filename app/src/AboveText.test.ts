@@ -7,6 +7,7 @@ import type { PrivateActivity } from "../core/passageClient";
 import type { IdeaSummary } from "../core/passageIdeas";
 import type { SetSnapshot, Snapshot, SnapProposal } from "../core/snapshot";
 import AboveText from "./AboveText.svelte";
+import { withoutComments, withoutTags } from "../test/html";
 
 const data = readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8");
 const OWNER = "a".repeat(64);
@@ -33,27 +34,26 @@ function lists(
   who: { name: string; role: string },
   over: { ideas?: IdeaSummary[]; activity?: Partial<PrivateActivity> } = {},
 ) {
-  const html = render(AboveText, {
-    props: {
-      set,
-      who,
-      ideas: over.ideas ?? [],
-      activity: { byNumber: new Map(), ownComments: new Set<number>(), ...over.activity },
-      unchecked: false,
-      ideasRead: true,
-      owner: OWNER,
-      reach: () => false,
-      onUpdate: none,
-      busy: false,
-      docId: DOC,
-    },
-  }).body.replace(/<!--.*?-->/g, "");
+  const html = withoutComments(
+    render(AboveText, {
+      props: {
+        set,
+        who,
+        ideas: over.ideas ?? [],
+        activity: { byNumber: new Map(), ownComments: new Set<number>(), ...over.activity },
+        unchecked: false,
+        ideasRead: true,
+        owner: OWNER,
+        reach: () => false,
+        onUpdate: none,
+        busy: false,
+        docId: DOC,
+      },
+    }).body,
+  );
   const items = (name: string) =>
     [...(html.split(`aria-label="${name}"`)[1]?.split("</ul>")[0] ?? "").matchAll(/<li[^>]*>([^]*?)<\/li>/g)].map((m) =>
-      m[1]!
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
+      withoutTags(m[1]!, " ").replace(/\s+/g, " ").trim(),
     );
   return { waiting: items("Waiting for you"), news: items("Since your last visit"), html };
 }

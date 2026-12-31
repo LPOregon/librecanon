@@ -3,13 +3,14 @@ import { expect, it } from "vitest";
 import { render } from "svelte/server";
 import { wordChanges } from "../../core/edit/changes";
 import EditorReview from "./EditorReview.svelte";
+import { withoutTags } from "../../test/html";
 
 const page = (current: string, working: string) => {
   const changes = wordChanges(current, working).map((c) => ({ ...c, included: true }));
   const body = render(EditorReview, { props: { target: "Target", passages: [{ key: 1, label: "Rule 1", changes }] } }).body;
   return {
     names: [...body.matchAll(/aria-label="(Include[^"]*)"/g)].map((m) => m[1]),
-    text: body.replace(/<!--.*?-->|<[^>]*>/g, " ").replace(/\s+/g, " "),
+    text: withoutTags(body, " ").replace(/\s+/g, " "),
   };
 };
 

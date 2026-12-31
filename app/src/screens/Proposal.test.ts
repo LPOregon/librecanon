@@ -7,6 +7,7 @@ import { session } from "../../core/session";
 import { snapshot } from "../../core/state";
 import type { SetSnapshot, Snapshot, SnapProposal } from "../../core/snapshot";
 import Proposal from "./Proposal.svelte";
+import { withoutComments, withoutTags } from "../../test/html";
 
 const data = readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8");
 
@@ -17,10 +18,10 @@ function page(patch: (set: SetSnapshot) => void, id: string): string {
   const set = all.sets.find((s) => s.id === "birthday-party")!;
   patch(set);
   snapshot.set(all);
-  return render(Proposal, { props: { set, id } }).body.replace(/<!--.*?-->/g, "");
+  return withoutComments(render(Proposal, { props: { set, id } }).body);
 }
 
-const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const text = (html: string) => withoutTags(html, " ").replace(/\s+/g, " ");
 
 it("says what a conflicting proposal does here, and links to that proposal", () => {
   const html = page((set) => {

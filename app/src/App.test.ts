@@ -6,6 +6,7 @@ import type { Snapshot } from "../core/snapshot";
 import { notOnList, notOnListAddress, refusalAsked, session } from "../core/session";
 import { accessRefused, remembered, route, snapshot } from "../core/state";
 import App from "./App.svelte";
+import { withoutComments, withoutTags } from "../test/html";
 
 const data = readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8");
 
@@ -19,15 +20,11 @@ it("leaves a closed, a withdrawn and an unknown proposal out of the nav's Combin
   snapshot.set(record);
   route.set({ kind: "reports", set: set.id });
   remembered.set({ [set.id]: { ids: ["1", "2", "4.2", "gone-from-this-term"], blanks: {} } });
-  const html = render(App).body.replace(/<!--.*?-->/g, "");
+  const html = withoutComments(render(App).body);
   expect(html).toMatch(/Combined\s*<span class="count[^"]*">1<\/span>/);
 });
 
-const text = (html: string) =>
-  html
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ");
+const text = (html: string) => withoutTags(html, " ").replace(/\s+/g, " ");
 
 describe("what the page says about who is signed in", () => {
   const record = JSON.parse(data) as Snapshot;

@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import Contents from "./Contents.svelte";
 import PassageFinder from "./screens/PassageFinder.svelte";
+import { withoutTags } from "../test/html";
 
 // The heading words of a Section/Plank document, where "section" and "article" were once written in.
-const text = (body: string) => body.replace(/<!--.*?-->/g, "").replace(/<[^>]*>/g, "");
+const text = (body: string) => withoutTags(body);
 
 describe("heading words come from the document's structure", () => {
   it("in the contents list", () => {

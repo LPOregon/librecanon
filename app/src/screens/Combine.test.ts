@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import type { Snapshot, SnapProposal } from "../../core/snapshot";
 import Combine from "./Combine.svelte";
+import { withoutComments } from "../../test/html";
 
 const data = readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8");
 
@@ -19,7 +20,7 @@ function page(
   const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === setId)!;
   tune?.(set);
   patch((id) => set.proposals.find((p) => p.id === id)!);
-  return render(Combine, { props: { set, sel: { ids, blanks: {} }, glance } }).body.replace(/<!--.*?-->/g, "");
+  return withoutComments(render(Combine, { props: { set, sel: { ids, blanks: {} }, glance } }).body);
 }
 const cutIt = (p: SnapProposal) => Object.assign(p, { status: "not-recommended", locked: true });
 const chip = (html: string) => /<div class="summary-line[^>]*>[^]*?<span class="chip[^>]*>([^<]*)</.exec(html)?.[1];

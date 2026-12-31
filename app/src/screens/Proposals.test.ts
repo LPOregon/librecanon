@@ -7,6 +7,7 @@ import { session } from "../../core/session";
 import { LIST_VIEW, listViews, type ListView } from "../../core/state";
 import { itemNow } from "../meeting";
 import Proposals from "./Proposals.svelte";
+import { withoutComments, withoutTags } from "../../test/html";
 
 const data = readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8");
 
@@ -19,7 +20,7 @@ it("prints an added sentence in the reading packet with its headings and the par
   const p = set.proposals.find((x) => x.id === "1")!;
   p.edits = { [doc.id]: [[end, end, ["Each class keeps its own roll."]]] };
   set.proposals = [p];
-  const html = render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body.replace(/<!--.*?-->/g, "");
+  const html = withoutComments(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body);
   const packet = html.slice(html.indexOf("<article"), html.indexOf("</article>"));
   expect(packet).toMatch(/<h2[^>]*>[^]*Article IV[^]*<\/h2>/);
   expect(packet).toMatch(/<h3[^>]*>[^]*Classes of Membership[^]*<\/h3>/);
@@ -31,7 +32,7 @@ const render6 = (patch: (p: SnapProposal) => void) => {
   vi.stubGlobal("localStorage", { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} });
   const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
   patch(set.proposals.find((x) => x.id === "6")!);
-  return render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body.replace(/<!--.*?-->/g, "");
+  return withoutComments(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body);
 };
 
 it("draws no tick box on a proposal the committee decided against (B14)", () => {
@@ -46,7 +47,7 @@ const list = (view: Partial<ListView>, patch: (byId: (id: string) => SnapProposa
   const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
   patch((id) => set.proposals.find((p) => p.id === id)!);
   listViews.set({ [set.id]: { ...LIST_VIEW, ...view } });
-  const html = render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body.replace(/<!--.*?-->/g, "");
+  const html = withoutComments(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body);
   listViews.set({});
   return html.replace(/\s+/g, " ");
 };
@@ -88,8 +89,7 @@ const rowOf = (html: string, id: string) => {
   return title < 0 ? "" : html.slice(html.lastIndexOf("<li", title), html.indexOf("</li>", title));
 };
 const text = (html: string) =>
-  html
-    .replace(/<[^>]*>/g, " ")
+  withoutTags(html, " ")
     .replace(/\s+/g, " ")
     .replace(/ ([,.)])/g, "$1")
     .replace(/\( /g, "(");
@@ -178,7 +178,7 @@ it("numbers only the rows the saved report order names, and says what the report
       { edits: {}, behind: { onto: "adopted", result: "empty" } },
     );
     Object.assign(set.config, { report_order: order });
-    return text(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body.replace(/<!--.*?-->/g, ""));
+    return text(withoutComments(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body));
   };
   expect(snapshotOf([])).not.toContain("Report item");
   expect(snapshotOf(["3"]).match(/Report item \d+/g)).toHaveLength(1);
@@ -203,7 +203,7 @@ it("heads a past year's list with its outcomes, and gives a closed row its outco
   Object.assign(at("2"), { origin: `Carried forward from #${at("1").number} (1), 2027` });
   const draw = (view: Partial<ListView>) => {
     listViews.set({ [set.id]: { ...LIST_VIEW, ...view } });
-    const html = render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body.replace(/<!--.*?-->/g, "");
+    const html = withoutComments(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body);
     listViews.set({});
     return html.replace(/\s+/g, " ");
   };

@@ -5,15 +5,11 @@ import { render } from "svelte/server";
 import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
 import { numberedSegments, projectNumbering } from "../core/structuralNumbering";
 import Redline from "./Redline.svelte";
+import { withoutComments, withoutTags } from "../test/html";
 
 type Props = { base: string[]; segments: Segment[] } & Record<string, unknown>;
-const html = (props: Props): string =>
-  render(Redline, { props: { mode: "redline", titles: {}, ...props } }).body.replace(/<!--.*?-->/g, "");
-const flat = (s: string) =>
-  s
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+const html = (props: Props): string => withoutComments(render(Redline, { props: { mode: "redline", titles: {}, ...props } }).body);
+const flat = (s: string) => withoutTags(s, " ").replace(/\s+/g, " ").trim();
 /** The words of each element named `tag`, in order. */
 const all = (page: string, tag: string): string[] =>
   [...page.matchAll(new RegExp(`<${tag}\\b[^>]*>(.*?)</${tag}>`, "gs"))].map((m) => flat(m[1]!));

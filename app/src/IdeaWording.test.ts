@@ -2,13 +2,13 @@ import { render } from "svelte/server";
 import { expect, it } from "vitest";
 import type { Placement } from "../core/ideaPlace";
 import IdeaWording from "./IdeaWording.svelte";
+import { withoutComments } from "../test/html";
 
 const front = '---\ntitle: "Bylaws"\nadopted: "2026"\n---\n';
 const base = `${front}# Bylaws\n\n## Seats\n\nTen seats.\n\n## Dues\n\nDues are owed.\n`;
 const text = base.replace("Ten", "Fifteen");
 const drawn = (placed: Placement, now: string) =>
-  render(IdeaWording, { props: { id: "i", now, placed } })
-    .body.replace(/<!--.*?-->/g, "")
+  withoutComments(render(IdeaWording, { props: { id: "i", now, placed } }).body)
     .replace(/<(?!\/?(ins|del)\b)[^>]*>/g, " ")
     .replace(/<(ins|del)[^>]*>/g, "<$1>")
     .replace(/\s+/g, " ")

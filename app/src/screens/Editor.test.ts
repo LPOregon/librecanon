@@ -9,23 +9,19 @@ import { session } from "../../core/session";
 import type { SetSnapshot, SnapProposal, Snapshot } from "../../core/snapshot";
 import { snapshot } from "../../core/state";
 import Editor from "./Editor.svelte";
+import { withoutComments, withoutTags } from "../../test/html";
 
 const OWNER = "a".repeat(64);
 const record = (): Snapshot => JSON.parse(readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot;
 const party = (): SetSnapshot => record().sets.find((s) => s.id === "birthday-party")!;
 const of = (set: SetSnapshot, id: string): SnapProposal => set.proposals.find((p) => p.id === id)!;
-const flat = (s: string) =>
-  s
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+const flat = (s: string) => withoutTags(s, " ").replace(/\s+/g, " ").trim();
 const html = (props: {
   set: SetSnapshot;
   proposal?: SnapProposal;
   parent?: SnapProposal;
   open: Record<string, unknown> & { passages: Seed[] };
-}): string => render(Editor, { props: { ...props, onClose: () => {} } }).body.replace(/<!--.*?-->/g, "");
+}): string => withoutComments(render(Editor, { props: { ...props, onClose: () => {} } }).body);
 /** The struck and added words of one part of the page. */
 const marked = (part: string) => [...part.matchAll(/<(ins|del)\b[^>]*>(.*?)<\/\1>/gs)].map((m) => flat(m[2]!)).join(" ");
 const stored = (entries: Record<string, unknown>) => {

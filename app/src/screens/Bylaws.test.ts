@@ -7,6 +7,7 @@ import { session } from "../../core/session";
 import type { SetSnapshot, Snapshot, SnapProposal } from "../../core/snapshot";
 import { route, snapshot } from "../../core/state";
 import Bylaws from "./Bylaws.svelte";
+import { withoutComments } from "../../test/html";
 
 const data = readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8");
 beforeEach(() => {
@@ -27,7 +28,7 @@ function draw(patch: (set: SetSnapshot) => void, id = "birthday-party", props: o
   const set = snap.sets.find((s) => s.id === id)!;
   patch(set);
   snapshot.set(snap);
-  return render(Bylaws, { props: { set, ...props } }).body.replace(/<!--.*?-->/g, "");
+  return withoutComments(render(Bylaws, { props: { set, ...props } }).body);
 }
 /** Two proposals on Sec. 1 of Article IV: #1 rewrites its paragraph, #2 adds a section after it. */
 function sectionAdded(set: SetSnapshot, words: Edit[2] = ["### Paying Late in Hardship", "", "The Board may give more time.", ""]) {

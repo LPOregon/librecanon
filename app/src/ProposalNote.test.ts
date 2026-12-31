@@ -6,6 +6,7 @@ import { session } from "../core/session";
 import type { SetSnapshot, Snapshot, SnapProposal } from "../core/snapshot";
 import { snapshot } from "../core/state";
 import ProposalNote from "./ProposalNote.svelte";
+import { withoutComments, withoutTags } from "../test/html";
 
 const data = readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8");
 const none = () => {};
@@ -26,31 +27,33 @@ function note(patch: (by: (id: string) => SnapProposal, set: SetSnapshot) => voi
   patch((x) => set.proposals.find((p) => p.id === x)!, set);
   snapshot.set(snap);
   const p = set.proposals.find((x) => x.id === id)!;
-  const html = render(ProposalNote, {
-    props: {
-      set,
-      p,
-      role: "member",
-      docId: "bylaws",
-      open,
-      hidden: false,
-      competes: [],
-      onToggle: none,
-      onHide: none,
-      barred: false,
-      waits: () => "",
-      owner: undefined,
-      writing: false,
-      quiet: false,
-      updated: false,
-      suggested: [],
-      ownComments,
-      onSuggestions: none,
-      onWrite: none,
-      toast: none,
-    },
-  }).body.replace(/<!--.*?-->/g, "");
-  return { html, words: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
+  const html = withoutComments(
+    render(ProposalNote, {
+      props: {
+        set,
+        p,
+        role: "member",
+        docId: "bylaws",
+        open,
+        hidden: false,
+        competes: [],
+        onToggle: none,
+        onHide: none,
+        barred: false,
+        waits: () => "",
+        owner: undefined,
+        writing: false,
+        quiet: false,
+        updated: false,
+        suggested: [],
+        ownComments,
+        onSuggestions: none,
+        onWrite: none,
+        toast: none,
+      },
+    }).body,
+  );
+  return { html, words: withoutTags(html, " ").replace(/\s+/g, " ") };
 }
 const amends = (p: SnapProposal, parent: string, title: string) =>
   Object.assign(p, { parentId: parent, status: "pending", title, edits: { bylaws: [[242, 242, [`${title}.`]]] } });
