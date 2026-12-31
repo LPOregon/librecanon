@@ -674,6 +674,7 @@
         {#if !hasFinal}<button
             type="button"
             class="btn is-wrap"
+            title={`Download ${entries.length ? "the recommended wording and an index of the other proposals and amendments" : "an index of proposals and amendments"}, without comments.`}
             aria-busy={downloading === "docx"}
             disabled={downloading === "zip"}
             onclick={() => downloadInterim("docx")}
@@ -683,12 +684,19 @@
         <button
           type="button"
           class="btn is-wrap"
+          title="Download the report with its comments, a data file of everything you can read, and a list of the files."
           aria-busy={downloading === "zip"}
           disabled={downloading === "docx"}
           onclick={() => downloadInterim("zip")}
         >
           Download full record (.zip)
         </button>
+        {#if !hasFinal}<a
+            href={hashFor({ kind: "set", set: set.id, filter: "pending" })}
+            title="Read the wording of proposals not in the interim report."
+          >
+            Pending proposals
+          </a>{/if}
       </p>
       {#if downloadError}
         <p class="notice no-print" role="alert">
@@ -697,14 +705,6 @@
             : "Couldn’t prepare the interim record. Try downloading it again."}
         </p>
       {/if}
-
-      {#if !hasFinal}<p class="meta no-print">
-          Interim report: {entries.length
-            ? "the recommended wording and an index of the other proposals and amendments"
-            : "an index of proposals and amendments"}, without comments. See
-          <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
-        </p>{/if}
-      <p class="meta no-print">Full record: the report with its comments, everything you can read as data, and a list of the files.</p>
     </div>
     {#if history.length}
       <section class="no-print group" aria-label="Published editions">
@@ -748,9 +748,6 @@
       </section>
     {/if}
 
-    {#if view === "report" && (entries.length || declined.length)}<p class="meta no-print">
-        Report: the recommended proposals in full. Those decided against or held over are listed at its end.
-      </p>{/if}
     {#if entries.length === 0 && !illustration}
       {#if view === "report"}
         {@render minorityReports()}

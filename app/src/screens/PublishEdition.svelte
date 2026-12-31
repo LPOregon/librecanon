@@ -257,7 +257,6 @@
       {@const reports = preview.payload.proposals.filter((p) => !recommended.includes(p.id))}
       {@const short = waitingForSigners(snapshot, set).filter(({ p }) => !recommended.includes(p.id))}
       <h3>Recommended proposals in report order</h3>
-      <p class="meta">The proposals the committee put in the Report and Notice.</p>
       <ol>
         {#each preview.payload.proposals.filter((p) => recommended.includes(p.id)) as p (p.id)}<li>#{p.id} {p.title}</li>{/each}
       </ol>
@@ -274,7 +273,9 @@
         </ul>
       {/if}
       {#if short.length}
-        <p class="help">Not printed as minority reports: {short.map(({ p, needs }) => `#${p.id} ${moreSigners(needs)}`).join(", ")}.</p>
+        <p class="help is-state">
+          Not printed as minority reports: {short.map(({ p, needs }) => `#${p.id} ${moreSigners(needs)}`).join(", ")}.
+        </p>
       {/if}
       {@const dated = reasonsBeforeChange(set)}
       {#if dated.length}

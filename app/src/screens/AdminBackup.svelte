@@ -187,14 +187,19 @@
   <p class="help">
     The backup holds everything, including names and unpublished work. The file is not encrypted: store it where only admins can read it.
   </p>
-  <p class="help">A large record can take a few minutes. Keep this page open: any change to the record meanwhile cancels the run.</p>
   <div class="actions">
-    <button class="btn" disabled={ctx.busy} aria-busy={backupRunning === "export"} onclick={() => void exportBackup()}>
+    <button
+      class="btn"
+      title="Download the whole site's record. A large one can take a few minutes."
+      disabled={ctx.busy}
+      aria-busy={backupRunning === "export"}
+      onclick={() => void exportBackup()}
+    >
       Export backup (.json.gz)
     </button>
     {#if backupRunning === "export"}<button class="btn is-plain" onclick={cancel}>Cancel</button>{/if}
   </div>
-  <p class="meta">To read the committee’s work, use “Download full record” on Reports.</p>
+  {#if backupRunning}<p class="help is-state">Keep this page open. Any change to the record cancels the run.</p>{/if}
   <div class="fields">
     <label class="field">
       Restore from a backup <input

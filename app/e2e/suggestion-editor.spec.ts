@@ -65,7 +65,7 @@ test("a phone can save a suggestion without scrolling, and the Suggest window of
   await expect(field).toBeFocused();
   const save = sheet.getByRole("button", { name: "Save suggested wording" });
   await expect(save).toBeInViewport({ ratio: 1 });
-  await expect(sheet.getByText("Saving it does not change the proposal or file an amendment.")).toBeVisible();
+  await expect(save).toHaveAttribute("title", "Save a suggestion only. The proposal does not change, and no amendment is filed.");
   // Amend sits with the page's actions, not in this window (SPEC §9).
   await expect(sheet.getByRole("button", { name: "Amend", exact: true })).toHaveCount(0);
   await field.fill("Send the notice electronically.");

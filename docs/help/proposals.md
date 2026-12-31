@@ -55,7 +55,7 @@ A selection is your own what-if; it changes nothing for anyone else and records 
 
 **Print** puts the proposals on paper, each with its author, its wording shown as a redline, and its reasons.
 If you have selected proposals, **Print** prints only those, and the button says how many; otherwise it prints every proposal in the list as filtered.
-**Committee ranking** appears when two or more proposals are recommended. Members and chairs can drag items or use the arrows in **My ranking**. To omit an item, press **Leave out** on its row or drag it below **Would leave out**, then save. Everyone on the committee and site admins can see your name and ranking. Missing items count as last place. Only items left out count toward **Would leave out**.
+**Committee ranking** appears when two or more proposals are recommended. Members and chairs can drag items or use the arrows in **My ranking**. To omit an item, press **Leave out** on its row or drag it below **Would leave out**, then save. Everyone on the committee and site admins can see your name and ranking. Missing items count as last place. Only items left out count toward **Would leave out**. An item you do not move counts where it stands.
 
 Report order is the order in which the committee considers and presents the recommended proposals. In **Set report order**, the chair or admin can choose **Sort by committee ranking**. Lower medians come first, then lower means. Items to ratify stay first. Adjust the draft and choose **Save** to apply it.
 
@@ -72,3 +72,7 @@ Printed pages, downloaded copies, and published editions keep what they held.
 
 Passage comments, suggested wording not yet filed, earlier drafts, and committee-only replies are read only by people with a current role on this committee, including later committees.
 Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone; the names of authors, commenters, voters, signers, and recorders are hidden from signed-in members too, except on passage comments and suggested wording).
+
+## Marks and selection
+On a row, the **Updated** mark goes when you open the proposal; new comments and wording stay marked until you read them.
+The chair's **Select recommended** ticks the open proposals the committee has recommended. It is off while there are none to select.

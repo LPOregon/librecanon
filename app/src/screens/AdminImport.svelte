@@ -75,31 +75,20 @@
 <section class="admin-section">
   <h3 id="admin-import" tabindex="-1">Import a set</h3>
   {#if ctx.isAdmin}
-    <p class="help">
-      Choose the set's <code>config.yml</code> together with every document file it lists. Importing a set that already exists replaces it.
-      To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone.
-    </p>
-  {:else if founded}
-    <p class="help">
-      To correct your import, choose <code>config.yml</code> (with the id <code>{founded.id}</code>) together with every document file it
-      lists, or alone to change only the configuration.
-    </p>
+    <p class="help">Importing a set that already exists replaces it.</p>
   {:else}
-    <p class="help">
-      Choose the set's <code>config.yml</code> together with every document file it lists. The set must be new; its id comes from
-      <code>config.yml</code> and cannot be changed afterwards.
-    </p>
+    <p class="help">The set's id comes from <code>config.yml</code> and cannot be changed afterwards.</p>
   {/if}
-  <p class="help">
-    No <code>config.yml</code> yet? <a href="starter-config.yml" download="config.yml">Download a starter config.yml</a> and replace the values
-    in capitals.
-  </p>
+  <p class="meta"><a href="starter-config.yml" download="config.yml">Download a starter config.yml</a></p>
   <div class="fields">
     <label class="field">
       Files <input
         class="input"
         type="file"
         multiple
+        title={founded && !ctx.isAdmin
+          ? `To correct your import, choose config.yml (with the id ${founded.id}) and every document file it lists, or config.yml alone to change only the configuration.`
+          : "Choose config.yml and every document file it lists, or config.yml alone to change only the configuration."}
         accept=".md,.txt,.yml,.yaml"
         bind:this={importInput}
         disabled={ctx.busy || ctx.blocked}

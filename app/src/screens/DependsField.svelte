@@ -15,11 +15,11 @@
   Depends on (optional)<input
     {id}
     maxlength="200"
+    placeholder="Only if #9 passes"
     aria-invalid={problem ? true : undefined}
     {readonly}
     {value}
     oninput={(e) => onInput(oneLine(e.currentTarget.value))}
   />
-  <span class="help">For example: Only if #9 passes.</span>
-  {#if problem}<span class="help">{problem}</span>{/if}
+  {#if problem}<span class="help is-state">{problem}</span>{/if}
 </label>

@@ -34,7 +34,7 @@
       {#if item.label}
         <a
           class:wording={item.section === "wording"}
-          title={item.section === "wording" || item.label.includes(" new ") ? "Since you last viewed this on this device" : undefined}
+          title={item.section === "wording" || item.label.includes(" new ") ? "New since you last saw it in this browser" : undefined}
           href={hashFor({ kind: "proposal", set, id, activity: item.section })}
           onclick={(event) => {
             if (onOpen && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {

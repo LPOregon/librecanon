@@ -140,9 +140,6 @@
     >
       Report explanation
     </h2>
-    <p class="meta no-print">
-      The author or the chair adds text; the chair accepts it, and the Report prints it. The voted wording does not change.
-    </p>
     {#each headings as heading (heading)}
       {@const used = applied.find((r) => r.heading === heading)}
       {@const mine = byHeading(heading)}

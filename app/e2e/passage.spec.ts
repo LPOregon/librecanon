@@ -290,7 +290,6 @@ test("the tick boxes are labelled with the place they change, and say what untic
   const editor = await openPropose(page, NOTICE("30", "mail"));
   for (const id of ["10", "11", "12"]) await tick(editor, id).check();
   await field(editor).fill((await field(editor).inputValue()).replace(NOTICE("30", "mail"), NOTICE("50", "email")));
-  await expect(review(editor).getByText("Untick a change to leave it out of this proposal.")).toBeVisible();
   await expect(review(editor).getByRole("list", { name: "Sec. 5. Meetings" })).toBeVisible();
   await expect(review(editor).getByText("Sec. 5. Meetings", { exact: true })).toBeVisible();
 });
@@ -1471,7 +1470,6 @@ for (const viewport of [
       await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
       await page.keyboard.type(" Proxies do not count.");
       const card = page.getByRole("region", { name: "Your change" });
-      await expect(card.getByText("Nothing is sent until you press Propose below.")).toBeVisible();
       const send = card.getByRole("button", { name: "Propose", exact: true });
       await expect(send).toBeInViewport({ ratio: 1 });
       const button = (await send.boundingBox())!;

@@ -303,11 +303,14 @@ sans 500 `--t-small`, radius `--r-1`.
 - Busy: label stays, a 14 px ring replaces the icon; the button keeps its width.
 - Verbs on buttons: “Combine 3 proposals”, “Post comment”, “Open the vote”. Never “OK”, “Submit”.
 
-**Explanatory text**, one presentation per kind:
+**Explanatory text**, one presentation per kind (section 10 says which lines may stand at all):
 - A warning before a write (a side effect, a count that turns the result round, wording filed meanwhile) is a `.notice`, with `role="alert"` when it appears in answer to a press. The question a press opens to confirm, and a confirmation sheet’s sentences on what the action itself does, are plain paragraphs above the buttons.
-- A line under a field is `.help` inside the `.field`.
-- A line that explains a control or a list, or says why something is off, is `.meta` on a screen, note or card and `p.help` in a sheet or form (the whole editor blocked: a plain paragraph at its top). A standing explanation has no `role`.
+- A standing hint is a bare `.help`, and every one is listed in `app/src/hints.json` with its kind (`hints.test.ts` fails on one that is not).
+- A line that reports where things stand (an error under a field, “required”, a result, a count, why a control is off, an empty list) is `.help.is-state` in a sheet, form or field and `.meta` on a screen, note or card. It has no entry in the list.
 - `.help` looks the same wherever it is: sans `--t-small` in `--ink-2`.
+- Everything else that explains a control is its `title`, drawn as the tooltip below, and a sentence on the screen’s “?” page.
+
+**Tooltip `.tip`**: one for the whole app, drawn by `src/tooltip.ts` from any element’s `title`; a component only writes `title`. `--ink` ground, `--paper` text, sans `--t-small`, radius `--r-1`, `--shadow`, at most 36ch wide, under the control (above when there is no room) and kept inside the window. It shows at once on keyboard focus and on a field a finger has tapped, and after 400 ms under the pointer. Under the pointer it goes when the pointer leaves; on focus it stays until focus leaves. A press, Escape, Enter or Space hides it, and so does typing in a field; a Tab to a control with a tooltip shows that one, also while the pointer rests on another; a scroll moves it with its control. A `title` that only repeats the element’s own words (a chip, a row’s title) shows only when those words are cut short. It is never the only place a thing is said: the “?” page says it too, since a button on a phone shows none. One or two sentences; no link or control inside.
 
 **Chip `.chip`**: `--t-micro`, sans 600, 22 px tall, radius `--r-1`, variants in section 3.
 Chips do not wrap internally and never exceed one line; long status labels truncate with an
@@ -318,7 +321,7 @@ titles align, and links to the proposal (no resting gold underline in rows; `--i
 
 **Field `.field`**: label above (sans 500 `--t-small`), control 40 px (44 touch), `--paper`
 ground (`--surface` in dark), `--line-strong` outline, radius `--r-1`; focus = `--focus` ring;
-help text below in `--ink-2`; error text below in `--danger` with the outline `--danger`, and
+a state line (`.help.is-state`: what the field needs, “required”) below in `--ink-2`; error text below in `--danger` with the outline `--danger`, and
 `aria-describedby`/`aria-invalid` set. `<select>` uses `appearance: base-select` where
 supported and the native control otherwise; never a hand-built listbox. Its list is drawn like a `.menu`, its chevron is the `down` icon, and a long option wraps.
 
@@ -565,7 +568,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   - Vote open: one button per outcome in the set's own words, then “Hold over” and plain “Close the vote” on their own line. An outcome replaces them with its
     form: “Decided on” and “Decided at or by”, the outcome in bold with “How did the committee decide?”, “Without objection” and “By consensus”, then “or counted:”
     with Yes, No and Abstain in a `.trio` and “Record count”, and plain “Back”.
-  - Decided: plain “Correct the record” when there is a count; then, beside it and all at the far end of the row, “Fold in” where it applies and plain “Reopen”; and a `.meta` line telling Reopen and Correct apart.
+  - Decided: plain “Correct the record” when there is a count; then, beside it and all at the far end of the row, “Fold in” where it applies and plain “Reopen”; Reopen and Correct are told apart by their tooltips.
     A corrected count that turns the result round shows a `.notice` that takes focus, and the button reads “Correct the count anyway”; only a press of it sends (the placement sheet does the same).
   - “Decided on” starts as today and “Decided at or by” empty; on the day a result was recorded in this visit, plain “Same as the last one: <manner>, <name>” fills the name and moves to the manner. “Close the vote” straight after a Reopen starts its reason with the reopening’s, to edit.
   - Waiting on an amendment: one sentence that links to its row, and no button.
@@ -587,7 +590,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   manner `.seg` (By consensus / Count / Roll call / Without objection), count and roll call, then the date (fields in the order a recorder speaks: what, how it was decided, the count, when). The
   date is checked before it is sent (`min` 2000-01-01, `max` today): a date outside that names its field with a `.error` under it, and the Worker's
   `bad-date` refusal says the same if a device clock disagrees. The footer carries one `.meta` line, tied to the button with `aria-describedby`,
-  naming the first thing that keeps “Record placement vote” off. One help line says yes is for the motion as put and the result is stated,
+  naming the first thing that keeps “Record placement vote” off. The tooltips of “Question as put” and “Result” say yes is for the motion as put and the result is stated,
   never worked out from the count. A **Placement** `.timeline` before Wording lists each vote. Each history entry with a count
   lists its corrections (“Count corrected to 8 yes, 3 no, 1 abstain · reason · source · by · when”) under the original count,
   and for the chair a quiet “Correct the count” on a placement vote opens a sheet with Count / Roll call, Reason and Source (both required) and the
@@ -598,7 +601,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   opens the editor sheet in `agree` mode: the item's own wording to type over, the selected changes for comparison only, no
   explanation, and, for the chair on an undecided item, the title and a “Committee agreement” fieldset (note, date) with one gold “Record agreed
   wording”. Anyone else, and anyone on a decided item, gets “Done” and nothing to record.
-  Under the step the stage zone shows the set's configured recommendation rule in one `.help` line while the vote is open or once it is decided, and nothing when none is
+  Under the step the stage zone shows the set's configured recommendation rule in one `.help.is-state` line while the vote is open or once it is decided, and nothing when none is
   configured. New term lists both committee rules and, where one is not configured, RONR’s default, labelled “Robert’s Rules default, if your bylaws adopt it”
   (SPEC §5). Quorum varies by organization and body: no fixed fraction or inferred quorum indicator. The recorder enters the outcome; a count never selects it.
 - **Draft, vote open, decided** (SPEC §5; decided 2026-11-14, reworded 2026-12-24, #182). On an unlocked draft the
@@ -725,7 +728,7 @@ Save produces one coherent text revision; a stale save keeps the entire draft an
 **Replace with** one-line fields, an **Ignore capitals** tick, **Find** and **Cancel**, a count, then `.tick-row`s under
 their headings (the hit struck and what replaces it inserted, as in a redline; in `<mark>` where it cannot be ticked or nothing replaces it, a row that cannot be ticked saying why) in a pane that scrolls on its own, and
 **Replace N places** under it. With **Replace with** empty the rows are plain buttons that open their passage. After
-replacing the card closes and a `p.help` line says what was done, with a plain **Undo** that takes focus.
+replacing the card closes and a `p.help.is-state` line says what was done, with a plain **Undo** that takes focus.
 
 **In place (Text)** (SPEC §9, decided 2026-11-29; #25). Over several paragraphs, from “Change
 this” or from “Open in the full editor”, Text
@@ -834,8 +837,8 @@ wording, unresolved blanks and candidate lists regardless of the reader’s what
 
 Under the live draft, Reports has two plain buttons: “Download interim report (.docx)” and “Download full record (.zip)”
 (the report as Markdown, everything the current reader can read as one JSON file, and a manifest), each explained in its
-own `.meta` line, which starts with its name and says whether it holds the comments: the Word report leaves them out, the
-full record keeps them. Label that report “Interim and unofficial”. Show attribution
+tooltip, which says whether it holds the comments: the Word report leaves them out, the
+full record keeps them. A plain “Pending proposals” link follows them while no Final is published. Label that report “Interim and unofficial”. Show attribution
 as supplied by the authorized record. On a redacted instance, free prose can still name
 people. Keep the full instance backup in Admin.
 
@@ -897,11 +900,9 @@ Motion explains a change of state; it never entertains. All durations and curves
   here; try again.”
 - Sentence case, no exclamation marks, no “please”, no “successfully”.
 - Counts are exact and agree in number (“1 proposal”, “3 proposals”).
-- A `.help` line earns its place: it warns of what the action does or who will read what is typed, says what
-  a field needs or why a control is off, or reports where things stand. A definition (“A blank is…”) or a
-  comparison of two controls goes to the “?” page, with a `title` tooltip on the control where its name is
-  not enough (`SPEC.md` §18). Never a tooltip alone: a phone shows none.
-  How to use a control is never a standing line: it goes where its result would show (an empty state) or on the “?” page.
+- **Standing hints are kept to a short list.** Plain explanatory text on a screen reads as clutter, so a line stands only when it is one of three kinds: it warns what the action cannot undo, freezes or removes (`consequence`); it says who will read what is typed or downloaded (`readers`); or it parts the one pair of actions people have confused, Suggest wording and Amend in the menu on selected words (`choice`). Each is a bare `.help` listed in `app/src/hints.json`; adding one needs the operator’s yes.
+  What a thing is, how to use a control, an example value, how two controls differ: the control’s `title` (the tooltip) and the “?” page, never a line. An example value may be a `placeholder`.
+  A line that reports where things stand is not a hint (`.help.is-state`, `.meta`): an error, a result, a count, why a control is off, what a just-made choice did. It appears with the state and goes with it; a state line that is always there is a hint.
   Nothing is said twice on one screen.
 - Dates: “12 Nov 2026”; relative (“3 days ago”) only for the last week.
 - No line starts with “·”: a dot between facts holds the words on both sides (`DOT`, `unbroken` in `core/format.ts`), and a date, “Art. III” and “§4”
@@ -973,4 +974,5 @@ Review checklist (builder first, then the reviewer):
 - [ ] Keyboard: tab order follows reading order, focus ring always visible, Esc closes overlays, focus returns.
 - [ ] Loading, empty, error and long-content states exist and were looked at (a 140-character title, 0 proposals, 60 proposals).
 - [ ] Reduced motion honoured; no layout shift on load.
+- [ ] No new standing hint: explanation is in a `title` and on the “?” page; `npm test` passes `hints.test.ts` without a new entry in `hints.json`.
 - [ ] Check the screen against every prohibition in §11.

@@ -148,8 +148,8 @@
         hasPhrase = !!selector && selector.selectionEnd > selector.selectionStart;
       }}></textarea>
   </label>
-  <p class="help">Highlight a phrase, or use Shift and the arrow keys.</p>
   <button type="button" class="btn" onclick={choosePhrase} disabled={!hasPhrase}>Use selected wording</button>
+  {#if !hasPhrase}<p class="help is-state">Highlight a phrase first, or use Shift and the arrow keys.</p>{/if}
   <button type="button" class="btn" onclick={() => onChoose({ start: block.start, end: block.end })}>Use whole passage</button>
   <button type="button" class="btn is-plain" onclick={() => void back()}>Back to passage results</button>
 {:else}

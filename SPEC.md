@@ -2887,15 +2887,13 @@ proposal page have it.
 
 Under the field, in the text column, the card **Your change** shows:
 
-- a first line saying that nothing is sent before the button is pressed, and naming the button (“Nothing is
-  sent until you press Propose below.”);
 - the old and new wording, once they differ, and only the sentences that changed;
 - which open proposals the words compete with;
 - the title the app wrote (place, then “old” to “new”; editable). A title of 100 or more characters says how
   much of the 120 it uses, here and in the full editor;
 - one line above the send button saying what it does: “This goes to Joel Park as suggested wording. #W changes
   only if they accept it.”, “This is filed as an amendment for the committee to decide.” or “This changes #W
-  itself.”; once something is typed, “Kept on this device until you send or discard it.”; and an optional
+  itself.”; and an optional
   **Why?**, which keeps its paragraphs, filed under the template’s first required heading, else its first. The
   full editor and the filing form label that field **Why?** too; reports and exports keep the heading;
 - **Propose** (for an alternate or non-voting member **Suggest**, below), and **Open in the full editor**,
@@ -6246,14 +6244,18 @@ ahead, and the dialog renews it when the record is reviewed again.
   out of band, in the committee's meetings (debate, the vote itself, rulings), with the app only recording the
   result.
 - **Help is available but should not be needed to operate the interface** (decided 2026-11-19; #14). Each screen,
-  control, disabled state and stage explains itself in place. The "?" pages stay on every screen for what the
+  control, disabled state and stage explains itself in place: by its name, its state and its tooltip, not by a
+  standing line (below). The "?" pages stay on every screen for what the
   interface cannot show: the meeting and convention boundary above, scope-of-notice limits and publishing choices.
-- **A line of help stays on the screen only when the person needs it to act** (decided 2026-12-25): it warns of
-  what the action does (what it freezes, removes or cannot undo, and who will read what is typed), says what a
-  field needs or why a control is off, or reports where things stand. A line that only says what a thing is, or how
-  two controls differ, goes to that screen's "?" page; where a control's name is not enough, the control also
-  carries the short version as a `title` tooltip. A tooltip is an extra and never the only place something is said:
-  a phone shows none.
+- **Standing hints are kept to a short list** (decided 2026-12-31, replacing the rule of 2026-12-25, which let too
+  many lines stand). A line of plain explanation stays on a screen only when it warns what the action cannot undo,
+  freezes or removes, says who will read what is typed or downloaded, or parts Suggest wording from Amend in the menu
+  on selected words (§9). Each such line is listed in `app/src/hints.json` with its kind, and `hints.test.ts` fails on
+  one that is not listed. What a thing is, how a control is used and how two controls differ are said by the
+  control's `title` and on that screen's "?" page. The app draws every `title` as its own tooltip (`src/tooltip.ts`):
+  at once on keyboard focus and on a tapped field, after a short wait under the pointer. A button on a phone shows
+  none, so the "?" page always says it too. A line that reports where things stand (an error, a result, a count, why
+  a control is off) is not a hint and is not listed.
 - **No videos** (decided 2026-12-10, #16): the screens still change, the "?" pages and the `/demo/` sample cover the
   need, and the Playwright suites are the end-to-end tests.
 

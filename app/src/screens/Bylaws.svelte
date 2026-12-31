@@ -1935,7 +1935,7 @@
         {/if}
         {#if !edit}
           <div class="toolbar no-print">
-            {#if meeting}<p class="meta">Meeting in progress. The bar at the bottom walks through what is left to decide.</p>
+            {#if meeting}<p class="meta">Meeting in progress.</p>
             {:else}
               <Seg
                 label="What to show"

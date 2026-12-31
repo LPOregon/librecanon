@@ -131,7 +131,8 @@
       maxlength="200"
       value={to}
       aria-invalid={problem ? true : undefined}
-      aria-describedby={problem ? `${id}-problem` : `${id}-empty`}
+      aria-describedby={problem ? `${id}-problem` : undefined}
+      title="Leave it empty to only find."
       onpaste={(e) => pastePlain(e, true)}
       oninput={(e) => {
         to = visible(e.currentTarget);
@@ -140,8 +141,7 @@
       onkeydown={onEnter}
     />
   </label>
-  {#if problem}<span class="help" id={`${id}-problem`}>{problem}</span>
-  {:else}<span class="help" id={`${id}-empty`}>Leave it empty to only find.</span>{/if}
+  {#if problem}<span class="help is-state" id={`${id}-problem`}>{problem}</span>{/if}
   <label class="tick-row">
     <input
       class="check"
@@ -160,15 +160,17 @@
   </div>
   <!-- There from the start, so that what comes into it is announced. -->
   <div role="status">
-    {#if asked}<p class="help">{rows.length ? `${places(rows.length)} found.` : "No places found."}</p>{/if}
-    {#if reread}<p class="help">The wording changed since this list was made. It has been read again: check it, then replace.</p>{/if}
+    {#if asked}<p class="help is-state">{rows.length ? `${places(rows.length)} found.` : "No places found."}</p>{/if}
+    {#if reread}<p class="help is-state">
+        The wording changed since this list was made. It has been read again: check it, then replace.
+      </p>{/if}
   </div>
   {#if rows.length}
     <div class="editor-preview-pane editor-found">
       {#each groups as group, g (group.rows[0]!.id)}
         {#if manyDocs && groups[g - 1]?.doc !== group.doc}<p class="label editor-doc">{titleOf(group.doc)}</p>{/if}
         <fieldset>
-          <legend class="help">{group.under || titleOf(group.doc)}</legend>
+          <legend class="help is-state">{group.under || titleOf(group.doc)}</legend>
           {#each group.rows as row (row.id)}
             {#if !finding}
               <label class="tick-row">
@@ -180,7 +182,9 @@
                   onchange={(e) => tickRow(row.id, e.currentTarget.checked)}
                 />
                 <span>
-                  {@render words(row, row.why || !asked ? undefined : inPlace(row, asked))}{#if row.why}<span class="help editor-why">
+                  {@render words(row, row.why || !asked ? undefined : inPlace(row, asked))}{#if row.why}<span
+                      class="help is-state editor-why"
+                    >
                       {row.why}
                     </span>{/if}
                 </span>
@@ -193,7 +197,7 @@
               {:else}
                 <span>{@render words(row)}</span>
               {/if}
-              {#if row.why}<span class="help">{row.why}</span>{/if}
+              {#if row.why}<span class="help is-state">{row.why}</span>{/if}
             {/if}
           {/each}
         </fieldset>

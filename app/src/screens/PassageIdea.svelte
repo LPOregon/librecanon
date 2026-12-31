@@ -294,7 +294,7 @@
     {#if canFileNow}
       <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(found)}>File proposal</button>
     {:else if !held.canFile && !found.resolvedAt && placed?.draft.changes.length && !outdatedDraft}
-      <p class="help">Not filed. The chair can file this as a proposal.</p>
+      <p class="help is-state">Not filed. The chair can file this as a proposal.</p>
     {/if}
   {/if}
 {/snippet}
@@ -337,7 +337,7 @@
         {#if !ownWords}<h2>Comment</h2>{/if}
         <article class="comment">
           <blockquote><Markdown text={threadQuote(idea)} minHeading={ownWords ? 2 : 3} /></blockquote>
-          {#if passageChanged}<p class="help">This passage is from an earlier adopted text.</p>{/if}
+          {#if passageChanged}<p class="help is-state">This passage is from an earlier adopted text.</p>{/if}
           <Markdown text={idea.question} minHeading={ownWords ? 2 : 3} />
           {#if !idea.draft.changes.length}
             {#each idea.draft.sections.filter((s) => s.text.trim()) as part (part.heading)}
@@ -450,7 +450,7 @@
               bind:value={fileSections[i]!.text}></textarea>
           </label>
         {/each}
-        {#if owed.length || !fileTitle.trim()}<p class="help">
+        {#if owed.length || !fileTitle.trim()}<p class="help is-state">
             Add {[...(fileTitle.trim() ? [] : ["a title"]), ...owed.map((h) => reasonLabel(set, h))].join(", ")}.
           </p>{/if}
         {#if filing.draft.condition}<p class="meta"><DependsLine {set} line={filing.draft.condition} /></p>{/if}

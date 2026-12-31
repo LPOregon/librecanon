@@ -277,7 +277,7 @@
         {/each}
       </ol>
     {/if}
-    <p class="what" tabindex="-1" title={item && `#${item.id}${amends}, ${item.author}: ${item.title}`} bind:this={head}>
+    <p class="what" tabindex="-1" title={item && `#${item.id}${amends ? `${amends},` : ""} ${item.author}: ${item.title}`} bind:this={head}>
       {#if item}
         <!-- What it amends comes first: where the line is cut, only the end of the title goes. -->
         <b class="id">#{item.id}</b>{amends ? `${amends},` : ""}

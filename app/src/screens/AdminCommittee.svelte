@@ -160,11 +160,10 @@
 
 <section class="admin-section">
   <h3 id="admin-committee" tabindex="-1">Committee settings</h3>
-  <p class="help">
-    {#if ctx.isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it
-      does not set the rule.{:else if mayDate}You can change the date of the adopting meeting. Only an admin can change the rest.{:else}Only
-      an admin can change these; ask one if they need to change.{/if}
-  </p>
+  {#if !ctx.isAdmin}<p class="help is-state">
+      {#if mayDate}You can change the date of the adopting meeting. Only an admin can change the rest.{:else}Only an admin can change these;
+        ask one if they need to change.{/if}
+    </p>{/if}
   <div class="fields" oninput={ctx.unmark} onchange={ctx.unmark}>
     <label class="field">
       Cycle <input
@@ -175,13 +174,11 @@
         oninput={(e) => (cycle = e.currentTarget.value)}
       />{@render why("committee-cycle")}
     </label>
-    <p class="help">
-      The meeting's name and date go together. Once set, each undecided proposal shows them as its next step, until the date passes.
-    </p>
     <label class="field">
       Adopting meeting: name <input
         class="input"
         {...ctx.fa("committee-conv-name")}
+        title="Goes with the date. Until that date passes, each undecided proposal shows the meeting as its next step."
         value={convName}
         readonly={!ctx.isAdmin}
         oninput={(e) => (convName = e.currentTarget.value)}
@@ -191,6 +188,7 @@
       Adopting meeting: date <input
         class="input"
         {...ctx.fa("committee-conv-date")}
+        title="Until this date passes, each undecided proposal shows the meeting as its next step."
         type="date"
         value={convDate}
         readonly={!ctx.isAdmin && !mayDate}
@@ -237,21 +235,22 @@
     </div>{/if}
   {@render report("committee")}
   {#if committeeConflict}<p>
-      <button type="button" class="btn is-plain" disabled={ctx.busy} onclick={() => void loadCurrentCommittee()}>
+      <button
+        type="button"
+        class="btn is-plain"
+        title="Replace what you typed with what is saved now."
+        disabled={ctx.busy}
+        onclick={() => void loadCurrentCommittee()}
+      >
         Load the current settings
-      </button> <span class="help">Your typing is kept until you do.</span>
+      </button>
     </p>{/if}
   <h4>Statuses</h4>
-  <p class="help">
-    Changing a status during a cycle affects proposals that already have it, so statuses change only by importing the set's <code>
-      config.yml
-    </code>.
-  </p>
   <ul class="statuses">
     {#each set?.config.statuses ?? [] as st (st.id)}
       <li>
         <strong>{st.label}</strong>
-        <span class="help">
+        <span class="help is-state">
           for {st.applies_to.join(" and ")}{#each MEANINGS.filter(([k]) => st[k]) as [, m] (m)}; {m}{/each}; recorded by {recorders(
             st,
           ).includes("member")

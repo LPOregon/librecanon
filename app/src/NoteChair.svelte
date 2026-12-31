@@ -582,7 +582,6 @@
     }}
   >
     {#if which === "hold"}
-      {#if meeting}<p class="meta">Items left undecided are on the next meeting's agenda without being held over.</p>{/if}
       <label class="field">
         <span>Hold over until</span>
         <input
@@ -622,11 +621,10 @@
           autocomplete="off"
           bind:value={source}
           aria-invalid={!!sourceError}
-          aria-describedby="{uid}-source"
+          aria-describedby={sourceError ? `${uid}-source` : undefined}
+          title="The minutes or a ballot sheet, for example."
         />
-        <span class={sourceError ? "error" : "help"} id="{uid}-source" aria-hidden="true">
-          {sourceError ?? "Such as the minutes or a ballot sheet."}
-        </span>
+        {#if sourceError}<span class="error" id="{uid}-source" aria-hidden="true">{sourceError}</span>{/if}
       </label>
     {/if}
     {#if which === "correct" && confirming}
@@ -660,6 +658,12 @@
     type="button"
     class="btn"
     class:is-plain={which !== "hold"}
+    title={{
+      reopen: "Put the question back to the committee.",
+      correct: "Fix a count that was copied wrongly. It decides nothing.",
+      hold: "Put it off to a later day without deciding it.",
+      close: "Let the author change the wording again, without a decision.",
+    }[which]}
     data-opens={which}
     disabled={off}
     onclick={() => {
@@ -770,7 +774,7 @@
         {/if}
       </div>
       {#if !meeting}
-        <p class="meta">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
+        <p class="help">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
       {/if}
     {:else if step.kind === "open"}
       {#if otherItem && step.outcomes.length}<p class="meta">This is #{p.id}, not the item in the bar.</p>{/if}
@@ -934,15 +938,12 @@
           {@render opens("reopen", "Reopen")}
         </span>
       </div>
-      {#if step.count && !meeting}
-        <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
-      {/if}
     {/if}
     {#if meeting && form === null && amendable(set, p)}
       <a
         class="btn is-plain"
         aria-label="Propose another version"
-        title="A separate proposal for the same passage. The committee chooses between them."
+        title="Go to the proposal's page to offer other wording for the same passage."
         href={hashFor({ kind: "proposal", set: set.id, id: p.id })}
       >
         Another version

@@ -116,10 +116,6 @@ it("warns beside a typed title that still says what the wording no longer does",
   expect(card("edit", { save: true }, "member")).not.toContain("The title still says");
 });
 
-it("says how long the words are kept once there are any", () => {
-  expect(card("edit", { save: true }, "member")).toContain("Kept on this device until you send or discard it.");
-});
-
 it("draws a list one item a line", () => {
   const text = "Batteries:\n• Only at the outlets.\n• Never overnight.";
   card("new", {}, "member", "private", { target: null, text });

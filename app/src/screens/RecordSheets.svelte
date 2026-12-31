@@ -155,7 +155,7 @@
     {:else if moved}<p class="notice">
         {form === "title" ? "The title changed" : "An outcome was recorded"} while this was open. It is now “{stands}”.
       </p>
-    {:else if restored && text !== stands}<p class="help">
+    {:else if restored && text !== stands}<p class="help is-state">
         These are the words you typed before.{stands ? ` On the record: “${stands}”.` : ""}
       </p>{/if}
   </div>
@@ -168,16 +168,13 @@
           maxlength={PROPOSAL_LIMITS.title}
           readonly={busy}
           value={words}
+          title={`Only the title changes${isDecided(set, proposal) ? ": the wording and the decision stay" : ""}. The old one stays in History, and an edition already published keeps it.`}
           onkeydown={noBreak}
           oninput={(e) => type(typedTitle(e.currentTarget))}></textarea>
       </label>
       <div role="status">
         {#if warning}<p class="notice">{warning}</p>{/if}
       </div>
-      <p class="help">
-        Only the title changes{isDecided(set, proposal) ? ": the wording and the decision stay" : ""}. The old one stays in History, and an
-        edition already published keeps it.
-      </p>
     {:else}
       <label class="field">
         What became of it<input

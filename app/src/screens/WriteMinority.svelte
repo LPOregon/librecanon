@@ -202,7 +202,7 @@
       <label><input type="radio" name={`${uid}-asks`} value="keep" bind:group={asks} /> Keep the text as it is</label>
       <label><input type="radio" name={`${uid}-asks`} value="other" bind:group={asks} /> Other wording</label>
       {#if mayAdopt}<label><input type="radio" name={`${uid}-asks`} value="adopt" bind:group={asks} /> Adopt #{chosen}</label>{/if}
-      {#if notRecommended && answered[0]}<p class="help">
+      {#if notRecommended && answered[0]}<p class="help is-state">
           Adopt #{chosen} is not offered: #{answered[0].id} already answers this decision.
         </p>{/if}
     </fieldset>
@@ -220,7 +220,7 @@
         {@const problem = tried && missing.includes(heading)}
         <label class="field" for={`${uid}-${i}`}>
           <span>
-            {reasonLabel(set, heading)}{#if set.config.template[i]?.required}{" "}<span class="help">required</span>{/if}
+            {reasonLabel(set, heading)}{#if set.config.template[i]?.required}{" "}<span class="help is-state">required</span>{/if}
           </span>
           <textarea
             id={`${uid}-${i}`}
@@ -231,7 +231,7 @@
             aria-invalid={problem ? true : undefined}
             aria-describedby={problem ? `${uid}-${i}-error` : undefined}
             oninput={(e) => (texts[heading] = e.currentTarget.value)}></textarea>
-          {#if problem}<span class="help" id={`${uid}-${i}-error`}>Fill this in to file the report.</span>{/if}
+          {#if problem}<span class="help is-state" id={`${uid}-${i}-error`}>Fill this in to file the report.</span>{/if}
         </label>
       {/each}
     {:else if asks === "other"}

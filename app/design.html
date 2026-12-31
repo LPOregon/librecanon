@@ -10,6 +10,8 @@
       import "./src/fonts.css";
       import "./src/tokens.css";
       import "./src/ui.css";
+      import { installTooltip } from "./src/tooltip";
+      installTooltip();
     </script>
     <style>
       /* Page-only scaffolding; nothing here is part of the system. */
@@ -356,7 +358,7 @@
             <label class="field" style="max-width: 60ch">
               Add a comment
               <textarea rows="3"></textarea>
-              <span class="help">Comments are part of the permanent record.</span>
+              <span class="help">Only people on the committee will see this, with your name.</span>
             </label>
             <p><button class="btn">Post comment</button></p>
           </div>
@@ -368,7 +370,6 @@
                 <div class="toolbar">
                   <button type="button" class="btn is-plain">Reopen</button><button type="button" class="btn is-plain">Correct the record</button>
                 </div>
-                <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
               </div>
             </section>
             <section class="zone" aria-label="Take part and read">
@@ -692,7 +693,6 @@ Fifteen members in good standing are a quorum.</textarea>
                       <div class="toolbar">
                         <button type="button" class="btn is-plain">Reopen</button><button type="button" class="btn is-plain">Correct the record</button>
                       </div>
-                      <p class="meta">Reopen puts the question back to the committee. Correct the record fixes a miscopied count and decides nothing.</p>
                     </div>
                   </div>
                 </div>
@@ -853,7 +853,7 @@ Fifteen members in good standing are a quorum.</textarea>
         <span class="label">Fields</span>
         <div style="display: grid; gap: var(--s-4); max-width: 28rem">
           <label class="field">Title<input type="text" value="Raise the quorum for special conventions" /></label>
-          <label class="field">Section<select><option>Art. V §2</option></select><span class="help">Where the change begins.</span></label>
+          <label class="field">Section<select><option>Art. V §2</option></select></label>
           <label class="field">New text<textarea class="is-rule" rows="3">A quorum is thirty members.</textarea></label>
           <label class="field">Email<input type="email" value="not-an-address" aria-invalid="true" /><span class="error">Enter the address the committee has on file.</span></label>
         </div>
@@ -931,17 +931,17 @@ Fifteen members in good standing are a quorum.</textarea>
             <section class="editor-compare" aria-labelledby="demo-compare"><span class="label" id="demo-compare">With selected proposals</span><p class="meta">Changes from your wording, #4.2.</p><div class="doc"><p>The committee meets <ins>every other</ins> month.</p></div></section>
             <ul class="editor-updates"><li><p>Using revision 1 of #4.2. Revision 2 is available. <button class="btn is-plain" type="button" aria-expanded="false">Review the new wording of #4.2</button></p></li></ul>
             <div class="editor-actions"><button class="btn">Add another change</button><button class="btn">Make a blank</button><button class="btn is-plain">Replace throughout</button></div>
-            <p class="help"><span>Replaced 3 times in 2 passages.</span> <button type="button" class="btn is-plain">Undo</button></p>
+            <p class="help is-state"><span>Replaced 3 times in 2 passages.</span> <button type="button" class="btn is-plain">Undo</button></p>
             <div class="editor-card" role="group" aria-label="Replace throughout">
               <label class="field">Find<input value="Chairman" /></label>
               <label class="field">Replace with<input value="Chair" /></label>
-              <span class="help">Leave it empty to only find.</span>
+
               <label class="tick-row"><input class="check" type="checkbox" /> Ignore capitals</label>
               <div class="editor-actions"><button class="btn">Find</button><button class="btn is-plain">Cancel</button></div>
-              <p class="help">2 places found.</p>
-              <div class="editor-preview-pane editor-found"><fieldset><legend class="help">Section 1. Schedule</legend>
+              <p class="help is-state">2 places found.</p>
+              <div class="editor-preview-pane editor-found"><fieldset><legend class="help is-state">Section 1. Schedule</legend>
                 <label class="tick-row"><input class="check" type="checkbox" checked /> <span>The <del>Chairman</del> <ins>Chair</ins> calls each meeting.</span></label>
-                <label class="tick-row"><input class="check" type="checkbox" disabled /> <span>The <mark>Chairman</mark> votes last.<span class="help editor-why">Other unsent words of yours are kept here. Open or discard them first.</span></span></label>
+                <label class="tick-row"><input class="check" type="checkbox" disabled /> <span>The <mark>Chairman</mark> votes last.<span class="help is-state editor-why">Other unsent words of yours are kept here. Open or discard them first.</span></span></label>
               </fieldset></div>
               <div class="editor-actions"><button class="btn">Replace 1 place</button></div>
             </div>
@@ -956,9 +956,9 @@ Fifteen members in good standing are a quorum.</textarea>
             <details class="cited no-print"><summary>Cited in 2 other places</summary><ul><li><span class="label">Art. IX §4</span><span>Every disciplinary case under Article V, Section 1;</span><button type="button" class="btn is-plain" aria-label="Add another change: Art. IX §4">Add another change</button></li><li><span class="label">Art. X §2</span><span>Notice is given as Article V provides.</span><button type="button" class="btn is-plain" aria-label="Add another change: Art. X §2">Add another change</button></li></ul></details>
             <div class="editor-preview"><span class="label">Preview of this proposal</span><div class="editor-scope"><button class="btn is-plain" type="button" aria-pressed="true">Show affected section</button><button class="btn is-plain" type="button">Show full article</button><button class="btn is-plain" type="button">Show full document</button></div><div class="editor-preview-pane"><p class="editor-preview-notice">No changes yet.</p><div class="doc"><h2>Article V. Meetings</h2><h3>Section 1. Schedule</h3><p data-para="3-4"><span class="line" data-line="3">The committee meets each month.</span></p></div></div></div>
             <label class="field">Title<input></label>
-            <label class="field">Reason <span class="help" aria-hidden="true">required</span><textarea rows="3"></textarea></label>
+            <label class="field">Reason <span class="help is-state" aria-hidden="true">required</span><textarea rows="3"></textarea></label>
             <details><summary>Rationale for the cost</summary><label class="field">Rationale for the cost<textarea rows="3"></textarea></label></details>
-            <details><summary>Blanks</summary><p class="help">A blank lets the convention choose between options. Use Make a blank in the wording.</p></details>
+            <details><summary>Blanks</summary><p class="help is-state">None yet. Select the words and use Make a blank.</p></details>
           </section></div>
           <footer><div class="editor-footer"><p>Your name and this wording become part of the permanent record.</p><div class="editor-actions"><button class="btn is-plain" onclick="this.closest('dialog').close()">Cancel</button><button class="btn is-primary">Propose</button></div></div></footer>
         </dialog>
@@ -972,7 +972,7 @@ Fifteen members in good standing are a quorum.</textarea>
           <section class="editor" aria-label="Proposal editor">
             <p class="editor-context">Example bylaws</p>
             <label class="field" for="demo-in-place-wording">Your wording<textarea id="demo-in-place-wording" class="is-rule" rows="4">The committee meets every other month.</textarea></label>
-            <p role="status" class="help">Pasted as plain text. Check the paragraph breaks.</p>
+            <p role="status" class="help is-state">Pasted as plain text. Check the paragraph breaks.</p>
             <div class="editor-preview"><span class="label">Preview of this proposal</span><div class="editor-preview-pane"><div class="doc"><p>The committee meets <del>each</del> <ins>every other</ins> month.</p></div></div></div>
           </section>
           <div class="editor-footer"><p>Your name and this wording become part of the permanent record.</p><div class="editor-actions"><button class="btn is-plain">Cancel</button><button class="btn is-primary">Propose</button></div></div>

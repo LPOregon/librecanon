@@ -690,9 +690,6 @@
   {#each altWarnings as w, i (i)}
     <p class="notice">{w}</p>
   {/each}
-  {#if Object.values(blanks).some((b) => Object.keys(b).length)}<p class="help">
-      Choose a value from the list in the wording to see the text filled in.
-    </p>{/if}
   {#if citationsPaused}
     <p class="notice">
       Citations to {setUnitWords(set.config.documents).sub}s that renumber are not checked while a document's numbering is unresolved (a

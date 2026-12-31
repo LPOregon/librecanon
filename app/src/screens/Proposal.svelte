@@ -569,7 +569,13 @@
     if (offers.has("edit") && updatable) list.unshift(edit);
     else if (offers.has("edit") && !ownDraft) list.push(edit);
     if (offers.has("title")) list.push({ label: "Change title", run: () => recordSheets?.open("title") });
-    if (offers.has("status")) list.push({ id: "status", label: "Set status", run: () => decisionSheets?.openStatus() });
+    if (offers.has("status"))
+      list.push({
+        id: "status",
+        label: "Set status",
+        title: "Mark where the proposal stands. It records no decision.",
+        run: () => decisionSheets?.openStatus(),
+      });
     if (offers.has("place")) list.push({ label: "Record a placement vote", run: () => decisionSheets?.openPlacement() });
     if (offers.has("relate")) list.push({ label: "Competing versions", run: () => decisionSheets?.openAlternatives() });
     if (offers.has("withdraw"))
@@ -1211,12 +1217,7 @@
         {/if}
         {#if updatedOnOpen?.id === proposal.id}
           <span>
-            <span
-              class="chip"
-              title="Changed since you last saw it in this browser. Opening it clears this mark; new comments and wording stay marked until you read them."
-            >
-              Updated
-            </span>
+            <span class="chip" title="Changed since you last saw it in this browser"> Updated </span>
             {updatedOnOpen.words}
           </span>
         {/if}
@@ -1391,9 +1392,6 @@
             bind:value={comparison}
           />
         {/if}
-        {#if displayDocs.length > 0 && Object.keys(proposal.blanks ?? {}).length}<p class="help">
-            Choose a value from the list in the wording to see the text filled in.
-          </p>{/if}
         {#if isNoChange(proposal)}
           <section>
             <h2>Wording</h2>
@@ -1793,7 +1791,7 @@
             {@const g = guidanceOf(set)[0]}
             {@const basis = g?.rule?.basis ? ` (${g.rule.basis})` : ""}
             {#if g?.rule && !g.isDefault}
-              <p class="help">{g.title}: {g.rule.label}{basis}.</p>
+              <p class="help is-state">{g.title}: {g.rule.label}{basis}.</p>
             {/if}
           {/if}
         </section>

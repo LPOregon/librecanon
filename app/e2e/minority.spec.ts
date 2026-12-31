@@ -41,7 +41,6 @@ test("a member declares a proposal the minority report for a decided one, with a
   const sheet = page.getByRole("dialog");
   // Anyone may declare anyone's proposal (SPEC §5), so the sheet says whose this is.
   await expect(sheet.getByText("Alex Writer wrote #2.")).toBeVisible();
-  await expect(sheet.getByText("The list holds decided proposals that are open and are not minority reports themselves.")).toBeVisible();
   // #1 is not a rival of #2, so nothing is picked for the member.
   await expect(sheet.getByRole("button", { name: /^Decision answered/ })).toHaveText(/Choose a decision/);
   await expect(sheet.getByRole("button", { name: "Declare", exact: true })).toBeDisabled();

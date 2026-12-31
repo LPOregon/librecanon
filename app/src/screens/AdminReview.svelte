@@ -150,11 +150,11 @@
     <h3 id="admin-review" tabindex="-1">Machine review</h3>
     <p class="help">
       Sends proposal wording and the adopted text it changes to a language-model service, and shows its reply to the committee as
-      suggestions. It never changes anything. Off by default.
+      suggestions.
     </p>
     {#if reviewState === "failed"}<p role="alert">The machine review settings could not be loaded. Reload to try again.</p>{/if}
     {#if !review}
-      {#if reviewState === "loading"}<p class="help">Loading the machine review settings…</p>{/if}
+      {#if reviewState === "loading"}<p class="help is-state">Loading the machine review settings…</p>{/if}
     {:else}
       {#if rvConfigured}
         <p class="meta">Service: {rvHost}</p>

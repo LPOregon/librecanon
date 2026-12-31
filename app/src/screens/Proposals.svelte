@@ -675,10 +675,7 @@
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
       {#if isUpdated(p)}
         {@const changed = changesSince(set, readActivity(owner, set.id, p.number), p, activityFor(p))}
-        <span
-          class="chip"
-          title="Changed since you last saw it in this browser. Opening it clears this mark; new comments and wording stay marked until you read them."
-        >
+        <span class="chip" title="Changed since you last saw it in this browser">
           Updated{changed.length ? `: ${changed.join(", ")}` : ""}
         </span>
       {/if}
@@ -786,7 +783,10 @@
     <!-- One line where there is room, so a refresh that names a longer title moves no row; a phone wraps it (the style below). -->
     {#if latest}<p class="meta latest no-print">
         <span>Latest recorded ·{latest.placement ? " Report order:" : ""}</span>
-        <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })} title={latest.p.title}>
+        <a
+          href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })}
+          title={latest.placement ? latest.p.title : `#${latest.p.id} ${latest.p.title}`}
+        >
           #{latest.p.id}{latest.placement ? "" : ` ${latest.p.title}`}
         </a><span>
           <!-- On a phone this is one paragraph, so the dot holds the title before it; on a wider screen the parts are flex items. -->

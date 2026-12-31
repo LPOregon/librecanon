@@ -344,7 +344,10 @@ test("the author accepts a suggestion in the note, and it stops waiting", async 
   await waiting(page).getByRole("link").click();
   await openNote(page);
   await expect(part(page)).toContainText("Nat Alternate suggested a change");
-  await expect(part(page)).toContainText("Accepting makes this the wording of your #7.");
+  await expect(part(page).getByRole("button", { name: "Accept", exact: true })).toHaveAttribute(
+    "title",
+    "Make the suggested wording the wording of your #7.",
+  );
   await expect(part(page).locator("ins")).toContainText("kept");
   await part(page).getByRole("button", { name: "Accept" }).click();
   await expect(page.getByText("#7 now has Nat Alternate’s wording.")).toBeVisible();

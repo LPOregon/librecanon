@@ -393,23 +393,17 @@
     Note (optional) <input
       class="input"
       value={stNote}
-      aria-describedby="rec-note-help"
+      title="Anything the record should keep: who moved it, conditions, how it was discussed."
       oninput={(e) => (stNote = e.currentTarget.value)}
     />
-    <span class="help" id="rec-note-help" aria-hidden="true">
-      Anything the record should keep: who moved it, conditions, how it was discussed.
-    </span>
   </label>
   <label class="field">
     Ballot reference (optional) <input
       class="input"
       value={stBallot}
-      aria-describedby="rec-ballot-help"
+      title="A number or name that identifies a vote taken outside a meeting, such as an email ballot's number."
       oninput={(e) => (stBallot = e.currentTarget.value)}
     />
-    <span class="help" id="rec-ballot-help" aria-hidden="true">
-      A number or name that identifies a vote taken outside a meeting, such as an email ballot's number.
-    </span>
   </label>
 {/snippet}
 {#snippet mannerFields()}
@@ -418,17 +412,11 @@
       No votes are counted. Enter a count of yes, no and abstain, a roll call with at least one member present, or choose By consensus or
       Without objection.
     </p>{/if}
-  {#if manner === "consensus"}
-    <p class="help">The committee agreed. No count or roll call is recorded.</p>
-  {:else if manner === ""}
-    <p class="help">Choose how the committee decided. This stays off until you do.</p>
+  {#if manner === ""}
+    <p class="help is-state">Choose how the committee decided. This stays off until you do.</p>
   {:else if manner === "tally"}
-    <p class="help">
-      A count needs yes and no, as whole numbers. Abstain left blank is 0. Otherwise choose By consensus, Roll call or Without objection.
-    </p>
     {@render countFields()}
   {:else if manner === "roll"}
-    <p class="help">Leave anyone who was not there as Absent.</p>
     {#each rollPeople as person (person.id)}
       <label class="field">
         {person.name}
@@ -499,10 +487,7 @@
       nativeForShortList
       onChoose={(id) => (stId = id)}
     />
-    <p class="help">
-      It shows to the whole committee with your name in this proposal's history, and can be changed again. It only marks where this stands:
-      the committee's result is recorded under Stage and decision, with how it was decided and the wording decided.
-    </p>
+    <p class="help">It shows to the whole committee with your name in this proposal's history, and can be changed again.</p>
     {@render recordFields("Date")}
     {@render countFields()}
   </div>
@@ -520,20 +505,14 @@
 {/snippet}
 <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
   <div class="fields">
-    <p class="help">
-      Type the motion as the committee voted on it and its count. Yes is for the motion, which may be to remove the item. State the result;
-      it is not worked out from the count.
-    </p>
     <label class="field">
       Question as put <input
         class="input"
         maxlength="500"
         value={placeQuestion}
-        aria-describedby="place-question-help"
+        title={`The motion in the words the committee voted on, such as “#${proposal.id} is heard only if there is time”. Yes is for that motion, which may be to remove the item.`}
         oninput={(e) => (placeQuestion = e.currentTarget.value)}
-      /><span class="help" id="place-question-help" aria-hidden="true">
-        The motion in the words the committee voted on, such as “#{proposal.id} is heard only if there is time”.
-      </span>
+      />
     </label>
     <p class="meta" aria-hidden="true">If it carried, the item goes to</p>
     <Seg
@@ -546,7 +525,7 @@
         { value: "cut", label: "Removed from the report" },
       ]}
     />
-    <p class="meta" aria-hidden="true">Result</p>
+    <p class="meta" aria-hidden="true" title="State the result. It is not worked out from the count.">Result</p>
     <Seg
       label="Result"
       name="placement-result"
@@ -584,10 +563,6 @@
 {/snippet}
 <Sheet bind:open={correctOpen} title="Correct the count" footer={correctFooter}>
   <div class="fields">
-    <p class="help">
-      For a count or roll call that was copied wrongly. The original stays in the history. If the committee changed its decision, record
-      that as new business instead.
-    </p>
     {#if correcting}<p class="meta">{correcting.label}</p>{/if}
     {#if manner === "roll" && rollGone.length > 0}<p class="notice">
         Not on the committee's list now, so not in this roll: {rollGone.join(", ")}. A correction can name only current members.
@@ -610,12 +585,9 @@
         class="input"
         maxlength="200"
         value={corrSource}
-        aria-describedby="corr-source-help"
+        title="Where the right count is recorded, such as the minutes or a ballot sheet."
         oninput={(e) => (corrSource = e.currentTarget.value)}
       />
-      <span class="help" id="corr-source-help" aria-hidden="true">
-        Where the right count is recorded, such as the minutes or a ballot sheet.
-      </span>
     </label>
     <label class="field">
       Date of the correction <input
@@ -667,9 +639,13 @@
     {#if wdSuggestions === null}<p class="meta">Couldn’t check for suggested wording.</p>{/if}
   {:else}<p>It returns to the list with the status and wording it had when it was withdrawn. Its history shows both steps.</p>{/if}
   {#if !isAuthor}
-    <p class="help">Say why you are acting on someone else's draft.</p>
     <label class="field">
-      Why <input class="input" value={wdNote} oninput={(e) => (wdNote = e.currentTarget.value)} />
+      Why <input
+        class="input"
+        title="Why you are acting on someone else's proposal. The history keeps it."
+        value={wdNote}
+        oninput={(e) => (wdNote = e.currentTarget.value)}
+      />
     </label>
   {/if}
   {#if wdAction === "withdraw" && wdReplacements.length}
@@ -685,7 +661,7 @@
     />
   {/if}
   {#if wdAction === "withdraw" && wdReplacedBy && !wdReplacement}
-    <p class="help" role="status">#{wdReplacedBy} can no longer be named as the replacement.</p>
+    <p class="help is-state" role="status">#{wdReplacedBy} can no longer be named as the replacement.</p>
   {/if}
 </Sheet>
 {#snippet withdrawFooter()}
@@ -722,7 +698,6 @@
 {/snippet}
 <Sheet bind:open={altOpen} title="Competing versions of #{proposal.id}" footer={altFooter}>
   {#if altProblem}<p class="notice" role="alert" tabindex="-1" bind:this={altNote}>{altProblem}</p>{/if}
-  <p class="help">Each of these is a separate proposal for the same place in the text. To change a proposal's wording, amend it.</p>
   {#each competingChoices(set, proposal, [...proposal.alternatives, ...altPicked]) as x (x.id)}
     <label class="tick-row">
       <input

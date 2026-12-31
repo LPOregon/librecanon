@@ -57,7 +57,7 @@
       </button>
     </span>
   </fieldset>
-  {#if error}<p class="help" role="alert">{error}</p>{/if}
+  {#if error}<p class="help is-state" role="alert">{error}</p>{/if}
   <div class="editor-actions">
     <button class="btn" type="button" onclick={insert}>Insert blank</button>
     <button class="btn is-plain" type="button" onclick={onCancel}>Cancel</button>

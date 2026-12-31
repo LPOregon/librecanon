@@ -453,7 +453,6 @@
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
 <section class="margin-card change-card" aria-label="Your change" bind:this={card}>
-  {#if primary}<p class="meta">Nothing is sent until you press {primary} below.</p>{/if}
   {#if main === "amend" && can?.reopens}<p class="notice">#{p?.id} is decided. This asks the committee to reopen it.</p>{/if}
   {#if reading === "waiting"}<p class="meta" role="status">Checking who this goes to…</p>
   {:else if reading === "failed"}<p class="notice" role="alert">
@@ -682,21 +681,20 @@
     {/if}
   </div>
   {#if main === "idea"}
-    <p class="meta">The chair sees this under Waiting for you and can file it as a proposal{redacted ? "" : ", crediting you"}.</p>
+    <p class="help">The chair sees this under Waiting for you and can file it as a proposal{redacted ? "" : ", crediting you"}.</p>
   {:else if !d.target}
-    <p class="meta">{readersLine($snapshot?.visibility)} {withdrawLine($snapshot?.visibility)}</p>
+    <p class="help">{readersLine($snapshot?.visibility)} {withdrawLine($snapshot?.visibility)}</p>
   {:else if main === "suggest"}
-    <p class="meta">Only people on the committee will see this.</p>
+    <p class="help">Only people on the committee will see this.</p>
   {:else if main === "amend"}
-    <p class="meta">{readersLine($snapshot?.visibility)}</p>
+    <p class="help">{readersLine($snapshot?.visibility)}</p>
   {/if}
   {#if d.target && agree}
-    <p class="meta">
+    <p class="help">
       {main ? "Record as agreed wording" : "This"} replaces the wording of #{p?.id} and records that the committee agreed it.
       {#if d.mode === "amend" && (d.title?.trim() || d.reason.trim())}Your title and reason are not used.{/if}
     </p>
   {/if}
-  {#if isDirty(d)}<p class="meta">Kept on this device until you send or discard it.</p>{/if}
 </section>
 
 <style>

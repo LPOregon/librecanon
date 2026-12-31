@@ -363,7 +363,6 @@ test("the chair ticks competing versions from proposals that change the same pla
   // In the sidebar itself, not under More.
   await page.getByRole("region", { name: "Take part and read" }).locator(".actions > button", { hasText: "Competing versions" }).click();
   const sheet = page.getByRole("dialog", { name: "Competing versions of #4.0" });
-  await expect(sheet).toContainText("Each of these is a separate proposal for the same place in the text.");
   await expect(sheet.getByRole("checkbox", { name: /^#4\.1 / })).toBeChecked();
   await expect(sheet.getByRole("checkbox", { name: /^#2 / })).toHaveCount(0);
 });

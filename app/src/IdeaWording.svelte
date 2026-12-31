@@ -10,9 +10,9 @@
   const authorOf = () => "";
 </script>
 
-{#if placed.state === "changed"}<p class="help">The passage was changed after this was written.</p>
-{:else if placed.state === "included"}<p class="help">The adopted text already says this.</p>
-{:else if placed.state === "unknown"}<p class="help">The adopted text changed after this was written.</p>{/if}
+{#if placed.state === "changed"}<p class="help is-state">The passage was changed after this was written.</p>
+{:else if placed.state === "included"}<p class="help is-state">The adopted text already says this.</p>
+{:else if placed.state === "unknown"}<p class="help is-state">The adopted text changed after this was written.</p>{/if}
 {#if sketch && placed.state !== "included"}
   {#each sketch.parts as part, k (k)}
     {#if today}<p class="label">Suggested on the earlier text</p>{/if}

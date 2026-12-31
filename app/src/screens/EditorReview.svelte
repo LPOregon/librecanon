@@ -49,7 +49,6 @@
 <div class="editor-review" role="group" aria-label={`In this ${noun}`}>
   <p>{target}</p>
   {#if choice || showChanges}
-    {#if choice}<p class="help">Untick a change to leave it out of this {noun}.</p>{/if}
     {#each shown as p (p.key)}
       {#if p.changes.length > 0}
         {#if choice}<p class="label">{p.label}</p>{/if}
@@ -71,6 +70,7 @@
                     class="check"
                     type="checkbox"
                     aria-label={`${choiceLabel}: ${describe(c)}`}
+                    title={`Untick to leave this change out of the ${noun}.`}
                     checked={c.included}
                     disabled={c.filedAs !== undefined}
                     onchange={(e) => onToggle?.(p.key, c.key, e.currentTarget.checked)}

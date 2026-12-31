@@ -772,7 +772,7 @@
 {/snippet}
 
 {#snippet cannotSignIn(p: Person)}
-  {#if unmatched?.has(p.id)}<span class="help warn">
+  {#if unmatched?.has(p.id)}<span class="help is-state warn">
       Cannot sign in: their address is not on the sign-in list. {#if !set && !p.admin && !p.founding}
         Add it again on the Admin page of a set they belong to.{/if}
     </span>{/if}
@@ -780,14 +780,8 @@
 {#snippet peopleSection()}
   <section>
     <h3 id="admin-people" tabindex="-1">{set ? `People of ${set.config.name}` : "Everyone on this instance"}</h3>
-    <p class="help">
-      {set
-        ? `The people of ${set.config.name}, and what each may do.`
-        : "Everyone on this instance's list. A role in an existing set is given on that set's Admin page."} Adding or removing someone here also
-      updates the sign-in list.
-    </p>
     {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
-    {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
+    {#if roster === null && rosterFailure !== "read"}<p class="help is-state">Loading the people…</p>{/if}
     {#if drift}<div class="notice">
         <span>
           The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtLocalDate(
@@ -816,15 +810,15 @@
                   <label class="field">
                     New name <input
                       class="input"
+                      title="Earlier records keep the name they were written with."
                       value={draft}
                       oninput={(e) => (draft = e.currentTarget.value)}
                       onkeydown={escapeCancels}
                     />
                   </label>
-                  <span class="help">Earlier records keep the name they were written with.</span>
                 {:else if editing?.id === p.id && editing.kind === "address"}
                   {p.name}
-                  <span class="help">
+                  <span class="help is-state">
                     {current === undefined
                       ? "Reading the sign-in list…"
                       : current === false
@@ -864,10 +858,9 @@
                       </select>
                     </label>
                   {:else if words(p.role)}
-                    <strong>{words(p.role)!.label}</strong>
-                    <span class="help">{words(p.role)!.permits}</span>
+                    <strong title={words(p.role)!.permits}>{words(p.role)!.label}</strong>
                   {:else}
-                    <span class="help">No role in {set.config.name}.</span>
+                    <span class="help is-state">No role in {set.config.name}.</span>
                   {/if}
                   {@render cannotSignIn(p)}
                 </td>
@@ -948,7 +941,9 @@
             </tr>
           {:else}
             {#if set}<tr>
-                <td colspan="3"><span class="help">Nobody has a role in {set.config.name} yet. Add the first person below.</span></td>
+                <td colspan="3">
+                  <span class="help is-state">Nobody has a role in {set.config.name} yet. Add the first person below.</span>
+                </td>
               </tr>{/if}
           {/each}
         </tbody>
@@ -957,9 +952,6 @@
     {@render report("people")}
 
     <h4>{addLabel}</h4>
-    <p class="help">
-      {set ? "Add a new person" : "Invite someone"} by email address. The address is used once to put them on the sign-in list and is never stored.
-    </p>
     <div class="fields">
       <label class="field">
         Email <input
@@ -967,6 +959,7 @@
           type="email"
           autocomplete="off"
           aria-required="true"
+          title="Goes on the site's sign-in list. The committee's record keeps no address."
           bind:this={emailField}
           value={email}
           oninput={(e) => (email = e.currentTarget.value)}
@@ -989,13 +982,12 @@
           <select
             class="input"
             value={role}
-            aria-describedby="role-permits"
+            title={ROLE_WORDS[role].permits}
             onchange={(e) => (role = e.currentTarget.value as typeof role)}
           >
             {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
           </select>
         </label>
-        <p class="help" id="role-permits">{ROLE_WORDS[role].permits}</p>
         {#if isAdmin}<label class="field">
             <span>
               <input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin
@@ -1012,11 +1004,11 @@
                 name="grant"
                 value={kind}
                 checked={grantKind === kind}
-                aria-describedby={`grant-${kind}-says`}
+                title={says}
                 onchange={() => (grantKind = kind)}
               />
               <span>
-                <label for={`grant-${kind}`}><strong>{label}</strong></label> <span class="help" id={`grant-${kind}-says`}>{says}</span>
+                <label for={`grant-${kind}`} title={says}><strong>{label}</strong></label>
               </span>
             </div>
           {/each}
@@ -1155,10 +1147,6 @@
           {#if set}
             <section>
               <h3 id="admin-adopted-text" tabindex="-1">Adopted text changed</h3>
-              <p class="help">
-                The organization adopted new text during the year. Import it here: the year stays open, and each proposal that still fits is
-                brought onto the new text at once.
-              </p>
               <!-- Opened by a button: shown always, it would repeat New term's backup and import controls on the same page. -->
               {#if textOpen}
                 {#key set.id}<NewTerm
@@ -1176,12 +1164,17 @@
                     <UpdateAll {set} scope="all" auto={imported?.set === set.id ? imported.run : undefined} />
                   </div>{/key}
               {:else}
-                <button class="btn" onclick={() => (textOpen = true)}>Import changed text…</button>
+                <button
+                  class="btn"
+                  title="Bring in text adopted during the year. The year stays open, and proposals that still fit move onto the new text."
+                  onclick={() => (textOpen = true)}
+                >
+                  Import changed text…
+                </button>
               {/if}
             </section>
             <section>
               <h3 id="admin-new-term" tabindex="-1">New term</h3>
-              <p class="help">Only when the year ends. For text adopted during the year, use Adopted text changed.</p>
               {#if rosterFailure === "read"}
                 <p role="status">The new-term record could not be read.</p>
                 <button class="btn is-plain" disabled={busy} onclick={() => void loadPeople()}>Try again</button>

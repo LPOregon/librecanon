@@ -116,14 +116,10 @@
   <button type="button" class="btn is-plain" onclick={show}>Set report order</button>
 {/if}
 <Sheet bind:open title="Set report order" {footer}>
-  <p class="help">
-    Drag a row, or use the arrows. Ones recommended later follow, by number. {#if toRatify.size}
-      Items to ratify come first; each part keeps its own order.{/if}
-  </p>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
   {#await votes then rankings}
     <button class="btn" type="button" disabled={!rankings.length} onclick={() => sortByRank(rankings)}>Sort by committee ranking</button>
-    {#if !rankings.length}<p class="help">No member has ranked the package yet.</p>{/if}
+    {#if !rankings.length}<p class="help is-state">No member has ranked the package yet.</p>{/if}
   {:catch}<button class="btn" type="button" disabled>Sort by committee ranking</button>
     <p role="status">Couldn’t load committee rankings.</p>{/await}
   <OrderList bind:order {titles} {toRatify} about={placement} />

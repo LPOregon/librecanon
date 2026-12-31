@@ -88,10 +88,9 @@
 
 <fieldset class="editor-sources">
   <legend>{many ? "Proposed changes to these passages" : "Proposed changes to this passage"}</legend>
-  {#if fills && !locked && offers.some((o) => o.state === "selectable")}<p class="help">Tick one to start from its wording as well.</p>{/if}
-  {#each alternatives as w (w)}<p class="help">{w}</p>{/each}
+  {#each alternatives as w (w)}<p class="help is-state">{w}</p>{/each}
   {#if offers.length === 0}
-    <p class="help">No other proposal changes this passage.</p>
+    <p class="help is-state">No other proposal changes this passage.</p>
   {:else}
     <div class="editor-actions">
       <button type="button" class="btn is-plain" disabled={selectable.every((id) => sources.ids.includes(id))} onclick={selectAll}>

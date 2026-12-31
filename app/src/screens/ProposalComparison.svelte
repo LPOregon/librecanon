@@ -113,7 +113,9 @@
           here.
         </p>
       {:else if doc.kind === "apart"}
-        <p class="help">The passage itself was changed between these two revisions, so each is shown on the text it was written on.</p>
+        <p class="help is-state">
+          The passage itself was changed between these two revisions, so each is shown on the text it was written on.
+        </p>
         {#each doc.parts as part, i (i)}
           <p class="label">Revision {i === 0 ? from : to}</p>
           {@render redline(doc.docId, part.base, part.text)}

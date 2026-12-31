@@ -206,7 +206,7 @@ test("a chair changes a role, renames and removes a person from the table withou
   const table = page.getByRole("table");
   // The role is in words, never the bare token, and says what it permits; an admin is named separately.
   await expect(table.getByRole("row", { name: /Bea Member/ })).toContainText("Member");
-  await expect(table.getByRole("row", { name: /Bea Member/ })).toContainText("Proposes and amends wording");
+  await expect(table.getByRole("row", { name: /Bea Member/ }).locator("strong")).toHaveAttribute("title", /Proposes and amends wording/);
   await expect(table.getByRole("row", { name: /Ada Admin/ })).toContainText("Instance admin");
   // A chair does not act on a chair or an admin, and the table has no raw tokens.
   await expect(table.getByRole("button", { name: /Chris Chair/ })).toHaveCount(0);
@@ -221,7 +221,7 @@ test("a chair changes a role, renames and removes a person from the table withou
 
   await more(page, "Bea Member");
   await page.getByRole("button", { name: "Rename Bea Member" }).click();
-  await expect(page.getByText("Earlier records keep the name they were written with.").first()).toBeVisible();
+  await expect(page.getByLabel("New name")).toHaveAttribute("title", "Earlier records keep the name they were written with.");
   await page.getByLabel("New name").fill("Beatrice Member");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Renamed.");
@@ -1821,7 +1821,6 @@ test.describe("New term", () => {
   test("every recommended row without an outcome is marked adopted at once, and the close carries the local day", async ({ page }) => {
     const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }], Infinity, true);
     await closeReady(page);
-    await expect(newTerm(page).getByText("Suggested: carry what the committee never decided")).toBeVisible();
     await newTerm(page).getByRole("button", { name: "Mark every recommended proposal: Adopted as recommended" }).click();
     await expect(newTerm(page).getByLabel("What became of #2", { exact: true })).toHaveValue("Adopted as recommended");
     await expect(

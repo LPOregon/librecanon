@@ -681,7 +681,7 @@ test("the chair reopens a decision: what it drops is said first, and it stays in
   const sent = await mockWrites(page);
   await openNote(page, "1");
   await expect(note(page, "1")).toContainText("Recommended, 7 yes, 2 no, 0 abstain. Decided 20 Dec 2026, Ballot 12.");
-  await expect(step(page, "1")).toContainText("Reopen puts the question back to the committee.");
+  await expect(button(page, "1", "Reopen")).toHaveAttribute("title", "Put the question back to the committee.");
   await button(page, "1", "Reopen").click();
   await expect(step(page, "1")).toContainText("Reopening #1 drops its placement vote (to the if-time-permits list).");
   await button(page, "1", "Reopen").click();
@@ -747,7 +747,9 @@ test("the chair corrects a miscopied count, and the decision stands", async ({ p
   await field(page, "1", "Why?").fill("miscopied");
   await expect(field(page, "1", "Where the right count is recorded")).toHaveAccessibleDescription("Say where the right count is recorded.");
   await field(page, "1", "Where the right count is recorded").fill("minutes");
-  await expect(field(page, "1", "Where the right count is recorded")).toHaveAccessibleDescription("Such as the minutes or a ballot sheet.");
+  await expect(field(page, "1", "Where the right count is recorded")).toHaveAccessibleDescription(
+    "The minutes or a ballot sheet, for example.",
+  );
   corrected = true;
   await button(page, "1", "Save the correction").click();
   await expect(page.getByText("Count on #1 corrected. The decision is unchanged.")).toBeVisible();

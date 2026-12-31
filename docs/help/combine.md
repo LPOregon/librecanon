@@ -29,6 +29,7 @@ Deciding between them is for the committee, or the adopting meeting, by their ow
 
 **Export** covers only the current combination.
 A downloaded or printed copy is outside the app: it cannot be recalled or updated later.
+The arrows at the bottom right, or the **p** and **n** keys, go to the previous and next change.
 
 ## Who can read what
 

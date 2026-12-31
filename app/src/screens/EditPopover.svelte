@@ -245,5 +245,4 @@
         {/each}
       </div>{/if}
   {/if}
-  <p class="meta">Your selection stays until you clear it.</p>
 </div>

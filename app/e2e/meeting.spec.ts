@@ -179,7 +179,7 @@ for (const [name, viewport] of [
     await page.setViewportSize(viewport);
     const world = await record(page, ["1", "1a", "2", "3", "5"]);
     await start(page);
-    await expect(page.getByText("Meeting in progress. The bar at the bottom walks through what is left to decide.")).toBeVisible();
+    await expect(page.getByText("Meeting in progress.", { exact: true })).toBeVisible();
     await expect(page.getByRole("group", { name: "What to show" })).toHaveCount(0);
     await expect(counter(page)).toHaveText("Item 1 of 5 · 0 decided");
     await expect(what(page)).toContainText("amendment to #1");
@@ -230,7 +230,6 @@ for (const [name, viewport] of [
 
     await expect(counter(page)).toHaveText("Item 4 of 5 · 3 decided");
     await press(page, "Hold over");
-    await expect(bar(page)).toContainText("Items left undecided are on the next meeting's agenda without being held over.");
     await bar(page).getByLabel(/until/i).fill("2099-01-14");
     await bar(page).getByRole("textbox", { name: /why/i }).fill("Waiting for the treasurer.");
     await bar(page).getByRole("button", { name: "Hold over", exact: true }).last().click();
@@ -912,7 +911,6 @@ test("on a small phone the bar lets go of the edge while a paragraph is typed on
   await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
   await page.keyboard.type(" Settled in the room.");
   const card = page.getByRole("region", { name: "Your change" });
-  await expect(card.getByText("Nothing is sent until you press Record as agreed wording below.")).toBeVisible();
   const send = card.getByRole("button", { name: "Record as agreed wording", exact: true });
   await expect(send).toBeInViewport({ ratio: 1 });
   const button = (await send.boundingBox())!;

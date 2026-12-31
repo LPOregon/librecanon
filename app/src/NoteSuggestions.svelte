@@ -302,8 +302,6 @@
           <p class="meta">#{p.id} changed since this was suggested. <a href={full}>Open it to compare</a></p>
         {:else if record?.canEdit && isOpen(s) && acceptWaits(record)}
           <p class="meta">{acceptWaits(record)}</p>
-        {:else if record?.canEdit && isOpen(s)}
-          <p class="meta">Accepting makes this the wording of {record.proposer === "self" ? "your " : ""}#{p.id}.</p>
         {/if}
         {#if s.mine && !proposes && canAsk(s) && isDeclined(s)}
           <p class="meta">
@@ -350,6 +348,7 @@
                 <button
                   type="button"
                   class="btn"
+                  title={`Make the suggested wording the wording of ${record.proposer === "self" ? "your " : ""}#${p.id}.`}
                   disabled={blocked}
                   onclick={() => {
                     if (!outdates(s).length) return void review(s, "accept");

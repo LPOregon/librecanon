@@ -37,7 +37,32 @@ ins::before {
   color: var(--ink-2);
 }
 
-/* A line of explanation: one look wherever it is (DESIGN.md, Explanatory text). */
+/* The one tooltip, drawn from a control's `title` by tooltip.ts (DESIGN.md, Tooltip). */
+.tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 1px solid transparent; /* an edge in forced colours */
+  width: max-content;
+  max-width: min(36ch, calc(100vw - var(--s-3)));
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-1);
+  background: var(--ink);
+  color: var(--paper);
+  font: 400 var(--t-small) / 1.4 var(--sans);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+@media print {
+  .tip {
+    display: none;
+  }
+}
+
+/* A standing line of explanation: one look wherever it is. Bare `.help` is a hint and is listed in src/hints.json;
+   `.help.is-state` reports where things stand (an error under a field, a result, why a control is off) and is not
+   (DESIGN.md, Explanatory text). */
 .help {
   font-family: var(--sans);
   font-size: var(--t-small);

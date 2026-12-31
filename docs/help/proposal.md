@@ -50,6 +50,15 @@ Under **Take part and read**, **More** holds the rarer actions you may take, suc
 
 The chair also has a **Competing versions** button when another open proposal changes the same place: it marks them as competing versions. A competing version is a separate proposal for the same place in the text. To change a proposal's wording, amend it. The page shows each one's wording under this proposal's.
 
+When recording a result, **Note** is for anything the record should keep: who moved it, conditions, or how it was discussed.
+**Ballot reference** is a number or name that identifies a vote taken outside a meeting, such as an email ballot's number.
+A count needs yes and no, as whole numbers; abstain left blank is 0. In a roll call, leave anyone who was not there as **Absent**.
+In **Question as put**, type the motion in the words the committee voted on. Yes is for that motion, which may be to remove the item. State the result yourself: it is not worked out from the count.
+**Correct the record** is for a count or roll call that was copied wrongly, and the original stays in the history. If the committee changed its decision, record that as new business instead.
+Whoever withdraws or restores someone else's proposal says why, and the history keeps the reason.
+
+A proposal with a **blank** shows a list in its wording: choose a value to read the text filled in. Your choice changes nothing for anyone else.
+
 ## Changing a proposal, and commenting on it
 
 - **Change the wording**, in the proposal's note on Text, is for everyone with a role. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open. While the vote on an amendment to it is open, the author can change the title and explanation but not the wording: a change typed on Text goes in as an amendment.

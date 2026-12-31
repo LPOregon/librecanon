@@ -3091,7 +3091,7 @@
   {@const problem = problemFor(id)}
   <label class="field" for={id}>
     {fieldName(s.heading)}{#if !parent && !proposal?.parentId && isRequired(s.heading)}
-      <span class="help" aria-hidden="true">required for publication</span>{/if}
+      <span class="help is-state" aria-hidden="true">required for publication</span>{/if}
     <textarea
       {id}
       value={s.text}
@@ -3105,7 +3105,7 @@
         if (passages[0]) persist(passages[0]);
       }}
       rows={3}></textarea>
-    {#if problem}<span class="help" id={`${id}-error`}>{problem.text}</span>{/if}
+    {#if problem}<span class="help is-state" id={`${id}-error`}>{problem.text}</span>{/if}
   </label>
 {/snippet}
 
@@ -3171,10 +3171,10 @@
           : "save"}.{/if}{#if draftOwner}{" Your wording is kept."}{/if}
     </p>
   {:else if agreeing}
-    {#if proposal && isDecided(liveSet, proposal)}<p class="help">This item is decided, so this is a preview only.</p>
-    {:else if recordHeld}<p class="help" role="status">Preview only: {recordHeld}</p>
-    {:else if !canRecord && isChair}<p class="help">Preview only: agreed wording cannot be recorded on #{proposal?.id}.</p>
-    {:else if !canRecord}<p class="help">Preview only: the committee's chair records agreed wording.</p>{/if}
+    {#if proposal && isDecided(liveSet, proposal)}<p class="help is-state">This item is decided, so this is a preview only.</p>
+    {:else if recordHeld}<p class="help is-state" role="status">Preview only: {recordHeld}</p>
+    {:else if !canRecord && isChair}<p class="help is-state">Preview only: agreed wording cannot be recorded on #{proposal?.id}.</p>
+    {:else if !canRecord}<p class="help is-state">Preview only: the committee's chair records agreed wording.</p>{/if}
   {:else if !mayWrite && (!lowered || motions)}<p bind:this={heldReason}>Your role on this committee can comment but not propose.</p>{/if}
   {#if confirmDiscard}
     <p role="alert" class="toolbar">
@@ -3423,7 +3423,7 @@
               aria-describedby={hp ? `${uid}-p${p.key}-error` : undefined}
               oninput={(e) => change(p.key, { text: prefix + visible(e.currentTarget) })}
             />
-            {#if hp}<span class="help" id={`${uid}-p${p.key}-error`}>{hp.text}</span>{/if}
+            {#if hp}<span class="help is-state" id={`${uid}-p${p.key}-error`}>{hp.text}</span>{/if}
           </label>
         {:else if p.kind === "section"}
           {@const hp = problemFor(`${uid}-p${p.key}-heading`)}
@@ -3431,7 +3431,7 @@
           {@const w = wordsOf(p.seed.docId)}
           {@const noun = capitalize(p.seed.section === "article" ? w.top : w.sub)}
           <label class="field" for={`${uid}-p${p.key}-heading`}>
-            {noun} heading <span class="help" aria-hidden="true">required</span>
+            {noun} heading <span class="help is-state" aria-hidden="true">required</span>
             <input
               class="is-heading"
               id={`${uid}-p${p.key}-heading`}
@@ -3442,10 +3442,10 @@
               aria-describedby={hp ? `${uid}-p${p.key}-heading-error` : undefined}
               oninput={(e) => change(p.key, { heading: visible(e.currentTarget) })}
             />
-            {#if hp}<span class="help" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
+            {#if hp}<span class="help is-state" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
           </label>
           <label class="field" for={`${uid}-p${p.key}-text`}>
-            {noun} wording <span class="help" aria-hidden="true">required</span>
+            {noun} wording <span class="help is-state" aria-hidden="true">required</span>
             <textarea
               id={`${uid}-p${p.key}-text`}
               class="is-rule"
@@ -3463,15 +3463,16 @@
                 if (document.activeElement !== box) afterPress(() => document.activeElement !== box && takeHeading(p.key));
               }}
               rows={4}></textarea>
-            {#if tp}<span class="help" id={`${uid}-p${p.key}-text-error`}>{tp.text}</span>{/if}
+            {#if tp}<span class="help is-state" id={`${uid}-p${p.key}-text-error`}>{tp.text}</span>{/if}
           </label>
-          {#if pasteNote === `${uid}-p${p.key}-text`}<p class="help">{PASTE_NOTE}</p>{/if}
+          {#if pasteNote === `${uid}-p${p.key}-text`}<p class="help is-state">{PASTE_NOTE}</p>{/if}
         {:else}
           <label class="field" for={`${uid}-p${p.key}`}>
             {many ? `Your wording, change ${n + 1}` : "Your wording"}
             <textarea
               id={`${uid}-p${p.key}`}
               class="is-rule"
+              title={p.seed.strike || (struckOf(p) && !currentOf(p)) ? "Leave it empty to remove the passage." : undefined}
               use:track={p.key}
               value={shown(p)}
               readonly={elsewhere || busy || frozen || card?.passage === p.key}
@@ -3479,10 +3480,9 @@
               oninput={(e) => change(p.key, { text: visible(e.currentTarget) })}
               rows={4}></textarea>
           </label>
-          {#if pasteNote === `${uid}-p${p.key}`}<p class="help">{PASTE_NOTE}</p>{/if}
-          {#if p.seed.strike || (struckOf(p) && !currentOf(p))}<p class="help">Leave this empty to remove the passage above.</p>{/if}
+          {#if pasteNote === `${uid}-p${p.key}`}<p class="help is-state">{PASTE_NOTE}</p>{/if}
           {#if v && p.text !== null && p.from !== v.wording && !agreeing}
-            <p role="status" class="help">
+            <p role="status" class="help is-state">
               The selected changes now read differently here.
               <button type="button" class="btn is-plain" disabled={frozen} onclick={() => (confirmUse = p.key)}>
                 Use the selected changes’ wording
@@ -3530,7 +3530,7 @@
                   omitId={against?.id}
                   conflictLabel={c.view === v ? labelFor(p) : () => "Still in conflict here"}
                 />
-                {#if c.open > 0}<p class="help">
+                {#if c.open > 0}<p class="help is-state">
                     {agreeing
                       ? `${c.open} ${c.open === 1 ? "conflict" : "conflicts"} among the selected proposals here (comparison only).`
                       : `${c.open} ${c.open === 1 ? "conflict is" : "conflicts are"} still open here, so there is no clean wording yet. ${openAdvice(c, against?.id)}`}
@@ -3575,7 +3575,7 @@
 {/snippet}
 
 {#snippet putBackLine()}
-  <p class="help">
+  <p class="help is-state">
     <!-- Focus lands on the button, which reads this out. -->
     <span id={`${uid}-removed`}>Removed the change to {removed?.label}.</span>
     <button
@@ -3593,10 +3593,10 @@
 
 {#snippet restA()}
   <div role="status">
-    {#if addedNote}<p class="help">{addedNote}</p>{/if}
+    {#if addedNote}<p class="help is-state">{addedNote}</p>{/if}
   </div>
   {#if replaced && canUnreplace}
-    <p class="help">
+    <p class="help is-state">
       <!-- Focus lands on the button, which reads this out. -->
       <span id={`${uid}-replaced`}>{replaced.note}</span>
       <button
@@ -3630,7 +3630,7 @@
     <button
       class="btn"
       type="button"
-      title="A blank is a gap filled in later by choosing between options, such as an amount."
+      title="Turn the selected words into a gap filled in later by choosing between options, such as an amount."
       disabled={passages.length === 0 || frozen}
       onclick={openCard}
     >
@@ -3715,8 +3715,22 @@
     />
   {/each}
   {#if canSplit && reviewPassages[0] && reviewPassages[0].changes.filter((c) => c.filedAs === undefined && c.spacing !== "none").length > 1}
-    <p class="help">Untick changes to put them in a separate proposal. The checked changes go in the first one.</p>
-    <button type="button" class="btn" disabled={!splitReady || busy} onclick={prepareMotions}>Prepare separate proposals</button>
+    <button
+      type="button"
+      class="btn"
+      title="Make one draft of the ticked changes and another of the rest."
+      disabled={!splitReady || busy}
+      onclick={prepareMotions}
+    >
+      Prepare separate proposals
+    </button>
+    {#if !splitReady}<p class="help is-state">
+        {openConflicts.length
+          ? "Settle the open conflicts first."
+          : reviewPassages[0]?.changes.some((c) => c.included)
+            ? "Untick the changes that belong in a second proposal."
+            : "Leave at least one change ticked for the first proposal."}
+      </p>{/if}
   {/if}
 {/snippet}
 
@@ -3801,7 +3815,9 @@
         titleTyped = true;
         if (passages[0]) persist(passages[0]);
       }}></textarea>
-    {#if problemFor(`${uid}-title-input`)}<span class="help" id={`${uid}-title-error`}>{problemFor(`${uid}-title-input`)!.text}</span>{/if}
+    {#if problemFor(`${uid}-title-input`)}<span class="help is-state" id={`${uid}-title-error`}>
+        {problemFor(`${uid}-title-input`)!.text}
+      </span>{/if}
   </label>
   {#if title.length >= 100}<p class="meta">{title.length} of 120 characters</p>{/if}
   <!-- There from the start, so that what comes into it is announced. -->
@@ -3809,7 +3825,7 @@
     {#if titleStays}<p class="notice">{titleStays}</p>{/if}
   </div>
   {#if agreeing && proposal?.body.some((s) => s.text.trim())}
-    <p class="help">The explanation stays as its author wrote it; they can edit it.</p>
+    <p class="help is-state">The explanation stays as its author wrote it; they can edit it.</p>
   {/if}
 {/snippet}
 
@@ -3843,7 +3859,7 @@
   {#if agreeing && titleShown && !phoneSheet.current}{@render titleBox()}{/if}
   {#if !agreeing}
     {#if !phoneSheet.current}{@render titleBox()}{/if}
-    {#if missingFields.length && proposal}<p class="help">Add {missingNames} before the report is published.</p>{/if}
+    {#if missingFields.length && proposal}<p class="help is-state">Add {missingNames} before the report is published.</p>{/if}
     {#each sections as s, index (index)}
       {#if isRequired(s.heading)}
         {@render sectionField(s, index)}
@@ -3884,12 +3900,12 @@
   {/if}
   <!-- There from the start, so that what comes into it is announced. -->
   <div role="status">
-    {#if filled && canUnfill}<p class="help">{filled.note}</p>{/if}
+    {#if filled && canUnfill}<p class="help is-state">{filled.note}</p>{/if}
   </div>
   {#if canUnfill}<button type="button" class="btn is-plain" disabled={busy || frozen} onclick={unfill}>Undo</button>{/if}
   <details bind:open={blanksOpen}>
     <summary id={`${uid}-blanks`}>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
-    {#if blanks.length === 0}<p class="help">None yet. Select the words and use Make a blank.</p>{/if}
+    {#if blanks.length === 0}<p class="help is-state">None yet. Select the words and use Make a blank.</p>{/if}
     {#each blanks as b, i (b.name)}
       {@const lp = problemFor(`${uid}-blank-${i}-label`)}
       <fieldset class="field">
@@ -3929,7 +3945,7 @@
               Use it
             </button>
           </div>
-          {#if op}<span class="help" id={`${uid}-blank-${i}-other-error`}>{op}</span>{/if}
+          {#if op}<span class="help is-state" id={`${uid}-blank-${i}-other-error`}>{op}</span>{/if}
         {/if}
         <label class="field">
           What is being chosen?<input
@@ -3941,7 +3957,7 @@
             oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))}
           />
         </label>
-        {#if lp}<span class="help" id={`${uid}-blank-${i}-label-error`}>{lp.text}</span>{/if}
+        {#if lp}<span class="help is-state" id={`${uid}-blank-${i}-label-error`}>{lp.text}</span>{/if}
         {#each b.options as o, k (k)}
           {@const bp = k === 0 ? problemFor(`${uid}-blank-${i}-0`) : undefined}
           <span class="editor-actions">
@@ -3966,7 +3982,7 @@
                 Remove option {k + 1}
               </button>{/if}
           </span>
-          {#if bp}<span class="help" id={`${uid}-blank-${i}-0-error`}>{bp.text}</span>{/if}
+          {#if bp}<span class="help is-state" id={`${uid}-blank-${i}-0-error`}>{bp.text}</span>{/if}
         {/each}
         <span class="editor-actions">
           <button

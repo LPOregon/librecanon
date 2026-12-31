@@ -1,0 +1,162 @@
+[
+  {
+    "file": "ChangeCard.svelte",
+    "kind": "readers",
+    "text": "The chair sees this under Waiting for you and can file it as a proposal{redacted ? \"\" : \", crediting you\"}."
+  },
+  {
+    "file": "ChangeCard.svelte",
+    "kind": "readers",
+    "text": "{readersLine($snapshot?.visibility)} {withdrawLine($snapshot?.visibility)}"
+  },
+  {
+    "file": "ChangeCard.svelte",
+    "kind": "readers",
+    "text": "Only people on the committee will see this."
+  },
+  {
+    "file": "ChangeCard.svelte",
+    "kind": "readers",
+    "text": "{readersLine($snapshot?.visibility)}"
+  },
+  {
+    "file": "ChangeCard.svelte",
+    "kind": "consequence",
+    "text": "{main ? \"Record as agreed wording\" : \"This\"} replaces the wording of #{p?.id} and records that the committee agreed it. {#if d.mode === \"amend\" && (d.title?.trim() || d.reason.trim())}Your title and reason are not used.{/if}"
+  },
+  {
+    "file": "CommentBox.svelte",
+    "kind": "readers",
+    "text": "Only people on the committee will see this, with your name. You can take it back, but it stays readable."
+  },
+  {
+    "file": "NoteChair.svelte",
+    "kind": "consequence",
+    "text": "Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed."
+  },
+  {
+    "file": "screens/Admin.svelte",
+    "kind": "consequence",
+    "text": "Their roles and everything they wrote move to the new address. Ask them to save any open draft first; the old address stops working."
+  },
+  {
+    "file": "screens/AdminBackup.svelte",
+    "kind": "readers",
+    "text": "The backup holds everything, including names and unpublished work. The file is not encrypted: store it where only admins can read it."
+  },
+  {
+    "file": "screens/AdminDeleteSet.svelte",
+    "kind": "consequence",
+    "text": "Deletes a set with its proposals, comments, decisions, editions and adopted texts. This cannot be undone except by restoring a backup, so download one under Backup first. Anyone left with no role leaves the roster and the sign-in list."
+  },
+  {
+    "file": "screens/AdminImport.svelte",
+    "kind": "consequence",
+    "text": "Importing a set that already exists replaces it."
+  },
+  {
+    "file": "screens/AdminImport.svelte",
+    "kind": "consequence",
+    "text": "The set's id comes from <code>config.yml</code> and cannot be changed afterwards."
+  },
+  {
+    "file": "screens/AdminInstance.svelte",
+    "kind": "readers",
+    "text": "{VISIBILITY_WORDS[v].says}"
+  },
+  {
+    "file": "screens/AdminInstance.svelte",
+    "kind": "readers",
+    "text": "Once private, everyone on the committee's list can again read the words of comments their authors withdrew."
+  },
+  {
+    "file": "screens/AdminReview.svelte",
+    "kind": "readers",
+    "text": "Sends proposal wording and the adopted text it changes to a language-model service, and shows its reply to the committee as suggestions."
+  },
+  {
+    "file": "screens/CommentForm.svelte",
+    "kind": "readers",
+    "text": "{readersLine($snapshot?.visibility)} {withdrawLine($snapshot?.visibility)}{#if redacted} A name or email address you type here stays visible.{/if}"
+  },
+  {
+    "file": "screens/DecisionSheets.svelte",
+    "kind": "readers",
+    "text": "It shows to the whole committee with your name in this proposal's history, and can be changed again."
+  },
+  {
+    "file": "screens/EditPopover.svelte",
+    "kind": "choice",
+    "text": "{a.hint}"
+  },
+  {
+    "file": "screens/EditPopover.svelte",
+    "kind": "choice",
+    "text": "{a.hint}"
+  },
+  {
+    "file": "screens/MinoritySheets.svelte",
+    "kind": "readers",
+    "text": "Names are hidden on this site, but a name or email address you type here stays visible."
+  },
+  {
+    "file": "screens/MinoritySheets.svelte",
+    "kind": "readers",
+    "text": "Names are hidden on this site, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note with what you write below, or removes it if you leave this empty."
+  },
+  {
+    "file": "screens/MinoritySheets.svelte",
+    "kind": "readers",
+    "text": "Names are hidden on this site, but a name or email address you type here stays visible."
+  },
+  {
+    "file": "screens/NewTerm.svelte",
+    "kind": "consequence",
+    "text": "Every open proposal closes with this cycle. What you note is part of the record: anyone who can read the proposals sees it."
+  },
+  {
+    "file": "screens/NewTerm.svelte",
+    "kind": "readers",
+    "text": "The archive includes the outgoing roster, names and unpublished work. Keep it private and outside Cloudflare."
+  },
+  {
+    "file": "screens/NewTerm.svelte",
+    "kind": "consequence",
+    "text": "Ends every role in this set so the incoming committee can be named. To keep someone on the new committee, add them again in People afterwards: you will need their email address. Do the archive first: this cannot be undone."
+  },
+  {
+    "file": "screens/PassageIdea.svelte",
+    "kind": "readers",
+    "text": "{visibility === \"private\" ? \"Only signed-in members of this site can read the filed wording and its author.\" : visibility === \"redacted\" ? \"Anyone can read the filed wording. The author’s name is hidden.\" : \"Anyone can read the filed wording and its author.\"} The title, explanation, competing versions, conditions and blank choices are filed with the wording. The passage comment, its replies and other suggested wording stay within {set.config.name}."
+  },
+  {
+    "file": "screens/PassageSuggestions.svelte",
+    "kind": "readers",
+    "text": "Only people on the committee can see this."
+  },
+  {
+    "file": "screens/PublishEdition.svelte",
+    "kind": "consequence",
+    "text": "Final is published once in {set.config.cycle}."
+  },
+  {
+    "file": "screens/Ranking.svelte",
+    "kind": "readers",
+    "text": "The committee sees your name and ranking."
+  },
+  {
+    "file": "screens/RecordSheets.svelte",
+    "kind": "consequence",
+    "text": "What was recorded before stays in History. Download cycle archive again gives the corrected outcome in the hand-over and the proposals list; the closing report stays as it was at the close."
+  },
+  {
+    "file": "screens/ReportRationale.svelte",
+    "kind": "readers",
+    "text": "{view?.canAccept ? \"Once sent, it is listed above with your name, and you can accept it for the Report.\" : \"The committee sees it with your name. The chair accepts one as written.\"} To change the voted wording, amend or undo the decision on the proposal instead. {#if redacted} The Report hides names on this site, but a name or email address you type here stays visible.{/if}"
+  },
+  {
+    "file": "screens/WriteMinority.svelte",
+    "kind": "consequence",
+    "text": "Once filed, the wording cannot be changed; to change it, withdraw the report and file again."
+  }
+]

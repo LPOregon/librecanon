@@ -17,7 +17,15 @@
 {#if result === "empty"}
   <span class="chip">{onto === "adopted" ? `Already in ${where}` : `${where} already has this wording`}</span>
 {:else if short}
-  <span class="chip" class:is-warn={result === "conflict"} title={text}>{result === "conflict" ? "No longer fits" : "Earlier text"}</span>
+  <span
+    class="chip"
+    class:is-warn={result === "conflict"}
+    title={result === "conflict"
+      ? `${where[0]!.toUpperCase()}${where.slice(1)} was changed in the same place, so the wording must be fitted by hand.`
+      : `${where[0]!.toUpperCase()}${where.slice(1)} has changed since, and this change still fits. ${next}`}
+  >
+    {result === "conflict" ? "No longer fits" : "Earlier text"}
+  </span>
 {:else}
   <span class="behind">
     <span class="chip" class:is-warn={result === "conflict"}>

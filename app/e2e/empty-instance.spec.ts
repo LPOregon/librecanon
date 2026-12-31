@@ -139,7 +139,7 @@ test("the founding chair may re-import or seed their set while it has no proposa
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Seed proposals" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Import a set" })).toBeVisible();
-  await expect(page.getByText("To correct your import")).toContainText("birthday-party");
+  await expect(page.getByLabel("Files")).toHaveAttribute("title", /with the id birthday-party/);
   await page.getByLabel("Seed file (YAML)").fill("set: birthday-party");
   none = false; // the record read after the seed holds its proposals
   await page.getByRole("button", { name: "Check and seed" }).click();

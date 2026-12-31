@@ -455,16 +455,17 @@
   };
 </script>
 
-{#if !textOnly}<p class="help">
-    At the end of a cycle: take a backup, then bring in the text the organization published. Each step opens when the one before it is done.
-  </p>{/if}
 <ol class="steps">
   <li>
     <h4>Download a backup</h4>
-    <p class="help">A restore point taken before anything changes. Keep it outside Cloudflare.</p>
     {#if backedUp || closed}<p>Done: backup downloaded.</p>{/if}
     {#if !closed}<div class="actions">
-        <button class="btn" disabled={busy || blocked} onclick={() => void backup()}>
+        <button
+          class="btn"
+          title="Download a restore point before anything changes. Keep it outside Cloudflare."
+          disabled={busy || blocked}
+          onclick={() => void backup()}
+        >
           {backedUp ? "Download another backup" : "Download a backup"}
         </button>
       </div>{/if}
@@ -472,10 +473,6 @@
   </li>
   <li>
     <h4>Import the published text</h4>
-    <p class="help">
-      Paste each document as the organization published it, or choose its file. Never type the changes in by hand. Check the result before
-      importing.
-    </p>
     {#if closed && !allDone}
       <p>Done: every document is imported or unchanged.</p>
     {:else if backedUp && otherFormOpen && !ownBackup && !asked}
@@ -536,9 +533,7 @@
                   value={adoptedOf(doc.id)}
                   oninput={(e) => (adopted = { ...adopted, [doc.id]: e.currentTarget.value })}
                 />
-                {#if adopted[doc.id] === undefined && keptLine(doc.id)}<span class="help">
-                    From the text stored now. Change it if this text was adopted at another meeting.
-                  </span>{/if}
+                {#if adopted[doc.id] === undefined && keptLine(doc.id)}<span class="help is-state">From the text stored now.</span>{/if}
               </label>
             </div>
             {#if p}
@@ -564,7 +559,7 @@
                   aria-label={`Text to import, one sentence per line, ${title}`}
                   value={parts.body}></textarea>
               </label>
-              {#if parts.front.length}<p class="help">Kept with the text: {parts.front.join(" · ")}</p>{/if}
+              {#if parts.front.length}<p class="help is-state">Kept with the text: {parts.front.join(" · ")}</p>{/if}
               <!-- Open from the start: the box under it says the difference was checked. -->
               <details open={p.changes.passages.length + p.changes.headings.length > 0}>
                 <summary>
@@ -617,7 +612,7 @@
                   This document did not change
                 </button>{/if}
             </div>
-            {#if checked(doc) && !adoptedOf(doc.id).trim()}<p class="help">Say when and by whom this text was adopted.</p>{/if}
+            {#if checked(doc) && !adoptedOf(doc.id).trim()}<p class="help is-state">Say when and by whom this text was adopted.</p>{/if}
           {/if}
           {#if at === "import" && importing === doc.id}{@render report(AREA)}{/if}
           {#if before && importing === doc.id && done[doc.id] === "imported"}
@@ -635,8 +630,7 @@
   {#if !textOnly}<li>
       <h4>Close the cycle</h4>
       <p class="help">
-        Every open proposal closes with this cycle; note what became of each. Choose Carry for one the new committee should take up. What
-        you note is part of the record: anyone who can read the proposals sees it.
+        Every open proposal closes with this cycle. What you note is part of the record: anyone who can read the proposals sees it.
       </p>
       {#if closed}
         <p>
@@ -670,16 +664,11 @@
             <input class="input" type="date" value={convDate} oninput={(e) => (convDate = e.currentTarget.value)} />
           </label>
         </div>
-        <p class="help">
-          Closing {set.config.cycle}{conv ? `; last meeting: ${conv.name}, ${conv.date}` : ""}. Leave the next meeting blank if it is not
-          set yet.
-        </p>
+        <p class="help is-state">Closing {set.config.cycle}{conv ? `; last meeting: ${conv.name}, ${conv.date}` : ""}.</p>
         <datalist id="nt-notes">
           {#each OUTCOME_NOTES as n (n)}<option value={n}></option>{/each}
         </datalist>
-        {#if rows.length === 0}<p>No proposal is open.</p>{:else}<p class="help">
-            Suggested: carry what the committee never decided and what your statuses mark to carry forward; close the rest.
-          </p>
+        {#if rows.length === 0}<p>No proposal is open.</p>{:else}
           {#if ratifiable.length}<label class="field">
               <span><input type="checkbox" bind:checked={someFirst} /> Some of these passed the first of two votes</span>
             </label>{/if}{/if}
@@ -691,16 +680,16 @@
                 <button class="btn is-plain" onclick={markAdopted}>Mark every recommended proposal: Adopted as recommended</button>
               </div>
               {@const differs = list.filter((r) => r.differs)}
-              {#if differs.length}<p class="help">
+              {#if differs.length}<p class="help is-state">
                   The adopted text differs from what was recommended: {differs.map((r) => `#${r.id}`).join(", ")}.
                   {#if differs.some((r) => !choice[r.number]?.note.trim())}Say what became of {differs.length === 1 ? "it" : "each"}, for
                     example "Adopted with changes".{/if}
                 </p>{/if}
               {@const unread = list.filter((r) => r.unread)}
-              {#if unread.length}<p class="help">
+              {#if unread.length}<p class="help is-state">
                   The recommended wording of {unread.map((r) => `#${r.id}`).join(", ")} cannot be read here; check it against the published text.
                 </p>{/if}
-              <p class="help" role="status">{markSaid}</p>{/if}
+              <p class="help is-state" role="status">{markSaid}</p>{/if}
             <ul class="close-list">
               {#each list as r (r.number)}
                 {@render closeRow(r)}
@@ -720,7 +709,7 @@
             Close the cycle…
           </button>
         </div>
-        {#if !canClose}<p class="help">
+        {#if !canClose}<p class="help is-state">
             {newCycle.trim() === ""
               ? "Name the new cycle above to close this one."
               : cycleTaken
@@ -732,9 +721,7 @@
     </li>
     <li>
       <h4>Download the cycle archive</h4>
-      {#if !closed}<p class="help">
-          A complete copy of the finished cycle for the organization's records. It opens once the cycle is closed.
-        </p>{/if}
+      {#if !closed}<p class="help is-state">Opens once the cycle is closed.</p>{/if}
       {#if closed}
         <p class="help">The archive includes the outgoing roster, names and unpublished work. Keep it private and outside Cloudflare.</p>
         {#if phase !== "closed"}
@@ -742,7 +729,7 @@
         {/if}
       {/if}
       {#if archived}
-        {#if archived.cleared}<p class="help">
+        {#if archived.cleared}<p class="help is-state">
             {closed ? "" : `The last cycle closed is ${archived.previous}. `}The outgoing list of people is only in an archive downloaded
             before the roles were cleared.
           </p>{/if}
@@ -776,9 +763,6 @@
     </li>
     <li>
       <h4>Re-confirm rules and assign the incoming chair</h4>
-      <p class="help">
-        The rules below carry over from the last term. Read each one and its basis, then name the chair who will run the new committee.
-      </p>
       {#if closed && phase === "cleared"}
         <dl>
           {#if minority}
@@ -829,12 +813,12 @@
       <strong>#{r.id}</strong>
       {r.title} · {r.decision}{#if r.behind}{DOT}{BEHIND[r.behind]}{/if}{#if r.reason}{DOT}Reason: {r.reason}{/if}
     </p>
-    {#if r.carries}<p class="help">“{r.carries}” carries forward in Committee settings.</p>{/if}
+    {#if r.carries}<p class="help is-state">“{r.carries}” carries forward in Committee settings.</p>{/if}
     {#if x}
       {#if r.group === "amendment"}
-        <p class="help">An amendment closes with its cycle.</p>
+        <p class="help is-state">An amendment closes with its cycle.</p>
       {:else if noChange(r.id)}
-        <p class="help">A minority report that asks for no change closes with its cycle.</p>
+        <p class="help is-state">A minority report that asks for no change closes with its cycle.</p>
       {:else}
         <Seg
           label={`Carry or close #${r.id}`}
@@ -851,7 +835,7 @@
               <input type="checkbox" bind:checked={x.passedFirst} /> It passed the first of the two votes it needs: carry it to be ratified
             </span>
           </label>
-          {#if x.passedFirst}<p class="help">
+          {#if x.passedFirst}<p class="help is-state">
               {firstPassage(r.number) ? `It keeps its first passage in ${firstPassage(r.number)}.` : passedAt}
             </p>{/if}
           {#if x.passedFirst}

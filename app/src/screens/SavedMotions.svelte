@@ -62,9 +62,6 @@
   {#if drafts.length === 0}
     <p role="status">No separate proposals saved in this browser.</p>
   {:else}
-    <p class="help">
-      Select the passage again to continue filing. If the target changed, review the saved wording here and copy any changes to a new draft.
-    </p>
     {#each drafts as draft (draft.key)}
       <section aria-label={"Saved separate proposals for " + draft.document + ", " + draft.target}>
         <p class="meta">{draft.document} · {draft.target === "adopted" ? "Adopted text" : "#" + draft.target}</p>

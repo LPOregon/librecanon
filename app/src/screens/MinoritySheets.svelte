@@ -114,7 +114,6 @@
     only while no one else's signature is on it. If someone else wrote this proposal, they can withdraw the declaration and remove all
     signatures.
   </p>
-  <p class="help">The list holds decided proposals that are open and are not minority reports themselves.</p>
   <div class="fields">
     <ChoicePicker
       label="Decision answered"

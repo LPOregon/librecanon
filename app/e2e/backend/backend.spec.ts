@@ -1150,7 +1150,10 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await peer.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
     const composer = peer.getByRole("dialog", { name: "Suggest wording" });
     await expect(composer.getByLabel("Replacement wording")).toHaveValue("30 days");
-    await expect(composer.getByText("Saving it does not change the proposal or file an amendment.")).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Save suggested wording" })).toHaveAttribute(
+      "title",
+      "Save a suggestion only. The proposal does not change, and no amendment is filed.",
+    );
     await expect(composer.getByRole("button", { name: "Save suggested wording" })).toBeDisabled();
     await composer.getByLabel("Replacement wording").fill("45 days");
     await composer.getByRole("button", { name: "Return to passage" }).click();

@@ -765,7 +765,17 @@
 
 {#snippet footer()}
   {#if form && showSubmit}
-    <button type="submit" form={formId} class="btn is-primary" disabled={!canSave}>
+    <button
+      type="submit"
+      form={formId}
+      class="btn is-primary"
+      title={form.preview || form.offer || form.suggestion
+        ? undefined
+        : proposalLabel
+          ? "Save a suggestion only. The proposal does not change, and no amendment is filed."
+          : "Save a suggestion only. No proposal or amendment is filed."}
+      disabled={!canSave}
+    >
       {form.preview
         ? "Open chair preview"
         : form.offer
@@ -795,12 +805,7 @@
 >
   {#if form}
     {#if proposalLabel && !form.suggestion}<p class="meta">Proposal {proposalLabel}</p>{/if}
-    <p class="help">
-      Only people on the committee can see this.{#if !form.suggestion}{" "}Suggested wording is replacement wording for one passage, not a
-        comment.{" "}{proposalLabel
-          ? "Saving it does not change the proposal or file an amendment."
-          : "Saving it does not file a proposal or amendment."}{/if}
-    </p>
+    <p class="help">Only people on the committee can see this.</p>
     {#if form.suggestion}
       <h3>As suggested · revision {form.suggestion.sourceRev}</h3>
       {@render phraseDifference(form.suggestion.excerpt, form.suggestion.replacement)}

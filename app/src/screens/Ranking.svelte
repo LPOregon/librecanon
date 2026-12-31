@@ -88,10 +88,7 @@
     {#if error}<p role="alert" class="notice">{error}</p>{/if}
     {#if view}
       {#if voter}<h3>My ranking</h3>
-        <p class="help">
-          Drag or use the arrows to put your first choice at the top. Move items you’d omit below Would leave out. An item you do not move
-          counts where it stands. Use Leave out to put it last. The committee sees your name and ranking.
-        </p>
+        <p class="help">The committee sees your name and ranking.</p>
         <OrderList bind:order={() => order, (next) => (draft = next)} {titles} {about} />
         <h3>The committee’s rankings</h3>{/if}
       {#if view.rankings.length}
@@ -118,7 +115,6 @@
             </tbody>
           </table>
         </div>
-        <p class="help">A dash counts as last place. Only items explicitly left out count toward Would leave out.</p>
       {:else}<p>No member has ranked the package yet.</p>{/if}
     {:else if busy}<p>Loading rankings…</p>{/if}
   </Sheet>

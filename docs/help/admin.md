@@ -18,7 +18,8 @@ The adopted text changes only when the organization adopts amendments; Admin imp
 ## People
 
 Adding a person gives them a role on this committee, tied to the email address they sign in with.
-The committee's record keeps only a fingerprint of the address. The address itself is on the site's sign-in list in Cloudflare.
+Adding or removing someone also updates the site's sign-in list.
+The committee's record keeps only a fingerprint of the address, never the address you type. The address itself is on the site's sign-in list in Cloudflare.
 The person who runs the site's Cloudflare account can see that list, and **Change address** shows one person's address to a chair or admin.
 
 Removing a person ends their role on this committee at once.
@@ -71,6 +72,7 @@ Keep it private, and keep it somewhere other than Cloudflare, so the record surv
 A downloaded backup cannot be recalled, and a copy holds everything, names and unpublished work included.
 It is not encrypted; it never holds an email address or a key.
 Machine-review suggestions are not in a backup, and a restore clears them.
+A large record can take a few minutes; keep the page open until it finishes.
 Pick a quiet time for a large record: any change while a backup or restore runs cancels it, as **Cancel** does.
 Before you restore, the page gives the backup's date and counts.
 If it would make someone an admin or a chair, or let them import a set, it lists them for you to confirm.
@@ -94,6 +96,18 @@ Importing a set that already exists replaces it; its old text is kept so its pro
 Importing `config.yml` alone changes only the configuration: it must list the same documents, and their stored text and the committee's report order are kept.
 A founding chair can import their set again to correct it while it has no proposals and no admin has changed it; a document already imported cannot be dropped from the list.
 
+## Committee settings
+These are the committee's own facts: its cycle, its adopting meeting, and its quorum and recommendation rules.
+The rules record what the organization's rule is and where it comes from; they do not set it.
+The adopting meeting's name and date go together: once set, each undecided proposal shows them as its next step until the date passes.
+If someone else saved the settings first, **Load the current settings** replaces what you typed with what is saved now.
+Statuses are listed there but change only by importing the set's `config.yml`, because changing one during a cycle affects the proposals that already have it.
+
+## Adopted text changed
+Use **Adopted text changed** when the organization adopted new text during the year.
+The year stays open, and each proposal that still fits is brought onto the new text at once.
+**New term** is only for the end of the year.
+
 ## Deleting a set
 
 Deleting a set removes its proposals, comments, decisions, editions, and adopted texts.
@@ -106,6 +120,9 @@ Only the published text says what was adopted, so never type the changes in by h
 Text copied from a PDF is put back together: page numbers and cover lines are taken out, broken lines are joined, and articles and sections become headings.
 Before you import, open the list of passages that would change and check it against what was adopted, and say when and by whom it was adopted.
 A backup you downloaded from Backup on the same page counts as the new term's restore point, as long as nothing has changed since you took it.
+When you say when the text was adopted, the line starts from the text stored now; change it if this text was adopted at another meeting.
+Leave the next meeting blank if it is not set yet.
+The page suggests what to carry: what the committee never decided and what your statuses mark to carry forward; it closes the rest unless you change it.
 When the cycle closes, note what became of each proposal (Not reached, Adopted as recommended, Adopted with changes, Already in the published text, Failed, or your own words): its page then shows that note, and a link to the proposal it was carried forward as.
 An admin can add or change the note later with **Add outcome** or **Correct outcome**.
 A carried proposal becomes a new proposal in the new cycle that cites the old one, and the page then updates each one that still fits the new text.

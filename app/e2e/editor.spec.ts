@@ -1317,7 +1317,7 @@ test("editing a strike shows the struck words, in the field and in the preview, 
   await expect(page.locator(".editor-selected").getByText("Struck", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Preview of this proposal" }).locator("del", { hasText: "one-fourth" })).toBeVisible();
   await expect(page.getByText("No changes yet.")).toHaveCount(0);
-  await expect(page.getByText("Leave this empty to remove the passage above.")).toHaveCount(0);
+  await expect(page.locator('textarea[title="Leave it empty to remove the passage."]')).toHaveCount(0);
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Nothing to save");
@@ -1341,7 +1341,7 @@ test("editing a struck section leaves the field empty and saves nothing", async 
   await expect(
     dialog.getByRole("region", { name: "Preview of this proposal" }).locator("del", { hasText: "written notice" }),
   ).toBeVisible();
-  await expect(dialog.getByText("Leave this empty to remove the passage above.")).toBeVisible();
+  await expect(dialog.getByLabel("Your wording").first()).toHaveAccessibleDescription("Leave it empty to remove the passage.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Nothing to save");
   expect(sent.filter((s) => s.path.endsWith("/edit"))).toEqual([]);

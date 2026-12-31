@@ -51,11 +51,14 @@ test("the interim report links to pending proposals and live prints keep the edi
   await patch(page, pack);
   await page.goto("/#/birthday-party/reports");
   // Beside both buttons: which of the two files holds the comments.
-  await expect(page.getByText(/^Interim report: .+ an index of the other proposals and amendments, without comments\./)).toBeVisible();
-  await expect(page.getByText(/^Full record: the report with its comments\b/)).toBeVisible();
-  await expect(
-    page.getByText("Report: the recommended proposals in full. Those decided against or held over are listed at its end."),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toHaveAttribute(
+    "title",
+    /an index of the other proposals and amendments, without comments\./,
+  );
+  await expect(page.getByRole("button", { name: "Download full record (.zip)" })).toHaveAttribute(
+    "title",
+    /^Download the report with its comments\b/,
+  );
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: /: Reports$/ })).toBeHidden();
   // Paper is headed by the document, without the screen's working lines.
@@ -1151,7 +1154,6 @@ test("a Final is named once and ends the interim report", async ({ page }) => {
   const published = page.getByRole("region", { name: "Published editions" });
   await expect(published.getByRole("listitem")).toHaveText("Final · published 24 Nov 2026");
   await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toHaveCount(0);
-  await expect(page.getByText("Interim report:")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download full record (.zip)" })).toBeVisible();
 });
 
