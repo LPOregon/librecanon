@@ -40,6 +40,8 @@ CREATE TABLE documents (
   default_rule_json TEXT CHECK (default_rule_json IS NULL OR json_valid(default_rule_json)),
   text TEXT NOT NULL,
   sha TEXT NOT NULL,
+  -- The text an import replaced last, kept in base_texts: what "What changed" compares with (SPEC §19). NULL until one has.
+  previous_sha TEXT,
   PRIMARY KEY (set_id, id)
 ) STRICT;
 
@@ -133,7 +135,7 @@ CREATE TABLE proposal_revisions (
   rev INTEGER NOT NULL,
   editor_fingerprint TEXT,
   editor_name TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree', 'relate')),
+  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree', 'relate', 'title')),
   title TEXT NOT NULL,
   sections_json TEXT NOT NULL CHECK (json_valid(sections_json)),
   blanks_json TEXT NOT NULL CHECK (json_valid(blanks_json)),
@@ -229,7 +231,7 @@ CREATE TABLE status_events (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   status_id TEXT NOT NULL,
-  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned')),
+  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome')),
   bound_rev INTEGER,
   from_rev INTEGER,
   recorder_fingerprint TEXT,
@@ -263,13 +265,15 @@ CREATE TABLE status_events (
   CHECK ((from_rev IS NULL) = (event_kind <> 'agree')),
   CHECK (event_kind <> 'agree' OR (bound_rev IS NOT NULL AND bound_rev > from_rev AND reconsiders_event_id IS NULL AND as_amended = 0 AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
   -- Only a placement, a correction or a hold taken back names a target event.
-  CHECK ((event_kind IN ('placement', 'correction', 'hold-undone')) = (target_event_id IS NOT NULL)),
+  CHECK ((event_kind IN ('placement', 'correction', 'hold-undone', 'outcome')) = (target_event_id IS NOT NULL)),
   -- A placement states its question, the placement voted on and whether the motion carried; the recorder states it, never the counts.
   CHECK ((event_kind = 'placement') = (placement IS NOT NULL AND carried IS NOT NULL AND length(trim(coalesce(question, ''))) > 0)),
   -- A placement is bound to the wording decided, says how it was decided, and is never a reconsideration or an as-amended vote.
   CHECK (event_kind <> 'placement' OR (bound_rev IS NOT NULL AND reconsiders_event_id IS NULL AND as_amended = 0 AND (tally_json IS NOT NULL OR roll_json IS NOT NULL OR without_objection = 1 OR consensus = 1))),
   -- A correction carries its reason (`note`), its source (`ballot`) and the corrected count (a roll's own, with the roll), and nothing else of a vote.
-  CHECK (event_kind <> 'correction' OR (length(trim(coalesce(note, ''))) > 0 AND length(trim(coalesce(ballot, ''))) > 0 AND tally_json IS NOT NULL AND without_objection = 0 AND consensus = 0 AND as_amended = 0 AND reconsiders_event_id IS NULL AND bound_rev IS NULL))
+  CHECK (event_kind <> 'correction' OR (length(trim(coalesce(note, ''))) > 0 AND length(trim(coalesce(ballot, ''))) > 0 AND tally_json IS NOT NULL AND without_objection = 0 AND consensus = 0 AND as_amended = 0 AND reconsiders_event_id IS NULL AND bound_rev IS NULL)),
+  -- An outcome added or put right after the close (SPEC §19): it names the cycle-closed event and carries the outcome, and nothing of a vote.
+  CHECK (event_kind <> 'outcome' OR (length(trim(coalesce(note, ''))) BETWEEN 1 AND 500 AND ballot IS NULL AND tally_json IS NULL AND roll_json IS NULL AND without_objection = 0 AND consensus = 0 AND as_amended = 0 AND reconsiders_event_id IS NULL AND bound_rev IS NULL))
 ) STRICT;
 
 CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);

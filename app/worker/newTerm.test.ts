@@ -1,5 +1,7 @@
 // POST /api/admin/new-term (SPEC §11, §19): an admin closes the cycle in one transaction. Every open proposal is closed with
 // its outcome noted, the chosen ones are carried into the new cycle as new proposals, and the set's cycle, convention and rules change.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import { sha256Hex as sha } from "../core/hash";
@@ -336,6 +338,103 @@ describe("new-term: the admin's calendar day", () => {
     const res = await close(await body({ date }));
     expect([res.status, (await json(res))["error"]]).toEqual([400, "bad-date"]);
     expect(await state()).toEqual(before);
+  });
+});
+
+describe("new-term: the closing report and what a carried proposal brings", () => {
+  const archived = async () =>
+    JSON.parse((await one<{ c: string }>("SELECT new_term_json AS c FROM sets WHERE new_term_json IS NOT NULL")).c) as CycleArchive;
+  const recommended = (report: string) => report.split("\n## Recommended proposals\n")[1]!.split(/\n## /)[0]!;
+
+  it("prints a recommendation the adopted text now holds in the wording decided, with its outcome", async () => {
+    const published = TEXT.replace("One.", "Uno.");
+    const imported = { set: "mini", doc: "bylaws", expectedSha: await sha(TEXT), text: published };
+    expect((await call("/api/admin/import-document", imported, ROOT)).status).toBe(201);
+    const rows = ROWS.map((r) => (r.number === 1 ? { ...r, note: "Adopted as recommended" } : r));
+    expect((await close(await body({ rows }))).status).toBe(201);
+    const { report, rows: kept } = await archived();
+    const part = recommended(report);
+    expect(part).toMatch(/### #A — .* \(if time permits\) — Adopted as recommended\n/);
+    expect(part).toContain("5 yes, 1 no, 0 abstain");
+    expect(part).toMatch(/Current text:\n\n {4}One\.[\s\S]*Proposed text:\n\n {4}Uno\./);
+    expect(part).not.toContain("On an earlier text");
+    expect(report).toContain("Outcomes are as recorded at the close.");
+    expect(report.split("## Other proposals and amendments")[1]).not.toContain("#A —");
+    expect(kept.find((r) => r.id === "A")).toMatchObject({ group: "reserve", behind: "empty" });
+  });
+
+  it("says a recommendation closed without an outcome has none, and where a carried one went", async () => {
+    const rows = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "close" } : r));
+    expect((await close(await body({ rows }))).status).toBe(201);
+    expect(recommended((await archived()).report)).toContain("(if time permits) — No outcome recorded\n");
+    await t.db.prepare("UPDATE sets SET new_term_json = NULL WHERE id = 'mini'").run();
+    await t.db.prepare("UPDATE proposals SET state = 'open' WHERE id = 'A'").run();
+    const again = [
+      { number: 1, outcome: "carry", note: "Not reached" },
+      { number: 5, outcome: "close" },
+    ];
+    const res = await close(await body({ expected: { cycle: "2029", convention: CONVENTION }, cycle: "2031", rows: again }));
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(recommended((await archived()).report)).toContain("— Not reached; carried forward as \\#E\n");
+  });
+
+  it("carries the reason a proposal was last held over, and the archive restores whole", async () => {
+    const to = "2026-12-24";
+    const hold = (note: string) => call("/api/proposal/3/hold-over", { set: "mini", to, note, date: NOW.slice(0, 10) }, CHAIR);
+    expect((await hold("Too long")).status).toBe(201);
+    expect((await hold("Clashes with #B.")).status).toBe(201);
+    const rows = ROWS.map((r) => (r.number === 3 ? { ...r, note: "Put off" } : r));
+    expect((await close(await body({ rows }))).status).toBe(201);
+    const origin = "Carried forward from #3 (C), 2027: Put off. Held over with the reason “Clashes with #B.”";
+    expect((await snapshotSet()).proposals.find((p) => p.id === "D")?.origin).toBe(origin);
+    const back = await restore(await exportArchive(ROOT), ROOT);
+    expect(back.status, await back.clone().text()).toBe(201);
+    expect((await snapshotSet()).proposals.find((p) => p.id === "D")?.origin).toBe(origin);
+  });
+
+  it("restores an outcome put right after the close", async () => {
+    expect((await close(await body())).status).toBe(201);
+    const { id } = await one<{ id: number }>("SELECT id FROM status_events WHERE proposal_id = 'B' AND event_kind = 'cycle-closed'");
+    expect((await call("/api/admin/outcome", { set: "mini", number: 2, event: id, note: "Failed" }, ROOT)).status).toBe(201);
+    const events = await all("SELECT * FROM status_events ORDER BY id");
+    const back = await restore(await exportArchive(ROOT), ROOT);
+    expect(back.status, await back.clone().text()).toBe(201);
+    expect(await all("SELECT * FROM status_events ORDER BY id")).toEqual(events);
+  });
+
+  it("holds every recommendation of a year people worked in, comments included (fixtures/larkspur-closed-2028.sql)", async () => {
+    await t.reset();
+    const sql = readFileSync(fileURLToPath(new URL("../../fixtures/larkspur-closed-2028.sql", import.meta.url)), "utf-8").split("\n");
+    await t.db.batch(sql.filter((line) => line && !line.startsWith("--")).map((line) => t.db.prepare(line)));
+    await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
+    const { id: set, c } = await one<{ id: string; c: string }>("SELECT id, new_term_json AS c FROM sets WHERE new_term_json IS NOT NULL");
+    const first = JSON.parse(c) as CycleArchive;
+    // The year as it stood after the import and before its close.
+    const closed = JSON.stringify(first.rows.map((r) => r.number));
+    await t.db.batch([
+      t.db.prepare("UPDATE proposals SET state = 'open' WHERE number IN (SELECT value FROM json_each(?))").bind(closed),
+      t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE set_id = ? AND state = 'open' AND number > ?").bind(set, first.cutoff),
+      t.db
+        .prepare("UPDATE sets SET new_term_json = NULL, config_json = json_set(config_json, '$.cycle', ?) WHERE id = ?")
+        .bind(first.previous, set),
+    ]);
+    const config = JSON.parse((await one<{ c: string }>("SELECT config_json AS c FROM sets WHERE id = ?", set)).c) as Record<
+      string,
+      unknown
+    >;
+    const expected = Object.fromEntries(
+      ["cycle", "convention", "committee_rules"].flatMap((k) => (config[k] === undefined ? [] : [[k, config[k]]])),
+    );
+    const rows = first.rows.map((r) => ({ number: r.number, outcome: "close", note: "Adopted as recommended" }));
+    const res = await close({ set, expectedDataVersion: await version(), expected, cycle: "2099", rows });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const { report, rows: kept } = await archived();
+    const ids = kept.filter((r) => r.group === "recommended" || r.group === "reserve").map((r) => r.id);
+    expect(ids.length).toBeGreaterThan(10);
+    const part = recommended(report);
+    for (const id of ids) expect(part, id).toContain(`\n### #${id} — `);
+    expect(part).not.toMatch(/Exact wording|No change against the current text/);
+    expect(report).not.toContain("Comments are left out");
   });
 });
 

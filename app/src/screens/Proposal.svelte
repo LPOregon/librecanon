@@ -78,7 +78,7 @@
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
   import { publicRead } from "../../core/sample";
-  import { ensureWorkerSession, mayComment, mayPropose, session } from "../../core/session";
+  import { ensureWorkerSession, mayComment, mayPropose, notOnList, session } from "../../core/session";
   import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, upcomingConvention } from "../../core/format";
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
@@ -1438,7 +1438,7 @@
                   ? "You are an admin but not on this committee's list: you can read this, and bring an open proposal up to date when the adopted text has moved, but not comment."
                   : "You are not on this committee's list; ask the chair."}
               </p>
-            {:else}
+            {:else if !$notOnList}
               <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
             {/if}
           {:else}
@@ -1537,7 +1537,7 @@
                 {/each}
               </Popover>
             {/if}
-            {#if !$session}
+            {#if !$session && !$notOnList}
               <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
             {/if}
           </div>
@@ -1772,7 +1772,7 @@
             {/each}
           </Popover>
         {/if}
-      {:else if !$session}
+      {:else if !$session && !$notOnList}
         <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
       {/if}
     </div>

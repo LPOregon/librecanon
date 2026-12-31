@@ -10,6 +10,7 @@ export const ODD_SPACE = /[\u00A0\u2007\u202F\t]/g;
 /**
  * Pasted rule text as the wording field should hold it: each pasted line break is a paragraph break, except before a short
  * list item or a bulleted (Markdown block) line, which keeps its own line. Invisible characters are removed; every visible character stays exactly as pasted.
+ * A space at either end of the paste stays, one of them: it parts the words from those they are pasted beside. A line break at either end adds nothing.
  */
 export function pastedWording(text: string): string {
   const clean = text.replace(/\r\n?/g, "\n").replace(INVISIBLE, "").replace(ODD_SPACE, " ");
@@ -19,5 +20,6 @@ export function pastedWording(text: string): string {
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  return lines.map((l, i) => (i === 0 ? l : (isShortItem(l) || MD_BLOCK.test(l) ? "\n" : "\n\n") + l)).join("");
+  const body = lines.map((l, i) => (i === 0 ? l : (isShortItem(l) || MD_BLOCK.test(l) ? "\n" : "\n\n") + l)).join("");
+  return body && `${/^ +\S/.test(clean) ? " " : ""}${body}${/\S +$/.test(clean) ? " " : ""}`;
 }

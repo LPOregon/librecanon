@@ -590,7 +590,7 @@ it("says what a closing report is, names the time zone and leaves out what is be
   set.config.convention = { name: "Spring Convention", date: "2999-03-12" }; // after a close this is the next meeting, so it is not named
   const report = reportMarkdown(snapshot, set, generatedAt, { closing: true });
   expect(report).toContain("# Closing report — ");
-  expect(report).toContain("What the adopting meeting decided is in handover.md.");
+  expect(report).toContain("Outcomes are as recorded at the close.");
   expect(report).toContain("Generated 21 Nov 2026, 12:05 UTC");
   expect(report).not.toContain("## On an earlier text");
 });

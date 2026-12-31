@@ -8,10 +8,13 @@ import {
   closeNote,
   type CycleArchive,
   closeRows,
+  closeWords,
+  isOrigin,
   markRecommended,
   handoverMarkdown,
   originText,
   ratifyStatuses,
+  rowChoice,
 } from "./newTerm";
 import type { EditionDoc, PlacementEntry, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
@@ -125,7 +128,110 @@ describe("closeRows", () => {
   });
 });
 
+describe("closeRows: rows with an outcome of their own", () => {
+  const with_ = (set: SetSnapshot, over: Record<string, Partial<SnapProposal>>) =>
+    ({ ...set, proposals: set.proposals.map((p) => ({ ...p, ...over[p.id] })) }) as SetSnapshot;
+  const row = (set: SetSnapshot, id: string) => closeRows(set).find((r) => r.id === id)!;
+
+  it("groups what the committee decided against apart from what it never decided, and names a status that carries forward", () => {
+    const { set, c, d } = fixture();
+    const statuses = [
+      ...set.config.statuses,
+      { id: "no", label: "Not recommended", applies_to: ["proposal"], decided: true, carry_forward: true },
+    ];
+    const s = with_({ ...set, config: { ...set.config, statuses } } as SetSnapshot, {
+      [c.id]: {
+        status: "no",
+        locked: true,
+        statusHistory: [{ id: "n1", status: "no", date: "2026-05-01", withoutObjection: true }] as never,
+      },
+      [d.id]: { status: "hold", behind: undefined },
+    });
+    expect(row(s, c.id)).toMatchObject({ group: "declined", suggested: { kind: "carry" }, carries: "Not recommended" });
+    expect(row(s, d.id)).toMatchObject({ group: "held" });
+    expect(handoverMarkdown(s, closeRows(s), new Map())).toContain(`## Not recommended\n\n- #${c.number} (`);
+  });
+
+  it("lists a signed minority report on another decision as printed with the report", () => {
+    const { set, a, c } = fixture();
+    const minorityReport = { for: a.id, declaredAt: "2026-05-02T00:00:00Z", signers: [{ name: "Pat" }] };
+    const s = with_(set, { [c.id]: { minorityReport } as Partial<SnapProposal> });
+    expect(row(s, c.id)).toMatchObject({ group: "minority", decision: "Printed with the report" });
+    const md = handoverMarkdown(s, closeRows(s), new Map());
+    expect(md).toContain(`## Minority reports\n\n- #${c.number} (`);
+  });
+
+  it("fills in the outcome of an amendment its parent took in, before and after the import, and of no other", () => {
+    const { set, a, e } = fixture();
+    const text = "One.\nTwo.\nThree.\n";
+    const taken = (parent: Partial<SnapProposal>, child: Partial<SnapProposal>) =>
+      row(with_(set, { [a.id]: parent, [e.id]: child }), e.id).taken;
+    const note = `Its wording was taken into #${a.id}.`;
+    expect(taken({}, { behind: { onto: a.id, result: "empty" } })).toBe(note);
+    // The parent was adopted as written: both are in the text, and the amendment is no longer "empty" against it.
+    expect(
+      taken(
+        { edits: {}, blanks: {}, behind: { onto: "adopted", result: "empty" } },
+        { edits: {}, blanks: {}, behind: { onto: a.id, result: "rebased" } },
+      ),
+    ).toBe(note);
+    // The parent was adopted with changes, so neither fits: each is read on its own earlier text.
+    const apart = (onto: string, words: string) =>
+      ({ behind: { onto, result: "conflict", written: { bylaws: { base: text, edits: [[0, 1, [words]]] } } } }) as Partial<SnapProposal>;
+    expect(taken(apart("adopted", "Uno."), apart(a.id, "Uno."))).toBe(note);
+    expect(taken(apart("adopted", "Uno."), apart(a.id, "Une."))).toBeUndefined();
+    expect(taken({}, {})).toBeUndefined();
+  });
+});
+
+describe("the close form", () => {
+  it("follows what a row suggests once the text is imported, and keeps what the admin chose or typed", () => {
+    const before = { suggested: { kind: "carry" as const } };
+    const after = { suggested: { kind: "close" as const }, taken: "Its wording was taken into #W." };
+    const opened = rowChoice(before);
+    expect(opened).toMatchObject({ outcome: "carry", note: "" });
+    expect(rowChoice(after, opened)).toMatchObject({ outcome: "close", note: after.taken });
+    expect(rowChoice(after, { ...opened, note: "Failed" })).toMatchObject({ outcome: "close", note: "Failed" });
+    expect(rowChoice(after, { ...rowChoice(after), outcome: "carry", note: "" })).toMatchObject({ outcome: "carry", note: "" });
+  });
+
+  it("names what is carried and what has no outcome before the close", () => {
+    const rows = [
+      { number: 1, id: "L", group: "held" as const },
+      { number: 2, id: "R", group: "reserve" as const },
+      { number: 3, id: "M.a1", group: "amendment" as const },
+      { number: 4, id: "Q", group: "minority" as const },
+      { number: 5, id: "B", group: "recommended" as const },
+    ];
+    const choice = Object.fromEntries(rows.map((r) => [r.number, { outcome: "close", note: "" }]));
+    choice[1] = { outcome: "carry", note: "" };
+    choice[5] = { outcome: "close", note: "Failed" };
+    expect(closeWords(rows, choice, "2028")).toEqual({
+      close: "Close 5 proposals and carry 1 into 2028: #L.",
+      missing: "2 proposals have no outcome: #R, #M.a1.",
+    });
+    expect(closeWords(rows.slice(4), choice, "2028")).toEqual({ close: "Close 1 proposal.", missing: "" });
+    expect(closeWords([], {}, "2028")).toEqual({ close: "", missing: "" });
+  });
+});
+
 describe("origin and notes", () => {
+  it("adds why it was last held over, and still knows the origin it was made from", () => {
+    const old = { number: 19, id: "S", cycle: "2027" };
+    const held = "Clashes with the new quiet hours in #O.";
+    for (const [note, want] of [
+      [undefined, `Carried forward from #19 (S), 2027: Held over with the reason “${held}”`],
+      ["Put off", `Carried forward from #19 (S), 2027: Put off. Held over with the reason “${held}”`],
+      ["Put off.", `Carried forward from #19 (S), 2027: Put off. Held over with the reason “${held}”`],
+    ] as const) {
+      const origin = originText(old, undefined, note, held);
+      expect(origin).toBe(want);
+      expect(isOrigin(origin, originText(old, undefined, note))).toBe(true);
+    }
+    expect(isOrigin("Carried forward from #19 (S), 2027: Failed", originText(old, undefined, "Put off"))).toBe(false);
+    expect(isOrigin("Carried forward from #19 (S), 2027. Something else", originText(old, undefined))).toBe(false);
+  });
+
   it("names the old number, id, cycle, report number, first passage and outcome", () => {
     expect(originText({ number: 12, id: "C", cycle: "2027", reportNumber: "3" }, "2027", "Not reached")).toBe(
       "Carried forward from #12 (C), 2027, report 3, passed-first 2027: Not reached",
@@ -305,7 +411,7 @@ it("packages the backup and readable records with the rendered edition views", a
     publishedAt: "2026-05-01T00:00:00Z",
     organization: "Org",
     committee: "Committee",
-    cycle: "2029",
+    cycle: "2027",
     baseTexts: {},
     set: SET,
     slug: "final-1",
@@ -318,7 +424,9 @@ it("packages the backup and readable records with the rendered edition views", a
     proposals: [],
     documents: [],
   };
-  const { entries, file, verified } = await packaged(archive, [edition]);
+  // Downloaded again next year, it leaves out what the committee then has published since.
+  const next = { ...edition, slug: "2029-draft-1", cycle: "2029" };
+  const { entries, file, verified } = await packaged(archive, [edition, next]);
   expect(verified).toBe(true);
   expect(Object.keys(entries)).toEqual([
     "backup.json",
@@ -389,7 +497,87 @@ function zipEntries(zip: Buffer): Record<string, string> {
   return entries;
 }
 
+describe("the archive once an outcome was put right", () => {
+  const row = {
+    number: 1,
+    id: "A",
+    title: "Amend this",
+    status: "keep",
+    group: "cut" as const,
+    decision: "Keep",
+    suggested: { kind: "close" as const },
+  };
+  const later = (id: number, note: string) => ({
+    id,
+    set_id: SET,
+    proposal_id: "A",
+    event_kind: "outcome",
+    target_event_id: 3,
+    recorder_name: "Marta",
+    recorded_date: "2028-01-03",
+    note,
+  });
+  const events = backup.statusEvents as Array<Record<string, unknown>>;
+
+  it("gives the latest outcome with its day in the hand-over and the proposals list, after the roles are cleared too", async () => {
+    // Newest first: the order of rows in a backup is not relied on.
+    events.push(later(9, "Adopted as recommended."), later(8, "Failed"));
+    try {
+      const { entries } = await packaged({ ...receipt, included: [1], rows: [row], cleared: true });
+      const said = "Outcome: Adopted as recommended, outcome corrected 3 Jan 2028";
+      expect(entries["handover.md"]).toContain(said);
+      expect(entries["handover.md"]).not.toContain("Not reached");
+      expect(entries["proposals.md"]).toContain(said);
+      expect(entries["proposals.md"]).toContain("Event 9: Outcome recorded · Applies to event: 3 · Note: Adopted as recommended.");
+      expect(entries["proposals.md"]).toContain("Note: Not reached");
+      expect(entries["report.md"]).toBe("Frozen report");
+    } finally {
+      events.splice(-2);
+    }
+  });
+
+  it("keeps markup typed as an outcome as plain text on one line", async () => {
+    events.push(later(8, `${">".repeat(200)} **${"w".repeat(250)}** <b>`));
+    try {
+      const { entries } = await packaged({ ...receipt, included: [1], rows: [row] });
+      const line = entries["handover.md"]!.split("\n").find((l) => l.includes("Outcome: "))!;
+      expect(line).toContain(`${"\\>".repeat(200)} \\*\\*${"w".repeat(250)}\\*\\* \\<b\\>, outcome corrected`);
+    } finally {
+      events.pop();
+    }
+  });
+
+  it("prints under Final wording the passages a proposal changes, not the document", async () => {
+    const revision = backup.proposalRevisions[0]! as Record<string, unknown>;
+    const [changes, docText] = [revision["changes_json"], backup.documents[0]!.text];
+    const doc = (words: string) => `---\ntitle: Bylaws\n---\n\n# Bylaws\n\nFirst.\n${words}\nLast.\n`;
+    backup.documents[0]!.text = doc("Old words.");
+    revision["changes_json"] = JSON.stringify([{ docId: "bylaws", baseSha: "base", text: doc("New words.") }]);
+    try {
+      const out = (await packaged({ ...receipt, included: [1] })).entries["proposals.md"]!;
+      const final = out.split("### Final wording")[1]!.split("### Revisions")[0]!;
+      expect(final).toContain("Current (line 8)\n\n    Old words.\n\nProposed\n\n    New words.");
+      expect(final).not.toMatch(/title: Bylaws|First\.|Last\./);
+    } finally {
+      revision["changes_json"] = changes;
+      backup.documents[0]!.text = docText;
+    }
+  });
+});
+
 describe("markRecommended", () => {
+  it("does not count an amendment that arrived with its outcome among those left", () => {
+    const rows = [
+      { number: 1, group: "amendment" as const, taken: "Its wording was taken into #W." },
+      { number: 2, group: "declined" as const },
+      { number: 3, group: "minority" as const },
+    ];
+    const choice = Object.fromEntries(rows.map((r) => [r.number, { outcome: "close", note: r.taken ?? "" }]));
+    expect(markRecommended(rows, choice).said).toBe("Marked 0. Left as they were: 1 not recommended, 1 printed with the report.");
+    choice[1]!.note = "";
+    expect(markRecommended(rows, choice).said).toContain("1 in Amendments");
+  });
+
   it("marks only recommended rows with no note and not set to Carry, and says what it left", () => {
     const groups = ["recommended", "recommended", "recommended", "reserve", "reserve", "cut", "held", "amendment"] as const;
     const choice = Object.fromEntries(groups.map((_, i) => [i + 1, { outcome: "close", note: "" }]));

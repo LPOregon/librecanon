@@ -17,14 +17,13 @@ import type { TemplateEntry } from "../core/snapshot";
 import { declarationRows, reportAllowed, rulesGuard, targetGuard, targetRefusal } from "./reports";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
-import { commitStored, filingPatch, wordingPatch } from "./stored";
+import { commitStored, filingPatch, noPatch, shownRefusal, wordingPatch } from "./stored";
 import {
   HIDDEN,
   LINE_BREAKS,
   MAY,
   bump,
   byteLength,
-  commit,
   created,
   guard,
   isDeclared,
@@ -150,14 +149,19 @@ export type Bases = {
   bytes: Map<string, number>;
   /** Each document's text as an amendment now has to be written on it; read only when asked for (`withText`). */
   text: Map<string, string>;
+  /** The documents whose text, as an amendment now has to be written on it, ends in a blank line. */
+  blankEnd: Set<string>;
 };
+
+/** A blank line, or more, at the end of a text. */
+const BLANK_END = /\n\s*\n$/;
 
 /** The hash each document's new text must have been written on: the nearest ancestor's own text, else the adopted text. */
 export async function chainBases(db: D1, set: string, parentId: string | null, withText = false): Promise<Bases> {
   const [docsResult, chainResult] = (await db.batch([
     db
       .prepare(
-        `SELECT id, sha, length(text) - length(replace(text, char(10), '')) AS lines, length(CAST(text AS BLOB)) AS bytes${withText ? ", text" : ""} FROM documents WHERE set_id = ?`,
+        `SELECT id, sha, length(text) - length(replace(text, char(10), '')) AS lines, length(CAST(text AS BLOB)) AS bytes, substr(text, -200) AS tail${withText ? ", text" : ""} FROM documents WHERE set_id = ?`,
       )
       .bind(set),
     // The whole ancestor chain, nearest first, in one query.
@@ -172,6 +176,7 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
   const fromAdopted = new Map(docs.map((d) => [d.id, d.sha]));
   const lines = new Map((docsResult?.results ?? []).map((d) => [String(d["id"]), Number(d["lines"])]));
   const bytes = new Map((docsResult?.results ?? []).map((d) => [String(d["id"]), Number(d["bytes"])]));
+  const blankEnd = new Set((docsResult?.results ?? []).filter((d) => BLANK_END.test(String(d["tail"]))).map((d) => String(d["id"])));
   const rows = chainResult?.results ?? [];
   const chain: Bases["chain"] = rows.map((r) => ({ id: String(r["id"]), rev: Number(r["current_rev"]), state: String(r["state"]) }));
   const expected = new Map(fromAdopted);
@@ -184,6 +189,8 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
       if (expected.get(c.docId) !== c.baseSha) behind = true;
       expected.set(c.docId, await sha256Hex(c.text));
       covered.add(c.docId);
+      if (BLANK_END.test(c.text)) blankEnd.add(c.docId);
+      else blankEnd.delete(c.docId);
       if (withText) text.set(c.docId, c.text);
     }
   }
@@ -197,15 +204,29 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
     lines,
     bytes,
     text,
+    blankEnd,
   };
 }
 
+/** Each text without the blank lines at its end (SPEC §4), unless the text it is written on ends in one or `held`, the revision it replaces, has it so. */
+export const tidied = (changes: Change[], bases: Bases, held: Change[] = []): Change[] =>
+  changes.map((c) =>
+    bases.blankEnd.has(c.docId) || held.some((h) => h.docId === c.docId && h.text === c.text)
+      ? c
+      : { ...c, text: c.text.replace(BLANK_END, "\n") },
+  );
+
 /**
  * The refusal for wording with far more lines than the adopted text (SPEC §6), or null. Every read of the snapshot after a change diffs it
- * against that text, and the work grows with both line counts.
+ * against that text, and the work grows with both line counts. A document that reads as in `held`, the revision it replaces, adds nothing.
  */
-export const lengthRefusal = (changes: Change[], bases: Bases): Response | null =>
-  changes.some((c) => splitlines(c.text).length > 2 * (bases.lines.get(c.docId) ?? 0) + 200) ? refuse(413, "too-many-lines") : null;
+export const lengthRefusal = (changes: Change[], bases: Bases, held: Change[] = []): Response | null =>
+  changes.some(
+    (c) =>
+      splitlines(c.text).length > 2 * (bases.lines.get(c.docId) ?? 0) + 200 && !held.some((h) => h.docId === c.docId && h.text === c.text),
+  )
+    ? refuse(413, "too-many-lines")
+    : null;
 
 /**
  * The refusal for an unfiled idea's wording much longer than the adopted text (SPEC §20), or null. The ideas list returns every open idea's
@@ -214,17 +235,17 @@ export const lengthRefusal = (changes: Change[], bases: Bases): Response | null 
 export const growthRefusal = (changes: Change[], bases: Bases): Response | null =>
   changes.some((c) => byteLength(c.text) > (bases.bytes.get(c.docId) ?? 0) + 100_000) ? refuse(413, "too-large") : null;
 
-/** The refusal for a draft that is not written on the current base, or null. */
-export function staleRefusal(changes: Change[], bases: Bases): Response | null {
+/** The refusal for a draft that is not written on the current base, or null. `kept`: it is wording already stored, so it may stay on an earlier text. */
+export function staleRefusal(changes: Change[], bases: Bases, kept = false): Response | null {
   if (changes.some((c) => !bases.adopted.has(c.docId))) return refuse(400, "unknown-document");
-  if (changes.some((c) => bases.expected.get(c.docId) !== c.baseSha)) return refuse(409, "stale-base");
+  if (!kept && changes.some((c) => bases.expected.get(c.docId) !== c.baseSha)) return refuse(409, "stale-base");
   if (bases.chain.some((a) => a.state !== "open")) return refuse(409, "parent-closed");
   return null;
 }
 
 /** The same, and for wording over the limit. */
-export const baseRefusal = (changes: Change[], bases: Bases): Response | null =>
-  staleRefusal(changes, bases) ?? lengthRefusal(changes, bases);
+export const baseRefusal = (changes: Change[], bases: Bases, kept = false, held: Change[] = []): Response | null =>
+  staleRefusal(changes, bases, kept) ?? lengthRefusal(changes, bases, held);
 
 /** Guards for what the base check relied on: each ancestor still at the revision seen, each adopted document still at its hash. */
 export function baseGuards(db: D1, set: string, changes: Change[], bases: Bases, requireCurrentAncestors = false): D1Statement[] {
@@ -356,7 +377,9 @@ export async function propose(ctx: Ctx): Promise<Response> {
   )
     return bad();
   const keyHash = typeof filingKey === "string" ? await sha256Hex(filingKey) : null;
-  const bodyHash = keyHash === null ? null : await sha256Hex(JSON.stringify(body));
+  // Who could read the site when it was sent is no part of what was filed: the browser hashes the body without it.
+  const { expectedVisibility: _shown, ...said } = body;
+  const bodyHash = keyHash === null ? null : await sha256Hex(JSON.stringify(said));
 
   // Each round of simultaneous proposers lets one take the next letter; the rest look again. A committee is small.
   for (let attempt = 0; attempt < 12; attempt++) {
@@ -416,6 +439,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
       answers = { forId: minorityFor, instanceJson };
     }
     const bases = await chainBases(db, set, parent?.id ?? null);
+    if (!offer) draft.changes = tidied(draft.changes, bases); // an offer's wording is the suggestion's own, already checked against it
     // The app supports two levels of amendment (a product limit). The chain holds the parent and its ancestors, so a new amendment's degree is its length.
     // MAX_CHAIN stays as a data-size backstop behind it.
     const refusal =
@@ -487,17 +511,19 @@ export async function propose(ctx: Ctx): Promise<Response> {
       db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
       readVersion(db),
     ];
-    // The stored snapshot's patch has no words for a declaration, so a report takes a plain commit, as declaring does.
-    const done = answers
-      ? await commit(db, statements)
-      : await commitStored(
-          ctx,
-          statements,
-          filingPatch(ctx, { set, id, parent: parent?.id ?? null, rev: 1, cycle, status, proposer: member.name, origin, draft }),
-        );
+    // The stored snapshot's patch has no words for a declaration, so a report goes without one, as declaring does.
+    const done = await commitStored(
+      ctx,
+      statements,
+      answers
+        ? noPatch
+        : filingPatch(ctx, { set, id, parent: parent?.id ?? null, rev: 1, cycle, status, proposer: member.name, origin, draft }),
+    );
     if (done.conflict) {
       // Removed or demoted during the request: refused. Otherwise someone else took the letter or number, or the base moved: look again.
       if (!(await roleStill(db, member.fingerprint, set, MAY.propose))) return refuse(403, "forbidden");
+      const moved = await shownRefusal(ctx);
+      if (moved) return moved;
       continue;
     }
     const n = done.results.length;
@@ -517,19 +543,28 @@ export const wordingKey = (changes: Array<{ docId: string; text: string }>, blan
       .map((k) => [k, blanks[k]]),
   ]);
 
-/** `wordingKey` without what says nothing: a document sent as its base has it, and a blank no text uses. */
-async function heldWording(changes: Change[], blanks: Record<string, unknown>): Promise<string> {
+/** The changes without a document sent as its base has it, which says nothing. */
+async function sayingSomething(changes: Change[]): Promise<Change[]> {
   const same = await Promise.all(changes.map(async (c) => (await sha256Hex(c.text)) === c.baseSha));
-  const held = changes.filter((_, i) => !same[i]);
+  return changes.filter((_, i) => !same[i]);
+}
+
+/** `wordingKey` of what `sayingSomething` leaves, without a blank no text uses. */
+function heldWording(held: Change[], blanks: Record<string, unknown>): string {
   return wordingKey(held, Object.fromEntries(Object.entries(blanks).filter(([name]) => held.some((c) => c.text.includes(`[[${name}]]`)))));
 }
 
-/** POST /api/proposal/<number>/edit {set, expectedRev, ...draft}: the author appends a revision to an unlocked draft. */
+/**
+ * POST /api/proposal/<number>/edit {set, expectedRev, ...draft}: the author appends a revision to an unlocked draft. One that leaves the
+ * wording as it is keeps the stored changes, and is saved although the adopted text has moved (SPEC §9). `changes` left out says that no
+ * wording was touched: the stored ones stand, and the blanks in them unless `blanks` is sent.
+ */
 export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> {
   const { db, member, body, now } = ctx;
   const set = body["set"];
   const expectedRev = body["expectedRev"];
-  const draft = parseDraft(body);
+  const untouched = body["changes"] === undefined;
+  const draft = parseDraft(untouched ? { ...body, changes: [] } : body, untouched);
   if (typeof set !== "string" || !SET_ID.test(set) || !draft || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1)
     return bad();
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
@@ -548,7 +583,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     changes_json: string;
     blanks_json: string;
   };
-  const check = async (): Promise<Response | { row: Row; bases: Bases; rewords: boolean }> => {
+  const check = async (): Promise<Response | { row: Row; bases: Bases; rewords: boolean; keeps: boolean; next: Draft }> => {
     const row = await db
       .prepare(
         "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.origin_text, r.report_number, r.changes_json, r.blanks_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
@@ -562,19 +597,24 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     if (row.passed_first !== null) return refuse(409, "passed-first");
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
-    // The amendment is written on this wording; the title and explanation stay the author's (SPEC §5).
-    const rewords =
-      (await heldWording(draft.changes, draft.blanks)) !== (await heldWording(JSON.parse(row.changes_json), JSON.parse(row.blanks_json)));
-    if (rewords && (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first())) return refuse(409, "amendment-pending");
+    const held = JSON.parse(row.changes_json) as Change[];
     const bases = await chainBases(db, set, row.parent_id);
-    const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives, row.id));
-    return refusal ?? { row, bases, rewords };
+    const changes = untouched ? held : tidied(draft.changes, bases, held);
+    const [sent, stored] = [await sayingSomething(changes), await sayingSomething(held)];
+    const blanks = untouched && body["blanks"] === undefined ? (JSON.parse(row.blanks_json) as Draft["blanks"]) : draft.blanks;
+    // The amendment is written on this wording; the title and explanation stay the author's (SPEC §5).
+    const rewords = heldWording(sent, blanks) !== heldWording(stored, JSON.parse(row.blanks_json));
+    // The same words written on a newer text are the author's answer to it, not the wording kept.
+    const keeps = !rewords && sent.every((c) => stored.some((h) => h.docId === c.docId && h.baseSha === c.baseSha));
+    if (rewords && (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first())) return refuse(409, "amendment-pending");
+    const refusal = baseRefusal(changes, bases, keeps, held) ?? (await alternativesRefusal(db, set, draft.alternatives, row.id));
+    return refusal ?? { row, bases, rewords, keeps, next: { ...draft, blanks, changes: keeps ? held : changes } };
   };
 
   const first = await check();
   if (first instanceof Response) return first;
-  const { row, bases, rewords } = first;
-  await retitle(db, set, draft, row, bases);
+  const { row, bases, rewords, keeps, next } = first;
+  await retitle(db, set, next, row, bases);
   const rev = row.current_rev + 1;
   const roles = MAY.propose;
   const done = await commitStored(
@@ -590,18 +630,20 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
         row.proposer_fingerprint,
       ), // the author the right was judged on
       ...(rewords ? [guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id)] : []),
-      ...baseGuards(db, set, draft.changes, bases),
-      revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
+      ...(keeps
+        ? bases.chain.map((a) => guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open')", set, a.id))
+        : baseGuards(db, set, next.changes, bases)),
+      revisionRow(db, set, row.id, rev, "edit", ctx, next, { origin: row.origin_text, report: row.report_number }),
       db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),
       bump(db, now),
       readVersion(db),
     ],
-    wordingPatch(ctx, set, row.id, draft),
+    wordingPatch(ctx, set, row.id, next),
   );
   if (done.conflict) {
     // Lost a race: say why, from what is there now.
     if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
-    const again = await check();
+    const again = (await shownRefusal(ctx)) ?? (await check());
     return again instanceof Response ? again : refuse(409, "conflict");
   }
   scheduleAutoReview(ctx, set, Number(numberText), rev);

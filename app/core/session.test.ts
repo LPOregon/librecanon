@@ -9,6 +9,7 @@ import {
   mayComment,
   mayPropose,
   notOnList,
+  notOnListAddress,
   notOnListOwner,
   unsentWording,
   pendingResume,
@@ -28,6 +29,7 @@ afterEach(() => {
   session.set(null);
   notOnList.set(false);
   notOnListOwner.set(undefined);
+  notOnListAddress.set(undefined);
 });
 
 it("loads only validated current worker identity and roles", async () => {
@@ -259,6 +261,49 @@ it("a selection survives the Access trip: stashed with the route, read back once
   vi.unstubAllGlobals();
   expect(takeReturn(store)).toEqual({ hash: "#/birthday-party/text/bylaws", resume });
   expect(takeReturn(store)).toBeNull();
+});
+
+it("a return note is used for 15 minutes, then only removed", () => {
+  const minutes = (n: unknown) => JSON.stringify({ hash: "#/x", at: typeof n === "number" ? Date.now() - n * 60_000 : n });
+  const tab = keyed([]);
+  for (const [at, back] of [
+    [0, { hash: "#/x" }],
+    [14, { hash: "#/x" }],
+    [16, null],
+    ["later", null],
+  ] as const) {
+    tab.data.set(RETURN_KEY, minutes(at));
+    expect(takeReturn(tab.store), String(at)).toEqual(back);
+    expect(tab.data.has(RETURN_KEY)).toBe(false);
+  }
+});
+
+it("the sign-in trip writes when its return note was made", async () => {
+  session.set(null);
+  const tab = keyed([]);
+  vi.stubGlobal("sessionStorage", tab.store);
+  vi.stubGlobal("window", { location: { hash: "#/x" } });
+  await ensureWorkerSession((async () => new Response("{}", { status: 401 })) as typeof fetch, () => {});
+  vi.unstubAllGlobals();
+  expect(Date.now() - JSON.parse(tab.data.get(RETURN_KEY)!).at).toBeLessThan(60_000);
+});
+
+it("a timed check keeps the rights held when no answer came, and drops them when it is refused", async () => {
+  await signedIn();
+  await loadSession(answer(200, { name: "Jane", admin: false, roles: { "birthday-party": "chair" } }));
+  await loadSession(
+    (async () => {
+      throw new Error("offline");
+    }) as typeof fetch,
+    true,
+  );
+  expect(session.get()?.name).toBe("Jane");
+  for (const status of [429, 503]) {
+    await loadSession(answer(status, {}), true);
+    expect(session.get()?.name).toBe("Jane");
+  }
+  await loadSession(answer(401, { error: "no-token" }), true);
+  expect(session.get()).toBeNull();
 });
 
 it("a stash that is not ours is ignored, not trusted", () => {
@@ -621,6 +666,7 @@ it("lists one person's unsent wording from storage, as plain text to copy", () =
   const items: Record<string, string> = {
     [key(OWNER, "adopted/new/26-29/sha")]: JSON.stringify({
       text: "A home may also keep one hedgehog.",
+      ground: "A home may keep two rabbits.",
       span: [26, 29],
       title: "Hedgehogs",
       body: [
@@ -629,20 +675,32 @@ it("lists one person's unsent wording from storage, as plain text to copy", () =
       ],
     }),
     [key(OWNER, "adopted/new/30-31/sha")]: JSON.stringify({ text: "One two three four five six seven eight nine ten." }),
+    [key(OWNER, "4.2-r3/amend/33-33/sha")]: JSON.stringify({
+      heading: "Sec. 9. Pets",
+      text: "Pets are welcome.",
+      ground: "The line above.",
+    }),
     [key(OWNER, "adopted/new/40-41/sha")]: JSON.stringify({ removed: true, text: "" }),
     [key(OWNER, "adopted/new/50-51/sha")]: "not json",
     [key("d".repeat(64), "adopted/new/1-2/sha")]: JSON.stringify({ text: "somebody else's" }),
     "librecanon/theme": "dark",
   };
   const suggestions = {
-    [JSON.stringify([OWNER, "larkspur", 4])]: { replacement: "Two hedgehogs." },
+    [JSON.stringify([OWNER, "larkspur", 4])]: { replacement: "Two hedgehogs.", excerpt: "One hedgehog." },
     [JSON.stringify(["d".repeat(64), "larkspur", 4])]: { replacement: "somebody else's" },
   };
   const found = unsentWording(Object.keys(items), (k) => items[k] ?? null, suggestions, OWNER);
   expect(found.map(({ label, text }) => [label, text])).toEqual([
-    ["Hedgehogs", "A home may also keep one hedgehog.\n\nWhy\nThey are small."],
-    ["One two three four five six seven eight…", "One two three four five six seven eight nine ten."],
-    ["Two hedgehogs.", "Two hedgehogs."],
+    [
+      "Hedgehogs",
+      "Title: Hedgehogs\nDocument: house-rules\nIn place of: A home may keep two rabbits.\n\nA home may also keep one hedgehog.\n\nWhy\nThey are small.",
+    ],
+    ["One two three four five six seven eight…", "Document: house-rules\n\nOne two three four five six seven eight nine ten."],
+    [
+      "Sec. 9. Pets Pets are welcome.",
+      "Document: house-rules\nWritten on: #4.2\nNext to: The line above.\n\nSec. 9. Pets\n\nPets are welcome.",
+    ],
+    ["Two hedgehogs.", "In place of: One hedgehog.\n\nTwo hedgehogs."],
   ]);
   expect(unsentWording(Object.keys(items), (k) => items[k] ?? null, suggestions, undefined)).toEqual([]);
 });
@@ -653,19 +711,19 @@ const draftFor = (value: unknown, owner = OWNER) => {
 };
 
 it("lists what is readable of a draft with a malformed field", () => {
-  const kept = [["Keep me.", "Keep me."]];
+  const kept = [["Keep me.", "Document: doc\n\nKeep me."]];
   expect(draftFor({ text: "Keep me.", motions: "no" })).toEqual(kept);
   expect(draftFor({ text: "Keep me.", motions: [null, { sections: 3 }, { sections: [null] }] })).toEqual(kept);
   expect(draftFor({ text: "Keep me.", body: [null] })).toEqual(kept);
   expect(draftFor({ text: "Keep me.", body: "no" })).toEqual(kept);
   expect(draftFor({ text: "Keep me.", body: [null, { heading: "Why", text: "Because." }] })).toEqual([
-    ["Keep me. Why Because.", "Keep me.\n\nWhy\nBecause."],
+    ["Keep me. Why Because.", "Document: doc\n\nKeep me.\n\nWhy\nBecause."],
   ]);
 });
 
 it("labels a draft of motions alone with the first motion's title", () => {
   expect(draftFor({ motions: [{ sections: [] }, { title: "Buy a hutch", sections: [{ heading: "Why", text: "Cold." }] }] })).toEqual([
-    ["Buy a hutch", "Title\nBuy a hutch\n\nWhy\nCold."],
+    ["Buy a hutch", "Document: doc\n\nTitle\nBuy a hutch\n\nWhy\nCold."],
   ]);
 });
 

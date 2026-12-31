@@ -2,7 +2,10 @@
   // The card under the paragraph being typed on (SPEC §9): what will change, what it competes with, and the only buttons that send it.
   import { onMount, tick, untrack } from "svelte";
   import { readFiling, refusalText, saveWrite } from "../core/client";
-  import { filedOnSince, listed, reasonHeading, rivalsOf, titleIsOurs, typedText } from "../core/edit/inline";
+  import { changePreview, filedOnSince, listed, reasonHeading, rivalsOf, titleIsOurs, typedText } from "../core/edit/inline";
+  import { roleNow } from "../core/edit/roleNow";
+  import { titleWarning } from "../core/titleWarning";
+  import { visible } from "./stripHidden";
   import { noBreak, typedTitle } from "./titleBox";
   import { PROPOSAL_LIMITS, relatedMeanwhile, stillWorded } from "../core/edit/draft";
   import { touchesHunk } from "../core/edit/selection";
@@ -11,15 +14,15 @@
   import { inputProblems } from "../core/merge/blank-lines";
   import { editsOf } from "../core/merge/difflib";
   import { splitlines } from "../core/merge/merge";
-  import { blankWords, changedSentences, type BlankPart } from "../core/redline";
+  import { blankWords, type BlankPart } from "../core/redline";
   import { loadPassages } from "../core/passageClient";
   import { hashFor } from "../core/route";
   import { markOwnActivity } from "../core/proposalActivity";
   import { readersLine, withdrawLine } from "../core/proposalView";
-  import { ensureWorkerSession, notOnList, session, sessionEpoch } from "../core/session";
+  import { ensureWorkerSession, loadSession, mayComment, mayPropose, notOnList, session, sessionEpoch } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { readPassively, refreshSnapshot, snapshot, textDraft, writeRecovery, type TextDraft } from "../core/state";
-  import { draftTitle, filing, forget, keyOf, type How } from "./textDraft";
+  import { draftTitle, filing, forget, isDirty, keyOf, type How } from "./textDraft";
 
   let {
     set,
@@ -61,7 +64,7 @@
     onSent: (how: How, id: string, rivals: string[], key: string, to: string) => void;
     onDiscard: () => void;
     /** Carry the words on as another kind of send. */
-    onSwitch: (mode: Other) => void;
+    onSwitch: (mode: Other | "idea") => void;
     onFull: () => void;
   } = $props();
 
@@ -141,7 +144,7 @@
   );
 
   const before = $derived(beside ? d.initial : wordingOf(splitlines(d.adopted), d.start, d.end));
-  const changed = $derived(changedSentences(linesOfWording(before), linesOfWording(d.text)));
+  const changed = $derived(changePreview(linesOfWording(before), linesOfWording(d.text)));
   /** The sentences these words change, on the adopted text. */
   const hunks = () =>
     editsOf(splitlines(d.adopted), splitlines(typedText(d))).filter((e) => touchesHunk(e, { start: d.start, end: d.end }));
@@ -174,6 +177,40 @@
       d.filingKey !== notThere &&
       (d.mode === "suggest" || (d.mode === "amend" && !main && !reading && !signedOut && !busy)),
   );
+  // The person could propose when they began here, and cannot now: a role changed under the words (SPEC §9).
+  const role = $derived($session?.roles[set.id]);
+  const began = untrack(() => mayPropose($session, set.id));
+  const lowered = $derived(began && !signedOut && !mayPropose($session, set.id));
+  /** What the words can go as now. */
+  const lowerTo = $derived.by((): "idea" | "suggest" | null => {
+    if (!lowered || role === undefined || busy || d.filingKey) return null;
+    if (!d.target) return d.mode === "new" ? "idea" : null;
+    return (d.mode === "edit" || d.mode === "amend") && can?.suggest ? "suggest" : null;
+  });
+  /** The title and reason typed here that a suggestion on a proposal has no place for. One on the adopted text carries both. */
+  const leftBehind = $derived(lowerTo === "suggest" ? [d.title?.trim() ?? "", d.reason.trim()].filter(Boolean) : []);
+  /** The switch was tried, and this browser held other words there. */
+  let blockedAs = $state<string | null>(null);
+  const goAs = (mode: "idea" | "suggest") => {
+    error = null;
+    const was = keyOf(d);
+    onSwitch(mode);
+    const now = textDraft.get();
+    blockedAs = now && keyOf(now) === was ? mode : null;
+  };
+  // They go on as suggested wording by themselves, since fewer people read that, unless something typed would be lost on the way.
+  $effect(() => {
+    const mode = lowerTo;
+    if (mode && !leftBehind.length) untrack(() => blockedAs === null && goAs(mode));
+  });
+  const roleLine = $derived.by(() => {
+    if (!lowered || reading === "waiting") return "";
+    if (d.filingKey && !busy && (d.mode === "new" || d.mode === "amend")) return roleNow(role, "asked");
+    if (lowerTo && blockedAs === lowerTo) return roleNow(role, "held");
+    if (leftBehind.length) return roleNow(role, "only");
+    return roleNow(role, !p || can?.suggest ? "suggest" : "closed", p?.id);
+  });
+  let discarding = $state(false);
   /** What these words can still be sent as, when not as what they were typed as. Pressed on purpose: a private suggestion never turns public by itself. */
   const other = $derived.by((): Other | null => {
     if (!p || (!beside && agree) || main || reading || unsettled || signedOut || isStale || busy) return null;
@@ -210,7 +247,28 @@
   // The Worker hashes the stored text of a proposal that is behind, not the one on screen. A send already tried is pressed again to settle it.
   const behind = $derived(main === "amend" && !unanswered && !!p?.behind);
   /** Whether `how` cannot be sent now. A suggestion or an amendment may ask for the adopted wording back. */
-  const offFor = (how: How) => off || (how === "amend" && behind) || (adoptedAgain && (how === "save" || how === "agree"));
+  const offFor = (how: How) =>
+    off ||
+    // One already sent once is pressed again only to learn what became of it.
+    (!unanswered && !(how === "suggest" || how === "idea" ? mayComment : mayPropose)($session, set.id)) ||
+    (how === "amend" && behind) ||
+    (adoptedAgain && (how === "save" || how === "agree"));
+  /** The one line on what the send does (SPEC §9). */
+  const does = $derived(
+    main === "suggest"
+      ? `This goes to ${to} as suggested wording. #${p?.id} changes only if they accept it.`
+      : main === "amend"
+        ? "This is filed as an amendment for the committee to decide."
+        : main === "save"
+          ? `This changes #${p?.id} itself.`
+          : "",
+  );
+  /** A title a person typed for `p` that still says what these words have changed. An automatic one is written again. */
+  const titleStays = $derived(
+    p && !beside && (main === "save" || agree) && !titleIsOurs(set, d, p)
+      ? titleWarning(title, [{ before: d.writtenOn, after: typedText(d) }])
+      : "",
+  );
   const askReason = $derived(
     main !== null &&
       main !== "suggest" &&
@@ -281,7 +339,9 @@
 
   /** Propose, unless someone filed on this sentence meanwhile. A try already sent is pressed again to settle it, not warned about. */
   async function press(how: How) {
-    if (how !== "new" || d.filingKey) return send(how);
+    // Who could read the site as the button was pressed: whatever is read before the send must not change it unseen.
+    const seen = $snapshot?.visibility;
+    if (how !== "new" || d.filingKey) return send(how, seen);
     if (offFor(how) || checking) return;
     const [key, epoch] = [keyOf(d), sessionEpoch()];
     checking = true;
@@ -294,10 +354,10 @@
     if (!card?.isConnected || !now || keyOf(now) !== key || sessionEpoch() !== epoch) return;
     const read = snapshot.get()?.sets.find((x) => x.id === set.id);
     filed = read ? filedOnSince(read, d.doc, hunks(), known) : [];
-    if (!filed.length) return send(how);
+    if (!filed.length) return send(how, seen);
   }
 
-  async function send(how: How) {
+  async function send(how: How, seen = $snapshot?.visibility) {
     if (offFor(how)) return;
     filed = [];
     // What is filed as something new carries a key, so pressing again after a lost answer cannot file it twice.
@@ -322,7 +382,7 @@
     let id = how === "idea" ? draft.filingKey! : (p?.id ?? "");
     const epoch = sessionEpoch();
     try {
-      const out = await saveWrite(filing(set, draft, how, p), (data) => {
+      const out = await saveWrite(filing(set, draft, how, p, seen), (data) => {
         if ((how === "new" || how === "amend") && typeof data["id"] === "string") id = data["id"];
         // One's own is not news in "Since your last visit".
         if (how === "amend" && p && typeof data["number"] === "number")
@@ -340,6 +400,7 @@
       } else {
         const why = out.refusal.error;
         if (why === "stale-revision") await refreshSnapshot().catch(() => {});
+        if (why === "forbidden") await loadSession().catch(() => {});
         const now = snapshot
           .get()
           ?.sets.find((s) => s.id === set.id)
@@ -349,6 +410,8 @@
         refusedStale = !related && ["stale-base", "stale-revision", "stale-suggestion"].includes(why);
         // Signed out has its own line below, with the way back in.
         if (out.refusal.error === "signed-out") session.set(null);
+        // What the person is now, and what the words can go as, is said by `roleLine`.
+        else if (why === "forbidden" && lowered) error = null;
         else if (out.refusal.error === "stale-suggestion") error = `#${sentOn} changed while you were typing. Your words are kept.`;
         else if (related) error = relatedMeanwhile(sentOn!);
         else if (how === "idea" && out.refusal.error === "conflict") {
@@ -391,15 +454,7 @@
 
 <section class="margin-card change-card" aria-label="Your change" bind:this={card}>
   {#if primary}<p class="meta">Nothing is sent until you press {primary} below.</p>{/if}
-  {#if main === "suggest"}
-    <p class="meta">
-      Only people on the committee will see this.
-      {#if to}{to.replace(/^t/, "T")} can accept it into #{p?.id} or decline it.{/if}
-    </p>
-  {:else if main === "amend"}
-    <p class="meta">{readersLine($snapshot?.visibility)} The committee decides it.</p>
-    {#if can?.reopens}<p class="notice">#{p?.id} is decided. This asks the committee to reopen it.</p>{/if}
-  {/if}
+  {#if main === "amend" && can?.reopens}<p class="notice">#{p?.id} is decided. This asks the committee to reopen it.</p>{/if}
   {#if reading === "waiting"}<p class="meta" role="status">Checking who this goes to…</p>
   {:else if reading === "failed"}<p class="notice" role="alert">
       Couldn’t check who this goes to.
@@ -444,12 +499,20 @@
       </p>
     {/if}
   {/if}
+  {#if titleStays}<p class="notice" role="status">{titleStays}</p>{/if}
   {#if askReason}
     <div class="field">
       <label for="change-why">
-        {beside ? "Why? (one line; you can leave it empty)" : "Why? (one line; the report needs it, but it can wait)"}
+        {beside ? "Why? (you can leave it empty)" : "Why? (the report needs it, but it can wait)"}
       </label>
-      <input id="change-why" value={d.reason} readonly={busy} oninput={(e) => onType({ reason: e.currentTarget.value })} />
+      <textarea
+        id="change-why"
+        class="why"
+        rows="2"
+        maxlength={PROPOSAL_LIMITS.section}
+        value={d.reason}
+        readonly={busy}
+        oninput={(e) => onType({ reason: visible(e.currentTarget) })}></textarea>
     </div>
   {:else if ownWhy && (rewhying || d.reason)}
     <div class="field">
@@ -462,7 +525,7 @@
         maxlength={PROPOSAL_LIMITS.section}
         readonly={busy}
         oninput={(e) => {
-          const text = e.currentTarget.value;
+          const text = visible(e.currentTarget);
           whyCleared = !text.trim();
           onType({ reason: whyCleared || text === ownWhy ? "" : text });
         }}></textarea>
@@ -506,7 +569,14 @@
   {#if isStale && !busy && d.mode === "suggest" && d.target && p}<p>
       <a href={hashFor({ kind: "proposal", set: set.id, id: d.target.id })}>Open #{d.target.id}</a>
     </p>{/if}
-  {#if other}
+  {#if roleLine}<div class="notice" role="alert">
+      <p>{roleLine}</p>
+      {#each leftBehind as words, i (i)}<blockquote>{words}</blockquote>{/each}
+      {#if lowerTo && (leftBehind.length || blockedAs)}<button type="button" class="btn is-wrap" onclick={() => goAs(lowerTo)}>
+          Send the wording as a suggestion instead
+        </button>{/if}
+    </div>{/if}
+  {#if other && !lowered}
     <div class="notice" role="status">
       {#if other === "edit"}These words were typed beside #{p?.id}, which is yours to change.
       {:else if d.mode === "suggest"}#{p?.id} no longer takes suggestions. Your words are kept, and nothing was sent.
@@ -524,7 +594,7 @@
         {other === "edit" ? `Change #${p?.id} instead` : other === "amend" ? "Propose as an amendment instead" : `Suggest to ${to} instead`}
       </button>
     </div>
-  {:else if closed && !unsettled && !isStale && !busy}<p class="notice">#{d.target?.id} can no longer be changed here.</p>{/if}
+  {:else if closed && !lowered && !unsettled && !isStale && !busy}<p class="notice">#{d.target?.id} can no longer be changed here.</p>{/if}
   {#if behind && !isStale && !busy && p}<p class="notice" role="status">
       <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a> is on an earlier text. Its author, the chair or an admin must
       update it before it can be amended. Your words are kept, and are listed above the text to copy afterwards.
@@ -559,6 +629,25 @@
         <a class="btn is-plain" href={hashFor({ kind: "proposal", set: set.id, id: filed[0]! })}>Read #{filed[0]}</a>
       </div>
     </div>{/if}
+  {#if does}<p class="meta">{does}</p>{/if}
+  {#if main === "suggest" && $snapshot?.visibility === "public" && !mayPropose($session, set.id)}<p class="meta">
+      If someone else proposes it as an amendment, anyone can read it, with “Suggested by” and your name.
+    </p>{/if}
+  {#if discarding}<p role="alert" class="toolbar">
+      Discard what you typed? It will not be kept.
+      <button type="button" class="btn" disabled={busy} onclick={onDiscard}>Discard wording</button>
+      <button
+        type="button"
+        class="btn is-plain"
+        id="change-keep"
+        onclick={() => {
+          discarding = false;
+          void tick().then(() => card?.closest(".draft-row")?.querySelector("textarea")?.focus());
+        }}
+      >
+        Keep editing
+      </button>
+    </p>{/if}
   <div class="toolbar">
     {#if inMeeting && agree}{@render agreeButton()}{/if}
     {#if main}
@@ -574,7 +663,18 @@
       </button>
     {/if}
     {#if agree && !inMeeting}{@render agreeButton()}{/if}
-    <button type="button" class="btn is-plain" disabled={busy} onclick={onDiscard}>Discard</button>
+    <button
+      type="button"
+      class="btn is-plain"
+      disabled={busy || discarding}
+      onclick={() => {
+        if (!isDirty(d)) return onDiscard();
+        discarding = true;
+        focusField("change-keep");
+      }}
+    >
+      Discard
+    </button>
     {#if d.mode === "suggest" ? agree : d.mode !== "idea" && !other}
       <button type="button" class="btn is-plain is-wrap" disabled={busy || signedOut || isStale || unsettled} onclick={onFull}>
         {d.mode === "suggest" ? "Record agreed wording in the full editor" : "Open in the full editor"}
@@ -585,10 +685,24 @@
     <p class="meta">The chair sees this under Waiting for you and can file it as a proposal{redacted ? "" : ", crediting you"}.</p>
   {:else if !d.target}
     <p class="meta">{readersLine($snapshot?.visibility)} {withdrawLine($snapshot?.visibility)}</p>
-  {:else if agree}
+  {:else if main === "suggest"}
+    <p class="meta">Only people on the committee will see this.</p>
+  {:else if main === "amend"}
+    <p class="meta">{readersLine($snapshot?.visibility)}</p>
+  {/if}
+  {#if d.target && agree}
     <p class="meta">
       {main ? "Record as agreed wording" : "This"} replaces the wording of #{p?.id} and records that the committee agreed it.
       {#if d.mode === "amend" && (d.title?.trim() || d.reason.trim())}Your title and reason are not used.{/if}
     </p>
   {/if}
+  {#if isDirty(d)}<p class="meta">Kept on this device until you send or discard it.</p>{/if}
 </section>
+
+<style>
+  /* The reason grows with its words, paragraphs included. */
+  .why {
+    field-sizing: content;
+    max-height: 30dvh;
+  }
+</style>

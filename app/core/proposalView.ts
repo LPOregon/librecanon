@@ -137,15 +137,16 @@ export const STATE_WORDS: Record<Exclude<StateEvent["event"], "fold">, string> =
   "held-over": "Held over",
   "hold-undone": "Hold-over taken back",
   assigned: "Assigned to a new author",
+  outcome: "Outcome recorded",
 };
 
 export const stateWords = (p: SnapProposal, event: StateEvent["event"]): string =>
   event === "fold" ? `Folded into #${p.parentId}` : STATE_WORDS[event];
 
-/** `p.stateHistory` without any hold-over that was taken back, the taking back, or a change of author: what stands. */
+/** `p.stateHistory` without any hold-over that was taken back, the taking back, a change of author or a later outcome: what stands. */
 export function standingState(p: SnapProposal): StateEvent[] {
   const undone = new Set(p.stateHistory.flatMap((e) => (e.undoes === undefined ? [] : [e.undoes])));
-  return p.stateHistory.filter((e) => e.event !== "hold-undone" && e.event !== "assigned" && !undone.has(e.id));
+  return p.stateHistory.filter((e) => e.event !== "hold-undone" && e.event !== "assigned" && e.event !== "outcome" && !undone.has(e.id));
 }
 
 /** The newest event recorded on `proposals`: the highest row id, so a date the recorder chose cannot reorder it. Every kind of event counts. */
@@ -193,7 +194,7 @@ export function againstParent(set: SetSnapshot, q: SnapProposal, parent: SnapPro
 /** Who can read what is posted here, by the site's visibility (SPEC §15). A redacted site hides names from members too. */
 export const readersLine = (visibility: Visibility | undefined): string =>
   visibility === "private"
-    ? "Only people on this site’s sign-in list can read this, with your name."
+    ? "Only people on this site’s sign-in list can read this, with your name, while this site is private."
     : visibility === "redacted"
       ? "Anyone can read this, without your name."
       : "Anyone can read this, with your name.";
@@ -435,12 +436,17 @@ const closing = (p: SnapProposal) =>
 /** The outcome noted at the close, without the clause that names the proposal it went on as. */
 export const closeNoteText = (note: string): string => note.replace(CARRIED_AS, "");
 
-/** What became of a proposal its cycle closed (SPEC §19): the outcome noted, and the proposal it was carried forward as. */
-export function closedWith(set: SetSnapshot, p: SnapProposal): { note: string; carried: SnapProposal | undefined } | null {
+/** What became of a proposal its cycle closed (SPEC §19): the outcome noted, or the latest one an admin recorded since (`later`), and the proposal it was carried forward as. */
+export function closedWith(
+  set: SetSnapshot,
+  p: SnapProposal,
+): { note: string; carried: SnapProposal | undefined; later?: StateEvent } | null {
   const e = closing(p);
   if (!e) return null;
   const as = Number(CARRIED_AS.exec(e.note ?? "")?.[1]);
   const carried = set.proposals.find((x) => x.number === as && x.cycle !== p.cycle);
+  const later = p.stateHistory.findLast((x) => x.event === "outcome" && x.closes === e.id);
+  if (later) return { note: later.note ?? "", carried, later };
   // A carried-to proposal that cannot be found is not named by its number: that is the internal one, not its letters.
   return { note: carried ? closeNoteText(e.note!) : (e.note ?? "").replace(/(carried forward) as #\d+$/i, "$1"), carried };
 }

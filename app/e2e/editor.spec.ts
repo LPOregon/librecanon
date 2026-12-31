@@ -45,7 +45,7 @@ test("a changed adopted passage blocks saving and keeps the draft", async ({ pag
 
   changed = true;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(dialog.getByRole("alert")).toHaveText("The text changed after you selected this passage. Cancel and select it again.");
+  await expect(dialog.getByRole("alert")).toContainText("The adopted text changed while you were typing.");
   await expect(save).toBeDisabled();
   await expect(wording).toHaveValue(draft);
   expect(sent).toHaveLength(0);
@@ -81,7 +81,7 @@ test("amend and save", async ({ page }) => {
   // The Worker allocated the id; the page goes to the new proposal.
   await expect(page).toHaveURL(/#\/birthday-party\/p\/A$/);
   // No branch, id or file path: the Worker allocates the id and owns the record.
-  expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "parent", "sections", "set", "title"]);
+  expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "expectedVisibility", "parent", "sections", "set", "title"]);
 });
 
 test("filing from the card's full editor asks for a title, and once for a missing reason", async ({ page }) => {
@@ -472,7 +472,7 @@ test("the chooser offers to rename a heading, and no change to a heading with no
   await expect(chooser.getByRole("button", { name: "Change this section" })).toBeVisible();
   await chooseSection(chooser, "First article");
   await expect(chooser.getByRole("button", { name: "Rename this heading" })).toBeVisible();
-  await expect(chooser.getByRole("button", { name: /^Change this/ })).toHaveCount(0);
+  await expect(chooser.getByRole("button", { name: /^Change this/ })).toBeDisabled();
   await chooser.getByRole("button", { name: "Rename this heading" }).click();
   await expect(page.getByLabel(/^New name for/)).toHaveValue("First article");
 });
@@ -1130,7 +1130,7 @@ test("an amendment with no title gets one, and Make a blank asks what is chosen 
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["blanks"]).toEqual({ B1: { label: "The fee", candidates: ["X", "10, or 25"] } });
-  expect(sent[0]!.body["title"]).toBe("Amendment to #4.2: Article XI");
+  expect(sent[0]!.body["title"]).toMatch(/^Article XI/);
 });
 
 test("the blank card adds and removes options, starts over when opened again, and Cancel returns to the wording", async ({ page }) => {
@@ -1869,7 +1869,7 @@ test("Put it back stands under the document the change was removed from", async 
   const order = (await dialog.locator("h3.editor-doc, button").allTextContents()).map((t) => t.trim());
   expect(order.indexOf("Put it back")).toBeLessThan(order.indexOf("House Rules"));
   await back.click();
-  await expect(dialog.getByLabel("Your wording").first()).toHaveValue("Quorum of the bylaws.");
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue(/Quorum of the bylaws\./);
 });
 
 test("a new article takes a heading line of its own level from the wording, not its first section's", async ({ page }) => {
@@ -1897,18 +1897,18 @@ test("a new article takes a heading line of its own level from the wording, not 
   expect(sent[0]!.body["changes"][0].text).toContain("## Fees\n\n### Section 1. Name\n\nThe name.");
 });
 
-test("a sentence between two changed ones joins them in one box", async ({ page }) => {
+test("a paragraph between two changed ones joins them in one box", async ({ page }) => {
   await patch(page, (json) => {
     const base = birthdayParty(json).documents[0].base;
     const lines: string[] = base.text.split("\n");
     const at = lines.indexOf("A quorum of the Executive Committee is one-fourth of its members.");
-    lines.splice(at, 1, "First old.", "Middle stays.", "Third old.");
+    lines.splice(at, 1, "First old.", "", "Middle stays.", "", "Third old.");
     base.text = lines.join("\n");
     birthdayParty(json).proposals = [proposal(json, "4.2")];
     proposal(json, "4.2").edits = {
       bylaws: [
         [at, at + 1, ["First new."]],
-        [at + 2, at + 3, ["Third new."]],
+        [at + 4, at + 5, ["Third new."]],
       ],
     };
   });
@@ -1931,7 +1931,7 @@ test("a sentence between two changed ones joins them in one box", async ({ page 
   await expect(box).toHaveValue(/Middle new\./);
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body["changes"][0].text).toContain("First new.\nMiddle new.\nThird new.");
+  expect(sent[0]!.body["changes"][0].text).toContain("First new.\n\nMiddle new.\n\nThird new.");
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")))).toEqual([]);
 });

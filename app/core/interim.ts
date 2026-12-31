@@ -12,6 +12,7 @@ import {
   restatedWords,
   recordedBy,
 } from "./decision";
+import type { DecidedEntry } from "./closingReport";
 import { markdownToDocx } from "./docx";
 import { publishableMinority } from "./edition";
 import { sha256Hex } from "./hash";
@@ -223,19 +224,25 @@ function proposalDetails(
 /**
  * `comments: false` is the Word file, which gets passed on; the zip's report.md keeps them (SPEC §18 Interim record).
  * A closing report goes without them only when they make it too large to store, and says so.
- * `closing` is the report a new term archives: final for its cycle, written on the server, so its times name UTC.
+ * `closing` is the report a new term archives: final for its cycle, written on the server, so its times name UTC. `decided`: its
+ * recommendations, each on the text it was decided on and with its outcome (SPEC §19), in place of the live package.
  */
 export function reportMarkdown(
   snapshot: Snapshot,
   set: SetSnapshot,
   generatedAt: Date,
-  { comments = true, closing = false, today = undefined as string | undefined } = {},
+  {
+    comments = true,
+    closing = false,
+    today = undefined as string | undefined,
+    decided = undefined as readonly DecidedEntry[] | undefined,
+  } = {},
 ): string {
   const when = (iso: string) => (closing ? fmtDateTime(iso) : fmtLocalDate(iso, true));
   const report = [
     `# ${closing ? "Closing" : "Interim"} report — ${inline(set.config.name)}`,
     closing
-      ? "The committee's report as it stood when the cycle closed. What the adopting meeting decided is in handover.md."
+      ? "The committee's report as it stood when the cycle closed. Outcomes are as recorded at the close."
       : "This record is interim and unofficial.",
     `Generated ${when(generatedAt.toISOString())} from data as of ${inline(when(snapshot.generatedAt))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
     "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
@@ -263,11 +270,16 @@ export function reportMarkdown(
       );
   }
 
-  const entries = packageEntries(set);
+  const entries: ReadonlyArray<PackageEntry & Partial<DecidedEntry>> = decided ?? packageEntries(set);
   const included = new Set(entries.map(({ p }) => p.id));
   // What Reports and the editions print: a reopened, under-signed or barred report is left out.
   const published = publishableMinority(snapshot, set, included);
-  report.push("## Recommended proposals", "Each change is shown against the current text on its own.");
+  report.push(
+    "## Recommended proposals",
+    decided
+      ? "Each change is shown on its own, against the text it was decided on. What became of it is beside its title."
+      : "Each change is shown against the current text on its own.",
+  );
   if (!entries.length) report.push("No proposals are recommended.");
   const parts = packageParts(
     entries.map(({ p }) => p),
@@ -277,8 +289,9 @@ export function reportMarkdown(
     const part = parts.get(i);
     if (part) report.push(`## ${part}`);
     const reserve = entry.placement?.placement === "reserve" ? " (if time permits)" : "";
-    report.push(`### ${proposalTitle(entry.p)}${reserve}`, ...proposalDetails(set, entry, "####", comments));
-    const also = alsoLine(set, entry.p);
+    const outcome = entry.outcome ? ` — ${inline(entry.outcome)}` : "";
+    report.push(`### ${proposalTitle(entry.p)}${reserve}${outcome}`, ...proposalDetails(set, entry, "####", comments));
+    const also = decided ? undefined : alsoLine(set, entry.p); // its lines are those of the text it was decided on
     if (also) report.push(inline(also));
     const answers = published.filter((m) => m.minorityReport!.for === entry.p.id && m.id !== entry.p.id);
     if (answers.length) report.push(minorityPointer(answers.map((m) => inline(m.id))));

@@ -15,6 +15,7 @@ import {
   conflictWords,
   LOCAL,
   overlappingSpans,
+  overTarget,
   passageView,
   sameWording,
   type PassageView,
@@ -927,4 +928,32 @@ it("offers a section insertion outside the working passage when it shifts its he
   set.documents[0]!.base.text = base.join("\n");
   const range = [3, 4] as const;
   expect(offersFor(set, set.proposals[1], [{ docId: "bylaws", range }], NO_SOURCES).map((o) => o.id)).toEqual(["A", "B"]);
+});
+
+describe("overTarget", () => {
+  const adopted = ["# T", "", "The play area and the bicycle shed.", "Thirty days.", "Quiet after ten."];
+  const target = adopted.with(2, "The play area, the bicycle shed and the outlets.");
+  const drawn = (segments: ReturnType<typeof overTarget>) =>
+    segments?.flatMap((s) => (s.kind === "edit" ? [[s.base, s.lines, s.from]] : []));
+  it("draws an amendment's own change and none of the proposal's it is written on", () => {
+    const got = overTarget({ adopted, target, sources: [{ id: "W.a1", text: target.with(3, "Sixty days."), below: true }] });
+    expect(drawn(got)).toEqual([[[3, 4], ["Sixty days."], ["W.a1"]]]);
+  });
+  it("reads another proposal's change against the target, so neither is drawn under the other's number", () => {
+    const got = overTarget({ adopted, target, sources: [{ id: "Q", text: adopted.with(3, "Sixty days."), below: false }] });
+    expect(drawn(got)).toEqual([[[3, 4], ["Sixty days."], ["Q"]]]);
+  });
+  it("gives what the member kept of a source to both, and the rest to the member", () => {
+    const text = target.with(3, "Sixty days.");
+    const got = overTarget({ adopted, target, sources: [{ id: "W.a1", text, below: true }], mine: text.with(4, "Quiet after nine.") });
+    expect(drawn(got)).toEqual([
+      [[3, 4], ["Sixty days."], ["W.a1", LOCAL]],
+      [[4, 5], ["Quiet after nine."], [LOCAL]],
+    ]);
+  });
+  it("gives nothing where they do not fit the target, or each other", () => {
+    expect(overTarget({ adopted, target, sources: [{ id: "Q", text: adopted.with(2, "No sheds."), below: false }] })).toBeNull();
+    const two = ["Sixty days.", "Ninety days."].map((line, i) => ({ id: `W.a${i}`, text: target.with(3, line), below: true }));
+    expect(overTarget({ adopted, target, sources: two })).toBeNull();
+  });
 });

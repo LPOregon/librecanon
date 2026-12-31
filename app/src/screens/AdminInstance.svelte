@@ -1,6 +1,6 @@
 <script lang="ts">
   // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { VISIBILITY, visibilityRank } from "../../core/admin";
   import { settingsFieldErrors } from "../../core/fieldProblems";
   import { snapshot } from "../../core/state";
@@ -20,9 +20,17 @@
     private: { label: "Private", says: "Only people on the committee's list can read anything." },
     redacted: {
       label: "Redacted",
-      says: "Anyone can read. Names in structured fields (authors, commenters, voters, signers, recorders) are hidden; names written inside proposal text, comments and documents remain.",
+      says: "Anyone can read. Names are hidden in proposals, reports and editions from every reader, signed-in committee members included. What only the committee reads (comments on the adopted text, suggested wording) keeps its names. Names written inside proposal text, comments and documents remain.",
     },
     public: { label: "Public", says: "Anyone can read everything, names included." },
+  } as const;
+
+  /** What the tick that opens the site says, by what it is now: a private one has shown nothing yet, a redacted one everything but the names. */
+  const OPENING = {
+    private:
+      "Everything already written here becomes readable by anyone: proposals, comments on them, decision notes. This cannot be taken back: copies and caches may keep it. Comments on the adopted text stay with the committee.",
+    redacted:
+      "The names on everything already written here become readable by anyone. This cannot be taken back: copies and caches may keep them.",
   } as const;
 
   // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
@@ -38,9 +46,34 @@
   let minAllowed = $state(true);
   let minSigners = $state("1");
   let minBasis = $state("");
+  // What the form was filled from, sent with a save: one over settings that changed since is refused (SPEC §15).
+  let shown: Record<string, unknown> = {};
+  const typed = () =>
+    JSON.stringify([
+      visibility,
+      confirmOpen,
+      easterEggs,
+      orgName,
+      orgShort,
+      orgUrl,
+      brandTitle,
+      brandAccent,
+      brandLogo,
+      minAllowed,
+      minSigners,
+      minBasis,
+    ]);
+  let filled = "";
   function fillSettings() {
     const now = snapshot.get();
     if (!now) return;
+    shown = {
+      visibility: now.visibility,
+      easterEggs: now.easterEggs,
+      organization: now.organization ?? {},
+      branding: now.branding ?? {},
+      minorityReport: now.minorityReport,
+    };
     visibility = now.visibility;
     confirmOpen = false;
     easterEggs = now.easterEggs;
@@ -53,7 +86,15 @@
     minAllowed = now.minorityReport.allowed;
     minSigners = String(now.minorityReport.minSigners);
     minBasis = now.minorityReport.basis ?? "";
+    filled = typed();
   }
+  // The record moved (another admin's save, a restore): a form nobody has typed in shows what it says now. Typing is never replaced.
+  $effect(() => {
+    void $snapshot;
+    untrack(() => {
+      if (typed() === filled) fillSettings();
+    });
+  });
   const opening = $derived(!!$snapshot && visibilityRank(visibility) > visibilityRank($snapshot.visibility));
   const clean = <T extends Record<string, string>>(o: T) =>
     Object.fromEntries(
@@ -67,6 +108,7 @@
       "Settings saved.",
       (post) =>
         post("/api/admin/settings", {
+          shown,
           visibility,
           ...(opening && { confirmOpen }),
           easterEggs,
@@ -110,7 +152,7 @@
     {#if opening}
       <!-- The label's text stays on one line: the e2e spec finds it by a regex over the label's text, which a wrapped line breaks. -->
       <!-- prettier-ignore -->
-      <label class="field"><span><input type="checkbox" checked={confirmOpen} onchange={(e) => (confirmOpen = e.currentTarget.checked)} /> I understand that opening this instance cannot be taken back: copies and caches may keep what was public.</span></label>
+      <label class="field"><span><input type="checkbox" checked={confirmOpen} onchange={(e) => (confirmOpen = e.currentTarget.checked)} /> {OPENING[$snapshot?.visibility === "private" ? "private" : "redacted"]}</span></label>
     {/if}
     <label class="field">
       <span>

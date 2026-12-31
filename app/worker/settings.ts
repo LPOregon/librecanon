@@ -10,6 +10,8 @@ import { commit, created, guard, type Ctx } from "./writeKit";
 /** Least to most open. Opening can be undone, the exposure cannot: what was public may already be mirrored or cached (SPEC §15). */
 const VISIBILITY = ["private", "redacted", "public"] as const;
 const rank = (v: unknown) => VISIBILITY.indexOf(v as (typeof VISIBILITY)[number]);
+const SETTINGS = ["visibility", "easter_eggs", "organization_json", "branding_json", "minority_report_json"] as const;
+const COLUMNS = "visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version";
 const parse = (text: unknown, fallback: unknown) => {
   try {
     return JSON.parse(String(text));
@@ -17,6 +19,21 @@ const parse = (text: unknown, fallback: unknown) => {
     return fallback;
   }
 };
+/** The stored settings as the readers are served them: the same validators, so they show the stored values and no more. */
+const served = (r: Record<string, unknown>) => ({
+  visibility: r["visibility"],
+  easterEggs: r["easter_eggs"] === 1,
+  organization: organization(parse(r["organization_json"], {})) ?? {},
+  branding: branding(parse(r["branding_json"], {})) ?? {},
+  minorityReport: minorityRule(parse(r["minority_report_json"], null)) ?? null,
+});
+/** A value as text with every object's fields in one order, so two that say the same are the same text. */
+const stable = (v: unknown) =>
+  JSON.stringify(v, (_, x: unknown) =>
+    typeof x === "object" && x !== null && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : x,
+  );
 
 export async function settings(ctx: Ctx): Promise<Response> {
   const { db, member, body, now } = ctx;
@@ -51,6 +68,25 @@ export async function settings(ctx: Ctx): Promise<Response> {
   // Making the instance more open needs the admin's explicit word, and the transaction holds the request to the visibility the word was
   // given against (SPEC §15). Closing, or leaving it as it is, needs nothing.
   const guards = [adminGuard(db, member.fingerprint)];
+  // The form says which values it was filled from: a save over settings that changed since is refused, through the write.
+  if (body["shown"] !== undefined) {
+    const held = await db.prepare(`SELECT ${COLUMNS} FROM instance_settings WHERE id = 1`).first<Record<string, unknown>>();
+    if (!held) return refuse(409, "settings-changed");
+    const stored = served(held);
+    if (stable(body["shown"]) !== stable(stored)) {
+      // Sent again after a lost answer: what it asks for is already so, and nothing is written.
+      const asked = {
+        ...(target !== undefined && { visibility: target }),
+        ...(body["easterEggs"] !== undefined && { easterEggs: body["easterEggs"] }),
+        ...Object.fromEntries(objects.flatMap(([key, check]) => (body[key] === undefined ? [] : [[key, check(body[key])]]))),
+      };
+      if (stable({ ...stored, ...asked }) !== stable(stored)) return refuse(409, "settings-changed");
+      return created({ settings: stored, dataVersion: held["data_version"] ?? null });
+    }
+    // The settings themselves, not `data_version`: a comment posted at the same moment changes nothing here.
+    for (const column of SETTINGS)
+      guards.push(guard(db, `(SELECT ${column} FROM instance_settings WHERE id = 1) IS ?`, held[column] ?? null));
+  }
   let closingToPrivate = false;
   if (target !== undefined) {
     const current = (
@@ -70,21 +106,9 @@ export async function settings(ctx: Ctx): Promise<Response> {
       .bind(...params, now),
     // Consent given on an open instance did not cover sending private unpublished work out of Cloudflare (SPEC §15, §20).
     ...(closingToPrivate ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
-    db.prepare(
-      "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
-    ),
+    db.prepare(`SELECT ${COLUMNS} FROM instance_settings WHERE id = 1`),
   ]);
   if (done.conflict) return lost(db, member.fingerprint);
   const r = done.results[done.results.length - 1]?.results?.[0] ?? {};
-  // What the readers will be served: the same validators, so the answer shows the stored values and no more.
-  return created({
-    settings: {
-      visibility: r["visibility"],
-      easterEggs: r["easter_eggs"] === 1,
-      organization: organization(parse(r["organization_json"], {})) ?? {},
-      branding: branding(parse(r["branding_json"], {})) ?? {},
-      minorityReport: minorityRule(parse(r["minority_report_json"], null)) ?? null,
-    },
-    dataVersion: r["data_version"] ?? null,
-  });
+  return created({ settings: served(r), dataVersion: r["data_version"] ?? null });
 }

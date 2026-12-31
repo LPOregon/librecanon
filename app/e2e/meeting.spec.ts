@@ -354,6 +354,7 @@ test("words typed and not sent refuse every way of going on", async ({ page }) =
   await refused(() => page.getByRole("button", { name: "Start meeting" }).click());
   await expect(bar(page)).toHaveCount(0);
   await page.getByRole("region", { name: "Your change" }).getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("button", { name: "Discard wording" }).click();
   await page.getByRole("button", { name: "Start meeting" }).click();
   await decide(page, "Recommended");
   await expect(what(page)).toContainText("#2");
@@ -368,6 +369,7 @@ test("words typed and not sent refuse every way of going on", async ({ page }) =
   expect(world.sent).toHaveLength(1);
   // Nor does an ended meeting resume over them, and dismissing its list leaves the keyboard on Start meeting.
   await page.getByRole("region", { name: "Your change" }).getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("button", { name: "Discard wording" }).click();
   await press(page, "End meeting");
   await type();
   await refused(() => minutes(page).getByRole("button", { name: "Resume meeting" }).click());
@@ -920,6 +922,7 @@ test("on a small phone the bar lets go of the edge while a paragraph is typed on
   ).toBe(true);
   expect(await position()).toBe("static");
   await card.getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("button", { name: "Discard wording" }).click();
   expect(await position()).toBe("sticky");
 });
 

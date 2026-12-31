@@ -106,12 +106,11 @@
       />
     {/key}
     <div class="editor-actions">
-      {#if !chosen || body}
-        <button type="button" class="btn" disabled={!body} onclick={change}>
-          Change this {chosen?.level === 2 ? words.top : words.sub}
-        </button>
-      {/if}
-      {#if chosen}<button type="button" class="btn" onclick={rename}>Rename this heading</button>{/if}
+      <!-- Every button from the start, off until it applies: none moves under the pointer when a heading is chosen. -->
+      <button type="button" class="btn" disabled={!body} onclick={change}>
+        Change this {chosen?.level === 2 ? words.top : words.sub}
+      </button>
+      <button type="button" class="btn" disabled={!chosen} onclick={rename}>Rename this heading</button>
       <button type="button" class="btn" disabled={!chosen || chosen.level === 2} onclick={strike}>Strike this {words.sub}</button>
       <button type="button" class="btn" disabled={at === null} onclick={() => addHeading()}>{addLabel}</button>
       <button type="button" class="btn" disabled={!canAddArticle} onclick={() => addHeading(true)}>

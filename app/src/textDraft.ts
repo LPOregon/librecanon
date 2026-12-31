@@ -5,7 +5,7 @@ import { reasonHeading, reasonInto, titled, typedText, typedTitle } from "../cor
 import { groundOf, readDraft, standsOn } from "../core/edit/passage";
 import { sha256Hex } from "../core/hash";
 import { splitlines } from "../core/merge/merge";
-import type { SetSnapshot, SnapProposal } from "../core/snapshot";
+import type { SetSnapshot, SnapProposal, Visibility } from "../core/snapshot";
 import { textDraft, type TextDraft } from "../core/state";
 import type { WriteRequest } from "../core/client";
 
@@ -124,14 +124,16 @@ export type How = "new" | "save" | "agree" | "suggest" | "amend" | "idea";
 
 /**
  * The write for a draft: a new proposal, a new revision of `p`, `p`'s wording recorded as agreed, a private suggestion to `p`'s
- * author, an amendment to `p`, or an idea for the chair. `filingKey` is the suggestion's or the idea's own id.
+ * author, an amendment to `p`, or an idea for the chair. `filingKey` is the suggestion's or the idea's own id. `seen` is who could read
+ * the site when the button was pressed: what is filed for everyone is refused when that has changed (SPEC §9).
  */
-export function filing(set: SetSnapshot, d: TextDraft, how: How, p?: SnapProposal): WriteRequest {
+export function filing(set: SetSnapshot, d: TextDraft, how: How, p?: SnapProposal, seen?: Visibility): WriteRequest {
   return async (post) => {
     const edited = [{ doc: d.doc, text: typedText(d) }];
     if (how === "new")
       return post("/api/propose", {
         set: set.id,
+        expectedVisibility: seen,
         filingKey: d.filingKey,
         title: draftTitle(set, d),
         sections: reasonInto(set, [], d.reason),
@@ -159,6 +161,7 @@ export function filing(set: SetSnapshot, d: TextDraft, how: How, p?: SnapProposa
     if (how === "amend")
       return post("/api/propose", {
         set: set.id,
+        expectedVisibility: seen,
         filingKey: d.filingKey,
         parent: p.number,
         parentRev: d.target.revision,
@@ -169,7 +172,7 @@ export function filing(set: SetSnapshot, d: TextDraft, how: How, p?: SnapProposa
     // Hashed against the text the field was opened on, so wording typed over an older text is refused rather than applied.
     const baseSha = await sha256Hex(d.adopted);
     const changes = (await editChanges(set, p, edited)).map((c) => (c.doc === d.doc ? { ...c, baseSha } : c));
-    const head = { set: set.id, expectedRev: d.target.revision };
+    const head = { set: set.id, expectedVisibility: seen, expectedRev: d.target.revision };
     if (how === "agree") return post(`/api/proposal/${p.number}/agree`, { ...head, changes, date: new Date().toLocaleDateString("en-CA") });
     // The save writes back the competing versions this browser holds, so it names the revision they are of, while that reads the same.
     return post(`/api/proposal/${p.number}/edit`, {

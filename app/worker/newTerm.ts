@@ -8,9 +8,11 @@ import { deriveState, type StatusConfig } from "../core/deriveState";
 import { cycleSlug } from "../core/admin";
 import { nextLetter } from "../core/ids";
 import { renumbered } from "../core/dependsOn";
+import { decidedEntries, decidedSet } from "../core/closingReport";
 import { closeNote, closeRows, MAX_NOTE, originText, type CycleArchive } from "../core/newTerm";
 import { keepsOut } from "../core/decision";
 import { reportMarkdown } from "../core/interim";
+import { heldOver } from "../core/proposalView";
 import { redactSnapshot } from "../core/redact";
 import { cycleProposals } from "../core/select";
 import { validateSetConfig } from "../core/setConfig";
@@ -137,11 +139,21 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   } catch {
     return refuse(500, "bad-config"); // a set with no default proposal status cannot take a carried proposal
   }
+  // The report is frozen, and the reasons for hold-overs read, at the same revision the transaction guards.
+  const raw = await assembleSnapshot(db, { now: () => now });
+  if (raw.revision !== expectedDataVersion) return lost(db, member.fingerprint);
+  const snapshot = raw.visibility === "redacted" ? redactSnapshot(raw) : raw;
+  const found = snapshot.sets.find((s) => s.id === set);
+  if (!found) return lost(db, member.fingerprint);
   // The convention that passed it: the one in the closing config, unless that is dated after today (the next one, set early).
   const convention =
     isObj(held["convention"]) && String(held["convention"]["date"]) <= date
       ? (held["convention"] as { name: string; date: string })
       : undefined;
+  const heldNote = (id: string) => {
+    const p = found.proposals.find((x) => x.id === id);
+    return p && heldOver(found, p)?.note;
+  };
   const ids = (used?.results ?? []).map((r) => String(r["id"]));
   let number = Number(max?.results[0]?.["n"] ?? 0);
   const cutoff = number;
@@ -169,6 +181,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
       { number: old.number, id: old.id, cycle: old.cycle, ...(old.report_number !== null && { reportNumber: old.report_number }) },
       passedFirst ? firstPassage : undefined,
       r.note,
+      heldNote(old.id),
     );
     carries.push(
       db
@@ -231,23 +244,25 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   }
   const carriedAs = new Map(carried.map((c) => [c.from, c.number]));
 
-  // Freeze the live report at the same revision the transaction guards.
-  const raw = await assembleSnapshot(db, { now: () => now });
-  if (raw.revision !== expectedDataVersion) return lost(db, member.fingerprint);
-  const snapshot = raw.visibility === "redacted" ? redactSnapshot(raw) : raw;
-  const found = snapshot.sets.find((s) => s.id === set);
-  if (!found) return lost(db, member.fingerprint);
   const priorCutoff = prior?.cutoff ?? 0;
   const included = cycleProposals(found, found.config.cycle).filter((p) => p.state === "open" || p.number > priorCutoff);
   const closing = { ...found, proposals: included };
   const receipt = { id: crypto.randomUUID(), cycle, previous: found.config.cycle, carried, closed: openRows.length, cleared: false };
-  const frozen = (comments: boolean) => reportMarkdown(snapshot, closing, new Date(now), { comments, closing: true, today: date });
+  const noted = new Map(rows.map((r) => [r.number, r.note.replace(/\.$/, "")]));
+  const decided = decidedEntries(closing, (p) => {
+    const as = carried.find((c) => c.from === p.number)?.id;
+    return closeNote(noted.get(p.number) ?? "", as) ?? "No outcome recorded";
+  });
+  const frozen = (comments: boolean) => {
+    const options = { comments, closing: true, today: date, decided };
+    return reportMarkdown(snapshot, decidedSet(closing), new Date(now), options);
+  };
   const archive: CycleArchive = {
     ...receipt,
     name: found.config.name,
     cutoff,
     included: included.map((p) => p.number),
-    rows: closeRows(closing),
+    rows: closeRows(closing, snapshot),
     statuses: found.config.statuses.map((s) => [s.id, s.label, keepsOut(s)]),
     report: frozen(true),
   };

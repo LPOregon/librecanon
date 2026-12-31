@@ -240,6 +240,13 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await prime();
   });
 
+  it("stays equal when an edit of the title and reason alone keeps the text it was written on", async () => {
+    await adopt(BASE.replace("Eight.", "Acht."));
+    await rebuild();
+    await patched(() => edit(1, {}, { title: "Said better" }));
+    expect(await own("A")).toMatchObject([{ baseSha: await sha(BASE) }]);
+  });
+
   it("drops `wordingFrom` from the body when new wording follows competing versions related", async () => {
     const { id, number } = (await ok(await propose({ rules: say("Beta.", "Bravo.") }))) as { id: string; number: number };
     const alternatives = [(await proposal(1)).id];
@@ -1019,6 +1026,72 @@ describe("the patch keeps within the request's queries (Workers Free allows 50, 
     await write(ctx, patch);
     expect(prepared).toBe(1);
     expect(logged).toEqual(["write: snapshot patch declined (status, retry)"]);
+  });
+});
+
+describe("a write that names the audience its form showed", () => {
+  beforeEach(async () => {
+    await seed();
+    await ok(await propose({ bylaws: say("One.", "Uno.") })); // #1 A
+    await prime();
+  });
+  const shown = { expectedVisibility: "private" };
+  const open = () => t.db.prepare("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1").run();
+  const rows = async () =>
+    (await t.db
+      .prepare(
+        "SELECT (SELECT count(*) FROM proposals) AS p, (SELECT count(*) FROM proposal_revisions) AS r, (SELECT count(*) FROM comments) AS c",
+      )
+      .first())!;
+  const base = () => sha(BASE);
+  const text = BASE.replace("One.", "Eins.");
+  const sends = [
+    ["a comment", "/api/comment", LEE, async () => ({ number: 1, body: "Said so." })],
+    ["a proposal", "/api/propose", LEE, async () => ({ ...draftBody("New"), changes: [{ doc: "bylaws", baseSha: await base(), text }] })],
+    [
+      "a minority report",
+      "/api/propose",
+      LEE,
+      async () => {
+        await ok(await consider(1));
+        await ok(await decide(1, "rejected"));
+        return { ...draftBody("We differ"), changes: [], minorityFor: "A" };
+      },
+    ],
+    [
+      "an edit",
+      "/api/proposal/1/edit",
+      PAT,
+      async () => ({ ...draftBody("New"), expectedRev: 1, changes: [{ doc: "bylaws", baseSha: await base(), text }] }),
+    ],
+    [
+      "agreed wording",
+      "/api/proposal/1/agree",
+      CHAIR,
+      async () => ({ expectedRev: 1, changes: [{ doc: "bylaws", baseSha: await base(), text }] }),
+    ],
+  ] as const;
+
+  it.each(sends)("saves %s while that is still who can read", async (_, path, as, body) => {
+    await ok(await call(path, { set: SET, ...(await body()), ...shown }, as));
+  });
+
+  it.each(sends)("refuses %s, storing nothing, once somebody else can read it", async (_, path, as, body) => {
+    const sent = await body();
+    await open();
+    const before = await rows();
+    const res = await call(path, { set: SET, ...sent, ...shown }, as);
+    expect([res.status, await json(res)]).toEqual([409, { error: "visibility-changed" }]);
+    expect(await rows()).toEqual(before);
+  });
+
+  it.each(sends)("stores nothing of %s when that changes between the check and the save", async (_, path, as, body) => {
+    const sent = await body();
+    const before = await rows();
+    const db = afterRead("SELECT visibility FROM instance_settings WHERE id = 1", open);
+    const res = await call(path, { set: SET, ...sent, ...shown }, as, deps({ db }));
+    expect([res.status, await json(res)]).toEqual([409, { error: "visibility-changed" }]);
+    expect(await rows()).toEqual(before);
   });
 });
 

@@ -41,7 +41,7 @@ test("a posted comment is read back from the Worker and shows in the discussion"
   await expect(page.locator("article.comment", { hasText: BODY })).toBeVisible();
   await expect(page.getByLabel("Add a comment")).toHaveValue("");
   expect(sent).toHaveLength(1);
-  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 1, body: BODY });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 1, body: BODY, expectedVisibility: expect.any(String) });
   expect(loads).toBe(2);
 });
 

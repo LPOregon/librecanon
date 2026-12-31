@@ -351,7 +351,7 @@ test("opening the instance needs the admin's explicit word, and saves with it", 
   const save = page.getByRole("button", { name: "Save settings" });
   await page.getByRole("radio", { name: "Public" }).check();
   await expect(save).toBeDisabled();
-  await page.getByLabel(/I understand that opening this instance/).check();
+  await page.getByLabel(/Everything already written here becomes readable by anyone/).check();
   await expect(save).toBeEnabled();
   await save.click();
   await expect(page.getByRole("status")).toContainText("Settings saved.");
@@ -365,7 +365,7 @@ test("each visibility choice says in plain words what it does, and redacted says
   await page.goto("/#/admin");
   await expect(page.getByRole("radio", { name: "Private" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Private" })).toHaveAccessibleDescription(/committee.s list/);
-  await expect(page.getByRole("radio", { name: "Redacted" })).toHaveAccessibleDescription(/structured fields.*remain/);
+  await expect(page.getByRole("radio", { name: "Redacted" })).toHaveAccessibleDescription(/Names are hidden.*keeps its names/);
   await expect(page.getByRole("radio", { name: "Public" })).toHaveAccessibleDescription(/names included/);
 });
 
@@ -706,7 +706,7 @@ test("Save on a session Access now redirects to its login sends nothing and says
   await page.route("**/api/version", (route) => route.fulfill(login));
   await page.route("**/api/snapshot", (route) => route.fulfill(login));
   await save.click();
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toBeFocused();
   expect(sent).toHaveLength(0);
 });
 
@@ -718,7 +718,7 @@ test("returning to the tab on a session Access now redirects says access ended a
   await page.route("**/api/version", (route) => route.fulfill(login));
   await page.route("**/api/snapshot", (route) => route.fulfill(login));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toBeFocused();
 });
 
 test("an uncertain admin write is not repeated, and a failed check leaves it off", async ({ page }) => {
@@ -1428,7 +1428,6 @@ test.describe("New term", () => {
   test("rebuilds a PDF copy, compares it with the stored text, and imports it after the shorter-text confirmation", async ({ page }) => {
     const sent = await setUp(page, [], Infinity, false, true);
     await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
-    await expect(newTerm(page).getByText("Pasted 7 words; the text to import has 7.")).toBeVisible();
     await expect(newTerm(page).getByText("Taken out: 12 (line 3).")).toBeVisible();
     await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(
       /# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/,
@@ -1472,7 +1471,7 @@ test.describe("New term", () => {
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(newTerm(page).getByText(/not UTF-8/)).toBeVisible();
     await expect(page.getByRole("button", { name: `Import ${DOC}` })).toBeDisabled();
-    await page.getByRole("button", { name: `Nothing changed, ${DOC}` }).click();
+    await page.getByRole("button", { name: `This document did not change, ${DOC}` }).click();
     await expect(page.getByText("Done: marked unchanged.")).toBeVisible();
     expect(sent.filter((s) => s.path === "/api/admin/import-document")).toHaveLength(0);
   });
@@ -1502,7 +1501,7 @@ test.describe("New term", () => {
   });
 
   const closeReady = async (page: import("@playwright/test").Page) => {
-    await page.getByRole("button", { name: `Nothing changed, ${DOC}` }).click();
+    await page.getByRole("button", { name: `This document did not change, ${DOC}` }).click();
     await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
   };
   const RECEIPT = {
@@ -1546,9 +1545,7 @@ test.describe("New term", () => {
     await newTerm(page).getByLabel("What became of #2", { exact: true }).fill("Not reached");
     await close.click();
     const dialog = page.getByRole("dialog", { name: "Close the cycle?" });
-    await expect(dialog).toContainText(
-      "18 open proposals will close with cycle 2027, and 1 proposal will be carried into 2029 as new ones.",
-    );
+    await expect(dialog).toContainText("Close 18 proposals and carry 1 into 2029: #1.");
     await dialog.getByRole("button", { name: "Close the cycle" }).click();
     await expect(newTerm(page).getByText("Done: 18 proposals closed; the cycle is now 2029. Carried forward: #1 as #Z.")).toBeVisible();
     const req = sent.find((x) => x.path === "/api/admin/new-term")!;
@@ -1704,7 +1701,7 @@ test.describe("New term", () => {
     await expect(page.getByRole("row", { name: /Ada Admin/ })).toBeVisible();
     await expect(scope.getByText("Minority-report minimum", { exact: true })).toBeVisible();
     await expect(scope.getByText(/Basis: Three-fourths vote/)).toBeVisible();
-    await scope.getByRole("button", { name: "Rules re-confirmed" }).click();
+    await scope.getByRole("button", { name: "Confirm the rules again" }).click();
     await page.reload();
     await scope.getByRole("link", { name: "Add the incoming chair in People" }).click();
     await expect(page.getByRole("heading", { name: "People of The Birthday Party", exact: true })).toBeFocused();

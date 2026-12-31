@@ -127,6 +127,26 @@ test("an idea carries the wording and its place in the adopted text", async () =
   ]);
 });
 
+test("what everyone here can read names who could read the site when it was pressed; a private suggestion does not", async () => {
+  const body = async (how: Parameters<typeof filing>[2], mode: TextDraft["mode"], target?: null) => {
+    const post = vi.fn();
+    await filing(
+      set,
+      draft({ mode, ...(target === null && { target }) }),
+      how,
+      target === null ? undefined : parent,
+      "private",
+    )(post, "owner");
+    return post.mock.calls[0]![1] as Record<string, unknown>;
+  };
+  expect(await body("new", "new", null)).toMatchObject({ expectedVisibility: "private" });
+  expect(await body("amend", "amend")).toMatchObject({ expectedVisibility: "private" });
+  expect(await body("save", "edit")).toMatchObject({ expectedVisibility: "private" });
+  expect(await body("agree", "agree")).toMatchObject({ expectedVisibility: "private" });
+  expect(await body("suggest", "suggest")).not.toHaveProperty("expectedVisibility");
+  expect(await body("idea", "idea", null)).not.toHaveProperty("expectedVisibility");
+});
+
 test("wording typed on a proposal that is gone is never sent as something else", async () => {
   for (const how of ["suggest", "amend", "save", "agree"] as const) {
     const post = vi.fn();

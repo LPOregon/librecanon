@@ -1,6 +1,8 @@
 <script lang="ts">
   // A set and its documents (SPEC §15): the set's config.yml and each document it lists, as the files themselves.
   import type { Snippet } from "svelte";
+  import { bodyStats, headingsOf } from "../../core/admin";
+  import { configId as idOf } from "../../core/adminFiles";
   import type { SetSnapshot } from "../../core/snapshot";
   import { snapshot } from "../../core/state";
   import type { AdminContext } from "./adminContext";
@@ -27,7 +29,14 @@
   let importInput: HTMLInputElement | undefined = $state();
   let seedInput: HTMLInputElement | undefined = $state();
   // Replacing a set that exists is asked once, naming it: the import swaps its documents and configuration for the files chosen.
-  const configId = $derived(/^id:\s*["']?([^"'\s#]+)/m.exec(files[configName ?? ""] ?? "")?.[1]);
+  const configId = $derived(idOf(files[configName ?? ""] ?? ""));
+  // What each document file will be read as, shown before it is sent: a title without its # marks is stored as plain text.
+  const outlines = $derived(
+    Object.entries(files)
+      .filter(([name]) => name !== configName)
+      .map(([name, text]) => ({ name, headings: headingsOf(text), paragraphs: bodyStats(text.replace(/\r\n?/g, "\n")).paragraphs })),
+  );
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const replacing = $derived(
     ctx.isAdmin && Object.keys(files).length > 1 && configId !== undefined && ($snapshot?.sets ?? []).some((x) => x.id === configId),
   );
@@ -91,6 +100,24 @@
       />
     </label>
   </div>
+  {#each outlines as { name, headings, paragraphs } (name)}
+    {#if headings.length}
+      <details>
+        <summary>{name}: {plural(headings.length, "heading")}, {plural(paragraphs, "paragraph")}</summary>
+        <ul>
+          {#each headings as h, i (i)}<li class:sub={h.level > 2}>{h.text}</li>{/each}
+        </ul>
+      </details>
+    {:else}
+      <p class="notice">
+        <span>
+          {name}: no headings, {plural(paragraphs, "paragraph")}. Begin each heading line with # marks, or the document has no contents
+          list:
+          <code>#</code> for the title, <code>##</code> and <code>###</code> for the two levels of headings.
+        </span>
+      </p>
+    {/if}
+  {/each}
   <div class="actions">
     <button class="btn" disabled={ctx.busy || ctx.blocked || !configName} onclick={() => void importSet()}>
       {confirmed ? `Replace ${configId} and import` : "Check and import"}
@@ -102,3 +129,19 @@
   </div>
   {@render report("import")}
 </section>
+
+<style>
+  details,
+  .notice {
+    margin-top: var(--s-4);
+    max-width: 40rem;
+    font-size: var(--t-small);
+  }
+  ul {
+    list-style: none;
+    padding-left: var(--s-5);
+  }
+  .sub {
+    padding-left: var(--s-5);
+  }
+</style>

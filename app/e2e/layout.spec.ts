@@ -207,7 +207,7 @@ test("the New proposal choices sit in two columns", async ({ page }) => {
   await page.locator("summary", { hasText: /^More$/ }).click();
   await page.getByRole("button", { name: "New proposal", exact: true }).click();
   const choices = page.getByRole("dialog", { name: "New proposal" }).locator(".editor-actions > button");
-  await expect(choices).toHaveCount(4);
+  await expect(choices).toHaveCount(5);
   const xs = await choices.evaluateAll((all) => all.map((c) => Math.round(c.getBoundingClientRect().x)));
   expect(xs[0]).toBe(xs[2]);
   expect(xs[1]).toBe(xs[3]);

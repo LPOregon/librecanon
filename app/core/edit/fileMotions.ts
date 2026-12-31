@@ -1,6 +1,7 @@
 import { readFiling, refusalText, saveWrite, WriteUncertain } from "../client";
 import { sha256Hex } from "../hash";
-import { session } from "../session";
+import { loadSession, session } from "../session";
+import { snapshot } from "../state";
 import { isMotionReceipt, type Motion } from "./motions";
 
 export async function checkMotion(set: string, row: Motion, owner: string) {
@@ -16,6 +17,8 @@ export async function fileMotions(
   eligible: () => boolean,
   persist: (rows: Motion[]) => boolean,
 ): Promise<{ key: string; message: string; refresh?: true } | null> {
+  // Who could read the site when the button was pressed. Sent beside the body, not in it: a draft's hash is of what it says.
+  const seen = snapshot.get()?.visibility;
   const prepared: { index: number; body: Record<string, unknown>; hash: string }[] = [];
   for (const [index, row] of rows.entries()) {
     if (row.filed) continue;
@@ -46,7 +49,7 @@ export async function fileMotions(
             rows[index] = row;
             throw new Error(storage);
           }
-          const response = await post("/api/propose", body);
+          const response = await post("/api/propose", { ...body, expectedVisibility: seen });
           if (response.ok && !isMotionReceipt(response.data)) throw new WriteUncertain();
           return response;
         },
@@ -69,6 +72,8 @@ export async function fileMotions(
         persist(rows);
       }
       if (out.refusal.error === "signed-out") session.set(null);
+      // The editor says what the person can do now.
+      if (out.refusal.error === "forbidden") await loadSession().catch(() => {});
       return { key, message: refusalText(out.refusal) };
     } catch (e) {
       return { key, message: e instanceof Error ? e.message : "Couldn't file this proposal." };

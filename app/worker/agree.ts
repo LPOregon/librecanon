@@ -3,12 +3,13 @@
 // the replaced wording stays in the history. One transaction; a write that lost a race fails whole, then is explained from what is there now.
 import { PROPOSAL_LIMITS } from "../core/edit/draft";
 import { IDEA_ID } from "../core/passageIdeas";
-import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Bases, type Draft, wordingKey } from "./propose";
+import { writeTitle } from "./chairTitle";
+import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, tidied, type Bases, type Draft, wordingKey } from "./propose";
 import { refuse } from "./read";
 import { retitle } from "./rebase";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { badDate, decisionDate } from "./status";
-import { commitStored, wordingPatch } from "./stored";
+import { commitStored, shownRefusal, wordingPatch } from "./stored";
 import {
   bump,
   created,
@@ -54,7 +55,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
   const { db, member, body, now } = ctx;
   const { set, expectedRev, suggestionId } = body;
   const note = body["note"] === undefined ? undefined : oneLine(body["note"], 500);
-  const title = body["title"] === undefined ? undefined : oneLine(body["title"], PROPOSAL_LIMITS.title);
+  const typed = body["title"] === undefined ? undefined : oneLine(body["title"], PROPOSAL_LIMITS.title);
   const date = decisionDate(body["date"], now);
   if (
     typeof set !== "string" ||
@@ -63,7 +64,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     (expectedRev as number) < 1 ||
     date === undefined ||
     (body["note"] !== undefined && note === undefined) ||
-    (body["title"] !== undefined && title === undefined) ||
+    (body["title"] !== undefined && typed === undefined) ||
     (suggestionId !== undefined && !(typeof suggestionId === "string" && IDEA_ID.test(suggestionId))) ||
     !Array.isArray(body["changes"]) ||
     (body["blanks"] !== undefined && !isObj(body["blanks"]))
@@ -82,6 +83,35 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found");
+    // The wording and the blanks are the chair's: they are validated as an edit's are.
+    const sent = parseDraft({ title: "-", sections: [], blanks: body["blanks"], changes: body["changes"] });
+    const held = JSON.parse(row.changes_json) as Draft["changes"];
+    // The same words on a text that has changed since are the committee's answer to that change, not nothing.
+    const unchanged = (changes: Draft["changes"], blanks: Draft["blanks"]): boolean =>
+      wordingKey(changes, blanks) === wordingKey(held, JSON.parse(row.blanks_json)) &&
+      changes.every((c) => held.some((h) => h.docId === c.docId && h.baseSha === c.baseSha));
+    let title = typed;
+    // A title alone goes on the revision the form showed, or on this one where only competing versions were related since.
+    let titleRev = expectedRev as number;
+    if (typed !== undefined && expectedRev !== row.current_rev) {
+      // The title the form opened with, sent back as it was, does not undo one the chair has set since.
+      const opened = await db
+        .prepare("SELECT title FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?")
+        .bind(set, row.id, expectedRev)
+        .first<{ title: string }>();
+      if (opened?.title === typed) title = row.title;
+      else if (opened?.title === row.title && (await sameWording(db, set, row.id, titleRev, row.current_rev))) titleRev = row.current_rev;
+    }
+    // A new title alone is no agreement on wording: it is saved as the chair's change of title. A note belongs to an agreement, so it is not dropped here.
+    if (
+      sent &&
+      title !== undefined &&
+      title !== row.title &&
+      note === undefined &&
+      suggestionId === undefined &&
+      unchanged(sent.changes, sent.blanks)
+    )
+      return writeTitle(ctx, set, Number(numberText), titleRev, title);
     if (row.state !== "open") return refuse(409, "closed");
     if (await isDeclared(db, set, row.id)) return refuse(409, "minority-report");
     if (row.passed_first !== null) return refuse(409, "passed-first");
@@ -112,28 +142,21 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
         .first())
     )
       return refuse(409, "amendment-adopted");
-    // The wording, the blanks and, when sent, the title are the chair's: they are validated as an edit's are. Explanation, alternatives and condition carry over verbatim.
-    const sent = parseDraft({ title: "-", sections: [], blanks: body["blanks"], changes: body["changes"] });
     if (!sent) return bad();
+    const bases = await chainBases(db, set, row.parent_id);
+    // Explanation, alternatives and condition carry over verbatim, and the title unless one was typed.
     const draft: Draft = {
       title: title ?? row.title,
       sections: JSON.parse(row.sections_json),
       blanks: sent.blanks,
       alternatives: JSON.parse(row.alternatives_json),
       ...(row.condition_text !== null && { condition: row.condition_text }),
-      changes: sent.changes,
+      changes: tidied(sent.changes, bases, held),
     };
-    const bases = await chainBases(db, set, row.parent_id);
-    const refusal = baseRefusal(draft.changes, bases);
+    const refusal = baseRefusal(draft.changes, bases, false, held);
     if (refusal) return refusal;
     if (title === undefined) await retitle(db, set, draft, row, bases);
-    // The same words on a text that has changed since are the committee's answer to that change, not nothing.
-    const held = JSON.parse(row.changes_json) as Draft["changes"];
-    if (
-      wordingKey(draft.changes, draft.blanks) === wordingKey(held, JSON.parse(row.blanks_json)) &&
-      draft.changes.every((c) => held.some((h) => h.docId === c.docId && h.baseSha === c.baseSha))
-    )
-      return refuse(409, "text-unchanged");
+    if (unchanged(draft.changes, draft.blanks)) return refuse(409, "text-unchanged");
     if (suggestionId !== undefined) {
       const found = await db
         .prepare(
@@ -232,7 +255,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
   const done = await commitStored(ctx, statements, wordingPatch(ctx, set, row.id, draft, event));
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
-    const again = await check();
+    const again = (await shownRefusal(ctx)) ?? (await check());
     return again instanceof Response ? again : refuse(409, "conflict");
   }
   const n = done.results.length;

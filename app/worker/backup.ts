@@ -52,6 +52,7 @@ export const TABLES: Record<string, Table> = {
       default_rule_json: "t?",
       text: "t",
       sha: "t",
+      previous_sha: "t?",
     },
   },
   baseTexts: { sql: "base_texts", pk: ["set_id", "doc_id", "sha"], cols: { set_id: "t", doc_id: "t", sha: "t", text: "t" } },
@@ -381,8 +382,8 @@ export function checkBackupEvent(
   const kind = e["event_kind"];
   const aims = e["target_event_id"];
   const blank = (k: string) => typeof e[k] !== "string" || (e[k] as string).trim() === "";
-  if ((aims !== null) !== (kind === "placement" || kind === "correction" || kind === "hold-undone"))
-    bad(`${where}: target_event_id belongs to a placement, a correction or a hold taken back`);
+  if ((aims !== null) !== (kind === "placement" || kind === "correction" || kind === "hold-undone" || kind === "outcome"))
+    bad(`${where}: target_event_id belongs to a placement, a correction, a hold taken back or an outcome`);
   else if (aims !== null) {
     const aimed = references.aimed;
     if (!((aims as number) < (e["id"] as number) && aimed !== undefined && idOf(aimed, ["set_id", "proposal_id"]) === key))
@@ -407,6 +408,7 @@ export function checkBackupEvent(
       bad(`${where}: a correction corrects a recorded count`);
     else if (kind === "hold-undone" && aimed["event_kind"] !== "held-over")
       bad(`${where}: target_event_id ${str(e, "target_event_id")} is no earlier hold-over of the proposal`);
+    else if (kind === "outcome" && aimed["event_kind"] !== "cycle-closed") bad(`${where}: an outcome belongs to the close of its proposal`);
     else if (kind === "hold-undone" && references.twice) bad(`${where}: takes back a hold that is already taken back`);
   }
   // A held-over item names the later date it was put off to and why (SPEC §5), as the hold-over route requires.

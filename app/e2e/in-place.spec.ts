@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, patch, proposal, selectSentence, signIn, openMore, fullEditor } from "./helpers";
+import { mockWrites, patch, proposal, selectSentence, signIn, openMore, fullEditor, openFullEditor } from "./helpers";
 
 // Text's Propose a change opens where the passage sat.
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
@@ -12,11 +12,12 @@ const docPara = (page: Page, para: string) => page.locator(`article.doc[data-doc
 const drafts = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length);
 
 /** Open Propose a change on the quorum sentence; returns the hidden paragraph's `data-para`. */
-async function openOnQuorum(page: Page): Promise<string> {
+/** `typed`: with a title and a reason, as `fullEditor` fills them; false leaves the editor as it opens. */
+async function openOnQuorum(page: Page, typed = true): Promise<string> {
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
   const para = (await page.locator(".doc p[data-para]").filter({ hasText: QUORUM }).getAttribute("data-para"))!;
-  await fullEditor(page);
+  await (typed ? fullEditor : openFullEditor)(page);
   await expect(region(page)).toBeVisible();
   return para;
 }
@@ -38,7 +39,7 @@ test("Propose a change opens over the passage, focused, with the preview under i
 
 test("Escape with nothing typed closes and focuses the passage", async ({ page }) => {
   await signIn(page, MEMBER);
-  const para = await openOnQuorum(page);
+  const para = await openOnQuorum(page, false);
   await page.keyboard.press("Escape");
   await expect(region(page)).toHaveCount(0);
   await expect(docPara(page, para)).toBeFocused();
@@ -508,7 +509,7 @@ test("Propose held because the text changed meanwhile says so beside the button"
   await field(page).fill((await field(page).inputValue()).replace("one-fourth", "one-half"));
   changed = true;
   await region(page).getByRole("button", { name: "Propose", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "The text changed after you selected this passage." })).toBeInViewport();
+  await expect(page.getByRole("alert").filter({ hasText: "The adopted text changed while you were typing." })).toBeInViewport();
   expect(sent).toHaveLength(0);
 });
 

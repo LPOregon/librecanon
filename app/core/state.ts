@@ -190,16 +190,19 @@ export function init(): Promise<void> {
   window.addEventListener("hashchange", follow);
   window.addEventListener("popstate", follow);
   window.addEventListener("focus", rereadRecord);
-  return refreshSnapshot().then(() => {
-    const only = singleSet();
-    // The route can lag the URL it was asked to follow, so the URL decides. Replaced, as in follow: Back must not bounce off `#/`.
-    if (only && parseHash(followed).kind === "picker") {
-      const next: Route = { kind: "text", set: only.id };
-      window.history.replaceState(entry(), "", hashFor(next));
-      followed = hashFor(next);
-      setRoute(next, "quiet");
-    }
-  });
+  return refreshSnapshot().then(leavePicker);
+}
+
+/** With one set the picker has nothing to choose: once the record is read, go on to the set's text. */
+export function leavePicker(): void {
+  const only = singleSet();
+  // The route can lag the URL it was asked to follow, so the URL decides. Replaced, as in follow: Back must not bounce off `#/`.
+  if (only && parseHash(followed).kind === "picker") {
+    const next: Route = { kind: "text", set: only.id };
+    window.history.replaceState(entry(), "", hashFor(next));
+    followed = hashFor(next);
+    setRoute(next, "quiet");
+  }
 }
 
 /** The one set of an instance that has exactly one: `#/` goes straight to it. */
@@ -228,6 +231,9 @@ function revoke(): void {
  */
 export function forgetRecord(): void {
   anonymous = true;
+  // The list's search and filters and the Combined selection are the person's own.
+  listViews.set({});
+  remembered.set({});
   commentForms.clear();
   hiddenChanges.set({});
   textDraft.set(null);
@@ -255,8 +261,7 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = readSnap
     fresh = await loader();
   } catch (e) {
     if (started === generation && e instanceof SnapshotRefused) {
-      if (snapshot.get()) revoke();
-      else generation++; // nothing to drop, but an earlier read still out must not show what this session may no longer read
+      revoke(); // with nothing held too: an earlier read still out must not show what this session may no longer read
     }
     throw e;
   }
@@ -277,7 +282,7 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = readSnap
   return fresh;
 }
 
-/** True after the Worker (401/403) or Access (a redirect to its login) confirmed this session may no longer read the record: the screens show how to sign in again. */
+/** True after the Worker (401/403) or Access (a redirect to its login) confirmed this session may no longer read the record: the shell says so and tries again (`tryRecord`). */
 export const accessRefused = atom(false);
 
 /**
@@ -313,6 +318,7 @@ export async function readPassively(
   snapshot.set(fresh);
   noteVersion(fresh.revision);
   heldSeq = mine;
+  accessRefused.set(false);
   return "updated";
 }
 

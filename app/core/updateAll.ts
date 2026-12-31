@@ -1,3 +1,4 @@
+import { atom } from "nanostores";
 import { refusalText, saveWrite } from "./client";
 import { isDecided } from "./decision";
 import { packageList } from "./report";
@@ -5,6 +6,8 @@ import { underDecidedAgainst } from "./select";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 type Scope = "package" | "all";
+/** A run is going: Admin keeps its own writes off until it ends, so none can take its place between two updates. */
+export const updating = atom(false);
 type Item = Pick<SnapProposal, "id" | "title"> & {
   outcome: "Updated" | "Skipped" | "Failed" | "Unconfirmed" | "Not attempted";
   reason?: string;
@@ -14,7 +17,13 @@ type Options = {
   stop: () => string | undefined;
   settle?: () => Promise<void>;
   save?: typeof saveWrite;
+  /** Reads the record again: asked when an update is refused because its proposal moved, to tell one another run brought along from one that was edited. */
+  refresh?: () => Promise<unknown>;
+  /** Waits before the same proposal is sent again after "too many changes at once" (SPEC §20 rate limit). Without it, or after `WAITS` of them, the run stops. */
+  wait?: () => Promise<unknown>;
 };
+/** At 10 seconds each, longer than the minute the Worker counts over. */
+const WAITS = 9;
 
 // Nothing decided against is measured against the adopted text (SPEC §19), and neither are its amendments, so no run takes them up.
 // A declared minority report keeps the words its signers signed (SPEC §5).
@@ -55,10 +64,19 @@ class NoPost extends Error {
   }
 }
 
-export async function updateAll(
+export async function updateAll(start: SetSnapshot, scope: Scope, options: Options): Promise<{ items: Item[]; message?: string }> {
+  updating.set(true);
+  try {
+    return await runAll(start, scope, options);
+  } finally {
+    updating.set(false);
+  }
+}
+
+async function runAll(
   start: SetSnapshot,
   scope: Scope,
-  { current, stop, settle, save = saveWrite }: Options,
+  { current, stop, settle, save = saveWrite, refresh, wait }: Options,
 ): Promise<{ items: Item[]; message?: string }> {
   const byId = new Map(start.proposals.map((p) => [p.id, p]));
   const targets = new Map(members(start, scope).map((p) => [p.id, p]));
@@ -115,11 +133,17 @@ export async function updateAll(
     try {
       if (settle) await settle();
       check(target);
-      const out = await save(async (send) => {
-        if (settle) await settle();
-        check(target);
-        return send(`/api/proposal/${number}/rebase`, { set: start.id, expectedRev: revision, expectedId: id, scope });
-      });
+      const attempt = () =>
+        save(async (send) => {
+          if (settle) await settle();
+          check(target);
+          return send(`/api/proposal/${number}/rebase`, { set: start.id, expectedRev: revision, expectedId: id, scope });
+        });
+      let out = await attempt();
+      for (let waits = 0; wait && waits < WAITS && out.kind === "refused" && out.refusal.status === 429; waits++) {
+        await wait();
+        out = await attempt();
+      }
       switch (out.kind) {
         case "saved":
           items.push({ id, title, outcome: "Updated" });
@@ -138,6 +162,15 @@ export async function updateAll(
           break;
         case "refused": {
           const { refusal } = out;
+          if (
+            refusal.error === "stale-revision" &&
+            refresh &&
+            (await refresh().then(
+              () => true,
+              () => false,
+            ))
+          )
+            check(target);
           const reason =
             refusal.error === "stale-revision"
               ? "This proposal changed. Refresh the record before trying again."

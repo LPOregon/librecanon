@@ -40,9 +40,9 @@ test("on the set picker an unlisted visitor has the banner's Sign out and no Sig
 }) => {
   await signInUnlisted(page);
   await page.goto("/#/");
-  await expect(page.getByRole("alert")).toContainText("isn't on this committee's list");
+  await expect(page.getByText("Signed in as stranger@example.org, which is not on this site’s list.")).toBeVisible();
   await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("alert").getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 });
 
 test("on the set picker a signed-in person has no Sign in, and the Theme menu holds their name and Sign out", async ({ page }) => {

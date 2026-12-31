@@ -1,7 +1,7 @@
 <script lang="ts">
   // The quiet "New proposal" action: start drafting without selecting text (SPEC §9 Start a proposal). Signed-out viewers are asked to
   // sign in and come back to the chooser; a committee role that cannot propose is shown nothing.
-  import { ensureWorkerSession, mayPropose, pendingResume, session } from "../../core/session";
+  import { ensureWorkerSession, mayPropose, notOnList, pendingResume, session } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
   import Chooser from "./Chooser.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
@@ -19,7 +19,7 @@
   });
 </script>
 
-{#if !$session}
+{#if !$session && !$notOnList}
   <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession(undefined, undefined, { set: set.id })}>
     Sign in to propose
   </button>

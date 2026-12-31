@@ -35,9 +35,9 @@ const json = (v: unknown): unknown => JSON.parse(s(v));
 /** (`readRevisions` in worker/read.ts lists these revisions and, on purpose, each Update as well.) Subqueries over `proposals p`: the revision whose wording readers see, and when it last changed (SPEC §7). A patch of the stored snapshot asks them again. */
 export const WORDING_REV =
   "(SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json))))";
-/** The newest revision that did more than relate competing versions: every one after it reads the same (SPEC §5). */
+/** The newest revision that did more than relate competing versions or put the title right: every one after it reads the same (SPEC §5). */
 const WORDING_FROM =
-  "(SELECT MAX(r4.rev) FROM proposal_revisions r4 WHERE r4.set_id = p.set_id AND r4.proposal_id = p.id AND r4.rev <= p.current_rev AND r4.reason <> 'relate')";
+  "(SELECT MAX(r4.rev) FROM proposal_revisions r4 WHERE r4.set_id = p.set_id AND r4.proposal_id = p.id AND r4.rev <= p.current_rev AND r4.reason NOT IN ('relate', 'title'))";
 export const REVISED_AT =
   "(SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree'))";
 
@@ -50,7 +50,7 @@ export const SERVED = "(comments.withdrawn_at IS NULL OR EXISTS (SELECT 1 FROM i
 const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
-  "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
+  "SELECT set_id, id, text, sha, previous_sha FROM documents ORDER BY set_id, sort_order, id",
   `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${WORDING_FROM} AS wording_from, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
   `SELECT id, set_id, proposal_id, author_name, CASE WHEN ${SERVED} THEN quote END AS quote, CASE WHEN ${SERVED} THEN body ELSE '' END AS body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id`,
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to FROM status_events ORDER BY id",
@@ -162,6 +162,7 @@ function stateEvent(r: Row): StateEvent {
     ...(r["note"] != null && { note: s(r["note"]) }),
     ...(r["held_to"] != null && { to: s(r["held_to"]) }),
     ...(r["event_kind"] === "hold-undone" && { undoes: s(r["target_event_id"]) }),
+    ...(r["event_kind"] === "outcome" && { closes: s(r["target_event_id"]) }),
   };
 }
 
@@ -341,7 +342,9 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
       .filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"])))
       .map((e) => considerationEntry(e, parts.wordings?.get(e), parts.fromWordings?.get(e))),
     stateHistory: entries
-      .filter((e) => ["withdraw", "restore", "fold", "cycle-closed", "held-over", "hold-undone", "assigned"].includes(s(e["event_kind"])))
+      .filter((e) =>
+        ["withdraw", "restore", "fold", "cycle-closed", "held-over", "hold-undone", "assigned", "outcome"].includes(s(e["event_kind"])),
+      )
       .map(stateEvent),
     ...(placements.length > 0 && {
       placementHistory: placements.map((e) => placementEntryOf(e, correctionsOf.get(s(e["id"]))?.map(correctionOf))),
@@ -521,7 +524,11 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
       return {
         id: setId,
         config,
-        documents: docs.map((d) => ({ id: s(d["id"]), base: { sha: s(d["sha"]), text: s(d["text"]) } })),
+        documents: docs.map((d) => ({
+          id: s(d["id"]),
+          base: { sha: s(d["sha"]), text: s(d["text"]) },
+          ...(d["previous_sha"] != null && { changed: true as const }),
+        })),
         ...(baseTexts.size > 0 && { baseTexts: Object.fromEntries(baseTexts) }),
         proposals: proposalSnapshots,
         editions: (editionsBySet.get(setId) ?? []).map((e): SnapEdition => ({

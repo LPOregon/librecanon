@@ -10,11 +10,8 @@ import type { DocDef } from "./snapshot";
 /** One document of a change: the text it is written on and the text it makes. */
 export type Titled = { structure: DocDef["structure"]; base: string; text: string };
 
-/**
- * `name` is the plank (else the section) alone; `place` is the heading above it too; `level` is the document's word for what `name` is.
- * `whole` items are named by their own heading.
- */
-type Item = { name: string; place: string; what: string; whole?: boolean; level: string };
+/** `name` is the plank (else the section) alone; `place` is the heading above it too. `whole` items are named by their own heading. */
+type Item = { name: string; place: string; what: string; whole?: boolean };
 
 const HEAD = /^(#{2,3}) +(.*)$/;
 const wordsOf = (text: string): string[] => text.split(/\s+/).filter(Boolean);
@@ -36,7 +33,7 @@ function itemsOf({ structure, base, text }: Titled): Item[] {
     const heads = added.flatMap((l) => HEAD.exec(l) ?? []).length > 0;
     let words = removed;
     let written = added;
-    const own = (level: string, name: string, what: string) => items.push({ name, place: name, what, whole: true, level });
+    const own = (name: string, what: string) => items.push({ name, place: name, what, whole: true });
     if (!removed.some((l) => HEAD.test(l))) {
       // New headings: each is named by its own, and what stands above the first is an ordinary change.
       let under = 0;
@@ -46,7 +43,7 @@ function itemsOf({ structure, base, text }: Titled): Item[] {
         if (!under) written = added.slice(0, i);
         under = m[1]!.length;
         const level = under === 2 ? top : sub;
-        own(level, m[2]!, `Add ${level}: ${m[2]!}`);
+        own(m[2]!, `Add ${level}: ${m[2]!}`);
       }
     } else if (!heads) {
       // Headings struck with everything under them; a heading whose text stays is an ordinary change.
@@ -56,7 +53,7 @@ function itemsOf({ structure, base, text }: Titled): Item[] {
         let next = i + 1;
         while (m && next < lines.length && !((HEAD.exec(lines[next]!)?.[1]!.length ?? 9) <= m[1]!.length)) next++;
         if (m && lines.slice(end, next).every(blank)) {
-          own(m[1]!.length === 2 ? top : sub, m[2]!, `Strike ${m[2]!}`);
+          own(m[2]!, `Strike ${m[2]!}`);
           i = next - 1;
         } else rest.push(lines[i]!);
       }
@@ -73,33 +70,22 @@ function itemsOf({ structure, base, text }: Titled): Item[] {
         name: touched.section || art,
         place: [art, touched.section].filter(Boolean).join(", "),
         what: !was ? `add ${quoted(now)}` : !now ? `strike ${quoted(was)}` : `${quoted(was)} to ${quoted(now)}`,
-        level: touched.section ? sub : top,
       });
     }
   }
   return items;
 }
 
-/** "3. The Community, 3.9 Libraries: “100%” to “wholly”", "Strike 3.9 Libraries", "Add plank: Museums"; several changes name their places, "Changes to 1.5 Smoking and 3.3 Towing"; "" when no wording changes. */
+/** "3. The Community, 3.9 Libraries: “100%” to “wholly”", "Strike 3.9 Libraries", "Add plank: Museums"; of several changes the first is named and the others counted, "1.5 Smoking: add “Pipes too” and 1 more change"; "" when no wording changes. */
 export function autoTitle(docs: readonly Titled[]): string {
   const items = docs.flatMap(itemsOf);
   const [first] = items;
   if (!first) return "";
   const more = items.length > 1 ? ` and ${items.length - 1} more change${items.length > 2 ? "s" : ""}` : "";
-  let title: string;
-  if (first.whole) title = `${first.what}${more}`;
-  else if (!more) title = `${first.place ? `${first.place}: ` : ""}${first.what}`;
-  else {
-    // One per place, named alone: "Section 1" under two headings is two.
-    const places = [...new Map(items.map((i) => [i.place, i])).values()];
-    const [name, second] = places.map((i) => i.name || "the opening text");
-    const level = places[1]?.level;
-    // A change in two places names both; in more, the first and how many others, in their own word when they share one.
-    if (places.length === 1) title = `Changes to ${first.place || name}`;
-    else if (places.length === 2) title = `Changes to ${name} and ${second}`;
-    else title = `Changes to ${name} and ${places.length - 1} more ${places.slice(1).every((i) => i.level === level) ? level : "place"}s`;
-  }
-  return title.length > 120 ? `${cutText(title, 119)}…` : title;
+  const place = more ? first.name || "The opening text" : first.place;
+  const title = first.whole ? first.what : `${place ? `${place}: ` : ""}${first.what}`;
+  // A long one is cut before the count, which stays.
+  return title.length + more.length > 120 ? `${cutText(title, 119 - more.length)}…${more}` : title + more;
 }
 
 /** `title` after the wording moves from `before` to `after`: an automatic one is written again, a typed one is never touched. */

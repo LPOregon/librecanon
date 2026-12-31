@@ -277,7 +277,7 @@ export function amendmentTitle(
 }
 
 /** Who a comparison's wording came from, for the line under it. `againstId` is the proposal the editor is written against. */
-export const credit = (c: Comparison, againstId: string | undefined): string =>
+export const credit = (c: Pick<Comparison, "contributors">, againstId: string | undefined): string =>
   c.contributors
     .filter((id) => id !== againstId)
     .map((id) => (id === LOCAL ? "your wording" : `#${id}`))

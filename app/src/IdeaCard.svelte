@@ -3,7 +3,7 @@
   import type { Snippet } from "svelte";
   import { fmtDateTime, fmtRelative } from "../core/format";
   import { loadPassages, savePassage } from "../core/passageClient";
-  import type { IdeaSummary, PassageRecord } from "../core/passageIdeas";
+  import { foldedTitle, type IdeaSummary, type PassageRecord } from "../core/passageIdeas";
   import { hashFor } from "../core/route";
   import { session } from "../core/session";
   import { writeRecovery } from "../core/state";
@@ -16,6 +16,8 @@
     open,
     onToggle,
     onChanged,
+    unfit = false,
+    onAgain,
     children,
   }: {
     setId: string;
@@ -23,6 +25,10 @@
     open: boolean;
     onToggle: () => void;
     onChanged: () => void;
+    /** Its wording is not on today's text and cannot be placed there, so there is nothing to file. */
+    unfit?: boolean;
+    /** Opens the box on today's paragraph with the reader's own words typed; absent where there is no such paragraph. */
+    onAgain?: (() => void) | undefined;
     children?: Snippet;
   } = $props();
 
@@ -70,8 +76,11 @@
 
 <div class="margin-card" data-proposal-id={idea.ideaId}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
-    <span class="meta">{idea.author} · {wording ? "Suggested wording" : "Comment"}</span>
-    {#if !repeats}<span class="note-title">{idea.title}</span>{/if}
+    <span class="meta">
+      {idea.author} · {wording ? "Suggested wording" : "Comment"} ·
+      <time datetime={idea.at} title={fmtDateTime(idea.at)}>{fmtRelative(idea.at)}</time>
+    </span>
+    {#if !repeats}<span class="note-title">{foldedTitle(idea.title)}</span>{/if}
     <span class="meta">
       {idea.replyCount ? ` · ${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt
         ? !idea.filed && (wording || !idea.replyCount) && record?.idea?.resolvedBy === idea.author
@@ -100,8 +109,11 @@
     {:else if failed}<p class="notice" role="alert">Couldn’t load this comment. Close it and open it again.</p>
     {:else}<span class="skeleton is-row" role="status" aria-label="Loading"></span>{/if}
     <div class="toolbar">
-      {#if record?.canFile && !idea.resolvedAt && record.idea?.draft.changes.length}
+      {#if record?.canFile && !idea.resolvedAt && !unfit && record.idea?.draft.changes.length}
         <a class="btn" href={hashFor({ kind: "idea", set: setId, ideaId: idea.ideaId })}>File as a proposal</a>
+      {/if}
+      {#if onAgain && !idea.resolvedAt}
+        <button type="button" class="btn" onclick={onAgain}>Suggest again on the current text</button>
       {/if}
       {#if record?.canResolve}
         <button type="button" class="btn is-plain" disabled={$writeRecovery !== null} onclick={() => void resolve()}>

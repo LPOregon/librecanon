@@ -29,10 +29,12 @@
   import AdminSeed from "./AdminSeed.svelte";
   import type { AdminContext } from "./adminContext";
   import NewTerm from "./NewTerm.svelte";
+  import UpdateAll from "./UpdateAll.svelte";
   import type { CycleClose } from "../../core/newTerm";
-  import { ensureWorkerSession, loadSession, session } from "../../core/session";
+  import { ensureWorkerSession, loadSession, notOnList, session } from "../../core/session";
   import { recoveryFocus } from "../recoveryFocus";
   import { checkWriteRecord, refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
+  import { updating } from "../../core/updateAll";
   import { ENGINE_DATE, ENGINE_VERSION, type SetSnapshot, type Visibility } from "../../core/snapshot";
 
   const KNOWN_CONFIG_KEYS = [
@@ -81,7 +83,8 @@
   let busy = $state(false);
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
   // App-wide, so leaving this screen and coming back never re-enables a write before the record has been read.
-  const blocked = $derived($writeRecovery !== null);
+  // So does a run that brings proposals onto a new text: one write at a time, and its next one must find the way free.
+  const blocked = $derived($writeRecovery !== null || $updating);
   const uncertain = $derived($writeRecovery === "uncertain");
   const refreshFailed = $derived($writeRecovery === "refresh");
   let recoverBtn: HTMLButtonElement | undefined = $state();
@@ -271,6 +274,14 @@
   let rosterSet = $state("");
   let termReceipt = $state<CycleClose>();
   let textOpen = $state(false);
+  // The last text imported under "Adopted text changed": its proposals are brought onto it at once, without a press (SPEC §19).
+  let imported = $state<{ set: string; title: string; run: number }>();
+  const importText: typeof run = async (where, label, request) => {
+    const data = await run(where, label, request);
+    const doc = set?.config.documents.find((d) => d.id === data?.["doc"]);
+    if (doc && data?.["changed"] === true) imported = { set: setId, title: doc.title, run: (imported?.run ?? 0) + 1 };
+    return data;
+  };
   const loadPeople = async () => {
     const mine = ++rosterRead;
     const who = session.get();
@@ -1017,7 +1028,7 @@
   {/if}
   {#if !$session}
     {#if rosterFailure === "signed-out"}<p role="alert">You are signed out. Sign in again to see the people.</p>{/if}
-    <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
+    {#if !$notOnList}<p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>{/if}
   {/if}
   {#if update}
     {@const what = update.version ? `Version ${update.version}` : "The new version"}
@@ -1121,8 +1132,8 @@
             <section>
               <h3 id="admin-adopted-text" tabindex="-1">Adopted text changed</h3>
               <p class="help">
-                The organization adopted new text during the year. Import it here: the year stays open, and each proposal is then brought
-                onto the new text with Update.
+                The organization adopted new text during the year. Import it here: the year stays open, and each proposal that still fits is
+                brought onto the new text at once.
               </p>
               <!-- Opened by a button: shown always, it would repeat New term's backup and import controls on the same page. -->
               {#if textOpen}
@@ -1130,18 +1141,23 @@
                     {set}
                     {busy}
                     {blocked}
-                    {run}
+                    run={importText}
                     exportBackup={async () => (await backupSection?.exportBackup("adopted-text")) ?? false}
                     {report}
                     backupTaken={backupTaken !== undefined && backupTaken === $snapshot?.revision}
                     textOnly
-                  />{/key}
+                  />
+                  <div>
+                    {#if imported?.set === set.id}<h4>Proposals after the import of {imported.title}</h4>{/if}
+                    <UpdateAll {set} scope="all" auto={imported?.set === set.id ? imported.run : undefined} />
+                  </div>{/key}
               {:else}
                 <button class="btn" onclick={() => (textOpen = true)}>Import changed text…</button>
               {/if}
             </section>
             <section>
               <h3 id="admin-new-term" tabindex="-1">New term</h3>
+              <p class="help">Only when the year ends. For text adopted during the year, use Adopted text changed.</p>
               {#if rosterFailure === "read"}
                 <p role="status">The new-term record could not be read.</p>
                 <button class="btn is-plain" disabled={busy} onclick={() => void loadPeople()}>Try again</button>

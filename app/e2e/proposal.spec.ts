@@ -480,7 +480,7 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   await expect(page.getByLabel("Add a comment")).toHaveValue("");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/comment");
-  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, body: "Thirty is workable." });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, body: "Thirty is workable.", expectedVisibility: expect.any(String) });
 });
 
 test("withdrawal toast clears the phone action bar", async ({ page }) => {
@@ -1991,9 +1991,9 @@ test("the author accepts an amendment's wording into their proposal", async ({ p
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(accept).toBeVisible();
   await accept.click();
-  const dialog = page.getByRole("dialog", { name: "Edit #2" });
+  const dialog = page.getByRole("dialog", { name: "Accept #4.4 into #2" });
   await expect(dialog.getByLabel("Your wording").first()).toHaveValue(/The amendment's words\./);
-  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await dialog.getByRole("button", { name: "Accept #4.4" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.path).toMatch(/\/edit$/);
   expect(sent[0]!.body["changes"][0].text).toContain("The amendment's words.");

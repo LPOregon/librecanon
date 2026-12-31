@@ -59,7 +59,7 @@ test("Sign in for someone Access has not signed in goes to /api/login, keeping t
   // The browser leaves for /api/login; the stash it wrote first is still there on the other side (same origin).
   await page.waitForURL("**/api/login");
   expect(login).toBe(1);
-  expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toBe(JSON.stringify({ hash: "#/birthday-party/p/1" }));
+  expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toMatch(/^\{"hash":"#\/birthday-party\/p\/1","at":\d+\}$/);
 });
 
 test("the route stashed before sign-in is restored when the app returns without it", async ({ page }) => {
@@ -188,7 +188,7 @@ for (const outcome of ["comment", "changed source", "lost access"] as const) {
       await page.getByRole("button", { name: "Post comment" }).click();
       await expect.poll(() => sent.length).toBe(1);
       expect(sent[0]).toMatchObject({ path: "/api/comment" });
-      expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, body });
+      expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, body, expectedVisibility: expect.any(String) });
     } else {
       await expect(
         page.getByText(outcome === "lost access" ? /not on this committee's list/ : /Select the passage again/).first(),
@@ -351,7 +351,7 @@ test("Sign out from the not-on-list banner asks first, then clears that person's
     asked = dialog.message();
     void dialog.accept();
   });
-  await page.getByRole("alert").getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL("**/cdn-cgi/access/logout");
   expect(asked).toBe("Signing out discards your unsaved wording.");
   expect((await drafts(page)).map(([k]) => k)).toEqual([theirs]);
@@ -467,6 +467,6 @@ test("a record that arrives after a focus check was refused is not shown", async
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await refused;
   deliver();
-  await expect(page.getByText("Couldn’t read the record.")).toBeVisible();
+  await expect(page.getByText("You cannot read this committee’s record right now.")).toBeVisible();
   await expect(page.locator(".doc")).toHaveCount(0);
 });

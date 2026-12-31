@@ -31,7 +31,8 @@ import {
   type Row,
 } from "./snapshot";
 import { NOW_AT, storingEngine } from "./storedBody";
-import { commit, meteredDb, type Ctx } from "./writeKit";
+import { refuse } from "./read";
+import { commit, guard, meteredDb, type Ctx } from "./writeKit";
 
 /** A patch that declines itself: the write commits without it. Thrown when its queries run out or the shape is not patched; the reason is logged, so it holds no content. */
 class PatchDeclined extends Error {
@@ -52,8 +53,26 @@ const CURRENT = `SELECT b.revision FROM snapshot_body b WHERE b.id = 1 AND b.eng
 /** The statements that bring the stored body up to a write, run in its batch after the version bump; none when there is nothing to patch. */
 export type Patch = (engine: string) => Promise<D1Statement[]>;
 
-/** `commit`, with the patch the write makes to the stored body in the same batch (SPEC §7). The results are the write's own. */
+/** `commitPatched`, with the audience the form showed held through the write (SPEC §9). The results are the write's own. */
 export async function commitStored(ctx: Ctx, statements: D1Statement[], patch: Patch): ReturnType<typeof commit> {
+  if (ctx.shown === undefined) return commitPatched(ctx, statements, patch);
+  const held = guard(ctx.db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", ctx.shown);
+  const done = await commitPatched(ctx, [held, ...statements], patch);
+  return done.conflict ? done : { conflict: false, results: done.results.slice(1) };
+}
+
+/** After a failed batch: the refusal when the audience the form showed is no longer the one that reads this, else null. */
+export async function shownRefusal(ctx: Ctx): Promise<Response | null> {
+  if (ctx.shown === undefined) return null;
+  const row = await ctx.db.prepare("SELECT visibility FROM instance_settings WHERE id = 1").first<{ visibility: string }>();
+  return row?.visibility === ctx.shown ? null : refuse(409, "visibility-changed");
+}
+
+/** For a write the stored body has no patch for: it is left behind, and the next read assembles it. */
+export const noPatch: Patch = async () => [];
+
+/** `commit`, with the patch the write makes to the stored body in the same batch (SPEC §7). The results are the write's own. */
+async function commitPatched(ctx: Ctx, statements: D1Statement[], patch: Patch): ReturnType<typeof commit> {
   const route = ctx.route ?? "write";
   const engine = storingEngine(ctx.deps);
   const note = (why: string) => `write: snapshot patch declined (${route}, ${why})`;

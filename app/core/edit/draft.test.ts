@@ -10,6 +10,7 @@ import {
   editChanges,
   effectiveText,
   newChanges,
+  onlyPlaced,
   ownParent,
   thirdDegreeWarning,
   draftKey,
@@ -52,6 +53,20 @@ describe("applyEdits", () => {
       ]),
     ).toBe("# One\nAlpha 2.\nBeta.\nGamma 2.\nDelta.\n");
     expect(applyEdits(BYLAWS, [])).toBe(BYLAWS);
+  });
+});
+
+describe("saving only a title or a reason over a text that moved", () => {
+  const then = { ...prop("A", {}), state: "open", wordingRevision: 1, body: [{ heading: "Why", text: "So." }] } as SnapProposal;
+  it("belongs on a proposal that was placed on the newer text, related or given a title", () => {
+    expect(onlyPlaced(then, { ...then, revision: 4, title: "The chair's title", alternatives: ["B"] } as SnapProposal)).toBe(true);
+  });
+  it("does not where somebody wrote in it since, or it is no longer open", () => {
+    expect(onlyPlaced(then, { ...then, wordingRevision: 2 })).toBe(false);
+    expect(onlyPlaced(then, { ...then, body: [{ heading: "Why", text: "Because." }] })).toBe(false);
+    expect(onlyPlaced(then, { ...then, condition: "Needs B" })).toBe(false);
+    expect(onlyPlaced(then, { ...then, state: "withdrawn" })).toBe(false);
+    expect(onlyPlaced(then, undefined)).toBe(false);
   });
 });
 
@@ -202,7 +217,7 @@ describe("a proposal in conflict with the adopted text in one of its two documen
   it("opens the conflicting passage on the adopted lines with its last wording typed, and the other as filed", () => {
     expect(openingSeeds(s, p, ["bylaws", "rules"])).toEqual([
       { docId: "bylaws", start: 1, end: 4, baseSha: "x", text: "Alpha. Beta mine. Gamma." },
-      { docId: "rules", start: 2, end: 3, baseSha: "y" },
+      { docId: "rules", start: 1, end: 3, baseSha: "y" },
     ]);
   });
   it("sends the retyped document on the adopted text and the other as filed", async () => {

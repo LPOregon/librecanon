@@ -3,21 +3,35 @@
   // officially published text imported (with the word-count check) or marked unchanged, then the cycle closed (every open proposal closed
   // with its outcome, the chosen ones carried into the new cycle).
   // Admin renders this inside {#key set.id}, so nothing typed or done here carries over to another set.
-  import { onMount, untrack, type Snippet } from "svelte";
-  import { bodyStats, compareWarning, composeDocument, cycleSlug, importDocument, type ImportedDocument } from "../../core/admin";
+  import { untrack, type Snippet } from "svelte";
+  import {
+    bodyStats,
+    compareWarning,
+    composeDocument,
+    cycleSlug,
+    importChanges,
+    importDocument,
+    importParts,
+    type ImportedDocument,
+  } from "../../core/admin";
+  import { storedAdopted } from "../../core/adminFiles";
   import type { WriteRequest } from "../../core/client";
   import type { BackupDownload } from "../../core/backupTransfer";
   import {
     packageCycleArchive,
     closeRows,
+    closeWords,
     GROUPS,
     markRecommended,
     MAX_NOTE,
     OUTCOME_NOTES,
     ratifyStatuses,
+    rowChoice,
     type CycleClose,
     type Row,
+    type RowChoice,
   } from "../../core/newTerm";
+  import { session } from "../../core/session";
   import { refreshSnapshot, snapshot } from "../../core/state";
   import { type EditionDoc, type SetSnapshot } from "../../core/snapshot";
   import { guidanceOf } from "../../core/decision";
@@ -27,11 +41,10 @@
   import { behindMark } from "../../core/select";
   import { behindCount } from "../../core/updateAll";
   import { sha256Hex } from "../../core/hash";
-  import { editsOf } from "../../core/merge/difflib";
-  import { bodyStart } from "../../core/redline";
   import { fmtDate } from "../../core/format";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
+  import UpdateAll from "./UpdateAll.svelte";
 
   let {
     set,
@@ -96,12 +109,14 @@
     built: ImportedDocument;
     text: string;
     warning: string | null;
-    changes: { at: number; gone: string[]; come: string[] }[];
+    changes: ReturnType<typeof importChanges>;
   };
   const titleOf = (id: string) => set.config.documents.find((d) => d.id === id)?.title ?? id;
   const conv = $derived(set.config["convention"] as { name: string; date: string } | undefined);
   const meetingName = $derived(conv?.name || "adopting meeting");
-  const adoptedOf = (id: string) => adopted[id] ?? (conv && conv.date <= today() ? `${conv.date} (${conv.name})` : ""); // never a meeting still ahead
+  /** The line stored now, offered again under "Adopted text changed": a correction keeps it, a later adoption changes it. */
+  const keptLine = (id: string) => (textOnly ? storedAdopted(set.documents.find((d) => d.id === id)?.base.text ?? "") : "");
+  const adoptedOf = (id: string) => adopted[id] ?? (keptLine(id) || (conv && conv.date <= today() ? `${conv.date} (${conv.name})` : "")); // never a meeting still ahead
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   /** What an import left to do (SPEC §5): the open proposals the Proposals list marks, and how many of them Update all brings along. */
   const behindSaid = $derived.by(() => {
@@ -115,19 +130,6 @@
     if (brought >= earlier) return said;
     return `${said} ${earlier === 1 ? "Update all does not bring it" : `Update all brings ${brought || "none"} of them`} onto the new text.`;
   });
-  // What an import would change, body against body (the front matter always differs by its adopted line).
-  const storedLines = (text: string) => {
-    const all = text.split("\n");
-    return all.slice(bodyStart(all));
-  };
-  // A change of blank lines alone (a paragraph break) is no wording change; heading marks are not read out as text.
-  const worded = (lines: string[]) => lines.filter((l) => l.trim()).map((l) => l.replace(/^#+\s+/, ""));
-  const changesOf = (stored: string, next: string) => {
-    const from = storedLines(stored);
-    return editsOf(from, storedLines(next))
-      .map((c) => ({ at: c[0], gone: worded(from.slice(c[0], c[1])), come: worded(c[2]) }))
-      .filter((c) => c.gone.length + c.come.length > 0);
-  };
   // Keyed by what each result depends on, so typing in one document does not rebuild the others.
   const cache = new Map<string, { key: string; value: Prepared }>();
   /** What each pasted document becomes: the import's report, the text to store, and how it compares with the stored one. */
@@ -141,7 +143,12 @@
           if (hit?.key === key) return [d.id, hit.value];
           const built = importDocument(pasted[d.id]!, d.base.text);
           const text = composeDocument(built, d.base.text, adoptedOf(d.id));
-          const value = { built, text, warning: compareWarning(d.base.text, text), changes: changesOf(d.base.text, text) };
+          const value = {
+            built,
+            text,
+            warning: compareWarning(d.base.text, text),
+            changes: importChanges(d.base.text, text, set.config.documents.find((c) => c.id === d.id)!.structure),
+          };
           cache.set(d.id, { key, value });
           return [d.id, value];
         }),
@@ -158,29 +165,40 @@
   const lines = (list: Array<{ line: number; text: string }>) => list.map((d) => `${d.text} (line ${d.line})`).join(", ");
 
   // Step 3: close the cycle. Each row's choice is kept by proposal number, so a re-read list keeps what was chosen for the rows still there.
-  type Choice = { outcome: "carry" | "close"; note: string; passedFirst: boolean; ratify: string };
-  const rows = $derived(closeRows(set));
+  type Choice = RowChoice & { passedFirst: boolean; ratify: string };
+  const rows = $derived(closeRows(set, $snapshot ?? undefined));
   const noChange = (id: string) => set.proposals.some((p) => p.id === id && isNoChange(p));
   const ratifiable = $derived(ratifyStatuses(set));
   let choice = $state<Record<number, Choice>>({});
+  const firstPassage = (n: number) => set.proposals.find((p) => p.number === n)?.passedFirst;
   $effect.pre(() => {
-    for (const r of rows)
-      if (!choice[r.number])
-        choice[r.number] = {
-          outcome: r.suggested.kind,
-          note: "",
-          passedFirst: set.proposals.some((p) => p.number === r.number && p.passedFirst !== undefined),
-          ratify: ratifiable.find((s) => s.id === "ratify")?.id ?? ratifiable[0]?.id ?? "",
-        };
+    for (const r of rows) {
+      const was = choice[r.number];
+      const now = rowChoice(r, was);
+      // The import moves what a row suggests: one the admin has not touched follows it.
+      if (was && was.given.outcome === now.given.outcome && was.given.note === now.given.note) continue;
+      choice[r.number] = {
+        ...now,
+        passedFirst: was?.passedFirst ?? firstPassage(r.number) !== undefined,
+        ratify: was?.ratify ?? ratifiable.find((s) => s.id === "ratify")?.id ?? ratifiable[0]?.id ?? "",
+      };
+    }
   });
+  // A two-vote rule is rare: the choice is on the rows only when the admin says so, or the set has a status for it.
+  const twoVotes = () => ratifiable.some((s) => s.id === "ratify");
+  let someFirst = $state(untrack(twoVotes));
+  /** Whether a carried row asks if it passed first: always for one that already did. */
+  const asksFirst = (n: number) => ratifiable.length > 0 && (someFirst || firstPassage(n) !== undefined);
   let newCycle = $state("");
   let convName = $state("");
   let convDate = $state("");
   let confirmOpen = $state(false);
   type Progress = { id: string; archiveVersion?: number; rules?: string };
   const setId = untrack(() => set.id); // Admin keys this component by set id.
-  const resumeKey = `librecanon/new-term/${setId}`;
-  const finishedKey = `${resumeKey}/finished`;
+  // Kept for the person signed in; nothing is kept while it is not known who that is. "Start another new term" clears the progress.
+  const owner = $derived($session?.activityOwner);
+  const resumeKey = $derived(owner && `librecanon/new-term/${owner}/${setId}`);
+  const finishedKey = $derived(resumeKey && `${resumeKey}/finished`);
   let finished = $state<string | null>(null);
   let progress = $state<Progress | null>(null);
   let immediate = $state<CycleClose | null>(null);
@@ -212,6 +230,7 @@
   const rulesChecked = $derived(closed && rulesHash !== "" && progressOf(closed.id).rules === rulesHash);
   const remember = (value: Progress | null) => {
     progress = value;
+    if (!resumeKey) return;
     try {
       if (value) sessionStorage.setItem(resumeKey, JSON.stringify(value));
       else sessionStorage.removeItem(resumeKey);
@@ -219,7 +238,9 @@
       /* the in-memory flow still works */
     }
   };
-  onMount(() => {
+  $effect.pre(() => {
+    finished = progress = null; // another person's, if somebody else has signed in
+    if (!resumeKey || !finishedKey) return;
     try {
       finished = localStorage.getItem(finishedKey);
       const saved = JSON.parse(sessionStorage.getItem(resumeKey) ?? "null") as Progress | null;
@@ -238,7 +259,7 @@
     newCycle.trim() !== "" &&
       [set.config.cycle, ...set.proposals.map((p) => p.cycle)].some((c) => cycleSlug(c) === cycleSlug(newCycle.trim())),
   );
-  const carrying = $derived(rows.filter((r) => r.group !== "amendment" && choice[r.number]?.outcome === "carry"));
+  const words = $derived(closeWords(rows, choice, newCycle.trim()));
   const canClose = $derived(
     allDone &&
       newCycle.trim() !== "" &&
@@ -252,7 +273,6 @@
       ? `Recorded as passed first at ${conv.name} on ${fmtDate(conv.date)}.`
       : `Recorded as passed first in ${set.config.cycle}, dated today, because ${conv ? `the ${meetingName} in Committee settings is dated after today` : "Committee settings has no adopting meeting dated today or earlier"}.`;
   });
-  const firstPassage = (n: number) => set.proposals.find((p) => p.number === n)?.passedFirst;
   const BEHIND = {
     empty: "already in the published text",
     conflict: "no longer fits the new text",
@@ -261,6 +281,8 @@
 
   /** The record as it stood when the dialog opened: one that moves under it is refused by the Worker, not closed unread. */
   let confirmVersion: number | undefined;
+  /** The close made on this page: the copies it carried are then brought onto the new text at once (SPEC §19). */
+  let closedHere = $state<string>();
   const closeCycle = async () => {
     const version = confirmVersion;
     if (!canClose || version === undefined) return;
@@ -280,7 +302,7 @@
         number: r.number,
         outcome: carry ? "carry" : "close",
         ...(x.note.trim() && { note: x.note.trim() }),
-        ...(carry && x.passedFirst && x.ratify && { ratifyStatus: x.ratify }),
+        ...(carry && asksFirst(r.number) && x.passedFirst && x.ratify && { ratifyStatus: x.ratify }),
       };
     });
     const cycle = newCycle.trim();
@@ -288,14 +310,19 @@
     const data = await run(AREA, "The cycle is closed.", (post) =>
       post("/api/admin/new-term", { set: setId, expectedDataVersion: version, expected, cycle, convention, rows: sent, date: today() }),
     );
-    if (data) immediate = data["receipt"] as CycleClose;
+    if (data) {
+      immediate = data["receipt"] as CycleClose;
+      closedHere = immediate.id;
+    }
     // Refused: the list re-reads, so what changed shows before the next try.
     else if (!blocked) await refreshSnapshot().catch(() => undefined);
   };
 
+  /** The latest closed cycle, whose archive can be downloaded again until another cycle closes. */
+  const archived = $derived(textOnly ? null : (closed ?? (active?.cleared ? active : null)));
   const downloadArchive = async () => {
-    const transition = closed;
-    if (!transition || phase !== "closed") return;
+    const transition = archived;
+    if (!transition) return;
     let revision: number | undefined;
     at = "archive";
     const downloaded = await exportBackup(async (download, signal) => {
@@ -328,7 +355,7 @@
         filename: `${setId}-${cycleSlug(transition.previous)}-archive.zip`,
       };
     });
-    if (downloaded && revision !== undefined) remember({ ...progressOf(transition.id), archiveVersion: revision });
+    if (downloaded && revision !== undefined && !transition.cleared) remember({ ...progressOf(transition.id), archiveVersion: revision });
   };
 
   const clear = async () => {
@@ -347,7 +374,7 @@
     if (!closed?.cleared || !chairAssigned || !rulesChecked) return;
     finished = closed.id;
     try {
-      localStorage.setItem(finishedKey, finished);
+      if (finishedKey) localStorage.setItem(finishedKey, finished);
     } catch {
       /* this page still remembers the dismissal */
     }
@@ -360,6 +387,7 @@
     moved = {};
     done = {};
     choice = {};
+    someFirst = twoVotes();
     markSaid = "";
     newCycle = convName = convDate = "";
     remember(null);
@@ -492,18 +520,16 @@
                   value={adoptedOf(doc.id)}
                   oninput={(e) => (adopted = { ...adopted, [doc.id]: e.currentTarget.value })}
                 />
+                {#if adopted[doc.id] === undefined && keptLine(doc.id)}<span class="help">
+                    From the text stored now. Change it if this text was adopted at another meeting.
+                  </span>{/if}
               </label>
             </div>
             {#if p}
               {@const now = bodyStats(p.text)}
               <p>
-                Pasted {plural(p.built.sourceWords, "word")}; the text to import has {p.built.builtWords}. Stored now: {plural(
-                  was.words,
-                  "word",
-                )}, {plural(was.headings, "heading")}, {plural(was.paragraphs, "paragraph")}; text to import: {plural(now.words, "word")}, {plural(
-                  now.headings,
-                  "heading",
-                )}, {plural(now.paragraphs, "paragraph")}.
+                Stored now: {plural(was.words, "word")}, {plural(was.headings, "heading")}, {plural(was.paragraphs, "paragraph")}; text to
+                import: {plural(now.words, "word")}, {plural(now.headings, "heading")}, {plural(now.paragraphs, "paragraph")}.
               </p>
               {#if p.built.dropped.length}<p>Taken out: {lines(p.built.dropped)}.</p>{/if}
               {#if p.built.hyphenated.length}<p>Joined across a line end (check each is one word): {lines(p.built.hyphenated)}.</p>{/if}
@@ -513,20 +539,25 @@
               {#if p.built.wrapped.length}<p>
                   These Markdown lines look broken mid-sentence; join them in the paste if so: {lines(p.built.wrapped)}.
                 </p>{/if}
+              {@const parts = importParts(p.text)}
               <label class="field">
                 Text to import, one sentence per line <textarea
                   class="input"
                   rows={12}
                   readonly
                   aria-label={`Text to import, one sentence per line, ${title}`}
-                  value={p.text}></textarea>
+                  value={parts.body}></textarea>
               </label>
+              {#if parts.front.length}<p class="help">Kept with the text: {parts.front.join(" · ")}</p>{/if}
               <!-- Open from the start: the box under it says the difference was checked. -->
-              <details open={p.changes.length > 0}>
+              <details open={p.changes.passages.length + p.changes.headings.length > 0}>
                 <summary>
-                  {p.changes.length === 0 ? "No wording changes" : `${plural(p.changes.length, "passage")} would change`}
+                  {p.changes.passages.length === 0 ? "No wording changes" : `${plural(p.changes.passages.length, "passage")} would change`}
                 </summary>
-                {#each p.changes as c (c.at)}
+                {#if p.changes.headings.length}<ul>
+                    {#each p.changes.headings as h, i (i)}<li>{h.text}: {h.said}</li>{/each}
+                  </ul>{/if}
+                {#each p.changes.passages as c (c.at)}
                   <div class="doc">
                     {#each c.gone as line}<p><del>{line}</del></p>{/each}
                     {#each c.come as line}<p><ins>{line}</ins></p>{/each}
@@ -557,20 +588,22 @@
               </button>
               {#if !textOnly}<button
                   class="btn is-plain"
-                  aria-label={`Nothing changed, ${title}`}
+                  aria-label={`This document did not change, ${title}`}
                   disabled={busy || blocked}
                   onclick={() => (done = { ...done, [doc.id]: "unchanged" })}
                 >
-                  Nothing changed
+                  This document did not change
                 </button>{/if}
             </div>
             {#if checked(doc) && !adoptedOf(doc.id).trim()}<p class="help">Say when and by whom this text was adopted.</p>{/if}
           {/if}
           {#if at === "import" && importing === doc.id}{@render report(AREA)}{/if}
+          <!-- "Adopted text changed" brings them onto the new text at once, and Admin lists what became of each. -->
+          {#if !textOnly && importing === doc.id && done[doc.id] === "imported" && behindSaid}<p>
+              {behindSaid} <a href={hashFor({ kind: "set", set: setId })}>See them in Proposals</a>.
+            </p>{/if}
         </section>
       {/each}
-      {#if Object.values(done).includes("imported") && behindSaid}
-        <p>{behindSaid} <a href={hashFor({ kind: "set", set: setId })}>See them in Proposals</a>.</p>{/if}
       {#if allDone && !textOnly}<p>Done: every document is imported or unchanged.</p>{/if}
     {/if}
   </li>
@@ -588,6 +621,7 @@
             ? ` Carried forward: ${closed.carried.map((c) => `#${set.proposals.find((p) => p.number === c.from)?.id ?? c.from} as #${c.id}`).join(", ")}.`
             : ""}
         </p>
+        {#if phase !== "cleared"}<UpdateAll {set} scope="all" auto={closedHere} quiet={otherFormOpen} />{/if}
       {:else if allDone}
         <div class="fields">
           <label class="field">
@@ -620,7 +654,10 @@
         </datalist>
         {#if rows.length === 0}<p>No proposal is open.</p>{:else}<p class="help">
             Suggested: carry what the committee never decided and what your statuses mark to carry forward; close the rest.
-          </p>{/if}
+          </p>
+          {#if ratifiable.length}<label class="field">
+              <span><input type="checkbox" bind:checked={someFirst} /> Some of these passed the first of two votes</span>
+            </label>{/if}{/if}
         {#each GROUPS as [group, heading] (group)}
           {@const list = rows.filter((r) => r.group === group)}
           {#if list.length}
@@ -675,13 +712,24 @@
         </p>{/if}
       {#if closed}
         <p class="help">The archive includes the outgoing roster, names and unpublished work. Keep it private and outside Cloudflare.</p>
-        {#if phase === "closed"}
-          <div class="actions">
-            <button class="btn" disabled={busy || blocked} onclick={() => void downloadArchive()}>Download cycle archive</button>
-          </div>
-        {:else}
+        {#if phase !== "closed"}
           <p>{archiveVersion != null ? "Done: cycle archive downloaded." : "Role reset recorded for this cycle."}</p>
         {/if}
+      {/if}
+      {#if archived}
+        {#if archived.cleared}<p class="help">
+            {closed ? "" : `The last cycle closed is ${archived.previous}. `}The outgoing list of people is only in an archive downloaded
+            before the roles were cleared.
+          </p>{/if}
+        <div class="actions">
+          <button
+            class={["btn", !(closed && phase === "closed") && "is-plain"]}
+            disabled={busy || blocked}
+            onclick={() => void downloadArchive()}
+          >
+            {closed && phase === "closed" ? "Download cycle archive" : "Download cycle archive again"}
+          </button>
+        </div>
       {/if}
       {#if at === "archive"}{@render report(AREA)}{/if}
     </li>
@@ -735,7 +783,7 @@
         </p>
         {#if !rulesChecked}
           <button class="btn" disabled={!rulesHash} onclick={() => remember({ ...progressOf(closed.id), rules: rulesHash })}>
-            Rules re-confirmed
+            Confirm the rules again
           </button>
         {:else if chairAssigned}
           <p>Done: rules re-confirmed and incoming chair assigned.</p>
@@ -758,6 +806,7 @@
         · {BEHIND[r.behind]}{/if}{#if r.reason}
         · Reason: {r.reason}{/if}
     </p>
+    {#if r.carries}<p class="help">“{r.carries}” carries forward in Committee settings.</p>{/if}
     {#if x}
       {#if r.group === "amendment"}
         <p class="help">An amendment closes with its cycle.</p>
@@ -773,7 +822,7 @@
           ]}
           bind:value={x.outcome}
         />
-        {#if x.outcome === "carry" && ratifiable.length}
+        {#if x.outcome === "carry" && asksFirst(r.number)}
           <label class="field">
             <span>
               <input type="checkbox" bind:checked={x.passedFirst} /> It passed the first of the two votes it needs: carry it to be ratified
@@ -791,28 +840,27 @@
           {/if}
         {/if}
       {/if}
-      <label class="field">
-        What became of it <input
-          class="input"
-          list="nt-notes"
-          maxlength={MAX_NOTE}
-          aria-label={`What became of #${r.id}`}
-          bind:value={x.note}
-        />
-      </label>
+      {#if r.group !== "minority"}<label class="field">
+          What became of it <input
+            class="input"
+            list="nt-notes"
+            maxlength={MAX_NOTE}
+            aria-label={`What became of #${r.id}`}
+            bind:value={x.note}
+          />
+        </label>{/if}
     {/if}
   </li>
 {/snippet}
 
 <Sheet bind:open={confirmOpen} title="Close the cycle?">
   <p>
-    {plural(rows.length, "open proposal")} will close with cycle {set.config.cycle}{carrying.length
-      ? `, and ${plural(carrying.length, "proposal")} will be carried into ${newCycle.trim()} as new ones`
-      : ""}. The cycle becomes {newCycle.trim()}. This cannot be undone except by restoring the backup.
+    {words.close || "No proposal is open."} The cycle becomes {newCycle.trim()}. This cannot be undone except by restoring the backup.
   </p>
+  {#if words.missing}<p>{words.missing}</p>{/if}
   <div class="actions">
     <button class="btn is-danger" disabled={busy || blocked || !canClose} onclick={() => void closeCycle()}>Close the cycle</button>
-    <button class="btn is-plain" onclick={() => (confirmOpen = false)}>Cancel</button>
+    <button class="btn is-plain" onclick={() => (confirmOpen = false)}>{words.missing ? "Go back" : "Cancel"}</button>
   </div>
 </Sheet>
 <Sheet bind:open={clearOpen} title="Clear this committee's roles?">
@@ -823,6 +871,7 @@
     </ul>
   {/if}
   <p>To keep someone on the new committee, add them again in People afterwards: you will need their email address.</p>
+  <p>People who have the site open will lose the page until you add them again.</p>
   <div class="actions">
     <button class="btn is-danger" disabled={busy || blocked} onclick={() => void clear()}>Clear this committee's roles</button>
     <button class="btn is-plain" onclick={() => (clearOpen = false)}>Cancel</button>
@@ -873,5 +922,10 @@
   }
   .close-list > li {
     margin-top: var(--s-5);
+  }
+  /* A long list read for one thing, which half is chosen: the chosen half is inverted, as it is in dark. */
+  .close-list :global(.seg label:has(:checked)) {
+    background: var(--ink);
+    color: var(--paper);
   }
 </style>

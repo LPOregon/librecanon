@@ -70,6 +70,7 @@ Pick a quiet time for a large record: any change while the backup runs cancels i
 A set is imported from its `config.yml` and one file for each document it lists.
 **Import a set** offers a starter `config.yml`: replace every value in capitals, following the notes beside each line.
 Until its `id` is replaced the import refuses it, and it refuses a document whose file was not chosen with it.
+In a document file, begin the title with `#`, each heading of the first level with `##` and of the second with `###`. A title without these marks is stored as ordinary text. The headings found in each file are listed before you import.
 The file sets:
 
 - **id, name, short, cycle:** the set's address on the site (it cannot be changed later), its full and short names, and the committee's current cycle.

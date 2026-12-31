@@ -6,7 +6,10 @@ import {
   composeDocument,
   countProblem,
   cycleSlug,
+  headingsOf,
+  importChanges,
   importDocument,
+  importParts,
   compareWarning,
   unknownKeys,
   validateStatuses,
@@ -411,5 +414,82 @@ describe("missingRuleMessages", () => {
     ]);
     expect(missingRuleMessages({ quorum: {}, recommendation: {} })).toHaveLength(2);
     expect(missingRuleMessages({ quorum: { label: "A" }, recommendation: { label: "B" } })).toEqual([]);
+  });
+});
+
+describe("what an import would change", () => {
+  const ARTICLES = {
+    level1: "Article",
+    level2: "Section",
+    numbering: "roman",
+    level2_marker: "Sec. {n}.",
+    item_markers: ["(a)"],
+  } as unknown as Parameters<typeof importChanges>[2];
+  const stored = "---\ntitle: T\nadopted: 2026\n---\n\n# T\n\n## Article I – Name\n\nOne.\n\n### Paying Late\n\nTwo.\nThree.\n";
+  const changes = (next: string, from = stored) => importChanges(from, next, ARTICLES);
+
+  it("lists the wording taken out and put in, and leaves out the adopted line and blank lines", () => {
+    expect(changes(stored.replace("adopted: 2026", "adopted: 2027").replace("Two.\nThree.", "Two.\n\nThree."))).toEqual({
+      passages: [],
+      headings: [],
+    });
+    expect(changes(stored.replace("Two.", "Zwei."))).toMatchObject({ passages: [{ gone: ["Two."], come: ["Zwei."] }], headings: [] });
+  });
+  it("tells a heading that only takes its number from one that is renamed or renumbered", () => {
+    expect(changes(stored.replace("### Paying Late", "### Sec. 5. Paying Late"))).toMatchObject({
+      passages: [],
+      headings: [{ text: "Sec. 5. Paying Late", said: "only its number is new" }],
+    });
+    expect(changes(stored.replace("### Paying Late", "### Sec. 5. Paying Early"))).toMatchObject({
+      passages: [{ gone: ["Paying Late"], come: ["Sec. 5. Paying Early"] }],
+      headings: [],
+    });
+    const numbered = stored.replace("### Paying Late", "### Sec. 5. Paying Late");
+    expect(changes(stored, numbered).headings).toMatchObject([{ said: "only its number is gone" }]);
+    expect(changes(numbered.replace("Sec. 5.", "Sec. 6."), numbered)).toMatchObject({
+      passages: [{ gone: ["Sec. 5. Paying Late"], come: ["Sec. 6. Paying Late"] }],
+      headings: [],
+    });
+  });
+  it("says that a line is now a heading instead of striking it and adding it again", () => {
+    const plain = "Part 1 Plots\n\nEach plot has a number.\n\nPart 2 Water\n\nThe tap closes at dusk.\n";
+    const marked = plain.replace("Part 1", "## Part 1").replace("Part 2", "## Part 2");
+    expect(changes(marked, plain)).toEqual({
+      passages: [],
+      headings: [
+        { at: 0, text: "Part 1 Plots", said: "now a heading" },
+        { at: 4, text: "Part 2 Water", said: "now a heading" },
+      ],
+    });
+    expect(changes(plain, marked).headings.map((h) => h.said)).toEqual(["no longer a heading", "no longer a heading"]);
+    expect(changes(marked.replace("## Part 2", "### Part 2"), marked).headings).toMatchObject([{ said: "now a heading of another level" }]);
+  });
+  it("says that a line moved in or out, and nothing of spacing nobody sees", () => {
+    expect(changes("- a\n  - b\n", "- a\n- b\n")).toEqual({
+      passages: [],
+      headings: [{ at: 1, text: "- b", said: "only its indent is new" }],
+    });
+    expect(changes("One.\n## Two\n", "One. \n##  Two\n")).toEqual({ passages: [], headings: [] });
+  });
+  it("keeps the wording that changed beside a line that became a heading", () => {
+    expect(changes("## Rules\nBe kind to all.\n", "Rules\nBe kind.\n")).toMatchObject({
+      passages: [{ gone: ["Be kind."], come: ["Be kind to all."] }],
+      headings: [{ text: "Rules", said: "now a heading" }],
+    });
+  });
+});
+
+describe("a document file before it is imported", () => {
+  it("lists its headings by level, and none for a file whose titles have no # marks", () => {
+    expect(headingsOf("---\ntitle: T\n---\r\n# T\r\n\r\n## 1. Plots\r\nOne.\r\n### 1.1 Size\r\n")).toEqual([
+      { level: 1, text: "T" },
+      { level: 2, text: "1. Plots" },
+      { level: 3, text: "1.1 Size" },
+    ]);
+    expect(headingsOf("1.1 Size\n\nA plot is small.\n")).toEqual([]);
+  });
+  it("shows the front matter apart from the text", () => {
+    expect(importParts("---\ntitle: T\nsource: S\n---\n\n# T\n\nA.\n")).toEqual({ front: ["title: T", "source: S"], body: "# T\n\nA.\n" });
+    expect(importParts("# T\n\nA.\n")).toEqual({ front: [], body: "# T\n\nA.\n" });
   });
 });

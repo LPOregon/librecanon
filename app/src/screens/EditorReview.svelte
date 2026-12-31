@@ -3,6 +3,7 @@
   // wording to the member's, to include or leave for another motion (SPEC §9 Working passage). Local: it makes no request.
   import type { WordChange } from "../../core/edit/changes";
 
+  /** `filedAs` is the proposal a change was filed in; "" for one sent to the chair as suggested wording. */
   export type ReviewChange = WordChange & { included: boolean; filedAs?: string };
   let {
     target,
@@ -42,7 +43,7 @@
   // A choice exists once there are two changes to tell apart, or one has already been filed.
   const total = $derived(shown.reduce((n, p) => n + p.changes.length, 0));
   // Editing a proposal replaces its whole revision: there is no other motion to leave a change for, so nothing is left out.
-  const choice = $derived(canChoose && (total > 1 || shown.some((p) => p.changes.some((c) => c.filedAs))));
+  const choice = $derived(canChoose && (total > 1 || shown.some((p) => p.changes.some((c) => c.filedAs !== undefined))));
 </script>
 
 <div class="editor-review" role="group" aria-label={`In this ${noun}`}>
@@ -79,7 +80,7 @@
               {:else}
                 {@render wording()}
               {/if}
-              {#if c.filedAs}<span class="meta">Filed as #{c.filedAs}</span>{/if}
+              {#if c.filedAs !== undefined}<span class="meta">{c.filedAs ? `Filed as #${c.filedAs}` : "Sent to the chair"}</span>{/if}
             </li>
           {/each}
         </ul>

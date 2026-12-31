@@ -7,7 +7,7 @@ Choose **Adopted text only** to read the text without the changes.
 
 ## What this text is, and what happens in meetings
 
-The adopted text changes only when the organization adopts amendments and an admin imports the officially published text at the start of a new term.
+The adopted text changes only when the organization adopts amendments and an admin imports the officially published text, at the start of a new term or when a change is adopted during the year.
 Nothing done in the app changes it: a recommended or decided proposal is still a proposal until the organization adopts it under its own rules, usually by a vote at its adopting meeting.
 
 Starting a proposal here files it for the committee to consider.
@@ -31,7 +31,7 @@ The app does not decide whether a later change is within that scope; that is a q
 ## How do I
 
 - **Change a sentence:** click it and type, then choose **Propose**. On a phone, tap it and choose **Change**; with a keyboard, move to **Change this paragraph** and press Enter. Nothing is sent until you press the button. Everyone who can read this document will see your proposal, and you can withdraw it later. If the document changes, or your proposal is locked, before you send your wording, it is listed above the text for you to copy.
-- **Say why:** type one line in **Why?** under your change. You can leave it until later; your proposal is listed as “no reason yet” until it has one.
+- **Say why:** write in **Why?** under your change. You can leave it until later; your proposal is listed as “no reason yet” until it has one.
 - **Change wording that is already proposed:** open its note and choose **Change the wording**. The author saves it; the chair can instead record it as the wording the committee agreed. While the vote on an amendment to it is open, neither is possible, and the author's change goes in as an amendment.
 - **Suggest a change to someone else's proposal:** change its wording as above and choose **Suggest to** with the author's name. Only people on the committee see it. The author can accept it or decline it; if the author has left the committee, the chair does. Once the vote on it is open, the button is **Propose as an amendment** instead.
 - **Answer a suggestion:** it is listed under **Waiting for you**. Open the proposal's note and choose **Accept**, which makes it the proposal's wording, or **Decline**. The chair answers for a proposal whose author has left the committee.

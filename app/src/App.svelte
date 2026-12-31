@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { textLabel } from "../core/docLabel";
   import { SAMPLE, sampleAsked } from "../core/sample";
   import Help, { type HelpPage } from "./Help.svelte";
@@ -16,6 +16,7 @@
     arrived,
     hasUnsentComment,
     lastDoc,
+    leavePicker,
     refreshSnapshot,
     remembered,
     route,
@@ -34,18 +35,23 @@
   import { ownedDraftPrefix, signoutClears } from "../core/edit/draft";
   import {
     catchUpSignOut,
+    checkOpenPage,
     clearBrowserSession,
     ensureWorkerSession,
     SIGNOUT_KEY,
     loadSession,
     notOnList,
+    notOnListAddress,
     notOnListOwner,
     unsentWording,
     pendingResume,
+    refusalAsked,
     session,
     settleSession,
+    shellView,
     signOut,
     takeReturn,
+    tryRecord,
   } from "../core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
@@ -61,7 +67,7 @@
     // What was read in another tab is read here too.
     if (event.key?.startsWith(ACTIVITY_PREFIX)) activityChanged.set(activityChanged.get() + 1);
     if (event.key === SIGNOUT_KEY && event.newValue) {
-      // A private record stays dropped ("Your access has ended"); only an open one is read again, anonymously.
+      // A private record stays dropped ("You cannot read…"); only an open one is read again, anonymously.
       const open = $snapshot?.visibility !== "private";
       clearBrowserSession(null);
       catchUpSignOut();
@@ -172,25 +178,64 @@
           ? textTab
           : r.kind === "idea"
             ? "Passage comment"
-            : r.kind === "reports"
-              ? "Reports"
-              : r.kind === "admin"
-                ? "Admin"
-                : r.kind === "people"
-                  ? "People"
-                  : r.kind === "proposal"
-                    ? (() => {
-                        const p = set.proposals.find((x) => x.id === r.id);
-                        return p ? `#${p.id} ${p.title}` : `#${r.id}`;
-                      })()
-                    : "Proposals";
+            : r.kind === "changes"
+              ? "What changed"
+              : r.kind === "reports"
+                ? "Reports"
+                : r.kind === "admin"
+                  ? "Admin"
+                  : r.kind === "people"
+                    ? "People"
+                    : r.kind === "proposal"
+                      ? (() => {
+                          const p = set.proposals.find((x) => x.id === r.id);
+                          return p ? `#${p.id} ${p.title}` : `#${r.id}`;
+                        })()
+                      : "Proposals";
     document.title = `${page} · ${set.config.name} — LibreCanon`;
   });
   // Roles come from the Worker's `/api/session`; until its first answer nothing role-gated is shown, and a later check keeps the rights held.
   const storedName = $derived($session?.name ?? null);
   const canAdmin = $derived($session?.admin === true || (!!set && $session?.roles[set.id] === "chair"));
-  // Signed in at Access but not in the tables: the banner replaces the Sign in button, which could only loop back here (SPEC §8).
+  // Signed in at Access but not in the tables: a line with Sign out replaces the Sign in button, which could only loop back here (SPEC §8).
   const unlisted = $derived($notOnList);
+  /** The record was refused: nothing of it is held, and it is asked for again. */
+  const barred = $derived(!snap && $accessRefused);
+  const view = $derived(
+    shellView({ held: !!snap, failed, refused: $accessRefused, asked: $refusalAsked, unlisted, address: $notOnListAddress }),
+  );
+  async function readAgain(first?: boolean) {
+    await tryRecord(first);
+    if (!snapshot.get()) return;
+    leavePicker();
+    arrived.set({ ...route.get() }); // the button or heading that held focus is gone
+  }
+  const inView = () => document.visibilityState === "visible" && navigator.onLine;
+  $effect(() => {
+    if (!barred) return;
+    void readAgain(true);
+    const timer = setInterval(() => inView() && void readAgain(), 30_000);
+    return () => clearInterval(timer);
+  });
+  // A page left open asks who it is once a minute, as a window focus does (SPEC §8). Someone off the list is asked for too: they may be put back.
+  const known = $derived(!!$session || unlisted);
+  $effect(() => {
+    if (!known || barred) return;
+    const timer = setInterval(() => inView() && void checkOpenPage(), 60_000);
+    return () => clearInterval(timer);
+  });
+  // A screen that broke is drawn afresh when the reader goes elsewhere.
+  let redraw: (() => void) | undefined;
+  const onBroken = (error: unknown, reset: () => void) => {
+    console.error(error);
+    redraw = reset;
+  };
+  $effect(() => {
+    void r;
+    const again = redraw;
+    redraw = undefined;
+    if (again) untrack(again);
+  });
   /** Sign out discards unsent wording and comments (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
   function leave() {
     const mine = ownedDraftPrefix($session?.activityOwner ?? $notOnListOwner);
@@ -212,7 +257,7 @@
     }
   });
   let toast = $state<Toast>();
-  /** The wording the clipboard refused, shown to select by hand. */
+  /** The wording the clipboard refused, opened to select by hand. */
   let byHand = $state("");
   async function copyWording(id: string, text: string) {
     const copied = await copyLink(text);
@@ -230,6 +275,7 @@
       .toUpperCase(),
   );
   async function focusCheck() {
+    if (barred) return void readAgain();
     void loadSession();
     try {
       const version = await loadVersion();
@@ -244,10 +290,7 @@
   const signInAgain = async () => {
     session.set(null);
     await ensureWorkerSession();
-    if (session.get()?.name)
-      await refreshSnapshot().catch(() => {
-        failed = true;
-      });
+    if (session.get()?.name) await readAgain();
   };
   onMount(() => {
     catchUpSignOut(); // before the return stash is read: it may be from before that sign-out
@@ -266,9 +309,9 @@
           });
         } else if (hashFor(parseHash(ret.hash)) === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
       })
-      .catch(() => {
+      .catch((e) => {
+        if (e instanceof SnapshotRefused) return; // `barred` asks who is signed in and tries again
         failed = true;
-        // On a private instance an unlisted address is refused the snapshot too: the session still has to answer, so the banner can say why.
         void loadSession();
       });
   });
@@ -302,6 +345,27 @@
     <span class="skeleton is-row" aria-hidden="true"></span>
     <span class="skeleton is-row" aria-hidden="true"></span>
   </main>
+{/snippet}
+{#snippet unsentList()}
+  {#if unsent.length}
+    <section class="unsent" aria-label="Unsent wording">
+      <p>Wording you had not sent is still on this device. Copy what you want to keep: it cannot be sent from here.</p>
+      <ul>
+        {#each unsent as draft (draft.id)}
+          <li>
+            <details open={!snap || byHand === draft.id}>
+              <summary>{draft.label}</summary>
+              <p class="words">{draft.text}</p>
+            </details>
+            <button type="button" class="btn" aria-label={`Copy ${draft.label}`} onclick={() => void copyWording(draft.id, draft.text)}>
+              Copy
+            </button>
+          </li>
+        {/each}
+      </ul>
+      <Toast bind:this={toast} />
+    </section>
+  {/if}
 {/snippet}
 {#snippet screenFailed()}
   <main>
@@ -390,6 +454,7 @@
       <button class="avatar" popovertarget="person-menu" aria-label={`Signed in as ${storedName}. Open account menu.`}>
         {initials}
       </button>
+      {#if myRole}<span class="meta role">· {myRole.label}</span>{/if}
       <Popover id="person-menu">
         {@render who()}
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
@@ -415,36 +480,15 @@
   <Help page={helpPage} set={set && $session?.roles[set.id] ? set.id : null} />
 </header>
 <div id="content" tabindex="-1">
-  {#if unlisted}
-    <div class="notice" role="alert">
-      <!-- Where access ended under an open screen, the editor that held focus is gone: focus starts here. -->
-      <span
-        tabindex="-1"
-        {@attach (el) => {
-          if (!snap && $accessRefused) el.focus();
-        }}
-      >
-        Signed in, but that email address isn't on this committee's list. Ask the chair to add it, or sign out to try another address.
+  {#if unlisted && snap && $notOnListAddress !== undefined}
+    <div class="notice is-info" role="status">
+      <span class="who">
+        {#if $notOnListAddress}Signed in as {$notOnListAddress}, which is not on this site’s list.{:else}Signed in, but your address is not
+          on this site’s list.{/if}
       </span>
       <button type="button" class="btn is-plain" onclick={leave}>Sign out</button>
     </div>
-    {#if unsent.length}
-      <section class="unsent" aria-label="Unsent wording">
-        <p>Wording you had not sent is still on this device. Copy what you want to keep: it cannot be sent from here.</p>
-        <ul>
-          {#each unsent as draft (draft.id)}
-            <li>
-              <span>{draft.label}</span>
-              <button type="button" class="btn" aria-label={`Copy ${draft.label}`} onclick={() => void copyWording(draft.id, draft.text)}>
-                Copy
-              </button>
-              {#if byHand === draft.id}<p class="by-hand">{draft.text}</p>{/if}
-            </li>
-          {/each}
-        </ul>
-        <Toast bind:this={toast} />
-      </section>
-    {/if}
+    {@render unsentList()}
   {/if}
   {#if SAMPLE}
     <p
@@ -460,9 +504,23 @@
     </p>
   {/if}
   {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
-  {#if unlisted && (failed || (!snap && $accessRefused))}
-    <!-- The banner above is the whole answer: not "Couldn't read the record". -->
-  {:else if failed}
+  {#if view === "not-listed"}
+    <main>
+      <!-- The screen that held focus is gone: focus starts on the heading, which reads its explanation with it, so no alert repeats it. -->
+      <div class="empty">
+        <h1 class="lead who" tabindex="-1" aria-describedby="not-listed-why" {@attach (el) => el.focus()}>
+          {$notOnListAddress ? `You are signed in as ${$notOnListAddress}.` : "You are signed in."}
+        </h1>
+        <p id="not-listed-why">
+          {$notOnListAddress ? "That address" : "Your address"} is not on this site’s list. If you were on it before, the chair or an admin may
+          have taken you off. Proposal drafts and comments you typed while signed in are kept on this device, unless you signed out. Sign out
+          to try another address.
+        </p>
+        <button type="button" class="btn" onclick={leave}>Sign out</button>
+      </div>
+      {@render unsentList()}
+    </main>
+  {:else if view === "failed"}
     <main>
       <div class="empty" role="alert">
         {#if !online}
@@ -475,16 +533,15 @@
         <button class="btn" onclick={() => window.location.reload()}>Retry</button>
       </div>
     </main>
-  {:else if !snap && $accessRefused}
+  {:else if view === "cannot-read"}
     <main>
-      <!-- The editor that held focus is gone: focus starts on the heading, which reads its explanation with it, so no alert repeats it. -->
       <div class="empty">
-        <h1 class="lead" tabindex="-1" aria-describedby="access-ended-why" {@attach (el) => el.focus()}>Your access has ended.</h1>
-        <p id="access-ended-why">
-          Your session ended or your access to this committee changed. Proposal drafts and comments you typed while signed in are kept on
-          this device, unless you signed out.
-        </p>
-        <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
+        <h1 class="lead" tabindex="-1" aria-describedby="cannot-read-why" {@attach (el) => el.focus()}>
+          You cannot read this committee’s record right now.
+        </h1>
+        <p id="cannot-read-why">The list of people may be changing, or your sign-in ran out.</p>
+        <button type="button" class="btn" onclick={() => void readAgain()}>Try again</button>
+        <button type="button" class="btn" onclick={() => void signInAgain()}>Sign in</button>
       </div>
     </main>
   {:else if !snap}
@@ -532,7 +589,7 @@
       {#if snap.sets.length > 0 && !$session?.admin && $session?.founding === ""}<p><a href="#/admin">Import your document set</a></p>{/if}
     </main>
   {:else if r.kind === "instance"}
-    {@render admin(null)}
+    <svelte:boundary failed={screenFailed} onerror={onBroken}>{@render admin(null)}</svelte:boundary>
   {:else if !set}
     <NotFound />
   {:else}
@@ -540,77 +597,87 @@
       <MeetingNow {set} />
     {/if}
     <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
-    {#key set.id}
-      {#if r.kind === "set"}
-        {#await import("./screens/Proposals.svelte")}
-          {@render loading()}
-        {:then { default: Proposals }}
-          <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} pending={r.filter === "pending"} />
-        {:catch}
-          {@render screenFailed()}
-        {/await}
-      {:else if r.kind === "combine"}
-        {#await import("./screens/Combine.svelte")}
-          {@render loading()}
-        {:then { default: Combine }}
-          <Combine {set} sel={r.sel} passage={r.passage} glance={r.glance} />
-        {:catch}
-          {@render screenFailed()}
-        {/await}
-      {:else if r.kind === "proposal"}
-        {#await import("./screens/Proposal.svelte")}
-          {@render loading()}
-        {:then { default: Proposal }}
-          {#key r.id}
-            <Proposal {set} id={r.id} activity={r.activity} />
-          {/key}
-        {:catch}
-          {@render screenFailed()}
-        {/await}
-      {:else if r.kind === "text"}
-        {#await import("./screens/Bylaws.svelte")}
-          {@render loading()}
-        {:then { default: Bylaws }}
-          {#key set.id}<Bylaws {set} doc={r.doc} line={r.line} view={r.view} note={r.note} />{/key}
-        {:catch}
-          {@render screenFailed()}
-        {/await}
-      {:else if r.kind === "idea"}
-        {#await import("./screens/PassageIdea.svelte")}
-          {@render loading()}
-        {:then { default: PassageIdea }}
-          {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
-        {:catch}
-          {@render screenFailed()}
-        {/await}
-      {:else if r.kind === "reports"}
-        {#await import("./screens/Reports.svelte")}
-          {@render loading()}
-        {:then { default: Reports }}
-          <Reports
-            {set}
-            snapshot={snap}
-            illustration={r.illustration}
-            edition={r.edition}
-            complete={r.complete}
-            compare={r.compare}
-            canPublish={$session?.roles[set.id] === "chair"}
-          />
-        {:catch}
-          {@render screenFailed()}
-        {/await}
-      {:else if r.kind === "admin"}
-        {@render admin(set)}
-      {:else if r.kind === "people"}
-        {#await import("./screens/People.svelte")}
-          {@render loading()}
-        {:then { default: People }}
-          <People {set} />
-        {:catch}
-          {@render screenFailed()}
-        {/await}
-      {/if}
-    {/key}
+    <svelte:boundary failed={screenFailed} onerror={onBroken}>
+      {#key set.id}
+        {#if r.kind === "set"}
+          {#await import("./screens/Proposals.svelte")}
+            {@render loading()}
+          {:then { default: Proposals }}
+            <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} pending={r.filter === "pending"} />
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {:else if r.kind === "combine"}
+          {#await import("./screens/Combine.svelte")}
+            {@render loading()}
+          {:then { default: Combine }}
+            <Combine {set} sel={r.sel} passage={r.passage} glance={r.glance} />
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {:else if r.kind === "proposal"}
+          {#await import("./screens/Proposal.svelte")}
+            {@render loading()}
+          {:then { default: Proposal }}
+            {#key r.id}
+              <Proposal {set} id={r.id} activity={r.activity} />
+            {/key}
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {:else if r.kind === "text"}
+          {#await import("./screens/Bylaws.svelte")}
+            {@render loading()}
+          {:then { default: Bylaws }}
+            {#key set.id}<Bylaws {set} doc={r.doc} line={r.line} view={r.view} note={r.note} />{/key}
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {:else if r.kind === "idea"}
+          {#await import("./screens/PassageIdea.svelte")}
+            {@render loading()}
+          {:then { default: PassageIdea }}
+            {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {:else if r.kind === "changes"}
+          {#await import("./screens/WhatChanged.svelte")}
+            {@render loading()}
+          {:then { default: WhatChanged }}
+            {#key r.doc}<WhatChanged {set} doc={r.doc} />{/key}
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {:else if r.kind === "reports"}
+          {#await import("./screens/Reports.svelte")}
+            {@render loading()}
+          {:then { default: Reports }}
+            <Reports
+              {set}
+              snapshot={snap}
+              illustration={r.illustration}
+              edition={r.edition}
+              complete={r.complete}
+              compare={r.compare}
+              canPublish={$session?.roles[set.id] === "chair"}
+            />
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {:else if r.kind === "admin"}
+          {@render admin(set)}
+        {:else if r.kind === "people"}
+          {#await import("./screens/People.svelte")}
+            {@render loading()}
+          {:then { default: People }}
+            <People {set} />
+          {:catch}
+            {@render screenFailed()}
+          {/await}
+        {/if}
+      {/key}
+    </svelte:boundary>
   {/if}
 </div>
 
@@ -640,16 +707,29 @@
   }
   .unsent li {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    align-items: start;
     justify-content: space-between;
     gap: var(--s-3);
     overflow-wrap: anywhere;
   }
-  .by-hand {
-    flex-basis: 100%;
+  .unsent summary {
+    cursor: pointer;
+  }
+  .words {
     white-space: pre-wrap;
-    user-select: all;
+  }
+  .who {
+    overflow-wrap: anywhere;
+  }
+  /* Beside the initials where the bar has room; on a narrower one the account menu says it. */
+  .role {
+    flex: none;
+    margin-inline-start: calc(var(--s-2) - var(--bar-gap));
+  }
+  @media (width < 64rem) {
+    .role {
+      display: none;
+    }
   }
   .picker {
     list-style: none;

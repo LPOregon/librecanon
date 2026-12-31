@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { passageStands, placedOnText, quoteWithin, threadQuote, savedAsSent, type IdeaSummary } from "./passageIdeas";
+import { foldedTitle, passageStands, placedOnText, quoteWithin, threadQuote, savedAsSent, type IdeaSummary } from "./passageIdeas";
 
 it("quotes the words selected, else the passage's first line cut at a word near 200 characters", () => {
   expect(threadQuote({ quote: "30 days before", excerpt: "A long paragraph." })).toBe("30 days before");
@@ -53,6 +53,7 @@ describe("placedOnText", () => {
     anchor: { docId: "bylaws", sha: "old", start: 1, end: 2 },
     title: "Video",
     author: "Theo",
+    at: "2027-01-01T00:00:00Z",
     resolvedAt: null,
     filed: null,
     earlierExcerpt: "Members may attend by video.\n",
@@ -71,4 +72,15 @@ describe("placedOnText", () => {
     const twice = "Members may attend by video.\nOther.\nMembers may attend by video.\n";
     expect(placedOnText(idea, "bylaws", "new", twice)).toBe(idea);
   });
+});
+
+it("cuts a title made from a longer comment at a word, and leaves a whole one alone", () => {
+  expect(foldedTitle("Keep the notice at thirty days")).toBe("Keep the notice at thirty days");
+  const cut = `${"The notice should stay as it is ".repeat(4)}`.slice(0, 120); // titleOf's limit, mid-word
+  expect(cut.endsWith(" ")).toBe(false);
+  const shown = foldedTitle(cut);
+  expect(shown.endsWith("…")).toBe(true);
+  expect(`${"The notice should stay as it is ".repeat(4)}`.startsWith(`${shown.slice(0, -1)} `)).toBe(true);
+  const whole = `Sec. 1: “${"word ".repeat(22)}” to “x”`;
+  expect(foldedTitle(whole)).toBe(whole);
 });

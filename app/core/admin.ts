@@ -2,7 +2,10 @@
 import { INVISIBLE, ODD_SPACE } from "./edit/paste";
 import { ITEM, MD_BLOCK, splitSentences } from "./edit/split";
 import { inputProblems } from "./merge/blank-lines";
+import { editsOf } from "./merge/difflib";
 import { bodyStart } from "./redline";
+import type { DocDef } from "./snapshot";
+import { headingPrefix } from "./structuralNumbering";
 
 export const VISIBILITY = ["private", "redacted", "public"] as const;
 /** How open a visibility is: a save or a restore to a higher rank opens the record, which needs the admin's explicit word (SPEC §15). */
@@ -424,4 +427,74 @@ export function composeDocument(built: Pick<ImportedDocument, "front" | "text">,
   const title = storedLines.slice(storedStart).find((l) => l.trim() !== "");
   const body = !/^# /m.test(built.text) && title?.startsWith("# ") ? `${title}\n\n${built.text}` : built.text;
   return fields.length ? ["---", ...fields, "---", "", body].join("\n") : body;
+}
+
+/** A text to store in its two parts: the front-matter lines without their `---` marks, and the body. */
+export function importParts(text: string): { front: string[]; body: string } {
+  const lines = text.split("\n");
+  const start = bodyStart(lines);
+  return { front: lines.slice(1, Math.max(1, start - 1)), body: lines.slice(start).join("\n").replace(/^\n+/, "") };
+}
+
+/** The headings of a document file as a reader of the site will find them, before the set is imported. */
+export function headingsOf(text: string): Array<{ level: number; text: string }> {
+  const lines = text.split(/\r\n?|\n/);
+  return lines
+    .slice(bodyStart(lines))
+    .flatMap((l) => (MD_HEADING.test(l) ? [{ level: l.indexOf(" "), text: l.replace(MD_HEADING, "").trim() }] : []));
+}
+
+/**
+ * What importing `next` over `stored` would change, body against body (the front matter always differs by its adopted line).
+ * `passages`: the wording taken out and put in, without heading marks; blank lines alone are no change. `headings`: lines whose words
+ * stay, and what becomes of them: a line that is now a heading or no longer one, or a heading that only gains or loses its number.
+ */
+export function importChanges(
+  stored: string,
+  next: string,
+  structure: DocDef["structure"],
+): { passages: Array<{ at: number; gone: string[]; come: string[] }>; headings: Array<{ at: number; text: string; said: string }> } {
+  const body = (text: string) => {
+    const lines = text.split("\n");
+    return lines.slice(bodyStart(lines));
+  };
+  const read = (line: string) => {
+    const level = MD_HEADING.test(line) ? line.indexOf(" ") : 0;
+    const words = line.replace(MD_HEADING, "").trim();
+    const title = level ? line.slice(headingPrefix(line, structure).length).trim() || words : words;
+    return { level, words, title, indent: line.length - line.trimStart().length };
+  };
+  type Read = ReturnType<typeof read>;
+  /** What to say of two lines that differ in their heading marks, number or indent alone, "" for spacing nobody sees; undefined when their words differ. */
+  const said = (was: Read, now: Read): string | undefined => {
+    if (was.words === now.words && was.level === now.level) return was.indent === now.indent ? "" : "only its indent is new";
+    if (was.words === now.words)
+      return !was.level ? "now a heading" : !now.level ? "no longer a heading" : "now a heading of another level";
+    if (!was.level || was.level !== now.level || was.title !== now.title) return undefined;
+    return was.words === was.title ? "only its number is new" : now.words === now.title ? "only its number is gone" : undefined;
+  };
+  const from = body(stored);
+  const passages: ReturnType<typeof importChanges>["passages"] = [];
+  const headings: ReturnType<typeof importChanges>["headings"] = [];
+  for (const [start, end, lines] of editsOf(from, body(next))) {
+    const gone = from
+      .slice(start, end)
+      .filter((l) => l.trim())
+      .map(read);
+    const come: Read[] = [];
+    let after = 0; // the pairs keep their order: a line is matched only below the one matched before it
+    for (const line of lines.filter((l) => l.trim()).map(read)) {
+      const i = gone.findIndex((was, k) => k >= after && said(was, line) !== undefined);
+      if (i < 0) {
+        come.push(line);
+        continue;
+      }
+      const what = said(gone[i]!, line)!;
+      if (what) headings.push({ at: start, text: line.words, said: what });
+      gone.splice(i, 1);
+      after = i;
+    }
+    if (gone.length + come.length) passages.push({ at: start, gone: gone.map((l) => l.words), come: come.map((l) => l.words) });
+  }
+  return { passages, headings };
 }

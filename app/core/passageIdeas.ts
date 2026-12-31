@@ -20,6 +20,12 @@ export function threadQuote(idea: { quote?: string; excerpt: string }): string {
   const space = line.lastIndexOf(" ", 200);
   return `${line.slice(0, space > 100 ? space : 200)} …`;
 }
+/** An idea's title on its folded card (SPEC §9). One made from a longer comment stops at 120 characters: cut back to a word, and marked. */
+export function foldedTitle(title: string): string {
+  if (title.length < 118 || /[…”"]$/.test(title)) return title;
+  const space = title.lastIndexOf(" ");
+  return `${(space > 60 ? title.slice(0, space) : title).replace(/[\s,;:.]+$/, "")}…`;
+}
 /** Text as a reader sees it, for comparing a selection with its Markdown source: link targets, inline markup and spacing dropped. */
 const readable = (text: string): string =>
   text
@@ -34,7 +40,7 @@ export const quoteWithin = (quote: string, excerpt: string): boolean => {
   return words !== "" && readable(excerpt).includes(words);
 };
 /** Where the passage a comment was made on reads now: its old line, or the one other place (an import moves lines); else nowhere. */
-function passageLines(current: string, start: number, excerpt: string): [number, number] | null {
+export function passageLines(current: string, start: number, excerpt: string): [number, number] | null {
   const words = excerpt.replace(/^\n+|\s+$/g, "").split("\n");
   const lines = current.split("\n");
   const at = lines.flatMap((_, i) => (words.every((line, j) => lines[i + j] === line) ? [i] : []));
@@ -63,6 +69,8 @@ export type IdeaSummary = {
   anchor: PassageRange;
   title: string;
   author: string;
+  /** When it was written. */
+  at: string;
   resolvedAt: string | null;
   /** The newest committee-only comment naming the reader that someone else wrote, from the list read only (absent when none). */
   mentionedAt?: string;
@@ -111,6 +119,8 @@ export type WordingSuggestion = {
   reviewedBy: string | null;
   reviewedAt: string | null;
   appliedRev: number | null;
+  /** Accepted, and the wording changed again after: the newest revision that did it. */
+  rewordedRev?: number;
   offeredId: string | null;
   /** Written on a document its target does not change, whose text has changed since; absent otherwise. */
   moved?: true;
@@ -139,6 +149,8 @@ export type PassageRecord = {
   /** The reader wrote this idea: by account, since two people may share a name. */
   mine?: true;
   canSuggest: boolean;
+  /** The adopted texts this idea's revisions were written on that are no longer the current ones, by hash; absent when none. */
+  earlierTexts?: Record<string, string>;
   replies: IdeaReply[];
   suggestions: WordingSuggestion[];
 };
@@ -174,7 +186,8 @@ export const fileable = (
   idea: Pick<IdeaDetail, "draft" | "resolvedAt" | "filed">,
   shaOf: (docId: string) => string | undefined,
 ): boolean => record.canFile && !idea.filed && !idea.resolvedAt && idea.draft.changes.length > 0 && !outdatedIdea(idea, shaOf);
-export type PassageList = { dataVersion: number; ideas: IdeaSummary[] };
+/** `earlierTexts`: the texts open wording in the list was written on that are no longer the adopted one, by hash; absent when none. */
+export type PassageList = { dataVersion: number; ideas: IdeaSummary[]; earlierTexts?: Record<string, string> };
 
 /** Whether an idea's stored draft is the one sent as `sent` (its JSON), for a save whose answer was lost. */
 export const savedAsSent = (saved: object, sent: string, openedTitle: string): boolean => {

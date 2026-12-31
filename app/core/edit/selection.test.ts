@@ -96,7 +96,7 @@ describe("changedSeeds", () => {
       ],
     });
     expect(changedSeeds(set([p]), p, "d")).toEqual([
-      { docId: "d", start: 3, end: 5, baseSha: "sha1" },
+      { docId: "d", start: 3, end: 7, baseSha: "sha1" },
       { docId: "d", start: 8, end: 9, baseSha: "sha1" },
     ]);
   });
@@ -110,6 +110,12 @@ describe("changedSeeds", () => {
     });
     expect(changedSeeds(set([p]), p, "d")).toEqual([{ docId: "d", start: 3, end: 6, baseSha: "sha1" }]);
   });
+  it("a sentence added to a paragraph opens the whole of it; a paragraph of its own opens alone", () => {
+    const added = prop("A", { d: [[4, 4, ["One and a half."]]] });
+    expect(changedSeeds(set([added]), added, "d")).toEqual([{ docId: "d", start: 3, end: 7, baseSha: "sha1" }]);
+    const alone = prop("A", { d: [[6, 6, ["", "Three and a half."]]] });
+    expect(changedSeeds(set([alone]), alone, "d")).toEqual([{ docId: "d", start: 6, end: 8, baseSha: "sha1" }]);
+  });
   it("edits in different paragraphs stay separate passages", () => {
     const p = prop("A", {
       d: [
@@ -118,7 +124,7 @@ describe("changedSeeds", () => {
       ],
     });
     expect(changedSeeds(set([p]), p, "d")).toEqual([
-      { docId: "d", start: 3, end: 4, baseSha: "sha1" },
+      { docId: "d", start: 3, end: 6, baseSha: "sha1" },
       { docId: "d", start: 7, end: 8, baseSha: "sha1" },
     ]);
   });
@@ -396,6 +402,6 @@ describe("openingSeeds", () => {
   it("opens an amendment already in its parent on the parent's changed passage, not on nothing", () => {
     const up = prop("P", { d: [[3, 4, ["One p."]]] });
     const p = { ...prop("P.1", { d: [[3, 4, ["One p."]]] }), parentId: "P", behind: { onto: "P", result: "empty" as const } };
-    expect(openingSeeds(set([up, p]), p, []).map(({ start, end }) => [start, end])).toEqual([[3, 4]]);
+    expect(openingSeeds(set([up, p]), p, []).map(({ start, end }) => [start, end])).toEqual([[3, 6]]);
   });
 });

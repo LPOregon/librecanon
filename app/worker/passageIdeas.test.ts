@@ -6,11 +6,13 @@ import { acceptable, type PassageRecord } from "../core/passageIdeas";
 import type { Snapshot } from "../core/snapshot";
 import { readStoredZip } from "../test/read-zip";
 import { fingerprint } from "../core/members";
+import { fileIdea } from "./passageIdeas";
 import { handleRead, type EdgeCache } from "./read";
 import { addEdition, addMember, addProposal, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
 import { KEY, ORIGIN, writeKit, json } from "./testkit";
+import { memberOf } from "./writeKit";
 
 let t: TestDb;
 let sha: string;
@@ -155,6 +157,9 @@ it("refuses an edit that would leave an idea with neither question nor wording",
   const typedBack = await edit(1, BASE);
   expect([typedBack.status, await json(typedBack)]).toEqual([409, { error: "needs-wording" }]);
   expect(await detail()).toMatchObject({ idea: { revision: 1 } });
+  // Blank lines at the end are no wording either.
+  const blankLines = await edit(1, `${BASE}\n`);
+  expect([blankLines.status, await json(blankLines)]).toEqual([409, { error: "needs-wording" }]);
   await restores();
 }, 20_000);
 
@@ -1520,4 +1525,86 @@ it("marks an unfiled idea on the list as the reader's own, to its writer only", 
     ((await json(await get("doc=bylaws", as))).ideas as { ideaId: string; mine?: true }[]).filter((i) => i.mine).map((i) => i.ideaId);
   expect(await mine(lee)).toEqual([FIRST]);
   expect(await mine(pat)).toEqual([]);
+});
+
+describe("wording written on an earlier text", () => {
+  const moved = `${BASE}\nAdded since.\n`;
+  const clashing = BASE.replace(/30 days\.(?=\n$)/, "60 days.");
+  const fileOn = async (placedOn: Record<string, unknown> | undefined, as = pat) =>
+    fileIdea(
+      {
+        deps: deps(),
+        db: t.db,
+        now: "2026-11-18T00:00:00Z",
+        member: (await memberOf(t.db, await fingerprint(as, KEY)))!,
+        body: { set: "birthday-party", expectedRev: 1, expectedVisibility: "private", ...(placedOn && { placedOn }) },
+      },
+      [IDEA],
+    );
+  beforeEach(async () => {
+    expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  });
+
+  it("is read with that text, in the list and on its own page, by people with a role only", async () => {
+    expect(await json(await get("doc=bylaws", pat))).not.toHaveProperty("earlierTexts");
+    expect(await detail()).not.toHaveProperty("earlierTexts");
+    await setDocument(t.db, "birthday-party", "bylaws", moved);
+    expect(await json(await get("doc=bylaws", pat))).toMatchObject({ earlierTexts: { [sha]: BASE } });
+    expect(await detail()).toMatchObject({ earlierTexts: { [sha]: BASE } });
+    const outsider = await get("doc=bylaws", "outsider@example.org");
+    expect([outsider.status, await json(outsider)]).toEqual([403, { error: "forbidden" }]);
+  });
+
+  it("is filed as it reads placed on the text the form showed", async () => {
+    const now = await setDocument(t.db, "birthday-party", "bylaws", moved);
+    const res = await fileOn({ bylaws: now });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const p = (await assembleSnapshot(t.db)).sets[0]!.proposals[0]!;
+    expect(p.behind).toBeUndefined();
+    const row = await t.db.prepare("SELECT changes_json FROM proposal_revisions WHERE rev = 2").first<{ changes_json: string }>();
+    expect(JSON.parse(row!.changes_json)).toEqual([{ docId: "bylaws", baseSha: now, text: `${with45()}\nAdded since.\n` }]);
+  });
+
+  it("is refused when the text moved again after the form was drawn, when no text is named, and when it no longer fits", async () => {
+    const seen = await setDocument(t.db, "birthday-party", "bylaws", moved);
+    const refusal = async (res: Response) => [res.status, (await json(res))["error"]];
+    expect(await refusal(await fileOn(undefined))).toEqual([409, "stale-base"]);
+    expect(await refusal(await fileOn({ bylaws: "new" }))).toEqual([400, "bad-request"]);
+    const now = await setDocument(t.db, "birthday-party", "bylaws", clashing);
+    expect(await refusal(await fileOn({ bylaws: seen }))).toEqual([409, "stale-base"]);
+    expect(await refusal(await fileOn({ bylaws: now }))).toEqual([409, "stale-base"]);
+    const has = await setDocument(t.db, "birthday-party", "bylaws", with45());
+    expect(await refusal(await fileOn({ bylaws: has }))).toEqual([409, "needs-wording"]);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals).toEqual([]);
+  });
+});
+
+it("dates an idea by when it was written, in the list and on its own page, whatever was edited since", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await edit(1, with45().replace("45", "50"))).status).toBe(201);
+  await t.db.prepare("UPDATE proposals SET created_at = '2026-01-02T00:00:00Z'").run();
+  await t.db.prepare("UPDATE proposal_revisions SET created_at = '2026-01-02T00:00:00Z' WHERE rev = 1").run();
+  expect(await json(await get("doc=bylaws", pat))).toMatchObject({ ideas: [{ at: "2026-01-02T00:00:00Z" }] });
+  expect(await detail()).toMatchObject({ idea: { at: "2026-01-02T00:00:00Z" } });
+});
+
+it("says of an accepted suggestion that the wording changed again after, and in which revision", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const range = { ...anchor(), sha: await setSha(with45()) };
+  const target = { set: "birthday-party", target: { ideaId: IDEA } };
+  const sent = await call(
+    "/api/wording-suggestions",
+    { ...target, suggestionId: FIRST, sourceRev: 1, range, replacement: "Allow 50 days." },
+    alex,
+  );
+  expect(sent.status, await sent.clone().text()).toBe(201);
+  const suggestion = async () => ((await detail()) as unknown as PassageRecord).suggestions[0]!;
+  expect((await edit(1, with45().replace("45", "50"))).status).toBe(201);
+  await t.db
+    .prepare("UPDATE passage_suggestions SET applied_rev = 2, reviewed_at = ?, reviewed_by = 'Pat Member'")
+    .bind("2026-11-18")
+    .run();
+  expect(await suggestion()).not.toHaveProperty("rewordedRev");
+  expect((await edit(2, with45().replace("45", "55"))).status).toBe(201);
+  expect((await suggestion()).rewordedRev).toBe(3);
 });

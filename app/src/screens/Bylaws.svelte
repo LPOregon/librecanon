@@ -2,7 +2,6 @@
   import { tuck } from "../tuck";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { flushSync, tick, untrack } from "svelte";
-  import { editsOf as diffEdits } from "../../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit } from "../../core/merge/merge";
   import { drawnBlocks } from "../../core/drawn";
   import {
@@ -30,7 +29,7 @@
   import MeetingMinutes, { isCopied } from "../MeetingMinutes.svelte";
   import { echoMeeting, followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting } from "../meeting";
   import { isAhead, leftToDecide, minutesOf, minutesText, readMeeting, type Meeting } from "../../core/meeting";
-  import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
+  import { isWorkerSnapshot, type SetSnapshot, type SnapProposal } from "../../core/snapshot";
   import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
   import { restorable, withdrawable } from "../../core/proposalActions";
   import { effectiveText, staleDrafts, stillWorded, unsentDraftAt, unsentDrafts, waitsFor, wordedAt } from "../../core/edit/draft";
@@ -40,7 +39,8 @@
   import { wordingOf } from "../../core/edit/split";
   import { adoptedRange, targetRange } from "../../core/edit/workbench";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
-  import { placedOnText, quoteWithin, threadQuote, type IdeaSummary, type WordingSuggestion } from "../../core/passageIdeas";
+  import { quoteWithin, threadQuote, type IdeaSummary, type WordingSuggestion } from "../../core/passageIdeas";
+  import { placeIdea, suggestedAgain, type EarlierTexts } from "../../core/ideaPlace";
   import { sha256Hex } from "../../core/hash";
   import { loadPassages, loadSuggestionActivity, SuggestionActivityDenied, type SuggestionActivity } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
@@ -51,6 +51,7 @@
     navigate,
     restoreCommentDraft,
     setCommentQuote,
+    readPassively,
     snapshot,
     commentPosted,
     textComment,
@@ -60,6 +61,7 @@
     refreshSnapshot,
     lastDoc,
   } from "../../core/state";
+  import { adoptedNote } from "../../core/documentChanges";
   import { adoptedDocx } from "../../core/adoptedDocx";
   import { changesIn, otherDocument } from "../../core/docLabel";
   import ChangeCard from "../ChangeCard.svelte";
@@ -67,6 +69,8 @@
   import AboveText from "../AboveText.svelte";
   import CommentBox from "../CommentBox.svelte";
   import IdeaCard from "../IdeaCard.svelte";
+  import IdeaWording from "../IdeaWording.svelte";
+  import { again } from "../suggestAgain";
   import { commentOn } from "../commentOn";
   import { markAt, paint, rangeOf, type Mark } from "../commentMarks";
   import { forgetComment, openComment, restoreComment } from "../textComment";
@@ -88,7 +92,7 @@
   import NewProposal from "./NewProposal.svelte";
   import SavedMotions from "./SavedMotions.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
-  import Editor, { type EditOpen } from "./Editor.svelte";
+  import Editor, { justFiled, type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
   import Contents from "../Contents.svelte";
   import Seg from "../Seg.svelte";
@@ -103,25 +107,15 @@
   const porcupineVisit = Math.random() < 0.25;
 
   let edit = $state<EditOpen | null>(null);
+  // What the full editor saved is said once it is gone and this is the page it led to.
+  $effect(() => {
+    const said = $justFiled;
+    if (edit || !toaster || !said?.text || said.hash !== location.hash) return;
+    justFiled.set(null);
+    toaster.show(said.text);
+  });
   let coverage = $state<{ docId: string; range: [number, number] } | null>(null);
   let printedAt = $state(new Date());
-  // The document's own `adopted:` line (its front matter, written by the import: SPEC §4, §19).
-  // The front matter's `adopted:` value, as composeDocument (core/admin.ts) writes it: a JSON string, or YAML's plain or single-quoted one.
-  const adoptedNote = (text: string) => {
-    const lines = text.split("\n");
-    if (lines[0]?.trim() !== "---") return undefined;
-    const end = lines.indexOf("---", 1);
-    const raw = lines
-      .slice(1, Math.max(end, 1))
-      .map((l) => /^["']?adopted["']?\s*:\s*(.+)$/.exec(l)?.[1]?.trim())
-      .find(Boolean);
-    if (!raw?.startsWith('"')) return raw?.replace(/^'(.*)'$/, "$1").replaceAll("''", "'");
-    try {
-      return String(JSON.parse(raw));
-    } catch {
-      return raw;
-    }
-  };
   const download = (name: string, content: Blob) => {
     const url = URL.createObjectURL(content);
     const a = document.createElement("a");
@@ -142,6 +136,8 @@
   const toc = $derived(tocOf(blocks));
   const headLines = $derived(blocks.flatMap((b) => (b.kind === "heading" ? [b.line] : [])));
   let ideas = $state.raw<IdeaSummary[]>([]);
+  /** The texts wording in the list was written on that the adopted text has since replaced. */
+  let earlierTexts = $state.raw<EarlierTexts>({});
   let showResolved = $state(false);
   const currentSha = $derived(set.documents.find((d) => d.id === cur.id)?.base.sha);
   /** An idea with only a wording suggestion on the current text draws that change, as an idea with wording does. */
@@ -151,14 +147,17 @@
     const text = applySuggestion(cur.base.text, i.suggestion.range, i.suggestion.replacement)?.nextText;
     return text === undefined ? i : { ...i, changes: [{ docId: cur.id, baseSha: currentSha, text }] };
   };
-  const visibleIdeas = $derived(
+  /** Each idea where it stands in today's text, and its wording for this document placed there. */
+  const placedIdeas = $derived(
     ideas
       .filter((idea) => showResolved || !idea.resolvedAt)
-      .map((i) => (currentSha ? placedOnText(i, cur.id, currentSha, cur.base.text) : i))
-      .map((i) => (view === "adopted" ? i : withSuggestion(i))),
+      .map((i) => placeIdea(i, cur.id, cur.base, earlierTexts))
+      .map((at) => (view === "adopted" || at.placed ? at : placeIdea(withSuggestion(at.idea), cur.id, cur.base))),
   );
-  /** An unfiled idea whose wording is on the current text. A filed idea is a proposal and stays a link. */
-  const drawable = (i: IdeaSummary) => !i.filed && !!i.changes?.some((c) => c.docId === cur.id && c.baseSha === currentSha);
+  const visibleIdeas = $derived(placedIdeas.map((at) => at.idea));
+  const placements = $derived(new Map(placedIdeas.flatMap(({ idea, placed }) => (placed ? [[idea.ideaId, placed] as const] : []))));
+  /** An unfiled idea with wording for this document. A filed idea is a proposal and stays a link. */
+  const drawable = (i: IdeaSummary) => !i.filed && placements.has(i.ideaId);
   const ideaCards = $derived(
     visibleIdeas.filter((i) => drawable(i) && i.anchor.sha === currentSha && headingOf(i.anchor.start) !== undefined),
   );
@@ -851,14 +850,37 @@
     }
   });
 
-  /** A suggestion's wording, drawn inside its own card: only people with a role see it, and it never joins the text. */
-  const sketchOf = (idea: IdeaSummary) => {
-    const text = idea.changes?.find((c) => c.docId === cur.id)?.text;
-    if (text === undefined) return [];
-    const edits = new Map([[idea.ideaId, diffEdits(base, splitlines(text))]]);
-    const segments = mergeOf([...edits]);
-    return shownUnits(blocks, groupHunks(segments)).map((u) => ({ edits, blocks: drawnBlocks(base, [u.lo, u.hi], segments, edits) }));
+  /** One's own suggestion on a passage since changed, made again: the box on today's paragraph with the words suggested then typed. */
+  const againOf = (idea: IdeaSummary) => {
+    const placed = placements.get(idea.ideaId);
+    const at = idea.mine && !idea.filed && !idea.resolvedAt && placed && typist.mayComment ? suggestedAgain(placed, cur.base.text) : null;
+    return at ? () => suggestAgain(at) : undefined;
   };
+  function suggestAgain({ start, end, words }: { start: number; end: number; words: string }) {
+    if (typing && isDirty(typing)) return finishFirst();
+    openDraft(start, end);
+    const d = textDraft.get();
+    if (!d || d.start !== start || d.target) return;
+    // Other words this browser holds for the paragraph are what the box opened on: they stay.
+    if (isDirty(d))
+      return void toaster?.show(
+        "This browser holds another change for this paragraph. Copy these words, then discard them to go on with it.",
+      );
+    change(set, { text: words });
+  }
+  $effect(() => () => again.set(null));
+  // Asked for on the suggestion's own page: done once the list that says where its paragraph is has been read.
+  $effect(() => {
+    const asked = $again;
+    if (!asked || !ideasRead) return;
+    if (asked.set !== set.id || asked.owner !== $session?.activityOwner) return again.set(null);
+    const idea = ideas.find((i) => i.ideaId === asked.ideaId);
+    if (idea && idea.anchor.docId !== cur.id) return;
+    untrack(() => {
+      again.set(null);
+      if (idea) againOf(idea)?.();
+    });
+  });
 
   const setView = (value: string) =>
     navigate({ kind: "text", set: set.id, ...(doc !== undefined && { doc }), ...(value === "adopted" && { view: "adopted" }) }, "replace");
@@ -1105,7 +1127,11 @@
       if (fresh.dataVersion < version) return;
       version = fresh.dataVersion;
       ideas = fresh.ideas;
+      earlierTexts = fresh.earlierTexts ?? {};
       ideasRead = true;
+      // The instance moved past the record held (a new audience, a filing): read it, as the proposal page does.
+      if (isWorkerSnapshot(snapshot.get()) && fresh.dataVersion > (snapshot.get()?.revision ?? 0))
+        await readPassively(undefined, current).catch(() => {});
     };
     void read().catch(() => {});
     const stop = watchPassage(read);
@@ -1323,11 +1349,13 @@
           saved.autoTitle || saved.title === on?.title ? "" : saved.title,
           saved.condition === on?.condition ? "" : saved.condition,
           saved.heading,
-          saved.text,
+          // A title or reason typed alone is kept beside the paragraph as it stood.
+          saved.text === saved.ground ? "" : saved.text,
           ...(saved.body ?? []).filter((b) => on?.body.find((o) => o.heading === b.heading)?.text !== b.text).map((b) => b.text),
         ]
           .filter((w) => w?.trim())
           .join("\n\n");
+        if (!words && !saved.removed && saved.text && saved.text === saved.ground) return []; // says what the record says
         // Nothing but a strike has no words of its own, and is still unsent: it is listed so it can be discarded.
         return [{ ...s, words: words || (saved.removed ? "(You had removed this change.)" : "(You had struck this paragraph out.)") }];
       });
@@ -1655,10 +1683,17 @@
 {/snippet}
 
 {#snippet card(idea: IdeaSummary)}
-  <IdeaCard setId={set.id} {idea} open={openIdeas.has(idea.ideaId)} onToggle={() => toggleIdea(idea.ideaId)} onChanged={() => refetch++}>
-    {#each sketchOf(idea) as part, k (k)}
-      <DrawnText blocks={part.blocks} {base} edits={part.edits} {authorOf} idPrefix={idea.ideaId} />
-    {/each}
+  {@const placed = placements.get(idea.ideaId)}
+  <IdeaCard
+    setId={set.id}
+    {idea}
+    open={openIdeas.has(idea.ideaId)}
+    onToggle={() => toggleIdea(idea.ideaId)}
+    onChanged={() => refetch++}
+    unfit={!!placed && placed.state !== "fits"}
+    onAgain={againOf(idea)}
+  >
+    {#if placed}<IdeaWording id={idea.ideaId} {placed} now={cur.base.text} />{/if}
   </IdeaCard>
 {/snippet}
 

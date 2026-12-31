@@ -26,6 +26,7 @@ import {
   versionsText,
   type Standing,
   type Typist,
+  changePreview,
 } from "./inline";
 
 const fixture = (JSON.parse(readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf-8")) as Snapshot).sets.find(
@@ -148,9 +149,9 @@ describe("the automatic title of one changed line", () => {
     expect(title(246, " and observe", "")).toBe("Article XI: strike “and observe”");
     expect(title(246, "vote.", "speak.")).toBe("Article XI: “vote” to “speak”");
   });
-  it("cuts a long side, names the place alone for several changes and stays within 120 characters", () => {
+  it("cuts a long side, counts the changes after the first and stays within 120 characters", () => {
     expect(title(246, "may not vote", "are welcome to watch from the gallery")).toContain("“are welcome to watch from…”");
-    expect(over(246, "a b c d e f g", "x b c d e f y")).toBe("Changes to Article XI");
+    expect(over(246, "a b c d e f g", "x b c d e f y")).toBe("Article XI: “a” to “x” and 1 more change");
     expect(title(246, "may not vote", `${"x".repeat(200)}`)).toHaveLength(120);
     const emoji = [0, 1].map((n) => title(246, "may not vote", "x".repeat(n) + "\u{1F600}".repeat(100)));
     for (const cut of emoji) expect(cut).not.toMatch(/[\uD800-\uDFFF]/u);
@@ -363,5 +364,31 @@ describe("filedOnSince", () => {
     expect(filed([10, 11], { state: "withdrawn" })).toEqual([]);
     expect(filed([10, 11], { parentId: "1" })).toEqual([]);
     expect(filedOnSince(fixture, DOC, get(fixture, "1").edits[DOC]!, new Set(fixture.proposals.map((p) => p.id)))).toEqual([]);
+  });
+});
+
+describe("changePreview", () => {
+  const said = (before: string[], after: string[]) =>
+    changePreview(before, after).map((parts) =>
+      parts
+        .map(({ change, tokens }) => {
+          const text = tokens.map((t) => ("text" in t ? t.text : t.blank)).join("");
+          return change === "same" ? text : `${change === "del" ? "-" : "+"}[${text}]`;
+        })
+        .join(""),
+    );
+  it("gives each line of a pasted list a line of its own, beside what it follows", () => {
+    expect(said(["Keep it."], ["Keep it.", "", "Batteries:", "• Only outside.", "• Never overnight."])).toEqual([
+      "+[Batteries:]",
+      "+[• Only outside.]",
+      "+[• Never overnight.]",
+    ]);
+    expect(said(["One. Old."], ["Batteries:", "• Only outside."])).toEqual(["-[One. Old.]", "+[Batteries:]", "+[• Only outside.]"]);
+  });
+  it("marks the words of a sentence that changed, in a list too", () => {
+    expect(said(["• Only outside.", "• Never alone."], ["• Only inside.", "• Never alone."])).toEqual(["• Only -[outside] +[inside]."]);
+  });
+  it("shows a paragraph break put between two sentences that stay", () => {
+    expect(said(["One.", "Two."], ["One.", "", "Two."]).join("")).toContain("¶");
   });
 });

@@ -69,6 +69,18 @@ export const stillWorded = (p: Pick<SnapProposal, "revision" | "wordingFrom"> | 
 export const relatedMeanwhile = (id: string): string =>
   `Competing versions of #${id} were changed meanwhile. Your words are kept: send them again.`;
 
+type Kept = Pick<SnapProposal, "state" | "wordingRevision" | "condition" | "body">;
+/**
+ * Whether nobody has written in `now` since it was `then`: it was placed on a newer text, related to others or given a title by the chair,
+ * and no more. A title, reason or Depends on line typed meanwhile still belongs on it (SPEC §9 Behind?).
+ */
+export const onlyPlaced = (then: Kept, now: Kept | undefined): boolean =>
+  now !== undefined &&
+  now.state === "open" &&
+  now.wordingRevision === then.wordingRevision &&
+  (now.condition ?? "") === (then.condition ?? "") &&
+  JSON.stringify(now.body) === JSON.stringify(then.body);
+
 /** The text the editor works on: the edited proposal's own text, else the amended proposal's, else the adopted text. */
 export const workingText = (set: SetSnapshot, parent: SnapProposal | undefined, proposal: SnapProposal | undefined, doc: string): string =>
   proposal ? effectiveText(set, editedOn(set, proposal, doc), doc) : newBaseText(set, parent, doc);

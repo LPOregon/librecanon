@@ -240,14 +240,48 @@ describe("POST /api/proposal/<n>/agree", () => {
     expect(await count("proposal_revisions")).toBe(1);
   });
 
-  it("records no title without new wording (409 text-unchanged), nor one sent on an older revision (409 stale-revision)", async () => {
+  it("saves a title typed alone as the chair's change of title, not as agreed wording", async () => {
+    await draft();
+    const res = await agree(1, { ...(await wording(TWO)), title: "Another title", date: "2026-11-16" });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await rev("A", 2)).toMatchObject({ reason: "title", title: "Another title", changes_json: (await rev("A", 1))["changes_json"] });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("saves no title alone while the vote is open, with a note, or on an older revision", async () => {
     await pending();
-    const alone = await agree(1, { ...(await wording(TWO)), title: "Another title" });
-    expect([alone.status, (await json(alone))["error"]]).toEqual([409, "text-unchanged"]);
+    const alone = await wording(TWO);
+    expect(await json(await agree(1, { ...alone, title: "Another title" }))).toEqual({ error: "vote-open" });
+    expect(await json(await agree(1, { ...alone, title: "Another title", note: "Agreed" }))).toEqual({ error: "text-unchanged" });
+    expect(await json(await agree(1, { ...alone, title: "Move it" }))).toEqual({ error: "text-unchanged" });
     expect((await agree(1, await wording())).status).toBe(201);
     const late = await agree(1, { ...(await wording(AGREED.replace("Three.", "Drei."))), title: "Another title" });
     expect([late.status, (await json(late))["error"]]).toEqual([409, "stale-revision"]);
     expect([await count("proposal_revisions"), (await rev("A", 2))["title"]]).toEqual([2, "Move it"]);
+  });
+
+  it("keeps a title the chair set after the form was opened, when the form sends back the one it opened with", async () => {
+    await draft();
+    const set = await call("/api/proposal/1/title", { set: "birthday-party", expectedRev: 1, title: "Set since" }, CHAIR);
+    expect(set.status, await set.clone().text()).toBe(201);
+    expect(await json(await agree(1, { ...(await wording(TWO)), title: "Move it" }))).toEqual({ error: "text-unchanged" });
+    expect((await agree(1, { ...(await wording()), title: "Move it" })).status).toBe(201);
+    expect(await rev("A", 3)).toMatchObject({ reason: "agree", title: "Set since" });
+  });
+
+  it("saves a title typed alone after competing versions were related, and not after the wording or the title changed", async () => {
+    await draft();
+    await relateOnly();
+    const res = await agree(1, { ...(await wording(TWO)), title: "Another title" });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await rev("A", 3)).toMatchObject({ reason: "title", title: "Another title" });
+    expect(await json(await agree(1, { ...(await wording(TWO)), title: "A third title" }))).toMatchObject({ error: "stale-revision" });
+  });
+
+  it("drops the blank lines at the end of agreed wording", async () => {
+    await pending();
+    expect((await agree(1, await wording(AGREED + "\n"))).status).toBe(201);
+    expect(JSON.parse((await rev("A", 2))["changes_json"]!)).toMatchObject([{ text: AGREED }]);
   });
 
   it("refuses agreed wording over the line limit", async () => {

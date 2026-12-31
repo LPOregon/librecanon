@@ -108,7 +108,7 @@ test("the readers of a post follow the site's setting", () => {
   expect(withdrawLine("private")).toBe("You can withdraw it, but it stays readable.");
   for (const v of ["public", "redacted"] as const)
     expect(withdrawLine(v)).toBe("You can withdraw it, which hides its words while anyone can read this site.");
-  expect(readersLine("private")).toBe("Only people on this site’s sign-in list can read this, with your name.");
+  expect(readersLine("private")).toBe("Only people on this site’s sign-in list can read this, with your name, while this site is private.");
 });
 
 test("latest recorded is the highest event id of any kind, whatever dates were given", () => {

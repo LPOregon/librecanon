@@ -638,6 +638,37 @@ describe("import-document", () => {
   });
 });
 
+describe("the text an import replaced", () => {
+  const previous = async () => (await one<{ p: string | null }>("SELECT previous_sha AS p FROM documents WHERE set_id = 'mini'")).p;
+  const NEXT = TEXT.replace("One.", "Uno.");
+  const LAST = TEXT.replace("One.", "Eins.");
+  const byDocument = async (from: string, text: string) =>
+    call("/api/admin/import-document", { set: "mini", doc: "bylaws", expectedSha: await sha(from), text }, ROOT);
+  const bySet = (_: string, text: string) => importSet(mini({ files: { "bylaws.md": text } }));
+
+  it.each([
+    ["import-document", byDocument],
+    ["import-set", bySet],
+  ])("is named by its hash after %s, and stays named when the same text comes again", async (_, next) => {
+    expect((await importSet(mini())).status).toBe(201);
+    expect(await previous()).toBeNull();
+    expect((await next(TEXT, NEXT)).status).toBe(201);
+    expect(await previous()).toBe(await sha(TEXT));
+    expect((await next(NEXT, NEXT)).status).toBe(201);
+    expect(await previous()).toBe(await sha(TEXT));
+    expect((await next(NEXT, LAST)).status).toBe(201);
+    expect(await previous()).toBe(await sha(NEXT));
+    expect(await one("SELECT text FROM base_texts WHERE sha = ?", await previous())).toEqual({ text: NEXT });
+  });
+
+  it("stays named by an import of the configuration alone", async () => {
+    await importSet(mini());
+    await byDocument(TEXT, NEXT);
+    expect((await importSet({ config: MINI.replace("Mini Bylaws", "Renamed"), files: {} })).status).toBe(201);
+    expect(await previous()).toBe(await sha(TEXT));
+  });
+});
+
 describe("config-only import", () => {
   const stored = async () => (await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json;
   const doc = () =>

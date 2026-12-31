@@ -121,6 +121,7 @@
     patchCommentForm(setId, number, { mode: "sending", refreshPending: false });
     // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
     const posted = body.trim();
+    const seen = $snapshot?.visibility;
     const answering = replying?.id;
     const about = replying ? undefined : quote;
     const [known, self] = [people, $session?.name];
@@ -132,6 +133,7 @@
           post("/api/comment", {
             set: setId,
             number,
+            expectedVisibility: seen,
             body: posted,
             ...(about && { quote: about }),
             ...(answering !== undefined && { replyTo: answering }),

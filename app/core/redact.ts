@@ -130,6 +130,7 @@ const state = (e: StateEvent): StateEvent => ({
   ...(e.note !== undefined && e.event !== "assigned" && { note: e.note }),
   ...(e.to !== undefined && { to: e.to }),
   ...(e.undoes !== undefined && { undoes: e.undoes }),
+  ...(e.closes !== undefined && { closes: e.closes }),
 });
 
 // A credit written while the instance was not redacted names its suggester (SPEC §20).
@@ -268,7 +269,11 @@ const edition = (e: SnapEdition): SnapEdition => ({
 const set = (s: SetSnapshot): SetSnapshot => ({
   id: s.id,
   config: s.config,
-  documents: s.documents.map((d) => ({ id: d.id, base: { sha: d.base.sha, text: d.base.text } })),
+  documents: s.documents.map((d) => ({
+    id: d.id,
+    base: { sha: d.base.sha, text: d.base.text },
+    ...(d.changed && { changed: true as const }),
+  })),
   ...(s.baseTexts !== undefined && { baseTexts: { ...s.baseTexts } }),
   proposals: s.proposals.map(proposal),
   editions: s.editions.map(edition),

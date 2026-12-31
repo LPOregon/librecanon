@@ -535,6 +535,14 @@ describe("foreground and passive reads share one view of who may read", () => {
     }
   });
 
+  it("forgetting the record forgets the list's searches and the selections made on it", async () => {
+    const { forgetRecord, listViews, patchListView, remembered } = await import("./state");
+    patchListView("set", { query: "notice" });
+    remembered.set({ set: { ids: ["2"], blanks: {} } });
+    forgetRecord();
+    expect([listViews.get(), remembered.get()]).toEqual([{}, {}]);
+  });
+
   it("a late refusal from the previous session cannot revoke the next record", async () => {
     const { forgetRecord, readPassively, refreshSnapshot, resumeRecordAccess, snapshot } = await import("./state");
     const { SnapshotRefused } = await import("./snapshotRefused");
@@ -584,7 +592,7 @@ describe("foreground and passive reads share one view of who may read", () => {
     expect(snapshot.get()).toBe(back);
     expect(accessRefused.get()).toBe(false);
   });
-  it("a refusal at startup, with nothing held, is just a failed read", async () => {
+  it("a refusal at startup, with nothing held, is a refusal too", async () => {
     const { accessRefused, refreshSnapshot } = await import("./state");
     const { SnapshotRefused } = await import("./snapshotRefused");
     await expect(
@@ -592,7 +600,7 @@ describe("foreground and passive reads share one view of who may read", () => {
         throw new SnapshotRefused(403);
       }),
     ).rejects.toBeInstanceOf(SnapshotRefused);
-    expect(accessRefused.get()).toBe(false);
+    expect(accessRefused.get()).toBe(true);
   });
   it("a passive read of one audience that was begun before a foreground read of another cannot undo it", async () => {
     const { readPassively, refreshSnapshot, snapshot } = await import("./state");

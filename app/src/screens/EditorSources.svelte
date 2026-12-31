@@ -219,3 +219,10 @@
     </ul>
   {/if}
 </fieldset>
+
+<style>
+  /* Level with the first line of the title: centred on a row of three lines the box read as the one below. */
+  .editor-sources .row.is-compact > .check-cell {
+    place-items: start center;
+  }
+</style>

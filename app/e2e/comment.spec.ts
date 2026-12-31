@@ -23,7 +23,9 @@ test("@ and the start of a name offers it, and picking it writes the whole name"
   const sent = await mockWrites(page);
   await toProposal(page);
   await expect(
-    page.getByText("Only people on this site’s sign-in list can read this, with your name. You can withdraw it, but it stays readable."),
+    page.getByText(
+      "Only people on this site’s sign-in list can read this, with your name, while this site is private. You can withdraw it, but it stays readable.",
+    ),
   ).toBeVisible();
   await box(page).pressSequentially("Ask @Wr");
   await offer(page).getByRole("button", { name: "Mention Wren Ashby" }).click();
@@ -99,7 +101,13 @@ const toText = async (page: Page) => {
 async function mockIdeas(page: Page, me: string, extra: Record<string, unknown> = {}) {
   const ideas: any[] = [];
   await page.route("**/api/passage-ideas?*", (route) => {
-    const id = new URL(route.request().url()).searchParams.get("idea");
+    const asked = new URL(route.request().url()).searchParams;
+    const id = asked.get("idea");
+    // A proposal's own committee discussion is a record, never a list.
+    if (asked.has("number"))
+      return route.fulfill({
+        json: { dataVersion: 1, idea: null, revision: 1, wordingFrom: 1, lock: "draft", proposer: "other", replies: [], suggestions: [] },
+      });
     if (!id) return route.fulfill({ json: { dataVersion: 1, ideas } });
     const idea = ideas.find((i) => i.ideaId === id);
     if (!idea) return route.fulfill({ status: 404, json: { error: "not-found" } });
@@ -345,7 +353,7 @@ test("a comment on a proposal is written in its note, and the same draft is on i
   await n.getByRole("button", { name: "Comment on #7" }).click();
   await expect(n.getByLabel("Add a comment")).toBeFocused();
   await expect(n).toContainText(
-    "Only people on this site’s sign-in list can read this, with your name. You can withdraw it, but it stays readable.",
+    "Only people on this site’s sign-in list can read this, with your name, while this site is private. You can withdraw it, but it stays readable.",
   );
   await n.getByLabel("Add a comment").fill("From the text.");
   await page.reload();
@@ -360,7 +368,7 @@ test("a comment on a proposal is written in its note, and the same draft is on i
   await n.getByRole("button", { name: "Post comment" }).click();
   await expect(n.getByLabel("Add a comment")).toHaveValue("");
   expect(sent).toHaveLength(1);
-  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 15, body: "From the text." });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 15, body: "From the text.", expectedVisibility: expect.any(String) });
 });
 
 test("Comment on changed words quotes them in the note, and the words are marked once posted", async ({ page }) => {

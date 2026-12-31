@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { committeeFieldErrors } from "../../core/fieldProblems";
   import { refusalText } from "../../core/client";
   import { session } from "../../core/session";
@@ -36,6 +36,8 @@
   // A chair may change the date of a meeting that is set, and nothing else (the Worker holds them to it).
   let hasConvention = $state(false);
   const mayDate = $derived(!ctx.isAdmin && hasConvention && $session?.roles[set.id] === "chair");
+  const typed = () => JSON.stringify([cycle, convName, convDate, ruleForm]);
+  let filled = "";
   function fillCommittee(c: SetSnapshot["config"]) {
     const conv = c.convention as { name?: string; date?: string } | undefined;
     const rules = (c.committee_rules ?? {}) as Partial<Record<RuleKey, Partial<RuleForm>>>;
@@ -50,6 +52,7 @@
     convDate = conv?.date ?? "";
     for (const { key } of RULES)
       ruleForm[key] = { label: rules[key]?.label ?? "", detail: rules[key]?.detail ?? "", basis: rules[key]?.basis ?? "" };
+    filled = typed();
   }
   /** A rule left wholly blank is absent. A blank basis is left out, not sent empty, so the Worker's refusal says a basis is required. */
   const ruleOf = (key: RuleKey) => {
@@ -137,7 +140,7 @@
     ["in_package", "goes in the recommended proposals"],
     ["decided", "records a decision"],
     ["enables_fold", "lets an amendment be folded into its parent"],
-    ["carry_forward", "carries into the next term"],
+    ["carry_forward", "is offered for carrying into the next term"],
   ];
   const fillCommitteeForm = () => {
     const now = snapshot.get();
@@ -146,6 +149,13 @@
 
   export { fillCommitteeForm as fill };
   fillCommitteeForm();
+  // The record moved (the year was closed, another admin's save): a form nobody has typed in shows what it says now. Typing is never replaced.
+  $effect(() => {
+    void $snapshot;
+    untrack(() => {
+      if (typed() === filled) fillCommitteeForm();
+    });
+  });
 </script>
 
 <section class="admin-section">

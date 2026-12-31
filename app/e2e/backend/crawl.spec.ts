@@ -62,8 +62,13 @@ const tokenFor = async (request: APIRequestContext, email: string) =>
   (await (await request.get(`${ISSUER}/token?email=${encodeURIComponent(email)}`)).text()).trim();
 
 /** Wait for the screen the last `go` asked for: network quiet, a beat for Svelte to paint, and nothing still loading. */
+/** Each page's requests with no answer yet, so a crawl that waits for one says which. */
+const unanswered = new WeakMap<Page, Set<string>>();
+
 async function settle(page: Page) {
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {
+    throw new Error(`${page.url()} is still waiting for: ${[...(unanswered.get(page) ?? [])].join(", ") || "nothing seen"}`);
+  });
   await page.waitForTimeout(150);
   // "networkidle" stays reached after the first load, so a screen that fetches on a hash change (a published edition) is waited for here.
   await expect(page.locator('[role="status"][aria-label^="Loading"]'), `${page.url()} stayed on Loading`).toHaveCount(0, {
@@ -116,6 +121,11 @@ async function as<T>(
       if (r.status() === REFUSED[role as keyof typeof REFUSED] && /^\/api\/(snapshot|session)$/.test(path)) return;
       if (r.status() >= 400) faults.push(`${at()}: ${r.status()} ${r.request().method()} ${path}`);
     });
+    const waiting = new Set<string>();
+    unanswered.set(page, waiting);
+    const named = (r: { method(): string; url(): string }) => `${r.method()} ${new URL(r.url()).pathname}`;
+    page.on("request", (r) => waiting.add(named(r)));
+    for (const end of ["requestfinished", "requestfailed"] as const) page.on(end as "requestfinished", (r) => waiting.delete(named(r)));
     // A request with no response at all has no line above; one the app cancelled itself is not a fault.
     page.on("requestfailed", (r) => {
       const why = r.failure()?.errorText ?? "";

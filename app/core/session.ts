@@ -1,11 +1,11 @@
 import { SAMPLE, sampleAsked } from "./sample";
 import {
+  accessRefused,
   COMMENT_DRAFTS,
   forgetRecord,
-  listViews,
   readInto,
+  readPassively,
   refreshSnapshot,
-  remembered,
   resumeRecordAccess,
   snapshot,
   setPrivateRecovery,
@@ -26,6 +26,8 @@ export const session = atom<Session | null>(null);
 export const notOnList = atom<boolean>(false);
 /** That person's own storage key, so their unsent wording can be shown to them. It is no session: no name, roles or rights. */
 export const notOnListOwner = atom<string | undefined>(undefined);
+/** That person's own address, for them to read: in memory only. undefined until it is asked for, null when it could not be read. */
+export const notOnListAddress = atom<string | null | undefined>(undefined);
 
 export const SIGNOUT_KEY = "librecanon:sign-out";
 let signedOutInBrowser = false;
@@ -39,9 +41,10 @@ let answered!: () => void;
 /** Settles once the first session answer is in (or a sign-out decides it): until then a null session means "not known yet", not "nobody". */
 export const firstSession = new Promise<void>((resolve) => (answered = resolve));
 
-export function loadSession(fetchImpl: typeof fetch = fetch): Promise<void> {
+/** `timed`: a check nobody asked for, which acts only on an answer. */
+export function loadSession(fetchImpl: typeof fetch = fetch, timed = false): Promise<void> {
   if (signedOutInBrowser) return Promise.resolve();
-  const pending = readSession(fetchImpl);
+  const pending = readSession(fetchImpl, timed);
   pendingSession = pending;
   return pending.finally(() => {
     if (pendingSession === pending) pendingSession = undefined;
@@ -55,10 +58,11 @@ export async function settleSession(): Promise<void> {
 
 // The rights held stay until the lookup answers, and an unchanged answer changes nothing: every window focus asks again (a closing file
 // picker is one), and dropping them first tore down the open form. A refused, failed or unreadable answer drops them (SPEC §8 Sign-in).
-async function readSession(fetchImpl: typeof fetch): Promise<void> {
+async function readSession(fetchImpl: typeof fetch, timed: boolean): Promise<void> {
   const current = ++requestId;
-  const { found, unlisted, owner: unlistedOwner } = await lookUp(fetchImpl);
+  const { found, unlisted, owner: unlistedOwner, failed } = await lookUp(fetchImpl);
   if (current !== requestId) return;
+  if (timed && failed) return; // a moment without an answer must not close an open form
   // Someone not on the list has no session, but is still a different person from the last one.
   const owner = found ? (found.activityOwner ?? found.name) : unlistedOwner;
   let reopen = false;
@@ -73,6 +77,7 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
   }
   // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
   if (unlisted !== undefined) {
+    if (!unlisted || unlistedOwner !== notOnListOwner.get()) notOnListAddress.set(undefined);
     notOnList.set(unlisted);
     notOnListOwner.set(unlistedOwner);
   }
@@ -80,6 +85,48 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
   if (JSON.stringify(found) !== JSON.stringify(session.get())) session.set(found);
   answered();
   if ((found && resumeRecordAccess()) || reopen) void refreshSnapshot().catch(() => {});
+  // Not waited for: what the answer above changes, and whoever waits for it, does not depend on the address.
+  if (unlisted && !notOnListAddress.get())
+    void whoami(fetchImpl).then((address) => {
+      // A newer check of the same person does not make the answer stale; another person, or a sign-out, does.
+      if (notOnList.get() && notOnListOwner.get() === unlistedOwner && (address || !notOnListAddress.get())) notOnListAddress.set(address);
+    });
+}
+
+/** The once-a-minute check of an open page: a changed role is taken on, and when the session is gone the record is read, so a private one is dropped. */
+export async function checkOpenPage(): Promise<void> {
+  const had = session.get();
+  await loadSession(fetch, true);
+  if (had && !session.get()) await readPassively().catch(() => {});
+}
+
+/** Whether `/api/session` has been asked since the record was refused: until then the shell does not know which reason to give. */
+export const refusalAsked = atom(false);
+accessRefused.listen((refused) => {
+  if (refused) refusalAsked.set(false);
+});
+
+/** Try a refused record again, asking first who is signed in. `first`: straight after the refusal, when only a person on the list is worth another read. */
+export async function tryRecord(first = false): Promise<void> {
+  await loadSession(fetch, true);
+  if (!first || session.get()) await refreshSnapshot().catch(() => {});
+  refusalAsked.set(true);
+}
+
+/** What the shell shows in place of a record it does not hold; "record" when it holds one. */
+export function shellView(s: {
+  held: boolean;
+  failed: boolean;
+  refused: boolean;
+  asked: boolean;
+  unlisted: boolean;
+  address: string | null | undefined;
+}): "record" | "loading" | "not-listed" | "cannot-read" | "failed" {
+  if (s.held) return "record";
+  if (!s.failed && !s.refused) return "loading";
+  if (s.unlisted) return s.address === undefined ? "loading" : "not-listed";
+  if (s.refused) return s.asked ? "cannot-read" : "loading";
+  return "failed";
 }
 
 /** Whom Access now names, beside `who`: the cookie is shared, so another window can change it unseen. "gone" is no session found, or no answer. */
@@ -92,7 +139,7 @@ export async function standing(who: Session, fetchImpl: typeof fetch = fetch): P
 
 const isOwner = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 
-async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null; unlisted?: boolean; owner?: string }> {
+async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null; unlisted?: boolean; owner?: string; failed?: boolean }> {
   if (SAMPLE) return { found: null };
   let unlisted: boolean | undefined;
   let unlistedOwner: string | undefined;
@@ -103,7 +150,8 @@ async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null;
       response.status === 403 ? ((await response.json().catch(() => null)) as { error?: unknown; activityOwner?: unknown } | null) : null;
     unlisted = refusal?.error === "not-on-list";
     if (unlisted && isOwner(refusal!.activityOwner)) unlistedOwner = refusal!.activityOwner;
-    if (!response.ok) return none();
+    if (!response.ok && response.status !== 403) void response.text().catch(() => {}); // read to its end, so its connection is free again
+    if (!response.ok) return { ...none(), ...((response.status >= 500 || response.status === 429) && { failed: true }) };
     const value: unknown = await response.json();
     if (!value || typeof value !== "object" || Array.isArray(value)) return none();
     const data = value as Record<string, unknown>;
@@ -131,7 +179,7 @@ async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null;
       },
     };
   } catch {
-    return none();
+    return { ...none(), failed: true };
   }
 }
 
@@ -148,8 +196,9 @@ export type Resume = { set: string; passage?: PassageResume };
 export const pendingResume = atom<Resume | null>(null);
 
 export const RETURN_KEY = "librecanon/return";
-/** What the Access trip must bring back: the route, and a selection to reopen. Held in `sessionStorage`, so sign-out and closing the tab clear it (SPEC §20). */
-export type ReturnStash = { hash: string; resume?: Resume };
+/** What the Access trip must bring back: the route, and a selection to reopen. Held in `sessionStorage`, so sign-out and closing the tab clear it (SPEC §20).
+ * Nobody is signed in when it is written, so it names no owner: reading it removes it, and after 15 minutes (`at`) it is not used. */
+export type ReturnStash = { hash: string; resume?: Resume; at?: number };
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 const span = (start: unknown, end: unknown) => whole(start) && whole(end) && start <= end;
@@ -190,7 +239,8 @@ export function takeReturn(
     store!.removeItem(RETURN_KEY);
     const v: unknown = JSON.parse(raw);
     if (!v || typeof v !== "object" || typeof (v as ReturnStash).hash !== "string") return null;
-    const { hash, resume } = v as ReturnStash;
+    const { hash, resume, at } = v as ReturnStash;
+    if (at !== undefined && !(Date.now() - at <= 15 * 60_000)) return null;
     if (!resume || typeof resume.set !== "string" || Object.keys(resume).some((k) => k !== "set" && k !== "passage")) return { hash };
     if (resume.passage !== undefined)
       return { hash, ...(validPassage(resume.passage, hash, resume.set) && { resume: { set: resume.set, passage: resume.passage } }) };
@@ -253,7 +303,10 @@ export async function ensureWorkerSession(
   if (!onOrigin()) return;
   try {
     if (typeof sessionStorage !== "undefined" && typeof window !== "undefined")
-      sessionStorage.setItem(RETURN_KEY, JSON.stringify({ hash: window.location.hash, ...(resume && { resume }) } satisfies ReturnStash));
+      sessionStorage.setItem(
+        RETURN_KEY,
+        JSON.stringify({ hash: window.location.hash, ...(resume && { resume }), at: Date.now() } satisfies ReturnStash),
+      );
   } catch {
     /* the sign-in trip matters, not the stash */
   }
@@ -293,9 +346,6 @@ function resetSessionState(): void {
   pendingResume.set(null);
   setPrivateRecovery();
   writeRecovery.set(null);
-  // The list's search and filters and the Combined selection are the person's own.
-  listViews.set({});
-  remembered.set({});
   readInto.set(null);
   forgetRecord();
 }
@@ -334,6 +384,7 @@ export function clearBrowserSession(
   answered();
   notOnList.set(false);
   notOnListOwner.set(undefined);
+  notOnListAddress.set(undefined);
   resetSessionState();
 }
 
@@ -353,12 +404,13 @@ export type Unsent = { id: string; label: string; text: string };
 
 /**
  * One person's unsent wording in this browser, as plain text to copy: the passage drafts (`localStorage`) and the suggestion drafts
- * (`sessionStorage`, keyed `[owner, set, target]`). It reads only. A person who is no longer listed has no screen that opens a draft.
+ * (`sessionStorage`, keyed `[owner, set, target]`), each headed by its title and where it goes. It reads only. A person who is no longer
+ * listed has no screen that opens a draft, and may have no record to find the place in: the words it was typed over say which it is.
  */
 export function unsentWording(
   keys: readonly string[],
   read: (key: string) => string | null,
-  suggestions: Record<string, { replacement?: unknown }>,
+  suggestions: Record<string, { replacement?: unknown; excerpt?: unknown }>,
   owner: string | undefined,
 ): Unsent[] {
   const mine = ownedDraftPrefix(owner);
@@ -370,6 +422,16 @@ export function unsentWording(
     const words = text.split(/\s+/);
     return words.length > 8 ? `${words.slice(0, 8).join(" ")}…` : words.join(" ");
   };
+  const block = (head: Array<[string, string]>, words: string) =>
+    [
+      head
+        .filter(([, value]) => value)
+        .map(([name, value]) => `${name}: ${value}`)
+        .join("\n"),
+      words,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
   const out: Unsent[] = [];
   for (const id of keys.filter((k) => k.startsWith(mine))) {
     try {
@@ -379,16 +441,30 @@ export function unsentWording(
         .flat()
         .filter((row) => str(row?.["text"]))
         .map((row) => `${str(row!["heading"])}\n${str(row!["text"])}`);
-      const text = [str(v["text"]), ...new Set(reasons)].filter(Boolean).join("\n\n");
-      const title = str(v["title"]) || motions.map((m) => str(m?.["title"])).find(Boolean);
-      if (text) out.push({ id, label: title || short(text), text });
+      const depends = str(v["condition"]);
+      const words = [str(v["heading"]), str(v["text"]), ...new Set(reasons), depends && `Depends on\n${depends}`]
+        .filter(Boolean)
+        .join("\n\n");
+      const title = str(v["title"]);
+      const [, doc = "", target = "", , span = ""] = id.slice(mine.length).split("/");
+      const [start, end] = span.split("-");
+      const head: Array<[string, string]> = [
+        ["Title", title],
+        ["Document", doc],
+        ["Written on", /^(~.*|adopted)$/.test(target) ? "" : `#${target.replace(/-r\d+$/, "")}`],
+        // With no lines of its own (a new section) the draft holds the lines around the place.
+        [start === end ? "Next to" : "In place of", str(v["ground"])],
+      ];
+      if (words)
+        out.push({ id, label: title || motions.map((m) => str(m?.["title"])).find(Boolean) || short(words), text: block(head, words) });
     } catch {
       /* not a draft this can read */
     }
   }
   for (const [id, draft] of Object.entries(suggestions)) {
     const text = str(draft?.replacement);
-    if (text && id.startsWith(`${JSON.stringify([owner]).slice(0, -1)},`)) out.push({ id, label: short(text), text });
+    if (!text || !id.startsWith(`${JSON.stringify([owner]).slice(0, -1)},`)) continue;
+    out.push({ id, label: short(text), text: block([["In place of", str(draft.excerpt)]], text) });
   }
   return out;
 }

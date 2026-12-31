@@ -279,7 +279,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
         db
           .prepare(
             "INSERT INTO documents (set_id, id, sort_order, title, kind, source, adopted, amendment_rules_json, default_rule_json, text, sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-              "ON CONFLICT (set_id, id) DO UPDATE SET sort_order = excluded.sort_order, title = excluded.title, kind = excluded.kind, source = excluded.source, adopted = excluded.adopted, amendment_rules_json = excluded.amendment_rules_json, default_rule_json = excluded.default_rule_json, text = excluded.text, sha = excluded.sha",
+              "ON CONFLICT (set_id, id) DO UPDATE SET sort_order = excluded.sort_order, title = excluded.title, kind = excluded.kind, source = excluded.source, adopted = excluded.adopted, amendment_rules_json = excluded.amendment_rules_json, default_rule_json = excluded.default_rule_json, text = excluded.text, sha = excluded.sha, previous_sha = CASE WHEN documents.sha = excluded.sha THEN documents.previous_sha ELSE documents.sha END",
           )
           .bind(
             set,
@@ -439,7 +439,7 @@ export async function importDocument({ db, member, body, now }: Ctx): Promise<Re
     adminGuard(db, member.fingerprint),
     guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, doc, expectedSha),
     db
-      .prepare("UPDATE documents SET text = ?, sha = ?, source = ?, adopted = ? WHERE set_id = ? AND id = ?")
+      .prepare("UPDATE documents SET previous_sha = sha, text = ?, sha = ?, source = ?, adopted = ? WHERE set_id = ? AND id = ?")
       .bind(text, sha, front.source, front.adopted, set, doc),
     // The old text is already here by its hash; the new one joins it, so a proposal on either can be rebased (SPEC §6, §7).
     db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, doc, sha, text),

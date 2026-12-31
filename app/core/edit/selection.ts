@@ -95,7 +95,8 @@ export function mergeRanges(ranges: ReadonlyArray<readonly [number, number]>): A
 }
 
 /**
- * Where a proposal's edits sit in its own text of the document: each kept edit's lines after the earlier edits moved things. A pure
+ * Where a proposal's edits sit in its own text of the document: the paragraphs each kept edit's lines stand in, after the earlier edits
+ * moved things. A pure
  * deletion has no lines left, so it opens on the rest of the paragraph it cut into; whole paragraphs struck stay an insertion point.
  */
 export function changedSeeds(
@@ -125,7 +126,10 @@ export function changedSeeds(
     shift += e[2].length - (e[1] - e[0]);
     if (!keep(e)) continue;
     const around = end > start || !partial(e) ? null : (paragraphAt(lines, start) ?? (start > 0 ? paragraphAt(lines, start - 1) : null));
-    ranges.push(around ?? [start, end]);
+    // Sentences added or changed inside a paragraph open the whole of it: alone in the box they read as all that would be left.
+    ranges.push(
+      around ?? (end > start ? [paragraphAt(lines, start)?.[0] ?? start, paragraphAt(lines, end - 1)?.[1] ?? end] : [start, end]),
+    );
   }
   return mergeInParagraphs(lines, ranges).map(([start, end]) => ({ docId, start, end, ...(sha && { baseSha: sha }) }));
 }

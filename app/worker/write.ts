@@ -26,12 +26,14 @@ import {
   type Route,
   type WriteDeps,
 } from "./writeKit";
-import { commentPatch, commitStored } from "./stored";
+import { commentPatch, commitStored, shownRefusal } from "./stored";
 import { deleteSet, importDocument, importSet, seed, mayFoundImport, mayFoundSeed } from "./admin";
 import { stageStart, stageChunk, stageSeal, stageCancel, stageValidate, stageFinish, MAX_CHUNK_BYTES } from "./backupStage";
 import { exportStart, exportPage, exportEnd } from "./backupPages";
 import { committeeSettings } from "./committee";
 import { newTerm } from "./newTerm";
+import { outcome } from "./outcome";
+import { chairTitle } from "./chairTitle";
 import { members } from "./members";
 import { minorityReport, reportOrder } from "./reports";
 import { settings } from "./settings";
@@ -155,7 +157,7 @@ async function comment(ctx: Ctx): Promise<Response> {
   );
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, MAY.comment))) return refuse(403, "forbidden");
-    return (await stored()) ?? refuse(404, "not-found");
+    return (await stored()) ?? (await shownRefusal(ctx)) ?? refuse(404, "not-found");
   }
   // results[3] is the comment insert (after the three guards); [5] is the version read.
   return created({ id: done.results[3]?.meta?.last_row_id ?? null, dataVersion: done.results[5]?.results?.[0]?.["dataVersion"] ?? null });
@@ -226,7 +228,7 @@ const ROUTES: Route[] = [
   {
     label: "idea-file",
     path: /^\/api\/passage-ideas\/([^/]+)\/file$/,
-    keys: ["set", "expectedRev", "expectedVisibility", "title", "sections"],
+    keys: ["set", "expectedRev", "expectedVisibility", "title", "sections", "placedOn"],
     maxBytes: 130_000,
     run: fileIdea,
   },
@@ -265,20 +267,32 @@ const ROUTES: Route[] = [
     maxBytes: 10_000,
     run: withdrawSuggestion,
   },
-  { label: "comment", path: /^\/api\/comment$/, keys: ["set", "number", "quote", "replyTo", "body"], maxBytes: 100_000, run: comment },
+  {
+    label: "comment",
+    path: /^\/api\/comment$/,
+    keys: ["set", "number", "quote", "replyTo", "body", "expectedVisibility"],
+    maxBytes: 100_000,
+    run: comment,
+  },
   { label: "comment-withdraw", path: /^\/api\/comment\/withdraw$/, keys: ["set", "id"], maxBytes: 10_000, run: withdrawComment },
   {
     label: "propose",
     path: /^\/api\/propose$/,
-    keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom", "filingKey", "parentRev", "minorityFor"],
+    keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom", "filingKey", "parentRev", "minorityFor", "expectedVisibility"],
     maxBytes: 1_300_000,
     run: propose,
   },
-  { label: "edit", path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
+  {
+    label: "edit",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/,
+    keys: [...DRAFT, "expectedRev", "expectedVisibility"],
+    maxBytes: 1_300_000,
+    run: edit,
+  },
   {
     label: "agree",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/agree$/,
-    keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "title", "suggestionId"],
+    keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "title", "suggestionId", "expectedVisibility"],
     maxBytes: 1_300_000,
     run: agree,
   },
@@ -360,6 +374,14 @@ const ROUTES: Route[] = [
     maxBytes: 10_000,
     run: relate,
   },
+  // The set's chair puts the title right, decided proposals included (SPEC §5).
+  {
+    label: "title",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/title$/,
+    keys: ["set", "expectedRev", "title"],
+    maxBytes: 10_000,
+    run: chairTitle,
+  },
   {
     label: "rebase",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/,
@@ -433,6 +455,15 @@ const ROUTES: Route[] = [
     admin: true,
     run: newTerm,
   },
+  // What became of a proposal its cycle closed: `event` is the close, or the latest outcome, it was read against (SPEC §19).
+  {
+    label: "admin-outcome",
+    path: /^\/api\/admin\/outcome$/,
+    keys: ["set", "number", "event", "note", "date"],
+    maxBytes: 10_000,
+    admin: true,
+    run: outcome,
+  },
   { label: "admin-seed", path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, founder: mayFoundSeed, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
   {
@@ -476,7 +507,7 @@ const ROUTES: Route[] = [
   {
     label: "admin-settings",
     path: /^\/api\/admin\/settings$/,
-    keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"],
+    keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport", "shown"],
     maxBytes: 10_000,
     admin: true,
     run: settings,
@@ -610,8 +641,18 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   const body = await readJson(request, route.keys, route.maxBytes);
   if (body instanceof Response) return body;
   try {
+    // The form said who would read this: refuse it when that is no longer true (SPEC §9). `commitStored` holds it through the write.
+    const shown = body["expectedVisibility"];
+    // Filing an idea checks its own, as it did before.
+    const held = route.label === "idea-file" ? undefined : shown;
+    if (held !== undefined) {
+      if (held !== "private" && held !== "redacted" && held !== "public") return refuse(400, "bad-request");
+      const row = await db.prepare("SELECT visibility FROM instance_settings WHERE id = 1").first<{ visibility: string }>();
+      if (row?.visibility !== held) return refuse(409, "visibility-changed");
+    }
+    const now = deps.now?.() ?? new Date().toISOString();
     return await route.run(
-      { deps, db, member, body, now: deps.now?.() ?? new Date().toISOString(), route: route.label, queries: () => usedQueries },
+      { deps, db, member, body, now, route: route.label, queries: () => usedQueries, ...(typeof held === "string" && { shown: held }) },
       params,
     );
   } catch {

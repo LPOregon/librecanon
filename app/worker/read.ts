@@ -1,3 +1,4 @@
+import { readDocumentChanges } from "./documentChanges";
 import { cycleCloseOf } from "../core/newTerm";
 import { FILING_KEY, PROPOSAL_ID } from "../core/ids";
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
@@ -858,7 +859,7 @@ async function readRevisions(request: Request, params: URLSearchParams, deps: Re
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
       LEFT JOIN proposal_revisions prior ON prior.set_id = r.set_id AND prior.proposal_id = r.proposal_id AND prior.rev = r.rev - 1
       WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
-      AND (r.rev = p.filed_rev OR (r.reason IN ('edit', 'fold', 'agree', 'rebase') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json))) ORDER BY r.rev`,
+      AND (r.rev = p.filed_rev OR r.reason = 'title' OR (r.reason IN ('edit', 'fold', 'agree', 'rebase') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json))) ORDER BY r.rev`,
         )
         .bind(set, number),
       // Members are anonymised too on a redacted instance, as the snapshot does (§20).
@@ -909,6 +910,8 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
   if (path === "/api/rankings" && (request.method === "GET" || request.method === "HEAD")) return readRankings(request, deps);
   // Only the read of /api/meeting is here; its POST is the write route's.
   if (path === "/api/meeting" && (request.method === "GET" || request.method === "HEAD")) return readMeetingItem(request, deps);
+  if (path === "/api/document-changes" && (request.method === "GET" || request.method === "HEAD"))
+    return readDocumentChanges(request, deps);
   if (path === "/api/report-rationales" && (request.method === "GET" || request.method === "HEAD")) return readRationales(request, deps);
   // Only the read of /api/review is here; its POST is the write route's.
   if (path === "/api/review") return request.method === "GET" || request.method === "HEAD" ? readReview(request, deps) : null;

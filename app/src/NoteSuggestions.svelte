@@ -8,11 +8,12 @@
   import { effectiveText, newChanges } from "../core/edit/draft";
   import { suggestTo, titled } from "../core/edit/inline";
   import { linesOfWording } from "../core/edit/split";
+  import { splitlines } from "../core/merge/merge";
   import { applySuggestion, suggestionLines, suggestionStands } from "../core/edit/suggestionTarget";
   import { loadPassages, type SuggestionActivity } from "../core/passageClient";
   import { acceptWaits, onWording, type PassageRecord, type WordingSuggestion } from "../core/passageIdeas";
   import { activityChanged, markActivity, markOwnActivity, readActivity } from "../core/proposalActivity";
-  import { blankWords, separated, sentenceDiff, type BlankPart } from "../core/redline";
+  import { besideOf, blankWords, markedDiff, paragraphsOf, separated, type BlankPart, type DiffPart } from "../core/redline";
   import { hashFor } from "../core/route";
   import { loadSession, mayComment, mayPropose, session } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
@@ -152,12 +153,13 @@
   ]);
   const applied = (s: WordingSuggestion) => applySuggestion(effectiveText(set, p, s.range.docId), s.range, s.replacement);
   /** Its words in their whole sentence; only the words it names once that sentence has changed. */
-  const drawn = (s: WordingSuggestion) => {
-    const { before, after } = (fits(s) && suggestionLines(effectiveText(set, p, s.range.docId), s.range, s.replacement)) || {
-      before: s.excerpt,
-      after: s.replacement,
-    };
-    return separated(sentenceDiff(linesOfWording(before), linesOfWording(after)));
+  const drawn = (s: WordingSuggestion): DiffPart[][] => {
+    const source = effectiveText(set, p, s.range.docId);
+    const inPlace = fits(s) && suggestionLines(source, s.range, s.replacement);
+    const { before, after } = inPlace || { before: s.excerpt, after: s.replacement };
+    // Beside the sentences that run on into it, a paragraph it splits or joins shows its "¶".
+    const beside = inPlace ? besideOf(splitlines(source), [s.range.start, s.range.end]) : undefined;
+    return paragraphsOf(separated(markedDiff(linesOfWording(before), linesOfWording(after), beside))).map((b) => b.parts);
   };
   const canAsk = (s: WordingSuggestion) => askable(set, p) && fits(s);
 
@@ -244,9 +246,11 @@
     const { docId } = s.range;
     const source = effectiveText(set, p, docId);
     const expectedRev = record!.revision;
+    const seen = snapshot.get()?.visibility;
     const body = async () => ({
       set: set.id,
       parent: p.number,
+      expectedVisibility: seen,
       suggestionOffer: { suggestionId: s.suggestionId, expectedRev, range: s.range },
       title: autoTitle(titled(set, docId, source, next.nextText)),
       // The Worker credits the suggester in the amendment's origin, which a redacted instance drops.
@@ -288,11 +292,11 @@
       {:else}
         <p class="meta">{s.author} suggested a change{isDeclined(s) ? ` · Declined by ${s.reviewedBy}` : ""}</p>
       {/if}
-      <p>
-        {#each drawn(s) as part, i (i)}{#if part.change === "del"}<del>
-              {@render words(part.tokens)}
-            </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}
-      </p>
+      {#each drawn(s) as parts, n (n)}<p>
+          {#each parts as part, i (i)}{#if part.change === "del"}<del>
+                {@render words(part.tokens)}
+              </del>{:else if part.change === "ins"}<ins>{@render words(part.tokens)}</ins>{:else}{@render words(part.tokens)}{/if}{/each}
+        </p>{/each}
       {#if !s.offeredId}
         {#if !fits(s)}
           <p class="meta">#{p.id} changed since this was suggested. <a href={full}>Open it to compare</a></p>

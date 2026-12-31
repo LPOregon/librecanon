@@ -224,9 +224,28 @@ describe("drawing", () => {
         const expected = parts.flatMap((p, i) => (p.change === "del" && parts[i + 1]?.change === "ins" ? [p, space] : [p]));
         if (!punctuated) expect(separated(parts)).toEqual(expected);
         // Either way no words are lost and none change sides.
-        const words = (list: typeof parts, side: string) => JSON.stringify(list.filter((p) => p.change === side).map((p) => p.tokens));
-        for (const side of ["del", "ins"]) expect(words(separated(parts), side)).toBe(words(parts, side));
+        // The space both runs end in follows them once, so a run's last space is no part of the comparison.
+        const words = (list: typeof parts, side: string) =>
+          list
+            .filter((p) => p.change === side)
+            .map((p) =>
+              p.tokens
+                .map((t) => ("text" in t ? t.text : JSON.stringify(t)))
+                .join("")
+                .replace(/ $/, ""),
+            );
+        for (const side of ["del", "ins"]) expect(words(separated(parts), side)).toEqual(words(parts, side));
       }),
+      {
+        examples: [
+          [
+            [
+              ["## Article 1 – Name", "", "### Sec. 1. Name", "", "The.", "", "## Article 2 – Officers"],
+              ["## Article 1 – Name", "", "### Sec. 1. Name", "", "The.", "", "### Sec. 2. Officers", "", "The."],
+            ],
+          ],
+        ],
+      },
     );
   });
 

@@ -113,7 +113,9 @@
       data-match={isPinned(choice) && matches(choice, group) ? "" : undefined}
       onclick={() => choose(choice)}
     >
-      <span>{choice.label}</span>
+      <span>
+        {choice.label}{#if choice.label === group}{" "}<small>(its own heading)</small>{/if}
+      </span>
       {#if choice.detail || context(choice, group)}<small>{choice.detail ?? context(choice, group)}</small>{/if}
     </button>
   </li>
@@ -192,16 +194,15 @@
     max-width: 100%;
   }
   .trigger {
-    max-width: min(100%, 22rem);
-    justify-content: space-between;
-  }
-  .compact .trigger {
     width: 100%;
+    height: auto;
+    justify-content: space-between;
+    text-align: start;
+    white-space: normal;
   }
   .trigger span {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
   ul {
     list-style: none;

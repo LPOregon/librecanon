@@ -3,7 +3,7 @@ import { advanceOrderedState, type StateEvent, type StatusConfig } from "../core
 import { sha256Hex } from "../core/hash";
 import { branding, minorityRule, organization } from "../core/instanceSettings";
 import { isSafeName } from "../core/members";
-import { cycleArchiveOf, originText } from "../core/newTerm";
+import { cycleArchiveOf, isOrigin, originText } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
 import { validateSetConfig } from "../core/setConfig";
 import { applySuggestion } from "../core/edit/suggestionTarget";
@@ -351,7 +351,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
                   into.passed_first === null ? undefined : str(into, "passed_first"),
                   note.slice(0, suffix.index),
                 );
-                matched = seed?.reason === "seed" && seed.created_at === event.created_at && seed.origin_text === origin;
+                matched = seed?.reason === "seed" && seed.created_at === event.created_at && isOrigin(seed.origin_text, origin);
               }
               if (
                 matched !== !!carry ||

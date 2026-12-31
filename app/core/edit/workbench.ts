@@ -6,7 +6,7 @@ import type { DocDef } from "../snapshot";
 // and in the text it is written on, and what it reads like with the chosen changes in. Pure: no Svelte, no DOM, no requests.
 import { orderIds } from "../compute";
 import { dropWithdrawn, isAncestor, selectionForMerge, type Selection } from "../select";
-import { mergeEdits, type Edit, type MergeResult, type Segment, type SoftConflict } from "../merge/merge";
+import { mergeEdits, rebase, type Edit, type MergeResult, type Segment, type SoftConflict } from "../merge/merge";
 import { BLANK_SRC, headingContext, mapEditBlanks, mergedBlankValue, type BlankDef } from "../redline";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { editsOf } from "../merge/difflib";
@@ -586,4 +586,35 @@ export function comparePassage(o: {
   });
   const open = compared.conflicts.length;
   return { view: compared, wording: open === 0 ? compared.wording : null, open, contributors: contributorsOf(compared.segments) };
+}
+
+/**
+ * What the chosen proposals change in the text the passage is written on, for a passage of a proposal: read against the adopted text, the
+ * proposal's own changes would be drawn as theirs. `mine` is the member's wording of the same text. Null where they do not fit it, or
+ * each other: the caller then draws the passage with its conflicts (`PassageView`).
+ */
+export function overTarget(o: {
+  adopted: string[];
+  target: string[];
+  /** Each one's own text of the document; `below`: an amendment to the target, written on it. */
+  sources: ReadonlyArray<{ id: string; text: string[]; below: boolean }>;
+  mine?: string[];
+}): Segment[] | null {
+  const sides: Array<[string, Edit[]]> = [];
+  for (const { id, text, below } of o.sources) {
+    const edits = below ? editsOf(o.target, text) : rebase(o.adopted, o.target, text).edits;
+    if (!edits) return null;
+    if (edits.length) sides.push([id, edits]);
+  }
+  if (o.mine)
+    sides.push([
+      LOCAL,
+      alignTo(
+        editsOf(o.target, o.mine),
+        o.target,
+        sides.flatMap(([, edits]) => edits),
+      ),
+    ]);
+  const { segments } = mergeEdits(o.target, sides);
+  return segments.some((s) => s.kind === "conflict") ? null : segments;
 }

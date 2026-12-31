@@ -44,16 +44,18 @@
           </button>{/if}
       </span>
     {/each}
-    <button
-      class="btn is-plain"
-      type="button"
-      onclick={() => {
-        options.push("");
-        void tick().then(() => document.getElementById(`${id}-card-option-${options.length - 1}`)?.focus());
-      }}
-    >
-      Add an option
-    </button>
+    <span class="editor-actions">
+      <button
+        class="btn is-plain"
+        type="button"
+        onclick={() => {
+          options.push("");
+          void tick().then(() => document.getElementById(`${id}-card-option-${options.length - 1}`)?.focus());
+        }}
+      >
+        Add an option
+      </button>
+    </span>
   </fieldset>
   {#if error}<p class="help" role="alert">{error}</p>{/if}
   <div class="editor-actions">

@@ -290,3 +290,74 @@ describe("what it refuses (400), changing nothing", () => {
     expect(await row()).toEqual(before);
   });
 });
+
+describe("the values the form showed", () => {
+  /** As the Admin form reads them: from the snapshot. */
+  const shown = async () => {
+    const now = await snapshot();
+    return {
+      visibility: now.visibility,
+      easterEggs: now.easterEggs,
+      organization: now.organization ?? {},
+      branding: now.branding ?? {},
+      minorityReport: now.minorityReport,
+    };
+  };
+
+  it("accepts a save that shows the stored values, whatever the order of their fields", async () => {
+    expect(
+      (await settings({ organization: { name: "Mini Party", short: "MP" }, minorityReport: { allowed: true, minSigners: 2 } })).status,
+    ).toBe(201);
+    const now = await shown();
+    const turned = { ...now, minorityReport: { minSigners: 2, allowed: true }, organization: { short: "MP", name: "Mini Party" } };
+    expect((await settings({ easterEggs: false, shown: turned })).status).toBe(201);
+  });
+
+  it.each([
+    ["who can read", { visibility: "public", confirmOpen: true }],
+    ["the organization", { organization: { name: "Mini Party" } }],
+    ["the site title", { branding: { title: "Mini" } }],
+    ["the minority-report rule", { minorityReport: { allowed: false, minSigners: 3 } }],
+    ["the small surprises", { easterEggs: false }],
+  ])("refuses a save once %s changed since the form was read, and changes nothing", async (_, change) => {
+    const before = await shown();
+    expect((await settings(change)).status).toBe(201);
+    const held = await row();
+    const res = await settings({
+      visibility: "private",
+      easterEggs: true,
+      organization: {},
+      branding: {},
+      minorityReport: { allowed: true, minSigners: 2 },
+      shown: before,
+    });
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "settings-changed"]);
+    expect(await row()).toEqual(held);
+  });
+
+  it("answers a save sent again after a lost answer as saved, and writes nothing", async () => {
+    const before = await shown();
+    const save = { visibility: "private", easterEggs: false, organization: { name: "Mini Party" }, branding: {}, shown: before };
+    expect((await settings(save)).status).toBe(201);
+    const held = await row();
+    expect((await settings(save)).status).toBe(201);
+    expect(await row()).toEqual(held);
+  });
+
+  it("refuses a save when the settings change between its check and its write", async () => {
+    const raced = afterBatch(t.db, 2, () =>
+      t.db.prepare("UPDATE instance_settings SET easter_eggs = 0, data_version = data_version + 1 WHERE id = 1").run(),
+    );
+    const res = await settings(
+      { visibility: "private", organization: { name: "Mini Party" }, shown: await shown() },
+      ROOT,
+      deps({ db: raced }),
+    );
+    expect(res.status).toBe(409);
+    expect((await snapshot()).organization).toBeUndefined();
+  });
+
+  it("still takes a save that shows nothing", async () => {
+    expect((await settings({ easterEggs: false })).status).toBe(201);
+  });
+});

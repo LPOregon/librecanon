@@ -3,7 +3,7 @@ import { SetupError, type Cf } from "./cf";
 // Cloudflare Access for an instance (SPEC.md §15, Visibility): one reusable policy, one application (the whole site, or /api/* when open) and,
 // for an open instance, a Bypass application for the open reads. Everything is found by name; nothing is recorded on disk.
 
-export const OPEN_READS = ["/api/snapshot", "/api/version", "/api/editions/*", "/api/proposal-wording"]; // SPEC.md §15 Visibility
+export const OPEN_READS = ["/api/snapshot", "/api/version", "/api/editions/*", "/api/proposal-wording", "/api/document-changes"]; // SPEC.md §15 Visibility
 export type Visibility = "private" | "public" | "redacted";
 // Updating an Access application replaces all of it: these settings of an existing one are sent back as they were.
 const APP_KEPT = [
@@ -151,7 +151,7 @@ export async function ensureAccess(
     if (bypassApp) await c("PUT", `/access/apps/${bypassApp.id}`, open);
     else await c("POST", "/access/apps", open);
   } else {
-    // Closing an instance removes the Bypass: left behind, the four reads would stay outside Access.
+    // Closing an instance removes the Bypass: left behind, the open reads would stay outside Access.
     if (bypassApp) await c("DELETE", `/access/apps/${bypassApp.id}`);
     if (bypass) await c("DELETE", `/access/policies/${bypass.id}`);
   }

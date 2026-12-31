@@ -5,6 +5,7 @@
   import { splitMotion, type Motion } from "../../core/edit/motions";
   import { linesOfWording, wordingOf } from "../../core/edit/split";
   import { pastedWording } from "../../core/edit/paste";
+  import { visible } from "../stripHidden";
   import DependsField from "./DependsField.svelte";
   import EditorReview from "./EditorReview.svelte";
 
@@ -88,7 +89,7 @@
           value={row.title}
           maxlength="120"
           readonly={locked}
-          oninput={(e) => patch(row, { title: e.currentTarget.value })}
+          oninput={(e) => patch(row, { title: visible(e.currentTarget) })}
         />
       </label>
       <label class="field">
@@ -99,10 +100,11 @@
           readonly={locked}
           oninput={(e) => {
             delete excluded[row.filingKey];
-            patch(row, { wording: e.currentTarget.value });
+            patch(row, { wording: visible(e.currentTarget) });
           }}
           onpaste={(e) => {
-            if (locked || !e.clipboardData) return;
+            // A clipboard with no text in it leaves the selection as it is.
+            if (locked || !e.clipboardData?.getData("text/plain")) return;
             const pasted = pastedWording(e.clipboardData.getData("text/plain"));
             e.preventDefault();
             const field = e.currentTarget;
@@ -133,7 +135,7 @@
             value={section.text}
             rows="2"
             readonly={locked}
-            oninput={(e) => patch(row, { sections: row.sections.map((s, k) => (k === j ? { ...s, text: e.currentTarget.value } : s)) })}
+            oninput={(e) => patch(row, { sections: row.sections.map((s, k) => (k === j ? { ...s, text: visible(e.currentTarget) } : s)) })}
           ></textarea>
         </label>
       {/each}

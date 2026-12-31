@@ -311,6 +311,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "+ where": 1,
     "prepare(parents)": 2,
   },
+  "worker/chairTitle.ts": { NOT_DECLARED: 1 },
   "worker/fold.ts": {
     NOT_DECLARED: 1,
     REVISION: 2,
@@ -338,19 +339,20 @@ const REVIEWED: Record<string, Record<string, number>> = {
     uncleared: 2,
     'whole ? "" : " AND set_id = ?"': 2,
   },
+  "worker/outcome.ts": { LATEST: 2 },
   "worker/passageIdeas.ts": {
     "prepare(CONSIDERING_BELOW)": 1,
     MAX_OPEN_IDEAS: 1,
     PROPOSER_VOTES: 2,
     SUGGESTIONS: 1,
     TARGET_ROWS: 2,
-    access: 5,
+    access: 6,
     filter: 2,
     key: 2,
     'numbers.map(() => "?").join(", ")': 1,
     permitted: 1,
     "prepare(context)": 1,
-    scope: 4,
+    scope: 5,
   },
   "worker/propose.ts": {
     CONSIDERING_BELOW: 1,
@@ -386,6 +388,8 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "prepare(line)": 1,
   },
   "worker/settings.ts": {
+    COLUMNS: 2,
+    column: 1,
     'sets.join(", ")': 1,
   },
   "worker/snapshot.ts": {

@@ -52,7 +52,7 @@ test("the chair previews wording and records it as agreed in one write, with no 
     note: "Agreed aloud.",
     date: new Date().toLocaleDateString("en-CA"),
   });
-  expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "date", "expectedRev", "note", "set", "title"]);
+  expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "date", "expectedRev", "expectedVisibility", "note", "set", "title"]);
   expect(sent[0]!.body["title"]).toBe("Waiting period for voting members");
   expect(sent[0]!.body["changes"][0].text).toContain("The committee agreed this sentence.");
   expect(sent.some((m) => m.path === "/api/status")).toBe(false);
@@ -245,7 +245,7 @@ test("the chair fills a blank with the value the committee chose, and corrects t
   await open(page);
   const dialog = dialogOf(page);
   await dialog.getByRole("button", { name: "21", exact: true }).click();
-  await expect(dialog.getByText("Filled: Nights is now “21”. Save records it.")).toBeVisible();
+  await expect(dialog.getByText("Filled: Nights is now “21”. “Record as agreed wording” records it.")).toBeVisible();
   await dialog.getByLabel("Title").fill("Guests may stay 21 nights");
   await dialog.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
@@ -290,11 +290,11 @@ test("another value fills every use of a blank, in a passage taken off the scree
   await expect(dialog.getByRole("alert")).toContainText("Press Use it to put in “18”, or empty this box.");
   expect(sent).toHaveLength(0);
   await value.press("Enter");
-  await expect(dialog.getByText("Filled: Nights is now “18”. Save records it.")).toBeVisible();
+  await expect(dialog.getByText("Filled: Nights is now “18”. “Record as agreed wording” records it.")).toBeVisible();
   await expect(dialog.getByLabel("Your wording")).toHaveCount(2);
   await dialog.getByRole("button", { name: "Undo" }).click();
   await expect(dialog.getByLabel("Your wording")).toHaveCount(1);
-  await expect(dialog.getByLabel("Your wording")).toHaveValue("At most [[nights]].");
+  await expect(dialog.getByLabel("Your wording")).toHaveValue(/At most \[\[nights\]\]\./);
   await value.fill("18");
   await dialog.getByRole("button", { name: "Use it" }).click();
   await dialog.getByLabel("Title").fill("");

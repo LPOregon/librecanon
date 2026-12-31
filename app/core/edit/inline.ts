@@ -5,13 +5,15 @@ import { recordable } from "../proposalActions";
 import { retitled, autoTitle, type Titled } from "../autoTitle";
 import { isDecided, placedInPackage } from "../decision";
 import { mergeEdits, splitlines, type Edit } from "../merge/merge";
-import { HEADING, textBlocks, tocOf, touchedHeadings } from "../outline";
+import { HEADING, startsBlock, textBlocks, tocOf, touchedHeadings } from "../outline";
 import { heldNow } from "../proposalView";
 import type { PassageRecord } from "../passageIdeas";
 import type { TextDraft } from "../state";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { touchesHunk } from "./selection";
-import { spliceRange } from "./split";
+import { spliceRange, wordingOf } from "./split";
+import { editsOf } from "../merge/difflib";
+import { changedSentences, lineParts, paragraphsOf, type DiffPart } from "../redline";
 import { baseTextFor, buildFileText, effectiveText, ownParent, retypable } from "./draft";
 import { targetRange } from "./workbench";
 
@@ -213,6 +215,27 @@ export const typedText = (d: TextDraft): string =>
 export const titled = (set: SetSnapshot, docId: string, base: string, text: string): Titled[] => [
   { structure: set.config.documents.find((d) => d.id === docId)?.structure, base, text },
 ];
+
+/**
+ * What typing over `before` changes, one redline a paragraph or list item: the sentences that differ, and where a change makes or unmakes a
+ * list, its old lines struck and its new ones added, each on a line of its own as the page draws them.
+ */
+export function changePreview(before: string[], after: string[]): DiffPart[][] {
+  const whole = (lines: string[], change: "del" | "ins"): DiffPart[][] =>
+    wordingOf(lines, 0, lines.length)
+      .split("\n")
+      .filter((l) => l.trim())
+      .map((l) => [{ change, tokens: lineParts(l) }]);
+  return editsOf(before, after).flatMap(([start, end, added]) => {
+    const old = before.slice(start, end);
+    if (old.length !== added.length && [...old, ...added].some((l) => startsBlock(l)))
+      return [...whole(old, "del"), ...whole(added, "ins")];
+    // Read in the whole paragraph, where a break is seen between the sentences it parts.
+    return changedSentences(before, [...before.slice(0, start), ...added, ...before.slice(end)]).flatMap((parts) =>
+      paragraphsOf(parts).map((b) => b.parts),
+    );
+  });
+}
 
 /** The title sent: the typed one; else, for a proposal, its own unless that was automatic; else one from the change. */
 export function typedTitle(set: SetSnapshot, d: TextDraft, p?: SnapProposal): string {

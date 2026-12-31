@@ -15,6 +15,8 @@ export type Route =
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }
   | { kind: "text"; set: string; doc?: string; line?: number; view?: "adopted"; note?: string }
+  /** What the latest import of a document changed (SPEC §19). */
+  | { kind: "changes"; set: string; doc: string }
   | { kind: "admin"; set: string }
   /** Who holds a role in the set (SPEC §8 People): the reduced roster, for anyone with a role there. */
   | { kind: "people"; set: string }
@@ -25,7 +27,15 @@ export type Route =
 /** Which screen a route shows: a change of selection, document, line or section stays on it. Each edition or comparison is its own screen. */
 export function screenOf(r: Route): string {
   const item =
-    r.kind === "proposal" ? r.id : r.kind === "idea" ? r.ideaId : r.kind === "reports" ? (r.compare?.join("/") ?? r.edition ?? "") : "";
+    r.kind === "proposal"
+      ? r.id
+      : r.kind === "changes"
+        ? r.doc
+        : r.kind === "idea"
+          ? r.ideaId
+          : r.kind === "reports"
+            ? (r.compare?.join("/") ?? r.edition ?? "")
+            : "";
   return `${r.kind}/${"set" in r ? r.set : ""}/${item}`;
 }
 
@@ -124,6 +134,7 @@ export function parseHash(hash: string): Route {
       ...(note !== null && PROPOSAL_ID.test(note) && { note }),
     };
   }
+  if (page === "changes" && arg !== undefined && path.length === 3) return { kind: "changes", set, doc: arg };
   if (page === "admin") return { kind: "admin", set };
   if (page === "people") return { kind: "people", set };
   if (page === "reports") {
@@ -154,6 +165,7 @@ export function hashFor(route: Route): string {
     if (route.note !== undefined) parts.push(`note=${route.note}`);
     return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${parts.length > 0 ? `?${parts.join("&")}` : ""}`;
   }
+  if (route.kind === "changes") return `#/${route.set}/changes/${route.doc}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;
   if (route.kind === "people") return `#/${route.set}/people`;
   if (route.kind === "reports") {

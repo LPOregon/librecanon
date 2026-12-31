@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Outcome, WriteRequest } from "./client";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
-import { behindCount, updateAll } from "./updateAll";
+import { behindCount, updateAll, updating } from "./updateAll";
 
 const draft = (id: string, fields: Partial<SnapProposal> = {}) =>
   ({
@@ -164,6 +164,30 @@ describe("Update all", () => {
     expect(result.items.map((item) => item.outcome)).toEqual(["Failed", "Not attempted"]);
   });
 
+  it("waits out the rate limit and carries on with the same proposal", async () => {
+    const env = setup(Array.from({ length: 25 }, (_, i) => draft(String(i + 1))));
+    let room = 19;
+    const wait = vi.fn(async () => (room = 19));
+    env.post.mockImplementation(async () =>
+      room-- > 0 ? { ok: true, status: 201, data: {} } : { ok: false, refusal: { status: 429, error: "rate-limited" } },
+    );
+    const result = await updateAll(env.set, "all", { ...env, wait });
+    expect(result.items.map((item) => item.outcome)).toEqual(Array(25).fill("Updated"));
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(result.message).toBeUndefined();
+  });
+
+  it("stops when the rate limit does not lift, and when the screen is left while it waits", async () => {
+    const env = setup([draft("1"), draft("2")]);
+    env.post.mockResolvedValue({ ok: false, refusal: { status: 429, error: "rate-limited" } });
+    const stuck = await updateAll(env.set, "all", { ...env, wait: async () => {} });
+    expect(stuck.items.map((item) => item.outcome)).toEqual(["Failed", "Not attempted"]);
+    env.post.mockClear();
+    const left = await updateAll(env.set, "all", { ...env, wait: async () => void env.stop.mockReturnValue("You left this screen.") });
+    expect(env.post).toHaveBeenCalledTimes(1);
+    expect(left.items.map((item) => item.outcome)).toEqual(["Not attempted", "Not attempted"]);
+  });
+
   it("reports an initially behind proposal that becomes current before its turn", async () => {
     const second = draft("2");
     const env = setup([draft("1"), second]);
@@ -222,4 +246,130 @@ describe("Update all", () => {
       expect(env.post.mock.calls.map(([path]) => path)).toEqual(["/api/proposal/2/rebase"]);
     },
   );
+});
+
+describe("the run after an import (SPEC §19)", () => {
+  /** A record in which a saved update is no longer behind, as the snapshot read after each save shows it. */
+  const live = (proposals: SnapProposal[]) => {
+    const env = setup(proposals);
+    env.post.mockImplementation(async (path) => {
+      const p = env.set.proposals.find((p) => path === `/api/proposal/${p.number}/rebase`)!;
+      if (!p.behind) return { ok: false, refusal: { status: 409, error: "not-behind" } };
+      p.behind = undefined;
+      p.revision++;
+      for (const child of env.set.proposals) if (child.parentId === p.id) child.behind = { onto: p.id, result: "rebased" };
+      return { ok: true, status: 201, data: {} };
+    });
+    return env;
+  };
+  const outcomes = (items: Array<{ id: string; outcome: string }>) => items.map(({ id, outcome }) => [id, outcome]);
+
+  it("stops between two updates when the page is left, and a later run takes up only the rest", async () => {
+    const env = live([draft("1"), draft("2"), draft("3", { parentId: "2" })]);
+    env.stop.mockImplementation(() => (env.post.mock.calls.length ? "You left this screen." : undefined));
+    const first = await updateAll(env.set, "all", env);
+    expect(outcomes(first.items)).toEqual([
+      ["1", "Updated"],
+      ["2", "Not attempted"],
+      ["3", "Not attempted"],
+    ]);
+    // The page read again: its record starts from what was saved.
+    env.stop.mockReturnValue(undefined);
+    expect(behindCount(env.set, "all")).toBe(2);
+    const again = await updateAll(structuredClone(env.set), "all", env);
+    expect(outcomes(again.items)).toEqual([
+      ["2", "Updated"],
+      ["3", "Updated"],
+    ]);
+    expect(behindCount(env.set, "all")).toBe(0);
+  });
+
+  /** One open page: its own copy of the record, read again after each of its saves, and the Worker's answer to a revision that moved. */
+  const page = (env: ReturnType<typeof live>) => {
+    let held = structuredClone(env.set);
+    const refresh = async () => void (held = structuredClone(env.set));
+    const post = async (path: string, body: Record<string, unknown>): Promise<Outcome> => {
+      const p = env.set.proposals.find((p) => path === `/api/proposal/${p.number}/rebase`)!;
+      if (p.revision !== body["expectedRev"]) return { ok: false, refusal: { status: 409, error: "stale-revision" } };
+      return env.post(path, body);
+    };
+    const save = async (request: WriteRequest) => {
+      const out = await request(post, "owner");
+      if (!out.ok) return { kind: "refused" as const, refusal: out.refusal };
+      await refresh();
+      return { kind: "saved" as const, data: out.data };
+    };
+    return { start: held, current: () => held, stop: () => undefined, save, refresh };
+  };
+
+  it("two runs at once bring each proposal up to date once, and neither says one failed", async () => {
+    const env = live([draft("1"), draft("2", { parentId: "1" }), draft("3")]);
+    const [a, b] = [page(env), page(env)];
+    const runs = await Promise.all([updateAll(a.start, "all", a), updateAll(b.start, "all", b)]);
+    const all = runs.flatMap((r) => r.items);
+    expect(["1", "2", "3"].map((id) => all.filter((i) => i.id === id && i.outcome === "Updated").length)).toEqual([1, 1, 1]);
+    expect(all.filter((i) => i.outcome !== "Updated").map((i) => [i.outcome, i.reason])).toEqual(
+      Array(3).fill(["Skipped", "It is already up to date."]),
+    );
+    expect(env.set.proposals.map((p) => p.revision)).toEqual([2, 2, 2]);
+  });
+
+  it("leaves a proposal somebody edited during the run, says so, and goes on", async () => {
+    const env = live([draft("1"), draft("2")]);
+    const open = page(env);
+    env.set.proposals[0]!.revision = 5; // a new title: still on the earlier text
+    const { items } = await updateAll(open.start, "all", open);
+    expect(items).toMatchObject([
+      { id: "1", outcome: "Failed", reason: "This proposal changed. Refresh the record before trying again." },
+      { id: "2", outcome: "Updated" },
+    ]);
+  });
+
+  it("takes a second import during the run as the text to bring the rest onto", async () => {
+    const env = live([draft("1"), draft("2")]);
+    const open = page(env);
+    env.post.mockImplementationOnce(async () => {
+      env.set.proposals[0]!.revision++; // brought along, then behind again: another text was imported meanwhile
+      return { ok: true, status: 201, data: {} };
+    });
+    expect(outcomes((await updateAll(open.start, "all", open)).items)).toEqual([
+      ["1", "Updated"],
+      ["2", "Updated"],
+    ]);
+    expect(behindCount(env.set, "all")).toBe(1); // the second import's own run brings it along
+  });
+
+  it("leaves the ones that need a person and brings the others along, decided ones included", async () => {
+    const env = live([
+      draft("1", { locked: true }),
+      draft("2", { behind: { onto: "adopted", result: "conflict" } }),
+      draft("3", { minorityReport: { for: "5" } as SnapProposal["minorityReport"] }),
+      draft("4", { behind: { onto: "adopted", result: "empty" } }),
+      draft("5", { locked: true, status: "recommended" }),
+      draft("6"),
+    ]);
+    const { items } = await updateAll(env.set, "all", env);
+    expect(outcomes(items).filter(([, outcome]) => outcome === "Updated")).toEqual([
+      ["4", "Updated"],
+      ["5", "Updated"],
+      ["6", "Updated"],
+    ]);
+    expect(items.filter((i) => i.outcome === "Skipped").map((i) => [i.id, i.reason])).toEqual([
+      ["1", "The vote on this proposal is open."],
+      ["2", "No longer fits: it must be fitted by hand."],
+    ]);
+    expect(items.some((i) => i.id === "3")).toBe(false);
+  });
+
+  it("says a run is going until it ends, however it ends", async () => {
+    const env = live([draft("1")]);
+    const seen: boolean[] = [];
+    await updateAll(env.set, "all", { ...env, stop: () => void seen.push(updating.get()) });
+    expect(new Set(seen)).toEqual(new Set([true]));
+    expect(updating.get()).toBe(false);
+    const failing = live([draft("1")]);
+    failing.save.mockRejectedValueOnce(new Error("offline"));
+    await expect(updateAll(failing.set, "all", failing)).rejects.toThrow("offline");
+    expect(updating.get()).toBe(false);
+  });
 });

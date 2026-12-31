@@ -31,6 +31,8 @@ template: []
 `;
 
 test.beforeAll(async ({ request }) => {
+  // backend.spec.ts, which runs first, leaves the site open; what these tests read is the private site.
+  sql("UPDATE instance_settings SET visibility = 'private', data_version = data_version + 1 WHERE id = 1");
   const res = await request.post("/api/admin/import-set", {
     data: { config: CONFIG, files: { "bylaws.md": "# Bylaws\n\nOne.\n" } },
     headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL), origin: "http://127.0.0.1:8788" },
@@ -41,10 +43,10 @@ test.beforeAll(async ({ request }) => {
 test("an address Access let in but the roster does not hold sees the banner and can sign out", async ({ page }) => {
   await as(page, "stranger@e2e.example");
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("isn't on this committee's list");
+  await expect(page.getByRole("main")).toContainText("is not on this site’s list");
   await expect(page.getByText("Couldn’t read the record")).toHaveCount(0);
   const logout = page.waitForRequest((r) => new URL(r.url()).pathname === "/cdn-cgi/access/logout");
-  await page.getByRole("alert").getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
   await logout;
 });
 
@@ -111,9 +113,9 @@ test("a removed member is told once, can copy their unsent wording, and nobody e
   );
 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  const banner = page.getByRole("alert");
-  await expect(banner).toContainText("isn't on this committee's list");
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
+  const banner = page.getByRole("main");
+  await expect(banner).toContainText("is not on this site’s list");
+  await expect(page.getByRole("heading", { name: /cannot read/ })).toHaveCount(0);
   // The open change card offers no Sign in either: the banner is the only word on it.
   await expect(page.getByRole("button", { name: "Sign in" })).toHaveCount(0);
   await page.reload();
@@ -124,7 +126,7 @@ test("a removed member is told once, can copy their unsent wording, and nobody e
 
   await as(page, "other@e2e.example");
   await page.reload();
-  await expect(banner).toContainText("isn't on this committee's list");
+  await expect(banner).toContainText("is not on this site’s list");
   await expect(unsent).toHaveCount(0);
   await expect(page.getByText("One hedgehog.")).toHaveCount(0);
 });

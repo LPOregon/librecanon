@@ -4,19 +4,22 @@ import { mannerText, placementOf, standingDecision } from "./decision";
 import { cycleSlug } from "./admin";
 import { editionOutput, type EditionView } from "./editionOutput";
 import { isNoChange } from "./minority";
-import { recommendedInText, unreadWording, shownCarried, STATE_WORDS } from "./proposalView";
+import { applyEdits, ownParent } from "./edit/draft";
+import { parentIncludes, recommendedInText, unreadWording, shownCarried, STATE_WORDS } from "./proposalView";
+import { standingOf } from "./report";
+import { decidedAgainst } from "./select";
 import { sha256Hex } from "./hash";
 import { fmtDate } from "./format";
 import { block, inline, passageText } from "./interim";
 import { editsOf } from "./merge/difflib";
-import { splitlines } from "./merge/merge";
+import { rebase, splitlines } from "./merge/merge";
 import { storeZipBlobs } from "./zip";
 import { encodeBackup, readBackup, type BackupTable } from "./backupFile";
 import { blobOf, type BackupDownload } from "./backupTransfer";
-import type { EditionDoc, SetSnapshot, SnapProposal } from "./snapshot";
+import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
 type Outcome = { kind: "carry"; ratifyStatus?: string } | { kind: "close" };
-export type Group = "recommended" | "reserve" | "cut" | "held" | "amendment";
+export type Group = "recommended" | "reserve" | "cut" | "declined" | "held" | "minority" | "amendment";
 export type Row = {
   number: number;
   id: string;
@@ -28,9 +31,12 @@ export type Row = {
   /** Recommended, but the adopted text does not hold its wording. */ differs?: true;
   /** Recommended, but its wording cannot be read here, so nothing was compared. */ unread?: true;
   suggested: Outcome;
+  /** Suggested for carrying because Committee settings say its status, named here, carries forward. */ carries?: string;
+  /** An amendment whose wording its parent took in: the outcome noted for it unless the admin writes another. */ taken?: string;
   reason?: string;
 };
-export type Chosen = { outcome: Outcome; note: string };
+/** `corrected`: the day an admin added or put right the outcome after the close. */
+export type Chosen = { outcome: Outcome; note: string; corrected?: string };
 
 /** The outcome notes offered for each closed or carried row (SPEC §19 step 2); the admin may write another. */
 export const OUTCOME_NOTES = [
@@ -54,33 +60,73 @@ function decisionText(set: SetSnapshot, p: SnapProposal): string {
     : `${label} (undecided)`;
 }
 
+/** The note of an amendment whose wording is in the proposal it amends (SPEC §19). */
+const takenNote = (parent: string): string => `Its wording was taken into #${parent}.`;
+
+/**
+ * The parent whose wording holds everything this amendment changes. The text imported before the close may have moved both off what they were
+ * written on: where neither fits it any more, each is read on its own earlier text.
+ */
+function takenInto(set: SetSnapshot, p: SnapProposal): string | undefined {
+  const parent = ownParent(set, p);
+  if (!parent) return undefined;
+  if (p.behind?.result === "empty") return parent.id;
+  if (p.behind?.result !== "conflict") return parentIncludes(set, p);
+  const above = parent.behind?.written;
+  const mine = Object.entries(p.behind.written ?? {});
+  const held = mine.every(([doc, w]) => {
+    const theirs = above?.[doc];
+    return (
+      theirs &&
+      rebase(splitlines(w.base), splitlines(applyEdits(theirs.base, theirs.edits)), splitlines(applyEdits(w.base, w.edits))).result ===
+        "empty"
+    );
+  });
+  return mine.length > 0 && held ? parent.id : undefined;
+}
+
 /**
  * Every open filed proposal of the set, whatever its cycle label (an admin can rename the cycle in Committee settings mid-cycle), top-level ones
  * first, each list by number. An amendment is never suggested for carrying (its wording is relative to an old parent revision); a top-level one
  * is when the committee never decided it (unfinished business) or its status carries forward, and its change is not already in the text.
+ * `snap` gives the instance's rule for minority reports: a signed one on another decision is printed with the report, not decided.
  */
-export function closeRows(set: SetSnapshot): Row[] {
+export function closeRows(set: SetSnapshot, snap?: Snapshot): Row[] {
+  const signed = new Set(standingOf(set, undefined, snap).minority.filter((p) => p.minorityReport?.for !== p.id && !p.locked));
   const open = set.proposals
     .filter((p) => p.state === "open")
     .sort((a, b) => Number(!!a.parentId) - Number(!!b.parentId) || a.number - b.number);
   return open.map((p) => {
     const placed = placementOf(set, p);
-    const group: Group = p.parentId ? "amendment" : !placed ? "held" : placed.placement === "primary" ? "recommended" : placed.placement;
+    const group: Group = p.parentId
+      ? "amendment"
+      : signed.has(p)
+        ? "minority"
+        : placed
+          ? placed.placement === "primary"
+            ? "recommended"
+            : placed.placement
+          : decidedAgainst(set, p)
+            ? "declined"
+            : "held";
     const status = statusOf(set, p.status);
     const carry =
       !p.parentId && (status?.decided !== true || status.carry_forward === true) && p.behind?.result !== "empty" && !isNoChange(p);
+    const taken = takenInto(set, p);
     const reason = group === "cut" ? (placed?.vote?.note ?? placed?.vote?.question) : undefined;
     return {
       number: p.number,
       id: p.id,
       title: p.title,
       status: p.status,
-      decision: decisionText(set, p),
+      decision: group === "minority" ? "Printed with the report" : decisionText(set, p),
       ...(p.behind && { behind: p.behind.result }),
       group,
       ...(group === "recommended" &&
         (unreadWording(set, p) ? { unread: true as const } : !recommendedInText(set, p) && { differs: true as const })),
       suggested: carry ? { kind: "carry" } : { kind: "close" },
+      ...(carry && status?.carry_forward === true && { carries: status.label }),
+      ...(taken !== undefined && { taken: takenNote(taken) }),
       ...(reason && { reason }),
     };
   });
@@ -90,17 +136,24 @@ export function closeRows(set: SetSnapshot): Row[] {
 export const ratifyStatuses = (set: SetSnapshot) =>
   set.config.statuses.filter((s) => s.decided && s.in_package && s.applies_to.includes("proposal"));
 
-/** A carried proposal's origin (R3, R5): where it came from, the cycle that passed it first when it did, and the outcome noted for it. */
+/** A carried proposal's origin (R3, R5): where it came from, the cycle that passed it first when it did, the outcome noted for it, and why it was last held over (`held`). */
 export function originText(
   old: Pick<SnapProposal, "number" | "id" | "cycle" | "reportNumber">,
   passedFirst: string | undefined,
   note?: string,
+  held?: string,
 ): string {
-  return `Carried forward from #${old.number} (${old.id}), ${old.cycle}${old.reportNumber ? `, report ${old.reportNumber}` : ""}${passedFirst ? `, passed-first ${passedFirst}` : ""}${note ? `: ${note}` : ""}`;
+  const from = `Carried forward from #${old.number} (${old.id}), ${old.cycle}${old.reportNumber ? `, report ${old.reportNumber}` : ""}${passedFirst ? `, passed-first ${passedFirst}` : ""}${note ? `: ${note}` : ""}`;
+  return held ? `${from}${note ? (/[.!?]$/.test(note) ? " " : ". ") : ": "}${HELD}${held}”` : from;
 }
+const HELD = "Held over with the reason “";
+
+/** Whether a stored origin is `origin` (`originText` without a hold), or that with the reason of a hold-over after it. */
+export const isOrigin = (stored: unknown, origin: string): boolean =>
+  stored === origin || (typeof stored === "string" && [": ", ". ", " "].some((join) => stored.startsWith(origin + join + HELD)));
 
 /** The note on the old proposal's `cycle-closed` event: the outcome chosen, and for a carried one, what it was carried as. */
-export const closeNote = (note: string, carriedAs?: number): string | null =>
+export const closeNote = (note: string, carriedAs?: number | string): string | null =>
   carriedAs === undefined ? note || null : note ? `${note}; carried forward as #${carriedAs}` : `Carried forward as #${carriedAs}`;
 
 /** Where each row stood, in the order the close list and the handover show them. */
@@ -108,7 +161,9 @@ export const GROUPS: Array<[Group, string]> = [
   ["recommended", "Recommended"],
   ["reserve", "If time permits"],
   ["cut", "Removed from the report"],
+  ["declined", "Not recommended"],
   ["held", "Held or undecided"],
+  ["minority", "Minority reports"],
   ["amendment", "Amendments"],
 ];
 
@@ -117,18 +172,21 @@ export const GROUPS: Array<[Group, string]> = [
  * text does not hold, was not adopted as written, and a row with a note keeps it.
  */
 export function markRecommended(
-  rows: Pick<Row, "number" | "group" | "differs" | "unread">[],
+  rows: Pick<Row, "number" | "group" | "differs" | "unread" | "taken">[],
   choice: Record<number, { outcome: string; note: string }>,
 ) {
   const mark: number[] = [];
   const left = new Map<string, number>();
-  for (const { number, group, differs, unread } of rows) {
+  for (const { number, group, differs, unread, taken } of rows) {
     const x = choice[number];
-    if (!x) continue;
+    // An amendment its parent took in arrives with its outcome: nothing about it is left over.
+    if (!x || (taken && x.note.trim())) continue;
     let why: string;
     if (group === "reserve") why = "marked if time permits";
     else if (group === "cut") why = "removed from the report";
+    else if (group === "declined") why = "not recommended";
     else if (group === "held") why = "held or undecided";
+    else if (group === "minority") why = "printed with the report";
     else if (group === "amendment") why = "in Amendments";
     else if (x.outcome === "carry") why = "set to Carry";
     else if (x.note.trim()) why = "with a note already";
@@ -144,9 +202,45 @@ export function markRecommended(
   return { mark, said: `Marked ${mark.length}.${rest && ` Left as they were: ${rest}.`}` };
 }
 
+/** What the close form holds for a row: `given` is what it was filled with. */
+export type RowChoice = { outcome: "carry" | "close"; note: string; given: { outcome: "carry" | "close"; note: string } };
+
+/** A row's choice as the list opens it, or, once the record moved (the import), as it now would, where the admin has not chosen otherwise. */
+export function rowChoice(row: Pick<Row, "suggested" | "taken">, was?: RowChoice): RowChoice {
+  const given = { outcome: row.suggested.kind, note: row.taken ?? "" };
+  return {
+    outcome: was && was.outcome !== was.given.outcome ? was.outcome : given.outcome,
+    note: was && was.note !== was.given.note ? was.note : given.note,
+    given,
+  };
+}
+
+/** What the confirmation says before a close: how many close, which are carried, and the rows left with no outcome ("" when there are none). */
+export function closeWords(
+  rows: Pick<Row, "number" | "id" | "group">[],
+  choice: Record<number, { outcome: string; note: string }>,
+  cycle: string,
+): { close: string; missing: string } {
+  const count = (n: number) => `${n} proposal${n === 1 ? "" : "s"}`;
+  const names = (list: Pick<Row, "id">[]) => list.map((r) => `#${r.id}`).join(", ");
+  const carried = (r: Pick<Row, "number" | "group">) => r.group !== "amendment" && choice[r.number]?.outcome === "carry";
+  const carry = rows.filter(carried);
+  const missing = rows.filter((r) => !carried(r) && r.group !== "minority" && !choice[r.number]?.note.trim());
+  return {
+    close: rows.length
+      ? `Close ${count(rows.length)}${carry.length ? ` and carry ${carry.length} into ${cycle}: ${names(carry)}` : ""}.`
+      : "",
+    missing: missing.length ? `${count(missing.length)} ${missing.length === 1 ? "has" : "have"} no outcome: ${names(missing)}.` : "",
+  };
+}
+
+/** The outcome in words, with the day it was put right when that was after the close. */
+const outcomeWords = ({ note, corrected }: Chosen): string =>
+  corrected ? `${note.replace(/\.$/, "")}, outcome corrected ${fmtDate(corrected)}` : note;
+
 /**
  * The incoming committee's handover (2026-11-24 acceptance): every proposal the cycle closed, by where it stood (main report, if time permits,
- * removed, held or undecided, amendments), each with its standing decision, the recorded reason and the outcome noted, then what was carried
+ * removed, not recommended, held or undecided, minority reports, amendments), each with its standing decision, the recorded reason and the outcome noted, then what was carried
  * forward as which new proposal. All snapshot prose is escaped.
  */
 export function handoverMarkdown(
@@ -159,7 +253,7 @@ export function handoverMarkdown(
     const chosen = outcomes.get(r.number);
     const parts = [`#${r.number} (${inline(r.id)}) ${inline(r.title)}`, inline(r.decision)];
     if (r.reason) parts.push(`Reason: ${inline(r.reason)}`);
-    if (chosen?.note) parts.push(`Outcome: ${inline(chosen.note)}`);
+    if (chosen?.note) parts.push(`Outcome: ${inline(outcomeWords(chosen))}`);
     if (chosen?.outcome.kind === "carry") parts.push(chosen.outcome.ratifyStatus ? "Carried forward to ratify" : "Carried forward");
     return `- ${parts.join(" — ")}`;
   };
@@ -255,7 +349,7 @@ function eventLine(
 ): string {
   const status = field(event, "status_id");
   const named = event["event_kind"];
-  const kind = named === "hold-undone" || named === "assigned" ? STATE_WORDS[named] : prose(event, "event_kind");
+  const kind = named === "hold-undone" || named === "assigned" || named === "outcome" ? STATE_WORDS[named] : prose(event, "event_kind");
   const parts = [`Event ${prose(event, "id")}: ${kind}`];
   if (status) parts.push(inline(labels.get(status) ?? status));
   if (event["without_objection"]) parts.push("without objection");
@@ -316,39 +410,11 @@ function revisionMetadata(out: string[], row: BackupRow, previous?: BackupRow): 
   }
 }
 
-function proposalHeading(
-  p: BackupRow,
-  final: { row: BackupRow; changes: Change[] },
-  titles: Map<string, string>,
-  labels: Map<string, string>,
-): string[] {
-  const out: string[] = [];
-  const status = field(p, "status_id");
-  out.push(
-    `## #${prose(p, "number")} (${prose(p, "id")}) ${prose(final.row, "title")}`,
-    `Author: ${prose(p, "proposer_name")} · Status: ${inline(labels.get(status) ?? status)} · State: ${prose(p, "state")}`,
-  );
-  if (p["parent_id"]) out.push(`Amends: ${prose(p, "parent_id")}`);
-  if (p["passed_first"]) out.push(`Passed first: ${prose(p, "passed_first")}`);
-  out.push("### Final wording", `Revision ${prose(final.row, "rev")}`);
-  revisionMetadata(out, final.row);
-  for (const { docId, text } of final.changes) out.push(`**${inline(titles.get(docId) ?? docId)}**`, block(text));
-  return out;
-}
+type Texts = { titles: Map<string, string>; loadBase: (key: string) => Promise<string | undefined> };
 
-async function proposalRevision(
-  row: BackupRow,
-  changes: Change[],
-  previous: BackupRow | undefined,
-  titles: Map<string, string>,
-  loadBase: (key: string) => Promise<string | undefined>,
-): Promise<string[]> {
+/** Each passage a revision changes, as it stood and as proposed: the stored text is the whole document. */
+async function changedPassages(changes: Change[], { titles, loadBase }: Texts): Promise<string[]> {
   const out: string[] = [];
-  out.push(
-    `#### Revision ${prose(row, "rev")} · ${prose(row, "created_at")}`,
-    `${prose(row, "editor_name")} · ${prose(row, "reason")} · ${prose(row, "title")}`,
-  );
-  revisionMetadata(out, row, previous);
   for (const { docId, baseSha, text } of changes) {
     const base = await loadBase(`${docId}/${baseSha}`);
     if (base === undefined) throw new Error("The backup is missing a revision's base text.");
@@ -368,6 +434,39 @@ async function proposalRevision(
   return out;
 }
 
+async function proposalHeading(
+  p: BackupRow,
+  final: { row: BackupRow; changes: Change[] },
+  texts: Texts,
+  labels: Map<string, string>,
+  outcome: Chosen | undefined,
+): Promise<string[]> {
+  const out: string[] = [];
+  const status = field(p, "status_id");
+  out.push(
+    `## #${prose(p, "number")} (${prose(p, "id")}) ${prose(final.row, "title")}`,
+    `Author: ${prose(p, "proposer_name")} · Status: ${inline(labels.get(status) ?? status)} · State: ${prose(p, "state")}`,
+  );
+  if (outcome?.note) out.push(`Outcome: ${inline(outcomeWords(outcome))}`);
+  if (p["parent_id"]) out.push(`Amends: ${prose(p, "parent_id")}`);
+  if (p["passed_first"]) out.push(`Passed first: ${prose(p, "passed_first")}`);
+  out.push("### Final wording", `Revision ${prose(final.row, "rev")}`);
+  revisionMetadata(out, final.row);
+  out.push(...(await changedPassages(final.changes, texts)));
+  return out;
+}
+
+async function proposalRevision(row: BackupRow, changes: Change[], previous: BackupRow | undefined, texts: Texts): Promise<string[]> {
+  const out: string[] = [];
+  out.push(
+    `#### Revision ${prose(row, "rev")} · ${prose(row, "created_at")}`,
+    `${prose(row, "editor_name")} · ${prose(row, "reason")} · ${prose(row, "title")}`,
+  );
+  revisionMetadata(out, row, previous);
+  out.push(...(await changedPassages(changes, texts)));
+  return out;
+}
+
 function commentParts(comment: BackupRow): string[] {
   const out: string[] = [];
   out.push(`**${prose(comment, "author_name")}** · ${prose(comment, "created_at")}${comment["committee_only"] ? " · Committee only" : ""}`);
@@ -376,31 +475,35 @@ function commentParts(comment: BackupRow): string[] {
   return out;
 }
 
-/** Rebuild the handover from the closing rows and the close events in the backup. */
-function archivedHandover(rows: BackupRow[], setId: string, archive: CycleArchive): string {
-  const events = new Map(rows.filter((e) => e["set_id"] === setId && e["event_kind"] === "cycle-closed").map((e) => [e["proposal_id"], e]));
+/** What became of each proposal the cycle closed, by number: the note of its close, or the latest outcome an admin recorded on that close since. */
+function recordedOutcomes(events: Map<string, BackupRow>, later: BackupRow[], archive: CycleArchive): Map<number, Chosen> {
   const carries = new Map(archive.carried.map((c) => [c.from, c]));
   const outcomes = new Map<number, Chosen>();
   for (const row of archive.rows) {
     const event = events.get(row.id);
     if (!event) throw new Error("The backup is missing a cycle close event.");
     const carry = carries.get(row.number);
+    const outcome: Outcome = carry ? { kind: "carry", ratifyStatus: carry.ratifyStatus } : { kind: "close" };
+    const latest = later.filter((e) => e["target_event_id"] === event["id"]).sort((a, b) => Number(b["id"]) - Number(a["id"]))[0];
+    if (latest) {
+      outcomes.set(row.number, { outcome, note: field(latest, "note"), corrected: field(latest, "recorded_date") });
+      continue;
+    }
     const carriedNote = carry ? closeNote("", carry.number) : null;
     const suffix = carriedNote ? `; ${carriedNote.toLowerCase()}` : "";
     const note = field(event, "note");
     const recorded = note === carriedNote ? "" : suffix && note.endsWith(suffix) ? note.slice(0, -suffix.length) : note;
-    outcomes.set(row.number, {
-      outcome: carry ? { kind: "carry", ratifyStatus: carry.ratifyStatus } : { kind: "close" },
-      note: recorded,
-    });
+    outcomes.set(row.number, { outcome, note: recorded });
   }
-  return handoverMarkdown({ config: { name: archive.name, cycle: archive.previous } }, archive.rows, outcomes, archive.carried);
+  return outcomes;
 }
 
-function cycleEditions(setId: string, editions: EditionDoc[]): Record<string, string> {
+/** The set's editions but those of the cycle that followed: the archive can be downloaded again while that one is under way. */
+function cycleEditions(setId: string, following: string, editions: EditionDoc[]): Record<string, string> {
   const files: Record<string, string> = {};
-  const editionSlugs = new Set(editions.map((e) => e.slug));
-  for (const e of editions) {
+  const past = editions.filter((e) => cycleSlug(e.cycle) !== cycleSlug(following));
+  const editionSlugs = new Set(past.map((e) => e.slug));
+  for (const e of past) {
     if (e.set !== setId || !e.slug || cycleSlug(e.slug) !== e.slug) throw new Error("An edition could not be archived.");
     const views: EditionView[] = ["report", "notice"];
     if (e.composite.included && e.compositeTexts) views.push("composite");
@@ -435,6 +538,7 @@ export async function packageCycleArchive(
   const byProposal = new Map<string, Entry[]>();
   const bases = new Map<string, Blob>();
   const closeEvents = new Map<string, BackupRow>();
+  const laterOutcomes: BackupRow[] = [];
   let archive: CycleArchive | undefined;
   const recordTables: Partial<Record<BackupTable, string>> = {
     proposalRevisions: "rev",
@@ -472,17 +576,16 @@ export async function packageCycleArchive(
       const proposal = field(row, "proposal_id");
       if (Number(row.id) > Number(closeEvents.get(proposal)?.id ?? -Infinity)) {
         closeEvents.set(proposal, {
-          set_id: setId,
-          proposal_id: proposal,
           id: row.id,
-          event_kind: row.event_kind,
           note: row.note,
         });
       }
+    } else if (item.table === "statusEvents" && row.event_kind === "outcome") {
+      laterOutcomes.push({ id: row.id, target_event_id: row.target_event_id, note: row.note, recorded_date: row.recorded_date });
     }
   }
 
-  if (!archive || archive.id !== closeId || archive.cleared) throw new Error("The current cycle archive could not be verified.");
+  if (!archive || archive.id !== closeId) throw new Error("The current cycle archive could not be verified.");
   const labels = new Map(archive.statuses.map(([id, label]) => [id, label]));
   const keptOut = new Set(archive.statuses.filter(([, , out]) => out).map(([id]) => id));
   const included = new Set(archive.included);
@@ -492,6 +595,8 @@ export async function packageCycleArchive(
   };
   const load = async (entry: Entry) => JSON.parse(await entry.data.text()) as BackupRow;
   const loadBase = async (key: string) => await bases.get(key)?.text();
+  const texts = { titles, loadBase };
+  const outcomes = recordedOutcomes(closeEvents, laterOutcomes, archive);
   const numbered = proposals.map((row) => ({ number: Number(row.number), id: field(row, "id") }));
   append("# Proposals — " + inline(archive.previous));
   for (const proposal of sorted(
@@ -505,13 +610,13 @@ export async function packageCycleArchive(
     if (!final) throw new Error("The backup is missing a current revision.");
     const row = await load(final);
     const changesOf = (revision: BackupRow) => JSON.parse(field(revision, "changes_json")) as Change[];
-    append(...proposalHeading(proposal, { row, changes: changesOf(row) }, titles, labels));
+    append(...(await proposalHeading(proposal, { row, changes: changesOf(row) }, texts, labels, outcomes.get(Number(proposal.number)))));
     append("### Revisions");
     let previous: BackupRow | undefined;
     for (const entry of history) {
       signal.throwIfAborted();
       const revision = await load(entry);
-      append(...(await proposalRevision(revision, changesOf(revision), previous, titles, loadBase)));
+      append(...(await proposalRevision(revision, changesOf(revision), previous, texts)));
       previous = revision;
     }
     append("### Status and decision history");
@@ -527,10 +632,10 @@ export async function packageCycleArchive(
   const zip = await storeZipBlobs(
     {
       "backup.json": backup,
-      "handover.md": archivedHandover([...closeEvents.values()], setId, archive),
+      "handover.md": handoverMarkdown({ config: { name: archive.name, cycle: archive.previous } }, archive.rows, outcomes, archive.carried),
       "report.md": archive.report,
       "proposals.md": new Blob([...chunks, "\n"]),
-      ...cycleEditions(setId, editions),
+      ...cycleEditions(setId, archive.cycle, editions),
     },
     signal,
   );

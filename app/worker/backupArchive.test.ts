@@ -1136,7 +1136,7 @@ describe("restore", { timeout: 60_000 }, () => {
         [
           "a target on an event that is neither",
           (c: Archive) => void (find(c, "statusEvents", { id: 2 })["target_event_id"] = 1),
-          /statusEvents\[2\]: target_event_id belongs to a placement, a correction or a hold taken back/,
+          /statusEvents\[2\]: target_event_id belongs to a placement, a correction, a hold taken back or an outcome/,
         ],
       ])("is refused with %s", async (_, change, why) => {
         await refused(tampered(a, change), why);

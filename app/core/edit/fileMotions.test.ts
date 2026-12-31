@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { session } from "../session";
-import { writeRecovery } from "../state";
+import { snapshot, writeRecovery } from "../state";
 import { fileMotions } from "./fileMotions";
 import type { Motion } from "./motions";
+import type { Snapshot } from "../snapshot";
+import { sha256Hex } from "../hash";
 
 const mocks = vi.hoisted(() => ({ loadVersion: vi.fn(), checkVersion: vi.fn(), refreshSnapshot: vi.fn() }));
 vi.mock("../snapshot", async (original) => ({ ...(await original<typeof import("../snapshot")>()), ...mocks }));
@@ -126,4 +128,21 @@ it("does not send a draft after a target or session change between writes", asyn
   expect(rows[0]?.filed).toEqual({ id: "A", number: 1 });
   expect(rows[1]?.wording).toBe("Wording");
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("sends who could read the site beside the draft, and keeps it out of what the draft is recognised by", async () => {
+  const rows = rowsOf().slice(0, 1);
+  const hashes: (string | undefined)[] = [];
+  const fetch = vi.fn().mockResolvedValue(reply("A", 1));
+  vi.stubGlobal("fetch", fetch);
+  snapshot.set({ visibility: "private", sets: [] } as unknown as Snapshot);
+  await fileMotions(
+    rows,
+    bodyFor,
+    () => true,
+    (state) => !!hashes.push(state[0]!.pendingHash),
+  );
+  snapshot.set(null);
+  expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({ filingKey: "first", title: "first", expectedVisibility: "private" });
+  expect(hashes[0]).toBe(await sha256Hex(JSON.stringify({ filingKey: "first", title: "first" })));
 });

@@ -204,7 +204,7 @@ export type ConsiderationEntry = {
 export type StateEvent = {
   /** Stringified `status_events.id`: which event came last. */
   id: string;
-  event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned";
+  event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned" | "outcome";
   by: string;
   date: string;
   /** Cycle-closed only: when it was recorded, so that a comment written after it can be told from one written before. */
@@ -213,6 +213,8 @@ export type StateEvent = {
   to?: string;
   /** Hold-undone only: the `id` of the hold-over it takes back. */
   undoes?: string;
+  /** Outcome only: the `id` of the close whose outcome its note adds or puts right (SPEC §19). */
+  closes?: string;
 };
 
 /** `replyTo`: the id of the public comment this one answers; `withdrawnAt`: when its author withdrew it, its text kept in the row and the backup, and served only on a private instance (SPEC §9). */
@@ -374,7 +376,8 @@ export type EditionDoc = EditionFields & {
 export type SetSnapshot = {
   id: string;
   config: SetConfig;
-  documents: Array<{ id: string; base: { sha: string; text: string } }>;
+  /** `changed`: an import replaced an earlier text of it, which "What changed" shows (SPEC §19). */
+  documents: Array<{ id: string; base: { sha: string; text: string }; changed?: true }>;
   /** sha → an earlier adopted or parent-revision text that a bound wording needs (SPEC §5); only those. */
   baseTexts?: Record<string, string>;
   proposals: SnapProposal[];
@@ -439,6 +442,12 @@ async function published(
   return { res, apiTag: res.headers.get("etag") };
 }
 
+/** Reads a refusal to its end: a browser keeps the connection of an answer nobody read, and the refused page asks again every 30 seconds. */
+function refused(res: Response): SnapshotRefused {
+  void res.text().catch(() => {});
+  return new SnapshotRefused(res.status);
+}
+
 const snapshotTags = new WeakMap<Snapshot, string>();
 const workerSnapshots = new WeakSet<Snapshot>();
 
@@ -450,7 +459,7 @@ export async function loadSnapshot(held?: Snapshot, credentials?: RequestCredent
   const tag = held && snapshotTags.get(held);
   const { res, apiTag } = await published("/api/snapshot", "./data/snapshot.json", tag ? { "if-none-match": tag } : undefined, credentials);
   if (res.status === 304 && held && tag) return held;
-  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) throw refused(res);
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
@@ -470,6 +479,6 @@ export async function loadSnapshot(held?: Snapshot, credentials?: RequestCredent
 export async function loadVersion(): Promise<VersionInfo | null> {
   const { res } = await published("/api/version", "./data/version.json");
   // Access sending an expired session to its login, or the Worker refusing it: the caller reads the record, which then says so.
-  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) throw refused(res);
   return res.ok ? ((await res.json()) as VersionInfo) : null;
 }

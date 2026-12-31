@@ -622,6 +622,7 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   await expect(resultOf(a.page)).toContainText("Changes from #4, #8.");
   expect(occurrences(await resultOf(a.page).innerText(), "or cumulative voting")).toBe(1);
   await dialogOf(a.page).getByRole("button", { name: "Cancel" }).click();
+  await dialogOf(a.page).getByRole("button", { name: "Discard wording" }).click();
 
   // A: Rule 8 §2, where they conflict. Each version alone is clean; together they are in conflict and each can be read.
   await openRun(a.page, "special-rules", FLOOR, TIE);
@@ -795,6 +796,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await expect(inPlace).toBeVisible();
     await expect(card).toHaveCount(1);
     await inPlace.getByRole("button", { name: "Cancel" }).click();
+    // The helper typed a title and a reason, which are asked about like wording.
+    await inPlace.getByRole("button", { name: "Discard wording" }).click();
     await expect(card).toBeVisible();
     await expect(author.locator("article.doc[data-doc-id] p[data-para]:visible").filter({ hasText: asked })).toBeFocused();
     await author.goto(ideaUrl);
@@ -1954,6 +1957,7 @@ statuses:
   await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
   const done = page.getByText(/^Done: 1 proposal closed; the cycle is now 2029\. Carried forward: #\w+ as #\w+\.$/);
   await expect(done).toBeVisible();
+  await expect(page.getByText("Finished checking for updates.")).toBeVisible();
   const id = /as #(\w+)\.$/.exec((await done.textContent()) ?? "")![1]!;
 
   await page.goto(`/#/nt/p/${id}`);
@@ -1965,8 +1969,6 @@ statuses:
     await expect(page.getByRole("button", { name, exact: true, includeHidden: true })).toHaveCount(0);
 
   await page.goto("/#/nt/reports");
-  await expect(page.getByRole("heading", { name: "On an earlier text" })).toBeVisible();
-  await page.getByRole("button", { name: "Update all recommended proposals" }).click();
   await expect(page.getByRole("heading", { name: "On an earlier text" })).toHaveCount(0);
   const report = page.locator("article", { has: page.getByRole("heading", { name: `#${id} — Spanish one` }) });
   await expect(report).toContainText("Uno.");
@@ -2110,7 +2112,7 @@ statuses:
   await expect(page.getByRole("row", { name: /Incoming Chair/ })).toBeVisible();
   const handoff = await page.context().newPage();
   await handoff.goto(`/#/${set}/admin`);
-  await handoff.getByRole("button", { name: "Rules re-confirmed", exact: true }).click();
+  await handoff.getByRole("button", { name: "Confirm the rules again", exact: true }).click();
   await expect(handoff.getByText("Done: rules re-confirmed and incoming chair assigned.")).toBeVisible();
   await handoff.getByRole("button", { name: "Start another new term" }).click();
   await handoff.reload();
@@ -2801,9 +2803,10 @@ statuses:
   const set = snapshot.sets.find((s: { id: string }) => s.id === "mid");
   expect(set.config.cycle).toBe("2027");
   expect(set.proposals.map((p: { state: string; status: string }) => [p.state, p.status])).toEqual([["open", "discussing"]]);
-  expect(set.proposals[0].behind).toBeTruthy();
+  // Both changed the same word, so the run after the import leaves this one as it is; one that still fits is brought along (next test).
+  expect(set.proposals[0].behind.result).toBe("conflict");
   // The finished import leaves the step ready for another one.
-  await expect(section.getByRole("button", { name: /^Nothing changed/ })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: /^This document did not change/ })).toHaveCount(0);
   await expect(section.getByLabel("Published text, Mid Bylaws")).toHaveValue("");
   await section.getByLabel("Published text, Mid Bylaws").fill(TEXT.replace("Four.", "Fier."));
   if (await confirm.isVisible()) await confirm.check();
@@ -2876,4 +2879,58 @@ test("a member sees which item the chair's meeting is on, until it ends", async 
   await expect(chair.getByText("Before the committee now")).toHaveCount(0);
   await chair.context().close();
   await member.context().close();
+});
+
+test("a reason typed while a text is imported and the proposal brought onto it is saved without a question", async ({ page, request }) => {
+  const TEXT = "# Fin Bylaws\n\n## Article I – Name\n\nOne.\nTwo.\n\n## Article II – Dues\n\nThree.\nFour.\n";
+  const config = `v: 2
+id: fin
+name: Fin Committee
+short: FIN
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Fin Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": TEXT } })).status()).toBe(201);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'fin', 'chair')`);
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+    set: "fin",
+    title: "Spanish four",
+    sections: [{ heading: "Justification", text: "The first reason." }],
+    changes: [{ doc: "bylaws", baseSha: sha(TEXT), text: TEXT.replace("Four.", "Cuatro.") }],
+  });
+  expect(filed.status()).toBe(201);
+  const { number, id } = await filed.json();
+  await as(page, ADMIN_EMAIL);
+  await page.goto(`/#/fin/p/${id}`);
+  await (await railAction(page, "Edit")).click();
+  const dialog = page.getByRole("dialog", { name: `Edit #${id}` });
+  await dialog.getByLabel("Why?").fill("The reason I came to write.");
+
+  const next = TEXT.replace("One.", "Uno.");
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-document", {
+    set: "fin",
+    doc: "bylaws",
+    expectedSha: sha(TEXT),
+    text: next,
+  });
+  expect(imported.status()).toBe(201);
+  expect((await post(request, ADMIN_EMAIL, `/api/proposal/${number}/rebase`, { set: "fin", expectedRev: 1 })).status()).toBe(201);
+
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect(dialog).toHaveCount(0);
+  const read = async () => {
+    const snapshot = await (await page.request.get("/api/snapshot")).json();
+    return snapshot.sets.find((s: { id: string }) => s.id === "fin").proposals[0];
+  };
+  await expect.poll(async () => JSON.stringify((await read()).body)).toContain("The reason I came to write.");
+  const p = await read();
+  expect([p.revision, p.behind]).toEqual([3, undefined]);
+  expect(JSON.stringify(p.edits)).toContain("Cuatro.");
 });

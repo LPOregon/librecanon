@@ -545,7 +545,9 @@
 
 <section class="no-print" aria-label="Suggested wording (committee only)">
   <h2 id="proposal-suggestions" tabindex="-1" bind:this={heading}>
-    Suggested wording{record.suggestions.length ? ` (${record.suggestions.length})` : ""}{unseen ? ` · ${unseen} new` : ""}
+    {"ideaId" in target && record.idea?.draft.changes.length ? "Other suggested wording" : "Suggested wording"}{record.suggestions.length
+      ? ` (${record.suggestions.length})`
+      : ""}{unseen ? ` · ${unseen} new` : ""}
   </h2>
   {#if success}<p role="status">{success}</p>{/if}
   <!-- Decided, with nothing suggested and nothing to press: the heading alone says so. -->
@@ -573,7 +575,8 @@
         {:else if suggestion.disposition === "recorded"}
           · Used in the wording {suggestion.reviewedBy} recorded as revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "accepted"}
-          · Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}
+          · Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}{#if suggestion.rewordedRev}{" "}· Reworded since, in
+            revision {suggestion.rewordedRev}{/if}
         {:else if stands(suggestion)}
           · Accepted
         {:else if suggestion.disposition === "dismissed"}

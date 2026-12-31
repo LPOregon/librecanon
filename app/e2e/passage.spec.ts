@@ -45,7 +45,9 @@ test("offers the proposals that change a passage; an untouched passage drafts as
   for (const id of ["3", "4.0", "4.1", "4.2", "4.3", "4.4", "6", "3a"]) await expect(tick(group, id)).not.toBeChecked();
   await expect(tick(group, "2")).toHaveCount(0);
   await expect(field(dialog)).toHaveValue(LINES.slice(244, 249).join(" "));
+  // The title and reason `openPropose` types are asked about.
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByRole("button", { name: "Discard wording" }).click();
   const quiet = await openPropose(page, L161);
   await expect(quiet.getByText("No other proposal changes this passage.")).toBeVisible();
   await expect(quiet.getByRole("checkbox", { name: /^Select #/ })).toHaveCount(0);
@@ -153,7 +155,13 @@ test("typing is kept when the selection changes; replacing it is a choice", asyn
   await dialog.getByRole("button", { name: "Replace my wording" }).click();
   await expect(field(dialog)).not.toHaveValue(/Extra sentence\./);
   await expect(field(dialog)).toHaveValue(has(P42[0]![2][0]!));
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")))).toEqual([]);
+  // What is kept is the title and the reason typed beside it.
+  const kept = await page.evaluate(() =>
+    Object.entries(localStorage).flatMap(([k, v]) => (k.startsWith("librecanon/draft/") ? [String(v)] : [])),
+  );
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toContain("Filed from the text");
+  expect(kept[0]).not.toContain("Extra sentence.");
 });
 
 test("selection, choices and typing make no request and leave the hash alone", async ({ page }) => {
@@ -1133,9 +1141,9 @@ test("a confirmed refusal ends the shared view and keeps the typed wording on th
   await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
   live.refuse = true;
   await page.clock.runFor(10_000);
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toBeVisible();
   // The editor that held focus is gone: focus starts on the heading, not the page body.
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toBeFocused();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.body.innerText.includes("Each nominee for public office"))).toBe(false);
 });
@@ -1155,13 +1163,13 @@ test("an expired session that Access redirects to its login ends the shared view
   await field(dialog).fill(typed);
   redirect = true;
   await page.clock.runFor(10_000);
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toBeFocused();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.body.innerText.includes("Each nominee for public office"))).toBe(false);
 
   redirect = false;
   await page.getByRole("button", { name: "Sign in" }).first().click();
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toHaveCount(0);
   await selectSentence(page, L245);
   await fullEditor(page);
   await expect(field(dialog)).toHaveValue(typed);
@@ -1204,7 +1212,7 @@ test("a target revised while the editor is open stops Save, writes nothing, and 
   const typed = await field(dialog).inputValue();
   Object.assign(live, { bump: 1, target: true });
   await page.clock.runFor(10_000);
-  await expect(dialog.getByText("The text changed after you selected this passage.")).toBeVisible();
+  await expect(dialog.getByText("#4.2 changed while you were typing.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Amend #4.2", exact: true })).toBeDisabled();
   await expect(field(dialog)).toHaveValue(typed);
   expect(sent).toHaveLength(0);
@@ -1218,11 +1226,11 @@ test("the access-ended screen's Sign in is a working control", async ({ page }) 
   await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
   live.refuse = true;
   await page.clock.runFor(10_000);
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toBeVisible();
   // Access still knows the person: signing in again runs in place and reads the record again.
   live.refuse = false;
   await page.getByRole("button", { name: "Sign in" }).first().click();
-  await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "You cannot read this committee’s record right now." })).toHaveCount(0);
   await expect(page.locator(".doc").first()).toBeVisible();
 });
 

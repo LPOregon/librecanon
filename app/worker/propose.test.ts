@@ -579,6 +579,155 @@ describe("POST /api/proposal/<n>/edit", () => {
     expect(await json(await edit(1))).toEqual({ error: "stale-base" });
   });
 
+  describe("with the wording it already has, once the adopted text has moved", () => {
+    const MOVED = BASE.replace("Two.", "Zwei.");
+    const same = async () => ({ title: "Clearer", changes: [await change("bylaws", BASE.replace("One.", "Uno."))] });
+    const move = () => setDocument(t.db, "birthday-party", "bylaws", MOVED);
+    const stored = (rev: number, id = "A") =>
+      one<{ title: string; sections_json: string; changes_json: string }>(
+        "SELECT title, sections_json, changes_json FROM proposal_revisions WHERE proposal_id = ? AND rev = ?",
+        id,
+        rev,
+      );
+
+    it("saves the title and reason, and keeps the stored wording on the text it was written on", async () => {
+      await made();
+      await move();
+      const res = await edit(1, await same());
+      expect(res.status, await res.clone().text()).toBe(201);
+      const [first, second] = [await stored(1), await stored(2)];
+      expect(second).toMatchObject({ title: "Clearer", changes_json: first.changes_json });
+      expect(second.sections_json).toContain("Better.");
+      expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!).toMatchObject({ wordingRevision: 1, behind: { result: "rebased" } });
+    });
+
+    it("saves it too when the text moves between the check and the save", async () => {
+      await made();
+      const res = await edit(1, await same(), PAT, deps({ db: afterBatch(t.db, 2, move) }));
+      expect(res.status, await res.clone().text()).toBe(201);
+      expect((await stored(2)).changes_json).toBe((await stored(1)).changes_json);
+    });
+
+    it("takes an edit that sends no wording as one that touched none: title and reason saved, the stored wording as it is", async () => {
+      await made();
+      await move();
+      const res = await edit(1, { title: "Clearer", changes: undefined });
+      expect(res.status, await res.clone().text()).toBe(201);
+      const [first, second] = [await stored(1), await stored(2)];
+      expect(second).toMatchObject({ title: "Clearer", changes_json: first.changes_json });
+      expect(second.sections_json).toContain("Better.");
+      const now = (await assembleSnapshot(t.db)).sets[0]!.proposals[0]!;
+      expect(now).toMatchObject({ wordingRevision: 1, behind: { result: "rebased" } });
+    });
+
+    it("keeps the blanks of the stored wording when an edit sends neither wording nor blanks", async () => {
+      await seed();
+      const blanks = { n: { label: "Number", candidates: ["two"] } };
+      expect((await propose({ blanks, changes: [await change("bylaws", BASE.replace("One.", "[[n]]."))] })).status).toBe(201);
+      expect((await edit(1, { title: "Clearer", changes: undefined, blanks: undefined })).status).toBe(201);
+      const [first, second] = [await stored(1), await stored(2)];
+      expect(second.changes_json).toBe(first.changes_json);
+      expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!).toMatchObject({
+        blanks: { n: { candidates: ["two"] } },
+        wordingRevision: 1,
+      });
+    });
+
+    it("saves it while the vote on an amendment is open, and still refuses changed wording", async () => {
+      await made();
+      const parentText = BASE.replace("One.", "Uno.");
+      expect(
+        (await propose({ parent: 1, changes: [await change("bylaws", parentText.replace("Two.", "Dos."), parentText)] }, LEE)).status,
+      ).toBe(201);
+      await move();
+      await lockIt("A.a1", "considering");
+      const placed = await change("bylaws", MOVED.replace("One.", "Uno."), MOVED);
+      expect(await json(await edit(1, { changes: [placed] }))).toEqual({ error: "amendment-pending" });
+      expect(await json(await edit(1, { changes: [await change("bylaws", BASE.replace("One.", "Eins."))] }))).toEqual({
+        error: "amendment-pending",
+      });
+      expect(await count("proposal_revisions")).toBe(2);
+      expect((await edit(1, { changes: undefined })).status).toBe(201);
+    });
+
+    it("does not count wording kept as it is against the line limit, and does count what changed", async () => {
+      const long = BASE + "Line.\n".repeat(300);
+      await seed();
+      await setDocument(t.db, "birthday-party", "bylaws", long);
+      expect((await propose({ changes: [await change("bylaws", long.replace("One.", "Uno."), long)] })).status).toBe(201);
+      await setDocument(t.db, "birthday-party", "bylaws", BASE);
+      expect((await edit(1, { changes: undefined })).status).toBe(201);
+      const over = await edit(1, { expectedRev: 2, changes: [await change("bylaws", long.replace("One.", "Eins."))] });
+      expect([over.status, await json(over)]).toEqual([413, { error: "too-many-lines" }]);
+    });
+
+    it("writes the stored wording, not what else was sent with it", async () => {
+      await made();
+      const { changes, ...rest } = await same();
+      await edit(1, { ...rest, changes: [...changes, await change("rules", RULES, RULES)] });
+      expect((await stored(2)).changes_json).toBe((await stored(1)).changes_json);
+    });
+
+    it("takes the same words written on the new text as a change, which brings it current", async () => {
+      await made();
+      const next = BASE.replace("One.", "Un.");
+      await setDocument(t.db, "birthday-party", "bylaws", next);
+      const res = await edit(1, { changes: [await change("bylaws", BASE.replace("One.", "Uno."), next)] });
+      expect(res.status, await res.clone().text()).toBe(201);
+      expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.behind).toBeUndefined();
+    });
+
+    it("still refuses a document the set does not have", async () => {
+      await made();
+      await move();
+      const { changes, ...rest } = await same();
+      const sent = { ...rest, changes: [...changes, await change("ghost", RULES, RULES)] };
+      expect(await json(await edit(1, sent))).toEqual({ error: "unknown-document" });
+      expect(await count("proposal_revisions")).toBe(1);
+    });
+
+    it("still refuses an amendment whose parent is closed, before the check or just after it", async () => {
+      await made();
+      const parentText = BASE.replace("One.", "Uno.");
+      const own = await change("bylaws", parentText.replace("Two.", "Dos."), parentText);
+      expect((await propose({ parent: 1, changes: [own] }, LEE)).status).toBe(201);
+      await move();
+      const close = () => setState("A", "withdrawn");
+      const send = (d?: WriteDeps) => edit(2, { changes: [own] }, LEE, d);
+      expect(await json(await send(deps({ db: afterBatch(t.db, 2, close) })))).toEqual({ error: "parent-closed" });
+      expect(await json(await send())).toEqual({ error: "parent-closed" });
+      await setState("A", "open");
+      expect((await send()).status).toBe(201);
+    });
+
+    it("still refuses it while its vote is open", async () => {
+      await made();
+      await move();
+      await lockIt("A", "considering");
+      expect(await json(await edit(1, await same()))).toEqual({ error: "locked" });
+      expect(await count("proposal_revisions")).toBe(1);
+    });
+  });
+
+  it("drops the blank lines at the end of wording proposed or edited, unless the text it is written on ends in one", async () => {
+    await seed();
+    const text = async (rev: number, id = "A") =>
+      (
+        JSON.parse(
+          (await one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE proposal_id = ? AND rev = ?", id, rev)).c,
+        ) as Array<{ text: string }>
+      )[0]!.text;
+    const uno = BASE.replace("One.", "Uno.");
+    expect((await propose({ changes: [await change("bylaws", uno + "\n")] })).status).toBe(201);
+    expect(await text(1)).toBe(uno);
+    await edit(1, { changes: [await change("bylaws", BASE + "Three.\n  \n")] });
+    expect(await text(2)).toBe(BASE + "Three.\n");
+    const blank = BASE + "\n";
+    await setDocument(t.db, "birthday-party", "bylaws", blank);
+    expect((await propose({ changes: [await change("bylaws", uno + "\n", blank)] })).status).toBe(201);
+    expect(await text(1, "B")).toBe(uno + "\n");
+  });
+
   it("saves a proposal that was behind, written on the new base, which brings it current", async () => {
     await made();
     const next = BASE.replace("Two.", "Zwei.");
@@ -647,8 +796,7 @@ describe("POST /api/proposal/<n>/edit", () => {
 
     it("refuses new wording when the amendment's vote opens just after the check", async () => {
       await amended();
-      // The 2nd batch reads the texts it is written on, after the check for amendments.
-      await refused(await reworded(deps({ db: afterBatch(t.db, 2, () => lockIt("A.a1", "considering")) })));
+      await refused(await reworded(deps({ db: afterRead(AFTER_CASCADE_READ, () => lockIt("A.a1", "considering")) })));
     });
 
     it("takes a new title and explanation on the same wording", async () => {

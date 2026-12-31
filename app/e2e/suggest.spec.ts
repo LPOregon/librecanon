@@ -185,7 +185,8 @@ test("typing on someone else's proposal sends its author one suggestion, for the
   await toText(page);
   await typeOn7(page);
   await expect(page.getByText("You are typing on Wren Ashby's wording in #7.")).toBeVisible();
-  await expect(card(page)).toContainText("Only people on the committee will see this. Wren Ashby can accept it into #7 or decline it.");
+  await expect(card(page)).toContainText("This goes to Wren Ashby as suggested wording. #7 changes only if they accept it.");
+  await expect(card(page)).toContainText("Only people on the committee will see this.");
   await expect(send(page)).toBeDisabled();
   await retype(page, "Ten days", "Twenty days");
   expect(sent).toHaveLength(0);
@@ -822,7 +823,7 @@ test("when the author can no longer answer, the chair does", async ({ page, cont
   nat.state.proposer = null;
   await toText(page);
   await typeOn7(page);
-  await expect(card(page)).toContainText("The chair can accept it into #7 or decline it.");
+  await expect(card(page)).toContainText("This goes to the chair as suggested wording.");
   await expect(card(page).getByRole("button", { name: "Suggest to the chair" })).toBeVisible();
   const other = await context.newPage();
   const jon = await start(other, MEMBER);
@@ -1011,7 +1012,7 @@ test("an amendment offered from the proposal's page in drafting is filed", async
   await page.getByRole("dialog", { name: "Review amendment wording" }).getByRole("button", { name: "Prepare amendment" }).click();
   const file = page.getByRole("button", { name: "Amend #7", exact: true });
   await expect(file).toBeEnabled();
-  await expect(page.getByText(/The text changed after you selected/)).toHaveCount(0);
+  await expect(page.getByText(/changed while you were typing/)).toHaveCount(0);
   await file.click();
   await expect.poll(() => posts.filter((s) => s.path === "/api/propose").length).toBe(1);
   expect(posts.find((s) => s.path === "/api/propose")!.body).toMatchObject({ parent: 15, suggestionOffer: { suggestionId: "s1" } });
@@ -1275,7 +1276,7 @@ test("filing a suggested wording from its page says so in a toast, not in a bann
   await page.goto("/#/birthday-party/idea/11111111-1111-4111-8111-111111111111");
   // Buttons stand clear of the box above them and the heading below.
   await clear(page.locator("form textarea"), page.getByRole("button", { name: "Post reply" }));
-  await clear(page.getByRole("button", { name: "Post reply" }), page.getByRole("heading", { name: "Wording to file as a proposal" }));
+  await clear(page.getByRole("button", { name: "File proposal" }), page.getByRole("heading", { name: "Replies" }));
   await page.getByRole("button", { name: "File proposal" }).click();
   const sheet = page.getByRole("dialog", { name: "File proposal" });
   await sheet.getByLabel("Title").fill("A larger quorum");

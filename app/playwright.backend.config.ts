@@ -8,7 +8,12 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI, // a committed .only must fail CI, not run one spec
   reporter: "list",
-  use: { baseURL: "http://127.0.0.1:8788", trace: "retain-on-failure" },
+  use: {
+    // A step that waits for what never comes names itself, instead of running out the test.
+    actionTimeout: 20_000,
+    baseURL: "http://127.0.0.1:8788",
+    trace: "retain-on-failure",
+  },
   webServer: [
     {
       command: "node e2e/backend/access-stub.mjs",

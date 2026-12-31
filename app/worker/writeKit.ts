@@ -43,6 +43,8 @@ export type Ctx = {
   now: string;
   route?: string;
   queries?: () => number;
+  /** The visibility the form showed, when it says: held through the write (SPEC §9). */
+  shown?: string;
 };
 /** `admin`: only an admin may call the route, or whoever `founder` lets through on a founding grant (its handler decides what). Others are refused before the body is read. */
 /** `unmetered`: an admin's calls are not counted against the per-person limit, for the repeated steps of a backup transfer (SPEC §10). */
@@ -92,7 +94,7 @@ export const sameWording = async (db: D1, set: string, id: string, rev: number, 
   (rev < current &&
     (await db
       .prepare(
-        "SELECT 1 AS ok FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev > ? AND rev <= ? AND reason <> 'relate' LIMIT 1",
+        "SELECT 1 AS ok FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev > ? AND rev <= ? AND reason NOT IN ('relate', 'title') LIMIT 1",
       )
       .bind(set, id, rev, current)
       .first()) === null);

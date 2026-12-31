@@ -10,7 +10,15 @@ import { PROPOSAL_ID } from "./ids";
 import { mentionsIn, mentionToast, type Person as Named } from "./mentions";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
-import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, unconfirmedWrite, writeRecovery } from "./state";
+import {
+  accessRefused,
+  checkWriteRecord,
+  readPassively,
+  refreshSnapshot,
+  setPrivateRecovery,
+  unconfirmedWrite,
+  writeRecovery,
+} from "./state";
 import { session, sessionEpoch } from "./session";
 import { SnapshotRefused } from "./snapshotRefused";
 
@@ -430,7 +438,10 @@ const WORDS: Record<string, string> = {
   "suggestion-reviewed": "This suggestion has already been reviewed.",
   "text-unchanged": "The proposed wording is unchanged.",
   "filing-key-used": "This draft has a filing on record with different wording or details. Check the record before proceeding.",
-  "visibility-changed": "Who can read filed proposals changed. Review the audience before filing.",
+  "visibility-changed": "Who can read this site has changed. Check who will see this, then send it again.",
+  "not-closed": "Its cycle has not closed, so it has no outcome yet.",
+  "vote-open": "The title can be changed once the vote is closed.",
+  "settings-changed": "These settings changed since this page was read. Reload the page, then make your change again.",
 
   "third-degree":
     "The app supports two levels of amendment. Amend the proposal or its first-level amendment instead, or ask the chair to record agreed wording.",
@@ -647,6 +658,8 @@ export async function saveWrite(
   if (stale()) return signedOutMeanwhile;
   if (!out.ok) {
     writeRecovery.set(null);
+    // The form showed an audience that is no longer true: read the record now, so the line is right before the next press.
+    if (out.refusal.error === "visibility-changed") void readPassively().catch(() => {});
     return { kind: "refused", refusal: out.refusal };
   }
   try {

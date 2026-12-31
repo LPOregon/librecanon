@@ -31,6 +31,12 @@ describe("pastedWording", () => {
     expect(pastedWording("board ")).toBe("board ");
     expect(pastedWording(" shall vote")).toBe(" shall vote");
   });
+  it("keeps the space that parts a pasted sentence from the one before it, whatever line breaks follow", () => {
+    expect(pastedWording(" Bikes count too.\n")).toBe(" Bikes count too.");
+    expect(pastedWording("  Bikes count too.\nSo do scooters. ")).toBe(" Bikes count too.\n\nSo do scooters. ");
+    expect(pastedWording("Bikes count too.\r\n\r\n")).toBe("Bikes count too.");
+    expect(pastedWording(" \n ")).toBe("");
+  });
   it("removes bidi marks and soft hyphens", () => {
     expect(pastedWording("a\u200Eb\u200Fc\u061Cd\u00ADe")).toBe("abcde");
   });
