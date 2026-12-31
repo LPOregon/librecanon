@@ -11,6 +11,7 @@
     unseenComments,
     updatedSince,
   } from "../../core/proposalActivity";
+  import { recordStart } from "../../core/news";
   import { mayComment, mayPropose, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
   import { unsentList } from "../../core/unsentList";
@@ -21,14 +22,18 @@
   import NewProposal from "./NewProposal.svelte";
   import Ranking from "./Ranking.svelte";
   import ReportOrder from "./ReportOrder.svelte";
-  import { conflictMap, conflictsWith, packageList, standingOf } from "../../core/report";
+  import { conflictMap, conflictsWith, standingOf } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { asksAdoption, isDecided, placementOf, standingDecision, voteOpen } from "../../core/decision";
+  import { nextMeeting, nextMeetingText } from "../../core/nextMeeting";
+  import { carriedOverWords, closedChip, closedHeading, closedRowWords } from "../../core/closedYear";
+  import { passageMates } from "../../core/passageMates";
+  import { leftSelectionWords, rivalStanding } from "../../core/listWords";
   import { hashFor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
   import { ownParent } from "../../core/edit/draft";
-  import { fmtDate, fmtLocalDate, recordHeader, upcomingConvention } from "../../core/format";
+  import { fmtDate, fmtLocalDate, goToLine, recordHeader } from "../../core/format";
   import { installPageRules } from "../print";
   import Markdown from "../Markdown.svelte";
   import {
@@ -49,19 +54,27 @@
   } from "../../core/state";
   import { blankWords } from "../../core/redline";
   import {
+    amendmentsToDecide,
+    carriedFrom,
     closedWith,
     closedWording,
     differsFromRecommended,
+    heldNow,
     heldOver,
     heldWords,
+    inParent,
+    inParentChip,
     latestRecorded,
-    onForNextCall,
+    reportItems,
+    statusCount,
   } from "../../core/proposalView";
   import { isNoChange, NO_CHANGE_ASK, ruleFor } from "../../core/minority";
   import {
     cycleProposals,
     cyclesOf,
     behindMark,
+    competingIds,
+    decidedAgainst,
     selectableIds,
     isWithdrawn,
     NO_PACKAGE,
@@ -76,13 +89,14 @@
   import ChoicePicker from "../ChoicePicker.svelte";
   import Redline from "../Redline.svelte";
   import Icon from "../Icon.svelte";
-  import IdChip from "../IdChip.svelte";
   import ProcBadge from "../ProcBadge.svelte";
+  import StartMeeting from "../StartMeeting.svelte";
   import StatusChip from "../StatusChip.svelte";
+  import { itemNow } from "../meeting";
   import Toast from "../Toast.svelte";
 
   type TouchedDoc = { docId: string; touched: Touched[] };
-  type RowItem = { p: SnapProposal; child: boolean };
+  type RowItem = { p: SnapProposal; child: boolean; note?: string | undefined };
 
   function touchedOf(set: SetSnapshot, linesByDoc: Map<string, string[]>, p: SnapProposal): TouchedDoc[] {
     const out: TouchedDoc[] = [];
@@ -158,9 +172,22 @@
     navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next), ...(pending && { filter: "pending" as const }) }, "replace");
   // A selection naming a proposal that cannot be selected (withdrawn, decided against, closed) drops it and cleans the URL in place
   // (SPEC §5, §8); for a withdrawn one Combined says so in words.
+  // What was dropped is said once, in the selection bar, until the reader next changes the selection.
+  let dropped = $state<{ set: string; words: string }>();
+  const left = $derived(dropped?.set === set.id ? dropped.words : "");
+  const choose = (next: string[]) => {
+    dropped = undefined;
+    pick(next);
+  };
   $effect(() => {
     const kept = selectableIds(set, sel.ids);
-    if (kept.length < sel.ids.length) pick(kept);
+    if (kept.length === sel.ids.length) return;
+    const words = leftSelectionWords(
+      set,
+      sel.ids.filter((id) => !kept.includes(id)),
+    );
+    untrack(() => (dropped = { set: set.id, words }));
+    pick(kept);
   });
   const selectable = $derived(
     new Set(
@@ -175,11 +202,11 @@
     const next = new Set(ids);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    pick(set.proposals.map((p) => p.id).filter((pid) => next.has(pid)));
+    choose(set.proposals.map((p) => p.id).filter((pid) => next.has(pid)));
   };
   const recommendedIds = $derived(packageIds(set));
-  const selectPackage = () => pick(recommendedIds);
-  const clearSelection = () => pick([]);
+  const selectPackage = () => choose(recommendedIds);
+  const clearSelection = () => choose([]);
   const hasPackage = $derived(recommendedIds.length > 0);
   let search: HTMLInputElement | undefined = $state();
   /** The box was given focus with its text selected: the reader's first click on it keeps the selection, as a first click does. */
@@ -191,12 +218,14 @@
     handed = true;
   };
   const clearFilters = () => showAndSearch({ filter: "all", query: "", section: "" });
-  // The place Reports prints as "Report item N", said on the row once the committee has set an order.
-  const reportItems = $derived(
-    new Map(
-      Array.isArray(set.config.report_order) && set.config.report_order.length > 0 ? packageList(set).map((p, i) => [p.id, i + 1]) : [],
-    ),
-  );
+  // The place Reports prints as "Report item N", said on a row the saved order names.
+  const itemNumbers = $derived(reportItems(set));
+  const byId = $derived(new Map(set.proposals.map((p) => [p.id, p])));
+  // The reader's own day, as the date fields read it.
+  const today = () => new Date().toLocaleDateString("en-CA");
+  // "Next meeting": the agenda a meeting started now would have, and what is held over past it.
+  const meeting = $derived(nextMeeting(set, today(), $snapshot ?? undefined));
+  const laterOf = (from: SnapProposal[]) => meeting.later.filter((x) => from.includes(x.p));
   const toggleFilter = (id: string) => show({ filter: filter === id ? "all" : id });
 
   // Touched articles for every proposal, once per set: filters never recompute them.
@@ -223,6 +252,8 @@
   };
   const sectionLabel = (key: string): string => {
     if (key === "—") return "No text changes";
+    if (key === "@next") return "Next meeting";
+    if (key === "@later") return "Held over to a later day";
     if (key.startsWith("@")) return key === "@" ? "Decided" : `Decided ${fmtDate(key.slice(1))}`;
     const title = set.config.documents.find((d) => d.id === key.split("|")[0])?.title;
     return set.config.documents.length > 1 && title ? `${title} · ${headOf(key)}` : headOf(key);
@@ -288,17 +319,13 @@
           : f === DECIDED
             ? from.filter((p) => p.state === "open" && isDecided(set, p))
             : f === NEXT_CALL
-              ? from.filter((p) => onForNextCall(set, p))
+              ? meeting.items.filter((p) => from.includes(p)) // in the agenda's order
               : f === UPDATED
                 ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
                 : visibleProposals(from, f);
   // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
   // Where undecided proposals go next (SPEC §8): the same date the proposal page shows, absent once it has passed.
-  const convention = $derived.by(() => {
-    const conv = upcomingConvention(set.config);
-    if (!conv) return "";
-    return `The committee’s recommendations go to ${conv.name} on ${fmtDate(conv.date)}.`;
-  });
+  const convention = $derived(goToLine(set.config));
   const me = $derived($session);
   // Read again when the editor closes: a Discard deletes its draft as it closes, after the page last read them.
   let draftsRead = $state(0);
@@ -311,7 +338,7 @@
     [AWAITING_DECISION, "Awaiting decision"],
     [AWAITING_PICKUP, "Not yet taken up"],
     [MINE, "Mine"],
-    [NEXT_CALL, "Next call"],
+    [NEXT_CALL, "Next meeting"],
     [DECIDED, "Decided"],
     [UPDATED, "Updated"],
     ["withdrawn", "Withdrawn"],
@@ -323,10 +350,13 @@
     return new Set<string>();
   });
   const chips = $derived(
-    CHIPS.map(([id, label]) => ({ id, label, n: countOf(id) })).filter(({ id, n }) => {
-      if (n > 0) drawn.add(id);
-      return filter === id || drawn.has(id);
-    }),
+    // "Next meeting" is there also when everything is held over past it: `also` are the rows under its second heading.
+    CHIPS.map(([id, label]) => ({ id, label, n: countOf(id), also: id === NEXT_CALL ? laterOf(counted).length : 0 })).filter(
+      ({ id, n, also }) => {
+        if (n + also > 0) drawn.add(id);
+        return filter === id || drawn.has(id);
+      },
+    ),
   );
   // Proposals per article under the current status and search, counted once rather than per option.
   const perSection = $derived.by(() => {
@@ -343,15 +373,16 @@
   const filterName = $derived(CHIPS.find(([id]) => id === filter)?.[1] ?? filter);
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
-    const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter
-    if (shown.length > top) parts.push(plural(shown.length - top, "amendment"));
+    // Under a search the line counts against the whole list, so "0 of 6" never contradicts "All 6"; else it counts what is listed.
+    const parts = needle
+      ? [`${shown.length} of ${countable.length} ${rowsWord} ${shown.length === 1 ? "matches" : "match"} “${view.query.trim()}”`]
+      : [plural(top, "proposal"), ...(shown.length > top ? [plural(shown.length - top, "amendment")] : [])];
     // A filter that is still on says so, with the "All" chip's count, so "0 proposals" never contradicts "All 26".
-    if (filter !== "all") parts.push(`${filterName} only (${countOf("all")} in all, amendments counted)`);
+    if (filter !== "all") parts.push(needle ? `${filterName} only` : `${filterName} only (${countOf("all")} in all, amendments counted)`);
     // Counted over the rows listed, so each figure agrees with what the filter leaves on screen.
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
-      const n = visibleProposals(shown, s.id).length;
-      if (n > 0) parts.push(`${n} ${s.label.toLowerCase()}`);
+      if (visibleProposals(shown, s.id).length > 0) parts.push(statusCount(set, shown, s));
     }
     const removed = shown.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
     if (removed > 0) parts.push(`${removed} removed from report`);
@@ -359,7 +390,7 @@
     if (inConflict > 0) parts.push(`${inConflict} in conflict`);
     return parts.join(" · ");
   });
-  /** Proposals this browser opened before whose revision, status or comment count has changed since (SPEC §10). */
+  /** Proposals this browser has seen whose revision, status or comment count has changed since (SPEC §10). */
   const isUpdated = (p: SnapProposal) => {
     void $activityChanged;
     return updatedSince(readActivity(owner, set.id, p.number), p);
@@ -367,6 +398,7 @@
   const updatedCount = $derived(scoped.filter(isUpdated).length);
 
   const shown = $derived(filtered(filter));
+  const later = $derived(filter === NEXT_CALL ? laterOf(scoped) : []);
   // Under Decided nothing nests: an amendment sits under the date of its own decision, not its proposal's.
   const shownIds = $derived(new Set(filter === DECIDED ? [] : shown.map((p) => p.id)));
 
@@ -385,18 +417,27 @@
   // on a call, which item the committee last acted on. Derived from the record; nothing new is written.
   const latest = $derived(latestRecorded(set, inView));
 
-  async function copyDecisions(key: string, rows: RowItem[]) {
-    const lines = rows.map(({ p }) => `#${p.id} ${p.title} — ${statusChipOf(set, p).def?.label ?? p.status}`);
+  async function copy(text: string, done: string) {
     try {
-      await navigator.clipboard.writeText([sectionLabel(key), ...lines].join("\n"));
-      copyNote = `Copied ${sectionLabel(key)}.`;
+      await navigator.clipboard.writeText(text);
+      copyNote = done;
     } catch {
       copyNote = "Could not copy the list. Allow clipboard access and try again.";
     }
   }
+  const copyDecisions = (key: string, rows: RowItem[]) => {
+    const lines = rows.map(({ p }) => `#${p.id} ${p.title} — ${statusChipOf(set, p).def?.label ?? p.status}`);
+    return copy([sectionLabel(key), ...lines].join("\n"), `Copied ${sectionLabel(key)}.`);
+  };
 
   // Group top-level rows by the chosen article, else the first one touched, in document order; under Decided, by decision date.
-  const groups = $derived.by(() => {
+  const groups = $derived.by((): Array<{ key: string; rows: RowItem[] }> => {
+    // The agenda keeps its own order: nothing is regrouped or nested.
+    if (filter === NEXT_CALL)
+      return [
+        { key: "@next", rows: shown.map((p) => ({ p, child: false })) },
+        { key: "@later", rows: later.map(({ p, note }) => ({ p, child: false, note })) },
+      ].filter((g) => g.rows.length > 0);
     const order: string[] = [];
     const members = new Map<string, RowItem[]>();
     const walk = (p: SnapProposal, child: boolean, into: RowItem[]) => {
@@ -432,6 +473,14 @@
     return () => {
       alive = false;
     };
+  });
+  // Where this reader starts from is recorded on the list too, so a first visit that begins here counts (SPEC §9).
+  $effect(() => {
+    const who = $session;
+    const seenBy = owner;
+    const current = set;
+    if (!who || !seenBy) return;
+    untrack(() => recordStart(seenBy, current, { name: who.name, role: who.roles[current.id] }));
   });
   let toaster = $state<Toast>();
   const liveRecord = $derived(isWorkerSnapshot($snapshot));
@@ -529,17 +578,19 @@
     const commentIds = live.flatMap((comment) => (comment.id === undefined ? [] : [comment.id]));
     const children = set.proposals.filter((p) => p.parentId === proposal.id && !isWithdrawn(p)).map((p) => p.number);
     const wording = proposal.wordingRevision ?? proposal.revision;
+    // Only one still to decide is news as a new amendment (SPEC §5).
+    const toDecide = amendmentsToDecide(set, proposal).map((p) => p.number);
     return {
       wording: seen.wording !== undefined && seen.wording < wording ? wording : undefined,
       comments: activityLabel("comment", live.length, commentIds.length === live.length ? unseenComments(live, seen.comments).length : 0),
       suggestions:
         suggestionIds && activityLabel("suggested wording", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
-      amendments: activityLabel("amendment", children.length, unseenItems(children, seen.amendments).length),
+      amendments: activityLabel("amendment", children.length, unseenItems(toDecide, seen.amendments).length),
     };
   }
 
   const checked = $derived(new Set(ids));
-  const unlisted = $derived(ids.filter((id) => !shown.some((p) => p.id === id)).length);
+  const unlisted = $derived(ids.filter((id) => !shown.some((p) => p.id === id) && !later.some((x) => x.p.id === id)).length);
   // Print is the reading packet: the ticked proposals if any are ticked, else the whole list as filtered and grouped on screen (so Decided prints by date); ticked ones print by section in document order.
   const packet = $derived.by(() => {
     if (ids.length === 0) return groups.map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
@@ -565,23 +616,44 @@
     ),
   );
   const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel }));
+
+  /** "/" goes to the search box from anywhere on the screen but a field or a dialog. */
+  function searchKey(event: KeyboardEvent) {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+    const field = "select, textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=button])";
+    if ((event.target as Element | null)?.closest?.(field) || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    search?.focus();
+  }
 </script>
 
-{#snippet row(p: SnapProposal, child: boolean)}
+{#snippet row({ p, child, note }: RowItem)}
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
   {@const { def, entry, placement } = statusChipOf(set, p)}
   {@const withdrawn = isWithdrawn(p)}
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
-  {@const behind = behindMark(set, p)}
-  {@const location = touchedText || (isNoChange(p) ? NO_CHANGE_ASK : behind || p.state === "closed" ? "" : "No changes")}
+  {@const mark = behindMark(set, p)}
+  <!-- Its words are in its parent: the chip says so, and nothing else about where it stands (SPEC §5). -->
+  {@const takenBy = inParent(set, p)}
+  {@const behind = takenBy ? undefined : mark}
+  {@const done = closedChip(set, p)}
+  {@const held = heldOver(set, p)}
+  {@const holding = heldNow(set, p, today())}
+  {@const from = carriedFrom(set, p)}
+  {@const competing = competingIds(set.proposals, p)}
+  {@const mates = passageMates(set, p).mates.filter((m) => !competing.includes(m.p.id))}
+  {@const why = decidedAgainst(set, p) ? standingDecision(set, p)?.note : undefined}
+  {@const location = touchedText || (isNoChange(p) ? NO_CHANGE_ASK : mark || p.state === "closed" ? "" : "No changes")}
   {@const blanks = Object.keys(p.blanks)}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
   {@const behindWord = !behind
     ? ""
     : behind.result === "empty"
-      ? "already in the adopted text"
+      ? behind.onto === "adopted"
+        ? "already in the adopted text"
+        : `#${behind.onto} already has this wording`
       : behind.result === "conflict"
         ? "no longer fits"
         : "earlier text"}
@@ -591,30 +663,37 @@
   {@const words = [blanks.length > 0 ? blankWord : "", behindWord, conflictWord].filter(Boolean).join(", ")}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the links inside are the controls; Enter on one clicks it. -->
   <li class="row" class:is-child={child} class:is-withdrawn={withdrawn} onclick={(e) => leaveBy(e, p.id)}>
-    {#if past}
-      <span class="check-cell"></span>
-    {:else}
+    {#if selectable.has(p.id)}
       <label class="check-cell">
-        <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={!selectable.has(p.id)} onchange={() => toggle(p.id)} />
+        <input class="check" type="checkbox" checked={checked.has(p.id)} onchange={() => toggle(p.id)} />
         <span class="visually-hidden">Select #{p.id}</span>
       </label>
+    {:else}
+      <span class="check-cell"></span>
     {/if}
-    <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
+    <!-- Out of the Tab order: the title beside it is the same link. -->
+    <a class="id" href={`#/${set.id}/p/${p.id}`} tabindex="-1">#{p.id}</a>
     <div class="proposal-row-content">
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
       {#if isUpdated(p)}
         {@const changed = changesSince(set, readActivity(owner, set.id, p.number), p, activityFor(p))}
         <span
           class="chip"
-          title="Changed since you last opened it in this browser. Opening it clears this mark; new comments and wording stay marked until you read them."
+          title="Changed since you last saw it in this browser. Opening it clears this mark; new comments and wording stay marked until you read them."
         >
           Updated{changed.length ? `: ${changed.join(", ")}` : ""}
         </span>
       {/if}
       <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
     </div>
-    <!-- The status everything starts in says nothing in a list, so it draws no chip. -->
-    {#if withdrawn || !def?.default || voteOpen(set, p)}
+    <!-- The status everything starts in says nothing in a list, so it draws no chip. A closed one's chip is its outcome, never gold. -->
+    {#if done}
+      {#if done.chip}<span class="status"><span class="chip">{done.chip}</span></span>{/if}
+    {:else if takenBy}
+      <span class="status"><span class="chip">{inParentChip(takenBy)}</span></span>
+    {:else if holding}
+      <span class="status"><span class="chip">{heldWords(holding.to)}</span></span>
+    {:else if withdrawn || !def?.default || voteOpen(set, p)}
       <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
     {/if}
     {#if words}
@@ -634,28 +713,39 @@
       {:else if p.minorityReport && minorityAllowed}<span class="item">
           Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a>
         </span>{/if}
-      {#if reportItems.has(p.id)}<span class="item">Report item {reportItems.get(p.id)}</span>{/if}
+      {#if $itemNow?.set === set.id && $itemNow.item === p.id}<strong class="item">Before the committee now</strong>{/if}
+      {#if itemNumbers.has(p.id)}<span class="item">Report item {itemNumbers.get(p.id)}</span>{/if}
       {#if location}<span class="item">{location}</span>{/if}
       <span class="item">{p.author}</span>
       {#if p.state === "closed"}
         {@const closed = closedWith(set, p)}
-        <span class="item">{p.folded ? "folded" : `closed with the cycle${closed?.note ? `: ${closed.note}` : ""}`}</span>
+        <span class="item">{closedRowWords(set, p)}</span>
+        {#if done?.decision}<span class="item">{done.decision}</span>{/if}
         {#if differsFromRecommended(set, p)}<span class="item">The adopted text differs from the recommended wording.</span>{/if}
         {#if closed?.carried}<span class="item">
             Carried forward as <a href={`#/${set.id}/p/${closed.carried.id}`}>#{closed.carried.id}</a>
           </span>{/if}
       {/if}
-      {#if heldOver(set, p)}
-        {@const to = heldOver(set, p)?.to ?? ""}
-        <!-- Past the date (local, as the sheet's date picker reads it), the hold is history. -->
-        <span class="item">{heldWords(to)}</span>
+      {#if from}
+        <span class="item">{carriedOverWords(from)} (<a href={`#/${set.id}/p/${from.id}`}>#{from.id}</a>)</span>
       {/if}
+      <!-- While the hold stands the chip says it; past the date it is history. -->
+      {#if held && !holding}<span class="item">{heldWords(held.to)}</span>{/if}
+      {#if note}<span class="item">{note}</span>{/if}
       {#if p.parentId}
         <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
       {/if}
-      {#if p.alternatives.length > 0}
+      {#if competing.length > 0}
         <span class="item">
-          competing version of {#each p.alternatives as a, i (a)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${a}`}>#{a}</a>{/each}
+          competing version of {#each competing as a, i (a)}{@const other = byId.get(a)}{@const stands = other
+              ? rivalStanding(set, other)
+              : ""}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${a}`}>#{a}</a>{stands ? ` (${stands})` : ""}{/each}
+        </span>
+      {/if}
+      {#if mates.length > 0}
+        <span class="item">
+          Also on this passage: {#each mates as m, i (m.p.id)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${m.p.id}`}>#{m.p.id}</a>
+            ({m.words}){/each}
         </span>
       {/if}
       {#if proc.exceptional && isChair}
@@ -666,11 +756,14 @@
       {#if conflictWord}<span class="item sel-conflict" class:is-reserved={!selWord} data-words="conflicts with your selection">
           {selWord}
         </span>{/if}
+      <!-- Why the committee decided against it, on a line of its own. -->
+      {#if why}<span class="why" title={why}>{why}</span>{/if}
     </span>
   </li>
 {/snippet}
 
 <svelte:window
+  onkeydown={searchKey}
   onbeforeprint={() =>
     flushSync(() => {
       printedAt = new Date();
@@ -684,6 +777,9 @@
     <p class="meta">
       {summary}{#if updatedCount > 0}<span class="no-print">{" · "}{updatedCount} updated since your last visit</span>{/if}
     </p>
+    {#if $session && $session.roles[set.id] === undefined && !past}
+      <p class="meta">You have no role in this committee: you can read, not propose.</p>
+    {/if}
     {#if convention && !past}<p class="meta">{convention}</p>{/if}
     <p class="meta print-only">
       Reading packet: {ids.length > 0 ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its
@@ -691,26 +787,20 @@
     </p>
     <!-- One line where there is room, so a refresh that names a longer title moves no row; a phone wraps it (the style below). -->
     {#if latest}<p class="meta latest no-print">
-        <span>Latest recorded ·</span>
-        <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })} title={latest.p.title}>#{latest.p.id} {latest.p.title}</a>
-        <span>· {latest.label}{latest.date ? ` · ${fmtDate(latest.date)}` : ""}</span>
+        <span>Latest recorded ·{latest.placement ? " Report order:" : ""}</span>
+        <a href={hashFor({ kind: "proposal", set: set.id, id: latest.p.id })} title={latest.p.title}>
+          #{latest.p.id}{latest.placement ? "" : ` ${latest.p.title}`}
+        </a>
+        <span>{latest.placement ? "" : "· "}{latest.label}{latest.date ? ` · ${fmtDate(latest.date)}` : ""}</span>
       </p>{/if}
     {#if unsent.length > 0}<p class="meta">
         Unsent wording in this browser:
         {#each unsent as d, i (d.key)}{i > 0 ? ", " : ""}<a href={hashFor(d.route)}>{d.label}</a>{/each}.
       </p>{/if}
+    <!-- A past year is headed by what became of it (SPEC §19). -->
+    {#if past}<h2 class="closed-head">{closedHeading(set, cycle)}</h2>{/if}
   </div>
 
-  <a
-    class="skip no-print"
-    href="#content"
-    onclick={(e) => {
-      e.preventDefault();
-      search?.focus();
-    }}
-  >
-    Skip to search
-  </a>
   <div class="toolbar no-print">
     {#if cycles.length > 1}
       <ChoicePicker
@@ -722,26 +812,31 @@
         options={cycles.map((c) => ({ value: c, label: c === set.config.cycle ? `${c} (current)` : c }))}
       />
     {/if}
-    <div class="chips" role="group" aria-label="Filter by status">
-      <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
-        All {countOf("all")}
-      </button>
-      {#each chips as c (c.id)}
-        <button
-          type="button"
-          class="chip"
-          aria-pressed={filter === c.id}
-          disabled={c.n === 0 && filter !== c.id}
-          onclick={() => toggleFilter(c.id)}
-        >
-          {c.label}
-          {c.n}
+    <div class="chip-line">
+      <div class="chips" role="group" aria-label="Filter by status">
+        <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
+          All {countOf("all")}
         </button>
-      {/each}
+        {#each chips as c (c.id)}
+          <button
+            type="button"
+            class="chip"
+            aria-pressed={filter === c.id}
+            disabled={c.n + c.also === 0 && filter !== c.id}
+            onclick={() => toggleFilter(c.id)}
+          >
+            {c.label}
+            {c.n}
+          </button>
+        {/each}
+      </div>
+      {#if !past}<StartMeeting {set} />{/if}
     </div>
     <span class="spacer"></span>
     <input
       bind:this={search}
+      id="proposal-search"
+      aria-keyshortcuts="/"
       class="input"
       type="search"
       onmousedown={(event) => {
@@ -792,12 +887,6 @@
         {#key [set.id, $session?.activityOwner].join("/")}<Ranking {set} />{/key}
         <ReportOrder {set} />
       {/if}
-      {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
-          <!-- As wide as its longest label, so ticking a box does not rewrap the toolbar and shift the list. -->
-          <span class="print-label" data-widest="Print {countable.length} selected">
-            Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
-          </span>
-        </button>{/if}
       {#if !past}<NewProposal {set} onClosed={() => draftsRead++} />{/if}
       {#if !past && mayComment($session, set.id) && !mayPropose($session, set.id)}<a
           class="btn is-plain"
@@ -805,6 +894,12 @@
         >
           Suggest a change
         </a>{/if}
+      {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
+          <!-- As wide as its longest label, so ticking a box does not rewrap the toolbar and shift the list. -->
+          <span class="print-label" data-widest="Print {countable.length} selected">
+            Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
+          </span>
+        </button>{/if}
     </div>
     {#if !past}<UpdateAll {set} scope="all" />{/if}
   </div>
@@ -826,7 +921,7 @@
     </p>
   {/if}
 
-  {#if shown.length === 0 && !(filter === UPDATED && owner === undefined)}
+  {#if shown.length === 0 && later.length === 0 && !(filter === UPDATED && owner === undefined)}
     <div class="empty">
       {#if needle && (section || filter !== "all")}
         <button type="button" class="btn is-plain" onclick={() => showAndSearch({ filter: "all", section: "" })}>
@@ -861,16 +956,23 @@
         Retry
       </button>
     </p>{/if}
-  {#if filter === DECIDED && copyNote}<p role="status">{copyNote}</p>{/if}
+  {#if (filter === DECIDED || filter === NEXT_CALL) && copyNote}<p role="status">{copyNote}</p>{/if}
   {#each groups as g (g.key)}
     <section class="no-print">
       <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>
       {#if filter === DECIDED}<button type="button" class="btn is-plain" onclick={() => copyDecisions(g.key, g.rows)}>
           Copy short list
         </button>{/if}
+      {#if g.key === "@next"}<button
+          type="button"
+          class="btn is-plain"
+          onclick={() => copy(nextMeetingText(set, shown), "Copied the list.")}
+        >
+          Copy list
+        </button>{/if}
       <ul class="rows">
         {#each g.rows as r (r.p.id)}
-          {@render row(r.p, r.child)}
+          {@render row(r)}
         {/each}
       </ul>
     </section>
@@ -919,15 +1021,19 @@
   {/each}
 
   <!-- Rendered empty too: it holds its room, so the first tick neither grows the page nor lands the bar on the last row. -->
-  {#if ids.length > 0 || shown.length > 0}
-    <div class="tray no-print" class:is-empty={ids.length === 0} role="region" aria-label="Selection">
+  {#if ids.length > 0 || shown.length > 0 || later.length > 0 || left}
+    <div class="tray no-print" class:is-empty={ids.length === 0 && !left} class:has-note={!!left} role="region" aria-label="Selection">
       <span class="summary">
         <strong>{ids.length} selected</strong>{unlisted > 0 ? ` (${unlisted} not in this list)` : ""} · {ids
           .map((id) => `#${id}`)
           .join(" ")}
       </span>
       <button type="button" class="btn is-plain" onclick={clearSelection}>Clear</button>
-      <a class="btn is-primary" href={combineHref}>{ids.length === 1 ? "Read in context" : `Combine ${ids.length} proposals`}</a>
+      <!-- With the last one gone and only the note left, there is nothing to combine. -->
+      {#if ids.length > 0 || !left}
+        <a class="btn is-primary" href={combineHref}>{ids.length === 1 ? "Read in context" : `Combine ${ids.length} proposals`}</a>
+      {/if}
+      <span class="left" role="status">{left}</span>
     </div>
   {/if}
 </main>
@@ -962,7 +1068,7 @@
   .print-label {
     display: inline-flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
   }
   .print-label::after {
     content: attr(data-widest);
@@ -972,14 +1078,24 @@
   }
   .head > .meta {
     margin: var(--s-2) 0 0;
+    /* The search words are repeated here, however long. */
+    overflow-wrap: anywhere;
+  }
+  .closed-head {
+    margin: var(--s-4) 0 0;
   }
   /* Filters on a row of their own; then the search and the article filter, then the actions as one group that wraps whole. The search takes the free width, so the actions end at the right edge when they fit beside it. */
-  .toolbar > .chips {
+  .chip-line {
     flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-3);
   }
   /* Four filters on a phone stand two by two: wrapping left the fourth alone on a line. */
   @media (width < 30rem) {
-    .toolbar > .chips:has(> :nth-child(4):last-child) {
+    .chip-line > .chips:has(> :nth-child(4):last-child) {
+      flex: 1 1 100%;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -1022,6 +1138,31 @@
     flex-wrap: wrap;
     align-items: center;
     column-gap: var(--s-1);
+  }
+  /* A recorded note can be one very long word. */
+  .item {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .why {
+    flex: 0 0 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  span.check-cell {
+    cursor: auto;
+  }
+  .tray.has-note {
+    flex-wrap: wrap;
+  }
+  .tray .left:not(:empty) {
+    flex: 1 1 100%;
+    font-size: var(--t-small);
+  }
+  .tray .left:empty {
+    position: absolute;
   }
   /* The dot ends the item before it, so a wrapped line never starts with one. */
   .item:has(~ .item:not(.narrow))::after {

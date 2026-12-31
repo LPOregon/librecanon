@@ -239,6 +239,12 @@ export async function stageChunk(ctx: Ctx): Promise<Response> {
   const bad = (message: string) => {
     if (list.length < 10) list.push(message.slice(0, 300));
   };
+  // Half of a surrogate pair: the database would store it as another character, so the checks over the staged rows could not name it.
+  const broken = (where: string, row: Record<string, unknown>): boolean => {
+    const keys = Object.keys(row).filter((key) => typeof row[key] === "string" && /\p{Surrogate}/u.test(row[key]));
+    for (const key of keys) bad(`${where}.${key} holds half of a character`);
+    return keys.length > 0;
+  };
   for (const item of items) {
     if (!isObj(item)) return refuse(400, "bad-request");
     if (item.kind === "field") {
@@ -251,7 +257,7 @@ export async function stageChunk(ctx: Ctx): Promise<Response> {
       )
         return refuse(400, "invalid-archive");
       if (key === "instanceSettings") {
-        if (!shapeOk(key, item.value, SETTINGS, bad)) return problems(400, "invalid-archive", list);
+        if (!shapeOk(key, item.value, SETTINGS, bad) || broken(key, item.value)) return problems(400, "invalid-archive", list);
         settings = JSON.stringify(item.value);
       }
       manifest.fields.push(key);
@@ -270,7 +276,7 @@ export async function stageChunk(ctx: Ctx): Promise<Response> {
       if (manifest.openTable !== table) return refuse(400, "invalid-archive");
       const row = normalizeBackupRow(table, item.row);
       const { cols } = TABLES[table]!;
-      if (!isObj(row) || !shapeOk(table, row, cols, bad)) return problems(400, "invalid-archive", list);
+      if (!isObj(row) || !shapeOk(table, row, cols, bad) || broken(table, row)) return problems(400, "invalid-archive", list);
       const keys = Object.keys(cols);
       statements.push(
         db
@@ -361,19 +367,61 @@ export async function stageValidate(ctx: Ctx): Promise<Response> {
   return current.cursor !== stage.cursor || current.phase !== stage.phase ? backupResponse({ done: current.phase !== "sealed" }) : refused;
 }
 
+/**
+ * Each right somebody would hold after this restore and does not hold on the live site: to be an admin, to chair a set, to import one (SPEC §7).
+ * People are matched by fingerprint and named as the live site names them.
+ */
+async function gainedRights(db: D1): Promise<string[]> {
+  const who =
+    "coalesce(m.name, a.name) AS name, m.fingerprint IS NOT NULL AS here FROM " +
+    stageTable("members") +
+    " a LEFT JOIN members m ON m.fingerprint = a.fingerprint";
+  const { results } = await db
+    .prepare(
+      "SELECT 1 AS sort, 'Admin' AS gains, " +
+        who +
+        " WHERE a.admin = 1 AND coalesce(m.admin, 0) = 0 " +
+        "UNION ALL SELECT 2, 'Chair of ' || coalesce((SELECT json_extract(config_json, '$.name') FROM sets WHERE id = r.set_id), " +
+        "(SELECT json_extract(config_json, '$.name') FROM " +
+        stageTable("sets") +
+        " WHERE id = r.set_id)), " +
+        who +
+        " JOIN " +
+        stageTable("memberRoles") +
+        " r ON r.fingerprint = a.fingerprint WHERE r.role = 'chair' " +
+        "AND NOT EXISTS (SELECT 1 FROM member_roles l WHERE l.fingerprint = r.fingerprint AND l.set_id = r.set_id AND l.role = 'chair') " +
+        "UNION ALL SELECT 3, 'May import a set', " +
+        who +
+        " WHERE a.founding IS NOT NULL AND a.founding IS NOT m.founding ORDER BY 1, 2, 3, 4",
+    )
+    .all<{ gains: string; name: string; here: number }>();
+  return results.map(({ gains, name, here }) => gains + ": " + name + (here ? "" : " (not on this site now)"));
+}
+
 export async function stageFinish(ctx: Ctx): Promise<Response> {
   const { db, body, now } = ctx;
   const stage = await load(ctx);
   if (stage instanceof Response) return stage;
   if (stage.phase === "done" && stage.result) return created(JSON.parse(stage.result));
   if (stage.phase !== "valid" || !stage.settings) return refuse(409, "restore-conflict");
-  if (body.confirmOpen !== undefined && typeof body.confirmOpen !== "boolean") return refuse(400, "bad-request");
+  if (
+    (body.confirmOpen !== undefined && typeof body.confirmOpen !== "boolean") ||
+    (body.confirmRights !== undefined && typeof body.confirmRights !== "string")
+  )
+    return refuse(400, "bad-request");
 
   const settings = JSON.parse(stage.settings) as Record<string, unknown>;
-  const live = await db.prepare("SELECT visibility FROM instance_settings WHERE id = 1").first<{ visibility: string }>();
+  const live = await db
+    .prepare("SELECT visibility, data_version FROM instance_settings WHERE id = 1")
+    .first<{ visibility: string; data_version: number }>();
   if (!live) return refuse(503, "unavailable");
+  // Somebody saved since the upload began: it can no longer be installed, so nothing is asked about it.
+  if (live.data_version !== stage.version) return refuse(409, "restore-conflict");
   if (visibilityRank(settings.visibility) > visibilityRank(live.visibility) && body.confirmOpen !== true)
     return refuse(409, "confirm-required");
+  // The confirmation names the list it was given for, so one given for another list is asked again.
+  const gained = await gainedRights(db);
+  if (gained.length && body.confirmRights !== (await sha256Hex(JSON.stringify(gained)))) return problems(409, "confirm-required", gained);
 
   const counts = (await db.batch(BACKUP_TABLES.map((table) => db.prepare("SELECT count(*) AS count FROM " + stageTable(table))))) as {
     results: { count: number }[];

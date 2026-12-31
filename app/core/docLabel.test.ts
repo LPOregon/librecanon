@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { changesIn, otherDocument, textLabel } from "./docLabel";
+import { changesIn, otherDocument, shortTitleOf, textLabel } from "./docLabel";
 
 const docs = [
   { id: "bylaws", title: "Larkspur Court Bylaws" },
@@ -45,4 +45,12 @@ it("the text is called by its only document's kind, else Text", () => {
   expect(textLabel([{ kind: "Bylaws" }])).toBe("Bylaws");
   expect(textLabel([{}])).toBe("Text");
   expect(textLabel([{ kind: "Bylaws" }, { kind: "Rules" }])).toBe("Text");
+});
+
+it("gives each document its short title for a switch, and a lone one its whole title", () => {
+  expect([...shortTitleOf(docs)]).toEqual([
+    ["bylaws", "Bylaws"],
+    ["rules", "House Rules"],
+  ]);
+  expect(shortTitleOf(docs.slice(0, 1)).get("bylaws")).toBe("Larkspur Court Bylaws");
 });

@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { downloadBackup, restoreBackup } from "../core/backupTransfer";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { BACKUP_FIELDS, BACKUP_TABLES, type ArchiveItem } from "../core/backupFile";
+import { sha256Hex } from "../core/hash";
 import { fingerprint } from "../core/members";
 import { addMember, addProposal, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
@@ -343,4 +344,111 @@ it("refuses a chunk past the request limit with 413 before reading it", async ()
   expect((await transfer("start", { requestId: ID })).status).toBe(200);
   const response = await transfer("chunk", { session: ID, seq: 0, items: [{ kind: "row", pad: "x".repeat(MAX_CHUNK_BYTES) }] });
   expect([response.status, await json(response)]).toEqual([413, { error: "too-large" }]);
+});
+
+describe("a restore that gives rights", () => {
+  const SET = "birthday-party";
+  const print = (email: string) => fingerprint(email, KEY);
+  type Rows = Record<string, unknown>[];
+  /** The live site: a set, its chair and a member, neither an admin; Lee may import a set. */
+  const site = async () => {
+    const config = readFileSync(new URL("../../texts/birthday-party/config.yml", import.meta.url), "utf8");
+    expect((await call("/api/admin/import-set", { config, files: { "bylaws.md": "One.\n" } }, ROOT)).status).toBe(201);
+    await addMember(t.db, { fingerprint: await print("theo@example.org"), name: "Theo Brandt", roles: { [SET]: "chair" } });
+    await addMember(t.db, { fingerprint: await print("sam@example.org"), name: "Sam Whitlock", roles: { [SET]: "member" } });
+    await addMember(t.db, { fingerprint: await print("lee@example.org"), name: "Lee Peer", founding: "" });
+    return exportArchive(ROOT);
+  };
+  const live = (sql: string) => t.db.prepare(sql).run();
+  const ready = async (archive: Record<string, unknown>) => {
+    await upload(archive);
+    expect((await validate()).status).toBe(200);
+  };
+  const finish = (more: Record<string, unknown> = {}) => transfer("finish", { session: ID, ...more });
+  const confirmed = (lines: string[]) => sha256Hex(JSON.stringify(lines));
+
+  it("asks nothing when nobody gains a right", async () => {
+    await ready(await site());
+    expect((await finish()).status).toBe(201);
+  });
+
+  it("names each person under the live site's name, and each right, before it is done", async () => {
+    const archive = await site();
+    const set = JSON.parse(String((archive.sets as Rows)[0]!.config_json)) as { name: string };
+    // Since the backup: the chair stepped down, an admin and an invitation were taken back, and someone was renamed.
+    await live("UPDATE member_roles SET role = 'member' WHERE role = 'chair'");
+    await live("UPDATE members SET founding = NULL");
+    await live("UPDATE members SET name = 'Samuel Whitlock' WHERE name = 'Sam Whitlock'");
+    const members = (archive.members as Rows).map((m) => (m.name === "Sam Whitlock" ? { ...m, admin: 1 } : m));
+    members.push({ ...members[0]!, id: 99, fingerprint: "b".repeat(64), name: "Nobody Here", admin: 1, founding: null });
+    const given = { ...archive, members };
+    await ready(given);
+    const before = await exportArchive(ROOT);
+    const asked = await finish();
+    const lines = [
+      "Admin: Nobody Here (not on this site now)",
+      "Admin: Samuel Whitlock",
+      `Chair of ${set.name}: Theo Brandt`,
+      "May import a set: Lee Peer",
+    ];
+    expect([asked.status, await json(asked)]).toEqual([409, { error: "confirm-required", problems: lines }]);
+    expect(await exportArchive(ROOT)).toEqual(before);
+    // A confirmation of any other list is none.
+    for (const confirmRights of [await confirmed(lines.slice(1)), "yes"]) {
+      const again = await finish({ confirmRights });
+      expect([again.status, await json(again)]).toEqual([409, { error: "confirm-required", problems: lines }]);
+    }
+    expect((await finish({ confirmRights: true })).status).toBe(400);
+    const done = await finish({ confirmRights: await confirmed(lines) });
+    expect(done.status).toBe(201);
+    // A repeat of the finish whose answer was lost is told the same.
+    expect(await json(await finish({ confirmRights: await confirmed(lines) }))).toEqual(await json(done));
+    expect(await t.db.prepare("SELECT count(*) AS n FROM members WHERE admin = 1").first()).toEqual({ n: 4 });
+  });
+
+  it("asks again when the list changed after it was confirmed", async () => {
+    const archive = await site();
+    await live("UPDATE member_roles SET role = 'member' WHERE role = 'chair'");
+    await ready(archive);
+    const shown = (await json(await finish())).problems as string[];
+    // A change made beside the app, which does not move the record's version.
+    await live("UPDATE members SET founding = NULL");
+    const again = await finish({ confirmRights: await confirmed(shown) });
+    expect([again.status, (await json(again)).problems]).toEqual([409, [...shown, "May import a set: Lee Peer"]]);
+  });
+
+  it("says the record moved rather than ask, when somebody saved since the upload began", async () => {
+    const archive = await site();
+    await live("UPDATE member_roles SET role = 'member' WHERE role = 'chair'");
+    await ready(archive);
+    await live("UPDATE instance_settings SET data_version = data_version + 1");
+    expect(await json(await finish())).toEqual({ error: "restore-conflict" });
+  });
+
+  it("keeps the uploaded backup while the list is read, and lets the admin decline it", async () => {
+    const archive = await site();
+    await live("UPDATE member_roles SET role = 'member' WHERE role = 'chair'");
+    const file = new File([JSON.stringify(archive)], "backup.json");
+    const send: typeof fetch = (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT);
+    const signal = new AbortController().signal;
+    const before = await exportArchive(ROOT);
+    await expect(restoreBackup(file, false, signal, send, null, async () => false)).rejects.toThrow("Nothing was restored.");
+    expect(await exportArchive(ROOT)).toEqual(before);
+    expect(await t.db.prepare("SELECT count(*) AS n FROM backup_restore_stage").first()).toEqual({ n: 0 });
+    const asked: string[][] = [];
+    const took = await restoreBackup(file, false, signal, send, null, async (lines) => (asked.push(lines), true));
+    expect(took.ok).toBe(true);
+    expect(asked).toEqual([[expect.stringMatching(/^Chair of .+: Theo Brandt$/)]]);
+  });
+
+  it("ends the first tab's upload when a second tab of the same admin starts one, whatever the first was asked", async () => {
+    const archive = await site();
+    await live("UPDATE member_roles SET role = 'member' WHERE role = 'chair'");
+    await ready(archive);
+    const lines = (await json(await finish())).problems as string[];
+    expect((await transfer("start", { requestId: OTHER_ID })).status).toBe(200);
+    expect(await json(await finish({ confirmRights: await confirmed(lines) }))).toEqual({ error: "restore-expired" });
+    expect(await json(await transfer("cancel", { session: ID }))).toEqual({ error: "restore-expired" }); // and leaves the second alone
+    expect((await transfer("start", { requestId: OTHER_ID })).status).toBe(200);
+  });
 });

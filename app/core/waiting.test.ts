@@ -1,13 +1,18 @@
 import { expect, test } from "vitest";
 import type { IdeaSummary } from "./passageIdeas";
+import { ANONYMOUS } from "./redact";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 import {
   assignedNews,
   assignmentLine,
   goesWith,
+  isOwnComment,
+  ownTag,
   ownSuggestions,
   updatedProposals,
   waitingFor,
+  waitingLine,
+  waitingRows,
   withdrawalLine,
   withdrawnNews,
   withdrawWarning,
@@ -21,6 +26,7 @@ const make = (over: Partial<SnapProposal>) =>
     status: "open",
     locked: false,
     revision: 1,
+    statusHistory: [],
     stateHistory: [],
     comments: [],
     edits: {},
@@ -56,10 +62,22 @@ test("my own later comment answers a mention; an earlier or withdrawn one does n
   expect(waits(c(1), c(2, { by: "Nat", withdrawnAt: "y" }))).toEqual([1]);
 });
 
-test("a comment on a proposal that is withdrawn or decided does not wait", () => {
-  const comments = [{ id: 1, by: "Wren", createdAt: "x", body: "@Nat see" }];
-  const set = setOf(make({ comments, state: "withdrawn" }), make({ id: "2", number: 2, comments, locked: true, status: "kept" }));
-  expect(waitingFor(set, nat, [], [], nothing, "2026-12-24")).toEqual([]);
+test("a comment written before its proposal was decided, withdrawn or closed does not wait; one written after it does", () => {
+  const c = (id: number, createdAt: string) => ({ id, by: "Wren", createdAt, body: "@Nat see" });
+  const comments = [c(1, "2026-12-19T09:00:00Z"), c(2, "2026-12-21T09:00:00Z")];
+  const ended = (event: "withdraw" | "cycle-closed", more = {}) => [{ id: "9", event, by: "C", date: "2026-12-20", ...more }];
+  const set = setOf(
+    make({ comments, state: "withdrawn", stateHistory: ended("withdraw") }),
+    make({ id: "2", number: 2, comments, locked: true, status: "kept", statusHistory: [{ id: "8", status: "kept", date: "2026-12-20" }] }),
+    // Closed later the same day than its date says: by the time it was recorded.
+    make({ id: "3", number: 3, comments, state: "closed", stateHistory: ended("cycle-closed", { recordedAt: "2026-12-21T08:00:00Z" }) }),
+    make({ id: "4", number: 4, comments, state: "closed", stateHistory: ended("cycle-closed", { recordedAt: "2026-12-21T10:00:00Z" }) }),
+  );
+  expect(waitingFor(set, nat, [], [], nothing, "2026-12-24").map((w) => "comment" in w && [w.proposal, w.comment])).toEqual([
+    ["1", 2],
+    ["2", 2],
+    ["3", 2],
+  ]);
 });
 
 test("an adopted-text comment naming me waits while newer than what I pressed Done on, and not resolved or filed", () => {
@@ -363,7 +381,14 @@ test("Yours lists a non-voting member's own suggestions, each with what became o
     ["filed", "accepted into #1"],
     ["filed-then-gone", "closed with #2"],
   ]);
-  expect(ownSuggestions(set, [row("open")], [])[0]).toEqual({ key: "open", to: { proposal: "1" }, title: "#1 Dues", outcome: "open" });
+  expect(ownSuggestions(set, [row("open")], [])[0]).toEqual({
+    key: "open",
+    to: { proposal: "1" },
+    title: "Your suggested wording on #1",
+    outcome: "open",
+  });
+  // For someone who can propose, only what still waits.
+  expect(ownSuggestions(set, rows, ideas, true).map((s) => s.key)).toEqual(["open", "waits"]);
 });
 
 test("the new author of an assigned proposal is told until it is marked seen", () => {
@@ -379,4 +404,125 @@ test("the new author of an assigned proposal is told until it is marked seen", (
   taken.stateHistory = [{ ...event, by: "Nat" }];
   expect(news()).toEqual([]);
   expect(assignmentLine(taken, "Chi")).toBe(`#8 ${taken.title} was assigned to you by Chi`);
+});
+
+const chair = { name: "Chi", role: "chair" };
+const rowsOf = (set: SetSnapshot, who: { name: string; role: string }, more: Partial<Parameters<typeof waitingRows>[2]> = {}) =>
+  waitingRows(set, who, { people: [], ideas: [], seen: nothing, today: "2026-12-30", ...more });
+
+test("the author hears that their own needs updating or no longer fits, only while they can do something about it", () => {
+  const behind = (result: "rebased" | "conflict", onto = "adopted") =>
+    ({ behind: { onto, result, written: { d: { base: "a\n", edits: [[0, 1, ["b"]]] } } } }) as unknown as Partial<SnapProposal>;
+  const mine = (id: string, number: number, more: Partial<SnapProposal>) => make({ id, number, author: "Nat", edits: { d: [] }, ...more });
+  const set = setOf(
+    mine("M", 1, behind("rebased")),
+    mine("J", 2, behind("conflict")),
+    mine("K", 3, { ...behind("conflict"), locked: true }), // its vote is open
+    mine("L", 4, { ...behind("rebased"), author: "Wren" }),
+    mine("N", 5, { ...behind("rebased"), state: "closed" }),
+    mine("L.a1", 6, { ...behind("rebased", "L"), parentId: "L" }), // #L is updated first
+    mine("Q", 7, {}),
+    mine("Q.a1", 8, { ...behind("conflict", "Q"), parentId: "Q" }),
+  );
+  const rows = rowsOf(set, nat);
+  expect(rows.map((w) => waitingLine(set, nat, w))).toEqual([
+    "#M is on an earlier text",
+    "#J no longer fits the adopted text",
+    "#Q.a1 no longer fits #Q",
+  ]);
+  expect(set.proposals.slice(0, 3).map((p) => ownTag(set, p))).toEqual(["earlier text", "no longer fits", undefined]);
+  expect(ownTag(set, make({ state: "withdrawn" }))).toBe("withdrawn");
+  expect(rowsOf(set, { name: "Nat", role: "alternate" })).toEqual([]);
+});
+
+test("one whose words are in its parent waits for nobody, and Yours says so", () => {
+  const set = setOf(
+    make({ id: "M" }),
+    make({ id: "M.a1", number: 2, parentId: "M", author: "Nat", behind: { onto: "M", result: "empty" } }),
+  );
+  expect(rowsOf(set, nat)).toEqual([]);
+  expect(ownTag(set, set.proposals[1]!)).toBe("in #M");
+});
+
+test("the chair hears of an open proposal without an author, once the Worker says which", () => {
+  const set = setOf(
+    make({ id: "Z" }),
+    make({ id: "Y", number: 2, state: "closed" }),
+    make({ id: "X", number: 3, locked: true, status: "kept" }),
+  );
+  const authorless = new Set([1, 2, 3]);
+  expect(rowsOf(set, chair, { authorless }).map((w) => waitingLine(set, chair, w))).toEqual(["#Z has no author on the committee"]);
+  expect(rowsOf(set, chair)).toEqual([]);
+  expect(rowsOf(set, nat, { authorless })).toEqual([]);
+});
+
+test("more than three held-over items due are one line, and each alone says it is due", () => {
+  const held = (n: number) =>
+    make({
+      id: String(n),
+      number: n,
+      stateHistory: [{ id: String(n), event: "held-over", by: "C", date: "2026-12-01", to: "2026-12-30" }],
+    });
+  const lines = (n: number) => {
+    const set = setOf(...Array.from({ length: n }, (_, i) => held(i + 1)), make({ id: "v", number: 99, locked: true }));
+    return rowsOf(set, chair).map((w) => waitingLine(set, chair, w));
+  };
+  expect(lines(1)).toEqual(["#1 is due: held over to 30 Dec 2026", "#v: the vote is open"]);
+  expect(lines(3)).toHaveLength(4);
+  expect(lines(4)).toEqual(["4 held-over items are due", "#v: the vote is open"]);
+});
+
+test("a chair hears of a comment on the adopted text until it is answered, resolved or Done", () => {
+  const text = "## 2. Shared Places\n\n### 2.2 The laundry\n\nOpen until nine.\n";
+  const set = {
+    ...setOf(),
+    documents: [{ id: "d", base: { sha: "s", text } }],
+    config: { ...setOf().config, documents: [{ id: "d", title: "House Rules", structure: { level1: "Part", level2: "Rule" } }] },
+  } as unknown as SetSnapshot;
+  const idea = (ideaId: string, over: object = {}) =>
+    ({
+      ideaId,
+      title: "Could someone file this?",
+      author: "Sam",
+      at: "2026-12-29T10:00:00Z",
+      resolvedAt: null,
+      filed: null,
+      anchor: { docId: "d", sha: "s", start: 4, end: 5 },
+      ...over,
+    }) as unknown as IdeaSummary;
+  const ideas = [
+    idea("open"),
+    idea("answered", { replyCount: 1 }),
+    idea("resolved", { resolvedAt: "x" }),
+    idea("own", { author: "Chi" }),
+    idea("wording", { changes: [{ docId: "d", baseSha: "s", text: "t" }] }),
+    idea("names me", { mentionedAt: "2026-12-29T10:00:00Z" }),
+    idea("moved", { anchor: { docId: "d", sha: "old", start: 4, end: 5 } }),
+  ];
+  const lines = (seen = nothing as { mentions: () => undefined; ideas: Record<string, string> }) =>
+    rowsOf(set, chair, { ideas, seen })
+      .filter((w) => w.kind === "comment")
+      .map((w) => waitingLine(set, chair, w));
+  expect(lines()).toEqual(["Sam commented on Rule 2.2", "Sam commented on “Could someone file this?”"]);
+  expect(lines({ mentions: () => undefined, ideas: { open: "2026-12-29T10:00:00Z", moved: "2026-12-29T10:00:00Z" } })).toEqual([]);
+  expect(rowsOf(set, nat, { ideas }).map((w) => w.kind)).toEqual(["idea-mention"]);
+});
+
+test("the reader's own comments are told by the Worker's marks, else by name, and never by a hidden one", () => {
+  expect(isOwnComment({ id: 1, by: "Nat" }, "Nat")).toBe(true);
+  expect(isOwnComment({ id: 1, by: ANONYMOUS }, ANONYMOUS)).toBe(false);
+  expect(isOwnComment({ id: 1, by: ANONYMOUS }, "Nat", new Set([1]))).toBe(true);
+  expect(isOwnComment({ id: 2, by: ANONYMOUS }, "Nat", new Set([1]))).toBe(false);
+  expect(isOwnComment({ id: 2, by: "Nat" }, "Nat", new Set([1]))).toBe(true); // written since that was read
+  const c = (id: number, body: string) => ({ id, by: ANONYMOUS, createdAt: "x", body });
+  const set = setOf(make({ comments: [c(1, "@Nat see"), c(2, "Yes.")] }));
+  expect(rowsOf(set, nat)).toHaveLength(1);
+  expect(rowsOf(set, nat, { ownComments: new Set([2]) })).toEqual([]);
+});
+
+test("turns the quotation marks inside a quoted title into single ones", () => {
+  const w = { kind: "unfiled", ideaId: "i", title: "1.2 Pets: “twelve” to “fifteen”", by: "Sam" } as const;
+  expect(waitingLine({ proposals: [] } as unknown as SetSnapshot, { name: "Chris" }, w)).toBe(
+    "Sam suggested wording for “1.2 Pets: ‘twelve’ to ‘fifteen’”",
+  );
 });

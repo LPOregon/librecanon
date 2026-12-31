@@ -16,8 +16,11 @@ export type Sent = { url: string; path: string; method: string; body: Record<str
 
 type Who = { name?: string; admin?: boolean; roles?: Record<string, string>; founding?: string; email?: string };
 
+/** Pages with somebody signed in: a selection made before the app knows them is a visitor's, and offers nothing. */
+const signedIn = new WeakSet<Page>();
 /** Sign in as someone (Access + the roster, mocked). Call before `page.goto`: the session loads when the app starts. */
 export async function signIn(page: Page, who: Who = {}) {
+  signedIn.add(page);
   const { name = "E2E Member", admin = false, roles = { "birthday-party": "chair" }, founding, email = "e2e@example.org" } = who;
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
   // The real Worker always names the fingerprint of the sign-in address (read.ts); drafts are keyed by it.
@@ -34,7 +37,7 @@ export async function signIn(page: Page, who: Who = {}) {
   );
   await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
   // The Text reads which proposals have suggested wording: none unless a spec serves some.
-  await page.route("**/api/passage-ideas/activity?*", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/passage-ideas/activity?*", (route) => route.fulfill({ json: { items: [], ownComments: [] } }));
   // Adopted-text comments: none unless a spec serves some (a page route wins over this context one, whichever came first).
   // A spec may pass the context itself, for two tabs.
   await ("context" in page ? page.context() : (page as Page)).route(
@@ -120,6 +123,7 @@ export async function failSnapshot(page: Page, times = 1) {
 
 /** Select one rendered sentence (a `.line` span) as a reader would, and let the selection menu see it. Sentences flow inside a paragraph, so a click position is not stable. */
 export async function selectSentence(page: Page, text: string) {
+  if (signedIn.has(page)) await expect(page.getByRole("button", { name: /Open account menu/ })).toBeVisible();
   // Found and selected in one step, on screen only: Proposals holds a print-only copy of the document, and Back swaps screens a frame
   // after the URL.
   await page.waitForFunction((t) => {

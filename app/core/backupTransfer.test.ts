@@ -1,7 +1,8 @@
 import { gzipSync, gunzipSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import { BACKUP_TABLES } from "./backupFile";
-import { downloadBackup, restoreBackup } from "./backupTransfer";
+import { archiveWords, downloadBackup, readArchiveSummary, restoreBackup } from "./backupTransfer";
+import { sha256Hex } from "./hash";
 import { WriteUncertain } from "./client";
 import { BACKUP_FORMAT_V } from "./snapshot";
 
@@ -137,4 +138,70 @@ it("ends a cancelled transfer as cancelled, not as an uncertain write", async ()
   });
   await expect(restoreBackup(plain(), false, operation.signal, send)).rejects.toMatchObject({ name: "AbortError" });
   expect(counts.finish).toBeUndefined();
+});
+
+const confirm = (problems: string[]) => Response.json({ error: "confirm-required", problems }, { status: 409 });
+const finishes = (send: ReturnType<typeof server>["send"]) =>
+  send.mock.calls.filter(([path]) => String(path).endsWith("/finish")).map(([, init]) => JSON.parse(String(init?.body)));
+
+it("shows who gains rights, and finishes the same upload with that list confirmed", async () => {
+  const lines = ["Admin: Sam Whitlock", "Chair of Bylaws: Theo Brandt"];
+  const { send, counts } = server((step, count) => (step === "finish" && count === 1 ? confirm(lines) : undefined));
+  const ask = vi.fn(async (_: string[]) => true);
+  expect(await restoreBackup(plain(), true, signal, send, null, ask)).toMatchObject({ ok: true });
+  expect(ask.mock.calls).toEqual([[lines]]);
+  const [first, second] = finishes(send);
+  expect(first).toEqual({ session: expect.any(String), confirmOpen: true });
+  expect(second).toEqual({ ...first, confirmRights: await sha256Hex(JSON.stringify(lines)) });
+  expect(counts).toMatchObject({ start: 1, seal: 1, finish: 2 });
+  expect(counts.cancel).toBeUndefined();
+});
+
+it("asks again for a list that changed, and cancels the upload when the answer is no", async () => {
+  const lists = [["Admin: Sam Whitlock"], ["Admin: Sam Whitlock", "Admin: Dev Anand"]];
+  const { send, counts } = server((step, count) => (step === "finish" ? confirm(lists[count - 1]!) : undefined));
+  const ask = vi.fn(async (lines: string[]) => lines.length === 1);
+  await expect(restoreBackup(plain(), false, signal, send, null, ask)).rejects.toThrow("Nothing was restored.");
+  expect(ask.mock.calls).toEqual(lists.map((list) => [list]));
+  expect(counts).toMatchObject({ finish: 2, cancel: 1 });
+});
+
+it("cancels the upload when the transfer is ended while the list is on screen", async () => {
+  const operation = new AbortController();
+  const { send, counts } = server((step) => (step === "finish" ? confirm(["Admin: Sam Whitlock"]) : undefined));
+  const ask = () => {
+    setTimeout(() => operation.abort(new Error("Stopped.")), 1);
+    return new Promise<boolean>(() => {});
+  };
+  await expect(restoreBackup(plain(), false, operation.signal, send, null, ask)).rejects.toThrow("Stopped.");
+  expect(counts).toMatchObject({ finish: 1, cancel: 1 });
+});
+
+it("hands back the refusal where nobody can be asked, and for a site that would open", async () => {
+  const open = server((step) => (step === "finish" ? Response.json({ error: "confirm-required" }, { status: 409 }) : undefined));
+  const ask = vi.fn(async () => true);
+  expect(await restoreBackup(plain(), false, signal, open.send, null, ask)).toMatchObject({ refusal: { error: "confirm-required" } });
+  expect(ask).not.toHaveBeenCalled();
+  const alone = server((step) => (step === "finish" ? confirm(["Admin: Sam Whitlock"]) : undefined));
+  expect(await restoreBackup(plain(), false, signal, alone.send)).toMatchObject({ refusal: { problems: ["Admin: Sam Whitlock"] } });
+});
+
+it("says what a backup holds: when it was made, who could read the site, and its proposals, people and editions", async () => {
+  const rows = { proposals: [{ number: 1 }, { number: 2 }, { number: null }], members: [{}, {}], editions: [{}] };
+  const file = new File([gzipSync(JSON.stringify({ ...archive, ...rows }))], "backup.json.gz");
+  expect(await readArchiveSummary(file, signal)).toEqual({
+    exportedAt: "2026-12-05",
+    visibility: "private",
+    proposals: 2,
+    people: 2,
+    editions: 1,
+  });
+  await expect(readArchiveSummary(new File(["nonsense"], "b.json"), signal)).rejects.toThrow();
+});
+
+it("puts what a backup holds in words", () => {
+  const holds = { exportedAt: "2026-12-05", visibility: "private", proposals: 1, people: 1200, editions: 0 };
+  expect(archiveWords(holds)).toBe("Backup of 2026-12-05: 1 proposal, 1,200 people, 0 editions.");
+  expect(archiveWords({ ...holds, exportedAt: "2026-12-05T12:00:00Z" })).toMatch(/^Backup of 5 Dec 2026, \d\d:00: 1 proposal/);
+  expect(archiveWords({ ...holds, exportedAt: "the day before" })).toBe("Backup: 1 proposal, 1,200 people, 0 editions.");
 });

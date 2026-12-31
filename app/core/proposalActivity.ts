@@ -9,7 +9,7 @@ import type { SetSnapshot, SnapProposal } from "./snapshot";
 const ACTIVITY_SECTIONS = ["wording", "comments", "suggestions", "amendments"] as const;
 export type ActivitySection = (typeof ACTIVITY_SECTIONS)[number];
 type Item = string | number;
-/** What "Updated" compares (SPEC §10): revision, status, comment count and withdrawn-comment count when this browser last opened the proposal. */
+/** What "Updated" compares (SPEC §10): revision, status, comment count and withdrawn-comment count as this browser last saw the proposal: opened, or as it stood at the first visit. */
 type Visit = [revision: number, status: string, comments: number, withdrawn: number];
 export type Seen = {
   wording?: number;
@@ -58,25 +58,41 @@ export function readActivity(owner: string | undefined, set: string, number: num
 
 const newestKey = (owner: string, set: string) => `${ACTIVITY_PREFIX}${owner}:${set}:newest`;
 
-/** The highest proposal number there was at this browser's first visit to the set, never moved after: a later one is new. Undefined before that visit. */
-export function readNewest(owner: string | undefined, set: string): number | undefined {
+/**
+ * What this browser last knew of the set as a whole. Kept as one value: the number alone while it holds nothing else, which is also how a
+ * value written before the others were kept reads.
+ */
+export type SetMarks = {
+  /** The highest proposal number at the first visit, never moved after: a later one is new. Undefined before that visit. */ newest?: number;
+  /** The reader's role in the set when they were last told it. */ role?: string;
+  /** The event id of the newest close told, 0 when there was none. */ closed?: number;
+  /** Document id → the hash of its adopted text last told. */ texts?: Record<string, string>;
+};
+
+export function readSetMarks(owner: string | undefined, set: string): SetMarks {
   try {
-    const stored = Number.parseInt((owner && localStorage.getItem(newestKey(owner, set))) || "", 10);
-    return Number.isNaN(stored) ? undefined : stored;
+    const stored: unknown = owner && JSON.parse(localStorage.getItem(newestKey(owner, set)) ?? "null");
+    return typeof stored === "number" ? { newest: stored } : stored && typeof stored === "object" ? stored : {};
   } catch {
-    return undefined;
+    return {};
   }
 }
 
-export function markNewest(owner: string | undefined, set: string, number: number) {
-  if (!owner || (readNewest(owner, set) ?? -1) >= number) return;
+export function markSet(owner: string | undefined, set: string, marks: SetMarks) {
+  if (!owner) return;
+  const seen = readSetMarks(owner, set);
+  const next = { ...seen, ...marks };
+  if (JSON.stringify(next) === JSON.stringify(seen)) return;
   try {
-    localStorage.setItem(newestKey(owner, set), String(number));
+    const bare = Object.keys(next).length === 1 && next.newest !== undefined;
+    localStorage.setItem(newestKey(owner, set), JSON.stringify(bare ? next.newest : next));
     activityChanged.set(activityChanged.get() + 1);
   } catch {
     /* The mark is a convenience; storage may be disabled. */
   }
 }
+
+export const readNewest = (owner: string | undefined, set: string): number | undefined => readSetMarks(owner, set).newest;
 
 const ideasKey = (owner: string, set: string) => `${ACTIVITY_PREFIX}${owner}:${set}:ideas`;
 
@@ -100,6 +116,23 @@ export function markIdeaMention(owner: string | undefined, set: string, ideaId: 
     /* The mark is a convenience; storage may be disabled. */
   }
 }
+
+/** Adopted-text comments read: all of a document's written up to `at`, or the one `ideaId`. Beside the mentions, under names no idea has. */
+const readUpTo = (id: string) => `@${id}`;
+
+/** Whether the adopted-text comment is newer than what this browser has seen of its document, and not one answered with Done; never before the first read of it. */
+export const isNewIdea = (seen: Record<string, string>, idea: { ideaId: string; at: string; anchor: { docId: string } }): boolean =>
+  idea.at > (seen[readUpTo(idea.anchor.docId)] ?? "\uffff") &&
+  seen[readUpTo(idea.ideaId)] === undefined &&
+  (seen[idea.ideaId] ?? "") < idea.at;
+
+/** `ideaId`: that one was opened. Without it, all of the document's up to `at` were seen; the marks of single ones older than that stay. */
+export function markIdeasRead(owner: string | undefined, set: string, docId: string, at: string, ideaId?: string) {
+  markIdeaMention(owner, set, readUpTo(ideaId ?? docId), at);
+}
+
+/** Whether the document's adopted-text comments were ever read here. */
+export const ideasReadHere = (seen: Record<string, string>, docId: string): boolean => seen[readUpTo(docId)] !== undefined;
 
 export function unseenItems<T extends Item>(current: T[], seen: readonly Item[] | undefined): T[] {
   if (!seen) return [];
@@ -163,10 +196,20 @@ function visitByOthers(seen: Seen, p: Pick<SnapProposal, "revision" | "status" |
   ];
 }
 
-/** True when this browser opened the proposal before and its revision, status or comments (added or withdrawn) changed since; never on a first visit. */
+/** True when this browser has seen the proposal and its revision, status or comments (added or withdrawn) changed since; never before the first visit is recorded. */
 export function updatedSince(seen: Seen, p: Pick<SnapProposal, "revision" | "status" | "comments">): boolean {
   return seen.visit !== undefined && JSON.stringify(seen.visit) !== JSON.stringify(visitByOthers(seen, p));
 }
+/**
+ * What a newer revision did, in the reader's words (SPEC §5): only one that changed the wording says so. An Update restates the same change
+ * on a newer text; another writes the reasons again; what is left is a title or the competing versions, which copy the rest.
+ */
+function revisionWords(p: SnapProposal, seen: number): string {
+  if ((p.wordingRevision ?? p.revision) > seen) return "wording changed";
+  if ((p.wordingFrom ?? p.revision) <= seen) return "title or competing versions changed";
+  return p.restatedAt !== undefined && p.restatedAt > (p.revisedAt ?? "") ? "restated on the new text" : "reasons changed";
+}
+
 /**
  * What changed since the last visit, in words and in a fixed order; empty on a first visit.
  * `shown` is the row's line of activity (ProposalActivity): what it already says is not said again.
@@ -185,7 +228,7 @@ export function changesSince(
   const added = nowComments - comments;
   return [
     ...(status === nowStatus ? [] : [def?.decided ? label : `status changed to ${label}`]),
-    ...(revision === nowRevision || shown.wording !== undefined ? [] : ["wording changed"]),
+    ...(revision === nowRevision || shown.wording !== undefined ? [] : [revisionWords(p, revision)]),
     ...(added > 0 && !shown.comments ? [`${added} new ${added === 1 ? "comment" : "comments"}`] : []),
     ...(nowWithdrawn > withdrawn ? ["comment withdrawn"] : []),
   ];
@@ -199,7 +242,7 @@ export const lastWithdrawal = (p: Partial<Pick<SnapProposal, "state" | "stateHis
 export const lastAssignment = (p: Partial<Pick<SnapProposal, "stateHistory">>) => p.stateHistory?.findLast((e) => e.event === "assigned");
 
 /** Marks the events "Since your last visit" says once, a withdrawal and an assignment, as told. */
-export function markTold(
+function markTold(
   owner: string | undefined,
   set: string,
   p: Pick<SnapProposal, "number"> & Partial<Pick<SnapProposal, "state" | "stateHistory">>,
@@ -286,8 +329,8 @@ export async function forgetPrivateActivity(who: Session, set: string, current: 
   try {
     if (target === undefined) localStorage.removeItem(ideasKey(owner, set));
     else if (typeof target === "string") {
-      const { [target]: gone, ...rest } = readIdeaMentions(owner, set);
-      if (gone !== undefined) {
+      const { [target]: gone, [readUpTo(target)]: read, ...rest } = readIdeaMentions(owner, set);
+      if (gone !== undefined || read !== undefined) {
         localStorage.setItem(ideasKey(owner, set), JSON.stringify(rest));
         activityChanged.set(activityChanged.get() + 1);
       }

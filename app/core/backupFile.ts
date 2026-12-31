@@ -3,6 +3,8 @@ import { BACKUP_FORMAT_V } from "./snapshot";
 export const BACKUP_FORMAT = "librecanon-backup";
 export const MAX_BACKUP_ROW_BYTES = 2_000_000;
 export const MAX_ENCODED_BACKUP_ROW = 6 * MAX_BACKUP_ROW_BYTES + 16_384;
+/** The most characters of JSON one backup may hold: an export stops there, so whatever it writes can be read back. */
+const MAX_BACKUP_CHARACTERS = 512 * 1024 * 1024;
 /** One transfer step: about this much of the archive, or this many items, whichever comes first. */
 export const BACKUP_PAGE_BYTES = 512 * 1024;
 export const BACKUP_PAGE_ITEMS = 500;
@@ -48,16 +50,24 @@ class JsonReader {
   private buffer = "";
   private offset = 0;
   private eof = false;
+  private total = 0;
 
-  constructor(private readonly stream: ReadableStreamDefaultReader<string>) {}
+  constructor(
+    private readonly stream: ReadableStreamDefaultReader<string>,
+    private readonly signal: AbortSignal | undefined,
+    private readonly most: number,
+  ) {}
 
   private async refill(): Promise<boolean> {
     if (this.offset < this.buffer.length) return true;
     if (this.eof) return false;
+    this.signal?.throwIfAborted();
     const part = await this.stream.read();
     this.eof = part.done;
     this.buffer = part.value ?? "";
     this.offset = 0;
+    this.total += this.buffer.length;
+    if (this.total > this.most) invalid();
     return !this.eof;
   }
 
@@ -110,11 +120,12 @@ class JsonReader {
   }
 }
 
-export async function* readBackup(file: Blob): AsyncGenerator<ArchiveItem> {
+/** The archive's items in the file's order. `signal` ends the reading between two pieces of the file, whatever has been found in them. */
+export async function* readBackup(file: Blob, signal?: AbortSignal, most = MAX_BACKUP_CHARACTERS): AsyncGenerator<ArchiveItem> {
   const signature = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   const bytes = signature[0] === 0x1f && signature[1] === 0x8b ? file.stream().pipeThrough(new DecompressionStream("gzip")) : file.stream();
   const stream = bytes.pipeThrough(new TextDecoderStream("utf-8", { fatal: true })).getReader();
-  const reader = new JsonReader(stream);
+  const reader = new JsonReader(stream, signal, most);
   const seen = new Set<string>();
   try {
     await reader.take("{");
@@ -161,7 +172,7 @@ export async function* readBackup(file: Blob): AsyncGenerator<ArchiveItem> {
   }
 }
 
-export function encodeBackup(items: AsyncIterable<ArchiveItem>): ReadableStream<Uint8Array<ArrayBuffer>> {
+export function encodeBackup(items: AsyncIterable<ArchiveItem>, most = MAX_BACKUP_CHARACTERS): ReadableStream<Uint8Array<ArrayBuffer>> {
   async function* parts() {
     yield "{";
     let first = true;
@@ -181,11 +192,14 @@ export function encodeBackup(items: AsyncIterable<ArchiveItem>): ReadableStream<
     yield "}";
   }
   const source = parts();
+  let total = 0;
   return new ReadableStream({
     async pull(controller) {
       const part = await source.next();
-      if (part.done) controller.close();
-      else controller.enqueue(encoder.encode(part.value));
+      if (part.done) return controller.close();
+      total += part.value.length;
+      if (total > most) throw new Error("This record is too large for one backup file.");
+      controller.enqueue(encoder.encode(part.value));
     },
     async cancel() {
       await source.return(undefined);

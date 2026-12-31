@@ -6,7 +6,7 @@ import { isDecided, placementOf } from "./decision";
 import { openAbove, ownParent, retypable } from "./edit/draft";
 import { answerable, declarable, declaredAgainst, isNoChange, ruleFor } from "./minority";
 import type { PassageRecord } from "./passageIdeas";
-import { competingChoices, eligibleStatuses } from "./proposalView";
+import { closedWith, competingChoices, eligibleStatuses } from "./proposalView";
 import { isWithdrawn, underDecidedAgainst } from "./select";
 import { mayPropose, type Session } from "./session";
 import type { SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
@@ -29,6 +29,8 @@ export type Offered =
   | "status"
   | "place"
   | "relate"
+  | "title"
+  | "outcome"
   | "withdraw"
   | "restore";
 
@@ -58,6 +60,30 @@ const parentBehind = (set: SetSnapshot, p: SnapProposal): boolean => {
 };
 /** In conflict, and its earlier wording cannot be read: nothing Save would accept. */
 const stuck = (p: SnapProposal): boolean => p.behind?.result === "conflict" && !retypable(p);
+
+/** Its state lets Update bring it onto the newer text; whose it is, is the caller's to check. A declared minority report keeps its words. */
+export const updatable = (set: SetSnapshot, p: SnapProposal): boolean =>
+  !p.minorityReport &&
+  !underDecidedAgainst(set, p) &&
+  p.state === "open" &&
+  (!p.locked || isDecided(set, p)) &&
+  p.behind?.result === "rebased" &&
+  !parentBehind(set, p) &&
+  openAbove(set, p);
+
+/**
+ * Its state lets its author edit it; whose it is, is the caller's to check. An open vote below leaves only the title and explanation to
+ * change, and the Worker takes no save at all on an earlier text then.
+ */
+export const editable = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.state === "open" &&
+  openAbove(set, p) &&
+  !p.locked &&
+  p.passedFirst === undefined &&
+  !p.minorityReport &&
+  !stuck(p) &&
+  !parentBehind(set, p) &&
+  !(p.behind && votedBelow(set, p));
 
 /**
  * Whether agreed wording can be saved on `p` while it is open and undecided; that the chair is asking is the caller's to check (SPEC §5).
@@ -104,18 +130,10 @@ export function offersOn(
   const report = p.minorityReport;
   const parent = ownParent(set, p);
 
-  offer(
-    "update",
-    !report &&
-      !underDecidedAgainst(set, p) &&
-      (author || chair || who?.admin === true) &&
-      open &&
-      (!p.locked || decidedLock) &&
-      p.behind?.result === "rebased" &&
-      !parentBehind(set, p) &&
-      openAbove(set, p),
-  );
-  if (role === undefined) return out; // an admin outside the committee may still update
+  offer("update", (author || chair || who?.admin === true) && updatable(set, p));
+  // An instance admin adds or puts right what became of it, once its cycle has closed (SPEC §19).
+  offer("outcome", who?.admin === true && closedWith(set, p) !== null);
+  if (role === undefined) return out; // an admin outside the committee may still do both
 
   const allowed = ruleFor(snap, set).allowed;
   const signed = signatureOf(snap, p, who) !== undefined;
@@ -156,14 +174,11 @@ export function offersOn(
   offer("try", !out.has("record") && proposing && open && !passedFirst); // the chair too while recording waits: the sheet says for what
   // An amendment withdrawn with its parent can go on by itself while the parent stays out (SPEC §5).
   offer("file-alone", author && isWithdrawn(p) && !!parent && parent.state !== "open" && ofThisCycle(set, p) && ofThisCycle(set, parent));
-  // Behind, with a vote open below: the new text needs the wording saved with it, which waits for that vote. Update still works.
-  const nothingToSave = !!p.behind && !!votedBelow(set, p);
-  offer(
-    "edit",
-    author && open && openAbove(set, p) && !p.locked && !passedFirst && !report && !stuck(p) && !parentBehind(set, p) && !nothingToSave,
-  );
+  offer("edit", author && editable(set, p));
   offer("status", proposing && open && !decidedLock && eligibleStatuses(set, p, role).eligible.some((s) => s.id !== p.status));
   offer("place", chair && open && placementOf(set, p) !== null);
+  // The title is a label, not the wording decided on; not while the vote is open, nor on a report signed under it (SPEC §5).
+  offer("title", chair && open && !report && (!p.locked || decidedLock));
   offer("relate", chair && open && !decidedLock && !report && competingChoices(set, p, p.alternatives).length > 0);
   offer("withdraw", (author || chair) && withdrawable(set, p));
   offer("restore", (author || chair) && restorable(set, p));

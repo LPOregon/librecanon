@@ -11,6 +11,8 @@ import {
   type BackupRow,
 } from "./backupFile";
 import { refusalText, type Outcome, type Refusal, WriteUncertain, ownerHeader } from "./client";
+import { fmtLocalDate } from "./format";
+import { sha256Hex } from "./hash";
 import { session as browserSession } from "./session";
 import { BACKUP_FORMAT_V } from "./snapshot";
 
@@ -180,21 +182,54 @@ export async function downloadBackup(signal: AbortSignal, fetchImpl: typeof fetc
   return blob;
 }
 
-export async function readArchiveVisibility(file: File): Promise<string | null> {
-  for await (const item of readBackup(file)) {
-    if (item.kind === "field" && item.key === "instanceSettings") {
-      return isBackupRow(item.value) && typeof item.value.visibility === "string" ? item.value.visibility : null;
+/** What a backup file holds, for the admin to check before restoring it. An idea not yet filed is not counted as a proposal. */
+export type ArchiveSummary = { exportedAt: string; visibility: string | null; proposals: number; people: number; editions: number };
+
+/** Reads the whole file, so one that is cut short or damaged is refused here too. */
+export async function readArchiveSummary(file: File, signal: AbortSignal): Promise<ArchiveSummary> {
+  const summary: ArchiveSummary = { exportedAt: "", visibility: null, proposals: 0, people: 0, editions: 0 };
+  for await (const item of readBackup(file, signal)) {
+    if (item.kind === "field") {
+      if (item.key === "exportedAt") summary.exportedAt = String(item.value);
+      if (item.key === "instanceSettings" && isBackupRow(item.value) && typeof item.value.visibility === "string")
+        summary.visibility = item.value.visibility;
+    } else if (item.kind === "row") {
+      if (item.table === "proposals" && item.row.number !== null) summary.proposals++;
+      if (item.table === "members") summary.people++;
+      if (item.table === "editions") summary.editions++;
     }
   }
-  return null;
+  return summary;
 }
 
+/** "Backup of 17 Nov 2026, 09:00: 27 proposals, 8 people, 2 editions." The date is the file's own word, so one that is no date is left out. */
+export function archiveWords({ exportedAt, proposals, people, editions }: ArchiveSummary): string {
+  const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : more}`;
+  const made = Number.isNaN(Date.parse(exportedAt)) ? "" : ` of ${fmtLocalDate(exportedAt, true)}`;
+  return `Backup${made}: ${[count(proposals, "proposal"), count(people, "person", "people"), count(editions, "edition")].join(", ")}.`;
+}
+
+/** Rejects when `signal` is aborted: what an open question is raced against. */
+const aborted = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+
+/** Nobody said yes, or somebody said stop, before the restore was made. */
+export const restoreStopped = () => new Error("The restore was cancelled. Nothing was restored.");
+
+/**
+ * Uploads, checks and installs a backup. `confirmRights` shows the admin who gains rights by it (SPEC §7) and answers whether to go on; the
+ * validated upload waits for the answer.
+ */
 export async function restoreBackup(
   file: File,
   confirmOpen: boolean,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
   owner = browserSession.get()?.activityOwner ?? null,
+  confirmRights?: (lines: string[]) => Promise<boolean>,
 ): Promise<Outcome> {
   const headers = ownerHeader(owner);
   const requestId = crypto.randomUUID();
@@ -217,7 +252,7 @@ export async function restoreBackup(
       bytes = 0;
     };
     try {
-      for await (const item of readBackup(file)) {
+      for await (const item of readBackup(file, signal)) {
         signal.throwIfAborted();
         const size = encoder.encode(JSON.stringify(item)).length + 1;
         // Half an export page: staging a row costs the Worker more than reading one.
@@ -232,15 +267,24 @@ export async function restoreBackup(
     await flush();
     await successful("restore/seal", { session, nextSeq: seq }, signal, fetchImpl, headers);
     while ((await successful("restore/validate", { session }, signal, fetchImpl, headers)).done !== true) signal.throwIfAborted();
-    finishing = true;
-    const request = { session, ...(confirmOpen && { confirmOpen }) };
-    let outcome = await post("restore/finish", request, signal, fetchImpl, headers, true);
-    // A running sign-in check only delays the change: keep the validated upload and ask again.
-    for (let waits = 0; waits < LEASE_WAITS && !outcome.ok && outcome.refusal.error === "sign-in-busy"; waits++) {
-      await wait(10_000, signal);
-      outcome = await post("restore/finish", request, signal, fetchImpl, headers, true);
+    const request: BackupRow = { session, ...(confirmOpen && { confirmOpen }) };
+    const finish = async (): Promise<Outcome> => {
+      // A running sign-in check only delays the change: keep the validated upload and ask again.
+      for (let waits = 0; ; waits++) {
+        finishing = true;
+        const outcome = await post("restore/finish", request, signal, fetchImpl, headers, true);
+        finishing = false;
+        if (outcome.ok || outcome.refusal.error !== "sign-in-busy" || waits === LEASE_WAITS) return outcome;
+        await wait(10_000, signal);
+      }
+    };
+    let outcome = await finish();
+    while (confirmRights && !outcome.ok && outcome.refusal.error === "confirm-required" && outcome.refusal.problems?.length) {
+      const lines = outcome.refusal.problems;
+      if (!(await Promise.race([confirmRights(lines), aborted(signal)]))) throw restoreStopped();
+      request.confirmRights = await sha256Hex(JSON.stringify(lines)); // exactly the list that was read
+      outcome = await finish();
     }
-    finishing = false;
     finished = outcome.ok;
     return outcome;
   } catch (error) {

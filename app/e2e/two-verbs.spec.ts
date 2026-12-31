@@ -74,7 +74,7 @@ test("an amendment is not drawn: its parent's note shows it, undecided or adopte
   const parent = note(page, "2");
   await expect(parent).toContainText("#9 adopted, not yet folded");
   await parent.locator(".note-head").click();
-  await expect(parent).toContainText("1 amendment to decide");
+  await expect(parent).toContainText(/#7: \S/);
   await expect(parent).toContainText("Not shown in the text until the committee adopts it.");
   await expect(parent).toContainText("Not yet folded into #2, so the text does not show it.");
 });

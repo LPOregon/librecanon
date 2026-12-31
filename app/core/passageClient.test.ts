@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { loadPassages, loadSuggestionActivity, SuggestionActivityDenied } from "./passageClient";
+import { loadPassages, loadPrivateActivity, loadSuggestionActivity, SuggestionActivityDenied } from "./passageClient";
 import { activityOwner } from "./proposalActivity";
 import { loadSession, session, settleSession } from "./session";
 
@@ -58,7 +58,7 @@ it("reports a confirmed refusal while another activity batch is still pending", 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(failure).toBeInstanceOf(SuggestionActivityDenied);
   } finally {
-    finish(Response.json([]));
+    finish(Response.json({ items: [], ownComments: [] }));
     await read;
   }
 });
@@ -255,4 +255,25 @@ it.each([
   const failure = await loadSuggestionActivity("birthday-party", [1], new AbortController().signal).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(SuggestionActivityDenied);
   expect((failure as SuggestionActivityDenied).refused).toBe(refused);
+});
+
+it("puts the answers of several requests together, and names authorless proposals only where the answer does", async () => {
+  session.set({ name: "Chair", admin: false, roles: { "birthday-party": "chair" } });
+  const row = { number: 51, suggestionId: "s", open: true, disposition: "open" };
+  const answers: { items: object[]; ownComments: number[]; authorless?: number[] }[] = [
+    { items: [], ownComments: [7], authorless: [2] },
+    { items: [row], ownComments: [9], authorless: [] },
+  ];
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(answers[new URL(url, "https://example.org").searchParams.get("numbers") === "51" ? 1 : 0]),
+  );
+  const numbers = Array.from({ length: 51 }, (_, index) => index + 1);
+  const read = () => loadPrivateActivity("birthday-party", numbers, new AbortController().signal);
+  const whole = (await read())!;
+  expect([...whole.ownComments]).toEqual([7, 9]);
+  expect([...whole.authorless!]).toEqual([2]);
+  expect(whole.byNumber.get(51)).toEqual([{ id: "s", open: true, disposition: "open" }]);
+  expect(await loadSuggestionActivity("birthday-party", numbers, new AbortController().signal)).toEqual(whole.byNumber);
+  answers.forEach((a) => delete a.authorless);
+  expect(await read()).not.toHaveProperty("authorless");
 });

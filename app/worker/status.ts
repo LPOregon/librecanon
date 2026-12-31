@@ -34,6 +34,8 @@ type Req = {
   asAmended?: boolean;
   expectedRev?: number;
   reopens?: number[];
+  /** On a release: the event that opened the vote, or last agreed wording in it, as the chair saw it. */
+  opening?: number;
 };
 type Row = { id: string; parent_id: string | null; state: string; current_rev: number };
 
@@ -138,6 +140,8 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
       new Set(reopens).size !== reopens.length)
   )
     return undefined;
+  const opening = b["opening"];
+  if (has("opening") && (event !== "return_to_drafting" || !Number.isSafeInteger(opening) || (opening as number) < 1)) return undefined;
   const date = decisionDate(b["date"], now);
   if (date === undefined) return undefined;
   if ((has("note") && note === undefined) || (has("ballot") && ballot === undefined) || (has("tally") && !tally) || (has("roll") && !roll))
@@ -155,6 +159,7 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
     date,
     ...(note !== undefined && { note }),
     ...(Array.isArray(reopens) && { reopens: reopens as number[] }),
+    ...(opening !== undefined && { opening: opening as number }),
     withoutObjection: b["withoutObjection"] === true,
     consensus: b["consensus"] === true,
   };
@@ -323,6 +328,9 @@ export async function status(ctx: Ctx): Promise<Response> {
       def?.decided === true && req.reconsiders === undefined ? await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first() : null;
     if (req.event === "return_to_drafting") {
       if (derived.lock !== "considering") return refuse(409, "not-considering");
+      // Closed and opened again, or its wording agreed anew, it is not the vote the chair saw (SPEC §5).
+      const since = events.filter((e) => e.event_kind === "consider" || e.event_kind === "agree" || e.reconsiders_event_id !== null).at(-1);
+      if (req.opening !== undefined && req.opening !== since?.id) return refuse(409, "not-considering");
       // The wording the release concerns is the one being voted on: only a fold, agreed wording or related alternatives, each the
       // committee's own act, write a revision while the vote is open (SPEC §5), so it is the current one.
       return plan({ boundRev: row.current_rev });

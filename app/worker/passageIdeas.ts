@@ -897,16 +897,32 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
   if (!fingerprint) return refuse(500, "not-configured");
   const db = deps.db;
   const permitted = "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2)";
+  const asked = numbers.map(() => "?").join(", ");
+  const bound = [fingerprint, set, ...numbers.map(Number)];
   try {
-    const [roles, activity] = (await db.batch([
+    const [roles, activity, own, gone] = (await db.batch([
       db.prepare("SELECT role FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2").bind(fingerprint, set),
       db
         .prepare(
           `SELECT p.number, p.proposer_fingerprint, ${PROPOSER_VOTES} AS proposer_votes, s.suggestion_id, s.author_name, (s.author_fingerprint = ?1) AS mine, s.doc_id, s.source_sha, s.start_line, s.end_line, s.start_column, s.end_column, s.excerpt, s.replacement, s.reviewed_at, s.applied_rev, s.offered_id, s.withdrawn, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = s.set_id AND r.proposal_id = s.proposal_id AND r.rev = s.applied_rev) AS applied_reason FROM passage_suggestions s
         JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id
-        WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`,
+        WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${asked}) ORDER BY s.rowid`,
         )
-        .bind(fingerprint, set, ...numbers.map(Number)),
+        .bind(...bound),
+      // The reader's own comments, by fingerprint: a name may be shared, changed or hidden (SPEC §20).
+      db
+        .prepare(
+          `SELECT c.id FROM comments c JOIN proposals p ON p.set_id = c.set_id AND p.id = c.proposal_id
+        WHERE c.set_id = ?2 AND ${permitted} AND c.author_fingerprint = ?1 AND c.committee_only = 0 AND p.number IN (${asked}) ORDER BY c.id`,
+        )
+        .bind(...bound),
+      // For the set's chair, who answers for them: the open proposals nobody on the committee is the author of.
+      db
+        .prepare(
+          `SELECT p.number FROM proposals p WHERE p.set_id = ?2 AND EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2 AND role = 'chair')
+        AND p.state = 'open' AND NOT ${PROPOSER_VOTES} AND p.number IN (${asked}) ORDER BY p.number`,
+        )
+        .bind(...bound),
     ])) as { results: Record<string, unknown>[] }[];
     const role = roles?.results?.[0]?.["role"] as string | undefined;
     if (!role) return refuse(403, "forbidden");
@@ -915,8 +931,8 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
       Pick<SuggestionRow, "suggestion_id" | "author_name" | "offered_id" | "mine" | "excerpt" | "replacement"> &
       Parameters<typeof suggestionRangeOf>[0];
     const mayReview = role === "member" || role === "chair";
-    return json(
-      ((activity?.results ?? []) as unknown as Activity[]).map((row) => ({
+    return json({
+      items: ((activity?.results ?? []) as unknown as Activity[]).map((row) => ({
         number: row.number,
         suggestionId: row.suggestion_id,
         // `open`: awaiting pickup, neither reviewed nor offered as an amendment (SPEC §9).
@@ -932,7 +948,9 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
           }),
         ...(mayReview && reviewsSuggestions(row, fingerprint, role) && { author: row.author_name }),
       })),
-    );
+      ownComments: (own?.results ?? []).map((row) => row["id"]),
+      ...(role === "chair" && { authorless: (gone?.results ?? []).map((row) => row["number"]) }),
+    });
   } catch {
     return refuse(503, "unavailable");
   }

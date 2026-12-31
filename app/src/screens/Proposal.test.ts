@@ -154,3 +154,229 @@ describe("what the page offers under a proposal that is not open, or with a vote
     ]);
   });
 });
+
+describe("how a settled or superseded proposal reads (SPEC §5, §19)", () => {
+  const get = (set: SetSnapshot, id: string) => set.proposals.find((p) => p.id === id)!;
+  const as = (who: object | null, patch: (set: SetSnapshot) => void, id: string) => {
+    session.set(who as never);
+    const html = page(patch, id);
+    session.set(null);
+    return html;
+  };
+  const CHAIR = { name: "Ada Chair", roles: { "birthday-party": "chair" } };
+  const button = (html: string, label: string) => new RegExp(`<button[^>]*>\\s*${label}\\s*</button>`).test(html);
+  /** 1a amends 1, whose author has taken its words in. */
+  const taken = (set: SetSnapshot) => {
+    const parent = get(set, "1");
+    Object.assign(get(set, "1a"), { parentId: "1", depth: 1, edits: parent.edits, blanks: parent.blanks });
+  };
+
+  it("says an amendment's words are in what it amends, on its page and in the list there, and offers no Accept", () => {
+    const own = text(as(null, taken, "1a"));
+    expect(own).toContain("In #1");
+    expect(own).toContain("#1 now has this wording. Nothing is left to decide.");
+    expect(own).not.toMatch(/Its author can still change it|can withdraw it/);
+    const above = text(
+      as(
+        {
+          name: get(
+            JSON.parse(data).sets.find((x: SetSnapshot) => x.id === "birthday-party"),
+            "1",
+          ).author,
+          roles: { "birthday-party": "member" },
+        },
+        taken,
+        "1",
+      ),
+    );
+    expect(above).toMatch(/Amendments \(1\).*In #1/);
+    expect(above).not.toContain("Accept into #1");
+  });
+
+  const CLOSED = (note?: string) => (set: SetSnapshot) =>
+    Object.assign(get(set, "2"), {
+      state: "closed",
+      status: "recommended",
+      locked: true,
+      statusHistory: [{ id: "80", status: "recommended", date: "2026-12-01", tally: { yes: 8, no: 0, abstain: 0 } }],
+      stateHistory: [{ id: "90", event: "cycle-closed", by: "Marta", date: "2026-12-31", ...(note && { note }) }],
+    });
+  it("shows a closed proposal's outcome as its chip and the committee's decision as a plain line", () => {
+    const html = as(null, CLOSED("Failed"), "2");
+    expect(html).toMatch(/<span class="chip[^"]*">Failed<\/span>/);
+    expect(text(html)).toContain("Committee: Recommended · 8 yes, 0 no, 0 abstain");
+    expect(html).not.toMatch(/class="chip is-gold/);
+    expect(text(html)).not.toContain("The status above is");
+  });
+
+  it("offers an admin the outcome, to add or to correct, and nobody else", () => {
+    const ADMIN = { ...CHAIR, admin: true };
+    expect(button(as(ADMIN, CLOSED(), "2"), "Add outcome")).toBe(true);
+    expect(button(as(ADMIN, CLOSED("Failed"), "2"), "Correct outcome")).toBe(true);
+    expect(button(as({ name: "Out", admin: true, roles: {} }, CLOSED(), "2"), "Add outcome")).toBe(true);
+    expect(button(as(CHAIR, CLOSED(), "2"), "Add outcome")).toBe(false);
+  });
+
+  it("tells a corrected outcome in History with the new words under it", () => {
+    const html = as(
+      null,
+      (set) => {
+        CLOSED("Failed")(set);
+        get(set, "2").stateHistory.push({
+          id: "91",
+          event: "outcome",
+          closes: "90",
+          by: "Marta",
+          date: "2028-01-03",
+          note: "Adopted as recommended",
+        });
+      },
+      "2",
+    );
+    expect(text(html)).toMatch(/Outcome corrected by Marta, 3 Jan 2028: was “Failed”\. Adopted as recommended/);
+  });
+
+  it("offers the chair the title of a decided proposal, not while its vote is open, and members never", () => {
+    const decided = (set: SetSnapshot) =>
+      Object.assign(get(set, "2"), {
+        status: "recommended",
+        locked: true,
+        statusHistory: [{ id: "80", status: "recommended", date: "2026-12-01" }],
+      });
+    expect(button(as(CHAIR, decided, "2"), "Change title")).toBe(true);
+    expect(
+      button(
+        as(CHAIR, (set) => Object.assign(get(set, "2"), { locked: true }), "2"),
+        "Change title",
+      ),
+    ).toBe(false);
+    expect(button(as({ ...CHAIR, roles: { "birthday-party": "member" } }, decided, "2"), "Change title")).toBe(false);
+  });
+
+  it("ends the decision line with the way to answer it, and shows the decided wording once, under History", () => {
+    const html = as(
+      { ...CHAIR, roles: { "birthday-party": "member" } },
+      (set) =>
+        Object.assign(get(set, "2"), {
+          status: "recommended",
+          locked: true,
+          statusHistory: [
+            {
+              id: "80",
+              status: "recommended",
+              date: "2026-12-01",
+              boundRev: 1,
+              wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: "current" },
+            },
+          ],
+        }),
+      "2",
+    );
+    expect(/<p class="stage[^"]*">[^]*?<\/p>/.exec(html)![0]).toContain("Write a minority report");
+    expect(html.match(/View decided wording/g)).toHaveLength(1);
+  });
+
+  it("offers the author Edit in view and Amend under More; anyone else Amend in view", () => {
+    const author = get(
+      JSON.parse(data).sets.find((x: SetSnapshot) => x.id === "birthday-party"),
+      "2",
+    ).author;
+    const rail = (who: object) => /<div class="actions[^"]*">([^]*?)popovertarget="proposal-more"/.exec(as(who, () => {}, "2"))![1]!;
+    const own = rail({ name: author, roles: { "birthday-party": "member" } });
+    expect([button(own, "Edit"), button(own, "Amend")]).toEqual([true, false]);
+    expect(own.indexOf("Comment")).toBeLessThan(own.indexOf("Edit"));
+    expect(button(rail({ name: "Someone", roles: { "birthday-party": "member" } }), "Amend")).toBe(true);
+  });
+
+  it("offers the chair to start the meeting on an item still to decide", () => {
+    const chair = { ...CHAIR, activityOwner: "o" };
+    expect(
+      button(
+        as(chair, () => {}, "2"),
+        "Start meeting on this item",
+      ),
+    ).toBe(true);
+    expect(button(as(chair, CLOSED(), "2"), "Start meeting on this item")).toBe(false);
+    expect(
+      button(
+        as({ ...chair, roles: { "birthday-party": "member" } }, () => {}, "2"),
+        "Start meeting on this item",
+      ),
+    ).toBe(false);
+  });
+});
+
+it("puts a proposal's own reasons under its wording, and each competing version after them in a box with its own reasons", () => {
+  const html = page((set) => {
+    const own = set.proposals.find((p) => p.id === "4.0")!;
+    const rival = set.proposals.find((p) => p.id === "4.1")!;
+    own.body = [{ heading: "Why", text: "Reason of 4.0." }] as never;
+    rival.body = [{ heading: "Why", text: "Reason of 4.1." }] as never;
+  }, "4.0");
+  expect(html.indexOf("Reason of 4.0.")).toBeLessThan(html.indexOf("Competing versions</h2>"));
+  const section = /<h2[^>]*>Competing versions<\/h2>[^]*?<\/section>/.exec(html)![0];
+  expect(text(section)).toContain("Only one of these can be adopted.");
+  expect(section).toContain("Reason of 4.1.");
+  expect(section).toContain('class="rival');
+});
+
+it("shows a proposal that no longer fits beside the passage as it is adopted now, cited by its number today", () => {
+  const html = page((set) => {
+    const p = set.proposals.find((x) => x.id === "2")!;
+    const doc = set.documents[0]!;
+    const lines = splitlines(doc.base.text);
+    const at = lines.findIndex((l) => l.startsWith("This body is called"));
+    const was = lines.with(at, "This body was once called something else.").join("\n") + "\n";
+    p.behind = {
+      onto: "adopted",
+      result: "conflict",
+      written: { [doc.id]: { base: was, edits: [[at, at + 1, ["This body is called the Council."]]] } },
+    };
+    p.edits = { [doc.id]: [] };
+  }, "2");
+  expect(text(html)).toMatch(/Written on the earlier text.*Council.*The text today.*This body is called/);
+});
+
+it("hides the wording switch where there is no wording to draw, and says the text has it now", () => {
+  const html = page((set) => {
+    const p = set.proposals.find((x) => x.id === "2")!;
+    p.behind = { onto: "adopted", result: "empty" };
+    p.edits = {};
+  }, "2");
+  expect(html).not.toContain('name="wording-view"');
+  expect(text(html)).toMatch(/This is in the adopted text now\. See it in the text today/);
+});
+
+it("draws a blank in a quoted passage by its label, and tags a comment older than the wording", () => {
+  const html = page((set) => {
+    const p = set.proposals.find((x) => x.id === "2")!;
+    Object.assign(p, {
+      revision: 2,
+      wordingRevision: 2,
+      revisedAt: "2026-12-12T10:00:00Z",
+      blanks: { nights: { label: "Nights a guest may stay", candidates: ["30"] } },
+    });
+    p.comments = [
+      { id: 1, by: "Dev", createdAt: "2026-12-01T10:00:00Z", quote: "[[nights]] nights in any three months", body: "Too many." },
+      { id: 2, by: "Dev", createdAt: "2026-12-20T10:00:00Z", body: "Better." },
+    ];
+  }, "2");
+  const [first, second] = html.split('id="comment-2"').map(text) as [string, string];
+  expect(first).toContain("[Nights a guest may stay] nights in any three months");
+  expect(first).not.toContain("[[nights]]");
+  expect(first).toContain("before the wording changed on 12 Dec 2026");
+  expect(second).not.toContain("before the wording changed");
+});
+
+it("says of one that gives the same words in the same place that it makes the same change, not that they conflict", () => {
+  const html = page((set) => {
+    const at = splitlines(set.documents[0]!.base.text).findIndex((l) => l.startsWith("This body is called"));
+    const bylaws = set.documents[0]!.id;
+    const edit = (id: string, lines: string[]) =>
+      (set.proposals.find((p) => p.id === id)!.edits = { [bylaws]: [[at, at + lines.length, lines]] } as never);
+    edit("2", ["This body is called the Council.", "It meets monthly."]);
+    edit("3", ["This body is called the Council."]);
+  }, "2");
+  expect(text(html)).toMatch(/#3 makes the same change here\./);
+  expect(text(html)).not.toMatch(/Conflicts with #3/);
+});

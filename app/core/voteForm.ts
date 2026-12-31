@@ -22,6 +22,16 @@ export const noVotes = (manner: VoteManner, c: Counts, roll: Array<{ vote: strin
 export const dateProblem = (date: string, today: string): string | null =>
   date < "2000-01-01" || date > today || date.length !== 10 ? "must be between 2000-01-01 and today" : null;
 
+/** Why a hold-over's day is not acceptable, or null. The agenda takes every open item, so holding one over to the same day would only say it was put off. */
+export const holdProblem = (until: string, today: string): string | null =>
+  !until ? "Say until when." : until <= today ? "Hold over to a later day. Every open item is already on the next meeting's list." : null;
+
+/** The last result recorded here, in memory only: whose browser session it was, and the day it was recorded, which its own date need not be. */
+export type LastResult = { owner: string; set: string; day: string; manner: "consent" | "consensus" | "tally"; ballot: string };
+/** The last result as an offer for the next: its manner and where it was decided, only to the same person, in the same set, on the same day. */
+export const lastFor = (last: LastResult | null, owner: string | undefined, set: string, today: string): LastResult | null =>
+  last && last.owner === owner && last.set === set && last.day === today ? last : null;
+
 /** One manner per decision: a reported consensus, a count, a roll call or unanimous consent, never two (SPEC §5). */
 export const voteCount = <R>(manner: VoteManner, c: Counts, roll: R[]) =>
   manner === "consensus"

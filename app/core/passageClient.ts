@@ -105,9 +105,25 @@ export type SuggestionActivity = {
   words?: SuggestionWords;
   author?: string;
 };
-type ActivityRow = Omit<SuggestionActivity, "id"> & { number: number; suggestionId: string };
+type ActivityAnswer = {
+  items: (Omit<SuggestionActivity, "id"> & { number: number; suggestionId: string })[];
+  ownComments: number[];
+  authorless?: number[];
+};
+/** What the reader alone is told of the proposals asked about. */
+export type PrivateActivity = {
+  byNumber: Map<number, SuggestionActivity[]>;
+  /** Ids of the comments they wrote. */
+  ownComments: ReadonlySet<number>;
+  /** For the set's chair: the open proposals with no author on the committee. */
+  authorless?: ReadonlySet<number>;
+};
 
-export async function loadSuggestionActivity(set: string, numbers: number[], signal: AbortSignal) {
+/** The suggested wording alone; `loadPrivateActivity` is the same read whole. */
+export const loadSuggestionActivity = async (set: string, numbers: number[], signal: AbortSignal) =>
+  (await loadPrivateActivity(set, numbers, signal))?.byNumber;
+
+export async function loadPrivateActivity(set: string, numbers: number[], signal: AbortSignal): Promise<PrivateActivity | undefined> {
   const who = session.get();
   if (!mayComment(who, set)) return undefined;
   const requests = [];
@@ -120,7 +136,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
             throw new SuggestionActivityDenied(response.status === 403);
           if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
             throw new Error("Couldn’t read suggested wording activity.");
-          return { items: (await response.json()) as ActivityRow[] };
+          return { answer: (await response.json()) as ActivityAnswer };
         })
         .catch((error: unknown) => {
           // Surface a refusal immediately. Other failures wait for any outstanding refusal.
@@ -129,11 +145,11 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
         }),
     );
   }
-  let results: ActivityRow[];
+  let answers: ActivityAnswer[];
   try {
-    results = (await Promise.all(requests)).flatMap((batch) => {
+    answers = (await Promise.all(requests)).map((batch) => {
       if ("error" in batch) throw batch.error;
-      return batch.items;
+      return batch.answer;
     });
   } catch (error) {
     // The caller forgets private activity on a refusal: only for the person who is still signed in.
@@ -154,7 +170,11 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
   // `open`: still awaiting pickup (not accepted, dismissed, withdrawn or offered as an amendment).
   const byNumber = new Map<number, SuggestionActivity[]>();
   for (const number of numbers) byNumber.set(number, []);
-  for (const { number, suggestionId, open, ...rest } of results)
+  for (const { number, suggestionId, open, ...rest } of answers.flatMap((a) => a.items))
     byNumber.get(number)?.push({ id: suggestionId, open: open === true, ...rest });
-  return byNumber;
+  return {
+    byNumber,
+    ownComments: new Set(answers.flatMap((a) => a.ownComments)),
+    ...(answers.some((a) => a.authorless) && { authorless: new Set(answers.flatMap((a) => a.authorless ?? [])) }),
+  };
 }

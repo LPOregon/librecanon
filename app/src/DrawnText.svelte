@@ -5,7 +5,8 @@
   import { versionsText } from "../core/edit/inline";
   import type { Edit } from "../core/merge/merge";
   import { plainLine } from "../core/outline";
-  import { blankWords, lineParts, peeled, separated, sentenceDiff, type BlankDef, type BlankPart } from "../core/redline";
+  import { openVersions, toggleVersions } from "./openVersions";
+  import { blankWords, lineParts, markedDiff, besideOf, peeled, separated, type BlankDef, type BlankPart } from "../core/redline";
 
   let {
     blocks,
@@ -18,6 +19,7 @@
     idPrefix = "",
     current,
     blankDefs = {},
+    keptAs,
   }: {
     blocks: DrawnBlock[];
     base: string[];
@@ -34,14 +36,14 @@
     current?: string;
     /** Each proposal's own blanks, for their labels. */
     blankDefs?: Record<string, Record<string, BlankDef>>;
+    /** Names the passage: which of its versions are open is then kept while the tab lives. Without it, while this is drawn. */
+    keptAs?: string;
   } = $props();
 
-  let openStacks = $state<Set<string>>(new Set());
-  const toggle = (key: string) => {
-    const next = new Set(openStacks);
-    if (!next.delete(key)) next.add(key);
-    openStacks = next;
-  };
+  const uid = $props.id();
+  const passage = $derived(keptAs ?? uid);
+  const openStacks = $derived($openVersions[passage] ?? new Set<string>());
+  const toggle = (key: string) => toggleVersions(passage, key);
   const owners = (p: DrawnPiece): string[] =>
     p.kind === "versions" ? p.sides.map((s) => s.id) : [...new Set(p.parts.flatMap((x) => x.owners))];
   const paraOf = (b: DrawnBlock) =>
@@ -61,7 +63,7 @@
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
 {#snippet version(piece: DrawnPiece, side: { id: string; lines: string[] })}{@const shown = separated(
-    sentenceDiff(base.slice(...piece.base), side.lines),
+    markedDiff(base.slice(...piece.base), side.lines, besideOf(base, piece.base)),
   )}{#each shown as part, k (k)}{@const [lead, run, tail] = peeled(shown, k)}{#if part.change === "del"}{lead}<del>
         {@render words(run)}
       </del>{tail}{:else if part.change === "ins"}{lead}<ins>{@render words(run, [side.id])}</ins>{tail}{:else}{@render words(part.tokens, [

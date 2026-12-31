@@ -817,49 +817,61 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
   if (!SET_ID.test(set) || ![number, from, to].every((value) => Number.isSafeInteger(value) && value > 0) || from >= to)
     return refuse(400, "bad-request");
   return serve(request, deps, allowed, `wording/${set}/${number}/${from}-${to}`, () =>
-    readFiled<{ rev: number; changes_json: string; blanks_json: string }>(
+    readFiled<{ rev: number; changes_json: string | null; blanks_json: string | null; sha: string | null; base: string | null }>(
       deps,
+      // The two revisions, and in rows of their own the adopted texts they were written on that have since been replaced.
       deps.db
         .prepare(
-          `SELECT r.rev, r.changes_json, r.blanks_json FROM proposal_revisions r
+          `WITH two AS (SELECT r.set_id, r.rev, r.changes_json, r.blanks_json FROM proposal_revisions r
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
-      WHERE p.set_id = ? AND p.number = ? AND r.rev IN (?, ?) AND r.rev >= p.filed_rev AND r.rev <= p.current_rev ORDER BY r.rev`,
+      WHERE p.set_id = ? AND p.number = ? AND r.rev IN (?, ?) AND r.rev >= p.filed_rev AND r.rev <= p.current_rev)
+      SELECT rev, changes_json, blanks_json, NULL AS sha, NULL AS base FROM two
+      UNION ALL
+      SELECT two.rev, NULL, NULL, b.sha, b.text FROM two JOIN json_each(two.changes_json) c
+      JOIN base_texts b ON b.set_id = two.set_id AND b.doc_id = json_extract(c.value, '$.docId') AND b.sha = json_extract(c.value, '$.baseSha')
+      JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id AND d.sha <> b.sha
+      ORDER BY rev`,
         )
         .bind(set, number, from, to),
-      (rows) =>
-        rows.length !== 2
+      (rows) => {
+        const revisions = rows.filter((row) => row.changes_json !== null);
+        const bases = new Map(rows.flatMap((row) => (row.sha !== null && row.base !== null ? [[row.sha, row.base] as const] : [])));
+        return revisions.length !== 2
           ? null
-          : rows.map((row) => ({
+          : revisions.map((row) => ({
               revision: row.rev,
-              changes: (JSON.parse(row.changes_json) as Array<{ docId: string; baseSha: string; text: string }>).map(
-                ({ docId, baseSha, text }) => ({ docId, baseSha, text }),
+              // A change written on an adopted text since replaced carries that text, so that the two can be compared.
+              changes: (JSON.parse(row.changes_json!) as Array<{ docId: string; baseSha: string; text: string }>).map(
+                ({ docId, baseSha, text }) => ({ docId, baseSha, text, ...(bases.has(baseSha) && { base: bases.get(baseSha) }) }),
               ),
-              blanks: JSON.parse(row.blanks_json),
-            })),
+              blanks: JSON.parse(row.blanks_json!),
+            }));
+      },
     ),
   );
 }
 
 /**
- * (`WORDING_REV` in worker/snapshot.ts, and on purpose each Update as well: the same change placed on a newer text.)
- * `GET /api/proposal-wording?revisions=1`: the formal revisions of a proposal whose wording changed, newest last (SPEC §5): number, when, who, and how (`reason`). Same readers and same
- * `rev >= filed_rev` boundary as the wording read above; a revision before filing is the committee's working record (§20). On a redacted
- * instance no one is named.
+ * `GET /api/proposal-wording?revisions=1`: every formal revision of a proposal, newest last (SPEC §5): number, when, who, how (`reason`),
+ * `same` where the wording is the one before, and `was`, the title before a new one. All of them, so that the numbers run without a gap.
+ * Same readers and same `rev >= filed_rev` boundary as the wording read above; a revision before filing is the committee's working record
+ * (§20), its title included. On a redacted instance no one is named.
  */
 async function readRevisions(request: Request, params: URLSearchParams, deps: ReadDeps, allowed: Allowed): Promise<Response> {
   const set = params.get("set") ?? "";
   const number = Number(params.get("number"));
   if (!SET_ID.test(set) || !Number.isSafeInteger(number) || number <= 0) return refuse(400, "bad-request");
   return serve(request, deps, allowed, `revisions/${set}/${number}`, () =>
-    readFiled<{ rev: number; editor_name: string; created_at: string; reason: string }>(
+    readFiled<{ rev: number; editor_name: string; created_at: string; reason: string; same: number; was: string | null }>(
       deps,
       deps.db
         .prepare(
-          `SELECT r.rev, r.editor_name, r.created_at, r.reason FROM proposal_revisions r
+          `SELECT r.rev, r.editor_name, r.created_at, r.reason,
+      r.rev > p.filed_rev AND r.changes_json = prior.changes_json AND r.blanks_json = prior.blanks_json AS same,
+      CASE WHEN r.rev > p.filed_rev AND r.title <> prior.title THEN prior.title END AS was FROM proposal_revisions r
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
       LEFT JOIN proposal_revisions prior ON prior.set_id = r.set_id AND prior.proposal_id = r.proposal_id AND prior.rev = r.rev - 1
-      WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
-      AND (r.rev = p.filed_rev OR r.reason = 'title' OR (r.reason IN ('edit', 'fold', 'agree', 'rebase') AND (r.changes_json <> prior.changes_json OR r.blanks_json <> prior.blanks_json))) ORDER BY r.rev`,
+      WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev ORDER BY r.rev`,
         )
         .bind(set, number),
       // Members are anonymised too on a redacted instance, as the snapshot does (§20).
@@ -871,6 +883,8 @@ async function readRevisions(request: Request, params: URLSearchParams, deps: Re
               by: visibility === "redacted" ? ANONYMOUS : row.editor_name,
               date: row.created_at,
               reason: row.reason,
+              ...(row.same === 1 && { same: true }),
+              ...(row.was !== null && { was: row.was }),
             })),
     ),
   );

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
   import { untrack, type Snippet } from "svelte";
-  import { VISIBILITY, visibilityRank } from "../../core/admin";
+  import { OPENING, VISIBILITY, visibilityRank } from "../../core/admin";
   import { settingsFieldErrors } from "../../core/fieldProblems";
   import { snapshot } from "../../core/state";
   import type { AdminContext } from "./adminContext";
@@ -23,14 +23,6 @@
       says: "Anyone can read. Names are hidden in proposals, reports and editions from every reader, signed-in committee members included. What only the committee reads (comments on the adopted text, suggested wording) keeps its names. Names written inside proposal text, comments and documents remain.",
     },
     public: { label: "Public", says: "Anyone can read everything, names included." },
-  } as const;
-
-  /** What the tick that opens the site says, by what it is now: a private one has shown nothing yet, a redacted one everything but the names. */
-  const OPENING = {
-    private:
-      "Everything already written here becomes readable by anyone: proposals, comments on them, decision notes. This cannot be taken back: copies and caches may keep it. Comments on the adopted text stay with the committee.",
-    redacted:
-      "The names on everything already written here become readable by anyone. This cannot be taken back: copies and caches may keep them.",
   } as const;
 
   // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.

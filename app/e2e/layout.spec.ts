@@ -163,7 +163,7 @@ test("the Contents entry in view has room around it", async ({ page }) => {
     .toBeGreaterThanOrEqual(8);
 });
 
-test("on a phone the status chips of the list sit two by two", async ({ page }) => {
+test("on a phone the status chips of the list share their rows", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 850 });
   await patch(page, (json) => {
     proposal(json, "2").state = "withdrawn";
@@ -174,10 +174,9 @@ test("on a phone the status chips of the list sit two by two", async ({ page }) 
     .getByRole("button", { name: /^Mine\b/ })
     .locator("..")
     .getByRole("button");
-  await expect(chips).toHaveCount(4);
+  await expect(chips).toHaveCount(5);
   const rows = await chips.evaluateAll((all) => all.map((c) => Math.round(c.getBoundingClientRect().y)));
-  expect(rows[0]).toBe(rows[1]);
-  expect(rows[2]).toBe(rows[3]);
+  expect(new Set(rows).size).toBe(2);
 });
 
 test("the facts under a title never start a line with a dot", async ({ page }) => {
@@ -300,6 +299,7 @@ test("no word of a contents entry is broken across lines, counts included", asyn
     // Every proposal was seen at revision 0, so each one now counts as updated.
     for (let n = 1; n <= 20; n++)
       localStorage.setItem(`librecanon:activity:${owner}:birthday-party:${n}`, JSON.stringify({ visit: [0, "open", 0, 0] }));
+    localStorage.setItem(`librecanon:activity:${owner}:birthday-party:newest`, "20");
   }, owner);
   await patch(page, (json) => {
     for (const doc of json.sets.find((s: { id: string }) => s.id === "birthday-party").documents) {
@@ -366,8 +366,8 @@ for (const bar of ["pinned", "standing in the page"] as const)
     await open(page, "/p/1");
     await expect(page.getByText("No comments yet.")).toBeAttached(); // the page has its full length: the bar no longer moves by itself
     const actions = page.locator(".action-bar");
-    // The bar lets go while the comment box is on screen.
-    if (bar !== "pinned") await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    // The bar lets go while the comment box is where it would stand.
+    if (bar !== "pinned") await page.locator("#comment-field").evaluate((e) => e.scrollIntoView({ block: "end", behavior: "instant" }));
     await expect(actions).toHaveCSS("position", bar === "pinned" ? "sticky" : "static");
     const more = actions.getByRole("button", { name: "More actions" });
     await more.click();

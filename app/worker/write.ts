@@ -356,7 +356,7 @@ const ROUTES: Route[] = [
   {
     label: "hold-over",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/hold-over$/,
-    keys: ["set", "to", "note", "date"],
+    keys: ["set", "to", "note", "date", "expectedRev"],
     maxBytes: 10_000,
     run: holdOver,
   },
@@ -409,6 +409,7 @@ const ROUTES: Route[] = [
       "expectedRev",
       "reconsidersEventId",
       "reopens",
+      "opening",
     ],
     maxBytes: 50_000,
     run: status,
@@ -576,7 +577,7 @@ const ROUTES: Route[] = [
   {
     label: "admin-restore-finish",
     path: /^\/api\/admin\/restore\/finish$/,
-    keys: ["session", "confirmOpen"],
+    keys: ["session", "confirmOpen", "confirmRights"],
     maxBytes: 1024,
     admin: true,
     run: stageFinish,

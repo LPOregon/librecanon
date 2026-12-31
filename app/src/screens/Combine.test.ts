@@ -80,3 +80,14 @@ it("names a required vote only from the documents the selection changes (B10)", 
   expect(box).toContain("A majority (Rule 5.3).");
   expect(box).not.toContain("Two thirds");
 });
+
+it("names no required vote while nothing is selected", () => {
+  expect(page(() => {}, [])).not.toContain("Vote needed to adopt");
+  expect(page(() => {}, ["2"])).toContain("Vote needed to adopt");
+});
+
+it("says of an amendment its proposal has taken in that it is in it, in place of its status", () => {
+  const html = page((at) => Object.assign(at("4.4"), { parentId: "2", edits: {}, behind: { onto: "2", result: "empty" } }), ["2"]);
+  expect(html).toMatch(/<span class="chip[^"]*">In #2<\/span>/);
+  expect(html).not.toContain("#2 already has this wording");
+});

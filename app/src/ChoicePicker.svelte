@@ -58,6 +58,7 @@
       .filter((group) => group.options.length > 0),
   );
 
+  const nothing = $derived(!matchingOptions.length && !matchingGroups.length && !pinned.some((choice) => matches(choice, groupOf(choice))));
   // While a name is typed the first match is marked and Enter takes it: a plank before the two ends of the document.
   const first = $derived(
     terms.length
@@ -159,8 +160,9 @@
       <!-- svelte-ignore a11y_autofocus: opening this dialog is a request to find a choice. -->
       <input type="search" maxlength="200" autofocus bind:value={query} onkeydown={searchKey} />
     </label>
+    <!-- With nothing found, the fixed entries ("All articles") go too: beside "No matches." they read as what was found. Their room stays, so the window keeps its height. -->
     {#if pinned.length}
-      <ul class="pinned" bind:this={pinnedList}>
+      <ul class="pinned" class:is-gone={nothing} bind:this={pinnedList}>
         {#each pinned as choice (choice.value)}
           {@render result(choice, groupOf(choice))}
         {/each}
@@ -168,7 +170,7 @@
     {/if}
     <p class="visually-hidden" role="status">{firstName}</p>
     <div class="results" class:is-long={long} bind:this={results}>
-      {#if !matchingOptions.length && !matchingGroups.length && !pinned.some((choice) => matches(choice, groupOf(choice)))}
+      {#if nothing}
         <p role="status">No matches.</p>
       {/if}
       {#if matchingOptions.length}
@@ -208,6 +210,9 @@
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  .pinned.is-gone {
+    visibility: hidden;
   }
   .pinned {
     margin-top: var(--s-2);

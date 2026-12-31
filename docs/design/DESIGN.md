@@ -254,7 +254,7 @@ phone (< 48rem)
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, with the role’s name beside them from 64rem (“· Alternate”, `.meta`), opening a
   popover with the name (and “Admin” when the admin flag is set), the role in the active set in plain words, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
   and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8). On a screen with no set, the Theme menu holds the name, the admin flag and Sign out; when signed out, a quiet
-  theme control sits beside “Sign in”.
+  theme control sits beside “Sign in to take part” (“Sign in” under 64rem).
 - **Document title**: `document.title` updates with the route and set (`“#4.1 Require a minimum turnout… · The Birthday Party — LibreCanon”`,
   `“Bylaws · The Birthday Party — LibreCanon”`), keeping hash routing unchanged.
 - The bar is sticky at the top on desktop. On phones the top bar scrolls away and the bottom
@@ -319,7 +319,7 @@ help text below in `--ink-2`; error text below in `--danger` with the outline `-
 supported and the native control otherwise; never a hand-built listbox.
 
 **Segmented control `.seg`**: for 2–4 mutually exclusive views (Redline / Clean / Changes
-only; vs parent / vs current). Radio inputs in a `--sunken` track, the checked one a `--paper`
+only; against #M / against the adopted text). Radio inputs in a `--sunken` track, the checked one a `--paper`
 thumb with `--shadow`; in dark the thumb is `--ink` with `--paper` words, so the chosen side stands at least 3:1 from the other. Replaces every `<select>` that has four or fewer options and changes a view.
 
 **Checkbox `.check`**: a native `<input type="checkbox">` restyled with `appearance: none`:
@@ -504,8 +504,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   toolbar keeps the segmented control and collapses the actions into one “⋯” popover.
 - A change-jumper at the bottom right (`↑ 3 / 12 ↓`, also `p`/`n` keys, named in the buttons' `title` tooltips: “Previous change (p)” / “Next change (n)”) in all layouts. With no margin column (48rem to 80rem) it stands upright in the right gutter, off the text.
 - The `.empty` state reads “Nothing selected yet” and offers “Load recommended proposals” using the Proposals “Select recommended” rule. When no eligible open proposal is in a package status, disable the action and show the reason in a `.meta` line.
-- Present mode keeps working as it does now; it gets the new type and colours and no further
-  design effort for now.
+- Present mode has no top bar and draws the text, headings and conflicts 1.4 times as large, 1.25 times the measure wide, on screen only.
 
 **Proposal `#/<set>/p/<id>`** — job: understand and act on one proposal.
 - Header: quiet `.meta` back link (“← Proposals”, no resting gold underline), the id large in
@@ -522,7 +521,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
   and decision** opens with the stage in plain words (`.stage`: draft, vote open, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
-  part and read** holds Read in context (or Add to combination), Comment and Amend in view (Suggest wording in Amend's place for a person who may only suggest; the chair's Competing versions when there is something to tick; and Add my name when it is the gold button), and one plain **More**
+  part and read** holds Read in context (or Add to combination), Comment and Amend in view (Edit in Amend's place for the author of an undecided proposal; Suggest wording in Amend's place for a person who may only suggest; the chair's Competing versions when there is something to tick; and Add my name when it is the gold button), and one plain **More**
   button (a `.menu` popover) for the rest; a lone extra action is a button of its own. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page, directly above the bar at the foot.
 - A header's meta line adds “Revised <date>” once the wording has changed; “Origin:” is its
@@ -533,14 +532,14 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   below). Only one button on the active layer is gold (an open modal `<dialog>` such as Set status styles its own submit action `.is-primary`). Actions a role cannot
   take are absent, not disabled.
 - Below 64rem, at every height, the action bar stops being sticky while a comment is
-  being typed or the comment box is on screen (`.action-bar.typing`, or `#comment-field` focused: it must be the bar that directly follows `.proposal`), so “Post comment” is
+  being typed or the comment box is where the bar would stand (`.action-bar.typing`, or `#comment-field` focused: it must be the bar that directly follows `.proposal`), so “Post comment” is
   never under it; once the person leaves the field the bar goes back to the bottom of the viewport (#148). On a phone the “Withdrawn.” toast
   is at the top of the screen, so it never covers the bar's “Read in context”.
 - A non-voting member or an alternate sees one `.meta` line under the proposal's head: “You can comment, but your role does not include voting.”
   A proposal page has no vote button for anyone, so the line says why a member who looks for one finds none.
 - Amendments and alternatives are rows (the same `.row`, as `.no-check`: no check column) with
   their decision chips. A section with nothing in it is absent.
-- The redline retains its “vs parent / vs current” comparison where applicable and shows
+- The redline retains its “against #M / against the adopted text” comparison where applicable and shows
   the changed passages only (“Changes only”), preceded by each hunk's
   article/section heading context, omitting self-attribution (`#id` + title of this proposal)
   from its own margin note, and omitting a separate `Blanks` list when every blank already
@@ -552,13 +551,13 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - **The decision is the committee's, and the chair's step records it** (SPEC §5, decided 2026-12-24; #182). One component, `NoteChair.svelte`, in the
   proposal's note, in each amendment's row there and at the top of the stage zone: a `role="group"` named “Decision” between two `--line` hairlines,
   opened for the chair by a `.meta` “Chair”. It shows one thing at a time:
-  - Vote not open: “Open the vote”, plain “Hold over” and plain “Record a decision already made” (never below a standing decision), and one `.meta` line on what opening does.
-  - Vote open: one button per outcome in the set's own words, then plain “Hold over” and “Close the vote” on their own line. An outcome replaces them with its
+  - Vote not open: “Open the vote”, “Hold over” and “Record the result”, both `.btn`, (never below a standing decision), and one `.meta` line on what opening does.
+  - Vote open: one button per outcome in the set's own words, then “Hold over” and plain “Close the vote” on their own line. An outcome replaces them with its
     form: “Decided on” and “Decided at or by”, the outcome in bold with “How did the committee decide?”, “Without objection” and “By consensus”, then “or counted:”
     with Yes, No and Abstain in a `.trio` and “Record count”, and plain “Back”.
   - Decided: plain “Correct the record” when there is a count; then, at the far end of the row, “Fold in” where it applies and plain “Reopen”; and a `.meta` line telling Reopen and Correct apart.
     A corrected count that turns the result round shows a `.notice` that takes focus, and the button reads “Correct the count anyway”; only a press of it sends (the placement sheet does the same).
-  - “Decided on” starts as today and “Decided at or by” empty; once a result has been recorded in this visit, plain “Same as the last one: <date>, <name>” fills both. “Close the vote” straight after a Reopen starts its reason with the reopening’s, to edit.
+  - “Decided on” starts as today and “Decided at or by” empty; on the day a result was recorded in this visit, plain “Same as the last one: <manner>, <name>” fills the name and moves to the manner. “Close the vote” straight after a Reopen starts its reason with the reopening’s, to edit.
   - Waiting on an amendment: one sentence that links to its row, and no button.
   **No gold in the step:** several notes are open at once, and no outcome is the expected one. A button that records or moves the question forward is `.btn`; one that only opens
   a remedy's form, and “Back”, is `.btn is-plain`. Problems are `.error` under their field; a refusal is one `.notice` under the step and keeps what was typed. When the pressed button
@@ -567,8 +566,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
   and blank data, not the current revision. A decision with no bound revision (history imported or restored without it, SPEC §5) says “Exact wording not recorded”.
-  As built (#10 slice 2): the button sits on each history entry that has a binding and on the stage card
-  (the standing decision; “View wording being voted on” while the vote is open and the page can tell that wording is still the one before the committee: not after a fold). It opens a wide
+  As built (#10 slice 2): the button sits on each history entry that has a binding; the stage card has only “View wording being voted on”
+  (while the vote is open and the page can tell that wording is still the one before the committee: not after a fold). It opens a wide
   sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
   bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
   not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.
@@ -608,7 +607,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   in `--danger` inside the menu.
 - **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
   as the first item of its meta line, on its page and in its row. When the old proposal is in the record the page links it
-  instead: “Carried forward from #X (2027): Failed. Its 3 comments are there.”
+  instead: “Carried forward from #X (2027): Failed. 3 comments on #X (2027)” A closed proposal's chip is its outcome, plain, with “Committee: Recommended · …” as a line beside it.
 - **Condition line** `.depends`. A proposal with a `condition` shows it directly under the title, in
   serif italic `--ink-2` (“Depends on: Only if #16 does not pass”; “Condition:” in the Report and Notice), on its page, in its
   row's meta line (on a line of its own), in Combined's selected list and margin note, and on a passage idea's page.
@@ -634,7 +633,7 @@ sentence (decided 2026-12-24; #180). A rail with the table of contents (every ar
 rendered inside native `<details>` / `<summary>`, auto-opening the scrolled article while letting any
 other article's sections open in place for a 1-click jump; the current heading marked with the gold
 bar as you scroll (the section being typed in while its field has the keyboard), by scroll position against the same landing line a jump uses, not
-`IntersectionObserver`; “· N open” beside a section with open proposals), the `.doc` with every open
+`IntersectionObserver`; “· N open” beside an article with open proposals, “· N decided” or “· N held over” where none is open; the rail and the phone's sheet begin with the document's name: a segmented control with short names for 2 to 4 documents, a select for 5 or more), the `.doc` with every open
 proposal redlined in place, and a note in the margin beside each changed passage. A note is a
 hairline `--line` card on `--surface` with `--r-2`. Folded, its head is author, `#id` in mono and the
 title, and in the wide margin it draws no border or ground until hovered, like a note on Combined (below the margin
@@ -657,14 +656,14 @@ plain “…” at the end of its line, at every width.
 
 **The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above
 the bottom edge (and the phone nav), so that at the end of the page it stands below the last paragraph. In reading order: the last result or hold-over (“Last recorded: #7, held over.”) with plain “Undo”; the counter “Item 3 of 21 · 2 decided” as a plain `.meta` button and “List of items” as `.btn`;
-either opens the agenda below, scrolled to the current item, and the second reads “Close the list” while it is open (Escape closes it too). While it is open the list alone scrolls, under the counter and that button, and the rest of the bar is hidden (typed words are kept); statuses stand in one column; the item in one sentence; its step; then plain “Previous”, “Next” as `.btn` (named “Previous item”, “Next item”; Next disabled on the last item), plain “End meeting”. One line from 1280 px, the item’s title giving way first (cut with an ellipsis, whole in its tooltip), wrapping below that; an open form takes lines of its own.
+either opens the agenda below, scrolled to the current item, and the second reads “Close the list” while it is open (Escape closes it too). While it is open the list alone scrolls, under the counter and that button, and the rest of the bar is hidden (typed words are kept); statuses stand in one column; the item in one sentence, what it amends before its title; “Also on this passage” with the others there, each a jump, as a `.meta` line where there are any; its step; then plain “Previous”, “Next” as `.btn` (named “Previous item”, “Next item”; Next disabled on the last item), plain “End meeting”. One line from 1280 px, the item’s title giving way first (cut with an ellipsis, whole in its tooltip), wrapping below that; an open form takes lines of its own.
 It is at most 50dvh high and scrolls inside. No gold in it, though on the current item the change card's gold button is “Record as agreed wording”, and it comes first: the 3 px gold rule beside the current paragraph is the meeting's one mark in the text. The phone's “Contents” button and, on a phone, a page's toast stand above it,
 and what is focused or typed in the text scrolls clear of it. After each move focus goes to the item's sentence, and after “Dismiss” to “Start meeting”. The list “For the minutes” stands under the title between two `--line` hairlines:
 a plain list, “Copy for the minutes” as `.btn`, plain “Resume meeting”, “Dismiss” and “Open the report”. Neither prints. “Start meeting” over a list not yet copied asks first, on one `.toolbar` line above the list: “Start the meeting” as `.btn`, plain “Go back”.
 
 A `:hover` ground is drawn only under `@media (hover: hover)`, so a tapped button does not stay shaded. “Back to where you were” goes when a meeting starts or ends, and its sticky strip covers the yellow item rule.
 
-Everyone else in the committee reads one `.notice.is-info` line above Text, Proposals and a proposal while a meeting is on (`MeetingNow.svelte`, SPEC §5): “Before the committee now:” and the item as a link. It does not stick or print.
+Everyone else in the committee reads one line in the top bar, its last row, on every screen of the set while a meeting is on (`MeetingNow.svelte`, SPEC §5): “Before the committee now:” and the item as a link, at most two lines, then “Decided today: 4”. On a phone it is the one row of the bar that stays. It does not print.
 
 **Typing on the text.** The paragraph becomes a plain serif field where it stands, with one `.meta`
 line above it saying whose wording is being typed on. Under it, in the text column at every width, the card
@@ -777,7 +776,8 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
   5. Clear roles with a danger button and Sheet. Held sign-in removals use the People confirmation and check controls.
   6. List the current rules and their bases as read-only text, link to Committee settings, and link to People to add the chair.
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
-  backup and validated atomic restore (`SPEC.md` §7, §11).
+  backup and validated atomic restore (`SPEC.md` §7, §11). The chosen file's date and counts show before the tick. People who would gain rights are named in a Sheet
+  whose danger button says “Restore and give these rights”. Cancel stands beside the running button.
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
 Chairs and admins see one `.meta` line with the software version (the first 12 characters, in `--mono`) and its date,
 to quote when asking for help.

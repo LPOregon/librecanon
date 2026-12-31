@@ -1169,7 +1169,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     });
     expect(edit.status(), await edit.text()).toBe(201);
     await author.reload();
-    await row.getByRole("link", { name: "Wording changed · rev 2" }).click();
+    await row.getByRole("link", { name: "Wording changed" }).click();
     const comparison = author.getByRole("dialog", { name: /Wording changes/ });
     await expect(comparison.locator("ins")).toContainText("the");
     await comparison.getByRole("button", { name: "Close", exact: true }).click();
@@ -1473,7 +1473,11 @@ template:
   await ranking.click();
   const sheet = page.getByRole("dialog");
   await sheet.getByLabel("Move #" + a + " down").click();
-  await sheet.getByLabel("Move #" + a + " down").click();
+  await sheet
+    .getByRole("listitem")
+    .filter({ hasText: "#" + a })
+    .getByRole("button", { name: /^Leave/ })
+    .click();
   await sheet.getByRole("button", { name: "Save", exact: true }).click();
   await expect(sheet).toBeHidden();
   expect((await post(request, ADMIN_EMAIL, "/api/rankings", { set, order: [b, a], out: [] })).status()).toBe(201);
@@ -2834,7 +2838,7 @@ test("a member sees which item the chair's meeting is on, until it ends", async 
   const chair = await open(chairEmail);
   const member = await open(memberEmail);
   const bar = chair.getByRole("region", { name: "Meeting", exact: true });
-  const line = member.getByRole("status").filter({ hasText: "Before the committee now" });
+  const line = member.getByRole("banner").locator("[aria-live]").filter({ hasText: "Before the committee now" });
   /** The member's page asks again when it comes back into view, so no test waits out the 30 seconds. */
   const sees = (check: () => Promise<void>) =>
     expect(async () => {
@@ -2847,7 +2851,7 @@ test("a member sees which item the chair's meeting is on, until it ends", async 
   await sees(() => expect(line).toContainText(`Before the committee now: ${first}`, { timeout: 500 }));
   // The chair has the bar and no line.
   await expect(chair.getByText("Before the committee now")).toHaveCount(0);
-  await line.getByRole("link").click();
+  await line.getByRole("link").first().click();
   await expect(member.locator(`.margin-card[data-proposal-id="${first.slice(1)}"]`).first()).toBeVisible();
 
   await bar.getByRole("button", { name: "Hold over", exact: true }).click();

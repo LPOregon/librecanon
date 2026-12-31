@@ -18,6 +18,7 @@
     type IdeaDetail,
     type PassageRecord,
   } from "../../core/passageIdeas";
+  import { markIdeasRead } from "../../core/proposalActivity";
   import { missingRequiredHeadings } from "../../core/report";
   import { titleOf } from "../textComment";
   import { hashFor } from "../../core/route";
@@ -133,6 +134,7 @@
         const next = await loadPassages(setId, { ideaId: id }, current);
         if (!current()) return next;
         loaded = true;
+        if (next?.idea) markIdeasRead(who?.activityOwner, setId, next.idea.anchor.docId, next.idea.at, id);
         readError = false;
         if (!next) {
           clear();

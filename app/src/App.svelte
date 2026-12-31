@@ -16,6 +16,7 @@
     arrived,
     hasUnsentComment,
     lastDoc,
+    openListAtTop,
     leavePicker,
     refreshSnapshot,
     remembered,
@@ -47,7 +48,6 @@
     pendingResume,
     refusalAsked,
     session,
-    settleSession,
     shellView,
     signOut,
     takeReturn,
@@ -299,26 +299,16 @@
     if (ret && (!window.location.hash || window.location.hash === "#/")) window.location.hash = ret.hash;
     void init()
       .then(() => {
-        const checked = loadSession();
+        void loadSession();
         if (!ret?.resume) return;
         const resume = ret.resume;
-        if (resume.passage) {
-          void checked.then(async () => {
-            await settleSession();
-            if (session.get() && resume.passage?.hash === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
-          });
-        } else if (hashFor(parseHash(ret.hash)) === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
+        if (hashFor(parseHash(ret.hash)) === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
       })
       .catch((e) => {
         if (e instanceof SnapshotRefused) return; // `barred` asks who is signed in and tries again
         failed = true;
         void loadSession();
       });
-  });
-  $effect(() => {
-    const passage = $pendingResume?.passage;
-    if (passage && (passage.hash !== hashFor(r) || !set || (r.kind === "proposal" && !set.proposals.some((p) => p.id === r.id))))
-      pendingResume.set(null);
   });
 </script>
 
@@ -396,6 +386,19 @@
 >
   Skip to content
 </a>
+{#if set && $route.kind === "set"}
+  <a
+    class="skip no-print"
+    href="#content"
+    onclick={(e) => {
+      e.preventDefault();
+      // Pressed before the list is drawn, it goes where the other link does.
+      (document.getElementById("proposal-search") ?? document.getElementById("content"))?.focus();
+    }}
+  >
+    Skip to search
+  </a>
+{/if}
 <header class="app-bar" bind:offsetHeight={barHeight}>
   <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
   {#if set}
@@ -424,7 +427,13 @@
         <Icon name="text" />
         {textTab}
       </a>
-      <a href={hashFor({ kind: "set", set: set.id, sel: selForNav })} aria-current={tab === "proposals" ? "page" : undefined}>
+      <a
+        href={hashFor({ kind: "set", set: set.id, sel: selForNav })}
+        aria-current={tab === "proposals" ? "page" : undefined}
+        onclick={(e) => {
+          if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) openListAtTop(set.id);
+        }}
+      >
         <Icon name="proposals" />
         Proposals
       </a>
@@ -461,14 +470,18 @@
         <button type="button" onclick={leave}>Sign out</button>
       </Popover>
     {:else if set && !unlisted}
-      <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
+      <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>
+        <span class="short">Sign in</span><span class="whole">Sign in to take part</span>
+      </button>
     {/if}
   {/if}
   {#if (!set && r.kind !== "instance") || !storedName}
     <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
     <!-- No ruleset: neither the person menu nor the bar's Sign in is here, so both live in this group (SPEC §8). -->
     {#if !set && !storedName && !unlisted}
-      <button type="button" class="btn is-plain theme-end" onclick={() => void ensureWorkerSession()}>Sign in</button>
+      <button type="button" class="btn is-plain theme-end" onclick={() => void ensureWorkerSession()}>
+        <span class="short">Sign in</span><span class="whole">Sign in to take part</span>
+      </button>
     {/if}
     <button type="button" class="btn is-plain" class:theme-end={!set && (storedName || unlisted)} popovertarget="theme-menu">Theme</button>
     <Popover id="theme-menu">
@@ -478,6 +491,7 @@
     </Popover>
   {/if}
   <Help page={helpPage} set={set && $session?.roles[set.id] ? set.id : null} />
+  {#if set}<MeetingNow {set} />{/if}
 </header>
 <div id="content" tabindex="-1">
   {#if unlisted && snap && $notOnListAddress !== undefined}
@@ -593,9 +607,6 @@
   {:else if !set}
     <NotFound />
   {:else}
-    {#if r.kind === "set" || r.kind === "text" || r.kind === "proposal"}
-      <MeetingNow {set} />
-    {/if}
     <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
     <svelte:boundary failed={screenFailed} onerror={onBroken}>
       {#key set.id}
@@ -682,6 +693,18 @@
 </div>
 
 <style>
+  /* Narrower than this the longer words push the bar onto another line. */
+  .short {
+    display: none;
+  }
+  @media (width < 64rem) {
+    .short {
+      display: inline;
+    }
+    .whole {
+      display: none;
+    }
+  }
   .avatar {
     width: var(--control-h);
     height: var(--control-h);

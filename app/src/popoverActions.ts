@@ -9,39 +9,22 @@ import {
   type SelectionHit,
   type Seed,
 } from "../core/edit/selection";
-import { mayComment, mayPropose, type PassageResume, type Session } from "../core/session";
+import { mayComment, mayPropose, type Session } from "../core/session";
 import type { SetSnapshot, SnapProposal } from "../core/snapshot";
 import { amendable } from "../core/chairStep";
 import { effectiveText, ownParent } from "../core/edit/draft";
 import { splitlines } from "../core/merge/merge";
 import { editsOf } from "../core/merge/difflib";
 
-export type PopoverAction = { label: string } & (
-  | { signIn: PassageResume["action"] }
-  | {
-      run: () => void;
-      propose?: true;
-      /** One line saying what the action does, shown under its label. */
-      hint?: string;
-      /** Shown under More: the two lead actions are Comment and the wording action. */ more?: true;
-    }
-);
-
-/** The inputs that give the captured coordinates meaning, including implicit proposal ancestors. */
-export function passageSource(set: SetSnapshot, pick: PassageResume["pick"], sourceIds: string[]): string | undefined {
-  const doc = set.documents.find((d) => d.id === pick.docId);
-  if (!doc) return;
-  const byId = new Map(set.proposals.map((p) => [p.id, p]));
-  const ids = new Set([...sourceIds, ...pick.hunks.flatMap((h) => h.owners)]);
-  const sources = [];
-  for (const id of ids) {
-    const p = byId.get(id);
-    if (!p) return;
-    if (p.parentId) ids.add(p.parentId);
-    sources.push([p.id, p.parentId, p.revision, p.state, p.behind, p.edits[pick.docId], p.blanks]);
-  }
-  return JSON.stringify([doc.base.sha, sources]);
-}
+export type PopoverAction = {
+  label: string;
+  run: () => void;
+  propose?: true;
+  /** One line saying what the action does, shown under its label. */
+  hint?: string;
+  /** Shown under More: the two lead actions are Comment and the wording action. */
+  more?: true;
+};
 
 // The line under Suggest wording and Amend in the sentence menu, and their tooltips in a proposal's actions (SPEC §9).
 export const SUGGEST_HINT = "Offer the author different wording. The author decides whether to use it.";
@@ -64,6 +47,8 @@ export function selectionActions(o: {
   amend?: (parent: SnapProposal, seeds: Seed[]) => void;
 }): PopoverAction[] {
   const { set, who, pick } = o;
+  // A visitor reads: the top bar's "Sign in to take part" is the one way in (SPEC §8).
+  if (!who) return [];
   const comment = o.comment ?? ((p: SnapProposal, quote: string) => commentOn(set, p, quote));
   const doc = pick.docId ?? o.docId;
   const withHighlight = (seed: Seed): Seed => (pick.highlight ? { ...seed, highlight: pick.highlight } : seed);
@@ -73,13 +58,6 @@ export function selectionActions(o: {
   // by typing, on the adopted paragraph the change is drawn in.
   if (pick.hunks.length > 0) {
     const adopted = o.typed ? selectedParagraphRange(pick) : null;
-    if (!who)
-      return adopted
-        ? [
-            { label: "Change this", signIn: "propose" },
-            { label: "Comment", signIn: "menu" },
-          ]
-        : [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
     const out: PopoverAction[] = [];
     if (adopted && mayComment(who, set.id))
@@ -127,7 +105,6 @@ export function selectionActions(o: {
   const range = parent ? unchangedSourceRange(passage, parent.edits[doc] ?? []) : passage;
   if (!range) {
     if (!parent) return [];
-    if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const seed = withHighlight(seedOf(passage));
     const out: PopoverAction[] = [];
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => comment(parent, pick.quote) });
@@ -141,13 +118,6 @@ export function selectionActions(o: {
     return out;
   }
   const seed = seedOf(range);
-  if (!who)
-    return o.typed
-      ? [
-          { label: "Change this", signIn: "propose" },
-          { label: "Comment", signIn: "menu" },
-        ]
-      : [{ label: "Sign in to propose", signIn: "propose" }];
   const out: PopoverAction[] = [];
   const proposer = mayPropose(who, set.id);
   if (mayComment(who, set.id)) {

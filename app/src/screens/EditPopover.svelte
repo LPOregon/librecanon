@@ -3,32 +3,14 @@
   // `data-base-end` / `data-owners` on a changed hunk). What to offer is the screen's decision, given as `resolve` (SPEC §9).
   import { tick } from "svelte";
   import type { SelectionHit } from "../../core/edit/selection";
-  import { hashFor, parseHash } from "../../core/route";
-  import {
-    ensureWorkerSession,
-    mayComment,
-    notOnList,
-    pendingResume,
-    session,
-    settleSession,
-    type PassageResume,
-  } from "../../core/session";
-  import type { SetSnapshot } from "../../core/snapshot";
-  import { readPassively, route } from "../../core/state";
-  import { passageSource, type PopoverAction } from "../popoverActions";
+  import type { PopoverAction } from "../popoverActions";
 
   let {
-    set,
-    sourceIds = [],
-    comparison,
     resolve,
     suggest,
   }: {
-    set: SetSnapshot;
-    sourceIds?: string[];
-    comparison?: PassageResume["comparison"];
     suggest?: (docId: string, range: Range) => PopoverAction | undefined;
-    resolve: (pick: SelectionHit, comparison?: PassageResume["comparison"]) => PopoverAction[];
+    resolve: (pick: SelectionHit) => PopoverAction[];
   } = $props();
   const hintId = (label: string) => `selection-hint-${label.replace(/\W+/g, "-")}`;
   let menu: HTMLDivElement = $state()!;
@@ -38,83 +20,9 @@
   const flat = $derived(actions.every((a) => "more" in a));
   const lead = $derived(flat ? actions : actions.filter((a) => !("more" in a)));
   const rest = $derived(flat ? [] : actions.filter((a) => "more" in a));
-  let intent: PassageResume | undefined;
-  let restored = $state<PassageResume>();
-  let restoredMenu = $state<HTMLDivElement>();
-  let notice = $state("");
-  let active = true;
-  $effect(() => () => {
-    active = false;
-  });
-  const currentHash = () => hashFor(parseHash(window.location.hash));
-  // The restored menu is flat on purpose: the person already chose, so there is nothing to disclose.
-  const choices = $derived(restored ? resolve(restored.pick, restored.comparison).filter((a) => "run" in a) : []);
-  const unavailable = "That passage or action has changed. Select the passage again to continue.";
-
-  async function restore(passage: PassageResume) {
-    const sameRoute = () => active && currentHash() === passage.hash;
-    let fresh = false;
-    try {
-      const result = await readPassively(undefined, sameRoute);
-      fresh = result === "updated" || result === "same";
-    } catch {
-      /* require a fresh record before using saved coordinates */
-    }
-    await settleSession();
-    await tick();
-    if (!sameRoute() || !session.get()) return;
-    if (!fresh || passageSource(set, passage.pick, sourceIds) !== passage.source) {
-      notice = unavailable;
-      return;
-    }
-    const offered = resolve(passage.pick, passage.comparison);
-    if (passage.action === "propose") {
-      const propose = offered.find((a) => "run" in a && a.propose);
-      if (propose && "run" in propose) propose.run();
-      else notice = unavailable;
-      return;
-    }
-    if (!offered.some((a) => "run" in a)) {
-      notice = unavailable;
-      return;
-    }
-    restored = passage;
-    await tick();
-    restoredMenu?.querySelector("button")?.focus();
-  }
-
-  $effect(() => {
-    const resume = $pendingResume;
-    if (!resume?.passage || resume.set !== set.id || resume.passage.hash !== hashFor($route) || !$session) return;
-    pendingResume.set(null);
-    void restore(resume.passage);
-  });
-
-  $effect(() => {
-    if (restored && (restored.hash !== hashFor($route) || $notOnList || ($session && !mayComment($session, set.id)))) restored = undefined;
-  });
-
-  function runRestored(label: string) {
-    const passage = restored;
-    if (!passage) return;
-    restored = undefined;
-    const action = resolve(passage.pick, passage.comparison).find((a) => a.label === label);
-    if (currentHash() === passage.hash && passageSource(set, passage.pick, sourceIds) === passage.source && action && "run" in action)
-      action.run();
-    else notice = unavailable;
-  }
-
   function runAction(action: PopoverAction) {
-    const passage = intent;
     dismiss();
-    if ("run" in action) {
-      action.run();
-    } else if (passage) {
-      // Each button resumes its own action: a menu can offer two that sign in first.
-      void ensureWorkerSession(undefined, undefined, { set: set.id, passage: { ...passage, action: action.signIn } });
-    } else {
-      notice = unavailable;
-    }
+    action.run();
   }
   let quote = "";
   let x = $state(0);
@@ -127,7 +35,6 @@
     pending = undefined;
     if (menu?.matches(":popover-open")) menu.hidePopover();
     quote = "";
-    intent = undefined;
     actions = [];
   };
   const capture = () => {
@@ -156,7 +63,7 @@
     // notes beside a paragraph and the print copy of its adopted words are chrome, not wording: a selection may run across them, and they are
     // left out of the quote. A link, button or field anywhere else in the selection is not text to quote at all.
     const chrome =
-      ".note, .conflict .heading, .conflict .id, .gap-hide, .versions-menu, .versions, .notes, .cards, .print-only, .para-tools, .draft-row, .sec-head > :not(h2, h3)";
+      ".note, .blank-choice, .conflict .heading, .conflict .id, .gap-hide, .versions-menu, .versions, .notes, .cards, .print-only, .para-tools, .draft-row, .sec-head > :not(h2, h3)";
     if (
       [...doc.querySelectorAll("a, button, input, textarea, select")].some((el) => covers(el) && !el.closest(chrome) && !el.matches(chrome))
     )
@@ -226,17 +133,8 @@
     const primary = offered.filter((a) => !("more" in a));
     const found = [...primary.slice(0, 1), ...(action ? [action] : []), ...primary.slice(1), ...offered.filter((a) => "more" in a)];
     if (found.length === 0) return dismiss();
-    restored = undefined;
-    notice = "";
     selectionRect = rect;
     quote = quoted;
-    intent = undefined;
-    const signIn = found.find((a) => "signIn" in a);
-    if (signIn && docId) {
-      const resumePick = { ...pick, docId };
-      const source = passageSource(set, resumePick, sourceIds);
-      if (source !== undefined) intent = { hash: hashFor(route.get()), pick: resumePick, source, action: signIn.signIn, comparison };
-    }
     actions = found;
     more = false;
     clearTimeout(pending);
@@ -347,22 +245,5 @@
         {/each}
       </div>{/if}
   {/if}
-  {#if !lead.some((a) => "signIn" in a)}<p class="meta">Your selection stays until you clear it.</p>{/if}
+  <p class="meta">Your selection stays until you clear it.</p>
 </div>
-
-{#if notice}<p class="meta" role="status">{notice}</p>{/if}
-{#if restored && choices.length > 0}
-  <div role="group" aria-label="Selected passage actions" bind:this={restoredMenu}>
-    <blockquote>{restored.pick.quote}</blockquote>
-    {#each choices as a (a.label)}<button type="button" class="btn is-plain" onclick={() => runRestored(a.label)}>{a.label}</button>{/each}
-    <button
-      type="button"
-      class="btn is-plain"
-      onclick={() => {
-        restored = undefined;
-      }}
-    >
-      Dismiss
-    </button>
-  </div>
-{/if}

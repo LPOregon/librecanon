@@ -236,17 +236,19 @@ export async function undoHoldOver(ctx: Ctx, [numberText]: string[]) {
 }
 
 /**
- * POST /api/proposal/<number>/hold-over {set, to, note, date?}: the chair records that the committee put an open, undecided
- * proposal off to a later date (SPEC §5, Held over). It decides nothing: status, lock and state stay as they are.
+ * POST /api/proposal/<number>/hold-over {set, to, note, date?, expectedRev?}: the chair records that the committee put an open,
+ * undecided proposal off to a day after `date` (SPEC §5, Held over). It decides nothing: status, lock and state stay as they are.
  */
 export async function holdOver(ctx: Ctx, [numberText]: string[]): Promise<Response> {
   const { db, member, body, now } = ctx;
   const set = body["set"];
   const to = body["to"];
+  const expectedRev = body["expectedRev"];
   const note = oneLine(body["note"], 500);
   const date = decisionDate(body["date"], now);
   if (date === undefined) return badDate();
-  if (typeof set !== "string" || !SET_ID.test(set) || !isDate(to) || note === undefined || to < date) return refuse(400, "bad-request");
+  if (typeof set !== "string" || !SET_ID.test(set) || !isDate(to) || note === undefined || to <= date) return refuse(400, "bad-request");
+  if (expectedRev !== undefined && (!Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1)) return refuse(400, "bad-request");
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
   const check = async (): Promise<Response | Row> => {
     const row = await db
@@ -258,6 +260,16 @@ export async function holdOver(ctx: Ctx, [numberText]: string[]): Promise<Respon
     if (!row) return refuse(404, "not-found");
     if (row.state !== "open") return refuse(409, "closed");
     if (row.lock_state === "decided") return refuse(409, "decided");
+    // Reasons edited meanwhile are no change to what is put off.
+    if (expectedRev !== undefined && expectedRev !== row.current_rev) {
+      const same = await db
+        .prepare(
+          "SELECT 1 AS same FROM proposal_revisions a JOIN proposal_revisions b ON b.set_id = a.set_id AND b.proposal_id = a.proposal_id AND b.changes_json = a.changes_json AND b.blanks_json = a.blanks_json WHERE a.set_id = ? AND a.proposal_id = ? AND a.rev = ? AND b.rev = ?",
+        )
+        .bind(set, row.id, expectedRev, row.current_rev)
+        .first<{ same: number }>();
+      if (!same) return refuse(409, "stale-revision");
+    }
     return row;
   };
   const row = await check();
@@ -266,10 +278,11 @@ export async function holdOver(ctx: Ctx, [numberText]: string[]): Promise<Respon
     roleGuard(db, member.fingerprint, set, ["chair"]),
     guard(
       db,
-      "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state <> 'decided' AND status_id = ?)",
+      "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state <> 'decided' AND status_id = ? AND current_rev = ?)",
       set,
       row.id,
       row.status_id,
+      row.current_rev,
     ),
     db
       .prepare(

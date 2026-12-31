@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { OUTCOME_NOTES, outcomeTarget } from "../core/closedYear";
 import { amendable, askable, stepOf, votedBelow } from "../core/chairStep";
 import { isDecided, placementOf, standingDecision } from "../core/decision";
 import { freezeEdition, nextEditionSlug, publishableMinority } from "../core/edition";
@@ -893,6 +894,11 @@ async function requestsOf(
       const { id } = among[pick % among.length]!;
       const alternatives = p.alternatives.includes(id) ? p.alternatives.filter((x) => x !== id) : [...p.alternatives, id];
       return post(`relate #${id} to`, "alternatives", { expectedRev: p.revision, alternatives });
+    },
+    title: () => post("give a new title to", "title", { expectedRev: p.revision, title: `Title ${at}` }),
+    outcome: () => {
+      const body = { set: SET, number: p.number, event: outcomeTarget(set, p)!.event, note: OUTCOME_NOTES[pick % 5]!, date: DAY };
+      return [{ as: who.email, label: `record what became of #${p.id}`, path: "/api/admin/outcome", body }];
     },
     withdraw: () => {
       const among = [undefined, ...replacements(set, p)];

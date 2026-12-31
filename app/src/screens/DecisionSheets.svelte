@@ -162,14 +162,15 @@
     rollError = null;
     return kept;
   };
-  export const openPlacement = () => {
+  /** `to`: where the item goes if the vote carried, when the button that opened the form already said so. */
+  export const openPlacement = (to: Placement | "" = "") => {
     if (!standing) return;
     // A kept draft belongs to the decision it was opened on: a vote on a replaced decision is not a draft for the new one.
     if (!openVote(`placement ${standing.id}`, "")) {
       placeQuestion = "";
-      placeTo = "";
       placeResult = "";
-    }
+      placeTo = to;
+    } else if (to) placeTo = to;
     placeTarget = {
       decision: Number(standing.id),
       revision: proposal.revision,
@@ -520,8 +521,8 @@
 <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
   <div class="fields">
     <p class="help">
-      Type the motion as the members voted on it and its count. Yes is for the motion, which may be to remove the item. State the result; it
-      is not worked out from the count.
+      Type the motion as the committee voted on it and its count. Yes is for the motion, which may be to remove the item. State the result;
+      it is not worked out from the count.
     </p>
     <label class="field">
       Question as put <input
@@ -531,7 +532,7 @@
         aria-describedby="place-question-help"
         oninput={(e) => (placeQuestion = e.currentTarget.value)}
       /><span class="help" id="place-question-help" aria-hidden="true">
-        The motion in the words the members voted on, such as “Move #2 to the reserve list”.
+        The motion in the words the committee voted on, such as “#{proposal.id} is heard only if there is time”.
       </span>
     </label>
     <p class="meta" aria-hidden="true">If it carried, the item goes to</p>

@@ -498,7 +498,8 @@ const WORDS: Record<string, string> = {
   "backup-interrupted": "The backup transfer was interrupted, and the live record was not changed. Try again.",
   "backup-version-changed": "The records changed during export. Download the backup again.",
   "restore-busy": "Another backup restore is in progress.",
-  "restore-conflict": "The records changed during restore. Start the restore again.",
+  "restore-conflict":
+    "Somebody saved a change while the backup was being read, so nothing was restored. Start again. If it keeps happening, take that person's role away first; History shows who.",
   "restore-expired": "The restore session expired. Start the restore again.",
   "restore-storage-full": "There is not enough database space for this restore. The live record was not changed.",
   "term-advanced": "This new term has already moved on. Check the current record.",
@@ -566,6 +567,7 @@ type SaveOutcome =
 export type WriteRequest = (post: typeof send, owner: string) => Promise<Outcome>;
 
 const DOING: Record<string, string> = {
+  title: "Changing the title of",
   assign: "Assigning",
   rebase: "Updating",
   edit: "Saving the change to",
@@ -598,7 +600,9 @@ export function writeNamed(path: string, body: unknown): { set: string; number: 
         : "Recording the status of"
       : path === "/api/comment"
         ? "Posting your comment on"
-        : undefined;
+        : path === "/api/admin/outcome"
+          ? "Recording what became of"
+          : undefined;
   return doing && typeof b?.set === "string" && typeof number === "number" ? { set: b.set, number, doing } : null;
 }
 

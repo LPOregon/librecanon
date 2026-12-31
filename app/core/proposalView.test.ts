@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  amendmentsLine,
   clashWords,
   competingChoices,
   decidedTitle,
@@ -7,9 +8,15 @@ import {
   heldOver,
   ballotLabel,
   histMeta,
+  inParent,
   latestRecorded,
-  onForNextCall,
+  newestEvent,
+  placeCite,
   readersLine,
+  reportItems,
+  statusCount,
+  takenInto,
+  takenNote,
   withdrawLine,
   withdrawAsk,
   stateWords,
@@ -18,12 +25,12 @@ import {
   closeNoteText,
   carriedFrom,
   outcomeText,
-  placeToday,
   differsFromRecommended,
   endedWords,
   recommendedInText,
   shownCarried,
 } from "./proposalView";
+import { ANONYMOUS } from "./redact";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
 import type { SnapProposal } from "./snapshot";
@@ -53,10 +60,11 @@ test("a decided wording is titled with its date when it has one", () => {
   expect(decidedTitle(entry({ date: "2026-03-01" }))).toMatch(/^Wording decided .+/);
 });
 
-test("a history line lists who, when and which ballot, skipping what is missing", () => {
+test("a history line lists when, which ballot and who recorded it, skipping what is missing", () => {
   expect(histMeta(entry({}))).toEqual([]);
-  expect(histMeta(entry({ by: "Pat", ballot: "2" }))).toEqual(["Pat", "ballot 2"]);
-  expect(histMeta(entry({ by: "Pat", ballot: "Email ballot 3" }))).toEqual(["Pat", "Email ballot 3"]);
+  expect(histMeta(entry({ by: "Pat", ballot: "2", date: "2026-12-30" }))).toEqual(["30 Dec 2026", "ballot 2", "recorded by Pat"]);
+  expect(histMeta(entry({ by: "Pat", ballot: "Email ballot 3" }))).toEqual(["Email ballot 3", "recorded by Pat"]);
+  expect(histMeta({ by: ANONYMOUS, date: "2026-12-30" })).toEqual(["30 Dec 2026"]); // a name that is not served is not one
 });
 
 test("the list's views: next call takes what is under consideration or held over", () => {
@@ -79,14 +87,12 @@ test("the list's views: next call takes what is under consideration or held over
     set.proposals.push(p);
     return p;
   };
-  const mine = make({});
   make({ id: "1a", author: "Bo", parentId: "1" });
   const held = make({
     id: "2",
     author: "Bo",
     stateHistory: [{ id: "1", event: "held-over", by: "C", date: "2026-12-01", to: "2027-01-14", note: "numbers" }],
   });
-  const considering = make({ id: "3", author: "Bo", locked: true });
   const decided = make({ id: "4", author: "Bo", locked: true, status: "kept", stateHistory: held.stateHistory });
   const restored = make({
     id: "5",
@@ -94,10 +100,8 @@ test("the list's views: next call takes what is under consideration or held over
     stateHistory: [...held.stateHistory, { id: "1", event: "restore", by: "C", date: "2026-12-02" }],
   });
 
-  expect(onForNextCall(set, make({ id: "2a", parentId: "2" }))).toBe(true);
   expect(heldOver(set, held)).toEqual({ to: "2027-01-14", note: "numbers" });
   expect([decided, restored].map((p) => heldOver(set, p))).toEqual([null, null]);
-  expect([mine, held, considering, decided, restored].map((p) => onForNextCall(set, p))).toEqual([false, true, true, false, false]);
 });
 
 test("the readers of a post follow the site's setting", () => {
@@ -111,8 +115,15 @@ test("the readers of a post follow the site's setting", () => {
   expect(readersLine("private")).toBe("Only people on this site’s sign-in list can read this, with your name, while this site is private.");
 });
 
-test("latest recorded is the highest event id of any kind, whatever dates were given", () => {
-  const set = { config: { statuses: [{ id: "adopted", label: "Adopted" }] } } as unknown as SetSnapshot;
+test("latest recorded is the newest decision, agreed wording or carried placement, by event id whatever dates were given", () => {
+  const set = {
+    config: {
+      statuses: [
+        { id: "open", label: "Open" },
+        { id: "adopted", label: "Adopted", decided: true },
+      ],
+    },
+  } as unknown as SetSnapshot;
   const make = (id: string, over: Partial<SnapProposal>) =>
     ({ id, statusHistory: [], considerationHistory: [], stateHistory: [], ...over }) as unknown as SnapProposal;
   const voted = make("5", { statusHistory: [entry({ id: "20", date: "2026-12-20" })] });
@@ -123,11 +134,137 @@ test("latest recorded is the highest event id of any kind, whatever dates were g
   expect(label()).toBeUndefined();
   expect(label(voted)).toEqual(["5", "Adopted", "2026-12-20"]);
   const held = make("7", { stateHistory: [{ id: "21", event: "held-over", by: "Chair", date: "2026-12-01", to: "2099-01-14" }] });
-  expect(label(held, voted)).toEqual(["7", "Held over", "2026-12-01"]);
+  const gone = make("8", { stateHistory: [{ id: "23", event: "withdraw", by: "Chair", date: "2026-12-22" }] });
+  expect(label(held, gone, voted)).toEqual(["5", "Adopted", "2026-12-20"]);
   const fixed = make("5", {
     statusHistory: [entry({ id: "20", corrections: [{ id: "22", date: "2026-12-21" }] as unknown as StatusEntry["corrections"] })],
   });
-  expect(label(held, fixed)).toEqual(["5", "Count corrected", "2026-12-21"]);
+  expect(label(held, fixed)?.slice(0, 2)).toEqual(["5", "Adopted"]);
+  // Reopened, a decision is no longer what the committee last settled; opening a vote settles nothing.
+  const reopened = make("9", {
+    statusHistory: [entry({ id: "30" }), entry({ id: "31", status: "open", reconsiders: "30" })],
+    considerationHistory: [{ id: "32", action: "begin", boundRev: 1, by: "Chair", date: "2026-12-23" }],
+  });
+  expect(label(reopened, voted)?.[0]).toBe("5");
+  const agreed = make("9", { considerationHistory: [{ id: "33", action: "agree", boundRev: 2, by: "Chair", date: "2026-12-23" }] });
+  expect(label(agreed, voted)).toEqual(["9", "Wording agreed", "2026-12-23"]);
+  const vote = { decision: "20", question: "q", placement: "reserve", boundRev: 1, by: "Chair", date: "2026-12-24" } as const;
+  const placed = make("5", {
+    ...voted,
+    placementHistory: [
+      { ...vote, id: "34", carried: true },
+      { ...vote, id: "35", carried: false },
+    ],
+  });
+  expect(latestRecorded(set, [placed])).toMatchObject({ id: 34, label: "only if there is time", placement: true });
+  // The meeting begins after the last event of any kind.
+  expect(newestEvent({ ...set, proposals: [held, gone, fixed, reopened] })).toBe(32);
+  expect(newestEvent({ ...set, proposals: [fixed] })).toBe(22);
+});
+
+describe("an amendment whose words are in its parent", () => {
+  const M = (more: object = {}) => ({
+    id: "M",
+    number: 1,
+    state: "open",
+    status: "open",
+    title: "M",
+    blanks: {},
+    edits: { d: [[0, 1, ["Forty."]]] },
+    ...more,
+  });
+  const a = (more: object = {}) => ({ ...M(), id: "M.a1", number: 2, title: "“sixty” to “forty”", parentId: "M", ...more });
+  const setOf = (...proposals: object[]) =>
+    ({ config: { statuses: [{ id: "open" }, { id: "kept", decided: true }] }, proposals }) as unknown as SetSnapshot;
+  const at = (parent: object, child: object) => {
+    const set = setOf(parent, child);
+    return inParent(set, set.proposals[1]!);
+  };
+  const other = { edits: { d: [[0, 1, ["Fifty."]]] } };
+
+  test("is finished while the parent holds them, and open again once it does not", () => {
+    expect(at(M(), a({ ...other, behind: { onto: "M", result: "empty" } }))).toBe("M");
+    expect(at(M(), a())).toBe("M"); // both brought onto a newer text since
+    expect(at(M(), a(other))).toBeUndefined();
+    // The text took the parent's words in: neither changes anything now.
+    expect(at(M({ edits: { d: [] }, behind: { onto: "adopted", result: "empty" } }), a({ edits: { d: [] } }))).toBe("M");
+    expect(at(M({ edits: { d: [] } }), a({ edits: { d: [] } }))).toBeUndefined();
+  });
+  test("is read on the earlier text where neither fits today's", () => {
+    const written = (word: string) => ({
+      edits: { d: [] },
+      behind: { onto: "M", result: "conflict", written: { d: { base: "Sixty.\n", edits: [[0, 1, [word]]] } } },
+    });
+    const parent = M(written("Forty."));
+    const onParent = (word: string) => ({
+      ...written(word),
+      behind: { onto: "M", result: "conflict", written: { d: { base: "Sixty.\n", edits: [[0, 1, [word]]] } } },
+    });
+    expect(at(parent, a(onParent("Forty.")))).toBe("M");
+    expect(at(parent, a(onParent("Fifty.")))).toBeUndefined();
+  });
+  test("still waits while its vote is open, and is not one once withdrawn", () => {
+    expect(at(M(), a({ locked: true }))).toBeUndefined();
+    expect(at(M(), a({ state: "withdrawn" }))).toBeUndefined();
+    const set = setOf(M(), a({ locked: true }));
+    expect(takenInto(set, set.proposals[1]!)).toBe("M");
+  });
+  test("is not counted among the amendments to decide; a single one left is named by its title", () => {
+    const line = (...children: object[]) => {
+      const set = setOf(M(), ...children);
+      return amendmentsLine(set, set.proposals[0]!);
+    };
+    expect(line(a())).toBe("");
+    expect(line(a(), a({ ...other, id: "M.a2" }))).toBe("#M.a2: “sixty” to “forty”");
+    expect(line(a(other), a({ ...other, id: "M.a2" }), a({ ...other, id: "M.a3", status: "kept", locked: true }))).toBe(
+      "2 amendments to decide",
+    );
+  });
+});
+
+test("a row is numbered as Reports numbers it only where the saved order names it, and the count says what the text already has", () => {
+  const p = (id: string, number: number, more: object = {}) =>
+    ({
+      id,
+      number,
+      state: "open",
+      status: "rec",
+      locked: true,
+      statusHistory: [{ id: String(number), status: "rec" }],
+      edits: {},
+      alternatives: [],
+      ...more,
+    }) as unknown as SnapProposal;
+  const rec = { id: "rec", label: "Recommended", decided: true, in_package: true, applies_to: ["proposal"] };
+  const set = (order?: string[]) =>
+    ({
+      config: { statuses: [rec], ...(order && { report_order: order }) },
+      proposals: [p("A", 1), p("B", 2), p("C", 3), p("D", 4, { behind: { onto: "adopted", result: "empty" } })],
+    }) as unknown as SetSnapshot;
+  expect([...reportItems(set())]).toEqual([]);
+  expect([...reportItems(set([]))]).toEqual([]);
+  expect([...reportItems(set(["C", "A"]))]).toEqual([
+    ["C", 1],
+    ["A", 2],
+  ]);
+  // An amendment is numbered with what it amends.
+  const amended = set(["C", "A"]);
+  amended.proposals.push(p("C.a1", 5, { parentId: "C" }), p("B.a1", 6, { parentId: "B" }));
+  expect([...reportItems(amended)]).toEqual([
+    ["C", 1],
+    ["C.a1", 2],
+    ["A", 3],
+  ]);
+  const all = set().proposals;
+  expect(statusCount(set(), all, rec as never)).toBe("4 recommended (1 already in the adopted text)");
+  expect(statusCount(set(), all.slice(0, 3), rec as never)).toBe("3 recommended");
+});
+
+test("a rule is cited by its own number where that says it all", () => {
+  const cite = (article: string, section: string, unit?: string) => placeCite({ article, section, ...(unit && { unit }) });
+  expect(cite("1. Living Here", "1.1 Quiet hours", "Rule")).toBe("Rule 1.1");
+  expect(cite("VII", "Section 4. Dues")).toBe("Art. VII §4");
+  expect(cite("Rule 8", "1. Votes", "Rule")).toBe("Rule 8 Rule 1");
 });
 
 // "Books are free." and "Loans last a week." are one paragraph under the Libraries plank.
@@ -308,6 +445,15 @@ describe("a proposal its cycle closed", () => {
     expect(said(add("Proxies never count."), p)).toEqual([{ docId: "d", recommended: "Proxies count.", now: "Proxies never count." }]);
   });
 
+  test("compares by the outcome recorded last", () => {
+    const later = { id: "3", event: "outcome", closes: "2", by: "C", date: "2027-06-01", note: "Adopted with changes" };
+    const old = closed(undefined);
+    const p = { ...old, stateHistory: [...old.stateHistory, later] } as SnapProposal;
+    const now = OLD.replace("ten", "twelve");
+    expect(said(now, old)).toEqual([]);
+    expect(said(now, p)).toEqual([{ docId: "d", recommended: "A quorum is fifteen members.", now: "A quorum is twelve members." }]);
+  });
+
   test("links what it was carried forward as, and shows the outcome without that clause", () => {
     expect(closeNoteText("Failed; carried forward as #41")).toBe("Failed");
     expect(closeNoteText("Carried forward as #41")).toBe("");
@@ -371,6 +517,13 @@ describe("a proposal its cycle closed", () => {
     const parent = closed("Adopted as recommended", { id: "G" });
     const child = closed(undefined, { id: "G.a1", number: 2, parentId: "G", folded: true });
     expect(endedWords(set(parent, child), child)).toBe("Folded into #G, which ended: Adopted as recommended.");
+    const taken = closed(takenNote("G"), { id: "G.a2", number: 3, parentId: "G" });
+    expect(endedWords(set(parent, taken), taken)).toBe(
+      "Closed with the 2027 cycle: its wording was taken into #G, which ended: Adopted as recommended.",
+    );
+    expect(one(closed("Adopted with changes: eighteen dollars instead of fifteen"))).toBe(
+      "Closed with the 2027 cycle. Adopted with changes: eighteen dollars instead of fifteen.",
+    );
     // A carried-to proposal that is not in the record is not named by its internal number.
     expect(one(closed("Carried forward as #41"))).toBe("Closed with the 2027 cycle: Carried forward.");
     expect(one(closed("Failed; carried forward as #41"))).toBe("Closed with the 2027 cycle: Failed; carried forward.");
@@ -384,11 +537,5 @@ describe("a proposal its cycle closed", () => {
     expect(shownCarried("Failed; carried forward as #7", next)).toBe("Failed; carried forward");
     expect(shownCarried("Carried forward from #28 (Y), 2027: Failed")).toBe("Carried forward from #Y (2027): Failed");
     expect(shownCarried("Carried forward from #28 (Y), 2027, report 2")).toBe("Carried forward from #Y (2027), report 2");
-  });
-
-  test("finds the passage in the text as it stands today", () => {
-    const now = `## New opening\n\nA line.\n\n${OLD}`;
-    const at = placeToday(setOf(now), closed("Failed"))!;
-    expect(splitlines(now)[at.line]).toBe("A quorum is ten members.");
   });
 });

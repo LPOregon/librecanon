@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import type { Snapshot } from "../core/snapshot";
 
 vi.mock("../core/snapshot", async (actual) => ({ ...(await actual<object>()), isWorkerSnapshot: () => true }));
 const send = vi.hoisted(() => vi.fn());
 vi.mock("../core/client", () => ({ send }));
 
-const { echoMeeting, keepMeeting } = await import("./meeting");
+const { echoMeeting, keepMeeting, keepPresent, keptMeetings, newMeeting, presentIn, withPresent } = await import("./meeting");
 const KEY = "librecanon/meeting/owner/mini";
 const kept = (cur: string, until?: number) => JSON.stringify({ since: 1, items: [cur], cur, ...(until && { until }) });
 const sent = () => send.mock.calls.map((c) => (c[1] as { item: string | null }).item);
@@ -80,4 +82,60 @@ describe("echoMeeting", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(sent()).toEqual(["B"]);
   });
+});
+
+describe("who was present", () => {
+  const meeting = { since: 1, items: ["A"], cur: "A", day: "2026-12-30" };
+  const set = { id: "mini", config: { statuses: [], documents: [] }, documents: [], proposals: [] } as unknown as Parameters<
+    typeof newMeeting
+  >[0];
+  const line = () => presentIn(keptMeetings.get()[KEY]);
+  beforeEach(() => {
+    keptMeetings.set({});
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+      removeItem: (k: string) => void stored.delete(k),
+    });
+  });
+
+  it("is kept with the meeting, through Resume, and goes with it", () => {
+    keepMeeting(KEY, { ...meeting, cur: null, until: 9 });
+    keepPresent(KEY, "Ruth, Dev in the chair");
+    expect(presentIn(stored.get(KEY))).toBe("Ruth, Dev in the chair");
+    keepMeeting(KEY, meeting); // Resume hands back what `readMeeting` gave it, which has no such line
+    keepMeeting(KEY, { ...meeting, cur: null, until: 12 });
+    expect(line()).toBe("Ruth, Dev in the chair");
+    keepMeeting(KEY, null);
+    expect(stored.has(KEY)).toBe(false);
+    keepPresent(KEY, "typed in a tab that had not heard"); // dismissed in another tab
+    expect(stored.has(KEY)).toBe(false);
+  });
+  it("starts empty with a new meeting", () => {
+    keepMeeting(KEY, { ...meeting, cur: null, until: 9 });
+    keepPresent(KEY, "Ruth");
+    keepMeeting(KEY, newMeeting(set, "2026-12-31"));
+    expect(line()).toBe("");
+  });
+  it("is plain text of 500 characters at most, whatever the browser holds", () => {
+    expect(presentIn(JSON.stringify({ present: "Ru\u200bth\u202e" }))).toBe("Ruth");
+    expect(presentIn(JSON.stringify({ present: "x".repeat(900) }))).toHaveLength(500);
+    for (const raw of [null, undefined, "", "{", "null", "[]", JSON.stringify({ present: 7 })]) expect(presentIn(raw)).toBe("");
+  });
+  it("goes under the heading of the copied minutes, before the items", () => {
+    expect(withPresent("For the minutes, 30 Dec 2026\n#A One: Recommended", " Ruth, Dev ")).toBe(
+      "For the minutes, 30 Dec 2026\nRuth, Dev\n#A One: Recommended",
+    );
+    expect(withPresent("For the minutes\n#A One", "  ")).toBe("For the minutes\n#A One");
+  });
+});
+
+test("a meeting started on an item begins there, with the agenda as it stands", () => {
+  const file = new URL("../public/data/snapshot.json", import.meta.url);
+  const set = (JSON.parse(readFileSync(file, "utf8")) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
+  const plain = newMeeting(set, "2026-12-30");
+  expect(plain.cur).toBe(plain.items[0]);
+  const third = plain.items[2]!;
+  expect(newMeeting(set, "2026-12-30", third)).toEqual({ ...plain, cur: third });
+  expect(newMeeting(set, "2026-12-30", "gone")).toEqual(plain);
 });

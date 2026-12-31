@@ -12,6 +12,7 @@ import {
   fullEditor,
   openFullEditor,
   voteOpenOn,
+  railAction,
   recordAction,
   pressEnterMid,
 } from "./helpers";
@@ -55,7 +56,7 @@ test("amend and save", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await expect(dialog).toBeVisible();
   const editor = dialog.locator("section[aria-label='Proposal editor']");
@@ -148,15 +149,16 @@ for (const dismissal of ["Close", "Cancel", "Escape"]) {
     await mockWrites(page);
     await signIn(page, CHAIR);
     await page.goto("/#/birthday-party/p/4.2");
-    const opener = page.getByRole("button", { name: "Amend", exact: true }).first();
+    const opener = await railAction(page, "Amend");
     await opener.click();
     const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
     await expect(dialog).toBeVisible();
     if (dismissal === "Escape") await page.keyboard.press("Escape");
     else await dialog.getByRole("button", { name: dismissal, exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(opener).toBeFocused();
-    await opener.click();
+    // Amend is in the author's More menu, which closed when it was pressed.
+    await expect(page.getByRole("button", { name: "More actions" })).toBeFocused();
+    await recordAction(page, "Amend");
     await expect(dialog).toBeVisible();
   });
 }
@@ -165,7 +167,7 @@ test("failed amendment preserves draft and displays error", async ({ page }) => 
   await mockWrites(page, [{ path: "/api/propose", status: 409, json: { error: "stale-base" } }]);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Draft wording that must survive failure.");
   await dialog.getByLabel("Title").fill("Draft title");
@@ -935,7 +937,7 @@ test("an amendment opens on the proposal's changed passage, never an empty selec
   await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   const wording = dialog.getByLabel("Your wording").first();
   await expect(wording).not.toHaveValue("");
@@ -952,19 +954,6 @@ test("an amendment opens on the proposal's changed passage, never an empty selec
       }),
     )
     .toBe(true);
-});
-
-test("someone not signed in who selects wording is sent to sign in, not to a dead form", async ({ page }) => {
-  await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
-  let login = 0;
-  await page.route("**/api/login", (route) => {
-    login += 1;
-    return route.fulfill({ contentType: "text/html", body: "<!doctype html>login" });
-  });
-  await page.goto("/#/birthday-party/text");
-  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.locator(".selection-menu").getByRole("button", { name: "Change this" }).click();
-  await expect.poll(() => login).toBe(1);
 });
 
 test("editing a proposal without blanks sends no blanks key at all (the Worker refuses an empty one)", async ({ page }) => {
@@ -1029,7 +1018,7 @@ test("after a result that cannot be known, Save stays off until the record is ch
   const sent = await mockWrites(page, [{ path: "/api/propose", status: 503, json: { error: "unavailable" } }]);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Once only.");
   await dialog.getByLabel("Why?").fill("Because.");
@@ -1107,7 +1096,7 @@ test("an amendment with no title gets one, and Make a blank asks what is chosen 
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Pay a fee of X dollars.");
   await dialog.getByLabel("Why?").fill("Because.");
@@ -1136,7 +1125,7 @@ test("an amendment with no title gets one, and Make a blank asks what is chosen 
 test("the blank card adds and removes options, starts over when opened again, and Cancel returns to the wording", async ({ page }) => {
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill("Pay a fee of X dollars.");
@@ -1165,7 +1154,7 @@ test("a blank with no option is explained on Save, in its opened disclosure, bef
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Pay a fee of X dollars.");
   await dialog.getByLabel("Why?").fill("Because.");
@@ -1194,7 +1183,7 @@ test("a confirmed save whose refresh fails keeps the sheet open with Retry refre
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Saved once.");
   await dialog.getByLabel("Why?").fill("Because.");
@@ -1218,7 +1207,7 @@ test("an uncertain save whose first check fails keeps the draft and sends nothin
   const sent = await mockWrites(page, [{ path: "/api/propose", status: 503, json: { error: "unavailable" } }]);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Once only.");
   await dialog.getByLabel("Why?").fill("Because.");
@@ -1239,7 +1228,7 @@ test("Cancel after an uncertain save does not re-enable Save on reopening until 
   const sent = await mockWrites(page, [{ path: "/api/propose", status: 503, json: { error: "unavailable" } }]);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Once only.");
   await dialog.getByLabel("Why?").fill("Because.");
@@ -1274,7 +1263,7 @@ test("Cancel after a confirmed new proposal whose refresh fails reads the record
   const sent = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Saved once.");
   await dialog.getByLabel("Why?").fill("Because.");

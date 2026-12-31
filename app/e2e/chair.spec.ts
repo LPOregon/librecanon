@@ -497,7 +497,7 @@ const fixed = (id: number, yes: number, no: number) => ({
 /** By its name as heard: the text of a label also holds its field's error. */
 const field = (page: Page, id: string, name: string) => step(page, id).getByRole("textbox", { name, exact: true });
 
-test("the chair holds a proposal over to a day not yet past, saying why", async ({ page }) => {
+test("the chair holds a proposal over to a later day, saying why", async ({ page }) => {
   let held = false;
   await patch(page, (json) => {
     if (held)
@@ -516,7 +516,9 @@ test("the chair holds a proposal over to a day not yet past, saying why", async 
   await field(page, "1", "Why?").fill(" waiting for counsel ");
   await field(page, "1", "Hold over until").fill("2020-01-01");
   await button(page, "1", "Hold over").click();
-  await expect(field(page, "1", "Hold over until")).toHaveAccessibleDescription("Choose today or a later date.");
+  await expect(field(page, "1", "Hold over until")).toHaveAccessibleDescription(
+    "Hold over to a later day. Every open item is already on the next meeting's list.",
+  );
   expect(sent).toHaveLength(0);
   await field(page, "1", "Hold over until").fill("2099-01-03");
   held = true;
@@ -527,7 +529,10 @@ test("the chair holds a proposal over to a day not yet past, saying why", async 
   await expect(button(page, "1", "Open the vote")).toBeVisible(); // the form closed
   await expect(step(page, "1")).toBeFocused();
   expect(sent.map((x) => [x.path, x.body])).toEqual([
-    ["/api/proposal/1/hold-over", { set: "birthday-party", to: "2099-01-03", note: "waiting for counsel", date: await todayHere(page) }],
+    [
+      "/api/proposal/1/hold-over",
+      { set: "birthday-party", to: "2099-01-03", note: "waiting for counsel", expectedRev: 1, date: await todayHere(page) },
+    ],
   ]);
 });
 
@@ -578,7 +583,7 @@ test("the chair closes a vote opened by mistake, saying why, and the wording is 
   await expect(button(page, "1", "Open the vote")).toBeVisible();
   await expect(note(page, "1")).toContainText("Earlier: Vote closed without a result on 21 Dec 2026: opened by mistake");
   expect(statuses(sent)).toEqual([
-    { set: "birthday-party", number: 1, event: "return_to_drafting", date: await todayHere(page), note: "opened by mistake" },
+    { set: "birthday-party", number: 1, event: "return_to_drafting", date: await todayHere(page), note: "opened by mistake", opening: 1 },
   ]);
 });
 
@@ -608,7 +613,7 @@ test("closing a vote straight after a Reopen starts from the reopening's reason,
   await expect.poll(() => statuses(sent).map((b) => b.note)).toEqual(["New figures arrived; back next month"]);
 });
 
-test("a new result form starts today and blank, and one button repeats the last date and name", async ({ page }) => {
+test("a new result form starts today and blank, and one button repeats how and where the last one was decided", async ({ page }) => {
   await patch(page, (json) => {
     voteOpen(json, "1");
     voteOpen(json, "2").considerationHistory[0].id = "2";
@@ -625,17 +630,15 @@ test("a new result form starts today and blank, and one button repeats the last 
   await button(page, "2", "Recommended").click();
   await expect(field(page, "2", "Decided on")).toHaveValue(await todayHere(page));
   await expect(field(page, "2", "Decided at or by")).toHaveValue("");
-  await step(page, "2")
-    .getByRole("button", { name: /^Same as the last one: 3 Dec(ember)? 2026, Committee meeting 3 Dec$/ })
-    .click();
-  await expect(field(page, "2", "Decided on")).toHaveValue("2026-12-03");
+  await step(page, "2").getByRole("button", { name: "Same as the last one: without objection, Committee meeting 3 Dec" }).click();
+  await expect(field(page, "2", "Decided on")).toHaveValue(await todayHere(page));
   await expect(field(page, "2", "Decided at or by")).toHaveValue("Committee meeting 3 Dec");
 });
 
 test("a decision already made is recorded in one step, dated back, with no vote opened", async ({ page }) => {
   const sent = await mockWrites(page);
   await openNote(page, "1");
-  await button(page, "1", "Record a decision already made").click();
+  await button(page, "1", "Record the result").click();
   await button(page, "1", "Recommended").click();
   await field(page, "1", "Decided on").fill("2026-12-03");
   await field(page, "1", "Decided at or by").fill("email");
@@ -998,7 +1001,7 @@ test("a rejected amendment stays in the note with Reopen, and one on an amendmen
     amends(json, "9", "7", 2);
   });
   await openNote(page, "2");
-  await expect(note(page, "2")).toContainText("1 amendment to decide");
+  await expect(note(page, "2")).toContainText(/#7: \S/);
   await expect(row(page, "2", "1")).toContainText("Rejected, by consensus. Decided 20 Dec 2026.");
   await expect(step(page, "1").getByRole("button")).toHaveText(["Reopen"]);
   await expect(row(page, "2", "7").locator('[data-amendment="9"]')).toBeVisible();

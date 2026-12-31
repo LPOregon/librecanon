@@ -28,6 +28,38 @@ import {
 // The staged restore of an archive that is not what the engine writes: split from backup.test.ts so the two files run on separate workers.
 // The staged restore takes a few round trips per archive, and many tests here restore more than one.
 describe("restore", { timeout: 60_000 }, () => {
+  it("takes back a year's close whose carried proposal had a second hold taken back: the first one is its reason", async () => {
+    await build();
+    const post = async (path: string, body: Record<string, unknown>, as: string) => {
+      const res = await call(path, { set: "mini", ...body }, as);
+      expect(res.status, await res.clone().text()).toBe(201);
+    };
+    const date = "2026-11-17";
+    for (const note of ["First reason", "Second reason"]) await post("/api/proposal/3/hold-over", { to: "2026-12-01", note, date }, CHAIR);
+    const last = await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>();
+    await post("/api/proposal/3/hold-over/undo", { event: last!.id, date }, CHAIR);
+    const at = await t.db.prepare("SELECT data_version AS version FROM instance_settings").first<{ version: number }>();
+    await post(
+      "/api/admin/new-term",
+      {
+        expectedDataVersion: at!.version,
+        expected: { cycle: "2027" },
+        cycle: "2029",
+        rows: [
+          { number: 1, outcome: "close", note: "" },
+          { number: 2, outcome: "close", note: "" },
+          { number: 3, outcome: "carry", note: "" },
+        ],
+      },
+      ROOT,
+    );
+    const carried = await t.db
+      .prepare("SELECT origin_text AS origin FROM proposal_revisions WHERE reason = 'seed' AND origin_text LIKE 'Carried forward%'")
+      .first<{ origin: string }>();
+    expect(carried!.origin).toContain("First reason");
+    const res = await restore(tampered(await exported(), () => undefined));
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+  });
   describe("an archive that is not what the engine writes", () => {
     const refused = async (archive: Archive, why: RegExp, status = 400) => {
       const before = await dump();
@@ -119,17 +151,23 @@ describe("restore", { timeout: 60_000 }, () => {
         /documents\[1\] has no entry for its current text/,
       );
     });
-    it("must keep the base text a revision was written on: without it the proposal could never be rebased", async () => {
+    /** The archive without the text the bylaws had before the import, and with nothing that says there was one. */
+    const withoutOld = async () => {
       const old = await sha(TEXT);
+      return (c: Archive) => {
+        c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old);
+        find(c, "documents", { id: "bylaws" })["previous_sha"] = null;
+      };
+    };
+    it("must keep the base text a revision was written on: without it the proposal could never be rebased", async () => {
       await refused(
-        tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old))),
+        tampered(a, await withoutOld()),
         /proposalRevisions\[1\] has a baseSha absent from the adopted texts and ancestor revisions/,
       );
     });
     it("takes a base that is an ancestor's revision rather than an adopted text", async () => {
       // A.a1 is written on A's text, not on any adopted text: dropping every old base text leaves A.a1's base resolved through its parent, and A's through nothing.
-      const old = await sha(TEXT);
-      const res = await restore(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old))));
+      const res = await restore(tampered(a, await withoutOld()));
       const problems = await listed(res);
       expect(problems).toMatch(/proposalRevisions\[1\] has a baseSha absent/);
       expect(problems).not.toMatch(/proposalRevisions\[2\]/);
@@ -246,7 +284,7 @@ describe("restore", { timeout: 60_000 }, () => {
       ],
       [
         "a base text of no document",
-        (c: Archive) => void (rowsOf(c, "baseTexts")[0]!["doc_id"] = "ghost"),
+        (c: Archive) => void rowsOf(c, "baseTexts").unshift({ ...rowsOf(c, "baseTexts")[0]!, doc_id: "ghost" }),
         /baseTexts\[1\] belongs to no document/,
       ],
       [
@@ -535,7 +573,7 @@ describe("restore", { timeout: 60_000 }, () => {
       [
         "a withdrawal at no time",
         (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["withdrawn_at"] = "yesterday"),
-        /comments\[1\]: withdrawn_at is not the time a public comment was withdrawn/,
+        /comments \.withdrawn_at is not a time/,
       ],
       ...(
         [
@@ -623,9 +661,9 @@ describe("restore", { timeout: 60_000 }, () => {
               ...more,
             }),
         );
-      // Half of a surrogate pair is not here: SQLite stores it as replacement characters, so the validator never meets one in a column.
+      // Half of a surrogate pair is refused as the rows arrive (backupFields.test.ts): SQLite stores it as replacement characters.
       for (const replacement of ["Un\u202E.", "Un\u{E0067}."])
-        await refused(withdrawnBy("Pat Member", { replacement }), /passageSuggestions\[1\] has invalid target or revision references/);
+        await refused(withdrawnBy("Pat Member", { replacement }), /passageSuggestions\[1\]\.replacement has a hidden character/);
       expect((await restore(withdrawnBy("Pat Member"))).status).toBe(201);
       // A name recorded at the time: its author may have been renamed between suggesting and withdrawing (#185).
       expect((await restore(withdrawnBy("Pat Newname"))).status).toBe(201);
@@ -1067,7 +1105,7 @@ describe("restore", { timeout: 60_000 }, () => {
         [
           "a correction whose tally is not its roll's count",
           (c: Archive) => (decided(c), correction({ roll_json: '[{"member":"Pat Member","vote":"yes"}]' })(c)),
-          /statusEvents\[4\]: a correction's tally is not its roll's count/,
+          /statusEvents\[4\]: the tally is not its roll's count/,
         ],
         [
           "a placement that names itself",
@@ -1200,7 +1238,9 @@ describe("restore", { timeout: 60_000 }, () => {
       it("is not offered by the paged export either when two acceptances replace the same one", async () => {
         expect((await restore(tampered(a, history))).status).toBe(201);
         await t.db
-          .prepare("UPDATE report_rationales SET acceptor_fingerprint = ?, acceptor_name = 'Chris Chair', accepted_at = 'n' WHERE id = 3")
+          .prepare(
+            "UPDATE report_rationales SET acceptor_fingerprint = ?, acceptor_name = 'Chris Chair', accepted_at = '2026-11-19T00:00:00Z' WHERE id = 3",
+          )
           .bind("c".repeat(64))
           .run();
         const download = await openBackupDownload(new AbortController().signal, (input, init) =>

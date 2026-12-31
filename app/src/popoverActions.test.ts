@@ -32,8 +32,9 @@ describe("selection menu order", () => {
     expect(onOthers).not.toHaveLength(0);
     for (const a of onOthers) expect("more" in a).toBe(true);
   });
-  it("offers a signed-out reader Change this and Comment on Text, each signing in first", () => {
-    expect(selectionActions({ ...base, who: null }).map((a) => a.label)).toEqual(["Change this", "Comment"]);
+  it("offers a visitor nothing on a selection, on any screen", () => {
+    expect(selectionActions({ ...base, who: null })).toEqual([]);
+    expect(selectionActions({ ...base, who: null, typed: undefined })).toEqual([]);
   });
   it("offers no Amend where Save would refuse it: a declared minority report, or a proposal that is behind", () => {
     const owner = set.proposals.find((p) => p.state === "open" && Object.keys(p.edits).length > 0 && !p.minorityReport)!;
@@ -81,9 +82,9 @@ describe("selection menu order", () => {
         .filter((a) => !("more" in a))
         .map((a) => a.label);
     expect(labels({})).toEqual(["Change this", "Comment"]);
-    expect(labels({ who: null })).toEqual(["Change this", "Comment"]);
+    expect(labels({ who: null })).toEqual([]);
     expect(labels({ who: nonvoting })).toEqual(["Change this", "Comment"]);
     expect(labels({ typed: undefined })).toEqual(["Comment"]);
-    expect(labels({ typed: undefined, who: null })).toEqual(["Sign in to amend or comment"]);
+    expect(labels({ typed: undefined, who: null })).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 // What the chair's step offers on a proposal, and what its note says to everyone (SPEC §5). Pure.
 import { countOf, isDecided, mannerText, standingDecision, tallyWords, voteOpen } from "./decision";
-import { effectiveText, misfit, openAbove, ownParent, retypable, thirdDegreeWarning } from "./edit/draft";
+import { effectiveText, misfit, openAbove, ownParent, retypable, thirdDegreeWarning, wordedAt } from "./edit/draft";
 import { fmtDate } from "./format";
 import { IN_ERROR } from "./meeting";
 import { rebase, splitlines } from "./merge/merge";
@@ -54,6 +54,27 @@ export const reopenedWhy = (p: SnapProposal): string => {
   return p.considerationHistory.some((e) => e.action !== "agree" && Number(e.id) > Number(last.id)) ? "" : (last.note ?? "");
 };
 
+/**
+ * The wording that stands is what `name` recorded as agreed, so a form they opened before it is about words they know (SPEC §5).
+ * Never where names are hidden: nothing then says whose agreement it was.
+ */
+export const agreedBy = (p: SnapProposal, name: string | undefined): boolean => {
+  const last = p.considerationHistory.filter((e) => e.action === "agree").at(-1);
+  return last !== undefined && name !== undefined && last.by === name && last.boundRev === wordedAt(p);
+};
+
+/** The event that opened the vote now open on `p`, or last agreed its wording: what closing it says it was drawn on. 0 when the record names none. */
+export const voteOpening = (p: SnapProposal): number =>
+  Math.max(
+    0,
+    ...p.considerationHistory.filter((e) => e.action !== "release").map((e) => Number(e.id)),
+    ...p.statusHistory.filter((e) => e.reconsiders !== undefined).map((e) => Number(e.id)),
+  );
+
+/** The vote now open is the one the last agreed wording was recorded in: it was not closed and opened again since. */
+export const agreedLast = (p: SnapProposal): boolean =>
+  Number(p.considerationHistory.filter((e) => e.action === "agree").at(-1)?.id ?? 0) === voteOpening(p);
+
 /** Whether a further amendment may be filed under `p` (SPEC §5); who may file one is the caller's to check.
  *  None under a proposal that is behind: Save would refuse it until the proposal is updated. */
 export const amendable = (set: SetSnapshot, p: SnapProposal): boolean =>
@@ -65,7 +86,7 @@ export const askable = (set: SetSnapshot, p: SnapProposal): boolean => !isDecide
 /** What is left to do with a decided amendment or proposal whose earlier text moved under it (SPEC §5). */
 export const refitDecided = (p: SnapProposal): string =>
   retypable(p)
-    ? "This was decided on the earlier text. To fit it to the new one: the chair chooses Reopen, then Close the vote, which sets the decision aside; its author chooses Update and fits the wording by hand; the chair then records the committee’s decision on the fitted wording (Record a decision already made)."
+    ? "This was decided on the earlier text. To fit it to the new one: the chair chooses Reopen, then Close the vote, which sets the decision aside; its author chooses Update and fits the wording by hand; the chair then records the committee’s decision on the fitted wording (Record the result)."
     : "This was decided on the earlier text, and its wording there cannot be read, so it cannot be fitted to the new one. The chair chooses Reopen, then Close the vote, which sets the decision aside; it can then be withdrawn.";
 
 /** What a step says of an amendment that no longer fits, with only the ways out its page offers (SPEC §5); "" when it fits. */

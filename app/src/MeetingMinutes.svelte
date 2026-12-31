@@ -1,6 +1,8 @@
 <script module lang="ts">
   // The list last copied: it outlives the screen, so reading the report and coming back does not ask again. A reload does.
   let copied = "";
+  /** The line of who was present that went with it. */
+  let copiedPresent = "";
   export const isCopied = (text: string) => text === copied;
 </script>
 
@@ -10,8 +12,11 @@
   import { fmtDate } from "../core/format";
   import { minutesOf, minutesText, outsideOn, type Meeting } from "../core/meeting";
   import { hashFor } from "../core/route";
+  import { session } from "../core/session";
   import type { SetSnapshot } from "../core/snapshot";
   import { copyLink } from "./copyLink";
+  import { keepPresent, keptMeetings, MAX_PRESENT, meetingKey, presentIn, withPresent } from "./meeting";
+  import { visible } from "./stripHidden";
 
   let {
     set,
@@ -34,6 +39,9 @@
 
   const lines = $derived(minutesOf(set, m));
   const outside = $derived(outsideOn(set, m));
+  // Kept with the meeting, so it goes when the list does.
+  const key = $derived($session?.activityOwner ? meetingKey($session.activityOwner, set.id) : null);
+  const present = $derived(key === null ? "" : presentIn($keptMeetings[key]));
   const day = $derived(m.day === new Date().toLocaleDateString("en-CA") ? "today" : `on ${fmtDate(m.day ?? "")}`);
   let failed = $state(false);
   /** Dismiss was pressed on a list not copied in this visit: it asks first. */
@@ -45,16 +53,16 @@
     if (fresh) heading?.focus();
   });
   async function copy() {
-    const text = minutesText(set, m);
-    failed = !(await copyLink(text));
+    const [text, line] = [minutesText(set, m), present];
+    failed = !(await copyLink(withPresent(text, line)));
     if (failed) return;
-    copied = text;
+    [copied, copiedPresent] = [text, line];
     toast("Copied.");
     oncopied();
     asked = false;
   }
   async function dismiss() {
-    if (!lines.length || isCopied(minutesText(set, m))) return onDismiss();
+    if (!(lines.length || present.trim()) || (isCopied(minutesText(set, m)) && copiedPresent === present)) return onDismiss();
     asked = true;
     await tick();
     closer?.focus();
@@ -70,6 +78,21 @@
   <h2 id="minutes-heading" tabindex="-1" bind:this={heading}>
     For the minutes{m.day ? `, ${fmtDate(m.day)}` : ""}: {lines.length} recorded at this meeting
   </h2>
+  {#if key !== null}
+    <label class="field">
+      <span>Present, and who took the chair <span class="meta">(copied with the minutes, not saved to the record)</span></span>
+      <input
+        type="text"
+        maxlength={MAX_PRESENT}
+        autocomplete="off"
+        value={present}
+        oninput={(e) => {
+          keepPresent(key, visible(e.currentTarget));
+          copied = ""; // what was copied is older than what is typed, also for a start that asks
+        }}
+      />
+    </label>
+  {/if}
   {#if lines.length}
     <ul>
       {#each lines as line, i (i)}<li>{line}</li>{/each}
@@ -90,7 +113,7 @@
     </div>
   {/if}
   <div class="toolbar">
-    {#if lines.length}<button type="button" class="btn" onclick={() => void copy()}>Copy for the minutes</button>{/if}
+    {#if lines.length || present.trim()}<button type="button" class="btn" onclick={() => void copy()}>Copy for the minutes</button>{/if}
     <button type="button" class="btn is-plain" onclick={onResume}>Resume meeting</button>
     <button type="button" class="btn is-plain" bind:this={dismisser} onclick={() => void dismiss()}>Dismiss</button>
     <a class="btn is-plain" href={hashFor({ kind: "reports", set: set.id })}>Open the report</a>

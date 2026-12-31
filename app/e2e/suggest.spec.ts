@@ -114,15 +114,18 @@ async function suggestions(page: Page, me: string, answers: How[] = [], reviewAn
   });
   await page.route("**/api/passage-ideas/activity?*", (route) =>
     route.fulfill({
-      json: held.map((s) => ({
-        number: 15,
-        suggestionId: s.suggestionId,
-        open: s.disposition === "open" && !s.offeredId,
-        disposition: s.disposition,
-        ...(s.offeredId && { offered: true }),
-        ...(s.author === me && { mine: true }),
-        ...(reviews() && { author: s.author }),
-      })),
+      json: {
+        items: held.map((s) => ({
+          number: 15,
+          suggestionId: s.suggestionId,
+          open: s.disposition === "open" && !s.offeredId,
+          disposition: s.disposition,
+          ...(s.offeredId && { offered: true }),
+          ...(s.author === me && { mine: true }),
+          ...(reviews() && { author: s.author }),
+        })),
+        ownComments: [],
+      },
     }),
   );
   await page.route("**/api/wording-suggestions", (route) => {

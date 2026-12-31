@@ -1,14 +1,15 @@
 // What the proposal screen derives from the snapshot alone: which statuses a role may set, which decisions a reconsideration
 // reopens, which amendments still await folding. Pure: the screen and its sheets call these with the same inputs.
-import { boundWording, droppedByReopening, isDecided, placedAnew, standingDecision } from "./decision";
-import { effectiveText, misfit, ownParent } from "./edit/draft";
+import { boundWording, droppedByReopening, isDecided, placedAnew, recordedBy, standingDecision } from "./decision";
+import { applyEdits, effectiveText, misfit, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
-import { articlesTouched, mergeDocument, subUnitOf } from "./compute";
+import { articlesTouched, citeParts, mergeDocument, shortCite, subUnitOf, type Touched } from "./compute";
 import { unitWords } from "./edit/sections";
 import { touchesHunk } from "./edit/selection";
 import { editsOf, type Edit } from "./merge/difflib";
-import { mergeEdits, splitlines } from "./merge/merge";
-import { conflictMap } from "./report";
+import { mergeEdits, rebase, splitlines } from "./merge/merge";
+import { conflictMap, leftOut, packageList } from "./report";
+import { visibleProposals } from "./select";
 import {
   recorders,
   type SetSnapshot,
@@ -55,16 +56,6 @@ export function heldNow(set: SetSnapshot, p: SnapProposal, today = new Date().to
   return held && held.to > today ? held : null;
 }
 
-/** Before the committee at its next call: open and undecided, and either under consideration or held over to a date. */
-export function onForNextCall(set: SetSnapshot, p: SnapProposal): boolean {
-  if (p.state !== "open" || isDecided(set, p)) return false;
-  if (p.locked) return true;
-  for (let q: SnapProposal | undefined = p; q; q = ownParent(set, q)) {
-    if (heldOver(set, q)) return true;
-  }
-  return false;
-}
-
 /** Decisions above this amendment that reconsidering it reopens too, nearest first (SPEC §5). */
 export function reopensAbove(set: SetSnapshot, p: SnapProposal | undefined): Array<{ id: string; decision: number }> {
   const out: Array<{ id: string; decision: number }> = [];
@@ -99,6 +90,66 @@ export const openAmendments = (set: SetSnapshot, p: SnapProposal): SnapProposal[
     .filter((c) => c.parentId === p.id && c.state === "open")
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
+/** The note the close writes on an amendment whose wording is in the proposal it amends (SPEC §19). */
+export const takenNote = (parent: string): string => `Its wording was taken into #${parent}.`;
+
+/**
+ * The parent whose wording holds everything this amendment changes, whatever its own state. A text imported since may have moved both off
+ * what they were written on: where neither fits it any more, each is read on its own earlier text.
+ */
+export function takenInto(set: SetSnapshot, p: SnapProposal): string | undefined {
+  const kept = takenKnown.get(p);
+  if (kept?.set === set) return kept.parent;
+  const parent = readTaken(set, p);
+  takenKnown.set(p, { set, parent });
+  return parent;
+}
+/** Worked out once for each proposal of a snapshot, which never changes: a list asks for every pair of rows. */
+const takenKnown = new WeakMap<SnapProposal, { set: SetSnapshot; parent: string | undefined }>();
+function readTaken(set: SetSnapshot, p: SnapProposal): string | undefined {
+  const parent = ownParent(set, p);
+  if (!parent) return undefined;
+  if (p.behind?.result === "empty") return parent.id;
+  if (p.behind?.result !== "conflict") {
+    // Two with no edits at all hold the same words only where the text already has the parent's.
+    const real = parent.behind?.result === "empty" || [p, parent].some((x) => Object.values(x.edits).some((edits) => edits.length));
+    return real ? parentIncludes(set, p) : undefined;
+  }
+  const mine = Object.entries(p.behind.written ?? {});
+  const held = mine.every(([doc, w]) => {
+    const theirs = parent.behind?.written?.[doc];
+    return (
+      theirs &&
+      rebase(splitlines(w.base), splitlines(applyEdits(theirs.base, theirs.edits)), splitlines(applyEdits(w.base, w.edits))).result ===
+        "empty"
+    );
+  });
+  return mine.length > 0 && held ? parent.id : undefined;
+}
+
+/**
+ * An open, undecided amendment whose words are in its parent (SPEC §5): finished, with nothing left to decide, and counted nowhere as
+ * waiting. The parent's id, else undefined. Read from the record each time, so it is open again by itself if the parent moves away. Not
+ * while its vote is open, which still has to be closed.
+ */
+export const inParent = (set: SetSnapshot, p: SnapProposal): string | undefined =>
+  p.state === "open" && !p.locked ? takenInto(set, p) : undefined;
+/** Its chip, in place of the status's. */
+export const inParentChip = (parent: string): string => `In #${parent}`;
+/** Its page's line, in place of what its author or the chair could still do. */
+export const inParentLine = (parent: string): string => `#${parent} now has this wording. Nothing is left to decide.`;
+
+/** The direct amendments to `p` the committee has still to decide, in id order: what "N amendments to decide" and "N new amendments" count. */
+export const amendmentsToDecide = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
+  foldState(set, openAmendments(set, p)).undecided.filter((c) => !inParent(set, c));
+
+/** The folded line of a note for them: a single one by its title, which quotes the words it changes; "" for none. */
+export function amendmentsLine(set: SetSnapshot, p: SnapProposal): string {
+  const [one, ...more] = amendmentsToDecide(set, p);
+  if (!one) return "";
+  return more.length ? `${more.length + 1} amendments to decide` : `#${one.id}: ${one.title}`;
+}
+
 /** An amendment to settle before something else can go on, and how: decide it, withdraw it when its change is already in the wording (`empty`),
  *  fold it, or reopen one that no longer fits. */
 export type First = { child: SnapProposal; why: "decide" | "empty" | "fold" | "misfit" };
@@ -122,13 +173,9 @@ export const decidedTitle = (e: StatusEntry): string => (e.date ? `Wording decid
 /** "ballot 3", or the name alone when it already says so ("Email ballot 3"). */
 export const ballotLabel = (name: string): string => (/^\d+$/.test(name) ? `ballot ${name}` : name);
 
-export const histMeta = (s: StatusEntry): string[] => {
-  const out: string[] = [];
-  if (s.by) out.push(s.by);
-  if (s.date) out.push(fmtDate(s.date));
-  if (s.ballot) out.push(ballotLabel(s.ballot));
-  return out;
-};
+/** When it was recorded, on which ballot and by whom, of a decision, a placement vote or an agreement: the recorder is named as one (SPEC §5). */
+export const histMeta = (s: { by?: string | undefined; date?: string | undefined; ballot?: string | undefined }): string[] =>
+  [s.date && fmtDate(s.date), s.ballot && ballotLabel(s.ballot), recordedBy(s.by)].filter((part): part is string => !!part);
 
 export const STATE_WORDS: Record<Exclude<StateEvent["event"], "fold">, string> = {
   withdraw: "Withdrawn",
@@ -149,22 +196,39 @@ export function standingState(p: SnapProposal): StateEvent[] {
   return p.stateHistory.filter((e) => e.event !== "hold-undone" && e.event !== "assigned" && e.event !== "outcome" && !undone.has(e.id));
 }
 
-/** The newest event recorded on `proposals`: the highest row id, so a date the recorder chose cannot reorder it. Every kind of event counts. */
-export function latestRecorded(
-  set: SetSnapshot,
-  proposals: readonly SnapProposal[],
-): { p: SnapProposal; id: number; label: string; date?: string } | undefined {
-  let last: { p: SnapProposal; id: number; label: string; date?: string } | undefined;
+/** The highest event id on the record, 0 for none: every kind of event counts. */
+export function newestEvent(set: SetSnapshot): number {
+  let last = 0;
+  for (const p of set.proposals) {
+    const votes = [...p.statusHistory, ...(p.placementHistory ?? [])];
+    for (const e of [...votes, ...p.considerationHistory, ...p.stateHistory, ...votes.flatMap((v) => v.corrections ?? [])])
+      last = Math.max(last, Number(e.id));
+  }
+  return last;
+}
+
+export type Latest = { p: SnapProposal; id: number; label: string; date?: string; placement?: true };
+
+/**
+ * "Latest recorded" (SPEC §8): the newest decision that was not reopened since, agreed wording or report placement that carried. By the
+ * highest row id, so a date the recorder chose cannot reorder it. `placement`: `label` follows "Report order: #<id>".
+ */
+export function latestRecorded(set: SetSnapshot, proposals: readonly SnapProposal[]): Latest | undefined {
+  let last: Latest | undefined;
   for (const p of proposals) {
-    const add = (e: { id: string; date?: string }, label: string) => {
-      if (Number(e.id) > (last?.id ?? 0)) last = { p, id: Number(e.id), label, ...(e.date && { date: e.date }) };
+    const add = (e: { id: string; date?: string }, label: string, placement?: true) => {
+      if (Number(e.id) > (last?.id ?? 0))
+        last = { p, id: Number(e.id), label, ...(e.date && { date: e.date }), ...(placement && { placement }) };
     };
-    for (const e of p.statusHistory) add(e, set.config.statuses.find((s) => s.id === e.status)?.label ?? e.status);
-    for (const e of p.considerationHistory)
-      add(e, { begin: "Vote opened", release: "Vote closed without a result", agree: "Wording agreed" }[e.action]);
-    for (const e of p.stateHistory) add(e, stateWords(p, e.event));
-    for (const e of p.placementHistory ?? []) add(e, "Placement vote");
-    for (const e of [...p.statusHistory, ...(p.placementHistory ?? [])]) for (const c of e.corrections ?? []) add(c, "Count corrected");
+    const reopened = new Set(p.statusHistory.map((e) => e.reconsiders));
+    for (const e of p.statusHistory) {
+      const def = set.config.statuses.find((s) => s.id === e.status);
+      if (def?.decided && e.reconsiders === undefined && !reopened.has(e.id)) add(e, def.label);
+    }
+    for (const e of p.considerationHistory) if (e.action === "agree") add(e, "Wording agreed");
+    for (const e of p.placementHistory ?? [])
+      if (e.carried && !reopened.has(e.decision))
+        add(e, { primary: "in the main report", reserve: "only if there is time", cut: "removed from the report" }[e.placement], true);
   }
   return last;
 }
@@ -276,6 +340,44 @@ function placesOf(set: SetSnapshot, p: SnapProposal): string[] {
       ...(written ? [] : edits.filter(([from, to]) => from === to).map(([from]) => `${d.id}|+${from}`)),
     ];
   });
+}
+
+/** "Rule 1.1", where the rule's own number says it all; else as every list cites it ("Art. VII §4"). */
+export const placeCite = (t: Touched): string => {
+  const { unit, num } = citeParts(t);
+  return num?.includes(".") && unit !== "Section" ? `${unit} ${num}` : shortCite(t);
+};
+
+/** The places a proposal changes, cited one by one; one in conflict by the text it was written on. */
+export const citesOf = (set: SetSnapshot, p: SnapProposal): string[] => [
+  ...new Set(
+    set.documents.flatMap((d) => {
+      const written = p.behind?.written?.[d.id];
+      const edits = (written?.edits ?? p.edits[d.id] ?? []) as unknown as Edit[];
+      const unit = subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure);
+      return articlesTouched(splitlines(written?.base ?? d.base.text), edits, unit)
+        .map(placeCite)
+        .filter(Boolean);
+    }),
+  ),
+];
+
+/**
+ * "Report item N", as Reports numbers it, by id (SPEC §8). Only for what the saved report order names and the amendments printed with it: with
+ * no saved order, or for an item recommended since, there is no number, since the next decision would change it.
+ */
+export function reportItems(set: SetSnapshot): Map<string, number> {
+  const saved = new Set(Array.isArray(set.config.report_order) ? (set.config.report_order as string[]) : []);
+  const named = (p: SnapProposal | undefined): boolean => !!p && (p.parentId === undefined ? saved.has(p.id) : named(ownParent(set, p)));
+  return new Map(saved.size ? packageList(set).flatMap((p, i) => (named(p) ? [[p.id, i + 1] as const] : [])) : []);
+}
+
+/** "19 recommended (1 already in the adopted text)": how many of `listed` have this status, and how many of those the report no longer prints. */
+export function statusCount(set: SetSnapshot, listed: readonly SnapProposal[], status: StatusDef): string {
+  const held = new Set(leftOut(set).adopted.map((p) => p.id));
+  const rows = visibleProposals([...listed], status.id);
+  const already = rows.filter((p) => held.has(p.id)).length;
+  return `${rows.length} ${status.label.toLowerCase()}${already ? ` (${already} already in the adopted text)` : ""}`;
 }
 
 /** What the chair may tick as competing with `p` (SPEC §5): open proposals that change the same place, and whatever is already ticked. */
@@ -397,8 +499,7 @@ export const differsFromRecommended = (set: SetSnapshot, p: SnapProposal): boole
  * whose text has not changed since.
  */
 export function outcomeText(set: SetSnapshot, p: SnapProposal): Array<{ docId: string; recommended: string; now: string }> {
-  if (p.state !== "closed" || !/^(Adopted|Already)/i.test(p.stateHistory.findLast((e) => e.event === "cycle-closed")?.note ?? ""))
-    return [];
+  if (p.state !== "closed" || !/^(Adopted|Already)/i.test(closedWith(set, p)?.note ?? "")) return [];
   // Restated on a text that was not kept: against the wording as decided, later changes beside it would read as differences.
   if (unkept(set, p) || p.behind?.result === "empty") return [];
   return closedWording(set, p).flatMap(({ docId, base, edits }) => {
@@ -470,37 +571,31 @@ export const shownCarried = (text: string, proposals: ReadonlyArray<{ number: nu
       return id === undefined ? head.slice(0, -" as #".length) : head + id;
     });
 
-/** Where a closed proposal's passage stands in the text today: its document and a line of it; undefined where it never had a place. */
-export function placeToday(set: SetSnapshot, p: SnapProposal): { doc: string; line: number } | undefined {
-  const [wording] = closedWording(set, p);
-  const text = set.documents.find((d) => d.id === wording?.docId)?.base.text;
-  const at = wording?.edits[0]?.[0];
-  if (!wording || text === undefined || at === undefined) return undefined;
-  const now = splitlines(text);
-  // Moved down by every change wholly above it; an insertion at the very place stays below the line landed on.
-  let line = editsOf(splitlines(wording.base), now).reduce(
-    (to, [from, end, lines]) => (end <= at && from < at ? to + lines.length - (end - from) : to),
-    at,
-  );
-  while (line < now.length - 1 && !now[line]?.trim()) line++;
-  return { doc: wording.docId, line: Math.max(0, Math.min(line, now.length - 1)) };
+/** `closed` and what follows it: a colon, or a full stop before a note with a colon of its own. */
+export const closedAs = (closed: string, note: string): string => `${closed}${note.includes(":") ? "." : ":"} ${note.replace(/\.$/, "")}`;
+
+/** ", which ended: …", for one that went into its parent, folded or taken in; "" while the parent has not closed. */
+function parentEnded(set: SetSnapshot, p: SnapProposal): string {
+  const parent = ownParent(set, p);
+  if (parent?.state === "withdrawn") return ", which was withdrawn";
+  const end = parent && closedWith(set, parent);
+  if (!end) return "";
+  const outcome = end.note || (end.carried ? `carried forward as #${end.carried.id}` : "");
+  return outcome ? `, which ended: ${outcome.replace(/\.$/, "")}` : ", which ended with no outcome recorded at the close";
 }
+
+/** Closed with the note that its wording was taken into its parent. */
+export const closedTaken = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.parentId !== undefined && closedWith(set, p)?.note === takenNote(p.parentId);
 
 /** How a proposal its cycle closed ended, in one line (SPEC §19); "" for any other. */
 export function endedWords(set: SetSnapshot, p: SnapProposal): string {
   if (p.state !== "closed") return "";
-  if (p.folded) {
-    const parent = set.proposals.find((x) => x.id === p.parentId);
-    const into = `Folded into #${p.parentId}`;
-    if (parent?.state === "withdrawn") return `${into}, which was withdrawn.`;
-    const end = parent && closedWith(set, parent);
-    if (!end) return `${into}.`;
-    const outcome = end.note || (end.carried ? `carried forward as #${end.carried.id}` : "");
-    return outcome ? `${into}, which ended: ${outcome.replace(/\.$/, "")}.` : `${into}, which ended with no outcome recorded at the close.`;
-  }
+  if (p.folded) return `Folded into #${p.parentId}${parentEnded(set, p)}.`;
   const end = closedWith(set, p);
   const closedWords = `Closed with the ${p.cycle} cycle`;
-  if (end?.note) return `${closedWords}: ${end.note.replace(/\.$/, "")}.`;
+  if (closedTaken(set, p)) return `${closedWords}: its wording was taken into #${p.parentId}${parentEnded(set, p)}.`;
+  if (end?.note) return `${closedAs(closedWords, end.note)}.`;
   if (end?.carried) return `${closedWords}.`;
   const held = p.behind?.onto === "adopted" && p.behind.result === "empty";
   return `${closedWords}. No outcome was recorded at the close.${held ? " Its wording is already in the adopted text." : ""}`;

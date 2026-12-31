@@ -42,6 +42,7 @@
   import { behindCount } from "../../core/updateAll";
   import { sha256Hex } from "../../core/hash";
   import { fmtDate } from "../../core/format";
+  import ImportResult from "../ImportResult.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
   import UpdateAll from "./UpdateAll.svelte";
@@ -95,6 +96,7 @@
   // The step whose action ran last: its result is said there, not under the last step.
   let at = $state("");
   let importing = $state(""); // the document the last import was of
+  let before = $state.raw<SetSnapshot>(); // the set as it was when that import was sent
   let pasted = $state<Record<string, string>>({});
   let adopted = $state<Record<string, string>>({});
   // What was compared when the admin confirmed despite the warning (stored text's sha and the paste): a new paste or a refreshed stored
@@ -417,6 +419,7 @@
     delete done[doc.id];
     at = "import";
     importing = doc.id;
+    before = set;
     ownBackup = backedUp; // the import moves the record: the backup that opened this step stays this term's restore point
     const data = await run(AREA, `${titleOf(doc.id)}: import finished.`, (post) =>
       post("/api/admin/import-document", { set: setId, doc: doc.id, expectedSha: sentSha, text: p.text }),
@@ -598,6 +601,9 @@
             {#if checked(doc) && !adoptedOf(doc.id).trim()}<p class="help">Say when and by whom this text was adopted.</p>{/if}
           {/if}
           {#if at === "import" && importing === doc.id}{@render report(AREA)}{/if}
+          {#if before && importing === doc.id && done[doc.id] === "imported"}
+            {#key before}<ImportResult {before} {set} proposals={textOnly} run={textOnly} />{/key}
+          {/if}
           <!-- "Adopted text changed" brings them onto the new text at once, and Admin lists what became of each. -->
           {#if !textOnly && importing === doc.id && done[doc.id] === "imported" && behindSaid}<p>
               {behindSaid} <a href={hashFor({ kind: "set", set: setId })}>See them in Proposals</a>.

@@ -1,3 +1,4 @@
+import { FORM_DRAFT } from "./formDraft";
 import { SAMPLE, sampleAsked } from "./sample";
 import {
   accessRefused,
@@ -15,8 +16,6 @@ import { atom } from "nanostores";
 import { ownedDraftPrefix, signoutClears } from "./edit/draft";
 import { ACTIVITY_PREFIX, keptAtSignOut } from "./activityKeys";
 import { SUGGESTION_DRAFTS } from "./edit/suggestionDraft";
-import type { SelectionHit } from "./edit/selection";
-import { hashFor, parseHash } from "./route";
 import { ROLES } from "./members";
 
 /** `founding`: the founding-chair grant (SPEC §10): "" may import one new set, a set id may replace or seed that set while it is empty. */
@@ -51,6 +50,9 @@ export function loadSession(fetchImpl: typeof fetch = fetch, timed = false): Pro
   });
 }
 
+/** The last lookup had no answer, so nobody is known to be signed in or not: nothing is said about it. */
+export const sessionUnknown = atom(false);
+
 /** An action in flight waits for any focus-triggered session check before rechecking its permissions. */
 export async function settleSession(): Promise<void> {
   while (pendingSession) await pendingSession;
@@ -63,6 +65,7 @@ async function readSession(fetchImpl: typeof fetch, timed: boolean): Promise<voi
   const { found, unlisted, owner: unlistedOwner, failed } = await lookUp(fetchImpl);
   if (current !== requestId) return;
   if (timed && failed) return; // a moment without an answer must not close an open form
+  sessionUnknown.set(!!failed);
   // Someone not on the list has no session, but is still a different person from the last one.
   const owner = found ? (found.activityOwner ?? found.name) : unlistedOwner;
   let reopen = false;
@@ -183,51 +186,14 @@ async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null;
   }
 }
 
-/** Passage and action to restore, including the source the member originally selected. */
-export type PassageResume = {
-  hash: string;
-  pick: SelectionHit & { docId: string };
-  action: "propose" | "menu";
-  source: string;
-  comparison?: "parent" | "current";
-};
-/** The passage intent, or the New proposal chooser. */
-export type Resume = { set: string; passage?: PassageResume };
+/** The New proposal chooser, to open again after the trip. */
+export type Resume = { set: string };
 export const pendingResume = atom<Resume | null>(null);
 
 export const RETURN_KEY = "librecanon/return";
-/** What the Access trip must bring back: the route, and a selection to reopen. Held in `sessionStorage`, so sign-out and closing the tab clear it (SPEC §20).
+/** What the Access trip must bring back: the route, and whether to open the New proposal chooser. Held in `sessionStorage`, so sign-out and closing the tab clear it (SPEC §20).
  * Nobody is signed in when it is written, so it names no owner: reading it removes it, and after 15 minutes (`at`) it is not used. */
 export type ReturnStash = { hash: string; resume?: Resume; at?: number };
-
-const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
-const span = (start: unknown, end: unknown) => whole(start) && whole(end) && start <= end;
-
-function validPassage(value: PassageResume | null, hash: string, set: string): value is PassageResume {
-  if (!value || value.hash !== hashFor(parseHash(hash)) || typeof value.source !== "string") return false;
-  const route = parseHash(hash);
-  if ((route.kind !== "text" && route.kind !== "combine" && route.kind !== "proposal") || route.set !== set) return false;
-  if (value.action !== "propose" && value.action !== "menu") return false;
-  if (value.comparison !== undefined && value.comparison !== "parent" && value.comparison !== "current") return false;
-  const pick = value.pick;
-  return (
-    !!pick &&
-    typeof pick.docId === "string" &&
-    typeof pick.quote === "string" &&
-    Array.isArray(pick.paras) &&
-    pick.paras.every((p) => Array.isArray(p) && p.length === 2 && span(p[0], p[1])) &&
-    Array.isArray(pick.hunks) &&
-    pick.hunks.every(
-      (h) =>
-        !!h &&
-        span(h.start, h.end) &&
-        Array.isArray(h.owners) &&
-        h.owners.every((id) => typeof id === "string") &&
-        (h.parentRelative === undefined || typeof h.parentRelative === "boolean"),
-    ) &&
-    (pick.paras.length > 0 || pick.hunks.length > 0)
-  );
-}
 
 /** The stashed return, removed as it is read; null when there is none or it is not ours. */
 export function takeReturn(
@@ -241,9 +207,7 @@ export function takeReturn(
     if (!v || typeof v !== "object" || typeof (v as ReturnStash).hash !== "string") return null;
     const { hash, resume, at } = v as ReturnStash;
     if (at !== undefined && !(Date.now() - at <= 15 * 60_000)) return null;
-    if (!resume || typeof resume.set !== "string" || Object.keys(resume).some((k) => k !== "set" && k !== "passage")) return { hash };
-    if (resume.passage !== undefined)
-      return { hash, ...(validPassage(resume.passage, hash, resume.set) && { resume: { set: resume.set, passage: resume.passage } }) };
+    if (!resume || typeof resume.set !== "string" || Object.keys(resume).some((k) => k !== "set")) return { hash };
     return { hash, resume: { set: resume.set } };
   } catch {
     return null;
@@ -285,11 +249,7 @@ export async function ensureWorkerSession(
     sampleAsked.set(sampleAsked.get() + 1);
     return;
   }
-  const onOrigin = () => !resume?.passage || resume.passage.hash === hashFor(parseHash(window.location.hash));
-  if (session.get()?.name) {
-    if (resume?.passage && onOrigin()) pendingResume.set(resume);
-    return;
-  }
+  if (session.get()?.name) return;
   const started = sessionEpoch();
   signedOutInBrowser = false;
   const email = await whoami(fetchImpl);
@@ -297,10 +257,9 @@ export async function ensureWorkerSession(
   if (email) {
     await loadSession(fetchImpl);
     await settleSession();
-    if (started === sessionEpoch() && resume && session.get()?.name && onOrigin()) pendingResume.set(resume);
+    if (started === sessionEpoch() && resume && session.get()?.name) pendingResume.set(resume);
     return;
   }
-  if (!onOrigin()) return;
   try {
     if (typeof sessionStorage !== "undefined" && typeof window !== "undefined")
       sessionStorage.setItem(
@@ -321,6 +280,7 @@ function clearTabSession(tab: TabStorage | undefined = typeof sessionStorage ===
     tab?.removeItem(RETURN_KEY);
     tab?.removeItem(SUGGESTION_DRAFTS);
     tab?.removeItem(COMMENT_DRAFTS);
+    tab?.removeItem(FORM_DRAFT);
   } catch {
     /* storage can be blocked */
   }

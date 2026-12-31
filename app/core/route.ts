@@ -3,6 +3,7 @@
 import { PROPOSAL_ID } from "./ids";
 import type { ActivitySection } from "./proposalActivity";
 import { IDEA_ID } from "./passageIdeas";
+import { LINK_PLACE } from "./passageLink";
 import type { Selection } from "./select";
 
 export type PassageAnchor = { doc: string; line: number };
@@ -14,7 +15,8 @@ export type Route =
   | { kind: "combine"; set: string; sel: Selection; passage?: PassageAnchor; glance?: true }
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }
-  | { kind: "text"; set: string; doc?: string; line?: number; view?: "adopted"; note?: string }
+  /** `at`: the words of the heading a copied link was made to (core/passageLink), compared with the record and never shown. */
+  | { kind: "text"; set: string; doc?: string; line?: number; at?: string; view?: "adopted"; note?: string }
   /** What the latest import of a document changed (SPEC §19). */
   | { kind: "changes"; set: string; doc: string }
   | { kind: "admin"; set: string }
@@ -123,13 +125,15 @@ export function parseHash(hash: string): Route {
   }
   if (page === "text") {
     const params = new URLSearchParams(query);
-    const at = params.get("line");
+    const line = params.get("line");
+    const at = params.get("at");
     const note = params.get("note");
     return {
       kind: "text",
       set,
       ...(arg !== undefined && { doc: arg }),
-      ...(at !== null && /^\d{1,9}$/.test(at) && { line: Number(at) }),
+      ...(line !== null && /^\d{1,9}$/.test(line) && { line: Number(line) }),
+      ...(at !== null && LINK_PLACE.test(at) && { at }),
       ...(params.get("view") === "adopted" && { view: "adopted" }),
       ...(note !== null && PROPOSAL_ID.test(note) && { note }),
     };
@@ -161,6 +165,7 @@ export function hashFor(route: Route): string {
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}${route.activity ? `?activity=${route.activity}` : ""}`;
   if (route.kind === "text") {
     const parts = route.line === undefined ? [] : [`line=${route.line}`];
+    if (route.at !== undefined) parts.push(`at=${encodeURIComponent(route.at)}`);
     if (route.view) parts.push(`view=${route.view}`);
     if (route.note !== undefined) parts.push(`note=${route.note}`);
     return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${parts.length > 0 ? `?${parts.join("&")}` : ""}`;

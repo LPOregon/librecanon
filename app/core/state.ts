@@ -12,14 +12,17 @@ export const snapshot = atom<Snapshot | null>(null);
 /** Each ruleset's last accepted Proposals/Combined selection, so other screens (Text, Proposal) can carry it; the route owns the live value (SPEC §8). */
 export const remembered = atom<Record<string, Selection>>({});
 
-/** The Proposals list as the reader left it, per set, in memory only. `row` is the proposal whose row they left by. */
+/**
+ * The Proposals list as the reader left it, per set. In memory only: it belongs to this tab and whoever is signed in, and goes at sign-out or
+ * a change of account. `row` is the proposal whose row they left by.
+ */
 export type ListView = { filter: string; query: string; section: string; cycle?: string | undefined; row?: string | undefined };
 export const LIST_VIEW: ListView = { filter: "all", query: "", section: "" };
 export const AWAITING_DECISION = "@pending";
 /** The list filter for proposals with suggested wording nobody has taken up yet (committee roles only). */
 export const AWAITING_PICKUP = "@pickup";
 /** List filters over the same rows (SPEC §8): the reader's own proposals and the amendments to them, the decided ones by decision date,
- * what the committee has before it (under consideration or held over), and what changed since this browser last opened it. */
+ * the next meeting's agenda (and what is held over past it), and what changed since this browser last saw it. */
 export const MINE = "@mine";
 export const DECIDED = "@decided";
 export const NEXT_CALL = "@next";
@@ -28,19 +31,26 @@ export const listViews = atom<Record<string, ListView>>({});
 export function patchListView(set: string, patch: Partial<ListView>): void {
   listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });
 }
-// The list comes back as it was left only from a proposal: once any other screen, or another set's list, is shown it starts unfiltered, in the cycle last chosen.
+// The list comes back as it was left only from a proposal: once any other screen, or another set's list, is shown it starts unfiltered, in the
+// current cycle (a past year is visited, not stayed in).
 route.listen((next) => {
-  if (next.kind === "proposal") return;
-  const clean = Object.entries(listViews.get()).map(
-    ([set, view]) => [set, next.kind === "set" && next.set === set ? view : { ...LIST_VIEW, cycle: view.cycle }] as const,
-  );
-  if (clean.length) listViews.set(Object.fromEntries(clean));
+  if (next.kind === "proposal" || !Object.keys(listViews.get()).length) return;
+  const view = next.kind === "set" ? listViews.get()[next.set] : undefined;
+  listViews.set(next.kind === "set" && view ? { [next.set]: view } : {});
 });
+/** The set whose list the top bar is opening, until the next route is accepted. */
+let atTop: string | undefined;
+/**
+ * The top bar's "Proposals" was pressed away from the list: it opens at its top, in the current cycle, with the search and filters as they
+ * were. "← Proposals" and Back keep the cycle and the row left by.
+ */
+export function openListAtTop(set: string): void {
+  if (route.get().kind === "set") return; // already on it: the shell scrolls to the top, and the reader stays where they are
+  atTop = set;
+  if (listViews.get()[set]) patchListView(set, { cycle: undefined, row: undefined });
+}
 /** The proposals a move from a proposal page to Combined added to the reader's selection ("Read in context"), for Combined to say once. */
 export const readInto = atom<{ set: string; ids: string[] } | null>(null);
-
-/** The date and ballot name of the last result recorded by hand, offered for the next one in the same set. In memory only. */
-export const lastSitting = atom<{ set: string; date: string; ballot: string } | null>(null);
 
 /** The route of a screen just entered by in-app navigation, so the shell can move focus there; never set by the first load. */
 export const arrived = atom<Route | null>(null);
@@ -97,11 +107,12 @@ function accept(next: Route, how: How): void {
   const entering = how !== "quiet" && screenOf(prev) !== screenOf(next);
   if (entering) {
     // Returning from a proposal that was not opened from a row (a shared link): its own row is the place to come back to.
-    if (prev.kind === "proposal" && next.kind === "set" && prev.set === next.set && !listViews.get()[next.set]?.row)
+    if (prev.kind === "proposal" && next.kind === "set" && prev.set === next.set && next.set !== atTop && !listViews.get()[next.set]?.row)
       patchListView(next.set, { row: prev.id });
     // A screen opened forward starts at its top, before it renders, so its own scrolling still wins. Back keeps the browser's.
     if (how === "push") window.scrollTo({ top: 0, behavior: "instant" });
   }
+  atTop = undefined;
   route.set(next);
   if (entering) arrived.set(next);
   rereadRecord();
@@ -239,7 +250,6 @@ export function forgetRecord(): void {
   textDraft.set(null);
   textComment.set(null);
   commentPosted.set(null);
-  lastSitting.set(null);
   commentRev.set(commentRev.get() + 1);
   revoke();
 }

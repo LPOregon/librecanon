@@ -69,6 +69,7 @@ export function writeKit(getDb: () => D1) {
       new AbortController().signal,
       (input, init) => call(String(input), JSON.parse(String(init?.body)), as, d),
       null,
+      async () => true,
     );
     return outcome.ok
       ? Response.json(outcome.data, { status: outcome.status })

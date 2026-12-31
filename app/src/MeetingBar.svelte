@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { isDecided, standingDecision } from "../core/decision";
   import { decidedSince, foldPending, joinItems, lastEvent, leftToDecide, undoable, withItem, type Meeting } from "../core/meeting";
+  import { meetingMates } from "../core/passageMates";
   import { heldOver, standingState } from "../core/proposalView";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
@@ -43,6 +44,8 @@
   const recordNow = () => snapshot.get()?.sets.find((s) => s.id === set.id) ?? set;
   const item = $derived(set.proposals.find((p) => p.id === m.cur));
   const amends = $derived(item?.parentId === undefined ? "" : `, amendment to #${item.parentId}`);
+  // The chair sees what else is on the passage before putting one of them; each is a jump (SPEC §5).
+  const mates = $derived(item ? meetingMates(set, item) : []);
   const at = $derived(m.cur === null ? -1 : m.items.indexOf(m.cur));
   const left = $derived(leftToDecide(set, m, today(), $snapshot ?? undefined));
   const decided = $derived(decidedSince(set, m));
@@ -274,10 +277,11 @@
         {/each}
       </ol>
     {/if}
-    <p class="what" tabindex="-1" title={item && `#${item.id} ${item.author}: ${item.title}${amends}`} bind:this={head}>
+    <p class="what" tabindex="-1" title={item && `#${item.id}${amends}, ${item.author}: ${item.title}`} bind:this={head}>
       {#if item}
-        <b class="id">#{item.id}</b>
-        {item.author}: {item.title}{amends}
+        <!-- What it amends comes first: where the line is cut, only the end of the title goes. -->
+        <b class="id">#{item.id}</b>{amends ? `${amends},` : ""}
+        {item.author}: {item.title}
       {:else if left.length}
         {left.length} left to decide.
       {:else}
@@ -288,6 +292,15 @@
       <p class="meta">
         {waiting}
         {waiting === 1 ? "suggestion on this is" : "suggestions on this are"} not answered.
+      </p>
+    {/if}
+    {#if mates.length}
+      <p class="meta state">
+        Also on this passage:
+        {#each mates as mate, i (mate.p.id)}
+          <button type="button" class="btn is-plain mate" disabled={off} onclick={() => void goTo(mate.p.id)}>#{mate.p.id}</button>
+          ({mate.words}){i < mates.length - 1 ? ", " : ""}
+        {/each}
       </p>
     {/if}
     {#if item}
@@ -433,6 +446,14 @@
   }
   .state {
     flex: 1 0 100%;
+  }
+  /* A link's place in the sentence, a button's height for the finger. */
+  .meeting-bar .mate {
+    padding-inline: var(--s-1);
+  }
+  /* An item lands with the line above it in view, so a rule right under its heading is not cut from it by the top bar. */
+  :global(:has(> .meeting-bar) [data-unit]) {
+    scroll-margin-top: var(--s-7);
   }
   /* The open list has the bar to itself, so its buttons stay in view while it scrolls. What is typed below is only hidden. */
   .is-listing > p,

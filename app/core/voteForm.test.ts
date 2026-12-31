@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { countOk, countReason, dateProblem, noVotes, voteCount } from "./voteForm";
+import { countOk, countReason, dateProblem, holdProblem, lastFor, noVotes, voteCount, type LastResult } from "./voteForm";
 
 const c = (yes: string, no: string, abs = "") => ({ yes, no, abs });
 
@@ -39,4 +39,21 @@ test("a date is between 2000-01-01 and today, and written in full", () => {
   expect(dateProblem("2000-01-01", "2026-12-24")).toBeNull();
   for (const bad of ["", "1999-12-31", "2026-12-25", "2026-1-1"])
     expect(dateProblem(bad, "2026-12-24")).toBe("must be between 2000-01-01 and today");
+});
+
+test("a hold-over is to a day after the one it is recorded on", () => {
+  expect(holdProblem("", "2026-12-30")).toBe("Say until when.");
+  for (const until of ["2026-12-29", "2026-12-30"])
+    expect(holdProblem(until, "2026-12-30")).toBe("Hold over to a later day. Every open item is already on the next meeting's list.");
+  expect(holdProblem("2026-12-31", "2026-12-30")).toBeNull();
+});
+
+test("the last result is offered to the same person, in the same set, on the day it was recorded", () => {
+  const last: LastResult = { owner: "ruth", set: "bylaws", day: "2026-12-30", manner: "consensus", ballot: "email" };
+  expect(lastFor(last, "ruth", "bylaws", "2026-12-30")).toBe(last);
+  expect(lastFor(last, "ruth", "bylaws", "2026-12-31")).toBeNull();
+  expect(lastFor(last, "ruth", "rules", "2026-12-30")).toBeNull();
+  expect(lastFor(last, "dev", "bylaws", "2026-12-30")).toBeNull();
+  expect(lastFor(last, undefined, "bylaws", "2026-12-30")).toBeNull();
+  expect(lastFor(null, "ruth", "bylaws", "2026-12-30")).toBeNull();
 });

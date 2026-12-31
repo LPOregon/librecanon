@@ -92,6 +92,7 @@ test("a strip that still scrolls sideways fades at the edge", async ({ page }) =
 });
 
 test("selecting text by touch alone opens the popover, above the selection", async ({ page }) => {
+  await signIn(page);
   await page.goto("/#/birthday-party/text");
   const line = page.getByText("A quorum of the Executive Committee is one-fourth of its members.", { exact: true });
   await line.scrollIntoViewIfNeeded();

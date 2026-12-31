@@ -30,7 +30,7 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
     Object.assign(byId("7"), { behind: { onto: "adopted", result: "rebased" } });
   });
   await page.goto("/#/birthday-party");
-  const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/birthday-party/p/${id}"]`) }).first();
+  const row = (id: string) => page.locator("li", { has: page.locator(`a.title[href="#/birthday-party/p/${id}"]`) }).first();
   await expect(row("4.2")).toContainText("No longer fits"); // was "Conflicts with newer current main"
   await expect(row("4.2")).not.toContainText(/no changes/i);
   await expect(row("6")).not.toContainText(/no changes/i);
@@ -146,9 +146,9 @@ test("withdrawn rows are listed only under Withdrawn and cannot be selected", as
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
   await expect(page.locator('a.title[href="#/birthday-party/p/9"]')).toBeVisible();
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
-  const box = page.getByRole("checkbox", { name: "Select #9" });
-  await expect(box).toBeDisabled();
-  await expect(rowOf(page, "9").locator(".chip", { hasText: "Withdrawn" })).toHaveCount(1);
+  const gone = page.getByRole("listitem").filter({ has: page.locator('a.title[href="#/birthday-party/p/9"]') });
+  await expect(gone.getByRole("checkbox")).toHaveCount(0);
+  await expect(gone.locator(".chip", { hasText: "Withdrawn" })).toHaveCount(1);
 });
 
 test("search finds by title, id and proposer", async ({ page }) => {
@@ -265,7 +265,7 @@ test("the header count follows the active filter, amendments included", async ({
   await expect(page.getByText(/Showing 2 of 18\s+proposals and amendments/)).toBeVisible();
 });
 
-test("the reader's views: Mine, Next call, Decided by date and Updated, each a chip only while it has something", async ({ page }) => {
+test("the reader's views: Mine, Next meeting, Decided by date and Updated, each a chip only while it has something", async ({ page }) => {
   await signIn(page, { name: "Imogen Vale", roles: { "birthday-party": "member" } });
   let moved = false;
   await patchBirthdayParty(page, (set) => {
@@ -303,10 +303,11 @@ test("the reader's views: Mine, Next call, Decided by date and Updated, each a c
   await page.keyboard.type("4.2");
   await expect(search).toHaveValue("4.2");
   await search.clear();
-  await chip("Next call 2").click();
+  await page.getByRole("button", { name: /^Next meeting \d+$/ }).click();
   await expect(rowOf(page, "4.2")).toBeVisible();
   await expect(rowOf(page, "5")).toContainText("Held over until");
-  await expect(page.locator("a.title")).toHaveCount(2);
+  await expect(heads).toHaveText([/^Next meeting/, /^Held over to a later day\s*1$/]);
+  await expect(rowOf(page, "2")).toHaveCount(0);
 
   // Decided reads by meeting, newest first; an amendment sits under its own decision's date, not its proposal's.
   await chip("Decided 4").click();
@@ -557,11 +558,14 @@ test("Not yet taken up lists open proposals with suggested wording nobody has ta
   });
   await page.route("**/api/passage-ideas/activity?*", (route) =>
     route.fulfill({
-      json: [
-        { number: 1, suggestionId: "s1", open: true },
-        { number: 2, suggestionId: "s2", open: false },
-        { number: 3, suggestionId: "s3", open: true },
-      ],
+      json: {
+        items: [
+          { number: 1, suggestionId: "s1", open: true },
+          { number: 2, suggestionId: "s2", open: false },
+          { number: 3, suggestionId: "s3", open: true },
+        ],
+        ownComments: [],
+      },
     }),
   );
   await page.goto("/#/birthday-party");
@@ -834,7 +838,12 @@ test("a row shows a status chip only once something has happened to the proposal
   await expect(rowOf(page, "6").locator(".status")).toHaveText("Vote open");
   await expect(rowOf(page, "5").locator(".status")).toHaveCount(0);
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
-  await expect(rowOf(page, "9").locator(".status")).toHaveText("Withdrawn");
+  await expect(
+    page
+      .getByRole("listitem")
+      .filter({ has: page.locator('a.title[href="#/birthday-party/p/9"]') })
+      .locator(".status"),
+  ).toHaveText("Withdrawn");
 });
 
 test("a role that may only suggest is led from the list to the text (W3)", async ({ page }) => {
@@ -968,6 +977,7 @@ test("closing the ranking with unsaved moves asks first", async ({ page }) => {
 
 test("Skip to search lands in the search box", async ({ page }) => {
   await page.goto("/#/birthday-party");
+  await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
   await page.getByRole("link", { name: "Skip to search" }).press("Enter");
   await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeFocused();
 });

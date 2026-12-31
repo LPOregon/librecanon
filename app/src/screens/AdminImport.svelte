@@ -5,6 +5,7 @@
   import { configId as idOf } from "../../core/adminFiles";
   import type { SetSnapshot } from "../../core/snapshot";
   import { snapshot } from "../../core/state";
+  import ImportResult from "../ImportResult.svelte";
   import type { AdminContext } from "./adminContext";
 
   let {
@@ -45,6 +46,9 @@
   $effect(() => {
     if (!replacing) confirmedFor = undefined;
   });
+  /** The set the last import replaced, as it was; undefined after the import of a new one. */
+  let replacedSet = $state.raw<SetSnapshot>();
+  const importedNow = $derived(replacedSet && $snapshot?.sets.find((x) => x.id === replacedSet!.id));
   const importSet = async () => {
     if (replacing && !confirmed) {
       confirmedFor = configId;
@@ -57,8 +61,11 @@
       return;
     }
     const { [configName]: config, ...docs } = files;
+    const before = $snapshot?.sets.find((x) => x.id === configId);
+    replacedSet = undefined;
     if (await ctx.run("import", "Set imported.", (post) => post("/api/admin/import-set", { config, files: docs }))) {
       files = {};
+      replacedSet = before;
       if (importInput) importInput.value = "";
       if (!ctx.isAdmin) await ctx.followGrant();
     }
@@ -128,6 +135,7 @@
       </p>{/if}
   </div>
   {@render report("import")}
+  {#if replacedSet && importedNow}{#key replacedSet}<ImportResult before={replacedSet} set={importedNow} />{/key}{/if}
 </section>
 
 <style>

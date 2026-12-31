@@ -912,6 +912,7 @@ it("gives suggestion activity markers only to a current role in the set", async 
       ...deps(),
       verify: async (r) => (r.headers.has("x-email") ? { email: r.headers.get("x-email")! } : new Response(null, { status: 401 })),
     }))!;
+  const items = async (response: Response) => (await json(response))["items"];
   const row = { number: 1, suggestionId: FIRST, open: true, disposition: "open" };
   // Pat reviews #1, Lee suggested it, Alex and the chair do neither: only the reviewer is told who, only the suggester that it is theirs.
   await withChair();
@@ -924,15 +925,15 @@ it("gives suggestion activity markers only to a current role in the set", async 
     const allowed = await activity("set=birthday-party&numbers=1,2", reader);
     expect(allowed.status).toBe(200);
     expect(allowed.headers.get("cache-control")).toBe("private, no-store");
-    expect(await json(allowed)).toEqual([expected]);
+    expect(await items(allowed)).toEqual([expected]);
   }
   // Committee reads are not redacted (SPEC §20), as on the record read.
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
-  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ ...row, author: "Lee Peer" }]);
+  expect(await items(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ ...row, author: "Lee Peer" }]);
   // With no signed-in author, as on an import, the chair reviews it.
   await t.db.prepare("UPDATE proposals SET proposer_fingerprint = NULL WHERE set_id = 'birthday-party' AND id = 'A'").run();
-  expect(await json(await activity("set=birthday-party&numbers=1", chairAddr))).toEqual([{ ...row, author: "Lee Peer" }]);
-  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([row]);
+  expect(await items(await activity("set=birthday-party&numbers=1", chairAddr))).toEqual([{ ...row, author: "Lee Peer" }]);
+  expect(await items(await activity("set=birthday-party&numbers=1", pat))).toEqual([row]);
   // Once reviewed (accepted, dismissed or withdrawn all set `reviewed_at`) it is listed but no longer open; so is one offered as an amendment.
   await t.db
     .prepare(
@@ -940,9 +941,9 @@ it("gives suggestion activity markers only to a current role in the set", async 
     )
     .bind(FIRST)
     .run();
-  expect(await json(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ ...row, open: false, disposition: "dismissed" }]);
+  expect(await items(await activity("set=birthday-party&numbers=1", pat))).toEqual([{ ...row, open: false, disposition: "dismissed" }]);
   // The suggester's own declined one also says what it suggested, so their page can tell it has been typed in since.
-  expect(await json(await activity("set=birthday-party&numbers=1", lee))).toEqual([
+  expect(await items(await activity("set=birthday-party&numbers=1", lee))).toEqual([
     {
       ...row,
       open: false,
@@ -952,12 +953,12 @@ it("gives suggestion activity markers only to a current role in the set", async 
     },
   ]);
   // The chair, who reviews it here, is told who and none of the words.
-  expect(await json(await activity("set=birthday-party&numbers=1", chairAddr))).toEqual([
+  expect(await items(await activity("set=birthday-party&numbers=1", chairAddr))).toEqual([
     { ...row, open: false, disposition: "dismissed", author: "Lee Peer" },
   ]);
   // Declined, then put to the committee: the decline stays and `offered` says it is taken up.
   await t.db.prepare("UPDATE passage_suggestions SET offered_id = 'A' WHERE suggestion_id = ?").bind(FIRST).run();
-  expect(await json(await activity("set=birthday-party&numbers=1", lee))).toEqual([
+  expect(await items(await activity("set=birthday-party&numbers=1", lee))).toEqual([
     { ...row, open: false, disposition: "dismissed", offered: true, mine: true },
   ]);
   for (const [query, reader, status] of [
@@ -973,6 +974,83 @@ it("gives suggestion activity markers only to a current role in the set", async 
     expect(refused.headers.get("cache-control"), `${query} ${reader}`).toBe("private, no-store");
     expect(await refused.text()).not.toContain(FIRST);
   }
+});
+
+describe("what the activity read says of the proposals themselves", () => {
+  const readAs = async (as: string, numbers = "1,2,3,4,5,6", set = "birthday-party", d = deps()) =>
+    (await handleRead(
+      new Request(`${ORIGIN}/api/passage-ideas/activity?set=${set}&numbers=${numbers}`, { headers: { "x-email": as } }),
+      d,
+    ))!;
+
+  beforeEach(async () => {
+    await withChair();
+    const print = (email: string | null) => (email === null ? null : fingerprint(email, KEY));
+    // Written by a member, by the chair, by nobody the list holds, by a person removed from it, and by one who may no longer propose.
+    for (const [i, author] of [pat, chairAddr, null, "gone@example.org", alex, null].entries()) {
+      await addProposal(t.db, { id: `P${i + 1}`, number: i + 1, status: "draft", changes: { bylaws: BASE } });
+      await t.db
+        .prepare("UPDATE proposals SET proposer_fingerprint = ?, state = ? WHERE id = ?")
+        .bind(await print(author), i === 5 ? "withdrawn" : "open", `P${i + 1}`)
+        .run();
+    }
+    // One name for all of them: only the fingerprint tells whose a comment is.
+    for (const [id, proposal, author, committeeOnly] of [
+      [11, "P1", lee, 0],
+      [12, "P1", pat, 0],
+      [13, "P2", lee, 0],
+      [14, "P2", null, 0],
+      [15, "P3", chairAddr, 0],
+      [16, "P3", lee, 1],
+    ] as const)
+      await t.db
+        .prepare(
+          "INSERT INTO comments (id, set_id, proposal_id, author_fingerprint, author_name, body, committee_only, reply_id, created_at) VALUES (?, 'birthday-party', ?, ?, 'Someone', 'Words', ?, ?, '2027-01-01T00:00:00Z')",
+        )
+        .bind(id, proposal, await print(author), committeeOnly, committeeOnly ? REPLY : null)
+        .run();
+  });
+
+  it.each(["private", "redacted", "public"])("gives each reader only what is theirs on a %s site", async (visibility) => {
+    await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
+    for (const [as, ownComments] of [
+      [pat, [12]],
+      [lee, [11, 13]],
+      [alex, []],
+      [nina, []],
+    ] as const)
+      expect(await json(await readAs(as)), as).toEqual({ items: [], ownComments });
+    expect(await json(await readAs(chairAddr))).toEqual({ items: [], ownComments: [15], authorless: [3, 4, 5] });
+    // The chair of another set, and an admin with no role in this one.
+    for (const as of ["outsider@example.org", "admin@example.org", "stranger@example.org"]) {
+      const refused = await readAs(as);
+      expect([refused.status, await json(refused)], as).toEqual([403, { error: "forbidden" }]);
+    }
+  });
+
+  it("answers only for the proposals asked about, in the set asked about", async () => {
+    expect(await json(await readAs(lee, "2"))).toEqual({ items: [], ownComments: [13] });
+    expect(await json(await readAs(chairAddr, "1,4"))).toEqual({ items: [], ownComments: [], authorless: [4] });
+    expect(await json(await readAs("outsider@example.org", "1,2,3", "other"))).toEqual({ items: [], ownComments: [], authorless: [] });
+  });
+
+  it("follows the role as it is at the read, an admin's too", async () => {
+    await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE role = 'chair' AND set_id = 'birthday-party'").run();
+    expect(await json(await readAs(chairAddr))).toEqual({ items: [], ownComments: [15] });
+    expect(await json(await readAs(pat))).not.toHaveProperty("authorless");
+  });
+
+  it("asks the database once, however many proposals are named", async () => {
+    const db = deps().db;
+    const asked: number[] = [];
+    const counted = {
+      ...db,
+      prepare: db.prepare.bind(db),
+      batch: (list: Parameters<typeof db.batch>[0]) => (asked.push(list.length), db.batch(list)),
+    };
+    for (const numbers of ["1", "1,2,3,4,5,6"]) await readAs(chairAddr, numbers, "birthday-party", deps({ db: counted as typeof db }));
+    expect(asked).toEqual([4, 4]);
+  });
 });
 
 it("offers a suggestion as an amendment without editing the pending proposal", async () => {

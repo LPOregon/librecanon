@@ -52,7 +52,7 @@ describe("export", () => {
     await build();
     await t.db
       .prepare(
-        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, note, created_at) SELECT 'mini', id, status_id, 'assigned', 'Chris Chair', '2026-11-17', 'From Pat Member to Lee Member', 'n' FROM proposals WHERE id = 'A'",
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, note, created_at) SELECT 'mini', id, status_id, 'assigned', 'Chris Chair', '2026-11-17', 'From Pat Member to Lee Member', '2026-11-17T00:00:00Z' FROM proposals WHERE id = 'A'",
       )
       .run();
     const [archive, before] = [await exported(), await dump()];
@@ -71,7 +71,7 @@ describe("export", () => {
 
     await t.db
       .prepare(
-        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 'Chris Chair', '2026-11-17', 'n')",
+        "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 'Chris Chair', '2026-11-17', '2026-11-17T00:00:00Z')",
       )
       .run();
     const archive = await exported();
@@ -221,9 +221,9 @@ describe("restore", { timeout: 60_000 }, () => {
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
   });
 
-  it("round trip of a database people worked in for a year (fixtures/larkspur-closed-2028.sql)", async () => {
+  it.each(["larkspur-closed-2028", "lived-in"])("round trip of a database people worked in for a year (fixtures/%s.sql)", async (name) => {
     await t.reset();
-    const rows = read("fixtures/larkspur-closed-2028.sql").split("\n"); // one statement a line
+    const rows = read(`fixtures/${name}.sql`).split("\n"); // one statement a line
     await t.db.batch(rows.filter((line) => line && !line.startsWith("--")).map((line) => t.db.prepare(line)));
     await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
     const before = await snapshot();

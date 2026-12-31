@@ -61,10 +61,10 @@ export function alsoHere(set: SetSnapshot, p: SnapProposal): { unit: string; oth
       if (q.id === p.id || q.state !== "open" || q.behind?.result === "empty") return false;
       if (isAncestor(byId, p.id, q.id) || isAncestor(byId, q.id, p.id)) return false;
       if (q.minorityReport?.for === p.id || p.minorityReport?.for === q.id) return false;
-      if (!placedInPackage(set, q, byId) && !toDecide(set, q)) return false;
       const common = placesOf(set, q).filter((x) => mine.has(keyOf(x)));
+      if (!common.length || (!placedInPackage(set, q, byId) && !toDecide(set, q))) return false;
       for (const x of common) shared.set(keyOf(x), x);
-      return common.length > 0;
+      return true;
     })
     .sort((a, b) => a.number - b.number)
     .map((q): AlsoHere => ({ p: q, standing: placedInPackage(set, q, byId) ? "recommended" : "undecided", competes: rivals.has(q.id) }));

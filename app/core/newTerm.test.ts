@@ -9,7 +9,6 @@ import {
   type CycleArchive,
   closeRows,
   closeWords,
-  isOrigin,
   markRecommended,
   handoverMarkdown,
   originText,
@@ -226,10 +225,7 @@ describe("origin and notes", () => {
     ] as const) {
       const origin = originText(old, undefined, note, held);
       expect(origin).toBe(want);
-      expect(isOrigin(origin, originText(old, undefined, note))).toBe(true);
     }
-    expect(isOrigin("Carried forward from #19 (S), 2027: Failed", originText(old, undefined, "Put off"))).toBe(false);
-    expect(isOrigin("Carried forward from #19 (S), 2027. Something else", originText(old, undefined))).toBe(false);
   });
 
   it("names the old number, id, cycle, report number, first passage and outcome", () => {

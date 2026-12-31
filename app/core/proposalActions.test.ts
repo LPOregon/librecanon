@@ -48,6 +48,32 @@ describe("offersOn", () => {
     expect(offered(as("nonvoting", "Lee"), {}, redact)).not.toContain("edit");
   });
 
+  it("offers the chair the title of any open proposal, decided or not, but not while the vote is open nor of a report", () => {
+    const has = (who: Session, patch: Partial<SnapProposal> = {}) => offered(who, patch).includes("title");
+    const chair = as("chair", "Ada Chair");
+    expect([has(chair), has(chair, { locked: true, status: "recommended" }), has(chair, { passedFirst: "2025" })]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([has(chair, { locked: true }), has(chair, { minorityReport: report }), has(chair, { state: "withdrawn" })]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect([has(as("member")), has(as(undefined, "Root", true))]).toEqual([false, false]);
+  });
+
+  it("offers an admin, with a role here or not, the outcome of a proposal closed with its cycle", () => {
+    const close = { id: "900", event: "cycle-closed", by: "Root", date: "2027-12-31" } as const;
+    const closed: Partial<SnapProposal> = { state: "closed", stateHistory: [close] };
+    expect(offered(as(undefined, "Root", true), closed)).toEqual(["outcome"]);
+    expect(offered(as("member", "Root", true), closed)).toContain("outcome");
+    expect(offered(as("chair"), closed)).not.toContain("outcome");
+    expect(offered(as(undefined, "Root", true), { ...closed, folded: true })).toEqual([]);
+    expect(offered(as(undefined, "Root", true))).toEqual([]);
+  });
+
   it("stops Edit, Update, Withdraw and competing versions once the vote is open", () => {
     const now = offered(as("chair"), { locked: true, behind: { onto: "adopted", result: "rebased" } });
     for (const what of ["edit", "update", "withdraw"] as const) expect(now).not.toContain(what);

@@ -23,6 +23,7 @@ import { SUGGESTION_DRAFTS } from "./edit/suggestionDraft";
 import type { Seen } from "./proposalActivity";
 import type { SetSnapshot } from "./snapshot";
 import { updatedProposals } from "./waiting";
+import { FORM_DRAFT } from "./formDraft";
 import { COMMENT_DRAFTS, getCommentForm, listViews, patchListView, readInto, remembered, snapshot, writeRecovery } from "./state";
 
 afterEach(() => {
@@ -318,29 +319,7 @@ it("a stash that is not ours is ignored, not trusted", () => {
   ).toEqual({ hash: "#/x" });
 });
 
-it("reads a passage intent once and discards invalid coordinates", () => {
-  const hash = "#/birthday-party/combine?sel=2";
-  const passage = {
-    hash,
-    action: "menu",
-    source: "source identity",
-    pick: { docId: "bylaws", quote: "Selected text", paras: [[1, 3]], hunks: [{ start: 2, end: 2, owners: ["2"] }] },
-  };
-  let raw: string | null = JSON.stringify({ hash, resume: { set: "birthday-party", passage } });
-  const store = {
-    getItem: () => raw,
-    removeItem: () => {
-      raw = null;
-    },
-  };
-  expect(takeReturn(store)).toEqual({ hash, resume: { set: "birthday-party", passage } });
-  expect(takeReturn(store)).toBeNull();
-  passage.pick.hunks[0]!.start = 4;
-  raw = JSON.stringify({ hash, resume: { set: "birthday-party", passage } });
-  expect(takeReturn(store)).toEqual({ hash });
-});
-
-it("already signed in at Access: the selection is handed on in place", async () => {
+it("already signed in at Access: the New proposal chooser opens in place", async () => {
   clearBrowserSession(null);
   const fetchImpl = (async (input: unknown) =>
     String(input) === "/api/whoami"
@@ -493,6 +472,7 @@ it("signOut clears only the drafts and the return key, then goes to Access's log
   const kept = keyed([
     [RETURN_KEY, "{}"],
     [COMMENT_DRAFTS, "{}"],
+    [FORM_DRAFT, "{}"],
     ["unrelated", "keep"],
   ]);
   const went: string[] = [];
@@ -502,6 +482,7 @@ it("signOut clears only the drafts and the return key, then goes to Access's log
   expect([...local.data.keys()]).toEqual(["librecanon/theme", "other"]);
   expect(kept.data.has(RETURN_KEY)).toBe(false);
   expect(kept.data.has(COMMENT_DRAFTS)).toBe(false);
+  expect(kept.data.has(FORM_DRAFT)).toBe(false);
   expect(kept.data.get("unrelated")).toBe("keep");
   expect(went).toEqual(["/cdn-cgi/access/logout"]);
   expect([session.get(), notOnList.get()]).toEqual([null, false]);

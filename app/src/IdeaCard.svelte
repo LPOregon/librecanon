@@ -4,6 +4,7 @@
   import { fmtDateTime, fmtRelative } from "../core/format";
   import { loadPassages, savePassage } from "../core/passageClient";
   import { foldedTitle, type IdeaSummary, type PassageRecord } from "../core/passageIdeas";
+  import { markIdeasRead } from "../core/proposalActivity";
   import { hashFor } from "../core/route";
   import { session } from "../core/session";
   import { writeRecovery } from "../core/state";
@@ -53,6 +54,8 @@
         if (!live) return;
         record = next;
         failed = !next;
+        // Read: no news any more, answered or not (SPEC §9).
+        if (next) markIdeasRead(session.get()?.activityOwner, inSet, idea.anchor.docId, idea.at, ideaId);
       })
       .catch(() => {
         if (live) failed = true;

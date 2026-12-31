@@ -190,7 +190,7 @@ test("selection, choices and typing make no request and leave the hash alone", a
 test("Amend names the target as included and marks the current side", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await expect(dialog.getByText("The wording you are writing on")).toBeVisible();
   await expect(tick(dialog, "4.2")).toHaveCount(0);
@@ -568,7 +568,7 @@ test("borrow from two primary amendments and amend their proposal", async ({ pag
   });
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   for (const id of ["A1", "A2", "A1.1"]) await tick(dialog, id).check();
   await expect(dialog.getByText(/two levels of amendment/)).toHaveCount(0);
@@ -840,7 +840,7 @@ test("compares the draft with selected proposals while typing", async ({ page })
 test("compares with adopted wording from Amend", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   const summary = dialog.getByText("Compare with adopted wording").first();
   await summary.focus();
@@ -1206,7 +1206,7 @@ test("a target revised while the editor is open stops Save, writes nothing, and 
   await page.clock.install();
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  await recordAction(page, "Amend");
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
   const typed = await field(dialog).inputValue();

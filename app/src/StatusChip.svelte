@@ -8,14 +8,12 @@
     entry = null,
     withdrawn = false,
     placement = null,
-    closed = false,
   }: {
     def: StatusDef | null;
     id: string;
     entry?: StatusEntry | null;
     withdrawn?: boolean;
     placement?: Placement | null;
-    closed?: boolean;
   } = $props();
 
   const counted = $derived(entry ? countOf(entry) : null);
@@ -30,8 +28,7 @@
           ? "chip is-gold"
           : "chip is-decided",
   );
-  // Closed with its cycle, the status is where the committee left it, not the outcome.
-  const label = $derived(withdrawn ? "Withdrawn" : `${closed ? "Committee: " : ""}${def?.label ?? id}`);
+  const label = $derived(withdrawn ? "Withdrawn" : (def?.label ?? id));
   // Counts and the manner only, never names (DESIGN §3).
   const manner = $derived(
     withdrawn || !entry ? "" : entry.consensus ? " · by consensus" : entry.withoutObjection ? " · without objection" : "",

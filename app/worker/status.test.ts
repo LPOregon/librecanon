@@ -1,5 +1,6 @@
 // POST /api/status (SPEC §5 Status and committee decisions, Formal consideration; §9 Status): one transaction, role and state re-checked inside it.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sha256Hex as sha } from "../core/hash";
 import { fingerprint } from "../core/members";
 import { addMember, addProposal, addSet, setDocument, type SeedProposal } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
@@ -609,6 +610,56 @@ describe("POST /api/status: formal consideration", () => {
     await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
     expect(await json(await release())).toEqual({ error: "decided" });
     expect(await count("status_events")).toBe(2);
+  });
+
+  const opened = async () => Number((await lastEvent())["id"]);
+
+  it("closes only the vote it was drawn on: one closed and opened again meanwhile is another", async () => {
+    await seed();
+    await consider();
+    expect(await json(await release({ opening: 999999, note: "x" }))).toEqual({ error: "not-considering" });
+    const first = await opened();
+    await release({ opening: first });
+    expect(await json(await release({ opening: first }))).toEqual({ error: "not-considering" }); // a second send of the same press
+    await consider();
+    const second = await opened();
+    expect(await json(await release({ opening: first }))).toEqual({ error: "not-considering" });
+    expect(await state()).toMatchObject({ lock_state: "considering" });
+    expect((await release({ opening: second })).status).toBe(201);
+    expect(await count("status_events")).toBe(4);
+  });
+
+  it("counts a reopened decision and agreed wording as what the vote now stands on", async () => {
+    await seed();
+    await consider();
+    const first = await opened();
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    await call(
+      "/api/status",
+      { set: "birthday-party", number: 1, event: "status", reconsidersEventId: await opened(), note: "New facts" },
+      CHAIR,
+    );
+    const reopened = await opened();
+    expect(await json(await release({ opening: first }))).toEqual({ error: "not-considering" });
+    const text = BASE.replace("One.", "Eins.");
+    const changes = [{ doc: "bylaws", baseSha: await sha(BASE), text }];
+    const agreed = await call("/api/proposal/1/agree", { set: "birthday-party", expectedRev: 1, changes }, CHAIR);
+    expect(agreed.status, await agreed.clone().text()).toBe(201);
+    const agreement = await opened();
+    expect(await json(await release({ opening: reopened }))).toEqual({ error: "not-considering" });
+    // A status that decides nothing, or a hold, opens no vote.
+    await status(1, { status: "on-hold" });
+    expect((await release({ opening: agreement })).status).toBe(201);
+  });
+
+  it("takes the vote's number on a close alone, and only as a number", async () => {
+    await seed();
+    await consider();
+    const opening = await opened();
+    for (const bad of [0, -1, 1.5, String(opening), null]) expect((await release({ opening: bad })).status, String(bad)).toBe(400);
+    expect((await consider({ opening })).status).toBe(400);
+    expect((await status(1, { status: "recommended", expectedRev: 1, opening }, CHAIR)).status).toBe(400);
+    expect(await count("status_events")).toBe(1);
   });
 
   it("takes no tally, roll, ballot or status on a consideration event", async () => {

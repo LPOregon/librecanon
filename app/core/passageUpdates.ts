@@ -1,8 +1,9 @@
 // Discovering shared revisions while a passage is open (SPEC §9): one read at a time, every 10 s while the tab is visible and the
 // browser online, with an immediate catch-up on return. After 5 minutes in which no read showed anything new, the wait doubles up to
-// 60 s; a newer data_version (anyone's change or the member's own save), the window gaining focus or a return brings it back to 10 s
-//. The editor checks the shared snapshot: nothing about the passage, the selection or the draft is sent. Framework-neutral; the
-// browser supplies `WatchEnv`.
+// 60 s; a newer data_version (anyone's change or the member's own save), the window gaining focus or a return brings it back to 10 s,
+// and while a meeting is on it stays there: people listening to a call touch nothing, and what they read is being voted on.
+// The editor checks the shared snapshot: nothing about the passage, the selection or the draft is sent. Framework-neutral; the browser
+// supplies `WatchEnv`.
 export type WatchEnv = {
   visible: () => boolean;
   online: () => boolean;
@@ -16,11 +17,19 @@ const IDLE_POLL_MS = 60_000;
 
 const watchers = new Set<() => void>();
 let newest = 0;
+let meeting = false;
 
 /** Every read that learns the instance's `data_version` reports it here: a newer one means the record moved, so every watcher is at 10 s again. */
 export function noteVersion(version: number): void {
   if (!(version > newest)) return;
   newest = version;
+  for (const wake of watchers) wake();
+}
+
+/** Whether a meeting of the set on screen is on, as the members' line knows it. Its end counts as a change: the pace slows only later. */
+export function meetingOn(on: boolean): void {
+  if (on === meeting) return;
+  meeting = on;
   for (const wake of watchers) wake();
 }
 
@@ -52,7 +61,7 @@ export function watchPassage(read: (alive: () => boolean) => Promise<unknown>, e
   let pace = POLL_MS;
   const schedule = () => {
     clearTimeout(timer);
-    pace = Date.now() - quietSince < QUIET_MS ? POLL_MS : Math.min(pace * 2, IDLE_POLL_MS);
+    pace = meeting || Date.now() - quietSince < QUIET_MS ? POLL_MS : Math.min(pace * 2, IDLE_POLL_MS);
     if (!closed) timer = setTimeout(tick, pace);
   };
   // Only a backed-off timer is restarted: restarting a 10 s one on every change could keep putting the next read off.

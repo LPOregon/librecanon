@@ -13,24 +13,24 @@
     isOwn,
     listed,
     missingReason,
-    openCounts,
     suggestTo,
     typeOn,
     type Standing,
   } from "../../core/edit/inline";
   import { isDecided } from "../../core/decision";
   import { cutText, fmtLocalDate } from "../../core/format";
-  import { HEADING, shownUnits, textBlocks, tocOf } from "../../core/outline";
+  import { addedAt, cardPlace, HEADING, shownUnits, textBlocks, tocOf } from "../../core/outline";
   import { groupHunks } from "../../core/redline";
   import { hashFor } from "../../core/route";
   import DrawnText from "../DrawnText.svelte";
   import ProposalNote from "../ProposalNote.svelte";
   import MeetingBar from "../MeetingBar.svelte";
   import MeetingMinutes, { isCopied } from "../MeetingMinutes.svelte";
-  import { echoMeeting, followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting } from "../meeting";
+  import { echoMeeting, followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting, presentIn } from "../meeting";
   import { isAhead, leftToDecide, minutesOf, minutesText, readMeeting, type Meeting } from "../../core/meeting";
   import { isWorkerSnapshot, type SetSnapshot, type SnapProposal } from "../../core/snapshot";
-  import { mayComment, mayPropose, pendingResume, session } from "../../core/session";
+  import { firstSession, mayComment, mayPropose, pendingResume, session, sessionUnknown } from "../../core/session";
+  import { SAMPLE } from "../../core/sample";
   import { restorable, withdrawable } from "../../core/proposalActions";
   import { effectiveText, staleDrafts, stillWorded, unsentDraftAt, unsentDrafts, waitsFor, wordedAt } from "../../core/edit/draft";
   import { readDraft } from "../../core/edit/passage";
@@ -39,10 +39,10 @@
   import { wordingOf } from "../../core/edit/split";
   import { adoptedRange, targetRange } from "../../core/edit/workbench";
   import { applySuggestion } from "../../core/edit/suggestionTarget";
-  import { quoteWithin, threadQuote, type IdeaSummary, type WordingSuggestion } from "../../core/passageIdeas";
+  import { foldedTitle, quoteWithin, threadQuote, type IdeaSummary, type WordingSuggestion } from "../../core/passageIdeas";
   import { placeIdea, suggestedAgain, type EarlierTexts } from "../../core/ideaPlace";
   import { sha256Hex } from "../../core/hash";
-  import { loadPassages, loadSuggestionActivity, SuggestionActivityDenied, type SuggestionActivity } from "../../core/passageClient";
+  import { loadPassages, loadPrivateActivity, SuggestionActivityDenied, type PrivateActivity } from "../../core/passageClient";
   import { watchPassage } from "../../core/passageUpdates";
   import { refusalText, saveWrite } from "../../core/client";
   import {
@@ -60,10 +60,15 @@
     type TextDraft,
     refreshSnapshot,
     lastDoc,
+    route,
   } from "../../core/state";
   import { adoptedNote } from "../../core/documentChanges";
   import { adoptedDocx } from "../../core/adoptedDocx";
-  import { changesIn, otherDocument } from "../../core/docLabel";
+  import { changesIn, otherDocument, shortTitleOf } from "../../core/docLabel";
+  import { countWords } from "../../core/contentsCounts";
+  import { newHeadings, withNumbers } from "../../core/newHeadings";
+  import { lineOfLink, linkPlace } from "../../core/passageLink";
+  import { markRole, recordStart, roleNotice, updatedWords } from "../../core/news";
   import ChangeCard from "../ChangeCard.svelte";
   import ChangeField from "../ChangeField.svelte";
   import AboveText from "../AboveText.svelte";
@@ -74,16 +79,8 @@
   import { commentOn } from "../commentOn";
   import { markAt, paint, rangeOf, type Mark } from "../commentMarks";
   import { forgetComment, openComment, restoreComment } from "../textComment";
-  import {
-    activityChanged,
-    activityOwner,
-    forgetPrivateActivity,
-    markNewest,
-    markTold,
-    readActivity,
-    readNewest,
-  } from "../../core/proposalActivity";
-  import { assignedNews, goesWith, ownSuggestions, updatedProposals, withdrawnNews } from "../../core/waiting";
+  import { activityChanged, activityOwner, forgetPrivateActivity, readActivity, readSetMarks } from "../../core/proposalActivity";
+  import { goesWith, ownSuggestions, ownTag, updatedProposals } from "../../core/waiting";
   import { afterLine, strikeRange, unitWords } from "../../core/edit/sections";
   import { change, forget, isDirty, keyOf, restore, type How } from "../textDraft";
   import Porcupine from "../Porcupine.svelte";
@@ -129,7 +126,9 @@
     return docDef ? docDef.title : id;
   };
   const cur = $derived(set.documents.find((d) => d.id === doc) ?? set.documents[0]!);
+  const textKey = $derived(`${set.id}/${cur.id}`);
   $effect(() => void lastDoc.set({ ...lastDoc.get(), [set.id]: cur.id === set.documents[0]!.id ? undefined : cur.id }));
+  const shortTitles = $derived(shortTitleOf(set.documents.map((d) => ({ id: d.id, title: titleOf(d.id) }))));
   const adopted = $derived(adoptedNote(cur.base.text));
   const base = $derived(splitlines(cur.base.text));
   const blocks = $derived(textBlocks(base));
@@ -148,19 +147,14 @@
     return text === undefined ? i : { ...i, changes: [{ docId: cur.id, baseSha: currentSha, text }] };
   };
   /** Each idea where it stands in today's text, and its wording for this document placed there. */
+  const onToday = $derived(ideas.map((i) => placeIdea(i, cur.id, cur.base, earlierTexts)));
   const placedIdeas = $derived(
-    ideas
-      .filter((idea) => showResolved || !idea.resolvedAt)
-      .map((i) => placeIdea(i, cur.id, cur.base, earlierTexts))
+    onToday
+      .filter(({ idea }) => showResolved || !idea.resolvedAt)
       .map((at) => (view === "adopted" || at.placed ? at : placeIdea(withSuggestion(at.idea), cur.id, cur.base))),
   );
   const visibleIdeas = $derived(placedIdeas.map((at) => at.idea));
   const placements = $derived(new Map(placedIdeas.flatMap(({ idea, placed }) => (placed ? [[idea.ideaId, placed] as const] : []))));
-  /** An unfiled idea with wording for this document. A filed idea is a proposal and stays a link. */
-  const drawable = (i: IdeaSummary) => !i.filed && placements.has(i.ideaId);
-  const ideaCards = $derived(
-    visibleIdeas.filter((i) => drawable(i) && i.anchor.sha === currentSha && headingOf(i.anchor.start) !== undefined),
-  );
   const spanOf = (b: (typeof blocks)[number]): [number, number] =>
     b.kind === "heading" ? [b.line, b.line + 1] : [b.start, b.start + b.lines.length];
   const paraAt = $derived(new Map(blocks.flatMap((b) => (b.kind === "para" ? [[b.start, b] as const] : []))));
@@ -342,10 +336,16 @@
   });
   const mergeOf = (entries: Array<[string, Edit[]]>) => mergeEdits(base, entries).segments;
   const everySegment = $derived(showChanges ? mergeOf([...shownEdits]) : []);
+  const structure = $derived(set.config.documents.find((d) => d.id === cur.id)?.structure);
+  /** The number each new section would take, as its proposal's own page shows it. Drawn only: the change itself has none. */
+  const numbersOf = $derived(new Map([...editsMap].map(([id, edits]) => [id, newHeadings(base, structure, edits)] as const)));
   const visibleSegments = $derived(
-    showChanges && hiddenIds.size + offIds.size
-      ? mergeOf([...shownEdits].filter(([id]) => !hiddenIds.has(id) && !offIds.has(id)))
-      : everySegment,
+    withNumbers(
+      showChanges && hiddenIds.size + offIds.size
+        ? mergeOf([...shownEdits].filter(([id]) => !hiddenIds.has(id) && !offIds.has(id)))
+        : everySegment,
+      (id) => numbersOf.get(id),
+    ),
   );
   const hunks = $derived(groupHunks(everySegment));
   const units = $derived(shownUnits(blocks, hunks));
@@ -360,6 +360,19 @@
       ),
     );
     return withNotes.filter((p) => ids.has(p.id));
+  };
+  /**
+   * The rows a unit is drawn in: one, or a second for sections added after it, whose notes then stand beside them. A proposal that also
+   * changes something above keeps its one note there. `plain`: nothing above is changed, so those blocks are drawn as the rest of the text.
+   */
+  const rowsOf = (u: (typeof units)[number]) => {
+    const added = addedAt(blocks, u, hunks);
+    const notes = notesOf(u);
+    if (!added) return { plain: false, rows: [{ lo: u.lo, hi: u.hi, notes, own: true }] };
+    const plain = added.before.size === 0;
+    const above = { lo: u.lo, hi: added.at, notes: notes.filter((p) => added.before.has(p.id)), own: true };
+    const after = { lo: added.at, hi: u.hi, notes: notes.filter((p) => !added.before.has(p.id)), own: false };
+    return { plain, rows: plain ? [after] : [above, after] };
   };
   const competes = (id: string) =>
     competing(
@@ -475,9 +488,9 @@
           places.filter((el) => i.anchor.start <= lineOf(el) && lineOf(el) < i.anchor.end),
         );
       for (const [first, ps] of noted) {
-        const cell = root.querySelector(`[data-unit="${first}"] .text-cell > .no-print`);
+        const cells = [...root.querySelectorAll(`[data-unit="${first}"] .text-cell > .no-print`)];
         for (const p of ps)
-          for (const c of p.comments) if (cell && c.quote && !c.withdrawnAt) add(`note:${first}:${p.id}:${c.id}`, c.quote, [cell]);
+          for (const c of p.comments) if (cells.length && c.quote && !c.withdrawnAt) add(`note:${first}:${p.id}:${c.id}`, c.quote, cells);
       }
       paint(marks);
     });
@@ -496,37 +509,30 @@
   };
 
   const role = $derived($session?.roles[set.id]);
-  // A first visit has seen everything there is; from then on a higher number is new.
-  $effect(() => {
-    if (!role || !seenBy || readNewest(seenBy, set.id) !== undefined) return;
-    for (const p of set.proposals) {
-      markTold(seenBy, set.id, p);
-    }
-    markNewest(seenBy, set.id, Math.max(0, ...set.proposals.map((p) => p.number)));
-  });
+  /** Drawn proposals that changed since this browser last saw them: the "Updated" chip and the count in Contents. */
   const updated = $derived.by(() => {
     void $activityChanged;
     if (!role || !seenBy) return [];
     const seen = (number: number) => readActivity(seenBy, set.id, number);
     // One's own new proposal is not news.
-    return updatedProposals(set, cur.id, seen, readNewest(seenBy, set.id)).filter((p) => seen(p.number).visit || !isOwn(p, typist));
+    return updatedProposals(set, cur.id, seen, readSetMarks(seenBy, set.id).newest).filter(
+      (p) => seen(p.number).visit || !isOwn(p, typist),
+    );
   });
-  /** Withdrawn proposals the reader had a part in: news under "Since your last visit" only, never a note or a count. */
-  const withdrawn = $derived.by(() => {
+  /** Nobody signed in, or not on the list: they read, and nothing that writes is offered them (SPEC §8). Not said before it is known. */
+  let sessionRead = $state(false);
+  void firstSession.then(() => (sessionRead = true));
+  const visitor = $derived(!SAMPLE && sessionRead && !$session && !$sessionUnknown && isWorkerSnapshot($snapshot));
+  /** Said once, when the role is not the one this browser last told the reader. */
+  const roleLine = $derived.by(() => {
     void $activityChanged;
-    if (!role || !seenBy || !$session) return [];
-    const seen = (number: number) => readActivity(seenBy, set.id, number);
-    const mine = new Set([...(suggested ?? [])].filter(([, list]) => list.some((s) => s.mine)).map(([number]) => number));
-    return withdrawnNews(set, cur.id, $session, seen, readNewest(seenBy, set.id), mine);
+    return seenBy && role ? roleNotice(readSetMarks(seenBy, set.id), role) : null;
   });
-  /** Proposals someone else gave the reader: the new author hears of it under "Since your last visit". */
-  const given = $derived.by(() => {
-    void $activityChanged;
-    if (!role || !seenBy || !$session) return [];
-    const seen = (number: number) => readActivity(seenBy, set.id, number);
-    return assignedNews(set, cur.id, $session, seen, readNewest(seenBy, set.id));
-  });
-  const sinceVisit = $derived([...given, ...updated.filter((p) => !given.some((g) => g.id === p.id)), ...withdrawn]);
+  async function roleTold() {
+    if (role) markRole(seenBy, set.id, role);
+    await tick();
+    document.getElementById("content")?.focus({ preventScroll: true });
+  }
   /** Opens a proposal's note (at an amendment's row in it), or a comment's card, when it is on this page. */
   const reach = (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }): boolean => {
     if ("ideaId" in at) {
@@ -804,7 +810,10 @@
 
   // Your own open and withdrawn proposals, so one is found again wherever it sits in the text.
   const yours = $derived(set.proposals.filter((p) => isOwn(p, typist) && (p.state === "open" || p.state === "withdrawn")));
-  let problem = $state<{ id: string; action: "withdraw" | "restore"; text: string; unsettled: boolean } | null>(null);
+  let problem = $state<{ id: string; action: "withdraw" | "restore" | "update"; text: string; unsettled: boolean } | null>(null);
+  /** The proposal just withdrawn from its note, and the block the note stood at: Restore takes its place. */
+  let taken = $state<{ id: string; text: string; block: number } | null>(null);
+  const takenBack = $derived(taken?.text === textKey ? set.proposals.find((p) => p.id === taken!.id && restorable(set, p)) : undefined);
   // "Could not be confirmed" and "could not refresh" are over once the record has been checked.
   $effect(() => {
     if ($writeRecovery === null && untrack(() => problem?.unsettled)) problem = null;
@@ -812,7 +821,7 @@
   // The note withdraws by itself only once it is known that nothing goes with the proposal; otherwise its page names what does.
   const withdrawsOnPage = (p: SnapProposal) =>
     goesWith(set, p).length > 0 || unchecked || !suggested || suggested.get(p.number)?.some((s) => s.open) === true;
-  async function setWithdrawn(p: SnapProposal, action: "withdraw" | "restore") {
+  async function setWithdrawn(p: SnapProposal, action: "withdraw" | "restore", block?: number) {
     if (action === "withdraw" && withdrawsOnPage(p)) return navigate({ kind: "proposal", set: set.id, id: p.id });
     problem = null;
     const out = await saveWrite((post) =>
@@ -824,18 +833,37 @@
       }),
     );
     const done = action === "withdraw" ? `#${p.id} withdrawn. You can restore it from “Yours” in this cycle.` : `#${p.id} restored.`;
+    if (!landed(out, p, action)) return;
+    toaster?.show(done);
+    const here = taken?.id === p.id;
+    taken = action === "withdraw" && block !== undefined ? { id: p.id, text: textKey, block } : null;
+    await tick();
+    // The note took the focus with it: what stands in its place has it, in view.
+    if (taken) return document.querySelector<HTMLElement>("[data-restore]")?.focus();
+    if (here && reach({ proposal: p.id })) return;
+    document.querySelector<HTMLElement>(`[data-yours="${p.id}"]`)?.focus({ preventScroll: true });
+  }
+  /** "Update" beside one's own proposal in "Waiting for you": the press its page has. */
+  async function bringUp(p: SnapProposal) {
+    problem = null;
+    const out = await saveWrite((post) => post(`/api/proposal/${p.number}/rebase`, { set: set.id, expectedRev: p.revision }));
+    if (!landed(out, p, "update")) return;
+    toaster?.show(`#${p.id} is on the current text.`);
+    await tick();
+    document.querySelector<HTMLElement>(`[data-yours="${p.id}"]`)?.focus({ preventScroll: true });
+  }
+  /** Whether the write is on the record; if not, or not known, what to say about it. */
+  function landed(out: Awaited<ReturnType<typeof saveWrite>>, p: SnapProposal, action: "withdraw" | "restore" | "update"): boolean {
     const failed = (text: string, unsettled = false) => (problem = { id: p.id, action, text, unsettled });
-    if (out.kind === "saved") {
-      toaster?.show(done);
-      await tick();
-      document.querySelector<HTMLElement>(`[data-yours="${p.id}"]`)?.focus({ preventScroll: true });
-    } else if (out.kind === "saved-refresh-failed") failed("Saved, but the page could not refresh. Reload to see it.", true);
+    if (out.kind === "saved") return true;
+    if (out.kind === "saved-refresh-failed") failed("Saved, but the page could not refresh. Reload to see it.", true);
     else if (out.kind === "uncertain") failed("The result could not be confirmed. Check the record before trying again.", true);
     else if (out.kind === "preflight-failed") failed(out.message);
     else {
       if (out.refusal.error === "signed-out") session.set(null);
       failed(refusalText(out.refusal));
     }
+    return false;
   }
   // `note=<id>` in the link; an id this document does not draw is ignored.
   const noteUnit = $derived(note === undefined ? undefined : units.find((u) => notesOf(u).some((p) => p.id === note))?.first);
@@ -846,7 +874,14 @@
     if (id === undefined) followed = undefined;
     else if (unit !== undefined && id !== followed) {
       followed = id;
-      untrack(() => void showNotes(unit, [id], "center"));
+      untrack(
+        () =>
+          void showNotes(unit, [id], "center").then(() =>
+            document
+              .querySelector<HTMLElement>(`[data-unit="${unit}"] .notes [data-proposal-id="${id}"] .note-head`)
+              ?.focus({ preventScroll: true }),
+          ),
+      );
     }
   });
 
@@ -887,7 +922,7 @@
   let moreOpen = $state(false);
   // Back from the sign-in trip, the chooser NewProposal opens must not sit inside a closed menu.
   $effect(() => {
-    if ($pendingResume && !$pendingResume.passage) moreOpen = true;
+    if ($pendingResume) moreOpen = true;
   });
   // The full editor opens where the passage sat, between the surrounding blocks.
   const cut = $derived.by(() => {
@@ -1018,7 +1053,12 @@
     if (meetKey === null || unsaved()) return;
     // A finished meeting's list is still up: the new one takes its place, as Dismiss would.
     if (!meeting) {
-      if (kept && cleared !== ends(kept) && minutesOf(set, kept).length && !isCopied(minutesText(set, kept))) {
+      if (
+        kept &&
+        cleared !== ends(kept) &&
+        (minutesOf(set, kept).length || presentIn($keptMeetings[meetKey]).trim()) &&
+        !isCopied(minutesText(set, kept))
+      ) {
         askStart = ends(kept);
         await tick();
         askNote?.focus();
@@ -1083,13 +1123,16 @@
     for (const k of open) if (k !== key && k.startsWith(`${cur.id}:${unit}:`)) open.delete(k);
     openNotes = open.add(key);
     await tick();
-    const row = document.querySelector(`[data-unit="${unit}"]`);
+    // Its own row: a section it adds is drawn after the paragraph's.
+    const row = document.querySelector(`[data-unit="${unit}"]:has(.notes [data-proposal-id="${CSS.escape(root)}"])`);
     row?.scrollIntoView({ block: "start", behavior: "instant" });
     if (id !== root) row?.querySelector(`[data-amendment="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }
 
   let listOf = "";
   let ideasRead = $state(false);
+  /** The document they are of: for a moment after a switch it is still the one before. */
+  let ideasOf = $state("");
   /** The last read of them failed: an empty "Waiting for you" must not say nothing is waiting. */
   let ideasFailed = $state(false);
 
@@ -1129,6 +1172,7 @@
       ideas = fresh.ideas;
       earlierTexts = fresh.earlierTexts ?? {};
       ideasRead = true;
+      ideasOf = docId;
       // The instance moved past the record held (a new audience, a filing): read it, as the proposal page does.
       if (isWorkerSnapshot(snapshot.get()) && fresh.dataVersion > (snapshot.get()?.revision ?? 0))
         await readPassively(undefined, current).catch(() => {});
@@ -1141,8 +1185,15 @@
     };
   });
 
+  // Where the reader starts from: what is new is told against it (SPEC §9). Writes nothing once it is there.
+  $effect(() => {
+    if (!seenBy || !$session) return;
+    const read = ideasRead && ideasOf === cur.id ? { docId: cur.id, list: ideas } : undefined;
+    recordStart(seenBy, set, { name: $session.name, role }, read);
+  });
+
   // Suggested wording on every open proposal of the set: "Waiting for you" is not only about the document on screen.
-  let suggestions = $state.raw<{ who: typeof $session; setId: string; byNumber: Map<number, SuggestionActivity[]> }>();
+  let privately = $state.raw<{ who: typeof $session; setId: string; read: PrivateActivity }>();
   let unchecked = $state(false);
   // Withdrawn ones too: a suggestion that went with its proposal is still the writer's to be told about.
   // Closed ones only for someone whose "Yours" lists their suggestions.
@@ -1152,17 +1203,17 @@
       .map((p) => p.number)
       .join(","),
   );
-  const suggested = $derived(suggestions?.who === $session && suggestions?.setId === set.id ? suggestions.byNumber : undefined);
-  // Who cannot propose has no proposals of their own: "Yours" lists their suggestions. shortcut: adopted-text wording of the open document
-  // only, as that read is; read every document's when a set has more than a couple.
+  const activity = $derived(privately?.who === $session && privately?.setId === set.id ? privately.read : undefined);
+  const suggested = $derived(activity?.byNumber);
+  // Who can propose sees those still open below their proposals. shortcut: adopted-text wording of the open document only, as that read is;
+  // read every document's when a set has more than a couple.
   const mySuggestions = $derived(
-    typist.mayPropose
-      ? []
-      : ownSuggestions(
-          set,
-          [...(suggested ?? [])].flatMap(([number, list]) => list.map(({ id, ...s }) => ({ number, suggestionId: id, ...s }))),
-          ideas,
-        ),
+    ownSuggestions(
+      set,
+      [...(suggested ?? [])].flatMap(([number, list]) => list.map(({ id, ...s }) => ({ number, suggestionId: id, ...s }))),
+      ideas,
+      typist.mayPropose,
+    ),
   );
   const aboveOwn = $derived(yours.length + mySuggestions.length > 0);
   $effect(() => {
@@ -1178,15 +1229,15 @@
       const sequence = ++issued;
       const current = () => sequence === issued && !controller.signal.aborted && session.get() === who;
       try {
-        const byNumber = await loadSuggestionActivity(setId, numbers, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
-        if (!byNumber || !current()) return;
-        suggestions = { who, setId, byNumber };
+        const answer = await loadPrivateActivity(setId, numbers, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
+        if (!answer || !current()) return;
+        privately = { who, setId, read: answer };
         unchecked = false;
       } catch (error) {
         if (!current()) return;
         const denied = error instanceof SuggestionActivityDenied;
         if (who && denied) void forgetPrivateActivity(who, setId, current, undefined, error.refused);
-        if (denied) suggestions = undefined;
+        if (denied) privately = undefined;
         unchecked = !denied;
       }
     };
@@ -1203,7 +1254,11 @@
   /** The section whose link the clipboard refused, and the link, to copy by hand. */
   let manualLink = $state<{ line: number; url: string } | null>(null);
   async function copySectionLink(line: number) {
-    const url = new URL(hashFor({ kind: "text", set: set.id, doc: cur.id, line, ...(view && { view }) }), window.location.href).href;
+    const at = linkPlace(blocks, structure, line);
+    const url = new URL(
+      hashFor({ kind: "text", set: set.id, doc: cur.id, line, ...(at && { at }), ...(view && { view }) }),
+      window.location.href,
+    ).href;
     if (await copyLink(url)) {
       manualLink = null;
       toaster?.show("Link copied.");
@@ -1284,10 +1339,18 @@
     view === "adopted" ? items.filter((i) => !i.filed && !i.changes?.length && !i.worded) : items;
   /** Comments whose passage no longer reads anywhere in the text: listed above it, having no section to hang on. */
   const offText = $derived(shownInView(visibleIdeas.filter((idea) => idea.anchor.sha !== currentSha)));
-  const atPassage = (start: number, end: number) =>
-    visibleIdeas.filter(
-      (idea) => !ideaCards.includes(idea) && idea.anchor.sha === currentSha && start <= idea.anchor.start && idea.anchor.start < end,
-    );
+  /** The comments on today's text by the first line of the block they are drawn under. */
+  const placed = $derived.by(() => {
+    const at = new Map<number | undefined, IdeaSummary[]>();
+    for (const idea of visibleIdeas) {
+      if (idea.anchor.sha !== currentSha) continue;
+      const start = cardPlace(blocks, idea.anchor.start);
+      at.set(start, [...(at.get(start) ?? []), idea]);
+    }
+    return at;
+  });
+  const atPassage = (start: number) => placed.get(start) ?? [];
+  const writingAt = $derived(commenting ? cardPlace(blocks, commenting.end - 1) : undefined);
 
   let sheetOpen = $state(false);
   let current = $state(-1);
@@ -1426,21 +1489,33 @@
     current = line;
   };
 
-  /** The link's place already gone to: a reload of the data (a comment posted further down) must not go there again. */
-  let landed = "";
+  /** The words of the heading a copied link was made to. Older links name a line alone. */
+  const linkAt = $derived($route.kind === "text" && $route.set === set.id ? $route.at : undefined);
+  /** Where the link leads in today's text; null when the section it names is not there. */
+  const linkLine = $derived(linkAt === undefined ? line : lineOfLink(blocks, structure, { line, at: linkAt }));
+  let linkLost = $state<HTMLElement>();
+  // A place under another heading was the document's smaller unit (core/passageLink).
+  const linkWord = $derived(unitWords(structure)[linkAt?.includes(".") ? "sub" : "top"]);
+  /** The link already followed: a reload of the data (a comment posted further down) must not go there again. */
+  let followedLink = "";
   $effect(() => {
-    const at = line;
+    const at = linkLine;
     const docId = cur.id;
+    const link = `${docId}:${line ?? ""}:${linkAt ?? ""}`;
     if (at === undefined) {
-      landed = ""; // the link was left: following it again goes there again
+      followedLink = ""; // the link was left: following it again goes there again
       return;
     }
     let alive = true;
     void tick().then(() => {
-      if (!alive || landed === `${docId}:${at}`) return;
+      if (!alive || followedLink === link) return;
+      if (at === null) {
+        followedLink = link;
+        return linkLost?.focus();
+      }
       const target = document.getElementById(`h-${at}`) ?? document.querySelector<HTMLElement>(`[data-line="${at}"]`);
       if (!target || target.closest("[data-doc-id]")?.getAttribute("data-doc-id") !== docId) return;
-      landed = `${docId}:${at}`;
+      followedLink = link;
       target.tabIndex = -1;
       // A heading opens what the link is to, so it goes to the top; a line is read with what is round it.
       target.scrollIntoView({ block: target.id ? "start" : "center" });
@@ -1491,6 +1566,23 @@
 
 {#snippet contents(inRail: boolean)}
   <div class="rail-body">
+    <!-- The document's name where the eye is once the page has scrolled, and the way to another (DESIGN §8). -->
+    <div class="rail-doc">
+      {#if edit || set.documents.length < 2}<p>{titleOf(cur.id)}</p>
+      {:else if set.documents.length <= 4}
+        <div class="seg" role="group" aria-label="Text shown">
+          {#each set.documents as d (d.id)}
+            <button type="button" aria-pressed={d.id === cur.id} title={titleOf(d.id)} onclick={() => showDoc(d.id)}>
+              {shortTitles.get(d.id)}
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <select class="input" aria-label="Text shown" value={cur.id} onchange={(e) => showDoc(e.currentTarget.value)}>
+          {#each set.documents as d (d.id)}<option value={d.id}>{titleOf(d.id)}</option>{/each}
+        </select>
+      {/if}
+    </div>
     <div class="rail-list">
       {#if inRail}<div class="label"><span>Contents</span></div>{/if}
       {#if toc.length === 0}
@@ -1501,8 +1593,10 @@
           {current}
           {go}
           word={unitWords(set.config.documents.find((d) => d.id === cur.id)?.structure).sub}
-          counts={view === "adopted" ? undefined : openCounts(set, cur.id)}
-          updated={view === "adopted" ? undefined : articleCounts(set, cur.id, updated)}
+          counts={view === "adopted" ? undefined : countWords(set, cur.id)}
+          updated={view === "adopted"
+            ? undefined
+            : new Map([...articleCounts(set, cur.id, updated)].map(([at, n]) => [at, updatedWords(n)] as const))}
         />
       {/if}
     </div>
@@ -1524,7 +1618,7 @@
       {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}
     </p>
     {@render paraTools(b.start)}
-    {@render thread(b.start, b.start + b.lines.length)}
+    {@render thread(b.start)}
   {/if}
 {/snippet}
 
@@ -1579,11 +1673,7 @@
     {/if}
   </Popover>
   {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
-  {@render thread(
-    b.line,
-    b.line + 1,
-    ideaCards.filter((i) => headingOf(i.anchor.start) === b.line),
-  )}
+  {@render thread(b.line)}
 {/snippet}
 
 <!-- The keyboard's and a finger's way to type on a paragraph; a mouse just clicks the words. -->
@@ -1675,7 +1765,7 @@
             />
           </div>
           {#if b}<div class="print-only">{@render block(b, true)}</div>
-            {@render thread(spanOf(b)[0], spanOf(b)[1])}{/if}
+            {@render thread(spanOf(b)[0])}{/if}
         </div>
       </div>
     {/key}
@@ -1697,11 +1787,12 @@
   </IdeaCard>
 {/snippet}
 
-<!-- What is said about the lines [start, end): the comment being written, then the comments there, then a heading's `sketches`, in one `.cards`. -->
-{#snippet thread(start: number, end: number, sketches: IdeaSummary[] = [])}
-  {@const here = shownInView(atPassage(start, end))}
-  {@const said = [...here.filter((i) => !i.filed), ...shownInView(sketches)]}
-  {@const writing = commenting && !commentLost && start < commenting.end && commenting.end <= end ? commenting : null}
+<!-- What is said about the block that starts at line `start` (core/outline `cardPlace`): the comment being written, then the comments
+  and suggested wording there, in one `.cards`. -->
+{#snippet thread(start: number)}
+  {@const here = shownInView(atPassage(start))}
+  {@const said = here.filter((i) => !i.filed)}
+  {@const writing = commenting && !commentLost && writingAt === start ? commenting : null}
   {#if writing || said.length}
     <div class="cards no-print">
       {#if writing}{#key writing.ideaId}<CommentBox c={writing} stale={false} quiet={!!typing} />{/key}{/if}
@@ -1730,7 +1821,7 @@
     <ul class="no-print">
       {#each items as idea (idea.ideaId)}
         <li>
-          <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{idea.title}</a>
+          <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{foldedTitle(idea.title)}</a>
           <span class="meta">· {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>
         </li>
       {/each}
@@ -1758,7 +1849,6 @@
   <div class="no-print"><RecoveryBar /></div>
   {#if !edit}
     <EditPopover
-      {set}
       resolve={(pick) =>
         selectionActions({
           set,
@@ -1821,7 +1911,25 @@
         <p class="label">Adopted text</p>
         <h1>{titleOf(cur.id)}</h1>
         <p class="meta print-only">Edition {cur.base.sha.slice(0, 12)} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
-        {#if adopted}<p class="meta">Adopted {adopted}</p>{/if}
+        {#if adopted || cur.changed}
+          <p class="meta">
+            {#if adopted}Adopted {adopted}{/if}
+            {#if cur.changed}<span class="no-print">
+                {adopted ? "· " : ""}<a href={hashFor({ kind: "changes", set: set.id, doc: cur.id })}>What changed</a>
+              </span>{/if}
+          </p>
+        {/if}
+        {#if visitor}
+          <p class="meta no-print">
+            You are reading the committee’s record. Only committee members can comment or propose.{#if typist.redacted}{" "}Names are
+              hidden.{/if}
+          </p>
+        {/if}
+        {#if linkLine === null}
+          <p class="notice is-info no-print" role="status" tabindex="-1" bind:this={linkLost}>
+            This link was made to a {linkWord} that is not in this text under that name. It may have been renamed or taken out.
+          </p>
+        {/if}
         {#if !edit}
           <div class="toolbar no-print">
             <button type="button" class="btn is-plain contents-inline" onclick={() => (sheetOpen = true)}>Contents</button>
@@ -1866,7 +1974,7 @@
                   </button>
                 {/if}
                 <a class="btn is-plain report-more" href={hashFor({ kind: "reports", set: set.id })}>Report</a>
-                <NewProposal {set} docId={cur.id} />
+                {#if !visitor}<NewProposal {set} docId={cur.id} />{/if}
                 <button
                   type="button"
                   class="btn is-plain"
@@ -1941,17 +2049,24 @@
           </p>
         {/if}
         <div class="doc-notes no-print">
+          {#if roleLine && !edit}
+            <p class="notice is-info" role="status">
+              <span>{roleLine}</span>
+              <button type="button" class="btn is-plain" onclick={() => void roleTold()}>Done</button>
+            </p>
+          {/if}
           {#if !edit && role && $session}
             <AboveText
               {set}
               who={{ name: $session.name, role }}
-              {ideas}
-              suggestions={suggested}
+              ideas={onToday.map((at) => at.idea)}
+              {activity}
               unchecked={unchecked || ideasFailed}
               owner={seenBy}
-              {ideasRead}
-              updated={sinceVisit}
+              ideasRead={ideasRead && ideasOf === cur.id}
               {reach}
+              onUpdate={(p) => void bringUp(p)}
+              busy={!!$writeRecovery}
               docId={cur.id}
             >
               {#if aboveOwn}
@@ -1966,7 +2081,7 @@
                           <span class="meta">
                             {#if elsewhere}<span class="yours-tag">· {elsewhere}</span>{/if}
                             {#if missingReason(set, p)}<span class="yours-tag">· no reason yet</span>{/if}
-                            {#if p.state === "withdrawn"}<span class="yours-tag">· withdrawn</span>{/if}
+                            {#if ownTag(set, p)}<span class="yours-tag">· {ownTag(set, p)}</span>{/if}
                           </span>
                         </span>
                         {#if restorable(set, p)}
@@ -1993,7 +2108,7 @@
                                 : { kind: "proposal", set: set.id, id: s.to.proposal, activity: "suggestions" },
                             )}
                           >
-                            {s.title}
+                            {foldedTitle(s.title)}
                           </a>
                           <span class="meta">
                             <span class="yours-tag">· {s.outcome}</span>
@@ -2008,7 +2123,7 @@
             </AboveText>
           {/if}
         </div>
-        {#if problem?.action === "restore"}
+        {#if problem && (problem.action === "update" || (problem.action === "restore" && takenBack?.id !== problem.id))}
           <p class="notice no-print" role="alert">{problem.text}</p>
         {/if}
         {#each stranded as s (s.key)}
@@ -2048,7 +2163,7 @@
                 <ul class="above-rows">
                   {#each offText as idea (idea.ideaId)}
                     <li>
-                      <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{idea.title}</a>
+                      <a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{foldedTitle(idea.title)}</a>
                       <span class="meta">· {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>
                       {#if idea.earlierExcerpt}
                         <blockquote>{threadQuote({ excerpt: idea.earlierExcerpt, quote: idea.quote })}</blockquote>
@@ -2072,79 +2187,107 @@
               {@render draftRow(b)}
             {:else if unitAt.has(i)}
               {@const u = unitAt.get(i)!}
-              <div class="text-row" class:is-now={u.first === itemUnit} data-unit={u.first}>
-                <div class="text-cell" {@attach cellHeight}>
-                  <div class="no-print">
-                    <DrawnText
-                      blocks={drawnBlocks(base, [u.lo, u.hi], visibleSegments, editsMap)}
-                      {base}
-                      edits={editsMap}
-                      {authorOf}
-                      {blankDefs}
-                      onShowOnly={hide}
-                      extras={headingExtras}
-                      after={paraTools}
-                      current={itemRoot?.id}
-                    />
-                    {#each blocks.slice(u.first, u.last + 1) as ub, k (k)}
-                      {#if ub.kind === "para"}{@render thread(ub.start, ub.start + ub.lines.length)}{/if}
+              {@const drawnIn = rowsOf(u)}
+              {#if drawnIn.plain}{#each blocks.slice(u.first, u.last + 1) as ub, k (k)}{@render block(ub)}{/each}{/if}
+              {#each drawnIn.rows as row (row.own)}
+                <div
+                  class="text-row"
+                  class:no-print={!row.own}
+                  class:is-now={u.first === itemUnit && row.notes.some((p) => p.id === itemRoot?.id)}
+                  data-unit={u.first}
+                >
+                  <div class="text-cell" {@attach cellHeight}>
+                    <div class="no-print">
+                      <DrawnText
+                        blocks={drawnBlocks(base, [row.lo, row.hi], visibleSegments, editsMap)}
+                        {base}
+                        edits={editsMap}
+                        {authorOf}
+                        {blankDefs}
+                        onShowOnly={hide}
+                        extras={headingExtras}
+                        after={paraTools}
+                        current={itemRoot?.id}
+                        keptAs={`${textKey}/${row.lo}`}
+                      />
+                      {#each row.own ? blocks.slice(u.first, u.last + 1) : [] as ub, k (k)}
+                        {#if ub.kind === "para"}{@render thread(ub.start)}{/if}
+                      {/each}
+                    </div>
+                    <!-- Printed as "Adopted text": the adopted wording, never the proposed change. -->
+                    {#if row.own}<div class="print-only">
+                        {#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{@render block(hb, true)}{/each}
+                      </div>{/if}
+                  </div>
+                  <div class="notes no-print">
+                    {#each row.notes as p (p.id)}
+                      <ProposalNote
+                        {set}
+                        {p}
+                        {role}
+                        inBar={meeting?.cur ?? undefined}
+                        docId={cur.id}
+                        open={openNotes.has(noteKey(u.first, p.id))}
+                        hidden={hiddenIds.has(p.id)}
+                        off={offIds.has(p.id)}
+                        competes={offIds.has(p.id) ? [] : competes(p.id)}
+                        onToggle={() => toggleNote(noteKey(u.first, p.id))}
+                        owner={seenBy}
+                        writing={writingIn === noteKey(u.first, p.id)}
+                        quiet={!!typing || !!commenting}
+                        updated={updated.includes(p)}
+                        suggested={suggested?.get(p.number) ?? []}
+                        ownComments={activity?.ownComments}
+                        onSuggestions={() => refetch++}
+                        onWrite={() => void writeIn(u.first, p)}
+                        toast={(text) => toaster?.show(text)}
+                        onHide={() => (hiddenIds.has(p.id) ? unhide([p.id]) : hide([p.id]))}
+                        onShowOnly={drawn.length > 1 ? () => showOnly(p.id) : undefined}
+                        onShowAll={hiddenIds.size && drawn.length - hiddenIds.size === 1 ? showAll : undefined}
+                        busy={!!$writeRecovery}
+                        problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
+                        own={isOwn(p, typist)}
+                        waits={(q) => waitsFor(set, q, typist)}
+                        onWithdraw={isOwn(p, typist) && withdrawable(set, p) ? () => void setWithdrawn(p, "withdraw", u.last) : undefined}
+                        byPage={withdrawsOnPage(p)}
+                        onChange={!offIds.has(p.id) && typeOn(set, p, cur.id, wordingRange(p, u), typist)
+                          ? () => void changeWording(p, ...wordingRange(p, u))
+                          : undefined}
+                        barred={typist.mayComment &&
+                          !typist.mayPropose &&
+                          !p.passedFirst &&
+                          !p.minorityReport &&
+                          (p.locked || isDecided(set, p))}
+                      />
                     {/each}
                   </div>
-                  <!-- Printed as "Adopted text": the adopted wording, never the proposed change. -->
-                  <div class="print-only">
-                    {#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{@render block(hb, true)}{/each}
-                  </div>
                 </div>
-                <div class="notes no-print">
-                  {#each notesOf(u) as p (p.id)}
-                    <ProposalNote
-                      {set}
-                      {p}
-                      {role}
-                      inBar={meeting?.cur ?? undefined}
-                      docId={cur.id}
-                      open={openNotes.has(noteKey(u.first, p.id))}
-                      hidden={hiddenIds.has(p.id)}
-                      off={offIds.has(p.id)}
-                      competes={offIds.has(p.id) ? [] : competes(p.id)}
-                      onToggle={() => toggleNote(noteKey(u.first, p.id))}
-                      owner={seenBy}
-                      writing={writingIn === noteKey(u.first, p.id)}
-                      quiet={!!typing || !!commenting}
-                      updated={updated.includes(p)}
-                      suggested={suggested?.get(p.number) ?? []}
-                      onSuggestions={() => refetch++}
-                      onWrite={() => void writeIn(u.first, p)}
-                      toast={(text) => toaster?.show(text)}
-                      onHide={() => (hiddenIds.has(p.id) ? unhide([p.id]) : hide([p.id]))}
-                      onShowOnly={drawn.length > 1 ? () => showOnly(p.id) : undefined}
-                      onShowAll={hiddenIds.size && drawn.length - hiddenIds.size === 1 ? showAll : undefined}
-                      busy={!!$writeRecovery}
-                      problem={problem?.id === p.id && problem.action === "withdraw" ? problem.text : undefined}
-                      own={isOwn(p, typist)}
-                      waits={(q) => waitsFor(set, q, typist)}
-                      onWithdraw={isOwn(p, typist) && withdrawable(set, p) ? () => void setWithdrawn(p, "withdraw") : undefined}
-                      byPage={withdrawsOnPage(p)}
-                      onChange={!offIds.has(p.id) && typeOn(set, p, cur.id, wordingRange(p, u), typist)
-                        ? () => void changeWording(p, ...wordingRange(p, u))
-                        : undefined}
-                      barred={typist.mayComment &&
-                        !typist.mayPropose &&
-                        !p.passedFirst &&
-                        !p.minorityReport &&
-                        (p.locked || isDecided(set, p))}
-                    />
-                  {/each}
-                </div>
-              </div>
+              {/each}
             {:else if !inUnit.has(i)}{@render block(b)}{/if}
+            {#if takenBack && taken?.block === i}
+              {@const p = takenBack}
+              <div class="toolbar no-print">
+                <p class="meta">#{p.id} is withdrawn.</p>
+                <button
+                  type="button"
+                  class="btn"
+                  data-restore
+                  aria-label={`Restore #${p.id}`}
+                  disabled={!!$writeRecovery}
+                  onclick={() => void setWithdrawn(p, "restore")}
+                >
+                  Restore
+                </button>
+                {#if problem?.id === p.id && problem.action === "restore"}<p class="notice" role="alert">{problem.text}</p>{/if}
+              </div>
+            {/if}
           {/each}
         </article>
       {/if}
       {#if cut && edit}
         <Editor {set} inPlace open={edit} onClose={closeEditor} onCoverage={(docId, range) => (coverage = { docId, range })} />
         <!-- The editor stands where these paragraphs were; what was said about them stays in reach. -->
-        {#each covered as b (spanOf(b)[0])}{@render thread(spanOf(b)[0], spanOf(b)[1])}{/each}
+        {#each covered as b (spanOf(b)[0])}{@render thread(spanOf(b)[0])}{/each}
         <div class="doc print-only">
           {#each covered as b, i (i)}{@render block(b, true)}{/each}
         </div>
@@ -2199,6 +2342,26 @@
     .workspace:has(> .doc-switch) > .rail {
       grid-area: 1 / 1 / 3 / 2;
     }
+  }
+  /* Pinned over the list, which scrolls under it. */
+  .rail-doc {
+    flex: none;
+    margin-bottom: var(--s-3);
+  }
+  .rail-doc p {
+    margin: 0;
+    font-weight: 600;
+  }
+  .rail-doc .seg,
+  .rail-doc select {
+    width: 100%;
+  }
+  .rail-doc .seg button {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .off-text > * {
     grid-column: 1 / -1;

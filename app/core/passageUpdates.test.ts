@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { noteVersion, watchPassage, type WatchEnv } from "./passageUpdates";
+import { meetingOn, noteVersion, watchPassage, type WatchEnv } from "./passageUpdates";
 
 function env() {
   let visible = true;
@@ -108,6 +108,27 @@ describe("watchPassage", () => {
     watchPassage(read, e);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the 10 s pace while a meeting is on, and slows only when it has been over for a while", async () => {
+    const read = vi.fn(async () => {});
+    const stop = watchPassage(read, env().e);
+    await vi.advanceTimersByTimeAsync(900_000);
+    read.mockClear();
+    meetingOn(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_800_000);
+    expect(read).toHaveBeenCalledTimes(181);
+    read.mockClear();
+    meetingOn(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(600_000);
+    read.mockClear();
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(read).toHaveBeenCalledTimes(5);
+    stop();
   });
 
   it("focus on the window brings a backed-off watcher to 10 s without reading at once", async () => {

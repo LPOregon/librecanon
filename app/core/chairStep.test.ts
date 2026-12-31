@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { amendable, misfitWords, outdatedBy, recordLines, reopenedWhy, stepOf } from "./chairStep";
+import { agreedBy, agreedLast, amendable, misfitWords, outdatedBy, recordLines, reopenedWhy, stepOf, voteOpening } from "./chairStep";
 import { effectiveText } from "./edit/draft";
 import { openAmendments } from "./proposalView";
 import { splitlines } from "./merge/merge";
@@ -333,7 +333,7 @@ test("nothing is amended under a proposal withdrawn above", () => {
 });
 
 const conflict: Partial<SnapProposal> = { behind: { onto: "3", result: "conflict", written: {} } };
-/** What can be recorded, the vote open or not ("Record a decision already made"). */
+/** What can be recorded, the vote open or not ("Record the result"). */
 const ids = (patches: Record<string, Partial<SnapProposal>>, id: string) => {
   const set = patched(patches);
   const s = stepOf(set, of(set, id), "chair", true);
@@ -395,4 +395,44 @@ test("an amendment whose change is already in the wording is withdrawn, not deci
 
 test("an undecided amendment waiting for its own is passed over for that one", () => {
   expect(step({ "1b": under1a() }, "1")).toMatchObject({ kind: "first", child: { id: "1b" }, why: "decide" });
+});
+
+const considered = (id: string, action: "begin" | "release" | "agree", boundRev: number, by = "Ruth") => ({
+  id,
+  action,
+  boundRev,
+  by,
+  date: "2026-12-30",
+});
+
+test("the wording that stands is the reader's own only while nothing changed it after they recorded it", () => {
+  const with_ = (revision: number, by: string, over: Partial<SnapProposal> = {}) =>
+    ({
+      ...of(base, "2"),
+      revision,
+      considerationHistory: [considered("5", "begin", 3), considered("6", "agree", 4, by)],
+      ...over,
+    }) as SnapProposal;
+  expect(agreedBy(with_(4, "Ruth"), "Ruth")).toBe(true);
+  expect(agreedBy(with_(4, "Dev"), "Ruth")).toBe(false);
+  expect(agreedBy(with_(4, "Committee member"), "Ruth")).toBe(false); // names hidden
+  expect(agreedBy(with_(5, "Ruth"), "Ruth")).toBe(false); // someone changed it since
+  expect(agreedBy(with_(5, "Ruth", { wordingFrom: 4 }), "Ruth")).toBe(true); // only its title or its competing versions
+  expect(agreedBy(with_(4, "Ruth"), undefined)).toBe(false);
+  expect(agreedBy({ ...of(base, "2"), considerationHistory: [considered("5", "begin", 1)] }, "Ruth")).toBe(false);
+});
+
+test("a vote is known by the event that opened it or last agreed its wording", () => {
+  const p = (over: Partial<SnapProposal>) => ({ ...of(base, "2"), statusHistory: [], considerationHistory: [], ...over }) as SnapProposal;
+  expect(voteOpening(p({}))).toBe(0);
+  const once = [considered("5", "begin", 1), considered("7", "release", 1)];
+  expect(voteOpening(p({ considerationHistory: once }))).toBe(5);
+  expect(voteOpening(p({ considerationHistory: [...once, considered("9", "begin", 1)] }))).toBe(9);
+  expect(voteOpening(p({ considerationHistory: [...once, considered("9", "begin", 1), considered("12", "agree", 2)] }))).toBe(12);
+  // The vote the wording was agreed in, and not one opened again after it.
+  const agreed = [considered("9", "begin", 1), considered("12", "agree", 2)];
+  expect(agreedLast(p({ considerationHistory: agreed }))).toBe(true);
+  expect(agreedLast(p({ considerationHistory: [...agreed, considered("13", "release", 2), considered("14", "begin", 2)] }))).toBe(false);
+  const reopened = [entry("14", "recommended"), entry("15", "discussing", { reconsiders: "14" })];
+  expect(voteOpening(p({ considerationHistory: once, statusHistory: reopened }))).toBe(15);
 });

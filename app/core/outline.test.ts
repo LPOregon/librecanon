@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { blocksOf, paragraphAt, shownUnits, textBlocks, tocOf, touchedHeadings } from "./outline";
+import { addedAt, blocksOf, cardPlace, paragraphAt, shownUnits, textBlocks, tocOf, touchedHeadings } from "./outline";
+import { mergeEdits, type Edit } from "./merge/merge";
+import { drawnBlocks } from "./drawn";
+import { groupHunks } from "./redline";
 
 const DOC = [
   "---",
@@ -195,4 +198,69 @@ describe("shownUnits", () => {
 it("starts a block at each Markdown bullet, quote and table row", () => {
   const lines = ["The Party may:", "- run candidates", "* draft law", "> quoted", "| a | b |"];
   expect(textBlocks(lines).map((b) => b.kind === "para" && b.lines)).toEqual(lines.map((l) => [l]));
+});
+
+describe("cardPlace", () => {
+  const blocks = textBlocks(["# Rules", "", "## One", "", "First.", "Second.", "", "### 1.1 A", "### 1.2 B", "", "Third.", ""]);
+  it("puts a card under the paragraph it is on, whichever sentence that is", () => {
+    expect([4, 5, 10].map((l) => cardPlace(blocks, l))).toEqual([4, 4, 10]);
+  });
+  it("puts a heading's card under its first paragraph, and with the heading only where it has none", () => {
+    expect(cardPlace(blocks, 2)).toBe(4);
+    expect(cardPlace(blocks, 8)).toBe(10);
+    expect(cardPlace(blocks, 7)).toBe(7);
+  });
+  it("gives a blank line to the block before it, and nothing to an empty text", () => {
+    expect(cardPlace(blocks, 6)).toBe(4);
+    expect(cardPlace(blocks, 11)).toBe(10);
+    expect(cardPlace(blocks, 0)).toBe(4);
+    expect(cardPlace([], 3)).toBeUndefined();
+  });
+});
+
+describe("addedAt", () => {
+  const base = ["## One", "", "### 1.1 A", "", "Text.", "", "### 1.2 B", "", "More.", ""];
+  const at = (...edits: Edit[][]) => {
+    const blocks = textBlocks(base);
+    const hunks = groupHunks(
+      mergeEdits(
+        base,
+        edits.map((e, i) => [`p${i}`, e]),
+      ).segments,
+    );
+    return shownUnits(blocks, hunks).map((u) => addedAt(blocks, u, hunks));
+  };
+  it("finds a section added after a paragraph, by one proposal or by two", () => {
+    // The merge counts it from the blank line before.
+    expect(at([[6, 6, ["### Keys", "", "Keep them.", ""]]])).toEqual([{ at: 5, before: new Set() }]);
+    expect(at([[6, 6, ["### Keys", "", "Keep them.", ""]]], [[6, 6, ["### Locks", "", "Lock.", ""]]])).toEqual([
+      { at: 5, before: new Set() },
+    ]);
+    expect(at([[10, 10, ["", "### Keys", "", "Keep them."]]])).toEqual([{ at: 10, before: new Set() }]);
+  });
+  it("names who changes the paragraph above it", () => {
+    expect(at([[4, 5, ["Words."]]], [[6, 6, ["### Keys", "", "Keep them.", ""]]])).toEqual([{ at: 5, before: new Set(["p0"]) }]);
+    const both: Edit[] = [
+      [4, 5, ["Words."]],
+      [6, 6, ["### Keys", "", "Keep them.", ""]],
+    ];
+    expect(at(both)).toEqual([{ at: 5, before: new Set(["p0"]) }]);
+  });
+  it("leaves a change of the paragraph, and words added to it, where they are", () => {
+    expect(at([[4, 5, ["Words."]]])).toEqual([null]);
+    expect(at([[5, 5, ["Another sentence."]]])).toEqual([null]);
+  });
+  it("parts what is drawn: the paragraph in one range, the new section in the other, nothing twice", () => {
+    const edits: [string, Edit[]][] = [
+      ["L", [[4, 5, ["Words."]]]],
+      ["T", [[6, 6, ["### Keys", "", "Keep them.", ""]]]],
+    ];
+    const { segments } = mergeEdits(base, edits);
+    const [unit] = shownUnits(textBlocks(base), groupHunks(segments));
+    const { at } = addedAt(textBlocks(base), unit!, groupHunks(segments))!;
+    const drawn = (range: [number, number]) => JSON.stringify(drawnBlocks(base, range, segments, new Map(edits)));
+    const [above, added] = [drawn([unit!.lo, at]), drawn([at, unit!.hi])];
+    expect([above.includes("Words"), above.includes("Keys")]).toEqual([true, false]);
+    expect([added.includes("Words"), added.includes("Keys"), added.includes("1.2 B")]).toEqual([false, true, false]);
+  });
 });

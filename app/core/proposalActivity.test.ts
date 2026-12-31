@@ -6,15 +6,20 @@ import {
   forgetPrivateActivity,
   markActivity,
   markIdeaMention,
+  markIdeasRead,
   markOwnActivity,
+  markSet,
   markVisit,
   readActivity,
   readIdeaMentions,
+  readNewest,
+  readSetMarks,
   unseenComments,
   unseenItems,
   updatedSince,
   type Seen,
 } from "./proposalActivity";
+import { keptAtSignOut } from "./activityKeys";
 import { session } from "./session";
 import { snapshot } from "./state";
 
@@ -171,6 +176,7 @@ test("an idea mention is remembered at its newest, and forgotten with the privat
     markIdeaMention(undefined, "set", "c", "2026-12-03");
     expect(readIdeaMentions("me", "set")).toEqual({ a: "2026-12-02", b: "2026-12-03" });
     const who = { name: "Me", admin: false, roles: {}, activityOwner: "me" };
+    markIdeasRead("me", "set", "bylaws", "2026-12-03", "a");
     await forgetPrivateActivity(who, "set", () => true, "a");
     expect(readIdeaMentions("me", "set")).toEqual({ b: "2026-12-03" });
     await forgetPrivateActivity(who, "set", () => true);
@@ -220,6 +226,40 @@ test("what changed since the last visit is named in a fixed order, and nothing o
   expect(changesSince(set, { visit }, p)).toEqual(["recommended", "wording changed", "1 new comment", "comment withdrawn"]);
   expect(changesSince(set, { visit: [2, "open", 2, 1] }, { ...p, status: "wait" })).toEqual(["status changed to waiting"]);
   expect(changesSince(set, { visit }, p, { wording: 2, comments: "1 new comment" })).toEqual(["recommended", "comment withdrawn"]);
+});
+
+test("only a revision that changed the wording says so; an update, a title and the reasons are named as what they are", () => {
+  const set = { config: { statuses: [{ id: "open", label: "Open" }] } } as unknown as SetSnapshot;
+  const said = (more: object) =>
+    changesSince(set, { visit: [2, "open", 0, 0] }, {
+      revision: 3,
+      status: "open",
+      comments: [],
+      wordingRevision: 1,
+      ...more,
+    } as unknown as SnapProposal);
+  expect(said({ wordingRevision: 3 })).toEqual(["wording changed"]);
+  expect(said({ restatedAt: "2026-12-12" })).toEqual(["restated on the new text"]);
+  expect(said({ revisedAt: "2026-12-13", restatedAt: "2026-12-12" })).toEqual(["reasons changed"]);
+  expect(said({ wordingFrom: 2 })).toEqual(["title or competing versions changed"]);
+});
+
+test("the marks of a set share one value, read as before while only the first is kept", () => {
+  const store = new Map<string, string>([["librecanon:activity:me:set:newest", "9"]]);
+  vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+  try {
+    expect([readNewest("me", "set"), readNewest("me", "other"), readNewest(undefined, "set")]).toEqual([9, undefined, undefined]);
+    expect(readSetMarks("me", "set")).toEqual({ newest: 9 });
+    markSet("me", "set", { role: "member", closed: 0 });
+    expect(readSetMarks("me", "set")).toEqual({ newest: 9, role: "member", closed: 0 });
+    markSet("me", "new", { newest: 3 });
+    expect(store.get("librecanon:activity:me:new:newest")).toBe("3");
+    expect(keptAtSignOut("librecanon:activity:me:set:newest", store.get("librecanon:activity:me:set:newest")!)).toContain("member");
+    store.set("librecanon:activity:me:set:newest", "not a mark");
+    expect(readSetMarks("me", "set")).toEqual({});
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("nobody is the public until the first session answer is in", async () => {

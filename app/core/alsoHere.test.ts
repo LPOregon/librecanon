@@ -72,7 +72,7 @@ describe("alsoHere", () => {
       p("J", 6, against),
       p("K", 6, { behind: { onto: "adopted", result: "empty" } } as Partial<SnapProposal>),
       p("G.a1", 6, { ...open, parentId: "G" }),
-      p("G.a2", 6, { ...open, parentId: "G" }),
+      p("G.a2", 6, { ...open, parentId: "G", edits: { rules: [[6, 7, ["Changed again."]]] } }),
     );
     expect(named(s, "G")).toEqual(["rule"]);
     expect(named(s, "G.a1")).toEqual(["rule", "G.a2 undecided"]);

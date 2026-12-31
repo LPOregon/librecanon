@@ -510,11 +510,10 @@ describe("passive reads", () => {
 
 describe("foreground and passive reads share one view of who may read", () => {
   it.each(["public", "private"] as const)("reads as nobody after sign-out for a %s instance", async (visibility) => {
-    const { accessRefused, forgetRecord, getCommentForm, lastSitting, refreshSnapshot, snapshot } = await import("./state");
+    const { accessRefused, forgetRecord, getCommentForm, refreshSnapshot, snapshot } = await import("./state");
     const { SnapshotRefused } = await import("./snapshotRefused");
     await refreshSnapshot(async () => fixture(5));
     getCommentForm("set", 1).body = "Unsent comment";
-    lastSitting.set({ set: "set", date: "2026-12-19", ballot: "December email ballot" });
     const signedOut = { ...fixture(6), visibility };
     loadSnapshot.mockImplementationOnce(async (_held, credentials) => {
       expect(credentials).toBe("omit");
@@ -523,7 +522,6 @@ describe("foreground and passive reads share one view of who may read", () => {
     });
     forgetRecord();
     expect(getCommentForm("set", 1).body).toBe("");
-    expect(lastSitting.get()).toBeNull();
     expect(snapshot.get()).toBeNull();
     if (visibility === "private") {
       await expect(refreshSnapshot()).rejects.toBeInstanceOf(SnapshotRefused);
@@ -668,6 +666,17 @@ describe("entering a screen", () => {
     go("#/a/p/5", "follow");
     go("#/a", "back");
     expect(state.listViews.get()["a"]).toMatchObject({ row: "3", query: "minutes" });
+  });
+
+  it("opens at no row when the top bar's Proposals is pressed on a proposal's page", async () => {
+    const { state, go } = await booted("#/a/p/7");
+    state.openListAtTop("a");
+    go("#/a", "follow");
+    expect(state.listViews.get()["a"]?.row).toBeUndefined();
+    // Only that one press: the next return from a proposal comes back to its row.
+    go("#/a/p/5", "follow");
+    go("#/a", "back");
+    expect(state.listViews.get()["a"]?.row).toBe("5");
   });
 });
 

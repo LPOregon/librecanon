@@ -197,39 +197,40 @@ test("a saved idea shows as an Idea card with its redline, and no trace in Combi
   await expect(page.getByText("one-third")).toHaveCount(0);
 });
 
-test("a tall card under a heading leaves no blank space between the heading and its text", async ({ page }) => {
+test("a card stands under the paragraph it is on, never between a heading and its text", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await mockIdea(page);
   await page.goto("/#/birthday-party/text");
   const card = page.locator(".margin-card", { hasText: "Quorum idea" });
   await expect(card).toBeVisible();
-  const head = page.locator(".sec-head", { has: card });
-  const title = (await head.locator("h2, h3").first().boundingBox())!;
-  const box = (await card.boundingBox())!;
-  const next = (await head.locator("+ *").boundingBox())!;
-  // In the text column, straight under the heading, with the text straight under it.
-  expect(box.x).toBeLessThanOrEqual(title.x + 1);
-  expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
-  expect(next.y - (box.y + box.height)).toBeLessThanOrEqual(32);
+  await expect(page.locator(".sec-head", { has: card })).toHaveCount(0);
+  const para = page.locator("article.doc p[data-para]", { hasText: "A quorum of the Executive Committee is" }).first();
+  const [text, box] = [(await para.boundingBox())!, (await card.boundingBox())!];
+  expect(box.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
 });
 
-test("a comment on a section that already has a card is written above it, not under it", async ({ page }) => {
+test("a comment on a section that already has a card is written in the text, not in the heading", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await mockIdea(page);
   await page.goto("/#/birthday-party/text");
   const card = page.locator(".margin-card", { hasText: "Quorum idea" });
   await expect(card).toBeVisible();
-  const head = page.locator(".sec-head", { has: card });
+  const id = await card.evaluate(
+    (el) =>
+      [...document.querySelectorAll("article.doc h2[id], article.doc h3[id]")]
+        .filter((n) => n.id && !el.contains(n) && n.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .at(-1)!.id,
+  );
+  const head = page.locator(".sec-head", { has: page.locator(`#${id}`) });
   await head.getByRole("button", { name: /^More about / }).click();
   await head.getByRole("button", { name: "Comment on this section" }).click();
-  const box = head.getByRole("region", { name: "Your comment" });
+  const box = page.getByRole("region", { name: "Your comment" });
   await box.getByRole("textbox", { name: "Comment" }).click(); // fails when something covers it
   await page.keyboard.type("Why this number?");
   await expect(box.getByRole("textbox", { name: "Comment" })).toHaveValue("Why this number?");
-  const [above, below] = [(await box.boundingBox())!, (await card.boundingBox())!];
-  expect(above.y + above.height).toBeLessThanOrEqual(below.y);
+  await expect(head.getByRole("region", { name: "Your comment" })).toHaveCount(0);
 });
 
 test("a question with no wording is an Idea card too, with a link to it and no redline", async ({ page }) => {

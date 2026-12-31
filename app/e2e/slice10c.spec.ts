@@ -176,27 +176,6 @@ test("pressing Escape twice on typed wording never deletes the draft", async ({ 
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBe(1);
 });
 
-test("a selection made while signed out comes back as the open editor after the Access trip", async ({ page }) => {
-  await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
-  await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));
-  await page.goto("/#/birthday-party/text");
-  await selectSentence(page, QUORUM);
-  await menu(page).getByRole("button", { name: "Change this" }).click();
-  await page.waitForURL("**/api/login");
-  const stash = await page.evaluate(() => JSON.parse(sessionStorage.getItem("librecanon/return")!));
-  expect(stash.resume.passage).toMatchObject({ action: "propose", pick: { docId: "bylaws", quote: QUORUM } });
-  const [start, end] = stash.resume.passage.pick.paras[0];
-  expect(end).toBeGreaterThan(start);
-  await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "e2e@example.org" } }));
-  await page.route("**/api/session", (route) =>
-    route.fulfill({
-      json: { name: "Member", admin: false, roles: { "birthday-party": "member" }, activityOwner: "a".repeat(64) },
-    }),
-  );
-  await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "Wording of this paragraph" })).toHaveValue(/A quorum of the Executive Committee/);
-});
-
 test("editing only the title still saves, and a blank typed away is not sent", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "chair" } });

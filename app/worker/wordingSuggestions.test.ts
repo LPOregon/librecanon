@@ -199,7 +199,7 @@ describe("the amendment that carries a suggestion", () => {
     // The activity row names the suggester to whoever answers: now the chair.
     const activity = async (as: string) => {
       const read = new Request(`${ORIGIN}/api/passage-ideas/activity?set=${SET}&numbers=1`, { headers: { "x-email": as } });
-      return (await handleRead(read, deps()))!.json();
+      return (await json((await handleRead(read, deps()))!))["items"] as unknown[];
     };
     expect(await activity(sam)).toMatchObject([{ author: "Lee Peer" }]);
     expect((await activity(lee))[0]).not.toHaveProperty("author");

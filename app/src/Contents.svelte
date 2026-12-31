@@ -15,8 +15,10 @@
     word: string;
     current?: number;
     go: (line: number) => void;
-    counts?: ReadonlyMap<number, number>;
-    updated?: ReadonlyMap<number, number>;
+    /** What to say of the proposals on an article ("2 open"), by its heading line. */
+    counts?: ReadonlyMap<number, string>;
+    /** The same of proposals that changed ("1 proposal updated"). */
+    updated?: ReadonlyMap<number, string>;
   } = $props();
 
   const openArticle = $derived(toc.find((a) => a.line === current || a.sections.some((s) => s.line === current))?.line ?? -1);
@@ -27,17 +29,17 @@
   });
   const isOpen = (line: number) => toggled.get(line) ?? line === openArticle;
   // The dot stays with what is before it and the number with its word; a line breaks only after a dot, never inside a word.
-  const count = (n: number, word: string) => `\u00a0· ${n}\u00a0${word}`;
+  const count = (words: string) => `\u00a0· ${words.replace(/(\d+) /g, "$1\u00a0")}`;
 </script>
 
 <ol class="toc">
   {#each toc as a (a.line)}
     <li>
       <button type="button" aria-current={current === a.line ? "location" : undefined} onclick={() => go(a.line)}>
-        {a.text}{#if counts?.get(a.line)}<span class="meta">{count(counts.get(a.line)!, "open")}</span>{/if}{#if updated?.get(a.line)}<span
+        {a.text}{#if counts?.get(a.line)}<span class="meta">{count(counts.get(a.line)!)}</span>{/if}{#if updated?.get(a.line)}<span
             class="meta"
           >
-            {count(updated.get(a.line)!, "updated")}
+            {count(updated.get(a.line)!)}
           </span>{/if}
       </button>
       {#if a.sections.length > 0}

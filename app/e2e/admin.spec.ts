@@ -328,7 +328,7 @@ test("the roster keeps people on connection loss and clears them on a confirmed 
   await refresh();
   await expect(page.getByText("You are signed out. Sign in again to see the people.")).toBeVisible();
   await expect(held).toHaveCount(0);
-  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in to take part", exact: true })).toBeVisible();
 });
 
 test("a refusal says why, lists the problems, and keeps what was typed", async ({ page }) => {

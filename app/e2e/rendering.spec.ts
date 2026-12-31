@@ -1,5 +1,13 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { birthdayParty, patch, proposal } from "./helpers";
+
+/** The paragraph's words without the chooser that stands at its blank. */
+const sentence = (version: Locator) =>
+  version.locator("p", { hasText: "Attendance requires" }).evaluate((p) => {
+    const copy = p.cloneNode(true) as Element;
+    copy.querySelectorAll(".blank-choice").forEach((el) => el.remove());
+    return copy.textContent!.replace(/\s+/g, " ").trim();
+  });
 
 for (const view of ["Redline", "Changes only"]) {
   test(`${view}: conflict versions share semantic headings and blank rendering`, async ({ page }) => {
@@ -35,7 +43,7 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(attendance.getByRole("heading", { level: 3, name: "Inserted: Registered members", exact: true })).toBeVisible();
     await expect(residency.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Residency eligibility$/ })).toBeVisible();
     await expect(residency.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
-    await expect(attendance.getByText("Attendance requires Attendance minimum registered members.", { exact: true })).toBeVisible();
+    await expect.poll(() => sentence(attendance)).toBe("Attendance requires Attendance minimum registered members.");
     await expect(attendance.locator(".blank.is-empty")).toHaveText("Attendance minimum");
     await expect(residency.getByText("Members must register forty-five days before the convention.", { exact: true })).toBeVisible();
     await expect(conflict.getByText(/^#{2,3} /)).toHaveCount(0);
@@ -43,7 +51,7 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(residency.getByRole("link", { name: "#4.2", exact: true })).toHaveAttribute("href", "#/birthday-party/p/4.2");
     await expect(page.getByRole("combobox", { name: "Attendance minimum", exact: true })).toHaveValue("");
     await page.getByRole("combobox", { name: "Attendance minimum", exact: true }).selectOption("12");
-    await expect(attendance.getByText("Attendance requires 12 registered members.", { exact: true })).toBeVisible();
+    await expect.poll(() => sentence(attendance)).toBe("Attendance requires 12 registered members.");
     await expect(attendance.locator(".blank")).toHaveText("12");
     await page.getByRole("button", { name: "Present", exact: true }).click();
     await expect(conflict.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ })).toBeVisible();

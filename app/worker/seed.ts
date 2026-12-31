@@ -6,7 +6,7 @@ import { isSafeName } from "../core/members";
 import { inputProblems } from "../core/merge/blank-lines";
 import { splitlines } from "../core/merge/merge";
 import { sha256Hex } from "../core/hash";
-import { MAX_CHAIN, MAX_TEXT, PROPOSAL_ID, parseBlanks, type Draft } from "./propose";
+import { MAX_CHAIN, MAX_TEXT, PROPOSAL_ID, parseAlternatives, parseBlanks, type Draft } from "./propose";
 import { HIDDEN, LINE_BREAKS, byteLength, isObj, oneLine } from "./writeKit";
 import { tooDeep } from "../core/markdown";
 
@@ -54,6 +54,7 @@ function bodyOf(p: Record<string, unknown>, template: SeedConfig["template"], fa
     const text = p[key];
     if (typeof text !== "string" || text.length > MAX_SECTION || text.includes("\u0000"))
       fail(`${key} must be text of at most ${MAX_SECTION} characters`);
+    else if (HIDDEN.test(text)) fail(`${key} contains a text-direction control, a tag character or half of a surrogate pair`);
     else if (tooDeep(text)) fail(`${key} nests quotes or lists more than 32 deep`);
     else if (text.trim() !== "") out.push({ heading: t.heading, text: text.trim() });
   }
@@ -177,9 +178,8 @@ export async function planSeed(
 
     const blanks = p["blanks"] === undefined ? {} : parseBlanks(p["blanks"]);
     if (!blanks) fail("blanks must be { name: { label, candidates } }");
-    const alternatives = p["alternatives"] === undefined ? [] : p["alternatives"];
-    if (!Array.isArray(alternatives) || !alternatives.every((a) => typeof a === "string" && PROPOSAL_ID.test(a)))
-      fail("alternatives must be a list of proposal ids");
+    const alternatives = p["alternatives"] === undefined ? [] : parseAlternatives(p["alternatives"]);
+    if (!alternatives) fail("alternatives must be a list of at most 20 proposal ids");
     const proposer = p["proposer"] ?? "Seed import";
     if (!isSafeName(proposer)) fail("proposer must be a plain name");
     for (const k of ["report_number", "origin"] as const)
@@ -208,7 +208,7 @@ export async function planSeed(
         title: p["title"] as string,
         sections: bodyOf(p, config.template, fail),
         blanks: blanks ?? {},
-        alternatives: [...new Set(alternatives as string[])],
+        alternatives: alternatives ?? [],
         changes,
       },
       origin: p["origin"] === undefined ? null : String(p["origin"]),

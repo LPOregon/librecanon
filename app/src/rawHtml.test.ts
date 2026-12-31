@@ -19,6 +19,7 @@ test("no component or module renders raw HTML", () => {
 // with its key's owner and what clears it settled first (CLAUDE.md, Ticket workflow; SPEC.md §20).
 const STORAGE = [
   "core/edit/suggestionDraft.ts",
+  "core/formDraft.ts",
   "core/proposalActivity.ts",
   "core/session.ts",
   "core/state.ts",

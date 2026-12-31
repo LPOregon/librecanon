@@ -4,7 +4,6 @@
     besideOf,
     editBlocks,
     paragraphsOf,
-    mapEditBlanks,
     bodyStart,
     groupHunks,
     joinedHunks,
@@ -243,28 +242,6 @@
   const hunkIds = (h: Hunk): string[] => [
     ...new Set(h.segments.flatMap((s) => (s.kind === "conflict" ? s.sides.map((side) => side.id) : s.from))),
   ];
-  const hunkBlanks = (h: Hunk): Array<{ id: string; name: string }> => {
-    if (!scopedBlanks) {
-      const names = h.segments.flatMap((s) => namesIn(s.kind === "conflict" ? s.sides.flatMap((side) => side.lines) : s.lines));
-      return [...new Set(names)].map((name) => ({ id: "", name }));
-    }
-    const pairs = h.segments.flatMap((s) => {
-      if (s.kind === "conflict") return s.sides.flatMap((side) => namesIn(side.lines).map((name) => ({ id: side.id, name })));
-      const occurrences: Array<{ id: string; name: string }> = [];
-      mapEditBlanks(s, (match, name, owners) => {
-        for (const id of owners) occurrences.push({ id, name });
-        return match;
-      });
-      return occurrences;
-    });
-    const seen = new Set<string>();
-    return pairs.filter((pair) => {
-      const key = JSON.stringify([pair.id, pair.name]);
-      if (!Object.hasOwn(scopedBlanks?.[pair.id] ?? {}, pair.name) || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  };
   const possibleWords = (line: string, indices: number[]) => {
     const marked = new Set(indices);
     let word = 0;
@@ -280,17 +257,34 @@
     const own = scopedBlanks ? owners.map((id) => scopedBlanks[id]) : [blanks];
     return own.find((defs) => defs && Object.hasOwn(defs, name))?.[name];
   };
+  /** Whose blank of this name a reader can fill here: none in the clean text, in a filed wording, or where nothing takes a choice. */
+  const choosersOf = (name: string, owners: string[]): string[] => {
+    if (mode === "clean" || literalBlanks || !(onPick || onScopedPick)) return [];
+    if (!scopedBlanks) return Object.hasOwn(blanks, name) ? [""] : [];
+    return [...new Set(owners)].filter((id) => Object.hasOwn(scopedBlanks[id] ?? {}, name));
+  };
   const participants = (s: Extract<Changed, { kind: "conflict" }>) =>
     s.sides.filter(({ id }) => !s.clash || s.clash.includes(id)).map(({ id }) => named?.[id] ?? idLabel(id));
 </script>
 
-{#snippet marks(parts: BlankPart[], owners: string[] = [])}
+{#snippet marks(parts: BlankPart[], owners: string[] = [], struck = false)}
   {#each parts as t, i (i)}
     {#if "blank" in t}
       {@const sources = t.owners ?? owners}
       {@const value = valueFor(t.blank, sources)}
-      {#if value !== undefined && !literalBlanks}<span class="blank">{value}</span>
-      {:else}<span class="blank is-empty">{blankWords(t.blank, defFor(t.blank, sources))}</span>{/if}
+      <!-- The chooser stands at the blank it fills, with no space of its own: a quote across it keeps the sentence as written. -->
+      {@const choose = struck ? [] : choosersOf(t.blank, sources)}
+      {#if value !== undefined && !literalBlanks}<span
+          class={["blank", choose.length > 0 && "behind-choice"]}
+          aria-hidden={choose.length > 0 || undefined}
+        >
+          {value}
+        </span>
+      {:else}<span class="blank is-empty">{blankWords(t.blank, defFor(t.blank, sources))}</span>{/if}{#each choose as id (id)}<span
+          class="blank-choice"
+        >
+          {@render blankChip(id, t.blank)}
+        </span>{/each}
     {:else}{t.text}{/if}
   {/each}
 {/snippet}
@@ -389,8 +383,8 @@
   </select>
 {/snippet}
 
-{#snippet note(ids: string[], names: Array<{ id: string; name: string }>, reviews: string[][])}
-  {#if reviews.length || ids.some((id) => id !== omitId) || (names.length > 0 && !literalBlanks && (onPick || onScopedPick))}
+{#snippet note(ids: string[], reviews: string[][])}
+  {#if reviews.length || ids.some((id) => id !== omitId)}
     <div class="note">
       {#each ids.filter((id) => id !== omitId) as id (id)}
         {#if named?.[id] !== undefined}<span class="id">{named[id]}</span>
@@ -400,9 +394,6 @@
         {/if}
       {/each}
       {#each reviews as review, i (i)}<span>{composedText(review, named)}</span>{/each}
-      {#each names as pair (JSON.stringify([pair.id, pair.name]))}
-        {#if !literalBlanks && (onPick || onScopedPick)}{@render blankChip(pair.id, pair.name)}{/if}
-      {/each}
     </div>
   {/if}
 {/snippet}
@@ -412,7 +403,7 @@
   {#each shown as p, i (i)}
     {@const [lead, run, tail] = peeled(shown, i)}
     {#if p.change === "ins"}{lead}<ins>{@render marks(run, owners)}</ins>{tail}
-    {:else if p.change === "del"}{lead}<del>{@render marks(run, [])}</del>{tail}
+    {:else if p.change === "del"}{lead}<del>{@render marks(run, [], true)}</del>{tail}
     {:else}{@render marks(p.tokens, owners)}{/if}
   {/each}
 {/snippet}
@@ -558,7 +549,6 @@
   >
     {@render note(
       hunkIds(h),
-      hunkBlanks(h),
       h.segments.flatMap((s) => (s.kind === "edit" && s.composed ? [s.from] : [])),
     )}
     {#if context && context[0] < h.baseStart}<p class="insertion-context">
@@ -687,5 +677,23 @@
 
   .blank-pick {
     max-width: 12em;
+  }
+  .blank-choice {
+    margin-inline-start: var(--s-1);
+  }
+  /* The chooser shows what was picked; the words stay for a copied or quoted passage, and for print. */
+  @media screen {
+    .behind-choice {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @media print {
+    .blank-choice {
+      display: none;
+    }
   }
 </style>

@@ -3,7 +3,7 @@ import { advanceOrderedState, type StateEvent, type StatusConfig } from "../core
 import { sha256Hex } from "../core/hash";
 import { branding, minorityRule, organization } from "../core/instanceSettings";
 import { isSafeName } from "../core/members";
-import { cycleArchiveOf, isOrigin, originText } from "../core/newTerm";
+import { cycleArchiveOf, originText } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
 import { validateSetConfig } from "../core/setConfig";
 import { applySuggestion } from "../core/edit/suggestionTarget";
@@ -14,18 +14,19 @@ import {
   SETTINGS,
   STATE_OF,
   TABLES,
-  blanksOk,
   checkBackupComment,
   checkBackupEvent,
   checkBackupRationale,
+  checkBackupRevision,
+  configLine,
   pageRange,
   onlyKeys,
   pageSizeExpression,
   safeChanges,
-  sectionsOk,
   shapeOk,
   takePage,
 } from "./backup";
+import { canon } from "./committee";
 import type { D1, D1Statement } from "./d1";
 import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { MAX_CHAIN, PROPOSAL_ID } from "./propose";
@@ -276,6 +277,8 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
     if (name === "sets") {
       const config = validateSetConfig(JSON.parse(str(row, "config_json"))).config;
       if (!config || config.id !== row.id) bad(where + " does not hold a valid v2 config");
+      // Readers are served the stored column whole, and an import stores exactly what the validator returns.
+      else if (canon(config) !== canon(JSON.parse(str(row, "config_json")))) bad(where + " config is not as an import stores it");
       if (config) {
         const docs = await get("documents", "set_id = ?", [row.id], "count(*) AS count");
         if (docs?.count !== config.documents.length) bad(where + " does not hold exactly the configured documents");
@@ -327,7 +330,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
               const carry = carried.get(old.number);
               let matched = false;
               if (into && suffix) {
-                const [seed, current] = await related([
+                const [seed, current, hold] = await related([
                   select(
                     "proposalRevisions",
                     "set_id = ? AND proposal_id = ? AND rev = 1",
@@ -340,18 +343,31 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
                     [row.id, old.id, proposal.current_rev],
                     "report_number",
                   ),
+                  select(
+                    "statusEvents",
+                    "set_id = ? AND proposal_id = ? AND event_kind = 'held-over' AND id < ? AND id NOT IN (SELECT target_event_id FROM " +
+                      table("statusEvents") +
+                      " WHERE set_id = ? AND proposal_id = ? AND event_kind = 'hold-undone') ORDER BY id DESC LIMIT 1",
+                    [row.id, old.id, event.id, row.id, old.id],
+                    "note",
+                  ),
                 ]);
-                const origin = originText(
-                  {
-                    number: old.number,
-                    id: old.id,
-                    cycle: str(proposal, "cycle"),
-                    reportNumber: current?.report_number ? str(current, "report_number") : undefined,
-                  },
-                  into.passed_first === null ? undefined : str(into, "passed_first"),
-                  note.slice(0, suffix.index),
-                );
-                matched = seed?.reason === "seed" && seed.created_at === event.created_at && isOrigin(seed.origin_text, origin);
+                const origin = (held?: string) =>
+                  originText(
+                    {
+                      number: old.number,
+                      id: old.id,
+                      cycle: str(proposal, "cycle"),
+                      reportNumber: current?.report_number ? str(current, "report_number") : undefined,
+                    },
+                    into.passed_first === null ? undefined : str(into, "passed_first"),
+                    note.slice(0, suffix.index),
+                    held,
+                  );
+                matched =
+                  seed?.reason === "seed" &&
+                  seed.created_at === event.created_at &&
+                  (seed.origin_text === origin() || (!!hold && seed.origin_text === origin(str(hold, "note"))));
               }
               if (
                 matched !== !!carry ||
@@ -377,10 +393,15 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       if (tooDeep(str(row, "text"))) bad(where + " text nests quotes or lists more than 32 deep");
       if (document) {
         if (byteLength(str(row, "text")) > 1_000_000) bad(where + " is longer than 1,000,000 bytes");
-        const [config, base] = await related([configStmt, baseStmt(row.id, row.sha, "1")]);
+        const [config, base, earlier] = await related([
+          configStmt,
+          baseStmt(row.id, row.sha, "1"),
+          baseStmt(row.id, row.previous_sha, "1"),
+        ]);
         const docs = config && (JSON.parse(str(config, "config_json")) as { documents: { id: string }[] }).documents;
         if (!docs?.some((doc) => doc.id === row.id)) bad(where + " is not listed by the set's config");
         if (!base) bad(where + " has no entry for its current text");
+        if (row.previous_sha !== null && (!earlier || row.previous_sha === row.sha)) bad(where + " has no entry for its earlier text");
       } else if (!(await get("documents", "set_id = ? AND id = ?", [set, row.doc_id], "1"))) bad(where + " belongs to no document");
     } else if (name === "members") {
       if (!HEX64.test(str(row, "fingerprint"))) bad(where + " has an invalid fingerprint");
@@ -445,6 +466,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
           bad(where + " has an invalid filing revision");
       }
       named(row.proposer_name, where + ".proposer_name");
+      if (!configLine(row.cycle, 200)) bad(where + " has an invalid cycle");
       if (
         (row.filing_key_hash !== null || row.filing_body_hash !== null) &&
         (row.number === null ||
@@ -454,7 +476,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
           !HEX64.test(str(row, "filing_body_hash")))
       )
         bad(where + " has an invalid filing key or body hash");
-      if (row.passed_first !== null && (row.parent_id !== null || row.number === null || oneLine(row.passed_first, 200) === undefined))
+      if (row.passed_first !== null && (row.parent_id !== null || row.number === null || !configLine(row.passed_first, 200)))
         bad(where + " has an invalid passed_first");
       if (row.parent_id !== null && (!ancestry?.depth || Number(ancestry.depth) > MAX_CHAIN || ancestry.invalid !== 0))
         bad(where + " has an invalid parent or amendment depth");
@@ -504,8 +526,8 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         events = undefined;
       }
     } else if (name === "proposalRevisions") {
-      // One indexed query covers every change in the row, including a base from a filed ancestor revision.
-      const [owner, missing] = await related([
+      // One indexed query covers every change in the row, including a base from a filed ancestor revision; another, every competing version.
+      const [owner, missing, wrong] = await related([
         proposalStmt,
         db
           .prepare(
@@ -523,17 +545,26 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
               "WHERE x.scope = ? AND x.set_id = r.set_id AND x.rev >= coalesce(parents.filed_rev, 0) AND x.doc_id = c.value ->> '$.docId' AND x.sha = c.value ->> '$.baseSha') LIMIT 1",
           )
           .bind(set, set, proposalId, set, MAX_CHAIN, set, proposalId, row.rev, source.scope),
+        // A competing version is another filed proposal of the set, neither above nor below this one (`alternativesRefusal`).
+        db
+          .prepare(
+            "WITH RECURSIVE named(id) AS (SELECT a.value FROM " +
+              table(name) +
+              " r, json_each(r.alternatives_json) a WHERE r.set_id = ?1 AND r.proposal_id = ?2 AND r.rev = ?3), " +
+              "up(start, id) AS (SELECT id, id FROM named UNION SELECT ?2, ?2 UNION SELECT up.start, p.parent_id FROM " +
+              table("proposals") +
+              " p JOIN up ON p.id = up.id WHERE p.set_id = ?1 AND p.parent_id IS NOT NULL) " +
+              "SELECT 1 AS wrong FROM named n WHERE NOT EXISTS (SELECT 1 FROM " +
+              table("proposals") +
+              " p WHERE p.set_id = ?1 AND p.id = n.id AND p.number IS NOT NULL) " +
+              "OR EXISTS (SELECT 1 FROM up WHERE (up.start = ?2 AND up.id = n.id) OR (up.start = n.id AND up.id = ?2)) LIMIT 1",
+          )
+          .bind(set, proposalId, row.rev),
       ]);
       if (!owner) bad(where + " belongs to no proposal");
       named(row.editor_name, where + ".editor_name");
-      if (
-        !sectionsOk(JSON.parse(str(row, "sections_json"))) ||
-        !blanksOk(JSON.parse(str(row, "blanks_json"))) ||
-        !Array.isArray(JSON.parse(str(row, "alternatives_json"))) ||
-        !(JSON.parse(str(row, "alternatives_json")) as unknown[]).every((value) => typeof value === "string")
-      ) {
-        bad(where + " has a body, blanks or alternatives the readers cannot take");
-      }
+      checkBackupRevision(where, row, bad);
+      if (wrong) bad(where + " names a competing version that is not there, or that it amends or is amended by");
       if (owner && missing) bad(where + " has a baseSha absent from the adopted texts and ancestor revisions");
     } else if (name === "passageIdeas") {
       const range = parseRange({ docId: row.doc_id, sha: row.base_sha, start: row.start_line, end: row.end_line });
@@ -577,6 +608,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         select("proposals", "set_id = ? AND id = ?", [set, row.offered_id]),
         baseStmt(row.doc_id, row.source_sha, "text"),
       ]);
+      if (HIDDEN.test(str(row, "replacement"))) bad(where + ".replacement has a hidden character");
       if (
         !owner ||
         !sourceRev ||
@@ -585,7 +617,6 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         !HEX64.test(str(row, "author_fingerprint")) ||
         str(row, "replacement").length > 20_000 ||
         str(row, "replacement").includes("\u0000") ||
-        HIDDEN.test(str(row, "replacement")) ||
         LINE_BREAKS.test(str(row, "replacement")) ||
         tooDeep(str(row, "replacement")) ||
         (row.withdrawn === 1 && (row.reviewed_by === null || row.applied_rev !== null || row.offered_id !== null)) ||

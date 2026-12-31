@@ -302,18 +302,23 @@ test("pasted double brackets are named on Save, single brackets go through", asy
   expect(sent.find((s) => s.path === "/api/propose")!.body.changes[0].text).toContain("[insert amount]");
 });
 
-// Someone signed out selects across a heading, and the sign-in trip brings that selection back as the open edit.
 test("a cut across a heading hides every block it covers; Cancel restores them and focuses the first", async ({ page }) => {
-  await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));
+  await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   let ids = { first: "", heading: "", last: "" };
   await expect(async () => {
     ids = await page.evaluate(() => {
+      // The paragraph next to it, past the rows that are no part of the text.
+      const beside = (el: Element, way: "previousElementSibling" | "nextElementSibling") => {
+        let at = el[way];
+        while (at && !at.matches("p[data-para], .sec-head")) at = at[way];
+        return at?.matches("p[data-para]") ? at : null;
+      };
       const head = [...document.querySelectorAll("article.doc > .sec-head")].find(
-        (h) => h.previousElementSibling?.matches("p[data-para]") && h.nextElementSibling?.matches("p[data-para]"),
+        (h) => beside(h, "previousElementSibling") && beside(h, "nextElementSibling"),
       )!;
-      const a = head.previousElementSibling!,
-        b = head.nextElementSibling!;
+      const a = beside(head, "previousElementSibling")!,
+        b = beside(head, "nextElementSibling")!;
       const r = document.createRange();
       r.setStart(a.querySelector(".line")!.firstChild!, 0);
       r.setEnd(b.querySelector(".line")!.firstChild!, 5);
@@ -325,9 +330,6 @@ test("a cut across a heading hides every block it covers; Cancel restores them a
     await expect(menu(page).getByRole("button", { name: "Change this" })).toBeVisible({ timeout: 1000 });
   }).toPass();
   await menu(page).getByRole("button", { name: "Change this" }).click();
-  await page.waitForURL("**/api/login");
-  await signIn(page, MEMBER);
-  await page.goto("/");
   await expect(page.getByRole("region", { name: "Propose a change" })).toBeVisible();
   await expect(docPara(page, ids.first)).toHaveCount(0);
   await expect(page.locator(`article.doc[data-doc-id] #${ids.heading}`)).toHaveCount(0);

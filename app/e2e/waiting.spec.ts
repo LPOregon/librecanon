@@ -247,7 +247,7 @@ test("the chair is told of an open vote, a held-over item come due and an amendm
   await expect(waiting(page).getByRole("link")).toHaveText([
     "#9 is adopted and not yet folded into #2",
     "#7: the vote is open",
-    /^#8 was held over to 5 Jan(uary)? 2026$/,
+    /^#8 is due: held over to 5 Jan(uary)? 2026$/,
   ]);
   // An amendment has no note of its own: its row in its parent's is where the chair acts.
   await waiting(page).getByRole("link", { name: "#9 is adopted" }).click();
@@ -279,7 +279,7 @@ test("what changed since the last visit is listed and counted, and Mark all as s
   await expect(since(page)).toContainText("#7");
   await expect(since(page)).toContainText("#3a");
   await expect(seven.getByText("Updated")).toBeVisible();
-  const counts = page.locator(".toc").getByText(/\d\s+updated/);
+  const counts = page.locator(".toc").getByText(/\d\s+proposals? updated/);
   await expect(counts.first()).toBeVisible();
   // On a phone the button stays clear of the floating Contents button.
   await page.setViewportSize({ width: 360, height: 740 });
@@ -352,9 +352,12 @@ test("on a narrow phone a Done sits beside its line, clear of the floating Conte
 const mineOn = (page: Page, number: number) =>
   page.route("**/api/passage-ideas/activity?*", (route) =>
     route.fulfill({
-      json: new URL(route.request().url()).searchParams.get("numbers")!.split(",").includes(String(number))
-        ? [{ number, suggestionId: "s1", open: true, mine: true, disposition: "open" }]
-        : [],
+      json: {
+        items: new URL(route.request().url()).searchParams.get("numbers")!.split(",").includes(String(number))
+          ? [{ number, suggestionId: "s1", open: true, mine: true, disposition: "open" }]
+          : [],
+        ownComments: [],
+      },
     }),
   );
 
@@ -429,7 +432,7 @@ test("the withdraw sheet holds Withdraw until the suggestions on it are counted"
   const gate = new Promise<void>((done) => (answer = done));
   await page.route("**/api/passage-ideas/activity?*", async (route) => {
     await gate;
-    await route.fulfill({ json: [] });
+    await route.fulfill({ json: { items: [], ownComments: [] } });
   });
   await mockRoster(page, PEOPLE);
   await page.goto("/#/birthday-party/p/1");
@@ -491,11 +494,14 @@ test("a non-voting member's own suggestions are listed under Yours, each with it
   await signIn(page, { name: "Nat Alternate", roles: { "birthday-party": "nonvoting" } });
   await page.route("**/api/passage-ideas/activity?*", (route) =>
     route.fulfill({
-      json: [
-        { number: 15, suggestionId: "s1", open: false, mine: true, disposition: "accepted" },
-        { number: 16, suggestionId: "s2", open: false, mine: true, disposition: "dismissed" },
-        { number: 16, suggestionId: "s3", open: true, disposition: "open" },
-      ],
+      json: {
+        items: [
+          { number: 15, suggestionId: "s1", open: false, mine: true, disposition: "accepted" },
+          { number: 16, suggestionId: "s2", open: false, mine: true, disposition: "dismissed" },
+          { number: 16, suggestionId: "s3", open: true, disposition: "open" },
+        ],
+        ownComments: [],
+      },
     }),
   );
   const idea = {
@@ -515,7 +521,11 @@ test("a non-voting member's own suggestions are listed under Yours, each with it
   await toText(page);
   const rows = page.getByRole("group", { name: "Yours" }).getByRole("listitem");
   // The suggestion on #8 that is someone else's is not listed.
-  await expect(rows).toHaveText([/^\s*#7 .*· accepted into #7\s*$/, /^\s*#8 .*· declined\s*$/, /^\s*Say who calls it\s*· open\s*$/]);
+  await expect(rows).toHaveText([
+    /^\s*Your suggested wording on #7\s*· accepted into #7\s*$/,
+    /^\s*Your suggested wording on #8\s*· declined\s*$/,
+    /^\s*Say who calls it\s*· open\s*$/,
+  ]);
 });
 
 test("in a set of two documents the empty line speaks only for the document on screen", async ({ page }) => {

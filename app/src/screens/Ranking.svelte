@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { loadRankings, refusalText, saveWrite, type RankingsView } from "../../core/client";
   import { rankingDraft, rankingList, rankingVote, rankGrid } from "../../core/ranking";
   import { packageItems } from "../../core/report";
@@ -24,6 +25,14 @@
   let error = $state("");
   let toaster = $state<Toast>();
   const rows = $derived(rankGrid([...titles.keys()], view?.rankings ?? []));
+  // Ranked is above the "Would leave out" divider. Leaving one out takes its button away, so focus goes to the arrow that brings it back.
+  const ranked = (id: string) => order.indexOf(id) < order.indexOf("");
+  async function leaveOut(event: MouseEvent, id: string) {
+    const row = (event.currentTarget as HTMLElement).closest("li")!;
+    draft = [...order.filter((x) => x !== id), id];
+    await tick();
+    row.querySelector<HTMLButtonElement>(".moves button:not(:disabled)")?.focus();
+  }
   async function show() {
     open = true;
     busy = true;
@@ -80,10 +89,10 @@
     {#if view}
       {#if voter}<h3>My ranking</h3>
         <p class="help">
-          Drag or use the arrows to put your first choice at the top. Move items you’d omit below Would leave out. An item you never move is
-          still ranked where it stands. The committee sees your name and ranking.
+          Drag or use the arrows to put your first choice at the top. Move items you’d omit below Would leave out. An item you do not move
+          counts where it stands. Use Leave out to put it last. The committee sees your name and ranking.
         </p>
-        <OrderList bind:order={() => order, (next) => (draft = next)} {titles} />
+        <OrderList bind:order={() => order, (next) => (draft = next)} {titles} {about} />
         <h3>The committee’s rankings</h3>{/if}
       {#if view.rankings.length}
         <div class="grid">
@@ -114,6 +123,11 @@
     {:else if busy}<p>Loading rankings…</p>{/if}
   </Sheet>
 {/if}
+{#snippet about(id: string)}
+  {#if ranked(id)}<button type="button" class="btn is-plain" aria-label={`Leave out #${id}`} onclick={(e) => leaveOut(e, id)}>
+      Leave out
+    </button>{/if}
+{/snippet}
 {#snippet footer()}
   <button type="button" class="btn is-plain" onclick={() => (open = !mayClose())}>{voter ? "Cancel" : "Close"}</button>
   {#if voter && view}<button type="button" class="btn is-primary" disabled={busy || $writeRecovery !== null} onclick={save}>

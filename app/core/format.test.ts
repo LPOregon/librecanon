@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtDate, fmtDateTime, fmtRelative, recordHeader, upcomingConvention } from "./format";
+import { fmtDate, fmtDateTime, fmtRelative, recordHeader, upcomingConvention, goToLine, nextStepLine } from "./format";
 
 describe("fmtDate", () => {
   it("prints a date-time as day, short month, year", () => {
@@ -68,4 +68,15 @@ describe("recordHeader", () => {
       "Platform Committee",
     );
   });
+});
+
+it("names the meeting a recommendation goes to as a sentence does", () => {
+  const to = (name: string) => ({ convention: { name, date: "2027-05-01" } });
+  expect(goToLine(to("Annual Members' Meeting"), "2027-01-01")).toBe(
+    "The committee’s recommendations go to the Annual Members' Meeting on 1 May 2027.",
+  );
+  expect(nextStepLine(to("the 2027 convention"), "2027-01-01")).toBe(
+    "Next: the committee decides, then it can go to the 2027 convention on 1 May 2027.",
+  );
+  expect([goToLine({}), nextStepLine(to("X"), "2027-05-02")]).toEqual(["", ""]);
 });

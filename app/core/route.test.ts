@@ -149,3 +149,16 @@ it("a glance flag rides in the URL only", () => {
   expect(parseHash(hashFor(route))).toEqual(route);
   expect(parseHash("#/birthday-party/combine?sel=G")).not.toHaveProperty("glance");
 });
+
+describe("the place of a copied link", () => {
+  it("goes through the address and back, in any script", () => {
+    for (const at of ["shared-places.bikes", "règles.été", "住宅.犬"]) {
+      const route = { kind: "text", set: "s", doc: "rules", line: 62, at, view: "adopted" } as const;
+      expect(parseHash(hashFor(route))).toEqual(route);
+    }
+  });
+  it("is left out where it could be no heading, and the line still opens", () => {
+    for (const at of ["", "a b", "<x>", "a".repeat(251), "%E0%A4%A"])
+      expect(parseHash(`#/s/text/rules?line=4&at=${at}`)).toEqual({ kind: "text", set: "s", doc: "rules", line: 4 });
+  });
+});

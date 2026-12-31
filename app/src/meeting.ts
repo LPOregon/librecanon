@@ -1,11 +1,13 @@
-// The chair's meeting, kept in this browser: event numbers and proposal ids, never words (SPEC §20). Only the item now before
-// the committee also goes to the Worker, for the set's people.
+// The chair's meeting, kept in this browser: event numbers, proposal ids, and one line the chair types for the minutes (SPEC §20). Only the
+// item now before the committee also goes to the Worker, for the set's people.
 // What is kept is raw; `readMeeting` checks it against the record each time it is read.
 import { atom } from "nanostores";
 import { send } from "../core/client";
-import { agendaOf, lastEvent, type Meeting } from "../core/meeting";
+import { INVISIBLE } from "../core/edit/paste";
+import { agendaOf, lastEvent, withItem, type Meeting } from "../core/meeting";
 import { isWorkerSnapshot, type SetSnapshot } from "../core/snapshot";
 import { snapshot } from "../core/state";
+import type { LastResult } from "../core/voteForm";
 
 const PREFIX = "librecanon/meeting/";
 export const meetingKey = (owner: string, setId: string) => `${PREFIX}${owner}/${setId}`;
@@ -92,9 +94,38 @@ export function echoMeeting(key: string, item: string | null): void {
     );
 }
 
-export function keepMeeting(key: string, m: Meeting | null): void {
-  const raw = m && JSON.stringify(m);
-  if (keptItem(keptMeetings.get()[key]) !== itemOf(m)) echoMeeting(key, itemOf(m));
+/** A meeting with the line "Present, and who took the chair". `readMeeting` does not hand it on, so `keepMeeting` carries it. */
+type Kept = Meeting & { present?: string };
+export const MAX_PRESENT = 500;
+/** That line in what is kept: plain text, never longer than the field takes. */
+export function presentIn(raw: string | null | undefined): string {
+  try {
+    const line = raw ? (JSON.parse(raw) as { present?: unknown } | null)?.present : undefined;
+    return typeof line === "string" ? line.replace(INVISIBLE, "").slice(0, MAX_PRESENT) : "";
+  } catch {
+    return "";
+  }
+}
+/** Keeps the line with the meeting under `key`; with the meeting gone (dismissed in another tab) there is nothing to keep it with. */
+export function keepPresent(key: string, line: string): void {
+  const raw = keptMeetings.get()[key];
+  if (raw) store(key, JSON.stringify({ ...(JSON.parse(raw) as Kept), present: line }));
+}
+
+/** The minutes as copied: the line under the heading, as it was typed, before the items. */
+export const withPresent = (minutes: string, line: string): string => {
+  const [heading, ...items] = minutes.split("\n");
+  return [heading, ...(line.trim() ? [line.trim()] : []), ...items].join("\n");
+};
+
+export function keepMeeting(key: string, m: Kept | null): void {
+  const was = keptMeetings.get()[key];
+  if (keptItem(was) !== itemOf(m)) echoMeeting(key, itemOf(m));
+  // A new meeting brings its own, empty; any other change of this one keeps what was typed.
+  store(key, m && JSON.stringify({ ...m, present: m.present ?? presentIn(was) }));
+}
+
+function store(key: string, raw: string | null): void {
   hold(key, raw);
   unstored.delete(key);
   try {
@@ -106,7 +137,16 @@ export function keepMeeting(key: string, m: Meeting | null): void {
   }
 }
 
-export function newMeeting(set: SetSnapshot, today: string): Meeting {
-  const items = agendaOf(set, today, snapshot.get() ?? undefined);
-  return { since: lastEvent(set), items, cur: items[0] ?? null, day: today };
+/** A meeting begun now, at `item` where it was started on one. */
+export function newMeeting(set: SetSnapshot, today: string, item?: string): Meeting & { present: string } {
+  const agenda = agendaOf(set, today, snapshot.get() ?? undefined);
+  const at = item !== undefined && set.proposals.some((p) => p.id === item) ? item : undefined;
+  const items = at === undefined ? agenda : withItem(set, agenda, at);
+  return { since: lastEvent(set), items, cur: at ?? items[0] ?? null, day: today, present: "" };
 }
+
+/** The item before the committee, as this page last knew it: for the marks on the list and on its page. */
+export const itemNow = atom<{ set: string; item: string } | null>(null);
+
+/** The last result recorded between meetings since this page was loaded, for "Same as the last one". Never stored. */
+export const lastResult = atom<LastResult | null>(null);

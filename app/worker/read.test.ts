@@ -1060,6 +1060,23 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
     expect(body[1]!.changes[0]).toMatchObject({ docId: "bylaws", text: "# Bylaws\n\nThree.\n" });
     expect(body[0]!.blanks).toEqual({});
   });
+  it("carries the adopted text a revision was written on once another has replaced it, and not today's", async () => {
+    await twoRevisions();
+    await setVisibility("public");
+    const read = async () =>
+      (await (await handleRead(get(url("set=birthday-party&number=1&from=1&to=2")), deps()))!.json()) as Array<{
+        changes: Array<{ baseSha: string; base?: string }>;
+      }>;
+    expect((await read()).flatMap((x) => x.changes).some((c) => "base" in c)).toBe(false);
+    const first = (await read())[0]!.changes[0]!.baseSha;
+    await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\nOne, newly adopted.\n");
+    const after = await read();
+    expect(after).toHaveLength(2);
+    expect(after.map((x) => x.changes[0])).toEqual([
+      expect.objectContaining({ baseSha: first, base: "# Bylaws\n\nOne.\n" }),
+      expect.objectContaining({ baseSha: first, base: "# Bylaws\n\nOne.\n" }),
+    ]);
+  });
   it("answers an open instance's repeats, an absent revision included, from the edge cache until the record changes", async () => {
     await twoRevisions();
     await setVisibility("public");
@@ -1159,19 +1176,19 @@ describe("GET /api/proposal-wording?revisions=1 (SPEC §5)", () => {
     await addProposal(t.db, { id: "A", number: 1, rev: 4, editor: "Edie Editor", changes: { bylaws: "# Bylaws\n\nFour.\n" } });
     await t.db.prepare("UPDATE proposals SET filed_rev = 2 WHERE id = 'A'").run();
   };
-  it("lists the wording revisions from filing on, never the draft ones", async () => {
+  it("lists every revision from filing on, never the draft ones", async () => {
     await seed();
     await setVisibility("public");
     const res = (await handleRead(get(q), deps()))!;
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-cache");
     const body = (await res.json()) as Array<{ rev: number; by: string }>;
-    expect(body.map((r) => r.rev)).toEqual([2, 4]);
-    expect(body.map((r) => (r as { reason?: string }).reason)).toEqual(["edit", "edit"]);
+    expect(body.map((r) => r.rev)).toEqual([2, 3, 4]);
+    expect(body.map((r) => (r as { same?: true }).same)).toEqual([undefined, true, undefined]);
     expect(JSON.stringify(body)).not.toContain("Draft Dana");
     // A revision above the current one is not part of what readers see.
     await t.db.prepare("UPDATE proposals SET current_rev = 3 WHERE id = 'A'").run();
-    expect(((await (await handleRead(get(q), deps()))!.json()) as Array<{ rev: number }>).map((r) => r.rev)).toEqual([2]);
+    expect(((await (await handleRead(get(q), deps()))!.json()) as Array<{ rev: number }>).map((r) => r.rev)).toEqual([2, 3]);
   });
   it("lists an Update from filing on as its own row, and none from before filing", async () => {
     await seed();
@@ -1181,20 +1198,31 @@ describe("GET /api/proposal-wording?revisions=1 (SPEC §5)", () => {
     const body = (await (await handleRead(get(q), deps()))!.json()) as Array<{ rev: number; reason: string }>;
     expect(body.map((r) => [r.rev, r.reason])).toEqual([
       [2, "edit"],
+      [3, "edit"],
       [4, "edit"],
       [5, "rebase"],
     ]);
+  });
+  it("gives the title before a new one, and none from before filing", async () => {
+    await seed();
+    await setVisibility("public");
+    await t.db.prepare("UPDATE proposal_revisions SET title = 'Draft title' WHERE rev = 1").run();
+    await t.db.prepare("UPDATE proposal_revisions SET title = 'Newer' WHERE rev = 4").run();
+    const text = await (await handleRead(get(q), deps()))!.text();
+    const filed = (await t.db.prepare("SELECT title FROM proposal_revisions WHERE rev = 3").first<{ title: string }>())!.title;
+    expect((JSON.parse(text) as Array<{ was?: string }>).map((r) => r.was)).toEqual([undefined, undefined, filed]);
+    expect(text).not.toContain("Draft title");
   });
   it("names no one to an anonymous reader of a redacted instance, and needs a listed member on a private one", async () => {
     await seed();
     await setVisibility("redacted");
     const anon = (await (await handleRead(get(q), deps()))!.json()) as Array<{ by: string }>;
-    expect(anon.map((r) => r.by)).toEqual(["Committee member", "Committee member"]);
+    expect(new Set(anon.map((r) => r.by))).toEqual(new Set(["Committee member"]));
     await setVisibility("private");
     expect((await handleRead(get(q), deps()))!.status).toBe(401);
     await join();
     const member = (await (await handleRead(get(q, ME), deps()))!.json()) as Array<{ by: string }>;
-    expect(member.map((r) => r.by)).toEqual(["Edie Editor", "Edie Editor"]);
+    expect(new Set(member.map((r) => r.by))).toEqual(new Set(["Edie Editor"]));
   });
   it("refuses a malformed question with 400 and an unknown proposal with 404", async () => {
     await seed();

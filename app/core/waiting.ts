@@ -1,15 +1,20 @@
 // The lines above the text: what someone else put to this person, and what changed since their last visit (SPEC §9, §10). Pure.
 import { changesIn } from "./docLabel";
-import { isDecided } from "./decision";
-import { effectiveText } from "./edit/draft";
+import { isDecided, standingDecision } from "./decision";
+import { effectiveText, ownParent } from "./edit/draft";
 import { drawnProposals, listed } from "./edit/inline";
 import { suggestionStands } from "./edit/suggestionTarget";
 import { namesReader } from "./mentions";
-import type { IdeaSummary, SuggestionWords, WordingSuggestion } from "./passageIdeas";
+import { splitlines } from "./merge/merge";
+import { articlesTouched, subUnitOf } from "./compute";
+import { fmtDate } from "./format";
+import { foldedTitle, type IdeaSummary, type SuggestionWords, type WordingSuggestion } from "./passageIdeas";
+import { editable, updatable } from "./proposalActions";
 import { lastAssignment, lastWithdrawal, updatedSince, wentWith, type Seen } from "./proposalActivity";
-import { foldState, heldOver } from "./proposalView";
+import { foldState, heldOver, inParent, placeCite } from "./proposalView";
 import { ANONYMOUS } from "./redact";
-import type { SetSnapshot, SnapProposal } from "./snapshot";
+import { underDecidedAgainst } from "./select";
+import type { SetSnapshot, SnapComment, SnapProposal } from "./snapshot";
 
 export type Waiting =
   | { kind: "mention"; proposal: string; comment: number; by: string }
@@ -36,6 +41,20 @@ type SuggestionRow = {
   author?: string;
 };
 
+/** When nothing more was to be done about it: the decision that stands, or how it closed. Null while it is before the committee. */
+function settledAt(set: SetSnapshot, p: SnapProposal): string | null {
+  if (p.state === "open") return isDecided(set, p) ? (standingDecision(set, p)?.date ?? "") : null;
+  const last = p.stateHistory.findLast((e) => e.event === "withdraw" || e.event === "fold" || e.event === "cycle-closed");
+  return last?.recordedAt ?? last?.date ?? "";
+}
+
+/**
+ * Whether the reader wrote this comment. `own`: the ids the Worker says are theirs (by fingerprint), read with their private activity, which
+ * may be older than the comment. The name tells as well, except where names are hidden and every author reads the same.
+ */
+export const isOwnComment = (c: Pick<SnapComment, "id" | "by">, name: string | undefined, own?: ReadonlySet<number>): boolean =>
+  (c.id !== undefined && own?.has(c.id) === true) || (c.by === name && c.by !== ANONYMOUS);
+
 export function waitingFor(
   set: SetSnapshot,
   who: { name: string; role: string | undefined },
@@ -45,20 +64,24 @@ export function waitingFor(
   today: string,
   suggestions: readonly SuggestionRow[] = [],
   left: (number: number) => readonly (string | number)[] | undefined = () => undefined,
+  own?: ReadonlySet<number>,
 ): Waiting[] {
   const out: Waiting[] = [];
+  const mine = (c: SnapComment) => isOwnComment(c, who.name, own);
   for (const p of set.proposals) {
-    if (p.state !== "open" || isDecided(set, p)) continue;
+    // A decision answers what was asked before it; what is written after it, on a closed proposal too, still names somebody.
+    const settled = settledAt(set, p);
     const done = new Set(seen.mentions(p.number));
     // Commenting there answers whatever came before it (SPEC §9).
-    const answered = Math.max(0, ...p.comments.map((c) => (c.by === who.name && c.withdrawnAt === undefined ? (c.id ?? 0) : 0)));
+    const answered = Math.max(0, ...p.comments.map((c) => (mine(c) && c.withdrawnAt === undefined ? (c.id ?? 0) : 0)));
     for (const c of p.comments)
       if (
         c.id !== undefined &&
         c.id > answered &&
         !done.has(c.id) &&
         c.withdrawnAt === undefined &&
-        c.by !== who.name &&
+        !mine(c) &&
+        (settled === null || c.createdAt >= settled) &&
         namesReader(c.body, who, people)
       )
         out.push({ kind: "mention", proposal: p.id, comment: c.id, by: c.by });
@@ -111,7 +134,138 @@ export function waitingFor(
   return out;
 }
 
-/** The proposals the text shows that changed since this browser last opened them, or were filed after `newest` and not opened yet. */
+/**
+ * A row of "Waiting for you" (SPEC §9): `waitingFor`'s, and what waits on the state of the reader's own proposals or, for a chair, on
+ * proposals without an author and comments on the adopted text. `due`: more than three held-over items come due, as one row.
+ */
+export type WaitingRow =
+  | Waiting
+  | { kind: "earlier-text" | "no-longer-fits" | "no-author"; proposal: string }
+  | { kind: "due"; count: number }
+  | { kind: "comment"; ideaId: string; title: string; by: string; at: string; place: string };
+
+/** A title in quotation marks: those it has itself become single ones. */
+const quoted = (title: string): string => `“${foldedTitle(title).replace(/[“"]([^“”"]*)[”"]/g, "‘$1’")}”`;
+
+/** Where on today's text an adopted-text comment stands ("Rule 2.2"), or its own first words where that cannot be told. */
+export function ideaPlaceWords(set: SetSnapshot, idea: Pick<IdeaSummary, "anchor" | "title">): string {
+  const doc = set.documents.find((d) => d.id === idea.anchor.docId);
+  const { start, end, sha } = idea.anchor;
+  const unit = subUnitOf(set.config.documents.find((d) => d.id === idea.anchor.docId)?.structure);
+  const [at] = doc && doc.base.sha === sha ? articlesTouched(splitlines(doc.base.text), [[start, end, []]], unit) : [];
+  return (at && placeCite(at)) || quoted(idea.title);
+}
+
+/** A question or remark on the adopted text by somebody else, open and not wording to file. */
+export const isRemark = (i: IdeaSummary, name: string): boolean =>
+  !i.mine && i.author !== name && !i.filed && !i.resolvedAt && !i.changes?.length && !i.worded;
+
+/** What of `p`, its reader's own, keeps it from going on: only while its author can do something about it. */
+function ownBehind(set: SetSnapshot, p: SnapProposal): "earlier-text" | "no-longer-fits" | undefined {
+  if (inParent(set, p)) return undefined;
+  if (updatable(set, p)) return "earlier-text";
+  return p.behind?.result === "conflict" && editable(set, p) && !underDecidedAgainst(set, p) ? "no-longer-fits" : undefined;
+}
+
+export function waitingRows(
+  set: SetSnapshot,
+  who: { name: string; role: string | undefined },
+  read: {
+    people: readonly { name: string; role?: string }[];
+    /** The open document's adopted-text comments, placed on today's text where they can be. */
+    ideas: readonly IdeaSummary[];
+    seen: Parameters<typeof waitingFor>[4];
+    /** The reader's own day, YYYY-MM-DD. */
+    today: string;
+    suggestions?: readonly SuggestionRow[];
+    left?: (number: number) => readonly (string | number)[] | undefined;
+    /** Numbers of the open proposals with no author on the committee, which only the Worker can tell. */
+    authorless?: ReadonlySet<number> | undefined;
+    /** Ids of the reader's own comments, as the Worker tells them. */
+    ownComments?: ReadonlySet<number> | undefined;
+  },
+): WaitingRow[] {
+  const { people, ideas, seen, today, suggestions, left, authorless, ownComments } = read;
+  const base = waitingFor(set, who, people, ideas, seen, today, suggestions, left, ownComments);
+  const due = base.filter((w) => w.kind === "held-over-due").length;
+  const at = base.findIndex((w) => w.kind === "held-over-due");
+  const rows: WaitingRow[] =
+    due > 3
+      ? base.flatMap((w, i): WaitingRow[] => (w.kind !== "held-over-due" ? [w] : i === at ? [{ kind: "due", count: due }] : []))
+      : base;
+  // Where names are hidden the reader's own are not told apart.
+  const own = set.proposals.flatMap((p): WaitingRow[] => {
+    const kind = p.author === who.name && (who.role === "member" || who.role === "chair") ? ownBehind(set, p) : undefined;
+    return kind ? [{ kind, proposal: p.id }] : [];
+  });
+  if (who.role !== "chair") return [...rows, ...own];
+  const named = new Set(rows.flatMap((w) => ("ideaId" in w ? [w.ideaId] : [])));
+  return [
+    ...rows,
+    ...own,
+    ...set.proposals
+      .filter((p) => authorless?.has(p.number) && p.state === "open" && !p.minorityReport && !isDecided(set, p) && !inParent(set, p))
+      .map((p): WaitingRow => ({ kind: "no-author", proposal: p.id })),
+    ...ideas
+      .filter((i) => isRemark(i, who.name) && !i.replyCount && !named.has(i.ideaId) && i.at > (seen.ideas[i.ideaId] ?? ""))
+      .map((i): WaitingRow => ({
+        kind: "comment",
+        ideaId: i.ideaId,
+        title: i.title,
+        by: i.author,
+        at: i.at,
+        place: ideaPlaceWords(set, i),
+      })),
+  ];
+}
+
+/** The words of a row. */
+export function waitingLine(set: SetSnapshot, who: { name: string }, w: WaitingRow): string {
+  if (w.kind === "mention") return `${w.by} named you in a comment on #${w.proposal}`;
+  if (w.kind === "idea-mention") return `${w.by} named you in a comment on ${quoted(w.title)}`;
+  if (w.kind === "unfiled") return `${w.by} suggested wording for ${quoted(w.title)}`;
+  if (w.kind === "comment") return `${w.by} commented on ${w.place}`;
+  if (w.kind === "due") return `${w.count} held-over items are due`;
+  const p = set.proposals.find((x) => x.id === w.proposal);
+  const id = `#${w.proposal}`;
+  const onto = p?.behind && p.behind.onto !== "adopted" ? `#${p.behind.onto}` : "the adopted text";
+  switch (w.kind) {
+    case "suggestion":
+      return `${w.by === who.name ? "You" : w.by} suggested a change to ${p?.author === who.name ? "your " : ""}${id}`;
+    // The row does not say who declined: the author or the chair could have.
+    case "declined":
+      return `Your suggestion on ${id} was declined`;
+    case "filed":
+      return `Your idea was filed as ${id}`;
+    case "amendment-gone":
+      return `Your amendment ${id} was withdrawn with #${w.parent}`;
+    case "suggestion-gone":
+      return `${id} was withdrawn with your suggestion on it`;
+    case "vote-open":
+      return `${id}: the vote is open`;
+    case "held-over-due":
+      return `${id} is due: held over to ${fmtDate((p && heldOver(set, p)?.to) ?? "")}`;
+    case "earlier-text":
+      return `${id} is on an earlier text`;
+    case "no-longer-fits":
+      return `${id} no longer fits ${onto}`;
+    case "no-author":
+      return `${id} has no author on the committee`;
+    case "not-folded":
+      return `${id} is adopted and not yet folded into #${p && ownParent(set, p)?.id}`;
+  }
+}
+
+/** The state "Yours" says beside one's own proposal, in the words of "Waiting for you"; undefined where there is nothing to say. */
+export function ownTag(set: SetSnapshot, p: SnapProposal): string | undefined {
+  if (p.state === "withdrawn") return "withdrawn";
+  const parent = inParent(set, p);
+  if (parent) return `in #${parent}`;
+  const kind = ownBehind(set, p);
+  return kind && { "earlier-text": "earlier text", "no-longer-fits": "no longer fits" }[kind];
+}
+
+/** The proposals the text shows that changed since this browser last saw them, or were filed after `newest` and not opened yet. */
 export function updatedProposals(
   set: SetSnapshot,
   docId: string,
@@ -204,10 +358,16 @@ export function withdrawWarning(id: string, amendments: readonly string[], sugge
   return parts.length ? `Withdrawing #${id} also ${parts.join(" and ")}.` : null;
 }
 
-/** A row of "Yours" for someone who cannot propose: a suggestion they made and what became of it (SPEC §9). */
+/** A row of "Yours": a suggestion the reader made and what became of it (SPEC §9). */
 export type OwnSuggestion = { key: string; to: { proposal: string } | { ideaId: string }; title: string; outcome: string };
 
-export function ownSuggestions(set: SetSnapshot, suggestions: readonly SuggestionRow[], ideas: readonly IdeaSummary[]): OwnSuggestion[] {
+/** `openOnly`: for someone who can propose, whose list is their proposals: only what still waits for an answer. */
+export function ownSuggestions(
+  set: SetSnapshot,
+  suggestions: readonly SuggestionRow[],
+  ideas: readonly IdeaSummary[],
+  openOnly = false,
+): OwnSuggestion[] {
   const out: OwnSuggestion[] = [];
   const byNumber = new Map(set.proposals.map((p) => [p.number, p]));
   for (const s of suggestions) {
@@ -228,7 +388,8 @@ export function ownSuggestions(set: SetSnapshot, suggestions: readonly Suggestio
             : p.state !== "open" || isDecided(set, p)
               ? `closed with #${p.id}`
               : "open";
-    out.push({ key: s.suggestionId, to: { proposal: p.id }, title: `#${p.id} ${p.title}`, outcome });
+    // Not its title: the proposal is somebody else's, and what became of the suggestion is not what became of it.
+    out.push({ key: s.suggestionId, to: { proposal: p.id }, title: `Your suggested wording on #${p.id}`, outcome });
   }
   // Wording sent from the adopted text is an idea until someone files it: filed, it is a proposal.
   for (const i of ideas) {
@@ -244,5 +405,5 @@ export function ownSuggestions(set: SetSnapshot, suggestions: readonly Suggestio
     } else if (i.mine && (i.changes?.length || i.worded))
       out.push({ key: i.ideaId, to: { ideaId: i.ideaId }, title: i.title, outcome: i.resolvedAt ? "resolved" : "open" });
   }
-  return out;
+  return openOnly ? out.filter((s) => s.outcome === "open") : out;
 }

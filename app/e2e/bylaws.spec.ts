@@ -81,7 +81,8 @@ test("the body skips the front matter and the title line", async ({ page }) => {
   const file = await saved;
   expect(file.suggestedFilename()).toBe("bylaws.md");
   expect(readFileSync((await file.path())!, "utf8")).toMatch(/^---\n[\s\S]*adopted: 2025-04-12[\s\S]*\n# /);
-  await expect(page.getByText("The Birthday Party Bylaws", { exact: true })).toHaveCount(1);
+  await expect(page.locator("main").getByRole("heading", { name: "The Birthday Party Bylaws", exact: true })).toHaveCount(1);
+  await expect(page.locator(".doc").getByText("The Birthday Party Bylaws", { exact: true })).toHaveCount(0);
 });
 
 test("printing adopted text identifies the edition and leaves out editing controls", async ({ page }) => {
@@ -169,7 +170,8 @@ test("a selection across sentences opens the whole paragraph they flow in", asyn
   await expect(editor(page).getByLabel("Your wording")).toHaveValue(/of the Executive Committee\. A quorum of the Executive Committee/);
 });
 
-test("signed out, a selection offers Change this and Comment", async ({ page }) => {
+test("a selection offers Change this and Comment", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   const menu = page.locator(".selection-menu");
@@ -209,7 +211,10 @@ test("document switch: a segmented control for two documents", async ({ page }) 
 test("document switch: an unknown document shows the first", async ({ page }) => {
   await page.goto("/#/lp-national/text/nope");
   await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party Bylaws" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Libertarian Party Bylaws" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".doc-switch").getByRole("button", { name: "Libertarian Party Bylaws" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 test("document switch: a select for five documents", async ({ page }) => {
@@ -458,6 +463,7 @@ test("selection followed by navigation leaves no popover callback error", async 
 for (const width of [390, 1440]) {
   test(`selection menu stays in viewport and dismisses on scroll and resize at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
+    await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
     await page.goto("/#/birthday-party/text");
     const line = page.getByText("A quorum of the Executive Committee is one-fourth of its members.", { exact: true });
     await line.scrollIntoViewIfNeeded();

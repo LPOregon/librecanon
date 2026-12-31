@@ -138,3 +138,47 @@ export function shownUnits(
   });
   return units;
 }
+
+/**
+ * The block an adopted-text comment on `line` is drawn under (its first line): the paragraph that holds the line. One on a heading goes
+ * under the paragraph the heading opens, never between the two, and stays with a heading that has none.
+ */
+export function cardPlace(blocks: TextBlock[], line: number): number | undefined {
+  const start = (b: TextBlock) => (b.kind === "heading" ? b.line : b.start);
+  const at = Math.max(
+    0,
+    blocks.findLastIndex((b) => start(b) <= line),
+  );
+  const [on, next] = [blocks[at], blocks[at + 1]];
+  if (!on) return undefined;
+  return start(on.kind === "heading" && next?.kind === "para" ? next : on);
+}
+
+type Shown = { base: readonly [number, number] } & (
+  { kind: "edit"; lines: string[]; from: string[] } | { kind: "conflict"; sides: { id: string; lines: string[] }[] }
+);
+
+/**
+ * Where a unit ends in whole sections added after its last block: the line they are added at, and the ids of the proposals that change
+ * something of the unit before it. The added ones are drawn in a row of their own, so their notes stand beside the new heading and not
+ * beside the paragraph above it.
+ */
+export function addedAt(
+  blocks: TextBlock[],
+  unit: ShownUnit,
+  hunks: readonly { segments: readonly Shown[] }[],
+): { at: number; before: ReadonlySet<string> } | null {
+  const last = blocks[unit.last];
+  if (!last) return null;
+  const end = last.kind === "heading" ? last.line + 1 : last.start + last.lines.length;
+  const segments = unit.hunks.flatMap((x) => hunks[x]!.segments);
+  const opens = (lines: string[]) => HEADING.test(lines.find((l) => l.trim()) ?? "");
+  const adds = (s: Shown) =>
+    s.base[0] === s.base[1] && s.base[0] >= end && (s.kind === "edit" ? opens(s.lines) : s.sides.every((side) => opens(side.lines)));
+  const at = segments.find(adds)?.base[0];
+  if (at === undefined || segments.some((s) => (adds(s) ? s.base[0] !== at : s.base[1] > at))) return null;
+  const rest = segments.filter((s) => !adds(s));
+  // Words added at that very line are drawn in the same row as the section.
+  if (rest.some((s) => s.base[0] === at)) return null;
+  return { at, before: new Set(rest.flatMap((s) => (s.kind === "edit" ? s.from : s.sides.map((side) => side.id)))) };
+}

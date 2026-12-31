@@ -11,6 +11,14 @@ export const VISIBILITY = ["private", "redacted", "public"] as const;
 /** How open a visibility is: a save or a restore to a higher rank opens the record, which needs the admin's explicit word (SPEC §15). */
 export const visibilityRank = (v: string) => VISIBILITY.indexOf(v as (typeof VISIBILITY)[number]);
 
+/** What the tick that opens the site says, by what it is now: a private one has shown nothing yet, a redacted one everything but the names. */
+export const OPENING = {
+  private:
+    "Everything already written here becomes readable by anyone: proposals, comments on them, decision notes. This cannot be taken back: copies and caches may keep it. Comments on the adopted text stay with the committee.",
+  redacted:
+    "The names on everything already written here become readable by anyone. This cannot be taken back: copies and caches may keep them.",
+} as const;
+
 /** SPEC.md §11: lowercase, any run of other characters becomes `-`, none at either end (an edition's slug starts with it, §18). */
 export function cycleSlug(cycle: string): string {
   return cycle

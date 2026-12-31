@@ -19,6 +19,8 @@
     subUnitOf,
     wordDelta,
   } from "../../core/compute";
+  import { arrivalWords, noLongerFits } from "../../core/listWords";
+  import { inParent, inParentChip } from "../../core/proposalView";
   import { textBlocks, tocOf } from "../../core/outline";
   import { splitlines, type Edit } from "../../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -377,7 +379,8 @@
     readInto.set(null);
     if (read?.set !== set.id) return;
     arrivalSel = JSON.stringify(sel);
-    void tick().then(() => (arrival = `Showing ${listed(read.ids)} in the combined text. It is now your selection.`));
+    // One that no longer fits is not showing: that is said instead.
+    void tick().then(() => (arrival = arrivalWords(read.ids, conflictedIds)));
   });
   $effect(() => {
     if (arrival && JSON.stringify(sel) !== arrivalSel) arrival = "";
@@ -620,7 +623,11 @@
   };
   const copyText = () => {
     if (mergedReason) return;
-    const text = docs.map((d) => plainText(docTitle(set, d.def.id), d.merged!, blankDefs(set.proposals, mergeIds, d.def.id))).join("\n\n");
+    // The pasted text says what it is, as the Markdown file does (SPEC §8).
+    const text = [
+      illustrationNotice,
+      ...docs.map((d) => plainText(docTitle(set, d.def.id), d.merged!, blankDefs(set.proposals, mergeIds, d.def.id))),
+    ].join("\n\n");
     void copy(text, "Text copied.", "Couldn’t copy the text.");
   };
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
@@ -631,6 +638,7 @@
   {@const off = !selectableIds(set, [p.id]).length}
   {@const b = isWithdrawn(p) ? undefined : behindOf(p)}
   {@const rowStatus = isWithdrawn(p) ? "Withdrawn" : w ? "Withdrawn ancestor" : (statusLabel.get(p.status) ?? p.status)}
+  {@const takenBy = inParent(set, p)}
   <li class="row is-compact" class:is-withdrawn={w}>
     <label class="check-cell">
       <input
@@ -647,8 +655,9 @@
     <span class="title" title={p.title}>{p.title}</span>
     <span class="meta">
       {#if selected && p.condition}<DependsLine {set} line={p.condition} />{/if}
-      {rowStatus}{#if b}
-        <BehindBadge short onto={b.onto} result={b.result} />{/if}
+      {#if takenBy}<span class="chip">{inParentChip(takenBy)}</span>
+      {:else}{rowStatus}{#if b}
+          <BehindBadge short onto={b.onto} result={b.result} />{/if}{/if}
     </span>
   </li>
 {/snippet}
@@ -675,10 +684,7 @@
   {/each}
   {#if conflictedIds.length > 0}
     <p class="notice">
-      {listed(conflictedIds)}
-      {conflictedIds.length === 1
-        ? "no longer fits the adopted text. Its author or the chair updates it before it can be combined."
-        : "no longer fit the adopted text. Their authors or the chair update them before they can be combined."}
+      {noLongerFits(conflictedIds)}
     </p>
   {/if}
   {#each altWarnings as w, i (i)}
@@ -696,13 +702,7 @@
 {/snippet}
 
 {#snippet railBody()}
-  {@const hasFoot =
-    !!rule.primary ||
-    effIds.length > 0 ||
-    withdrawnNote.length > 0 ||
-    conflictedIds.length > 0 ||
-    altWarnings.length > 0 ||
-    citationsPaused}
+  {@const hasFoot = effIds.length > 0 || withdrawnNote.length > 0 || conflictedIds.length > 0 || altWarnings.length > 0 || citationsPaused}
   <div class="rail-body">
     <div class="rail-list">
       {#if effIds.length > 0}
@@ -750,7 +750,7 @@
     </div>
     {#if hasFoot}
       <div class="rail-foot">
-        {#if worst && rule.primary}
+        {#if worst && rule.primary && effIds.length > 0}
           <div class="label"><span>Vote needed to adopt</span></div>
           {#if ruleFor}<p class="meta">For the changes to {ruleFor}</p>{/if}
           {#if rule.secondary}
@@ -880,13 +880,13 @@
   {#if edit}<Editor {set} open={edit} inPlace onClose={closeEditor} onCoverage={(_, range) => (coverage = range)} />{/if}
 {/snippet}
 
-<main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
+<main class:is-present={present}>
   <!-- prettier-ignore -->
   <style>
 {PRINT_CSS}
   </style>
   <RecoveryBar />
-  {#if !edit}<EditPopover {set} sourceIds={cur.ids} resolve={passageActions} />{/if}
+  {#if !edit}<EditPopover resolve={passageActions} />{/if}
   {#if edit?.parent}<Editor {set} parent={edit.parent} open={edit} onClose={closeEditor} />{/if}
   <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
   {#if !present}<p class="meta what-if">{illustrationNotice}</p>{/if}
@@ -981,6 +981,55 @@
   /* "Select all" starts where the rows start, not centred over them. */
   .actions {
     justify-items: start;
+  }
+  /* The rail is narrow: a long button wraps rather than being cut off. */
+  .actions > .btn {
+    justify-content: flex-start;
+    padding-block: var(--s-2);
+    text-align: start;
+    white-space: normal;
+    line-height: 1.3;
+  }
+  /* A chip of two lines keeps them inside its border. */
+  .row > .meta > :global(.chip) {
+    height: auto;
+    min-height: var(--chip-h);
+    padding-block: var(--s-1);
+    white-space: normal;
+    line-height: 1.3;
+  }
+  /* Present (SPEC §8): the text large, no top bar, and the width used. */
+  @media screen {
+    main.is-present {
+      --present: 1.4;
+    }
+    main.is-present section {
+      max-width: calc(var(--measure) * 1.25);
+      margin-inline: auto;
+      font: 400 calc(var(--t-read) * var(--present)) / 1.6 var(--serif);
+    }
+    main.is-present section :global(.doc) {
+      font-size: inherit;
+      --text-width: calc(var(--measure) * 1.25);
+    }
+    main.is-present :global(.conflict) {
+      max-width: var(--text-width);
+    }
+    main.is-present :global(.conflict .version > .text) {
+      font-size: calc(var(--t-read) * var(--present));
+    }
+    main.is-present :global(:is(h2, .doc h2)) {
+      font-size: calc(var(--t-title) * var(--present));
+    }
+    main.is-present :global(.doc h3) {
+      font-size: calc(var(--t-read) * var(--present));
+    }
+  }
+  :global(body:has(main.is-present) .app-bar) {
+    display: none;
+  }
+  :global(body:has(main.is-present)) {
+    padding-bottom: 0;
   }
   .print-warning {
     display: none;

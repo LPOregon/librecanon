@@ -5,9 +5,10 @@
   import { markActivity } from "../../core/proposalActivity";
   import { editsOf } from "../../core/merge/difflib";
   import { splitlines } from "../../core/merge/merge";
-  import { publicRead } from "../../core/sample";
+  import { heldText, loadFiled } from "../../core/filedWording";
   import { session } from "../../core/session";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
+  import { wordingChanges, type WordingChange } from "../../core/wordingChange";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
 
@@ -28,7 +29,7 @@
   let reading = $state(false);
   let from = $state(0);
   let to = $state(0);
-  let docs = $state<{ id: string; before: string[]; after: string[] }[]>([]);
+  let docs = $state.raw<WordingChange[]>([]);
   let blanksChanged = $state(false);
   let failure = $state<"denied" | "read">();
   let returnTo: HTMLElement | null = null;
@@ -63,37 +64,15 @@
     failure = undefined;
     blanksChanged = false;
     docs = [];
-    const params = new URLSearchParams({ set: set.id, number: String(proposal.number), from: String(from), to: String(to) });
     try {
-      const response = await fetch(publicRead(`/api/proposal-wording?${params}`), {
-        cache: "no-store",
-        redirect: "manual",
-        signal: AbortSignal.timeout(15000),
-      });
+      const got = await loadFiled(set.id, proposal.number, from, to);
       if (!live()) return;
-      if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
+      if (got === "denied") {
         failure = "denied";
         return;
       }
-      if (!response.ok) throw new Error();
-      type Change = { docId: string; baseSha: string; text: string };
-      const [before, after] = (await response.json()) as { changes: Change[]; blanks: unknown }[];
-      if (!before || !after) throw new Error();
-      if (!live()) return;
-      const was = new Map(before.changes.map((change) => [change.docId, change]));
-      const now = new Map(after.changes.map((change) => [change.docId, change]));
-      blanksChanged = JSON.stringify(before.blanks) !== JSON.stringify(after.blanks);
-      for (const id of new Set([...was.keys(), ...now.keys()])) {
-        const old = was.get(id),
-          next = now.get(id);
-        const sha = old?.baseSha ?? next?.baseSha;
-        const document = set.documents.find((doc) => doc.id === id);
-        const base = document?.base.sha === sha ? document?.base.text : sha ? set.baseTexts?.[sha] : undefined;
-        const prior = old?.text ?? base;
-        const updated = next?.text ?? base;
-        if (prior === undefined || updated === undefined) throw new Error();
-        if (prior !== updated) docs.push({ id, before: splitlines(prior), after: splitlines(updated) });
-      }
+      blanksChanged = JSON.stringify(got[0].blanks) !== JSON.stringify(got[1].blanks);
+      docs = wordingChanges(...got, heldText(set));
     } catch {
       if (live()) failure = "read";
     } finally {
@@ -126,20 +105,37 @@
     </p>
     <button type="button" class="btn" onclick={viewCurrent}> View current wording </button>
   {:else}
-    {#each docs as doc (doc.id)}
-      <h3>{titleOf(doc.id)}</h3>
-      <Redline
-        base={doc.before}
-        structure={set.config.documents.find((c) => c.id === doc.id)?.structure}
-        segments={editsOf(doc.before, doc.after).map(([start, end, lines]) => ({ kind: "edit", base: [start, end], lines, from: [] }))}
-        mode="changes-only"
-        blanks={proposal.blanks}
-        titles={{}}
-        literalBlanks
-      />
+    {#each docs as doc (doc.docId)}
+      <h3>{titleOf(doc.docId)}</h3>
+      {#if doc.kind === "unread"}
+        <p>
+          The text under this proposal changed between these two revisions, and the earlier one is not at hand, so they cannot be compared
+          here.
+        </p>
+      {:else if doc.kind === "apart"}
+        <p class="help">The passage itself was changed between these two revisions, so each is shown on the text it was written on.</p>
+        {#each doc.parts as part, i (i)}
+          <p class="label">Revision {i === 0 ? from : to}</p>
+          {@render redline(doc.docId, part.base, part.text)}
+        {/each}
+      {:else}
+        {@render redline(doc.docId, doc.before, doc.after)}
+      {/if}
     {/each}
     {#if blanksChanged}<p>The options for the blanks changed.</p>{/if}
     {#if !docs.length && !blanksChanged}<p>The wording is the same in both revisions.</p>{/if}
     <button type="button" class="btn" onclick={markRead}>Mark wording read</button>
   {/if}
 </Sheet>
+{#snippet redline(docId: string, before: string, after: string)}
+  {@const base = splitlines(before)}
+  <Redline
+    {base}
+    structure={set.config.documents.find((c) => c.id === docId)?.structure}
+    segments={editsOf(base, splitlines(after)).map(([start, end, lines]) => ({ kind: "edit", base: [start, end], lines, from: [] }))}
+    mode="changes-only"
+    blanks={proposal.blanks}
+    titles={{}}
+    literalBlanks
+  />
+{/snippet}

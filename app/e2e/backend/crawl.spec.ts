@@ -333,7 +333,9 @@ async function filterRows(page: Page, role: Role): Promise<FilterSeen[]> {
             role,
             filter,
             header:
-              [...document.querySelectorAll("main p")].map((p) => p.textContent!.trim()).find((t) => /^\d+ proposals?\b/.test(t)) ?? "",
+              [...document.querySelectorAll("main p")]
+                .map((p) => p.textContent!.trim())
+                .find((t) => /^\d+ (of \d+ )?proposals?\b/.test(t)) ?? "",
             rows: rows.length,
             recommended: rows.filter((r) => [...r.querySelectorAll(".chip")].some((c) => /^Recommended/.test(c.textContent!.trim())))
               .length,
@@ -531,9 +533,13 @@ test.beforeAll(async ({ browser, request }) => {
       for (const id of ids) {
         await go(page, `${SET}/p/${id}`);
         await expect(page.locator(".proposal-title .id", { hasText: new RegExp(`^#${id.replace(/\./g, "\\.")}$`) })).toBeVisible();
-        // A report that asks for no change has no wording to switch between (SPEC §5): it is read once.
+        // A report that asks for no change has no wording to switch between, nor has one whose words the text or its parent has (SPEC §5): it
+        // is read once, and says which it is.
         const worded = (await page.locator("input[name='wording-view']").count()) > 0;
-        if (!worded) await expect(page.locator("main")).toContainText("The signers ask that the text stay as it is.");
+        if (!worded)
+          await expect(page.locator("main")).toContainText(
+            /The signers ask that the text stay as it is\.|Its wording is the same as #\S+’s\.|This is in the adopted text now\./,
+          );
         for (const view of worded ? ["Proposed wording", "Redline"] : ["Proposed wording"]) {
           if (worded) await pick(page, view);
           seen.push(await capture(page, role, `Proposal #${id} · ${view}`));
@@ -714,7 +720,8 @@ rule("3 · the header counts equal the rows under the current filter", undefined
   const bad = filters.flatMap((f) => {
     expect(f.header, `${where({ role: f.role, screen: f.filter })} header`).not.toBe("");
     const got = {
-      rows: num(/(\d+) proposals?/, f.header) + num(/(\d+) amendments?/, f.header), // amendments are rows too, counted apart
+      // Under a search the first number is the rows ("5 of 27 proposals …"); else amendments are rows too, counted apart.
+      rows: /^\d+ of/.test(f.header) ? num(/^(\d+) of/, f.header) : num(/(\d+) proposals?/, f.header) + num(/(\d+) amendments?/, f.header),
       recommended: num(/(\d+) recommended/, f.header),
       conflicted: num(/(\d+) in conflict/, f.header),
     };
@@ -796,11 +803,13 @@ rule("7a · the status chip says the vote is open, else agrees with the latest h
     const latest = s.timelines.find((t) => t.label === "History")?.items.at(-1);
     if (!latest) return [];
     checked++;
-    if (voting.has(s.screen.match(/^Proposal #(\S+)/)![1]!))
-      return s.chip.startsWith("Vote open") ? [] : [`${where(s)}: chip "${s.chip}" but its vote is open`];
-    // A closed year's chip says whose decision it was ("Committee: Recommended"); the History entry does not.
+    const id = s.screen.match(/^Proposal #(\S+)/)![1]!;
+    // A closed proposal's chip is its outcome, or there is none; the committee's decision is a plain line beside it (SPEC §19).
+    if (proposals.find((p) => p.id === id)?.state === "closed")
+      return s.chip.startsWith("Committee: ") ? [`${where(s)}: chip "${s.chip}" on a closed proposal`] : [];
+    if (voting.has(id)) return s.chip.startsWith("Vote open") ? [] : [`${where(s)}: chip "${s.chip}" but its vote is open`];
     if (!s.chip) return [`${where(s)}: no status chip`];
-    const chip = s.chip.replace(/^Committee: /, "");
+    const chip = s.chip;
     // A reopened decision stands no longer: the chip shows where the proposal is now (open again, withdrawn), never a decision.
     const agrees = latest.head.startsWith("Reopened")
       ? !statuses.some((d) => d.decided && chip.startsWith(d.label))

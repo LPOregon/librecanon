@@ -4,15 +4,14 @@ import { mannerText, placementOf, standingDecision } from "./decision";
 import { cycleSlug } from "./admin";
 import { editionOutput, type EditionView } from "./editionOutput";
 import { isNoChange } from "./minority";
-import { applyEdits, ownParent } from "./edit/draft";
-import { parentIncludes, recommendedInText, unreadWording, shownCarried, STATE_WORDS } from "./proposalView";
+import { recommendedInText, unreadWording, shownCarried, STATE_WORDS, takenInto, takenNote } from "./proposalView";
 import { standingOf } from "./report";
 import { decidedAgainst } from "./select";
 import { sha256Hex } from "./hash";
 import { fmtDate } from "./format";
 import { block, inline, passageText } from "./interim";
 import { editsOf } from "./merge/difflib";
-import { rebase, splitlines } from "./merge/merge";
+import { splitlines } from "./merge/merge";
 import { storeZipBlobs } from "./zip";
 import { encodeBackup, readBackup, type BackupTable } from "./backupFile";
 import { blobOf, type BackupDownload } from "./backupTransfer";
@@ -38,16 +37,8 @@ export type Row = {
 /** `corrected`: the day an admin added or put right the outcome after the close. */
 export type Chosen = { outcome: Outcome; note: string; corrected?: string };
 
-/** The outcome notes offered for each closed or carried row (SPEC §19 step 2); the admin may write another. */
-export const OUTCOME_NOTES = [
-  "Not reached",
-  "Adopted as recommended",
-  "Adopted with changes",
-  "Already in the published text",
-  "Failed",
-] as const;
-/** The longest outcome note (as `withdraw`'s note). */
-export const MAX_NOTE = 500;
+// The outcome notes offered for each closed or carried row (SPEC §19 step 2), and the longest one.
+export { MAX_NOTE, OUTCOME_NOTES } from "./closedYear";
 
 const statusOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 
@@ -58,31 +49,6 @@ function decisionText(set: SetSnapshot, p: SnapProposal): string {
   return d
     ? [label, mannerText(d, statusOf(set, d.status)), d.date && fmtDate(d.date)].filter(Boolean).join(" · ")
     : `${label} (undecided)`;
-}
-
-/** The note of an amendment whose wording is in the proposal it amends (SPEC §19). */
-const takenNote = (parent: string): string => `Its wording was taken into #${parent}.`;
-
-/**
- * The parent whose wording holds everything this amendment changes. The text imported before the close may have moved both off what they were
- * written on: where neither fits it any more, each is read on its own earlier text.
- */
-function takenInto(set: SetSnapshot, p: SnapProposal): string | undefined {
-  const parent = ownParent(set, p);
-  if (!parent) return undefined;
-  if (p.behind?.result === "empty") return parent.id;
-  if (p.behind?.result !== "conflict") return parentIncludes(set, p);
-  const above = parent.behind?.written;
-  const mine = Object.entries(p.behind.written ?? {});
-  const held = mine.every(([doc, w]) => {
-    const theirs = above?.[doc];
-    return (
-      theirs &&
-      rebase(splitlines(w.base), splitlines(applyEdits(theirs.base, theirs.edits)), splitlines(applyEdits(w.base, w.edits))).result ===
-        "empty"
-    );
-  });
-  return mine.length > 0 && held ? parent.id : undefined;
 }
 
 /**
@@ -147,10 +113,6 @@ export function originText(
   return held ? `${from}${note ? (/[.!?]$/.test(note) ? " " : ". ") : ": "}${HELD}${held}”` : from;
 }
 const HELD = "Held over with the reason “";
-
-/** Whether a stored origin is `origin` (`originText` without a hold), or that with the reason of a hold-over after it. */
-export const isOrigin = (stored: unknown, origin: string): boolean =>
-  stored === origin || (typeof stored === "string" && [": ", ". ", " "].some((join) => stored.startsWith(origin + join + HELD)));
 
 /** The note on the old proposal's `cycle-closed` event: the outcome chosen, and for a carried one, what it was carried as. */
 export const closeNote = (note: string, carriedAs?: number | string): string | null =>

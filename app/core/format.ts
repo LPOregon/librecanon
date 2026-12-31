@@ -49,6 +49,21 @@ export function upcomingConvention(
   return { name: conv.name, date: conv.date };
 }
 
+/** A meeting's name inside a sentence: "the Annual Members' Meeting", "the 2099 convention". */
+const theMeeting = (name: string): string => (/^(?:the|an?|our)\s/i.test(name) ? name : `the ${name}`);
+
+/** Where the committee's recommendations go, above the list; "" with no convention ahead. */
+export function goToLine(config: Record<string, unknown>, today?: string): string {
+  const conv = upcomingConvention(config, today);
+  return conv ? `The committee’s recommendations go to ${theMeeting(conv.name)} on ${fmtDate(conv.date)}.` : "";
+}
+
+/** What comes next for a proposal the committee has not decided; "" with no convention ahead. */
+export function nextStepLine(config: Record<string, unknown>, today?: string): string {
+  const conv = upcomingConvention(config, today);
+  return conv ? `Next: the committee decides, then it can go to ${theMeeting(conv.name)} on ${fmtDate(conv.date)}.` : "";
+}
+
 /** Whose record a printed page or download is: organization, set name and the convention it goes to, each only when known and not repeated. */
 export function recordHeader(organization: string | undefined, config: { name: string } & Record<string, unknown>): string {
   const conv = upcomingConvention(config);

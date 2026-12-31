@@ -5,7 +5,7 @@ import { fmtDate } from "./format";
 import { ruleFor, waitingForSigners } from "./minority";
 import { plainLine } from "./outline";
 import { wentWith } from "./proposalActivity";
-import { foldBlock, heldOver, latestRecorded, standingState } from "./proposalView";
+import { foldBlock, heldOver, newestEvent, standingState, takenInto } from "./proposalView";
 import { plainBlanks } from "./redline";
 import type { ConsiderationEntry, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
 
@@ -18,7 +18,7 @@ export const IN_ERROR = "Recorded in error";
 const find = (set: SetSnapshot, id: string) => set.proposals.find((p) => p.id === id);
 const defOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 
-export const lastEvent = (set: SetSnapshot): number => latestRecorded(set, set.proposals)?.id ?? 0;
+export const lastEvent = (set: SetSnapshot): number => newestEvent(set);
 
 const against = (set: SetSnapshot, p: SnapProposal): boolean =>
   isDecided(set, p) && !(p.parentId === undefined ? placedInPackage(set, p) : defOf(set, p.status)?.enables_fold === true);
@@ -32,7 +32,7 @@ const ancestors = (set: SetSnapshot, p: SnapProposal): SnapProposal[] => {
 export const toDecide = (set: SetSnapshot, p: SnapProposal): boolean =>
   p.state === "open" &&
   !isDecided(set, p) &&
-  (p.locked || p.behind?.result !== "empty") &&
+  (p.locked || (p.behind?.result !== "empty" && !takenInto(set, p))) &&
   !ancestors(set, p).some((a) => a.state !== "open" || against(set, a));
 
 /** A minority report short of signers is not yet one, so it is not put to a decision (SPEC §5); one already being voted on stays. */

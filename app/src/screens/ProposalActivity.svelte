@@ -21,7 +21,7 @@
     onOpen?: (section: ActivitySection) => void;
   } = $props();
   const items = $derived([
-    { section: "wording", icon: "text", label: wording === undefined ? "" : `Wording changed · rev ${wording}` },
+    { section: "wording", icon: "text", label: wording === undefined ? "" : "Wording changed" },
     { section: "comments", icon: "comment", label: comments },
     { section: "suggestions", icon: "pencil", label: suggestions },
     { section: "amendments", icon: "branch", label: amendments },

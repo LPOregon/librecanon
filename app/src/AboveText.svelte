@@ -3,43 +3,48 @@
   import { tick, type Snippet } from "svelte";
   import { loadCommittee } from "../core/client";
   import { ownParent } from "../core/edit/draft";
-  import { fmtDate } from "../core/format";
-  import type { SuggestionActivity } from "../core/passageClient";
+  import { coversNews, markAllNews, markNews, markSeen, newsFor, type News } from "../core/news";
+  import type { PrivateActivity } from "../core/passageClient";
   import type { IdeaSummary } from "../core/passageIdeas";
   import { changesIn, otherDocument } from "../core/docLabel";
-  import { activityChanged, markActivity, markIdeaMention, markVisit, readActivity, readIdeaMentions } from "../core/proposalActivity";
-  import { heldOver } from "../core/proposalView";
+  import { activityChanged, markActivity, markIdeaMention, readActivity, readIdeaMentions, readSetMarks } from "../core/proposalActivity";
   import { hashFor } from "../core/route";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
-  import { assignmentLine, assignmentOf, waitingFor, withdrawalLine, type Waiting } from "../core/waiting";
+  import { LIST_VIEW, NEXT_CALL, patchListView } from "../core/state";
+  import { waitingLine, waitingRows, type WaitingRow } from "../core/waiting";
 
   let {
     set,
     who,
     ideas,
-    suggestions,
+    activity,
     unchecked,
     ideasRead,
     owner,
-    updated,
     reach,
+    onUpdate,
+    busy,
     docId,
     children,
   }: {
     set: SetSnapshot;
     who: { name: string; role: string };
+    /** The document's adopted-text comments, placed on today's text where they can be. */
     ideas: readonly IdeaSummary[];
-    /** Suggested wording on open proposals; undefined until it is read. */
-    suggestions: ReadonlyMap<number, readonly SuggestionActivity[]> | undefined;
+    /** Suggested wording on open proposals and what else only this reader is told; undefined until it is read. */
+    activity: PrivateActivity | undefined;
     /** That read failed. */
     unchecked: boolean;
     /** The adopted-text comments of this document have been read. */
     ideasRead: boolean;
     /** Whose "seen" marks these are; undefined until known. */
     owner: string | undefined;
-    updated: readonly SnapProposal[];
     /** Opens the item's note or card on this page; false when it is not on it, and the link then goes to its record. */
     reach: (at: { proposal: string; comment?: number; amendment?: string } | { ideaId: string }) => boolean;
+    /** Brings the reader's own proposal onto the current text. */
+    onUpdate: (p: SnapProposal) => void;
+    /** A write is under way, so Update waits. */
+    busy: boolean;
     /** The document shown: a line about another one says which. */
     docId: string;
     /** A further list, sharing the two lists' label column. */
@@ -70,66 +75,65 @@
     return () => (live = false);
   });
 
+  const suggestions = $derived(activity?.byNumber);
   const waiting = $derived.by(() => {
     void $activityChanged;
     if (!owner || (needed && !people)) return null;
-    const seen = {
-      mentions: (number: number) => readActivity(owner, set.id, number).mentions,
-      ideas: readIdeaMentions(owner, set.id),
-    };
-    const rows = [...(suggestions ?? [])].flatMap(([number, list]) => list.map(({ id, ...row }) => ({ ...row, number, suggestionId: id })));
-    const left = (number: number) => readActivity(owner, set.id, number).left;
-    const today = new Date().toLocaleDateString("en-CA");
-    const all = waitingFor(set, who, people ?? [], ideas, seen, today, rows, left);
+    const all = waitingRows(set, who, {
+      people: people ?? [],
+      ideas,
+      seen: { mentions: (number) => readActivity(owner, set.id, number).mentions, ideas: readIdeaMentions(owner, set.id) },
+      today: new Date().toLocaleDateString("en-CA"),
+      suggestions: [...(suggestions ?? [])].flatMap(([number, list]) =>
+        list.map(({ id, ...row }) => ({ ...row, number, suggestionId: id })),
+      ),
+      left: (number) => readActivity(owner, set.id, number).left,
+      authorless: activity?.authorless,
+      ownComments: activity?.ownComments,
+    });
     return unread ? all.filter((w) => w.kind !== "mention" && w.kind !== "unfiled") : all;
   });
 
-  /** A withdrawal named above is not listed again under "Since your last visit". */
-  const covers = (w: Waiting, p: SnapProposal) =>
-    (w.kind === "suggestion-gone" && w.proposal === p.id) || (w.kind === "amendment-gone" && (w.proposal === p.id || w.parent === p.id));
-  const news = $derived(updated.filter((p) => !waiting?.some((w) => covers(w, p))));
+  const news = $derived.by(() => {
+    void $activityChanged;
+    if (!owner) return [];
+    return newsFor(set, docId, who, {
+      seenOf: (number) => readActivity(owner, set.id, number),
+      marks: readSetMarks(owner, set.id),
+      seenIdeas: readIdeaMentions(owner, set.id),
+      ideas: ideasRead ? ideas : [],
+      suggestedOn: new Set([...(suggestions ?? [])].filter(([, list]) => list.some((x) => x.mine)).map(([number]) => number)),
+      waiting: waiting ?? [],
+    });
+  });
   const proposalOf = (id: string) => set.proposals.find((p) => p.id === id)!;
   const elsewhere = (id: string) => otherDocument(set.config.documents, changesIn(proposalOf(id)), docId);
-  const label = (w: Waiting): string => {
-    if (w.kind === "mention") return `${w.by} named you in a comment on #${w.proposal}`;
-    if (w.kind === "idea-mention") return `${w.by} named you in a comment on “${w.title}”`;
-    if (w.kind === "unfiled") return `${w.by} suggested wording for “${w.title}”`;
-    const p = proposalOf(w.proposal);
-    if (w.kind === "suggestion")
-      return `${w.by === who.name ? "You" : w.by} suggested a change to ${p.author === who.name ? "your " : ""}#${p.id}`;
-    // The row does not say who declined: the author or the chair could have.
-    if (w.kind === "declined") return `Your suggestion on #${p.id} was declined`;
-    if (w.kind === "filed") return `Your idea was filed as #${p.id}`;
-    if (w.kind === "amendment-gone") return `Your amendment #${p.id} was withdrawn with #${w.parent}`;
-    if (w.kind === "suggestion-gone") return `#${p.id} was withdrawn with your suggestion on it`;
-    if (w.kind === "vote-open") return `#${p.id}: the vote is open`;
-    if (w.kind === "held-over-due") return `#${p.id} was held over to ${fmtDate(heldOver(set, p)!.to)}`;
-    return `#${p.id} is adopted and not yet folded into #${ownParent(set, p)?.id}`;
+  const label = (w: WaitingRow): string => waitingLine(set, who, w);
+  const hrefOf = (w: WaitingRow): string => {
+    if (w.kind === "due") return hashFor({ kind: "set", set: set.id });
+    if ("ideaId" in w) return hashFor({ kind: "idea", set: set.id, ideaId: w.ideaId });
+    return hashFor({
+      kind: "proposal",
+      set: set.id,
+      id: w.proposal,
+      ...(w.kind === "mention" && { activity: "comments" as const }),
+      ...(("suggestionId" in w || w.kind === "suggestion-gone") && { activity: "suggestions" as const }),
+    });
   };
-  const hrefOf = (w: Waiting): string =>
-    "ideaId" in w
-      ? hashFor({ kind: "idea", set: set.id, ideaId: w.ideaId })
-      : hashFor({
-          kind: "proposal",
-          set: set.id,
-          id: w.proposal,
-          ...(w.kind === "mention" && { activity: "comments" as const }),
-          ...(("suggestionId" in w || w.kind === "suggestion-gone") && { activity: "suggestions" as const }),
-        });
   /** The proposal whose note holds this one's row: the top of its chain. */
   const topOf = (p: SnapProposal): SnapProposal => {
     const parent = ownParent(set, p);
     return parent ? topOf(parent) : p;
   };
-  const targetOf = (w: Waiting): Parameters<typeof reach>[0] => {
+  const targetOf = (w: Exclude<WaitingRow, { kind: "due" }>): Parameters<typeof reach>[0] => {
     if ("ideaId" in w) return { ideaId: w.ideaId };
     if (w.kind === "mention") return { proposal: w.proposal, comment: w.comment };
     const top = topOf(proposalOf(w.proposal)).id;
     const inNote = w.kind === "vote-open" || w.kind === "held-over-due" || w.kind === "not-folded";
     return inNote && top !== w.proposal ? { proposal: top, amendment: w.proposal } : { proposal: w.proposal };
   };
-  const keyOf = (w: Waiting) =>
-    `${w.kind}:${"ideaId" in w ? w.ideaId : w.proposal}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`;
+  const keyOf = (w: WaitingRow) =>
+    `${w.kind}:${"ideaId" in w ? w.ideaId : "proposal" in w ? w.proposal : ""}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`;
   let group = $state<HTMLElement>();
   /** Everything the list is made from has been read, so an empty one can say so. */
   const checked = $derived(!!suggestions && ideasRead && !unread && !unchecked);
@@ -140,15 +144,15 @@
   const folded = (list: readonly unknown[], which: "waiting" | "updated", at: number) =>
     at >= 4 && list.length > 5 && unfolded[which] !== set.id;
   const dones = () => [...(group?.querySelectorAll<HTMLElement>("li:not([hidden]) > [data-done]") ?? [])];
-  const dismissable = ["mention", "idea-mention", "declined", "filed", "amendment-gone", "suggestion-gone"] as const;
-  type Dismissable = Extract<Waiting, { kind: (typeof dismissable)[number] }>;
-  const canDone = (w: Waiting): w is Dismissable => (dismissable as readonly string[]).includes(w.kind);
+  const dismissable = ["mention", "idea-mention", "declined", "filed", "amendment-gone", "suggestion-gone", "comment"] as const;
+  type Dismissable = Extract<WaitingRow, { kind: (typeof dismissable)[number] }>;
+  const canDone = (w: WaitingRow): w is Dismissable => (dismissable as readonly string[]).includes(w.kind);
   /** For a line that only tells, or a mention that needs no answer (a comment there clears it by itself). */
   async function finish(w: Dismissable, button: HTMLButtonElement) {
     const at = dones().indexOf(button);
     // Or the news of it would come back below once this line is gone.
-    updated.filter((p) => covers(w, p)).forEach((p) => markVisit(owner, set.id, p));
-    if (w.kind === "idea-mention") markIdeaMention(owner, set.id, w.ideaId, w.at);
+    set.proposals.filter((p) => coversNews(w, p)).forEach((p) => markSeen(owner, set, p));
+    if ("ideaId" in w) markIdeaMention(owner, set.id, w.ideaId, w.at);
     else {
       const number = proposalOf(w.proposal).number;
       if (w.kind === "mention") markActivity(owner, set.id, number, "mentions", [w.comment]);
@@ -165,14 +169,34 @@
     (left[at] ?? left.at(-1) ?? group)?.focus();
   }
   async function seenAll() {
-    news.forEach((p) => markVisit(owner, set.id, p));
+    markAllNews(owner, set, news);
     // The list leaves with its button, and nothing near it is sure to stay.
     await tick();
     document.getElementById("content")?.focus({ preventScroll: true });
   }
+  const elsewhereToo = (event: MouseEvent) => event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
   function follow(event: MouseEvent, at: Parameters<typeof reach>[0]) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (elsewhereToo(event)) return;
     if (reach(at)) event.preventDefault();
+  }
+  function followRow(event: MouseEvent, w: WaitingRow) {
+    if (w.kind === "due") return void (elsewhereToo(event) || patchListView(set.id, { ...LIST_VIEW, filter: NEXT_CALL }));
+    // Edit and Assign are on the proposal's own page, not in its note.
+    if (w.kind !== "earlier-text" && w.kind !== "no-longer-fits" && w.kind !== "no-author") follow(event, targetOf(w));
+  }
+  const newsHref = (n: News): string => {
+    if (n.kind === "proposal") return hashFor({ kind: "proposal", set: set.id, id: n.p.id });
+    if (n.kind === "comment") return hashFor({ kind: "idea", set: set.id, ideaId: n.ideaId });
+    if (n.kind === "text") return hashFor({ kind: "changes", set: set.id, doc: n.docId });
+    return hashFor({ kind: "set", set: set.id });
+  };
+  function followNews(event: MouseEvent, n: News) {
+    if (n.kind === "proposal") follow(event, { proposal: n.p.id });
+    else if (n.kind === "comment") follow(event, { ideaId: n.ideaId });
+    else if (n.kind === "closed" && !elsewhereToo(event)) patchListView(set.id, { ...LIST_VIEW, cycle: n.cycle });
+    // Once the press has done its work: the line goes with its mark.
+    const who = owner;
+    setTimeout(() => markNews(who, set, n));
   }
 </script>
 
@@ -195,9 +219,20 @@
           {#if i === 4 && waiting.length > 5}{@render fold(waiting.length - 4, "waiting")}{/if}
           <li class="waiting-line" hidden={folded(waiting, "waiting", i)}>
             <span>
-              <a href={hrefOf(w)} onclick={(e) => follow(e, targetOf(w))}>{label(w)}</a>
+              <a href={hrefOf(w)} onclick={(e) => followRow(e, w)}>{label(w)}</a>
               {#if other}<span class="meta">· {other}</span>{/if}
             </span>
+            {#if w.kind === "earlier-text"}
+              <button
+                type="button"
+                class="btn is-plain"
+                disabled={busy}
+                aria-label={`Update #${w.proposal} to the current text`}
+                onclick={() => onUpdate(proposalOf(w.proposal))}
+              >
+                Update
+              </button>
+            {/if}
             {#if canDone(w)}
               <button
                 type="button"
@@ -229,20 +264,13 @@
     <div role="group" aria-label="Since your last visit">
       <span class="meta">Since your last visit</span>
       <ul class="above-rows">
-        {#each news as p, i (p.id)}
+        {#each news as n, i (n.key)}
           {#if i === 4 && news.length > 5}{@render fold(news.length - 4, "updated")}{/if}
-          {@const given = assignmentOf(p, who, readActivity(owner, set.id, p.number))}
           <li class="waiting-line" hidden={folded(news, "updated", i)}>
-            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })} onclick={(e) => follow(e, { proposal: p.id })}>
-              {#if p.state === "withdrawn"}
-                {withdrawalLine(p)}
-              {:else if given}
-                {assignmentLine(p, given.by)}
-              {:else}
-                #{p.id}
-                {p.title}
-              {/if}
-            </a>
+            <span>
+              <a href={newsHref(n)} onclick={(e) => followNews(e, n)}>{n.line}</a>
+              {#if n.what}<span class="meta">· {n.what}</span>{/if}
+            </span>
           </li>
         {/each}
         <li class="above-action">

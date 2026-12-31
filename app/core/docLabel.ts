@@ -23,6 +23,12 @@ export function changesIn(p: {
   return { ...p.edits, ...Object.fromEntries(read.map(([d, r]) => [d, r.edits])) };
 }
 
+/** Each document's short title, for a switch between them. */
+export const shortTitleOf = (documents: readonly { id: string; title: string }[]): ReadonlyMap<string, string> => {
+  const short = shortTitles(documents.map((d) => d.title));
+  return new Map(documents.map((d, i) => [d.id, documents.length > 1 ? short[i]! : d.title]));
+};
+
 /** The short titles of the documents `edits` changes, when none of them is the one shown; else undefined.
  *  One that changes nothing any more (the adopted text moved under it) is still about the documents it was written on. */
 export function otherDocument(

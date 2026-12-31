@@ -6,10 +6,19 @@
   import { reasonHeading } from "../core/edit/inline";
   import { baseTextFor, effectiveText } from "../core/edit/draft";
   import { fmtDate } from "../core/format";
-  import { foldState, openAmendments } from "../core/proposalView";
+  import { passageMates } from "../core/passageMates";
+  import {
+    amendmentsLine,
+    amendmentsToDecide,
+    foldState,
+    inParent,
+    inParentChip,
+    inParentLine,
+    openAmendments,
+  } from "../core/proposalView";
   import { editsOf } from "../core/merge/difflib";
   import { splitlines } from "../core/merge/merge";
-  import { blankWords, separated, sentenceDiff, type BlankDef, type BlankPart } from "../core/redline";
+  import { besideOf, blankWords, markedDiff, separated, type BlankDef, type BlankPart } from "../core/redline";
   import { docTitle } from "../core/report";
   import { hashFor } from "../core/route";
   import type { SuggestionActivity } from "../core/passageClient";
@@ -44,6 +53,7 @@
     quiet,
     updated,
     suggested,
+    ownComments,
     onSuggestions,
     onWrite,
     toast,
@@ -84,10 +94,12 @@
     writing: boolean;
     /** Something is being written in the text, and its button is the gold one. */
     quiet: boolean;
-    /** Changed since this browser last opened it. */
+    /** Changed since this browser last saw it. */
     updated: boolean;
     /** The suggestions made on it, for people with a role here. */
     suggested: readonly SuggestionActivity[];
+    /** Ids of the reader's own comments, which only they are told. */
+    ownComments: ReadonlySet<number> | undefined;
     onSuggestions: () => void;
     onWrite: () => void;
     toast: (text: string) => void;
@@ -107,11 +119,19 @@
   const record = $derived(recordLines(set, p, p.id === inBar));
   const amendments = $derived(openAmendments(set, p));
   const pending = $derived(foldState(set, amendments));
+  const undecided = $derived(amendmentsToDecide(set, p));
+  /** Who else changes this section: those that compete with it are named by their own lines. */
+  const beside = $derived.by(() => {
+    if (!open) return null;
+    const { unit, mates } = passageMates(set, p);
+    const others = mates.filter((m) => !competes.includes(m.p.id) && !p.alternatives.includes(m.p.id));
+    return others.length ? { unit, others } : null;
+  });
   /** Each run of lines an amendment changes, whole, so its words are read in their sentence. */
   const changes = (child: SnapProposal, id = docId) => {
     const before = splitlines(baseTextFor(set, child, id));
     return editsOf(before, splitlines(effectiveText(set, child, id)))
-      .map(([from, to, lines]) => separated(sentenceDiff(before.slice(from, to), lines)))
+      .map(([from, to, lines]) => separated(markedDiff(before.slice(from, to), lines, besideOf(before, [from, to]))))
       .filter((parts) => parts.some((part) => part.change !== "same"));
   };
 
@@ -147,7 +167,7 @@
   async function toAmendment(e: MouseEvent, id: string) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    onToggle();
+    if (!open) onToggle();
     await tick();
     card?.querySelector<HTMLElement>(`[data-amendment="${CSS.escape(id)}"]`)?.focus();
   }
@@ -172,11 +192,12 @@
 {#snippet amendment(child: SnapProposal)}
   {@const said = recordLines(set, child)}
   {@const here = changes(child)}
+  {@const within = inParent(set, child)}
   {@const elsewhere = set.documents.filter((d) => d.id !== docId && changes(child, d.id).length).map((d) => docTitle(set, d.id))}
   <div class="amendment" role="group" aria-label="Amendment #{child.id}" tabindex="-1" data-amendment={child.id}>
     <p>
       <a class="id" href={href(child.id)}>#{child.id}</a>
-      {@render chipOf(child, said.chip)}
+      {#if within}<span class="chip">{inParentChip(within)}</span>{:else}{@render chipOf(child, said.chip)}{/if}
       {#each here as parts, h (h)}
         {#each parts as part, i (i)}{#if part.change === "del"}<del>
               {@render words(part.tokens, child.blanks)}
@@ -188,6 +209,7 @@
       <!-- Words in another document are named, so nobody decides having seen half of them. -->
       {#if elsewhere.length}{here.length ? "Also changes" : "Changes"} {elsewhere.join(", ")}.{/if}
     </p>
+    {#if within}<p class="meta">{inParentLine(within)}</p>{/if}
     {#each [...said.lines, ...said.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
     {#if foldState(set, [child]).unfolded.length}
       <p class="meta">Not yet folded into #{child.parentId}, so the text does not show it.</p>
@@ -240,11 +262,30 @@
           {/if}<a class="id" href={href(id)}>#{id}</a>{/each}: {competes.length === 1 ? "both" : "they"} change the same place in the text.
       </p>
     {/if}
+    {#if beside}
+      <p class="meta">
+        {#each beside.others as { p: other, words: stands }, i (other.id)}{#if i > 0}{i === beside.others.length - 1
+              ? " and "
+              : ", "}{/if}<a class="id" href={href(other.id)}>#{other.id}</a> ({stands}){/each} also {beside.others.length === 1
+          ? "changes"
+          : "change"} this {beside.unit}.
+        <a
+          href={hashFor({
+            kind: "combine",
+            set: set.id,
+            sel: { ids: [p.id, ...beside.others.map((m) => m.p.id)], blanks: {} },
+            glance: true,
+          })}
+        >
+          Read them together
+        </a>
+      </p>
+    {/if}
     {#each p.alternatives as id (id)}<p class="meta">Offered as a competing version of <a class="id" href={href(id)}>#{id}</a></p>{/each}
     {#if agreed}<p class="meta">The committee agreed this wording on {fmtDate(agreed.date)}.</p>{/if}
     {#each [...record.lines, ...record.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
     {#if suggested.length}<NoteSuggestions {set} {p} rows={suggested} {owner} onWritten={onSuggestions} {toast} />{/if}
-    <NoteComments setId={set.id} {p} {owner} {writing} {quiet} {onWrite} {toast} />
+    <NoteComments {set} {p} {ownComments} {owner} {writing} {quiet} {onWrite} {toast} />
     {#if p.id !== inBar}<NoteChair {set} {p} {role} {toast} otherItem={inBar !== undefined} />{/if}
     {#if waits(p)}<p class="meta">{waits(p)}</p>{/if}
     {#if onChange || onWithdraw}
@@ -270,17 +311,22 @@
       <a class="btn is-plain" href={href(p.id)}>Open proposal</a>
     </div>
   {/if}
-  {#if pending.undecided.length || (open && amendments.length)}
+  {#if undecided.length || (open && amendments.length)}
     <div class="note-amendments">
-      {#if pending.undecided.length}
+      {#if undecided.length}
         <p class="meta">
-          <a href={hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "amendments" })}>
-            {pending.undecided.length}
-            {pending.undecided.length === 1 ? "amendment" : "amendments"} to decide
+          <!-- To its row here, where it can be read beside the words it changes; a new tab gets the page. -->
+          <a
+            href={undecided.length === 1
+              ? href(undecided[0]!.id)
+              : hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "amendments" })}
+            onclick={(e) => void toAmendment(e, undecided[0]!.id)}
+          >
+            {amendmentsLine(set, p)}
           </a>
         </p>
         {#if open}
-          <p class="meta">Not shown in the text until the committee adopts {pending.undecided.length === 1 ? "it" : "them"}.</p>
+          <p class="meta">Not shown in the text until the committee adopts {undecided.length === 1 ? "it" : "them"}.</p>
         {/if}
       {/if}
       {#if open}

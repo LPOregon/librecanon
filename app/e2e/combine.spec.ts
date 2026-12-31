@@ -1,12 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { patchStructuralFixture, birthdayParty, patch, proposal, openMore } from "./helpers";
+import { patchStructuralFixture, birthdayParty, patch, proposal, openMore, signIn } from "./helpers";
 const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
 /** Contents starts closed in the side panel and in the phone's sheet. */
 const openContents = (panel: Locator) => panel.locator(".rail-contents > summary").click();
 
 test("sharing a Combined passage lands a fresh reader on that change", async ({ page, browser, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page);
   await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
   const hunk = page.locator(".doc [data-composed]");
   await hunk
@@ -551,7 +552,7 @@ test("Export > Copy as plain text copies the combined text and says so", async (
   await page.getByRole("button", { name: "Copy as plain text", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Text copied");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toMatch(/^The Birthday Party Bylaws\n\n/);
+  expect(copied).toMatch(/^Selections and blank choices[^\n]*\n\nThe Birthday Party Bylaws\n\n/);
   expect(copied).not.toMatch(/^#/m);
 });
 
@@ -631,7 +632,6 @@ test("an inserted section keeps its heading and its paragraphs", async ({ page }
 });
 
 test("Combined selection passes exact captured rule text to editor", async ({ page }) => {
-  const { signIn } = await import("./helpers");
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/combine?sel=2");
   await page.getByRole("radio", { name: "Redline" }).check({ force: true });
@@ -1042,4 +1042,30 @@ test("Read in context says what it selected, once", async ({ page }) => {
   await page.goto("/#/birthday-party/p/2");
   await page.getByRole("link", { name: "Read in context" }).first().click();
   await expect(page.getByText("Showing #2 in the combined text")).toBeVisible();
+});
+
+test("Amend from Combined shows the picked order and the picked value", async ({ page }) => {
+  await patch(page, (json) => {
+    birthdayParty(json).documents[0].base = { sha: "picked-fixture", text: "# Article\nThe committee meets.\nMembers vote.\n" };
+    proposal(json, "2").edits = { bylaws: [[2, 2, ["The first addition."]]] };
+    const other = proposal(json, "6");
+    other.edits = { bylaws: [[2, 2, ["The second addition costs [[X]] dollars."]]] };
+    other.blanks = { X: { label: "Cost", candidates: ["10", "25"] } };
+  });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/combine?sel=2,6&order=6>2&blank.6.X=25");
+  await page
+    .locator(".doc ins")
+    .filter({ hasText: "The first addition." })
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+  await openMore(page);
+  await page.getByRole("button", { name: "Amend #2", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "Amend #2" }).getByRole("region", { name: "Preview of this proposal" });
+  await expect(preview).toContainText(/The second addition costs 25 dollars\.[\s\S]*The first addition\./);
 });

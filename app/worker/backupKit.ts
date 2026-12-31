@@ -83,11 +83,11 @@ export async function build(): Promise<void> {
   await addMember(t.db, { fingerprint: await fingerprint(CHAIR, KEY), name: "Chris Chair", roles: { mini: "chair" } });
   await t.db.batch([
     t.db.prepare(
-      "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A', 'discussing', 'consider', 1, 'Chris Chair', '2026-11-16', 'n')",
+      "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A', 'discussing', 'consider', 1, 'Chris Chair', '2026-11-16', '2026-11-17T00:00:00Z')",
     ),
     t.db.prepare("UPDATE proposals SET lock_state = 'considering' WHERE set_id = 'mini' AND id = 'A'"),
     t.db.prepare(
-      "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, tally_json, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', '{\"yes\":3,\"no\":0,\"abstain\":1}', 'n')",
+      "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, tally_json, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', '{\"yes\":3,\"no\":0,\"abstain\":1}', '2026-11-17T00:00:00Z')",
     ),
     t.db.prepare("UPDATE proposals SET status_id = 'adopted', lock_state = 'decided' WHERE set_id = 'mini' AND id = 'A.a1'"),
   ]);

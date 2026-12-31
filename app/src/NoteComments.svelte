@@ -3,25 +3,31 @@
   import { withdrawAsk } from "../core/proposalView";
   import { refusalText, saveWrite } from "../core/client";
   import { fmtDateTime, fmtRelative } from "../core/format";
-  import { markActivity, markOwnActivity, markVisit } from "../core/proposalActivity";
+  import { markSeen } from "../core/news";
+  import { markActivity, markOwnActivity } from "../core/proposalActivity";
+  import { plainBlanks } from "../core/redline";
   import { mayComment, session } from "../core/session";
-  import type { SnapProposal } from "../core/snapshot";
+  import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { snapshot, writeRecovery } from "../core/state";
+  import { isOwnComment } from "../core/waiting";
   import CommentForm from "./screens/CommentForm.svelte";
   import Markdown from "./Markdown.svelte";
   import RecoveryBar from "./RecoveryBar.svelte";
 
   let {
-    setId,
+    set,
     p,
+    ownComments,
     owner,
     writing,
     quiet,
     onWrite,
     toast,
   }: {
-    setId: string;
+    set: SetSnapshot;
     p: SnapProposal;
+    /** Ids of the reader's own comments, which only they are told; undefined until they are read. */
+    ownComments: ReadonlySet<number> | undefined;
     /** Whose "seen" marks these are. */
     owner: string | undefined;
     /** The comment field is open here; one note at a time has it. */
@@ -32,6 +38,9 @@
     toast: (text: string) => void;
   } = $props();
 
+  const setId = $derived(set.id);
+  /** The words a comment is about, a blank by its label as the text draws it, never by its code. */
+  const quoted = (quote: string) => plainBlanks(quote, () => undefined, p.blanks);
   const redacted = $derived($snapshot?.visibility === "redacted");
   const may = $derived(mayComment($session, setId));
   let busy = $state(false);
@@ -45,7 +54,7 @@
   $effect(() => {
     const ids = p.comments.flatMap((c) => c.id ?? []);
     markActivity(owner, setId, p.number, "comments", ids);
-    markVisit(owner, setId, p);
+    markSeen(owner, set, p);
   });
 
   async function withdraw(id: number) {
@@ -62,7 +71,7 @@
       else if (out.kind === "preflight-failed") error = out.message;
       else if (out.kind === "refused") {
         if (out.refusal.error === "signed-out") session.set(null);
-        // Names are not unique and redacted ones are all alike: not-found means it is someone else's.
+        // Names are not unique: not-found means it is someone else's.
         error =
           out.refusal.error === "not-found"
             ? "Only the person who wrote a comment can withdraw it, and this one is not yours (or it was already withdrawn)."
@@ -87,13 +96,13 @@
     {:else if c.withdrawnAt}
       <details>
         <summary class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</summary>
-        {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
+        {#if c.quote}<blockquote><Markdown text={quoted(c.quote)} /></blockquote>{/if}
         <Markdown text={c.body} />
       </details>
     {:else}
-      {#if c.quote}<blockquote><Markdown text={c.quote} /></blockquote>{/if}
+      {#if c.quote}<blockquote><Markdown text={quoted(c.quote)} /></blockquote>{/if}
       <Markdown text={c.body} />
-      {#if may && c.id !== undefined && (redacted || c.by === $session?.name)}
+      {#if may && c.id !== undefined && isOwnComment(c, $session?.name, ownComments)}
         {@const id = c.id}
         {#if asking === id}
           <p role="alert">{withdrawAsk($snapshot?.visibility)}</p>

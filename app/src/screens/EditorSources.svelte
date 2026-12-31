@@ -122,8 +122,8 @@
             {#if o.state === "included"}{o.via === o.id ? "The wording you are writing on" : `Included with #${o.via}`}
             {:else if o.state === "left-out"}No longer fits the adopted text. It has to be fitted to it first.
             {:else}{(p && voteOpen(set, p)) ||
-                (set.config.statuses.find((x) => x.id === p?.status)?.label ?? p?.status)}{#if fresh.includes(o.id)}
-                · New since you opened this{/if}{/if}
+                (set.config.statuses.find((x) => x.id === p?.status)?.label ?? p?.status)}{#if fresh.includes(o.id)}{" "}· New since you
+                opened this{/if}{/if}
           </span>
         </li>
       {/each}
