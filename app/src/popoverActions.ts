@@ -9,7 +9,8 @@ import {
   type SelectionHit,
   type Seed,
 } from "../core/edit/selection";
-import { mayComment, mayPropose, type Session } from "../core/session";
+import { ensureWorkerSession, mayComment, mayPropose, type Session } from "../core/session";
+import { SAMPLE } from "../core/sample";
 import type { SetSnapshot, SnapProposal } from "../core/snapshot";
 import { amendable } from "../core/chairStep";
 import { effectiveText, ownParent } from "../core/edit/draft";
@@ -47,8 +48,9 @@ export function selectionActions(o: {
   amend?: (parent: SnapProposal, seeds: Seed[]) => void;
 }): PopoverAction[] {
   const { set, who, pick } = o;
-  // A visitor reads: the top bar's "Sign in to take part" is the one way in (SPEC §8).
-  if (!who) return [];
+  // A visitor reads: the top bar's "Sign in to take part" is the one way in (SPEC §8). The demo has nobody to sign in, so there a selection
+  // says what a member can do with it, and the demo's banner answers.
+  if (!who) return SAMPLE ? [{ label: "Sign in to amend or comment", run: () => void ensureWorkerSession() }] : [];
   const comment = o.comment ?? ((p: SnapProposal, quote: string) => commentOn(set, p, quote));
   const doc = pick.docId ?? o.docId;
   const withHighlight = (seed: Seed): Seed => (pick.highlight ? { ...seed, highlight: pick.highlight } : seed);

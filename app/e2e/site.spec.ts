@@ -150,6 +150,23 @@ test("the sample opens on Combined, says it is read-only, and a sign-in tap stay
   expect(login).toEqual([]);
 });
 
+test("a selection in the sample says what a member can do with it, and the banner answers", async ({ page }) => {
+  await page.goto("./demo/#/birthday-party/text");
+  await page
+    .locator(".doc .line")
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+    });
+  await page.locator(".selection-menu").getByRole("button", { name: "Sign in to amend or comment" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Demo, read-only" })).toBeFocused();
+  await expect(page).toHaveURL(/\/demo\/#\/birthday-party\/text/);
+});
+
 test("the sample carries a recommended package that loads without conflicts", async ({ page }) => {
   await page.goto("./demo/#/birthday-party/combine");
   await page.getByRole("button", { name: "Load recommended proposals" }).click();

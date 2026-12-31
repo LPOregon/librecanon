@@ -4718,7 +4718,9 @@ touches them; CI builds both and `e2e:site` covers them.
   suggestions) is not in it.
 - **No requests.** The build never asks `/api/*`: `publicRead` (`app/core/sample.ts`) turns those reads into
   the saved files, and the `whoami` and session lookups are skipped. A banner says the sample is read-only;
-  every Sign in control (`ensureWorkerSession`) only moves focus to it, so no tap goes to `/api/login`.
+  every Sign in control (`ensureWorkerSession`) only moves focus to it, so no tap goes to `/api/login`. A
+  selection offers **Sign in to amend or comment**, answered the same way, since that is how a visitor to the
+  demo finds what members do; a real instance offers a visitor nothing (§8).
 
 The page also shows three pictures of signed-in work (suggesting wording in place, a decision in a meeting, a
 member's ranking). They are not kept in the repository: `npm --prefix app run site:shots`
