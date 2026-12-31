@@ -754,6 +754,139 @@ describe("database steps", () => {
     expect(h.db.row?.notice).toBeNull();
   });
 
+  // One daily run at `day`, with `o` as the latest release.
+  const daily = async (h: H, day: number, o: FeedOpts) => {
+    h.w.files = feed(o).files;
+    h.deps.now = () => T0 + day * DAY;
+    return h.run();
+  };
+  const NEW = { base: "base-2" };
+  const clock = (h: H) => h.kv.get("setup-again");
+
+  it("releases in quick succession do not hold the notice back, and it names none until one has waited", async () => {
+    const h = harness();
+    for (let day = 0; day < 7; day++) {
+      await daily(h, day, { ...NEW, version: `v1.3.${Math.floor(day / 3)}` });
+      expect(h.db.row, `day ${day}`).toEqual({ notice: null, version: `v1.3.${Math.floor(day / 3)}` });
+    }
+    for (let day = 7; day < 16; day++) {
+      expect((await daily(h, day, { ...NEW, version: `v1.3.${Math.floor(day / 3)}` })).outcome).toBe("reinstall");
+      expect(h.db.row, `day ${day}`).toEqual({ notice: "reinstall", version: null });
+    }
+    expect(h.posts()).toEqual([]);
+    expect(h.ttls.get("setup-again")).toBe(90 * 24 * 3600);
+  });
+
+  it("the notice stays up while a newer release waits, and names it once it has waited", async () => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.3.0" });
+    await daily(h, 7, { ...NEW, version: "v1.3.0" });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.3.0" });
+    for (const day of [8, 14]) {
+      expect((await daily(h, day, { ...NEW, version: "v1.4.0" })).reason).toMatch(/must be set up again/); // `check` prints it: not "waiting"
+      expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.3.0" });
+    }
+    await daily(h, 15, { ...NEW, version: "v1.4.0" });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.4.0" });
+  });
+
+  it("a notice put up early by a security release stays up when a routine one follows", async () => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.3.0", security: true });
+    await daily(h, 2, { ...NEW, version: "v1.3.0", security: true });
+    await daily(h, 3, { ...NEW, version: "v1.3.1" });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.3.0" });
+  });
+
+  it("a security release raises the notice at once when the clock has run 48 hours", async () => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.3.0" });
+    await daily(h, 3, { ...NEW, version: "v1.3.1", security: true });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: null });
+  });
+
+  it("a named version published again with other content is not named until that has waited", async () => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.3.0" });
+    await daily(h, 7, { ...NEW, version: "v1.3.0" });
+    await daily(h, 8, { ...NEW, version: "v1.3.0", files: 4 });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: null });
+    await daily(h, 15, { ...NEW, version: "v1.3.0", files: 4 });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.3.0" });
+  });
+
+  it("a given-up release that needs a fresh setup keeps its own notice and leaves the clock", async () => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.3.0" });
+    const before = clock(h);
+    h.kv.set("skip:v1.3.0", new Date(T0).toISOString());
+    await daily(h, 1, { ...NEW, version: "v1.3.0" });
+    expect(h.db.row?.notice).toBe("rolled back");
+    expect(clock(h)).toBe(before);
+  });
+
+  it("a clock that cannot be written or deleted is logged, and the run goes on", async () => {
+    const h = harness({ feed: NEW });
+    h.seen(8);
+    const { put } = h.env.STATE;
+    h.env.STATE.put = async (k, v, o) => (k === "setup-again" ? Promise.reject(new Error("KV")) : put(k, v, o));
+    h.env.STATE.delete = async () => Promise.reject(new Error("KV"));
+    expect((await h.run()).outcome).toBe("reinstall");
+    expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.2.4" });
+    expect((await daily(h, 1, { version: "v1.2.3" })).outcome).toBe("none");
+    expect(h.logs).toEqual(expect.arrayContaining(["setup-again not written", "setup-again not deleted"]));
+  });
+
+  it("a fresh site whose database lacks the release's base says so at once, and names the release", async () => {
+    const h = harness({ feed: NEW, running: "none" });
+    expect((await h.run()).outcome).toBe("reinstall");
+    expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.2.4" });
+    expect(clock(h)).toBeUndefined();
+  });
+
+  it("a named version that is withdrawn is no longer named", async () => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.4.0", security: true });
+    await daily(h, 2, { ...NEW, version: "v1.4.0", security: true });
+    await daily(h, 3, { ...NEW, version: "v1.3.0" });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: null });
+  });
+
+  it.each([
+    ["the release was withdrawn and the site is up to date", { ...NEW, version: "v1.2.3" }],
+    ["the latest release can be installed in place", { version: "v1.4.0" }],
+  ])("the notice and its clock clear when %s", async (_n, next) => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.3.0" });
+    await daily(h, 7, { ...NEW, version: "v1.3.0" });
+    expect(h.db.row?.notice).toBe("reinstall");
+    await daily(h, 8, next);
+    expect(h.db.row?.notice).toBeNull();
+    expect(clock(h)).toBeUndefined();
+  });
+
+  it("a clock kept from before the site was set up again, or one that cannot be read, starts again", async () => {
+    for (const old of [JSON.stringify({ running: "v1.0.0", since: T0 - 30 * DAY, up: true, version: "v1.1.0" }), "{", '{"since":"x"}']) {
+      const h = harness({ feed: NEW });
+      h.kv.set("setup-again", old);
+      await h.run();
+      expect(h.db.row?.notice).toBeNull();
+      expect(JSON.parse(clock(h)!)).toEqual({ running: "v1.2.3", since: T0, up: false, version: null });
+    }
+  });
+
+  it("the notice comes back after a failing one, since its clock is kept", async () => {
+    const h = harness();
+    await daily(h, 0, { ...NEW, version: "v1.3.0" });
+    await daily(h, 7, { ...NEW, version: "v1.3.0" });
+    h.w.feedDown = true;
+    for (const day of [8, 9, 10]) await daily(h, day, { ...NEW, version: "v1.4.0" });
+    expect(h.db.row?.notice).toBe("failing");
+    h.w.feedDown = false;
+    await daily(h, 11, { ...NEW, version: "v1.4.0" });
+    expect(h.db.row).toEqual({ notice: "reinstall", version: "v1.3.0" });
+  });
+
   it("a D1 error reading schema_steps is an error, not a reinstall", async () => {
     const h = harness();
     h.seen(8);

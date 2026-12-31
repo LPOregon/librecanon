@@ -6,11 +6,14 @@ import {
   flatName,
   FRESH,
   higher,
+  needsSetup,
   parseRelease,
   parseVersion,
+  setupNotice,
   WAIT,
   type Release,
   type SchemaStep,
+  type SetupClock,
   type SiteFile,
   type Upload,
 } from "./policy";
@@ -54,6 +57,8 @@ const BUCKET_FILES = 10; // site files per Step: each is a feed fetch, and a Ste
 const MAX_FILE = 8 * 1024 * 1024; // no file of a release is larger: a Worker module is limited to 3 MiB (Free) or 10 MiB, a site file to 25 MiB
 const SEEN_TTL = 90 * 24 * 3600; // seconds a first sight of a list is kept: a list not deployed by then is waited for again
 
+const CLOCK = "setup-again"; // the KV record of the set-up-again notice's clock (`setupNotice`)
+
 // One run's subrequests in the parent, counted pessimistically (KV and D1 too; the Steps are their own invocations, plan Decision 12).
 // The worst case is a deploy that fails its health check and is rolled back:
 //   KV 12      get last, pending, seen, skip; put seen (its 90 days start again), put pending, put pending again (rollingBack);
@@ -67,6 +72,7 @@ const SEEN_TTL = 90 * 24 * 3600; // seconds a first sight of a list is kept: a l
 //   = 32, and one more for each bucket job. The limit is 50 (Workers Free), so a release may have 50 - 32 = 18 bucket jobs.
 // The happy path with the updater brought along, after five failed tries, is 30 + the bucket jobs. A release over the limit is refused
 // before it writes anything. run.test.ts runs both and pins the numbers.
+// The set-up-again clock is never read, written or deleted in a run that deploys the site, so it is in neither count.
 // RELEASE_URL may redirect at most twice: one more hop makes the feed fetch 4 and the worst case 51 + the bucket jobs.
 export const MAX_BUCKET_JOBS = 18;
 
@@ -154,8 +160,21 @@ export async function answerStep(env: Env, request: Request, deps: Deps): Promis
 // `id` is the version that was uploaded, so a later run can tell what is live from what this run deployed.
 // `rollingBack` is set before the rollback is asked for, so a rollback that was committed but not answered is still finished.
 type Pending = { version: string; id: string; previous: string; before: boolean; rollingBack?: true };
-type State = { version: string | null; healthy: boolean };
+type State = { version: string | null; healthy: boolean; setupVersion: string | null };
 type Outcome = { outcome: Last["outcome"]; reason: string; gaveUp?: boolean; counted?: boolean };
+
+// A record that cannot be read starts the clock again.
+function readClock(text: string | null): SetupClock | null {
+  let c: Partial<Record<keyof SetupClock, unknown>> | null;
+  try {
+    c = JSON.parse(text ?? "null");
+  } catch {
+    return null;
+  }
+  return c && typeof c.running === "string" && typeof c.since === "number" && Number.isFinite(c.since) && typeof c.up === "boolean"
+    ? { running: c.running, since: c.since, up: c.up, version: typeof c.version === "string" ? c.version : null }
+    : null;
+}
 
 const word = (x: unknown): x is string => typeof x === "string" && x !== "";
 function readPending(text: string): Pending | null {
@@ -178,7 +197,7 @@ function readPending(text: string): Pending | null {
 
 export async function run(env: Env, step: (job: Job) => Promise<string>, deps: Deps): Promise<Last> {
   const at = new Date(deps.now()).toISOString();
-  const st: State = { version: null, healthy: false };
+  const st: State = { version: null, healthy: false, setupVersion: null };
   const prev = await env.STATE.get("last")
     .then((s) => Number((JSON.parse(s ?? "{}") as Partial<Last>).failures) || 0)
     .catch(() => 0);
@@ -365,11 +384,35 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
       now: deps.now(),
     });
 
-    if (d.action === "remember") {
-      await env.STATE.put(seenKey, at, { expirationTtl: SEEN_TTL });
-      return { outcome: "remembered", reason: d.reason };
+    if (d.action === "remember") await env.STATE.put(seenKey, at, { expirationTtl: SEEN_TTL });
+    const needs = needsSetup(release, h.engine, applied);
+    // A given-up release keeps its own notice, and the clock is left as it is.
+    if (needs && !d.reason.startsWith("given up: ")) {
+      const clock = setupNotice({
+        release,
+        running: h.engine,
+        firstSeen: Number.isNaN(firstSeen) ? null : firstSeen,
+        waited: d.action === "reinstall",
+        clock: readClock(await env.STATE.get(CLOCK)),
+        now: deps.now(),
+      });
+      // Best effort: a due notice must not wait for this write.
+      await env.STATE.put(CLOCK, JSON.stringify(clock), { expirationTtl: SEEN_TTL }).catch(() => console.log(`${CLOCK} not written`));
+      if (clock.up) {
+        st.setupVersion = clock.version;
+        const reason = "this site must be set up again: a newer release cannot be applied to its database";
+        return { outcome: "reinstall", reason: d.action === "reinstall" ? d.reason : reason };
+      }
+    } else if (!needs && d.action !== "deploy") {
+      // Best effort: the next run that deploys nothing tries again. A deploy leaves it (the budget above): the run after it clears it.
+      await env.STATE.delete(CLOCK).catch(() => console.log(`${CLOCK} not deleted`));
     }
-    if (d.action === "reinstall") return { outcome: "reinstall", reason: d.reason };
+    if (d.action === "remember") return { outcome: "remembered", reason: d.reason };
+    // Only a fresh site whose database lacks the release's base comes here: it has no wait and no clock.
+    if (d.action === "reinstall") {
+      st.setupVersion = release.version;
+      return { outcome: "reinstall", reason: d.reason };
+    }
     if (d.action === "error") return { outcome: "error", reason: d.reason };
     if (d.action === "deploy") return deployRelease(a, release, d.steps, h.ok);
     if (h.ok && h.engine === release.version && newer(release.version)) {
@@ -415,7 +458,7 @@ export async function run(env: Env, step: (job: Job) => Promise<string>, deps: D
   try {
     if (notice !== undefined)
       await env.DB.prepare("INSERT OR REPLACE INTO update_status (id, notice, version, at) VALUES (1, ?, ?, ?)")
-        .bind(notice, st.version, at)
+        .bind(notice, notice === "reinstall" ? st.setupVersion : st.version, at)
         .run();
     // Still reporting: a row with no notice keeps its time fresh, or the site would read it as stopped (#142); a notice keeps its own time.
     else await env.DB.prepare("UPDATE update_status SET at = ? WHERE id = 1 AND notice IS NULL").bind(at).run();

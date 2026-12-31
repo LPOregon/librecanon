@@ -135,7 +135,7 @@ There is no update by hand: the updater is the one way code reaches the site. De
 
 ### If the site says it must be set up again
 
-Admin shows chairs and admins this notice when a release cannot be applied to the site's database by steps (or the site's database does not start from what the steps assume). Nothing has been deployed and nothing is lost. Do this:
+Admin shows chairs and admins this notice when a release cannot be applied to the site's database by steps (or the site's database does not start from what the steps assume). Nothing has been deployed and nothing is lost. The notice stays until the site is set up again, or until that is no longer needed. The version it names is the last one that served its waiting period, so setup may install a newer one. Do this:
 
 1. Admin › Backup: download a backup, and keep it outside Cloudflare. It is your only copy once the next step is done, so make sure it is a file you can open.
 2. Delete the site's database: Cloudflare dashboard › Storage & Databases › D1 › `librecanon-<org>`. Setup reuses a database it finds, and this one still has the old layout, so without this step the same notice comes back. The site answers with an error from now until the restore in step 4.

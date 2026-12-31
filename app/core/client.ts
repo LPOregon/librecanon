@@ -138,7 +138,7 @@ export async function send(
 export type Person = { id: number; name: string; admin: boolean; role: string | null; founding?: boolean };
 /** The sign-in list may be out of step with the committee list since `since`, after `step` (SPEC §10). */
 export type SignInDrift = { since: string; step: string };
-/** What the updater last reported, for chairs and admins (SPEC §7 table 25, §15): the notice, the release it is about and when. */
+/** What the updater last reported, for chairs and admins (SPEC §7 table 25, §15): the notice, the release it is about (for `reinstall`, the last one that served its wait, or null) and when. */
 export type UpdateNotice = { notice: "reinstall" | "rolled back" | "failing" | "stopped"; version: string | null; at: string };
 export type Roster =
   | { ok: true; people: Person[]; drift: SignInDrift | null; newTerm?: CycleClose; update?: UpdateNotice }

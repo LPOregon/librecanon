@@ -102,6 +102,42 @@ export const higher = (a: number[], b: number[]) => {
   return i >= 0 && a[i]! > b[i]!;
 };
 
+// No additive step can bring this database to the release.
+const unfit = (release: Release, applied: string[] | null) => release.reinstall || applied === null || !applied.includes(release.base);
+
+// A running site that this higher release can reach only by being set up again. It says nothing of the wait: `setupNotice` does.
+export function needsSetup(release: Release, running: string, applied: string[] | null): boolean {
+  const from = parseVersion(running);
+  const to = parseVersion(release.version);
+  return from !== null && to !== null && higher(to, from) && unfit(release, applied);
+}
+
+// The set-up-again notice's own clock. It starts at the first release that needs a fresh setup and a newer one does not restart it, so
+// releases in quick succession cannot hold the notice back. `version` is the last release that served its own wait while it was the latest.
+export type SetupClock = { running: string; since: number; up: boolean; version: string | null };
+
+export function setupNotice(i: {
+  release: Release;
+  running: string;
+  firstSeen: number | null;
+  waited: boolean; // this release has served its own wait
+  clock: SetupClock | null;
+  now: number;
+}): SetupClock {
+  // A clock kept from another running version is not this site's: it was set up again since, on the same KV namespace.
+  const kept = i.clock?.running === i.running ? i.clock : null;
+  const since = kept?.since ?? i.firstSeen ?? i.now;
+  const named = parseVersion(kept?.version ?? null);
+  // A named version above the latest was withdrawn; one that is the latest again but waits was published again with other content.
+  const standing = named && higher(parseVersion(i.release.version)!, named) ? kept!.version : null;
+  return {
+    running: i.running,
+    since,
+    up: kept?.up === true || i.waited || i.now - since >= (i.release.security ? WAIT.security : WAIT.routine),
+    version: i.waited ? i.release.version : standing,
+  };
+}
+
 export function decide(i: {
   release: Release;
   running: string;
@@ -133,7 +169,7 @@ export function decide(i: {
   }
 
   // `reinstall` says this release cannot be applied to a running site's database; a fresh site has just had its database made from the release's own base.
-  const cannot = (!fresh && i.release.reinstall) || i.applied === null || !i.applied.includes(i.release.base);
+  const cannot = unfit(fresh ? { ...i.release, reinstall: false } : i.release, i.applied);
   const steps = cannot ? [] : i.release.steps.filter((s) => !i.applied!.includes(s.id));
   if (!fresh) {
     const wait = i.release.security ? WAIT.security : WAIT.routine;

@@ -1066,8 +1066,8 @@
         This site's updater has not reported for two days, so the site is not taking new versions. The site may need its operator;
         <code>{"npx librecanon@<version> check --org <your organization>"}</code> shows why.
       {:else}
-        {what} cannot be installed over this site's database. Download a backup, set the site up again from the new version, then restore the
-        backup. SETUP.md has the steps.
+        {update.version ? what : "Newer versions"} cannot be installed over this site's database. Download a backup, set the site up again (setup
+        installs the latest release), then restore the backup. SETUP.md has the steps.
       {/if}
     </p>
   {/if}

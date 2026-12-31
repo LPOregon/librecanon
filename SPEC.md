@@ -1989,8 +1989,8 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
     the database steps start from) and one row per step applied (`NNNN-<name>`). Written by setup and by the
     updater, read by `GET /api/health`.
 25. **`update_status`** (singleton row `id = 1`, §15 Engine updates): `notice`
-    (`'reinstall' | 'rolled back' | 'failing'`, or null), `version`, `at`. Written by the updater after each
-    run; Admin shows the notice to chairs and admins only. A row with no notice whose `at` is more than two
+    (`'reinstall' | 'rolled back' | 'failing'`, or null), `version` (null when a `reinstall`
+    notice has none to name), `at`. Written by the updater after each run; Admin shows the notice to chairs and admins only. A row with no notice whose `at` is more than two
     days old is read out as `stopped`: the daily updater has not reported (it refreshes `at` after every run
     it finishes, one that errors included), so the site takes no new versions (#142). No address, no
     fingerprint.
@@ -4940,9 +4940,20 @@ only opt-out; `check` then warns that updates have stopped.
   (`app/worker/steps/README.md`).
 
 **Last resort: set up again.** When the instance's base differs from the release's, or the release says `reinstall` (a change
-no additive step can make), the updater deploys nothing. Once the release has waited its period (7 days, 48 hours
-if security), chairs and admins see a notice in Admin: download a backup, set the site up again from the new release, restore
-the backup. So a backup made by one release must restore into the next, or this path loses data (Format versions, below).
+no additive step can make), the updater deploys nothing, and chairs and admins see a notice in Admin: download a backup, set
+the site up again (setup installs the latest release, without a wait), restore the backup.
+
+- The notice has its own clock (the KV record `setup-again`). It starts when the updater first sees a release that needs a
+  fresh setup, and a newer release does not restart it. After 7 days (48 hours when the latest release is a security fix) the
+  notice goes up, and it stays up.
+- It names the last release that served its own wait while it was the latest, so the version moves on as releases do. It names
+  no version when there is none, when the one named was withdrawn (the latest is lower), or when that version was published again
+  with other content and has not waited. A withdrawal followed by a higher release is not noticed: the feed shows only the latest.
+- Notice and clock clear only when no fresh setup is needed: the release was withdrawn and the site is up to date, the latest
+  release can be installed in place, or the site runs a build that is not a release. A clock kept from another running version starts again.
+- The notice installs nothing, so this does not shorten any release's wait.
+
+So a backup made by one release must restore into the next, or this path loses data (Format versions, below).
 
 #### Health check, going back and notices
 

@@ -1379,6 +1379,9 @@ test("shows a chair and an admin what the updater reported, in words that say wh
   update = { notice: "reinstall", version: "v2.0.0", at: "2026-12-08T04:00:00.000Z" };
   await page.reload();
   await expect(page.getByText("Version v2.0.0 cannot be installed over this site's database.")).toContainText("SETUP.md has the steps.");
+  update = { notice: "reinstall", version: null, at: "2026-12-08T04:00:00.000Z" };
+  await page.reload();
+  await expect(page.getByText("Newer versions cannot be installed over this site's database.")).toBeVisible();
   update = null;
   await page.reload();
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
