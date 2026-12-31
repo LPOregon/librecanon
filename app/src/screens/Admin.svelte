@@ -25,6 +25,7 @@
   import AdminDeleteSet from "./AdminDeleteSet.svelte";
   import AdminImport from "./AdminImport.svelte";
   import AdminInstance from "./AdminInstance.svelte";
+  import AdminLog from "./AdminLog.svelte";
   import AdminReview from "./AdminReview.svelte";
   import AdminSeed from "./AdminSeed.svelte";
   import type { AdminContext } from "./adminContext";
@@ -697,6 +698,7 @@
           ]),
       ["admin-backup", "Backup"],
       ...(set ? [["admin-adopted-text", "Adopted text changed"] as const, ["admin-new-term", "New term"] as const] : []),
+      ["admin-log", "Admin log"],
     ];
     return [
       ...(set ? [{ part: "Committee", items: committee }] : []),
@@ -1222,6 +1224,8 @@
                 />{/key}
             </section>
           {/if}
+
+          {#key $session?.activityOwner}<AdminLog sets={snap?.sets ?? []} />{/key}
         </section>
       {/if}
     </div>

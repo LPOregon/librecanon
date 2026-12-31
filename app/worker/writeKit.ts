@@ -166,6 +166,9 @@ export const oneLine = (v: unknown, max: number): string | undefined =>
     ? v
     : undefined;
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** JSON with sorted keys, so the same value read back in another key order still matches. */
+export const canon = (v: unknown): string | undefined =>
+  JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 /** Fails the batch unless the caller still holds one of `roles` in `set`: membership and role are re-asserted inside the transaction. */
 export const roleGuard = (db: D1, fingerprint: string, set: string, roles: readonly string[]): D1Statement =>

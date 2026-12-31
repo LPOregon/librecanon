@@ -57,6 +57,7 @@ describe("schema.sql", () => {
       .filter((r) => !r.name.startsWith("sqlite_") && !r.name.startsWith("_cf_"))
       .sort((a, b) => a.name.localeCompare(b.name));
     expect(mine.map((r) => r.name)).toEqual([
+      "audit_log",
       "base_texts",
       "comments",
       "documents",

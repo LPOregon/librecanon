@@ -7,7 +7,7 @@ import { isSafeName } from "../core/members";
 import { MAX_NOTE } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
 import { markDriftStatement } from "./signInState";
-import { BACKUP_PAGE_BYTES, BACKUP_TABLES, MAX_BACKUP_ROW_BYTES } from "../core/backupFile";
+import { BACKUP_PAGE_BYTES, BACKUP_TABLES, MAX_BACKUP_ROW_BYTES, isInstant } from "../core/backupFile";
 import { adminGuard } from "./admin";
 import type { D1Statement } from "./d1";
 import { parseDraft } from "./propose";
@@ -232,6 +232,22 @@ export const TABLES: Record<string, Table> = {
     pk: ["set_id", "slug"],
     cols: { set_id: "t", slug: "t", title: "t", designation: "t", published_by_name: "t", published_at: "t", snapshot_json: "t" },
   },
+  /** The admin log: a restore adds the rows the instance lacks and removes none (SPEC §7). */
+  auditLog: {
+    sql: "audit_log",
+    pk: ["uid"],
+    cols: {
+      uid: "t",
+      at: "t",
+      actor_id: "i",
+      actor_name: "t",
+      action: "t",
+      target_id: "i?",
+      target_name: "t?",
+      set_id: "t?",
+      detail: "t?",
+    },
+  },
 };
 const NAMES = BACKUP_TABLES;
 
@@ -318,9 +334,6 @@ const parsed = (r: Row, k: string): unknown => (r[k] === null ? null : JSON.pars
 export const STATE_OF: Record<string, string> = { withdraw: "withdrawn", restore: "open", fold: "folded", "cycle-closed": "cycle-closed" };
 
 type Bad = (message: string) => void;
-/** An ISO 8601 UTC time as the Worker writes one (`new Date().toISOString()`, seconds optional). */
-const isInstant = (v: unknown): boolean =>
-  typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(v) && !Number.isNaN(Date.parse(v));
 const named = (where: string, value: unknown, bad: Bad) => isSafeName(value) || bad(`${where} is not a name the roster accepts`);
 
 /** What New term's origin starts with (`originText`), and the longest it writes: two cycles, a report number, an outcome and a hold's reason. */
@@ -573,7 +586,11 @@ export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisib
     db.prepare("DELETE FROM snapshot_edits"),
     db.prepare("DELETE FROM snapshot_body"),
     db.prepare("DELETE FROM snapshot_paths"),
-    ...[...NAMES].reverse().map((k) => db.prepare(`DELETE FROM ${TABLES[k]!.sql}`)),
+    // Not the log: restoring an old backup would otherwise erase the record of everything since (SPEC §20).
+    ...[...NAMES]
+      .reverse()
+      .filter((k) => k !== "auditLog")
+      .map((k) => db.prepare(`DELETE FROM ${TABLES[k]!.sql}`)),
     db
       .prepare(
         "UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1",

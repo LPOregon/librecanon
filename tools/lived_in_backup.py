@@ -4,7 +4,7 @@
     python3 tools/lived_in_backup.py <backup.json.gz from Admin> <out.json.gz>
 
 The output is the input with the fixture's set (fixtures/lived-in.sql: a simulated round of real use) in place of the
-instance's own copy of that set. People and roles stay the instance's: the fixture's people are fingerprints under the
+instance's own copy of that set. People, roles and the admin log stay the instance's: the fixture's people are fingerprints under the
 e2e key, so nobody could sign in as them; their names stay on what they wrote. Restore the output in Admin.
 """
 import gzip
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KEEP = {"members", "memberRoles"}  # the instance's own people
+KEEP = {"members", "memberRoles", "auditLog"}  # the instance's own people, and its log of what was done to them
 COUNTED = {"comments", "statusEvents", "reportRationales"}  # ids are one sequence for the whole instance
 
 

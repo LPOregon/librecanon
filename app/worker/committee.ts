@@ -6,14 +6,11 @@ import { cycleSlug } from "../core/admin";
 import { validateSetConfig } from "../core/setConfig";
 import type { D1Statement } from "./d1";
 import { adminGuard, cycleTaken, endFounding, lost, problems } from "./admin";
+import { auditRows } from "./auditLog";
 import { refuse } from "./read";
-import { SET_ID, bump, commit, created, guard, isObj, readVersion, roleGuard, roleStill, type Ctx } from "./writeKit";
+import { SET_ID, bump, canon, commit, created, guard, isObj, readVersion, roleGuard, roleStill, type Ctx } from "./writeKit";
 
 export const FIELDS = ["cycle", "convention", "committee_rules"] as const;
-/** JSON with sorted keys, so the same value read back in another key order still matches. */
-export const canon = (v: unknown): string | undefined =>
-  JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
-
 /** `held` with `patch` applied. A null in the patch removes the field (a convention or a committee rule is optional); the validator then judges what is left, so a required field cannot be cleared. */
 export const mergeConfig = (held: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries({ ...held, ...patch }).filter(([k, v]) => !(v === null && k in patch)));
@@ -22,7 +19,8 @@ export const mergeConfig = (held: Record<string, unknown>, patch: Record<string,
  * Changes some fields of one set's `config_json` and nothing else: the stored `fields` must equal `expected` (the values the caller read; an absent
  * key is absent), the merged config must pass the shared validator, and the row must be unchanged at commit. `by.guard` is the caller's authority
  * asserted in the batch; `by.still` asks it again after a failed batch (403 when it is gone, 409 when someone else got there first).
- * Shared by committee settings and the chair's report order. `by.also` is written with the change.
+ * Shared by committee settings and the chair's report order. When a field's value differs, `by.also` is written with the change, as is
+ * `by.log` of those fields (SPEC §10); a save that changes none writes neither.
  */
 export async function patchConfig(
   { db, now }: Ctx,
@@ -30,7 +28,7 @@ export async function patchConfig(
   fields: readonly string[],
   expected: Record<string, unknown>,
   patch: Record<string, unknown>,
-  by: { guard: D1Statement; also?: D1Statement[]; still(): Promise<boolean> },
+  by: { guard: D1Statement; also?: D1Statement[]; log(changed: string[]): D1Statement[]; still(): Promise<boolean> },
 ): Promise<Response> {
   const read = (await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>())?.config_json;
   if (read === undefined) return refuse(404, "not-found");
@@ -55,11 +53,12 @@ export async function patchConfig(
       return refuse(409, "cycle-used");
   }
 
+  const changed = fields.filter((k) => canon(held[k]) !== canon(merged[k]));
   const done = await commit(db, [
     by.guard,
     guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, read),
     db.prepare("UPDATE sets SET config_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(merged), now, set),
-    ...(by.also ?? []),
+    ...(changed.length ? [...(by.also ?? []), ...by.log(changed)] : []),
     bump(db, now),
     readVersion(db),
   ]);
@@ -90,6 +89,7 @@ export async function committeeSettings(ctx: Ctx): Promise<Response> {
   if (!sent.length) return refuse(400, "bad-request");
   if (!member.admin && (sent.join() !== "convention" || !dateOnly(expected["convention"], body["convention"])))
     return refuse(403, "forbidden");
+  const log = (changed: string[]) => auditRows(db, ctx.now, member.fingerprint, "committee-settings", { set, detail: changed.join(", ") });
   return patchConfig(
     ctx,
     set,
@@ -100,11 +100,13 @@ export async function committeeSettings(ctx: Ctx): Promise<Response> {
       ? {
           guard: adminGuard(db, member.fingerprint),
           also: [endFounding(db, set)],
+          log,
           still: async () => (await lost(db, member.fingerprint)).status === 409,
         }
       : // No endFounding: a founding grant ends on an admin's change, not on the chair's own.
         {
           guard: roleGuard(db, member.fingerprint, set, ["chair"]),
+          log,
           still: () => roleStill(db, member.fingerprint, set, ["chair"]),
         },
   );

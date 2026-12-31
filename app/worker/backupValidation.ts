@@ -1,4 +1,4 @@
-import { BACKUP_TABLES, type BackupRow as Row, type BackupTable } from "../core/backupFile";
+import { BACKUP_TABLES, isInstant, type BackupRow as Row, type BackupTable } from "../core/backupFile";
 import { advanceOrderedState, type StateEvent, type StatusConfig } from "../core/deriveState";
 import { sha256Hex } from "../core/hash";
 import { branding, minorityRule, organization } from "../core/instanceSettings";
@@ -26,13 +26,13 @@ import {
   shapeOk,
   takePage,
 } from "./backup";
-import { canon } from "./committee";
 import type { D1, D1Statement } from "./d1";
 import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { MAX_CHAIN, PROPOSAL_ID } from "./propose";
 import { editionDoc } from "./read";
-import { HIDDEN, LINE_BREAKS, SET_ID, byteLength, isObj, oneLine, text } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, SET_ID, byteLength, canon, isObj, oneLine, text } from "./writeKit";
 import { tooDeep } from "../core/markdown";
+import { AUDIT_ACTIONS, MAX_DETAIL } from "../core/auditLog";
 
 const REVISION_INDEX = "backup_validation_revisions";
 /**
@@ -55,6 +55,7 @@ const STEP_ROWS: Record<BackupTable, number> = {
   statusEvents: 8,
   reportRationales: 8,
   editions: 4,
+  auditLog: 128,
 };
 const INDEX_ROWS = 32;
 const INDEX_CHANGES = 32; // revision hashes worked out and written per step
@@ -71,6 +72,8 @@ export type ArchiveSource = {
   table(table: BackupTable): string;
   scope: string;
   settings: Row;
+  /** The time of this request: nothing in an admin log can be much later. */
+  now: string;
 };
 
 export type ValidationStep = {
@@ -411,6 +414,24 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
     } else if (name === "memberRoles") {
       const [config, member] = await related([configStmt, select("members", "fingerprint = ?", [row.fingerprint], "1")]);
       if (!config || !member) bad(where + " belongs to no set or member");
+    } else if (name === "auditLog") {
+      const person = (id: unknown) => Number(id) >= 1 && Number(id) <= MAX_VERSION;
+      if (!IDEA_ID.test(str(row, "uid"))) bad(where + " has an invalid uid");
+      // With seconds, since rows are ordered by this text. A day's grace for clocks: a later row would head the log for good, as a
+      // restore never removes one.
+      if (!isInstant(row.at) || !/T\d\d:\d\d:\d\d/.test(row.at) || Date.parse(row.at) > Date.parse(source.now) + 86_400_000)
+        bad(where + " has an invalid time");
+      if (!Object.hasOwn(AUDIT_ACTIONS, str(row, "action"))) bad(where + " has an unknown action");
+      if (!person(row.actor_id)) bad(where + " has an invalid member ID");
+      named(row.actor_name, where + ".actor_name");
+      if ((row.target_id === null) !== (row.target_name === null)) bad(where + " names half a person");
+      else if (row.target_id !== null) {
+        if (!person(row.target_id)) bad(where + " has an invalid member ID");
+        named(row.target_name, where + ".target_name");
+      }
+      if (row.set_id !== null && !(SET_ID.test(str(row, "set_id")) && str(row, "set_id").length <= 40))
+        bad(where + " has an invalid set id");
+      if (row.detail !== null && oneLine(row.detail, MAX_DETAIL) === undefined) bad(where + " has an invalid detail");
     } else if (name === "editions") {
       if (!(await get("sets", "id = ?", [set], "1"))) bad(where + " belongs to no set");
       named(row.published_by_name, where + ".published_by_name");

@@ -6,6 +6,7 @@
 // The set's cycle, convention and committee rules change through the shared validator; the report order and the set's machine reviews go.
 import { deriveState, type StatusConfig } from "../core/deriveState";
 import { cycleSlug } from "../core/admin";
+import { MAX_DETAIL, listed } from "../core/auditLog";
 import { nextLetter } from "../core/ids";
 import { renumbered } from "../core/dependsOn";
 import { decidedEntries, decidedSet } from "../core/closingReport";
@@ -19,11 +20,12 @@ import { validateSetConfig } from "../core/setConfig";
 import type { D1Statement } from "./d1";
 import { MAX_ROW } from "./backup";
 import { adminGuard, lost, problems, endFounding } from "./admin";
-import { FIELDS, canon, mergeConfig } from "./committee";
+import { auditRows } from "./auditLog";
+import { FIELDS, mergeConfig } from "./committee";
 import { refuse } from "./read";
 import { badDate, callerDay } from "./status";
 import { assembleSnapshot } from "./snapshot";
-import { SET_ID, bump, byteLength, commit, created, guard, isObj, oneLine, readVersion, type Ctx } from "./writeKit";
+import { LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, isObj, oneLine, readVersion, type Ctx, canon } from "./writeKit";
 
 type Choice = { number: number; carry: boolean; note: string; ratifyStatus?: string };
 type Open = {
@@ -274,6 +276,14 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   // Posted comments cannot be shortened and anyone listed can add them, so they never refuse a close: they stay in D1 and the backup.
   if (tooLarge()) archiveJson = JSON.stringify({ ...archive, report: frozen(false) });
   if (tooLarge()) return refuse(409, "cycle-report-too-large");
+  // The log names the year closed and the one begun, then what else changes. A cycle label may hold a break that a log line may not, so it
+  // is flattened.
+  const year = (label: unknown) => String(label).replace(new RegExp(LINE_BREAKS, "g"), " ");
+  const years = `${year(held["cycle"])} to ${year(cycle)}`;
+  const logged = listed([
+    years.length <= MAX_DETAIL ? years : `to ${year(cycle)}`,
+    ...(["convention", "committee_rules"] as const).filter((k) => canon(held[k]) !== canon(merged[k])),
+  ]);
   const done = await commit(db, [
     adminGuard(db, member.fingerprint),
     guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expectedDataVersion),
@@ -309,6 +319,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     db.prepare("DELETE FROM meeting_now WHERE set_id = ?").bind(set),
     db.prepare("DELETE FROM reviews WHERE set_id = ?").bind(set),
     endFounding(db, set),
+    ...auditRows(db, now, member.fingerprint, "new-term", { set, detail: logged }),
     bump(db, now),
     readVersion(db),
   ]);

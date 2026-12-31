@@ -195,6 +195,8 @@ it.each(["comments", "revisions"])(
     const compareProposals = (rows: { id: string }[]) => [...rows].sort((a, b) => a.id.localeCompare(b.id));
     for (const table of BACKUP_TABLES) {
       if (table === "proposals") expect(compareProposals(actual[table])).toEqual(compareProposals(expected[table]));
+      // The log only grows: what the backup held, then the restore itself.
+      else if (table === "auditLog") expect(actual[table]).toEqual([...expected[table], expect.objectContaining({ action: "restore" })]);
       else expect(actual[table], table).toEqual(expected[table]);
     }
   },

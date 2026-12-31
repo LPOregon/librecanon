@@ -13,6 +13,7 @@
 import { isCycleTermId } from "../core/newTerm";
 import { ROLES, foldAddress, isSafeName } from "../core/members";
 import { adminGuard } from "./admin";
+import { auditRows } from "./auditLog";
 import { AccessError, type AccessClient } from "./access";
 import type { D1, D1Statement } from "./d1";
 import { refuse } from "./read";
@@ -304,11 +305,17 @@ export async function members(ctx: Ctx): Promise<Response> {
     const access = signedIn();
     if (!access) return refuse(503, "access-not-configured");
     return leased(ctx, async () => {
+      // How many roles end, for the log; the batch holds the set to that number.
+      const roles = (await db.prepare("SELECT count(*) AS n FROM member_roles WHERE set_id = ?").bind(set).first<{ n: number }>())!.n;
       const result = await commit(db, [
         adminGuard(db, member.fingerprint),
+        guard(db, "(SELECT count(*) FROM member_roles WHERE set_id = ?) = ?", set, roles),
         guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set),
         ...(transition === undefined ? [] : [guard(db, `EXISTS (SELECT 1 FROM sets WHERE ${pending})`, set, transition)]),
         ...(expected === undefined ? [] : [guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expected)]),
+        ...(roles
+          ? auditRows(db, now, member.fingerprint, "clear-set", { set, detail: `${roles} ${roles === 1 ? "role" : "roles"}` })
+          : []),
         db.prepare("DELETE FROM rankings WHERE set_id = ?").bind(set),
         db.prepare("DELETE FROM meeting_now WHERE set_id = ?").bind(set),
         db.prepare("DELETE FROM member_roles WHERE set_id = ?").bind(set),
@@ -412,13 +419,19 @@ export async function members(ctx: Ctx): Promise<Response> {
       if (target["name"] === req.name) return done(null); // already so: nothing to write
       const result = await commit(db, [
         guard(db, scope, ...scoped),
-        guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print),
+        guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND name = ?)", print, target["name"]),
         ...sameId(),
+        ...auditRows(db, now, member.fingerprint, "rename", { target: print, detail: `to ${req.name}` }),
         db.prepare("UPDATE members SET name = ? WHERE fingerprint = ?").bind(req.name, print),
         bump(db, now),
         readVersion(db),
       ]);
-      return result.conflict ? refused() : done(null, result.results);
+      if (!result.conflict) return done(null, result.results);
+      // Another save of the same name got there first: the answer is that of asking for the name already held.
+      const out = await refused();
+      const held =
+        out.status === 409 && (await db.prepare("SELECT 1 FROM members WHERE fingerprint = ? AND name = ?").bind(print, req.name).first());
+      return held ? done(null) : out;
     }
     const access = signedIn();
     if (!access) return refuse(503, "access-not-configured");
@@ -432,10 +445,13 @@ export async function members(ctx: Ctx): Promise<Response> {
             address = e.trim();
             break;
           }
-        // The right is asked again after the policy read, so a demotion mid-request does not still return an address.
-        if (!(await holds(db, [`EXISTS (SELECT 1 FROM members WHERE fingerprint = ?) AND (${scope})`, [print, ...scoped]])))
-          return forbidden();
-        return created({ address, dataVersion: null });
+        // The right is asked again after the policy read, in the batch that logs the look-up: a demotion mid-request returns no address, and
+        // no address is returned that the log does not hold.
+        const logged = await commit(db, [
+          guard(db, `EXISTS (SELECT 1 FROM members WHERE fingerprint = ?) AND (${scope})`, print, ...scoped),
+          ...auditRows(db, now, member.fingerprint, "reveal", { target: print }),
+        ]);
+        return logged.conflict ? forbidden() : created({ address, dataVersion: null });
       } catch (e) {
         if (!(e instanceof AccessError)) throw e;
         return refuse(502, "sign-in-list-failed");
@@ -479,6 +495,7 @@ export async function members(ctx: Ctx): Promise<Response> {
           ...held.map(([s, r]) =>
             guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, s, r),
           ),
+          ...auditRows(db, now, member.fingerprint, "re-address", { target: print }),
           db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(print),
           db.prepare("UPDATE members SET fingerprint = ? WHERE fingerprint = ?").bind(next, print),
           ...held.map(([s, r]) => db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(next, s, r)),
@@ -544,6 +561,12 @@ export async function members(ctx: Ctx): Promise<Response> {
         (set === undefined || held !== undefined) &&
         (req.admin !== true || target["admin"] === 1) &&
         (req.founding !== true || target["founding"] === "");
+      // What the log says the add changed: each right that was not already held.
+      const gained = [
+        ...(set !== undefined && held === undefined ? [`role ${req.role}`] : []),
+        ...(req.admin === true && target?.["admin"] !== 1 ? ["admin"] : []),
+        ...(req.founding === true && target?.["founding"] !== "" ? ["founding"] : []),
+      ].join(", ");
       // Once the address went onto the policy, tables that refuse it (or fail) leave it one too many until a tidy, which Admin says meanwhile.
       const tooMany = async () => {
         if (wrote) await note(ctx, "tidy");
@@ -553,8 +576,15 @@ export async function members(ctx: Ctx): Promise<Response> {
         : await commit(db, [
             actorGuard(set, needsAdmin),
             ...(set !== undefined ? [guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set)] : []),
+            // The flags as read: what the log says this add gained is what it changes.
             target
-              ? guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print)
+              ? guard(
+                  db,
+                  "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ? AND founding IS ?)",
+                  print,
+                  target["admin"],
+                  target["founding"],
+                )
               : guard(db, "NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print),
             ...(req.founding ? [guard(db, "NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", print)] : []),
             target
@@ -569,6 +599,7 @@ export async function members(ctx: Ctx): Promise<Response> {
             ...(set !== undefined && held === undefined
               ? [db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)]
               : []),
+            ...auditRows(db, now, member.fingerprint, "add", { target: print, set, detail: gained }),
             bump(db, now),
             readVersion(db),
           ]).catch(async (e: unknown) => {
@@ -587,17 +618,33 @@ export async function members(ctx: Ctx): Promise<Response> {
     if (req.admin === false && Object.keys(roles).length === 0 && target["founding"] !== "") return refuse(409, "no-roles"); // they would be left with no rights at all: remove them
     const result = await commit(db, [
       actorGuard(undefined, true),
-      guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND founding IS ?)", print, target["founding"]),
+      guard(
+        db,
+        "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND founding IS ? AND admin = ?)",
+        print,
+        target["founding"],
+        target["admin"],
+      ),
       // The `no-roles` refusal above, asked again as the flag is cleared: a role removed meanwhile may have been their last.
       ...(req.admin === false && target["founding"] !== ""
         ? [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?)", print)]
         : []),
       ...sameId(),
+      ...auditRows(db, now, member.fingerprint, "set-admin", { target: print, detail: req.admin ? "on" : "off" }),
       db.prepare("UPDATE members SET admin = ? WHERE fingerprint = ?").bind(req.admin ? 1 : 0, print),
       bump(db, now),
       readVersion(db),
     ]);
-    return result.conflict ? lost(undefined, true) : done(null, result.results);
+    if (!result.conflict) return done(null, result.results);
+    const out = await lost(undefined, true);
+    // Another admin set the flag so first: the answer is that of asking for what is already so.
+    const asked =
+      out.status === 409 &&
+      (await db
+        .prepare("SELECT 1 FROM members WHERE fingerprint = ? AND admin = ?")
+        .bind(print, req.admin ? 1 : 0)
+        .first());
+    return asked ? done(null) : out;
   }
   if (action === "remove" && print === member.fingerprint) return refuse(409, "self");
   if (set !== undefined && held === undefined && !(firstRole && member.admin)) return refuse(404, "not-found"); // no role in that set
@@ -611,6 +658,14 @@ export async function members(ctx: Ctx): Promise<Response> {
       held === undefined
         ? guard(db, "NOT EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ?)", print, set)
         : guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held),
+      // The same role again changes nothing, so there is nothing to log.
+      ...(held === req.role
+        ? []
+        : auditRows(db, now, member.fingerprint, "set-role", {
+            target: print,
+            set,
+            detail: held === undefined ? `first role ${req.role}` : `${held} to ${req.role}`,
+          })),
       held === undefined
         ? db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)
         : db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ? AND set_id = ?").bind(req.role, print, set),
@@ -648,6 +703,11 @@ export async function members(ctx: Ctx): Promise<Response> {
       ...(whole
         ? []
         : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
+      ...auditRows(db, now, member.fingerprint, "remove", {
+        target: print,
+        set,
+        detail: whole ? "whole instance" : `role ${held}${gone ? ", whole instance" : ""}`,
+      }),
       // A removed chair's meeting line goes too.
       db
         .prepare(

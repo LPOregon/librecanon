@@ -3,6 +3,7 @@ import { type StatusConfig } from "../core/deriveState";
 import { cycleSlug } from "../core/admin";
 import { minorityRule } from "../core/instanceSettings";
 import { ROLES } from "../core/members";
+import { auditRows } from "./auditLog";
 import { patchConfig } from "./committee";
 import { refuse } from "./read";
 import { PROPOSAL_ID } from "./propose";
@@ -41,6 +42,7 @@ export async function reportOrder(ctx: Ctx): Promise<Response> {
     { report_order: order },
     {
       guard: guard(db, may[0], ...may[1]),
+      log: () => auditRows(db, ctx.now, member.fingerprint, "report-order", { set }),
       still: () => holds(db, may),
     },
   );

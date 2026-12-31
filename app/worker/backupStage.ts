@@ -4,11 +4,13 @@ import {
   BACKUP_PAGE_ITEMS,
   BACKUP_TABLES,
   MAX_ENCODED_BACKUP_ROW,
+  isInstant,
   type BackupTable,
 } from "../core/backupFile";
 import { sha256Hex } from "../core/hash";
 import { IDEA_ID } from "../core/passageIdeas";
 import { BACKUP_FORMAT_V } from "../core/snapshot";
+import { auditRows } from "./auditLog";
 import { adminGuard, problems } from "./admin";
 import { SETTINGS, TABLES, backupResponse, shapeOk, restorePreamble, visibilityRank } from "./backup";
 import { deleteValidationIndex, ensureValidationIndex, startValidation, validateStep, type ValidationCursor } from "./backupValidation";
@@ -22,6 +24,8 @@ const IDLE_MS = 30 * 60_000;
 const STAGE = "backup_restore_stage";
 
 type Manifest = {
+  /** The archive's own time, which the restore's log row repeats. */
+  exportedAt?: string;
   fields: string[];
   tables: string[];
   openTable: BackupTable | null;
@@ -253,13 +257,14 @@ export async function stageChunk(ctx: Ctx): Promise<Response> {
       if (
         (key === "format" && item.value !== BACKUP_FORMAT) ||
         (key === "v" && item.value !== BACKUP_FORMAT_V) ||
-        (key === "exportedAt" && typeof item.value !== "string")
+        (key === "exportedAt" && !isInstant(item.value))
       )
         return refuse(400, "invalid-archive");
       if (key === "instanceSettings") {
         if (!shapeOk(key, item.value, SETTINGS, bad) || broken(key, item.value)) return problems(400, "invalid-archive", list);
         settings = JSON.stringify(item.value);
       }
+      if (key === "exportedAt") manifest.exportedAt = item.value as string;
       manifest.fields.push(key);
       continue;
     }
@@ -345,6 +350,7 @@ export async function stageValidate(ctx: Ctx): Promise<Response> {
       table: stageTable,
       scope: stage.session,
       settings: JSON.parse(stage.settings),
+      now: ctx.now,
     },
     cursor,
     stage.owner,
@@ -435,7 +441,10 @@ export async function stageFinish(ctx: Ctx): Promise<Response> {
     passageSuggestions: "rowid",
     statusEvents: "id",
     reportRationales: "id",
+    auditLog: "rowid",
   };
+  // The log is only added to: a row whose id is here already stays as it is (SPEC §7).
+  const only: Partial<Record<BackupTable, string>> = { auditLog: " WHERE uid NOT IN (SELECT uid FROM audit_log)" };
   const write = () =>
     stageWrite(db, [
       ...stageGuard(ctx, stage),
@@ -452,9 +461,12 @@ export async function stageFinish(ctx: Ctx): Promise<Response> {
             columns +
             " FROM " +
             stageTable(table) +
+            (only[table] ?? "") +
             (ordering[table] ? " ORDER BY " + ordering[table] : ""),
         );
       }),
+      // After the members are back, so the log names the caller as the restored roster does.
+      ...auditRows(db, now, ctx.member.fingerprint, "restore", { detail: (JSON.parse(stage.manifest) as Manifest).exportedAt }),
       ...clearStaging(db),
       deleteValidationIndex(db, stage.session),
       db

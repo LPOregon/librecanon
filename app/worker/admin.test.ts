@@ -1175,12 +1175,12 @@ describe("delete-set", () => {
   const FP = "a".repeat(64);
   const del = async (set: string, over: Record<string, unknown> = {}, as = ROOT, d = deps()) =>
     call("/api/admin/delete-set", { set, expectedDataVersion: await version(), ...over }, as, d);
-  /** Every table that carries a `set_id`, so a table added later without a delete here fails the test below. */
+  /** Every table that carries a `set_id`, so a table added later without a delete here fails the test below; the admin log outlives its set. */
   const scoped = async () =>
     (
       await t.db
         .prepare(
-          "SELECT m.name AS name FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' AND p.name = 'set_id' ORDER BY m.name",
+          "SELECT m.name AS name FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' AND p.name = 'set_id' AND m.name <> 'audit_log' ORDER BY m.name",
         )
         .all<{ name: string }>()
     ).results.map((r) => r.name);

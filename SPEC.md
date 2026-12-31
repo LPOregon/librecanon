@@ -177,7 +177,7 @@ chair's tool that takes proposals in from the committee's document (#119).
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance (the updater Worker keeps its own records in one Workers KV namespace, §15): twenty-seven `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, the sign-in list's lease and out-of-step marker, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, each member's private ranking of proposals, the item now before a set's meeting, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts, plus the derived stored snapshot and the updater's two operational tables (§7, §10, §15, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance (the updater Worker keeps its own records in one Workers KV namespace, §15): twenty-eight `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, the sign-in list's lease and out-of-step marker, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, each member's private ranking of proposals, the item now before a set's meeting, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts, plus the derived stored snapshot and the updater's two operational tables (§7, §10, §15, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (first level), then amendments to it (second level). The app supports two levels; the Worker refuses a third (§5). |
@@ -1833,7 +1833,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty-seven `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty-eight `STRICT` tables with
 `FOREIGN KEY` enforcement enabled. Every `*_json` column carries `CHECK (json_valid(...))` (a nullable one
 allows NULL), so a writer or restore cannot store text no reader can parse; `snapshot_body.body` (not named
 `*_json`) carries the same check. A backup carries every table unless its entry says otherwise.
@@ -2003,6 +2003,11 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
     meeting is on.
 
     Tables 26 and 27 are not in the archive, and a restore clears them.
+28. **`audit_log`** (§10 "The admin log", §20): `uid TEXT PRIMARY KEY` (lowercase UUID v4), `at`, `actor_id`,
+    `actor_name`, `action` (a `CHECK` lists them), `target_id`, `target_name` (both set or both null),
+    `set_id`, `detail`. People are roster ids and the names they had then, never fingerprints. No foreign key on
+    any column: a removed person and a deleted set keep their rows. Rows are added and never changed or removed:
+    `delete-set` leaves them, and a restore only adds (below).
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
 
@@ -2021,8 +2026,8 @@ endpoints are:
 - `/api/comment` (and `/withdraw`), `/api/passage-ideas`, `/api/wording-suggestions` and their action routes;
 - `/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, and the admin mutations.
 
-`/api/rankings`, `/api/meeting`, `/api/review` and the machine-review settings write outside the record and
-leave `data_version` alone.
+`/api/rankings`, `/api/meeting`, `/api/review`, the machine-review settings and `reveal`'s log row write outside
+the record and leave `data_version` alone.
 
 Initial load and refresh publish through the same revision check. Within one instance, a response older than
 the displayed snapshot leaves that snapshot in place. Callers that use the result receive the accepted
@@ -2154,6 +2159,9 @@ Rules for every write:
     passed over); for a `hold-undone` event, a
     `held-over` event that no other event has taken back.
   - A `held-over` event has a `held_to` date no earlier than its recorded date, and a note.
+  - An admin log row has a UUID, a time no more than a day ahead of the restore, a listed action, positive ids
+    and roster names, a set id of at most 40 characters, and a `detail` of one line of at most 210 (UTF-16
+    units). The archive's `exportedAt` is a moment, since the restore's log row repeats it.
   - A minority-report declaration answers another top-level proposal of its set that is not itself one, or its
     own, where that was decided. The declared report is not itself a standing recommendation (§5). It names its declarer by fingerprint and name together or not at all. A
     signature is on a declared report, with a valid fingerprint and name and a reservation the signing
@@ -2168,7 +2176,10 @@ Rules for every write:
   a validation step at most 20, each cut to 300 characters. A rule the checks do not look at (an enum or a
   range) is caught by the schema's own constraints, which roll the batch back and give the same `400` without
   the database's message.
-- **Finish.** The validated rows replace the instance state in one `db.batch(...)`, guarded by the caller
+- **Finish.** The validated rows replace the instance state in one `db.batch(...)`, the admin log apart: the
+  archive's log rows the instance lacks are added, a row whose `uid` it already holds stays as it is, none is
+  removed, and a `restore` row follows. Otherwise restoring an old backup would erase the record of everything
+  since. The batch is guarded by the caller
   still being an admin and by `data_version` being what it was when the upload started (a write that landed in
   between is a `409`, never silently replaced). A repeat of a finish returns the same result.
   - The restored `data_version` is the larger of this database's and the archive's, plus one: it keys the edge
@@ -2194,7 +2205,7 @@ Rules for every write:
     clear it.
 - **Trust in an archive.** An archive is portable only between instances that share `FINGERPRINT_KEY`. An old
   archive brings back members, roles and admins removed since it was made, and the provenance it asserts
-  (recorders, names, fingerprints) is the archive's, not a Worker check: restore only an archive the
+  (recorders, names, fingerprints, log rows) is the archive's, not a Worker check: restore only an archive the
   organization trusts.
 ## 8. Screens
 
@@ -3781,7 +3792,7 @@ There is no second mode and no member path around the Worker.
   member's identity (`app/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
 - **Storage.** D1 is the only storage of the site Worker (the updater Worker keeps its own records in
-  one KV namespace, §15): twenty-seven tables (`STRICT`, foreign keys enforced; schema in
+  one KV namespace, §15): twenty-eight tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations and never forwards an arbitrary request.
   - The operations are: propose a single- or multi-document proposal or amendment, edit, rebase, fold, withdraw,
@@ -3892,7 +3903,8 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
     set. Every such write re-asserts the grant, and that the set is still empty, inside the batch.
   - **End.** An admin's change to that set (`import-set`, `committee-settings`, `import-document`, `new-term`)
     sets `founding` back to `NULL` in the same batch: the founder stays chair, and their next upload cannot
-    undo it. So does an admin's `delete-set` of it, and so does their ceasing to chair it (`set-role`,
+    undo it. A `committee-settings` save that changes no value is no change; an `import-set` ends the right even
+    when nothing differs. So does an admin's `delete-set` of it, and so does their ceasing to chair it (`set-role`,
     `remove` from the set, `clear-set`): being made its chair again does not bring the right back.
   - **On the list.** A pending grant keeps a person with no role and no admin flag on the list (removal from a
     set, `set-admin false`, `clear-set`); removing them from the instance ends it. The roster marks pending
@@ -3912,8 +3924,9 @@ The D1 `members` table lists each person: a numeric `id` (the browser's only han
     reporting partial failure rather than claiming an atomic change. Writes use the current tables, never a
     role cached in the browser.
   - Records are judged by the role held when they were made: a decision recorded by the chair stays valid
-    after the chair changes. Revision and status-event history identify who recorded an act. Reconstructing
-    the full roster on an arbitrary date would require membership history (§20).
+    after the chair changes. Revision and status-event history identify who recorded an act. The admin log
+    (§10) says who changed the roster and when; it is not a roster for a given date, which it does not hold
+    whole (setup's first admin and what a restore replaced are not in it).
   - Removing someone from the instance refuses their writes at once and, on a `private` instance, their reads
     at once (the membership check). The Access session is set to 24 hours as a backstop; an admin can also
     revoke it in the Cloudflare dashboard.
@@ -4099,8 +4112,8 @@ many).
 - **`reveal`** returns `{address}` for the same callers as `re-address`: the address on the policy whose
   fingerprint is that row's, or `null`. It is the only place a roster address is returned to another person.
   It is read from the policy for that one request and never from D1, `private, no-store`, re-asserts the
-  caller's right after the read, writes and logs nothing, and returns only the one row's address, never the
-  list. This is a convention-level guard, not a defence against the chair, who typed the address and can
+  caller's right in the batch that writes the look-up's admin-log row, and returns no address unless that row
+  is written. It returns only the one row's address, never the list. This is a convention-level guard, not a defence against the chair, who typed the address and can
   already read it in Cloudflare.
 - **`unmatched`** lists the roster rows (member `id` and name only) whose address is not on the policy. A
   table entry with no matching address (the policy was changed in the dashboard) cannot be repaired without
@@ -4145,6 +4158,46 @@ many).
   refused, not answered.
 - The names `@` offers in a comment (§9) come from this same read; there is no other. The **People** screen
   (`#/<set>/people`, §8) and Help's line naming the chair read it.
+
+#### The admin log
+A record of who changed the roster, a setting or a set, and who looked up an address, for the dispute after
+the fact (`audit_log`, §7; limits in §20).
+
+- **What is written.** One row, in the same `db.batch` as the change it records, so there is no row without its
+  change and no change without its row. The Worker reads the actor's and the target's id and name from the
+  roster inside that batch. `detail` is built by the Worker from a fixed vocabulary, never from request text
+  (a `rename`'s new name, which has passed the name rule, and a `new-term`'s cycle labels apart), at most 210
+  UTF-16 units. `at` is when the
+  request began.
+
+  | `action` | `detail` |
+  |---|---|
+  | `add` | what was gained: `role <role>`, `admin`, `founding` |
+  | `remove` | `role <role>`, `whole instance`, or both when the person left the list with the role |
+  | `set-role` | `<role> to <role>`, or `first role <role>` |
+  | `set-admin` | `on` or `off` |
+  | `rename` | `to <new name>` (the target is the name before) |
+  | `clear-set` | how many roles ended |
+  | `re-address`, `reveal`, `report-order`, `delete-set` | none |
+  | `settings`, `committee-settings` | the fields whose value changed; for `visibility` also what it was and became, and `machine review off` when going private ends it |
+  | `review-settings` | the fields that changed, `enabled on` or `off`, `third-party consent` when the save records it |
+  | `import-set` | `founding chair` when a founding grant takes the chair, the documents whose text changed, and `the configuration` when a set's config did; `no change` for none. Those past the limit are counted (`and 3 more`) |
+  | `import-document` | the document |
+  | `new-term` | `<cycle closed> to <cycle begun>` (the new one alone when both do not fit; a line break in a label is a space), then `convention` and `committee_rules` where the close changes them and they fit |
+  | `restore` | the archive's `exportedAt`; a restore that closes the site to `private` also ends machine review, which the row does not name |
+
+- **Not written:** a refused request; one that changes nothing (the same name, role or flag again, a settings,
+  report-order or machine-review save with every value as it was, the same adopted text); a call that only
+  repairs the sign-in list (`tidy`, an `add` or `re-address` with no table write); `unmatched`; setup's first
+  admin; the updater; and `seed`, whose revisions name who ran it. A `clear-set` of a set with no roles writes
+  none. An `import-set` is written even when nothing differs, since it
+  ends a founder's right.
+- **`reveal`** writes its row even when no address is found, and twice when asked twice: each was a look-up.
+- **Reading.** `GET /api/admin/log[?before=<uid>]`, admins only (`403` otherwise), `private, no-store`, never
+  edge-cached or in the snapshot: `{ rows, more }`, 100 rows newest first, or those older than the row
+  `before`, which must be a row's `uid` (`400`). A row is `{ uid, at, actor, action, target?, set?, detail? }`:
+  names, no ids. Admin shows it at the foot of the page, closed until opened, with each action in a sentence
+  and roles, settings and documents in words. Nothing of it is stored in the browser.
 
 ### Signing in
 
@@ -4199,8 +4252,8 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
     they have the same fingerprint and are the author again.
   - A re-address is itself a transfer: a chair who re-addresses a member of their set to an address they
     control holds that member's authorship (edit, withdraw, minority-report signature) until it is moved back,
-    and no record names the re-address. The chair already holds the roster, the sign-in list and every
-    proposal's withdraw and restore, so this is the same trust, written down, not a new power.
+    and the admin log (§10) records that it was made. The chair already holds the roster, the sign-in list and
+    every proposal's withdraw and restore, so this is the same trust, written down, not a new power.
 
 ### General
 
@@ -4398,6 +4451,9 @@ notice sentence. Every name, rule and argument in it is invented.
 
 - **Browsers.** The Playwright specs run in Chromium; `rotation.spec.ts` (turning a phone while reading or
   typing) also runs in WebKit.
+- **Admin log** (`worker/auditLog.test.ts`): after a synthetic member is added, re-roled and removed and a
+  backup restored, an admin reads all four. The random sequences (`worker/sequences.test.ts`) hold every
+  request to one row for a change on a logged route and none otherwise.
 - **Worker tests** use a real SQLite database, never SQL mocks (`worker/testdb.ts`): `npm test` runs them on
   in-process `node:sqlite` behind the D1 interface, `npm run test:workerd` on wrangler's local D1, and CI runs
   both.
@@ -6597,7 +6653,8 @@ Formal consideration and substantive decisions bind `bound_rev` plus blank data 
   stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction).
 - **Closing the cycle** (`new-term`, admin only) is one transaction bound to the `data_version` its list was
   read at: it closes every open filed proposal, creates the carried ones and changes the cycle, and writes
-  nothing if anything changed since. It never changes an adopted text or a recorded decision.
+  nothing if anything changed since. It never changes an adopted text or a recorded decision. The same
+  transaction writes its admin-log row (§10), which names who ran it even when no proposal was open.
 
 #### The machine-review call
 
@@ -6664,7 +6721,8 @@ This is planned, not built.
 
 **Roster addresses.** Roster email addresses pass through the email provider, Access and Worker memory (for
 the request only, in a tidy, in the `unmatched` check and in `reveal`, which returns one row's address to the
-chair or admin allowed to re-address it, §10). Store only keyed fingerprints for roster identity in D1 and
+chair or admin allowed to re-address it, §10). The admin log (§10) holds no address and no fingerprint, but it
+keeps the names of people since removed or renamed; only an admin reads it, and backups carry it. Store only keyed fingerprints for roster identity in D1 and
 archives, and keep roster emails out of application logs. Free prose and imported documents can themselves
 contain an email address.
 
@@ -6796,7 +6854,12 @@ is deleted when loaded, discarded or swept.
     bindings, secrets included, are inherited by the new version, and nothing the updater logs or records
     holds a token, an upload session or an address.
 - A chair can add or remove members of their own set and record decisions; status history records decisions.
-  The membership tables describe current authority. The schema has no membership-change history.
+  The membership tables describe current authority; the admin log (§10) records how they changed.
+- **The admin log adds detection, not prevention.** It lives in the same D1: whoever controls the Cloudflare
+  account can alter it, and an admin who restores an archive can add rows nobody on this instance wrote (never
+  change or remove one). It serves an honest dispute, not a takeover. The person looked up or re-addressed is
+  still not told. Its ids in rows an archive brought may name other people here, so Admin shows the recorded
+  names.
 - Editions freeze their inputs at publish time (§18); normal app operations never rewrite one. This is not
   immutability against privileged operators. Independently retained copies provide a record the system cannot
   subsequently alter.
@@ -6812,8 +6875,8 @@ is deleted when loaded, discarded or swept.
 - An admin's delete-set (§12) or restore (§7) removes records, including a set's revisions, comments, status
   events and minority-report signatures; the app's "permanent" wording describes what members and chairs can
   do, not an admin. A backup downloaded beforehand is the only copy.
-- Looking up a person's address (`reveal`) and changing it (`re-address`, §10) write no record of who did it
-  or when, and the person is not told; the same is true of every other membership change (Tampering). The
+- A change to the roster, a setting or a set, and each look-up of an address (`reveal`), writes who did it and
+  when to the admin log (§10), with the limits above, `seed` apart (§10, "Not written"). The person is not told. The
   updater keeps only its latest outcome (`update_status` and its KV state), not a history of what it
   installed.
 

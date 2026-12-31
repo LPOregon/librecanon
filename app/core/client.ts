@@ -8,6 +8,7 @@ import type { Ranking } from "./ranking";
 import { noteVersion } from "./passageUpdates";
 import { PROPOSAL_ID } from "./ids";
 import { mentionsIn, mentionToast, type Person as Named } from "./mentions";
+import type { AuditRow } from "./auditLog";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
 import {
@@ -283,6 +284,27 @@ export async function loadReviewConfig(fetchImpl: typeof fetch = fetch): Promise
   if (!isObj(data) || !isObj(data["config"]) || typeof data["visibility"] !== "string")
     throw new Error("Couldn’t read the machine review settings.");
   return data as { config: ReviewConfig; visibility: Visibility };
+}
+
+/**
+ * GET /api/admin/log: the admin log's rows, newest first, or those before the row `before`. Null when signed out or not an admin; throws when the
+ * answer could not be had.
+ */
+export async function loadAdminLog(
+  before: string | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ rows: AuditRow[]; more: boolean } | null> {
+  const query = before === null ? "" : `?before=${encodeURIComponent(before)}`;
+  const response = await fetchImpl(`/api/admin/log${query}`, {
+    cache: "no-store",
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the admin log.");
+  const data: unknown = await response.json();
+  if (!isObj(data) || !Array.isArray(data["rows"]) || typeof data["more"] !== "boolean") throw new Error("Couldn’t read the admin log.");
+  return data as { rows: AuditRow[]; more: boolean };
 }
 
 export type ConnectionTest =

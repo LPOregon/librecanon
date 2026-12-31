@@ -31,6 +31,7 @@ import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { readRationales } from "./rationale";
 import { readReview } from "./review";
 import { adminReviewRead } from "./reviewSettings";
+import { adminLogRead } from "./auditLog";
 import { assembleSnapshot } from "./snapshot";
 import { PLACEHOLDER_ENGINE, readStored, storeSnapshot, storingEngine } from "./storedBody";
 import { SET_ID, isObj, memberOf, oneLine, type Member } from "./writeKit";
@@ -936,6 +937,10 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
   if (path === "/api/admin/review")
     return request.method === "GET" || request.method === "HEAD"
       ? adminReviewRead(request, deps)
+      : refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
+  if (path === "/api/admin/log")
+    return request.method === "GET" || request.method === "HEAD"
+      ? adminLogRead(request, deps)
       : refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
   if (path === "/api/members") return request.method === "GET" || request.method === "HEAD" ? roster(request, deps) : null;
   if (path === "/api/whoami" || path === "/api/session" || path === "/api/login") {

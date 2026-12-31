@@ -1854,6 +1854,7 @@ test("Admin has a section nav that jumps to a section and focuses its heading", 
     "Backup",
     "Adopted text changed",
     "New term",
+    "Admin log",
   ]);
   await nav.getByRole("button", { name: "Backup" }).click();
   await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeFocused();
@@ -1991,4 +1992,82 @@ test("an export cancelled once by another write is run again by itself", async (
   await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
   await download;
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+const logged = (n: number) => ({ uid: `u${n}`, at: "2026-12-05T10:00:00Z", actor: "Ruth Root", action: "reveal", target: `Person ${n}` });
+const LOG = "Changes to people, settings and sets";
+
+test("the Admin log reads a page at a time, keeps the keyboard's place, and says when it cannot be read", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  let failing = true;
+  await page.route(/\/api\/admin\/log/, (route) => {
+    if (failing) return route.fulfill({ status: 503, json: { error: "unavailable" } });
+    const older = new URL(route.request().url()).searchParams.get("before") === "u1";
+    return route.fulfill({ json: older ? { rows: [logged(2)], more: false } : { rows: [logged(1)], more: true } });
+  });
+  await page.goto("/#/birthday-party/admin");
+  const log = page.locator("details", { has: page.getByText(LOG) });
+  await page.getByText(LOG).click();
+  await expect(log.getByRole("alert")).toContainText("could not be read");
+  failing = false;
+  await log.getByRole("button", { name: "Try again" }).click();
+  await expect(log.locator("tbody tr", { hasText: "Person 1" })).toBeFocused();
+  await log.getByRole("button", { name: "Show earlier" }).press("Enter");
+  await expect(log.locator("tbody tr", { hasText: "Person 2" })).toBeFocused();
+  await expect(log.locator("tbody tr")).toHaveCount(2);
+  await expect(log.getByRole("button", { name: "Show earlier" })).toHaveCount(0);
+});
+
+test("the Admin log keeps the keyboard's place when reading again fails or is refused", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  let status = 503;
+  await page.route(/\/api\/admin\/log/, (route) => route.fulfill({ status, json: { error: "unavailable" } }));
+  await page.goto("/#/birthday-party/admin");
+  const log = page.locator("details", { has: page.getByText(LOG) });
+  await page.getByText(LOG).click();
+  const again = log.getByRole("button", { name: "Try again" });
+  await again.press("Enter");
+  await expect(log.getByRole("alert")).toContainText("could not be read");
+  await expect(again).toBeFocused();
+  status = 403;
+  await again.press("Enter");
+  await expect(log.getByRole("alert")).toContainText("no longer an admin");
+  await expect(log.getByRole("alert")).toBeFocused();
+  await expect(log.getByRole("button")).toHaveCount(0);
+});
+
+test("the Admin log that is empty when read again takes the focus to the line saying so", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  let failing = true;
+  await page.route(/\/api\/admin\/log/, (route) =>
+    route.fulfill(failing ? { status: 503, json: { error: "unavailable" } } : { json: { rows: [], more: false } }),
+  );
+  await page.goto("/#/birthday-party/admin");
+  const log = page.locator("details", { has: page.getByText(LOG) });
+  await page.getByText(LOG).click();
+  await expect(log.getByRole("alert")).toContainText("could not be read");
+  failing = false;
+  await log.getByRole("button", { name: "Try again" }).press("Enter");
+  await expect(log.getByText("Nothing is logged yet.")).toBeFocused();
+});
+
+test("the Admin log takes its rows off the page for someone no longer an admin", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  let refused = false;
+  await page.route(/\/api\/admin\/log/, (route) =>
+    route.fulfill(refused ? { status: 403, json: { error: "forbidden" } } : { json: { rows: [logged(1)], more: false } }),
+  );
+  await page.goto("/#/birthday-party/admin");
+  const log = page.locator("details", { has: page.getByText(LOG) });
+  await page.getByText(LOG).click();
+  await expect(log.locator("tbody tr")).toHaveCount(1);
+  await page.getByText(LOG).click(); // closed
+  refused = true;
+  await page.getByText(LOG).click();
+  await expect(log.getByRole("alert")).toContainText("no longer an admin");
+  await expect(log.locator("tbody tr")).toHaveCount(0);
 });

@@ -46,6 +46,15 @@ Ask them to save any open draft first, because a draft is not carried over and t
 A chair can do this for a member of their own committee; an admin for anyone but themselves.
 If you restore an older backup, a change of address made after it is undone, and the person is marked **Cannot sign in** until you change it again.
 Removing a person and adding them again gives a new person with no history, so use Change address instead.
+Looking up and changing an address are recorded in the **Admin log**. The person is not told.
+
+## Admin log
+**Admin log**, at the foot of Admin, lists who changed people's roles, names and addresses, settings and document sets, who looked up an address, who started a new term, and who restored a backup.
+Only an admin sees it, newest first.
+It never holds an email address, and it keeps the names people had at the time, including people since removed.
+Deleting a set keeps its entries.
+Restoring a backup removes no entry: it adds the ones the backup holds that the site lacks, then the restore itself.
+It helps settle an honest dispute. Whoever runs the site's Cloudflare account can still change it.
 
 ## Who can read what
 

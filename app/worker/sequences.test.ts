@@ -51,6 +51,7 @@ import { handleRead } from "./read";
 import { addMember, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, ORIGIN, writeKit } from "./testkit";
+import { canon } from "./writeKit";
 import { openTestDb, type TestDb } from "./testdb";
 
 if (process.env.PROPERTY_RUNS) fc.configureGlobal({ numRuns: Number(process.env.PROPERTY_RUNS) });
@@ -104,6 +105,41 @@ const access: AccessClient = {
   write: async (emails) => void (signIns = [...emails]),
 };
 const kit = writeKit(() => t.db);
+/** The routes that write an admin log row (SPEC §10). A restore goes through `kit.restore`, and the restore command looks for its row. */
+const LOGGED =
+  /^\/api\/(members|report-order|admin\/(settings|committee-settings|review-settings|import-set|import-document|delete-set|new-term))$/;
+/** Of those, the ones that log only a value that changed: whether one did is read from the database itself. */
+const BY_VALUE = /^\/api\/(report-order|admin\/(settings|committee-settings|review-settings))$/;
+const settingsHeld = async () =>
+  canon(
+    await Promise.all(
+      [
+        "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json FROM instance_settings",
+        "SELECT id, config_json FROM sets ORDER BY id",
+        "SELECT enabled, confirmed_host, model, instructions, mode, hourly_limit, person_hourly_limit FROM review_settings",
+      ].map(async (sql) => (await t.db.prepare(sql).all<Record<string, unknown>>()).results.map((row) => parsed(row))),
+    ),
+  );
+/** A row with its JSON columns read, so the same value stored in another key order is the same. */
+const parsed = (row: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(row).map(([k, v]) => [k, k.endsWith("_json") && typeof v === "string" ? JSON.parse(v) : v]));
+const logRows = async () => (await t.db.prepare("SELECT count(*) AS n FROM audit_log").first<{ n: number }>())!.n;
+const unchecked = kit.call;
+// Every request: a change on a logged route writes one row, one that changes nothing none, and nothing else any.
+kit.call = async (path, body, as, d) => {
+  const [before, held] = [await logRows(), BY_VALUE.test(path) ? await settingsHeld() : undefined];
+  // A `clear-set` of a set with no roles ends none.
+  const none =
+    body["action"] === "clear-set" && !(await t.db.prepare("SELECT 1 AS ok FROM member_roles WHERE set_id = ?").bind(body["set"]).first());
+  const res = await unchecked(path, body, as, d);
+  let wrote = false;
+  if (res.ok && !none && LOGGED.test(path))
+    wrote = BY_VALUE.test(path)
+      ? held !== (await settingsHeld())
+      : body["action"] === "reveal" || ((await res.clone().json()) as { dataVersion?: number | null }).dataVersion !== null;
+  expect((await logRows()) - before, `log rows of ${path} ${JSON.stringify(body)} (${res.status})`).toBe(wrote ? 1 : 0);
+  return res;
+};
 // Named, so writes patch the stored snapshot (worker/stored.ts) as they do once deployed.
 const deps = () => kit.deps({ access: () => access, engine: "sequences", ...reviewer, background: (work) => void later.push(work) });
 
@@ -495,7 +531,8 @@ const stable = (a: Record<string, unknown>) => {
   const { data_version, updated_at, ...settings } = a["instanceSettings"] as Record<string, unknown>;
   // An unfiled idea and a numbered proposal come back in another order; every other table keeps its own.
   const proposals = (a["proposals"] as { id: string }[]).toSorted((x, y) => (x.id < y.id ? -1 : 1));
-  return { ...a, proposals, instanceSettings: settings };
+  // The log grows by the restore itself, which the restore command looks at.
+  return { ...a, proposals, instanceSettings: settings, auditLog: 0 };
 };
 
 /** Back up, restore into a fresh database, and the record reads the same. The run goes on from the restored one. */
@@ -511,7 +548,9 @@ const restore = () =>
     expect(res.status, `restore refused ${res.status} ${res.status === 201 ? "" : await res.text()}\n${m.log.join("\n")}`).toBe(201);
     expect((await snapshot()).sets, `the restored record differs\n${m.log.join("\n")}`).toEqual(before);
     // Members, roles and private rows are not in the snapshot: a second backup holds them.
-    expect(stable(await kit.archive(chairEmail, deps())), `the second backup differs\n${m.log.join("\n")}`).toEqual(stable(archive));
+    const second = await kit.archive(chairEmail, deps());
+    expect(stable(second), `the second backup differs\n${m.log.join("\n")}`).toEqual(stable(archive));
+    expect(second["auditLog"]).toEqual([...(archive["auditLog"] as object[]), expect.objectContaining({ action: "restore" })]);
     count("restore");
     await checkRecord(m);
   });
@@ -1189,7 +1228,8 @@ const deleteSet = () =>
     await must(m, "/api/admin/delete-set", { expectedDataVersion: cleared["dataVersion"] });
     const { results: tables } = await t.db
       .prepare(
-        "SELECT m.name FROM sqlite_master m WHERE m.type = 'table' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'set_id')",
+        // Not the admin log, which outlives its set.
+        "SELECT m.name FROM sqlite_master m WHERE m.type = 'table' AND m.name <> 'audit_log' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'set_id')",
       )
       .all<{ name: string }>();
     expect(tables.length).toBeGreaterThan(10);

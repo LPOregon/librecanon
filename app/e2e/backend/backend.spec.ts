@@ -494,6 +494,41 @@ test("an admin finds and fixes a mistyped address: reveal shows it, re-address m
   await request.put(policyUrl, { data: { include } });
 });
 
+test("an admin reads in the Admin log what was changed, and a chair is shown no log", async ({ page, request }) => {
+  const run = test.info().repeatEachIndex;
+  const [person, chair] = [`logan${run}@e2e.example`, `chip${run}@e2e.example`];
+  // Run alone, the set the first tests import is not there yet.
+  const sets = (
+    await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json()
+  ).sets;
+  if (!sets.length) {
+    const files = { "bylaws.md": read("texts/birthday-party/bylaws.md") };
+    const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config: read("texts/birthday-party/config.yml"), files });
+    expect(imported.status(), await imported.text()).toBe(201);
+  }
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(person)}', 'Logan ${run}', 0, '2026-11-19T00:00:00Z'), ('${fingerprint(chair)}', 'Chip ${run}', 0, '2026-11-19T00:00:00Z');
+    INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(person)}', 'birthday-party', 'member'), ('${fingerprint(chair)}', 'birthday-party', 'chair')`,
+  );
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/birthday-party/admin");
+  await page.getByRole("button", { name: `Change role of Logan ${run}`, exact: true }).click();
+  await page.getByRole("combobox", { name: `Role for Logan ${run}`, exact: true }).selectOption("alternate");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Role changed." })).toHaveCount(1);
+  const summary = page.getByText("Changes to people, settings and sets");
+  await summary.click();
+  const newest = page.locator("details", { has: summary }).getByRole("row").nth(1);
+  for (const words of ["E2E Admin", "changed the role of", `Logan ${run}`, "The Birthday Party", "Member to Alternate"])
+    await expect(newest).toContainText(words);
+  const refused = await request.get("/api/admin/log", { headers: { "cf-access-jwt-assertion": await tokenFor(request, chair) } });
+  expect(refused.status()).toBe(403);
+  await as(page, chair);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Admin log" })).toHaveCount(0);
+});
+
 // ---- live passage comparison between two members ----
 /** Select the rendered sentences from `first` to `last` (inclusive), as a reader dragging across them would, and let the selection menu see it. */
 async function selectRun(page: Page, first: string, last: string) {

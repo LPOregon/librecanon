@@ -75,6 +75,23 @@ CREATE TABLE member_roles (
   PRIMARY KEY (fingerprint, set_id)
 ) STRICT;
 
+-- The admin log (SPEC §7, §10, §20): who changed the roster, a setting or a set, and who looked up an address. Rows are added, never changed or
+-- removed; a restore only adds. No foreign keys: a removed person and a deleted set keep their rows. People are roster ids and names, never fingerprints.
+CREATE TABLE audit_log (
+  uid TEXT PRIMARY KEY,
+  at TEXT NOT NULL,
+  actor_id INTEGER NOT NULL,
+  actor_name TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('add', 'remove', 'set-role', 'set-admin', 'rename', 're-address', 'reveal', 'clear-set', 'settings',
+    'committee-settings', 'report-order', 'review-settings', 'import-set', 'import-document', 'delete-set', 'new-term', 'restore')),
+  target_id INTEGER,
+  target_name TEXT,
+  set_id TEXT,
+  detail TEXT,
+  CHECK ((target_id IS NULL) = (target_name IS NULL))
+) STRICT;
+CREATE INDEX audit_log_by_time ON audit_log (at);
+
 -- Operational state of the Access sign-in list (SPEC §10): the lease that serializes policy edits, and the marker that says the list
 -- may be out of step with the members tables. No address and no fingerprint. Not backed up, not replaced by a restore.
 CREATE TABLE sign_in_state (

@@ -119,7 +119,7 @@ export async function exportEnd({ db, member, body, now }: Ctx): Promise<Respons
   }
 
   const cursor = JSON.parse(job.cursor) as ValidationCursor;
-  const step = await validateStep(db, { table: (name) => TABLES[name]!.sql, scope, settings }, cursor, owner);
+  const step = await validateStep(db, { table: (name) => TABLES[name]!.sql, scope, settings, now }, cursor, owner);
   const refused = step.lockout
     ? refuse(409, "no-admin-in-archive")
     : step.problems.length

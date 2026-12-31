@@ -792,6 +792,9 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
   backup and validated atomic restore (`SPEC.md` §7, §11). The chosen file's date and counts show before the tick. People who would gain rights are named in a Sheet
   whose danger button says “Restore and give these rights”. Cancel stands beside the running button.
+- **Admin log** (`SPEC.md` §10): the last section, admins only, closed in a `<details>` until opened. A table of when, who, what, to whom, set and detail,
+  newest first, stacked into labelled lines below 40rem, with roles, settings and documents in words. **Show earlier** adds older rows and moves focus to the
+  first of them.
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
 Chairs and admins see one `.meta` line with the software version (the first 12 characters, in `--mono`) and its date,
 to quote when asking for help.

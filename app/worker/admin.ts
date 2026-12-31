@@ -7,14 +7,30 @@ import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
 import { deriveState, type EventKind, type StatusConfig } from "../core/deriveState";
 import { validateSetConfig } from "../core/setConfig";
 import { cycleSlug } from "../core/admin";
+import { listed } from "../core/auditLog";
 import { inputProblems } from "../core/merge/blank-lines";
 import { splitlines } from "../core/merge/merge";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../core/hash";
+import { auditRows } from "./auditLog";
 import { refuse } from "./read";
 import { planSeed } from "./seed";
 import { revisionRow } from "./propose";
-import { HIDDEN, LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
+import {
+  HIDDEN,
+  LINE_BREAKS,
+  SET_ID,
+  bump,
+  byteLength,
+  canon,
+  commit,
+  created,
+  guard,
+  holds,
+  isObj,
+  readVersion,
+  type Ctx,
+} from "./writeKit";
 
 const MAX_FILE = 1_000_000; // bytes: a D1 row holds at most 2 MB
 
@@ -232,6 +248,14 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   if (list.length) return problems(400, "invalid-set", list);
   const before = new Map(heldDocs.map((r) => [String(r["id"]), String(r["sha"])]));
 
+  // The log says what this import changes: the chair a founding grant takes, the documents whose text differs, and the config of a set that had one.
+  // The words that are not document ids hold a space, so none reads as one.
+  const changes = [
+    ...docs.filter((d) => before.get(d.id) !== texts.get(d.id)!.sha).map((d) => d.id),
+    ...(heldConfig !== undefined && canon(JSON.parse(heldConfig)) !== canon(config) ? ["the configuration"] : []),
+  ];
+  const logged = listed([...(pending ? ["founding chair"] : []), ...(changes.length ? changes : ["no change"])]);
+
   const grant = pending ? pendingGrant(member.fingerprint) : foundedBy(member.fingerprint, set);
   const done = await commit(db, [
     founder ? guard(db, grant[0], ...grant[1]) : adminGuard(db, member.fingerprint),
@@ -254,12 +278,9 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
           ),
         ]
       : []),
-    // A config-only import writes back the texts it read: each must still be that text (an import that changed only a text leaves the config as it was).
-    ...(configOnly
-      ? docs.map((d) =>
-          guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, d.id, texts.get(d.id)!.sha),
-        )
-      : []),
+    // Each held text is still the one read: a config-only import writes those back, and the log's list of changed texts was drawn against them.
+    // (An import that changed only a text leaves the config as it was, so the config guard does not see it.)
+    ...heldDocs.map((r) => guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, r["id"], r["sha"])),
     guard(
       db,
       "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ?) = ? AND (SELECT COUNT(*) FROM proposals WHERE set_id = ? AND number IS NOT NULL) = ?",
@@ -310,6 +331,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
         ]
       : []),
     ...(founder ? [] : [endFounding(db, set)]),
+    ...auditRows(db, now, member.fingerprint, "import-set", { set, detail: logged }),
     bump(db, now),
     readVersion(db),
   ]);
@@ -444,6 +466,7 @@ export async function importDocument({ db, member, body, now }: Ctx): Promise<Re
     // The old text is already here by its hash; the new one joins it, so a proposal on either can be rebased (SPEC §6, §7).
     db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, doc, sha, text),
     endFounding(db, set),
+    ...auditRows(db, now, member.fingerprint, "import-document", { set, detail: doc }),
     bump(db, now),
     readVersion(db),
   ]);
@@ -457,7 +480,7 @@ export async function importDocument({ db, member, body, now }: Ctx): Promise<Re
   });
 }
 
-/** What a set owns, child before parent so each DELETE passes its foreign-key checks. Its people (`member_roles`) are not here: they leave through `clear-set`. */
+/** What a set owns, child before parent so each DELETE passes its foreign-key checks. Its people (`member_roles`) are not here: they leave through `clear-set`. Nor is `audit_log`: the log outlives the set. */
 const SET_TABLES = [
   "passage_suggestions",
   "comments",
@@ -491,6 +514,7 @@ export async function deleteSet({ db, member, body, now }: Ctx): Promise<Respons
     guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set),
     guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expectedDataVersion),
     guard(db, "NOT EXISTS (SELECT 1 FROM member_roles WHERE set_id = ?)", set),
+    ...auditRows(db, now, member.fingerprint, "delete-set", { set }),
     ...SET_TABLES.map((table) => db.prepare(`DELETE FROM ${table} WHERE set_id = ?`).bind(set)),
     db.prepare("DELETE FROM sets WHERE id = ?").bind(set),
     endFounding(db, set),

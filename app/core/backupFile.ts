@@ -8,6 +8,9 @@ const MAX_BACKUP_CHARACTERS = 512 * 1024 * 1024;
 /** One transfer step: about this much of the archive, or this many items, whichever comes first. */
 export const BACKUP_PAGE_BYTES = 512 * 1024;
 export const BACKUP_PAGE_ITEMS = 500;
+/** An ISO 8601 UTC time as the Worker writes one (`new Date().toISOString()`, seconds optional). */
+export const isInstant = (v: unknown): v is string =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(v) && !Number.isNaN(Date.parse(v));
 export const BACKUP_FIELDS = ["format", "v", "exportedAt", "instanceSettings"] as const;
 export const BACKUP_TABLES = [
   "sets",
@@ -25,6 +28,7 @@ export const BACKUP_TABLES = [
   "statusEvents",
   "reportRationales",
   "editions",
+  "auditLog",
 ] as const;
 
 export type BackupTable = (typeof BACKUP_TABLES)[number];

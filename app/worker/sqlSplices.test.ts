@@ -247,6 +247,8 @@ const REVIEWED: Record<string, Record<string, number>> = {
     NOT_DECLARED: 1,
     PROPOSER_VOTES: 2,
   },
+  // The log's column list, its page size and its two fixed `before` clauses.
+  "worker/auditLog.ts": { COLUMNS: 1, "PAGE_ROWS + 1": 1, older: 1 },
   "worker/backup.ts": {
     "+ (key.length + 8)": 1,
     "+ column": 1,
@@ -269,6 +271,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "+ sql": 2,
   },
   "worker/backupStage.ts": {
+    '+ (only[table] ?? "")': 1,
     '+ (ordering[table] ? " ORDER BY " + ordering[table] : "")': 1,
     '+ (table === "reportRationales" ? " WHERE accepted_at IS NOT NULL" : "")': 1,
     '+ (unique ? "UNIQUE " : "")': 1,
@@ -386,6 +389,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     'shas.map(() => "?").join(", ")': 1,
   },
   "worker/reviewSettings.ts": {
+    column: 1,
     "prepare(SELECT)": 2,
     'sets.join(", ")': 1,
   },
@@ -394,7 +398,9 @@ const REVIEWED: Record<string, Record<string, number>> = {
   },
   "worker/settings.ts": {
     COLUMNS: 2,
-    column: 1,
+    REVIEWING: 1,
+    "prepare(REVIEWING)": 1,
+    column: 2,
     'sets.join(", ")': 1,
   },
   "worker/snapshot.ts": {

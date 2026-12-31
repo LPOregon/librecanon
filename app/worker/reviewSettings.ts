@@ -3,11 +3,21 @@
 // on/off, the host the admin confirmed, the model, instructions, mode and the hourly limits. No read or answer here ever holds the key.
 import { MAX_INSTRUCTIONS, type ReviewConfig } from "../core/review";
 import { adminGuard, lost, problems } from "./admin";
+import { auditRows } from "./auditLog";
 import { privately, refuse, type ReadDeps } from "./read";
 import { commit, created, guard, memberOf, type Ctx, type Member } from "./writeKit";
 
 export type ReviewEndpoint = { baseUrl: string; key: string };
 
+/** What the admin log calls each column of a save. */
+const LOGGED_AS: Record<string, string> = {
+  model: "model",
+  instructions: "instructions",
+  mode: "mode",
+  hourly_limit: "hourlyLimit",
+  person_hourly_limit: "personHourlyLimit",
+  confirmed_host: "third-party consent",
+};
 const PRIVATE = { "content-type": "application/json", "cache-control": "private, no-store" };
 
 /** REVIEW_BASE_URL and REVIEW_API_KEY as the Worker uses them, or undefined when either is missing or not of the one accepted form (D8). */
@@ -138,7 +148,9 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
   if (sets.length === 0 && body["confirmThirdParty"] !== true) return wrong("body");
 
   const [settingsRow, instanceRow] = (await db.batch([
-    db.prepare("SELECT enabled, confirmed_host, model FROM review_settings WHERE id = 1"),
+    db.prepare(
+      "SELECT enabled, confirmed_host, model, instructions, mode, hourly_limit, person_hourly_limit FROM review_settings WHERE id = 1",
+    ),
     db.prepare("SELECT visibility FROM instance_settings WHERE id = 1"),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const current = settingsRow?.results[0];
@@ -161,6 +173,16 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
   }
   if (sets.length === 0) return wrong("body");
 
+  // The log names the fields whose value this changes, which way review was turned, and a consent this save records (SPEC §10).
+  const logged = sets.flatMap((assignment, i) => {
+    const column = assignment.slice(0, assignment.indexOf(" "));
+    // The host is set only when this save was made to confirm it: said even when it is the host confirmed before.
+    if (column !== "confirmed_host" && current[column] === params[i]) return [];
+    return [column === "enabled" ? `enabled ${params[i] ? "on" : "off"}` : LOGGED_AS[column]!];
+  });
+  // Each value compared with is still there when the batch runs, so a changed field is named once however many save it.
+  const compared = sets.map((assignment) => assignment.slice(0, assignment.indexOf(" ")));
+
   // No data_version bump: nothing here is in the snapshot. The guard holds the write to the state the confirmation was judged against.
   const done = await commit(db, [
     ...guards,
@@ -171,7 +193,9 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
       current["confirmed_host"],
       current["model"],
     ),
+    ...compared.map((column) => guard(db, `(SELECT ${column} FROM review_settings WHERE id = 1) IS ?`, current[column] ?? null)),
     db.prepare(`UPDATE review_settings SET ${sets.join(", ")} WHERE id = 1`).bind(...params),
+    ...(logged.length ? auditRows(db, ctx.now, member.fingerprint, "review-settings", { detail: logged.join(", ") }) : []),
     db.prepare(SELECT),
   ]);
   if (done.conflict) return lost(db, member.fingerprint);

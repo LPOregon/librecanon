@@ -58,7 +58,8 @@ describe("export", () => {
     const [archive, before] = [await exported(), await dump()];
     expect((await restore(archive)).status).toBe(201);
     const after = await dump();
-    expect({ ...after, instanceSettings: 0 }).toEqual({ ...before, instanceSettings: 0 }); // a restore raises data_version
+    // A restore raises data_version and adds itself to the log.
+    expect({ ...after, instanceSettings: 0, auditLog: 0 }).toEqual({ ...before, instanceSettings: 0, auditLog: 0 });
     expect(await t.db.prepare("SELECT note FROM status_events WHERE event_kind = 'assigned'").all()).toMatchObject({
       results: [{ note: "From Pat Member to Lee Member" }],
     });
@@ -83,6 +84,7 @@ describe("export", () => {
     await build();
     const a = await exported();
     expect(Object.keys(a).sort()).toEqual([
+      "auditLog",
       "baseTexts",
       "comments",
       "documents",
@@ -204,7 +206,13 @@ describe("restore", { timeout: 60_000 }, () => {
       ["rebased", false, "discussing"],
     ]);
     const again = await exported();
-    expect({ ...again, exportedAt: 0, instanceSettings: 0 }).toEqual({ ...archive, exportedAt: 0, instanceSettings: 0 });
+    expect({ ...again, exportedAt: 0, instanceSettings: 0, auditLog: 0 }).toEqual({
+      ...archive,
+      exportedAt: 0,
+      instanceSettings: 0,
+      auditLog: 0,
+    });
+    expect(again["auditLog"]).toEqual([...(archive["auditLog"] as object[]), expect.objectContaining({ action: "restore" })]);
   });
 
   it("round trip with the real fixtures: both bylaws sets and both seeds", async () => {
@@ -236,7 +244,7 @@ describe("restore", { timeout: 60_000 }, () => {
     const again = await exported();
     // The order of rows is the database's own.
     const sorted = (a: object) =>
-      Object.entries({ ...a, exportedAt: 0, instanceSettings: 0 }).map(([k, v]) => [
+      Object.entries({ ...a, exportedAt: 0, instanceSettings: 0, auditLog: 0 }).map(([k, v]) => [
         k,
         Array.isArray(v) ? v.map((r) => JSON.stringify(r)).sort() : v,
       ]);
