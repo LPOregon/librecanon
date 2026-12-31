@@ -421,6 +421,8 @@ describe("schema.sql", () => {
     await rejects(ev("status", { consensus: 1, tally }));
     await rejects(ev("status", { consensus: 1, roll: "[]" }));
     await rejects(ev("status", { consensus: 1, wo: 1 }));
+    await rejects(ev("status", { wo: 1, tally }));
+    await rejects(ev("status", { wo: 1, roll: "[]" }));
     await rejects(ev("consider", { consensus: 1, bound: 1 }));
     await rejects(ev("status", { consensus: 2 }));
     await rejects(

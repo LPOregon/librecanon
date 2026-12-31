@@ -878,6 +878,21 @@ describe("restore", { timeout: 60_000 }, () => {
           /statusEvents\[3\]: agreed wording names a later revision and carries no vote/,
         ],
         [
+          "a decision without objection that carries a tally",
+          (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["without_objection"] = 1),
+          /statusEvents\[2\]: without objection belongs to a decision recorded with no count or roll call/,
+        ],
+        [
+          "a decision without objection that carries a roll",
+          (c: Archive) =>
+            void Object.assign(find(c, "statusEvents", { proposal_id: "A.a1" }), {
+              tally_json: null,
+              roll_json: '[{"member":"Pat Member","vote":"yes"}]',
+              without_objection: 1,
+            }),
+          /statusEvents\[2\]: without objection belongs to a decision recorded with no count or roll call/,
+        ],
+        [
           "a consensus with a tally",
           (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["consensus"] = 1),
           /statusEvents\[2\]: consensus belongs to a decision recorded with no count, roll call or consent/,

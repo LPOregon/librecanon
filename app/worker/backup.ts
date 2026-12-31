@@ -393,13 +393,15 @@ export function checkBackupEvent(
     bad(`${where}: bound_rev ${str(e, "bound_rev")} is no revision of the proposal`);
   if (e["from_rev"] !== null && (!references.from || Number(e["from_rev"]) < Number(targetProposal?.["filed_rev"])))
     bad(`${where}: from_rev ${str(e, "from_rev")} is no revision of the proposal`);
-  // The same rules schema.sql's CHECKs hold a written row to (SPEC §5): a reported consensus carries no count, roll or consent, and agreed wording names the revision it replaced.
+  // The same rules schema.sql's CHECKs hold a written row to (SPEC §5): a reported consensus carries no count, roll or consent, unanimous consent carries no count or roll, and agreed wording names the revision it replaced.
   const noVote = e["tally_json"] === null && e["roll_json"] === null && e["without_objection"] === 0;
   if (
     e["consensus"] === 1 &&
     ((e["event_kind"] !== "status" && e["event_kind"] !== "placement") || e["reconsiders_event_id"] !== null || !noVote)
   )
     bad(`${where}: consensus belongs to a decision recorded with no count, roll call or consent`);
+  if (e["without_objection"] === 1 && (e["tally_json"] !== null || e["roll_json"] !== null))
+    bad(`${where}: without objection belongs to a decision recorded with no count or roll call`);
   if ((e["from_rev"] === null) !== (e["event_kind"] !== "agree")) bad(`${where}: from_rev belongs to agreed wording and to nothing else`);
   if (
     e["event_kind"] === "agree" &&

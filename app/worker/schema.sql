@@ -261,6 +261,8 @@ CREATE TABLE status_events (
   CHECK (event_kind <> 'return_to_drafting' OR (bound_rev IS NOT NULL AND length(trim(coalesce(note, ''))) > 0)),
   -- A reported consensus is its own manner (SPEC §5): never with a count, a roll or without objection.
   CHECK (consensus = 0 OR (event_kind IN ('status', 'placement') AND reconsiders_event_id IS NULL AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
+  -- Unanimous consent has no count or roll (SPEC §5).
+  CHECK (without_objection = 0 OR (tally_json IS NULL AND roll_json IS NULL)),
   -- Agreed wording names the revision it replaced and the one agreed; it carries no vote.
   CHECK ((from_rev IS NULL) = (event_kind <> 'agree')),
   CHECK (event_kind <> 'agree' OR (bound_rev IS NOT NULL AND bound_rev > from_rev AND reconsiders_event_id IS NULL AND as_amended = 0 AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),

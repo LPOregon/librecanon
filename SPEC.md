@@ -586,14 +586,14 @@ exclusively by the Worker after verifying the caller's Cloudflare Access JWT and
     how it decided, not a count and not formal consent. It excludes `tally`, `roll` and `without_objection`
     (`400`; a CHECK, and the restore check), and never travels on a consideration, release or reconsideration;
   - `withoutObjection: true`, unanimous consent, which excludes `tally` and `roll` (the Worker refuses both
-    together, `400`; a status event with both is treated as `without_objection` unset);
+    together, `400`; a CHECK, and the restore check);
   - a `tally` (yes, no and abstain as whole numbers) or a `roll`.
 
   With none of these the Worker answers `400 manner-required`, after the role check, so a person who may not
   record it is told `403`. A vote with no votes cast is not a vote: a count of all zeros, or a roll in which
   every member is `absent` (the roll's own count wins over a tally sent with it), is refused the same way. A
   count of only abstentions is accepted, and the recorder states the outcome. Seed and restore write what the
-  file holds and are not held to this (an admin's import, §7).
+  file holds and are not held to this need for a manner and a vote cast (an admin's import, §7).
 - **As amended.** The Worker sets `as_amended` when the proposal has folded amendments at the time of the
   decision; the app does not ask. It reads "as amended" after the status's name. Where the status is decided,
   applies to proposals and is not `in_package`, it reads "<status name>, with its amendments" (and "· with its
@@ -1912,6 +1912,7 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
       `as_amended` or reconsideration.
     - `consensus = 1` is allowed only on a `status` or `placement` event with no count, roll,
       `without_objection` or reconsideration.
+    - `without_objection = 1` is allowed only on an event with no count or roll.
     - An `agree` event, and no other, has `from_rev` (a revision of the same proposal). Its `bound_rev` is
       later, and it has no vote, reconsideration or `as_amended`.
     - A `return_to_drafting` event (the release of a consideration) has a non-empty `note`: how the committee
@@ -4489,8 +4490,8 @@ it writes them, and fails a scenario that misses its `expect`.
   the app and in each report format. A changed passage is rendered once, inline, not as an old block followed by
   a new block; a test asserts one block per changed passage.
 - **Decisions, locking and order** (§5):
-  - a status event with `without_objection` and a tally reads as a tally; the outcome line is tested for each
-    form (tally, without objection, as amended);
+  - `without_objection` with a tally or a roll is refused by the write, the schema and the restore check; the
+    outcome line is tested for each form (tally, without objection, as amended);
   - an author's edit and withdraw are accepted on an unlocked draft and refused under formal consideration or
     after a decision, in both app and Worker;
   - a `reconsiders` record returns the item to its default status and to Under consideration on the reconsidered

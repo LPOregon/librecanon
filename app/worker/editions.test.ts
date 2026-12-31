@@ -285,6 +285,10 @@ it("archives the exact historical bases and refuses a corrupt base without repla
         ],
       }),
       appendix({}, { amendments: [{ id: "9.1", title: "T", email: "a@b" }] }),
+      // One manner only (SPEC §5): consent and a reported consensus carry no count.
+      appendix({ withoutObjection: true, tally: { yes: 1, no: 0, abstain: 0 } }),
+      appendix({}, decision({ consensus: true, tally: { yes: 1, no: 0, abstain: 0 } })),
+      appendix({}, decision({ consensus: true, withoutObjection: true })),
       // Shapes the reader prints must be printable.
       appendix({ roll: "xx" }),
       appendix({ tally: "x" }),

@@ -172,6 +172,8 @@ const counted = (v: unknown): boolean =>
 const PRINTED = ["id", "status", "question", "date", "by", "note", "ballot", "reason", "source"];
 const printable = (e: Record<string, unknown>): boolean =>
   PRINTED.every((k) => e[k] === undefined || typeof e[k] === "string") &&
+  // One manner only (SPEC §5): a count or roll, unanimous consent, or a reported consensus.
+  [e["tally"] || e["roll"], e["withoutObjection"], e["consensus"]].filter(Boolean).length <= 1 &&
   (e["tally"] === undefined || counted(e["tally"])) &&
   (e["roll"] === undefined ||
     (Array.isArray(e["roll"]) &&

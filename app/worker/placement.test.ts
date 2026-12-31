@@ -294,6 +294,12 @@ describe("POST /api/proposal/<n>/placement", () => {
     ["an unknown placement", async () => place(1, { placement: "held" }), 400, "bad-request"],
     ["no outcome", async () => place(1, { carried: undefined }), 400, "bad-request"],
     ["two manners", async () => place(1, { withoutObjection: true }), 400, "bad-request"],
+    [
+      "a roll beside consent",
+      async () => place(1, { tally: undefined, roll: [{ member: "Pat Member", vote: "yes" }], withoutObjection: true }),
+      400,
+      "bad-request",
+    ],
     ["a date more than a day ahead", async () => place(1, { date: "2026-11-20" }), 400, "bad-date"],
   ])("refuses %s, writing nothing", async (_, send, code, error) => {
     await recommended();
